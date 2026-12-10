@@ -23,6 +23,9 @@ use super::{
 use crate::control_plane::pie_image_v0199::PieImage;
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "v0303-group-arena-trial")]
+pub mod group_policy;
+
 pub const NATIVE_OWNER_RUNTIME_BYTES: usize = 128;
 pub const NATIVE_OWNER_SIGNATURE_LABEL: &[u8] = b"CYX/STARTUP-NATIVE-OWNER-TRIAL/v1";
 pub const STATIC_SELF_CONTAINED: u32 = 1;
@@ -56,6 +59,8 @@ pub struct VerifiedNativeOwnerRuntime {
     contexts: u16,
     fds: u16,
     ipc: u16,
+    #[cfg(feature = "v0303-group-arena-trial")]
+    group: Option<group_policy::VerifiedGroupPolicy>,
 }
 
 impl VerifiedNativeOwnerRuntime {
@@ -117,6 +122,11 @@ impl VerifiedNativeOwnerRuntime {
 
     pub const fn max_ipc_endpoints(self) -> u16 {
         self.ipc
+    }
+
+    #[cfg(feature = "v0303-group-arena-trial")]
+    pub const fn group_policy(self) -> Option<group_policy::VerifiedGroupPolicy> {
+        self.group
     }
 }
 
@@ -227,6 +237,8 @@ impl PinnedStartupCatalog<'_> {
             contexts,
             fds,
             ipc,
+            #[cfg(feature = "v0303-group-arena-trial")]
+            group: None,
         })
     }
 }

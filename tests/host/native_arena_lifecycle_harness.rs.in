@@ -1,0 +1,210 @@
+#![allow(dead_code)]
+mod native {
+    mod arena {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        struct Identity { id: u64, generation: u64 }
+        impl Identity { const fn valid(self) -> bool { self.id != 0 && self.generation != 0 } }
+        #[derive(Clone, Copy)] struct ObjectKey { id: u64, generation: u64 }
+        type FutexKey = u64;
+        #[derive(Clone, Copy)] struct Space { actor: Identity, root: u64 }
+        const BUSINESS_FAULT: u64 = 9;
+        fn fatal(code: u64) -> ! { panic!("invariant {code}") }
+        mod user {
+            #[derive(Debug, Eq, PartialEq)] pub struct Context { pub regs: [u64; 31] }
+            impl Context { pub fn empty() -> Self { Self { regs: [0; 31] } } }
+        }
+        struct Pool { spaces: [Option<(AddressSpaceKey, Space)>; 3], stale_lookup: bool }
+        impl Pool {
+            fn space(&self, key: AddressSpaceKey) -> Result<Space, RuntimeError> {
+                self.spaces.get(key.slot as usize).copied().flatten()
+                    .filter(|(stored,_)| *stored == key).map(|(_,space)| space)
+                    .ok_or(RuntimeError::Rejected(-116))
+            }
+            fn key_for_space(&self, space: Space) -> Result<AddressSpaceKey, RuntimeError> {
+                let mut key = self.spaces.iter().flatten().find(|(_,stored)| stored.actor == space.actor && stored.root == space.root)
+                    .map(|(key,_)| *key).ok_or(RuntimeError::Rejected(-116))?;
+                if self.stale_lookup { key.generation += 1; }
+                Ok(key)
+            }
+        }
+        struct ProcessRuntime { record: ProcessRecord, sandbox: Option<()>, linux: Option<()>,
+            scheduler_removed: bool, d02_exited: bool }
+        struct ContextRuntime { record: ContextRecord, saved: Option<user::Context>, birth: Option<()>,
+            forced_exit: Option<i32>, wait: Option<Wait> }
+        struct Runtime { processes: [ProcessRuntime; 3], contexts: [ContextRuntime; 3],
+            current: usize, current_key: Option<ContextKey>, entering: usize }
+        struct Group { runtime: Runtime, vm: Pool, owner: Space, copy: Result<(),RuntimeError>,
+            validate: Result<(),RuntimeError>, writes: Vec<(Identity,u64,Vec<u8>)> }
+        impl Group {
+            fn runtime_arena(&self) -> bool { true }
+            fn runtime_current_actor(&self) -> Identity { self.runtime_selected_context().record.actor() }
+            fn runtime_current_space(&self) -> Space {
+                self.runtime_context_space(self.runtime.current_key.unwrap()).unwrap()
+            }
+            fn runtime_user_write(&mut self, space: Space, address: u64, bytes: &[u8]) -> Result<(),RuntimeError> {
+                self.writes.push((space.actor,address,bytes.to_vec())); self.copy
+            }
+            fn runtime_validate_write(&mut self, _: Space, _: u64, count: usize) -> Result<(),RuntimeError> {
+                assert_eq!(count,4); self.validate
+            }
+        }
+        mod wait_diagnostic {
+            use super::*;
+            pub fn probe(_: u64, _: Result<(),RuntimeError>) {}
+            pub fn begin(_: Identity, _: Identity, _: &[u64;31]) {}
+            pub fn immediate(_: &Result<Option<i64>,RuntimeError>) {}
+        }
+        #[derive(Clone, Copy, Eq, PartialEq)] enum RunState { Runnable, Blocked, Exited }
+        struct Custody(AtomicBool);
+        impl Custody { fn close(&self) { self.0.store(true,Ordering::Release); } }
+        static CUSTODY: Custody = Custody(AtomicBool::new(false));
+        // ACTUAL_ITEMS
+        #[cfg(test)] mod tests {
+            use super::*;
+            fn identity(slot: usize) -> Identity { Identity { id: 100 + slot as u64, generation: 7 } }
+            fn group() -> Group {
+                let mut value = Group {
+                    runtime: Runtime {
+                        processes: std::array::from_fn(|_| ProcessRuntime { record: ProcessRecord::empty(),
+                            sandbox: None, linux: None, scheduler_removed: false, d02_exited: false }),
+                        contexts: std::array::from_fn(|_| ContextRuntime { record: ContextRecord::empty(),
+                            saved: None, birth: None, forced_exit: None, wait: None }),
+                        current: 0, current_key: None, entering: 0,
+                    },
+                    vm: Pool { spaces: [None;3], stale_lookup: false },
+                    owner: Space { actor: identity(0), root: 4096 },
+                    copy: Ok(()), validate: Ok(()), writes: Vec::new(),
+                };
+                for slot in 0..3 {
+                    let parent = if slot == 0 { None } else { value.runtime.processes[0].record.key() };
+                    install(&mut value,slot,identity(slot),parent);
+                }
+                value.runtime_select_key(value.runtime.contexts[0].record.key().unwrap(),0).unwrap(); value
+            }
+            fn install(group: &mut Group, slot: usize, actor: Identity, parent: Option<ProcessKey>) {
+                let process = group.runtime.processes[slot].record.reserve(slot,actor,parent,0).unwrap();
+                let as_key = AddressSpaceKey { slot: slot as u16, generation: process.generation() };
+                group.vm.spaces[slot] = Some((as_key,Space { actor, root: (slot as u64 + 1)*4096 }));
+                group.runtime.processes[slot].record.attach_space(process,as_key).unwrap();
+                group.runtime.processes[slot].record.publish(process).unwrap();
+                let key = group.runtime.contexts[slot].record.reserve(slot,actor,process).unwrap();
+                group.runtime.contexts[slot].record.publish(key).unwrap();
+                let mut context = user::Context::empty(); context.regs[0] = 1000 + slot as u64;
+                group.runtime.contexts[slot].saved = Some(context);
+            }
+            fn terminal(group: &mut Group, slot: usize, code: i32) -> ProcessKey {
+                let record = &mut group.runtime.processes[slot].record;
+                let key = record.key().unwrap(); let space = record.space().unwrap();
+                record.close(key,code).unwrap(); record.retired(key,space).unwrap();
+                let record = &mut group.runtime.contexts[slot].record; let key_c = record.key().unwrap();
+                record.close(key_c).unwrap(); record.retired(key_c).unwrap(); key
+            }
+            fn regs(pid: u64, status: u64, options: u64) -> [u64;31] {
+                let mut regs = [0;31]; regs[0] = pid; regs[1] = status; regs[2] = options; regs
+            }
+            #[test] fn full_context_process_and_address_space_keys_are_required() {
+                let mut group = group(); let key = group.runtime.contexts[2].record.key().unwrap();
+                assert!(group.runtime_context_live(key));
+                assert_eq!(group.runtime_context_key(ObjectKey { id:102,generation:7 }),Some(key));
+                assert_eq!(group.runtime_context_key(ObjectKey { id:102,generation:8 }),None);
+                group.vm.stale_lookup=true; assert!(group.runtime_checked_context(2).is_none());
+                group.vm.stale_lookup=false;
+                group.runtime.contexts[2].record.process.as_mut().unwrap().generation+=1;
+                assert!(group.runtime_checked_context(2).is_none());
+            }
+            #[test] fn context_loan_cannot_be_returned_with_a_stale_key() {
+                let mut group=group(); let key=group.runtime.contexts[1].record.key().unwrap();
+                let context=group.runtime_take_context(key).unwrap(); assert_eq!(context.regs[0],1001);
+                assert_eq!(group.runtime_take_context(key),Err(RuntimeError::Retained));
+                group.runtime.contexts[1].record.close(key).unwrap();
+                assert!(group.runtime.contexts[1].record.loaned());
+                assert_eq!(group.runtime.contexts[1].record.retired(key),Err(RuntimeError::Retained));
+                let stale=ContextKey { generation:key.generation()+1,..key };
+                let (context,error)=group.runtime_return_context(stale,context).unwrap_err();
+                assert_eq!(error,RuntimeError::Rejected(-116)); assert_eq!(context.regs[0],1001);
+                assert!(group.runtime.contexts[1].record.loaned());
+                group.runtime_return_context(key,context).unwrap();
+                assert!(!group.runtime.contexts[1].record.loaned());
+                group.runtime.contexts[1].record.retired(key).unwrap();
+            }
+            #[test] fn reused_context_slot_rejects_old_selection_and_loan() {
+                let mut group=group(); let old=group.runtime.contexts[1].record.key().unwrap();
+                terminal(&mut group,1,0); let parent=group.runtime.processes[0].record.key().unwrap();
+                assert_eq!(group.runtime_wait_status(parent,None,0),Ok(Some(101)));
+                install(&mut group,1,Identity { id:201,generation:7 },Some(parent));
+                let next=group.runtime.contexts[1].record.key().unwrap(); assert_ne!(next,old);
+                assert_eq!(group.runtime_select_key(old,0),Err(RuntimeError::Rejected(-116)));
+                assert!(group.runtime_take_context(old).is_err());
+                assert!(group.runtime_context_live(next));
+            }
+            #[test] fn generation_overflow_and_unpublished_records_stay_unusable() {
+                let mut process=ProcessRecord::empty(); process.generation=u64::MAX;
+                assert_eq!(process.reserve(1,identity(1),None,0),Err(RuntimeError::Rejected(-12)));
+                assert_eq!(process.phase(),Phase::Vacant); assert_eq!(process.generation,u64::MAX);
+                let mut context=ContextRecord::empty(); context.generation=u64::MAX;
+                let parent=ProcessKey { slot:0,generation:1 };
+                assert_eq!(context.reserve(1,identity(1),parent),Err(RuntimeError::Rejected(-12)));
+                let mut process=ProcessRecord::empty(); let key=process.reserve(1,identity(1),None,0).unwrap();
+                assert_eq!(process.publish(key),Err(RuntimeError::Retained));
+                process.abandon_unattached(key).unwrap(); assert_eq!(process.phase(),Phase::Vacant);
+                let mut context=ContextRecord::empty(); let key=context.reserve(1,identity(1),parent).unwrap();
+                assert_eq!(context.lend(key),Err(RuntimeError::Retained)); context.abandon_prepared(key).unwrap();
+            }
+            #[test] fn busy_copyout_preserves_terminal_and_original_wait() {
+                for error in [RuntimeError::Retained,RuntimeError::Rejected(-11)] {
+                    let mut group=group(); let child=terminal(&mut group,1,37);
+                    let parent=group.runtime.processes[0].record.key().unwrap(); group.copy=Err(error);
+                    assert_eq!(group.runtime_arena_wait4(&regs(101,0x9000,1)),Ok(None));
+                    assert_eq!(group.runtime.processes[1].record.terminal(parent),Some(37));
+                    assert!(matches!(group.runtime.contexts[0].wait,Some(Wait::ArenaChild { status:0x9000,parent:p,target:Some(t) }) if p==parent&&t==child));
+                    group.copy=Ok(());
+                    assert_eq!(group.runtime_wait_status(parent,Some(child),0x9000),Ok(Some(101)));
+                    assert_eq!(group.writes.last().unwrap().2,((37i32&255)<<8).to_le_bytes());
+                    assert_eq!(group.runtime.processes[1].record.phase(),Phase::Vacant);
+                    assert_eq!(group.runtime_wait_target(parent,101),Err(RuntimeError::Rejected(-10)));
+                }
+            }
+            #[test] fn permanent_copy_fault_does_not_consume_zombie() {
+                let mut group=group(); terminal(&mut group,1,9); group.copy=Err(RuntimeError::Rejected(-14));
+                assert_eq!(group.runtime_arena_wait4(&regs(101,0xb000,0)),Err(RuntimeError::Rejected(-14)));
+                let parent=group.runtime.processes[0].record.key().unwrap();
+                assert_eq!(group.runtime.processes[1].record.terminal(parent),Some(9));
+                assert!(group.runtime.contexts[0].wait.is_none());
+            }
+            #[test] fn wait_rejects_other_parent_and_stale_parent_generation() {
+                let mut group=group(); terminal(&mut group,1,12);
+                let parent=group.runtime.processes[0].record.key().unwrap();
+                let other=group.runtime.processes[2].record.key().unwrap();
+                assert_eq!(group.runtime_wait_target(other,101),Err(RuntimeError::Rejected(-10)));
+                assert_eq!(group.runtime_wait_status(other,None,0),Ok(None));
+                assert_eq!(group.runtime_wait_status(ProcessKey { generation:parent.generation()+1,..parent },None,0),Ok(None));
+                assert_eq!(group.runtime.processes[1].record.terminal(parent),Some(12));
+            }
+            #[test] fn nohang_only_returns_zero_for_a_nonterminal_child() {
+                let mut group=group(); assert_eq!(group.runtime_arena_wait4(&regs(101,0,1)),Ok(Some(0)));
+                assert_eq!(group.runtime_arena_wait4(&regs(999,0,1)),Err(RuntimeError::Rejected(-10)));
+                assert_eq!(group.runtime_arena_wait4(&regs(101,0,2)),Err(RuntimeError::Rejected(-38)));
+                group.validate=Err(RuntimeError::Retained);
+                assert_eq!(group.runtime_arena_wait4(&regs(u64::MAX,0x8000,0)),Ok(None));
+                assert!(matches!(group.runtime.contexts[0].wait,Some(Wait::ArenaChild { target:None,.. })));
+            }
+            #[test] fn reaped_parent_slot_stays_held_until_its_descendant_is_released() {
+                let mut group=group(); let child=group.runtime.processes[1].record.key().unwrap();
+                group.runtime.processes[2].record.parent=Some(child);
+                terminal(&mut group,1,5); let parent=group.runtime.processes[0].record.key().unwrap();
+                assert_eq!(group.runtime_wait_status(parent,Some(child),0),Ok(Some(101)));
+                assert_eq!(group.runtime.processes[1].record.phase(),Phase::Zombie);
+                let grandchild=terminal(&mut group,2,6);
+                group.runtime.processes[2].record.reap(grandchild,child).unwrap(); group.runtime_release_zombies();
+                assert_eq!(group.runtime.processes[1].record.phase(),Phase::Vacant);
+                assert_eq!(group.runtime.processes[2].record.phase(),Phase::Vacant);
+            }
+            #[test] fn arena_root_exit_does_not_close_group_custody() {
+                CUSTODY.0.store(false,Ordering::Release);
+                let turn=Turn::complete(0,RunState::Exited,0,true,false);
+                assert!(turn.state==RunState::Exited); assert!(!CUSTODY.0.load(Ordering::Acquire));
+            }
+        }
+    }
+}

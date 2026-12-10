@@ -28,7 +28,7 @@ mod owner {
     impl Identity { fn valid(self) -> bool { self.id != 0 && self.generation != 0 } }
     #[derive(Clone, Copy)]
     struct Space { actor: Identity }
-    struct State { last_request: [u64; 2], last_session: [u64; 2], pending: Option<()> }
+    struct State { last_request: [u64; 2], last_session: [u64; 2], actors: [Option<Identity>; 2], pending: Option<()> }
     #[derive(Clone, Copy)]
     struct ChildReceipt { terminal: Option<(i32, u64)> }
     struct Group {
@@ -44,7 +44,7 @@ mod owner {
     fn group() -> Group {
         Group { owner: Space { actor: PARENT }, child: Space { actor: CHILD },
             current: PARENT, native_owner: State { last_request: [101, 87],
-                last_session: [11, 11], pending: None },
+                last_session: [11, 11], actors: [Some(PARENT), Some(CHILD)], pending: None },
             pending: None, join: None,
             receipt: Some(ChildReceipt { terminal: Some((0, 999)) }) }
     }
@@ -52,6 +52,7 @@ mod owner {
         assert!(!g.native_owner_recycle_child(actor));
         assert_eq!(g.native_owner.last_request, [101, 87]);
         assert_eq!(g.native_owner.last_session, [11, 11]);
+        assert_eq!(g.native_owner.actors, [Some(PARENT), Some(CHILD)]);
     }
     #[test]
     fn ended_lane_can_rebind_without_erasing_parent_frontier() {
@@ -59,6 +60,7 @@ mod owner {
         assert!(g.native_owner_recycle_child(CHILD));
         assert_eq!(g.native_owner.last_request, [101, 0]);
         assert_eq!(g.native_owner.last_session, [11, 0]);
+        assert_eq!(g.native_owner.actors, [Some(PARENT), None]);
         assert!(g.receipt.unwrap().terminal.is_some());
     }
     #[test]

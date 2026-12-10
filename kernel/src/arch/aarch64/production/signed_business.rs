@@ -777,7 +777,17 @@ pub(super) fn prepare(
     })
     .ok_or(Error::Busy)?
     .map_err(|_| Error::Denied)?;
-    // SAFETY: CPU0 is the only writer before the epoch is opened.
+    publish_prepared_context(slot, bit, context, tables)
+}
+
+fn publish_prepared_context(
+    slot: usize,
+    bit: u64,
+    context: user::Context,
+    tables: fixed_tables::Root,
+) -> Result<(), Error> {
+    // SAFETY: CPU0 is the only writer before the epoch is opened. D01
+    // admission succeeded before this initialized context is transferred.
     unsafe {
         addr_of_mut!(CONTEXTS)
             .cast::<user::Context>()
@@ -788,6 +798,10 @@ pub(super) fn prepare(
             .add(slot - 1)
             .write(Some(tables));
     };
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if slot == GROUP_CPU {
+        task_services::install_prepared_root_context()?;
+    }
     PREPARED.fetch_or(bit, Ordering::Release);
     Ok(())
 }
@@ -1104,6 +1118,18 @@ fn invalidate_local_user_asid(asid: u16) {
     }
 }
 
+fn remove_retiring_worker(slot: usize, task: ObjectKey) -> Option<Result<(), cyxia_prototype::domains::Error>> {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if slot == GROUP_CPU && task_services::parallel::root_retirement_complete(task) {
+        // The arena already removed this exact actor after its real Dispatch
+        // settled. Its terminal proof, not a scheduler Stale error, discharges
+        // this worker's duplicate removal obligation.
+        return Some(Ok(()));
+    }
+    let _ = slot;
+    try_scheduler(|scheduler| scheduler.remove(task))
+}
+
 fn retire(
     slot: usize,
     task: ObjectKey,
@@ -1153,7 +1179,7 @@ fn retire(
     clear_fixed_root(tables);
     *context = user::Context::empty();
     loop {
-        if let Some(result) = try_scheduler(|scheduler| scheduler.remove(task)) {
+        if let Some(result) = remove_retiring_worker(slot, task) {
             if result.is_ok() {
                 #[cfg(feature = "v0303-linux-process-trial")]
                 if let Some(group) = group {
@@ -1499,22 +1525,28 @@ pub(crate) fn worker(slot: usize) -> ! {
             };
             drop(permit);
             let parent = dispatch.thread == self::thread(GROUP_CPU, epoch);
-            if parent {
-                task_services::parallel::observe(epoch, dispatch.reserved_ns, cost, finished, settled.is_ok(), turn.continued);
-            }
+            task_services::parallel::observe(dispatch.thread, dispatch.reserved_ns, cost, finished, settled.is_ok(), turn.continued);
             if settled.is_err() {
-                if !parent {
-                    task_services::parallel::retire_child(epoch, 125);
+                #[cfg(feature = "v0303-group-arena-trial")]
+                {
+                    task_services::parallel::retire_child(dispatch.thread, 125);
                     continue;
                 }
+                #[cfg(not(feature = "v0303-group-arena-trial"))]
+                if !parent {
+                    task_services::parallel::retire_child(dispatch.thread, 125);
+                    continue;
+                }
+                #[cfg(not(feature = "v0303-group-arena-trial"))]
                 retire(slot, thread, storage, context, &mut group);
             }
             if parent && turn.entered {
                 let _ = TURNS[index].fetch_update(Ordering::Release, Ordering::Relaxed, |turns| turns.checked_add(1));
             }
             if turn.state == RunState::Exited {
+                #[cfg(not(feature = "v0303-group-arena-trial"))]
                 if parent { retire(slot, thread, storage, context, &mut group); }
-                task_services::parallel::retire_child(epoch, turn.code);
+                task_services::parallel::retire_child(dispatch.thread, turn.code);
             }
             continue;
         }

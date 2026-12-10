@@ -84,7 +84,8 @@ impl Descriptors{
         pipes.closed+=1;Ok(())
     }
 }
-struct State{admission:Option<Admission>,descriptors:[Option<Descriptors>;2],child:Option<Child>,pipes:Pipes}
+struct ProcessRuntime{descriptors:Option<Descriptors>}
+struct State{admission:Option<Admission>,processes:[ProcessRuntime;2],child:Option<Child>,pipes:Pipes}
 struct Group{owner:Space,child:Space,grant:Grant,pending:Option<d02::Request>,receipt:Option<ChildReceipt>,runtime:State}
 impl Group{
     fn child_key(&self)->u64{self.child.actor.id}
@@ -96,7 +97,7 @@ fn setup()->(Group,d02::Request){
         group:Identity{id:0x2000,generation:7},digest:[0x42;32]};
     (Group{owner:Space{actor:owner},child:Space{actor:child},
         grant:Grant{package_id:31,child_budget_ns:2_000_000},pending:None,receipt:None,
-        runtime:State{admission:None,descriptors:[None,Some(Descriptors{fail_close:false})],
+        runtime:State{admission:None,processes:[ProcessRuntime{descriptors:None},ProcessRuntime{descriptors:Some(Descriptors{fail_close:false})}],
             child:Some(Child{actor:child,request:req.request_id,digest:req.digest,released:false}),pipes:Pipes{closed:0}}},req)
 }
 #[test]
@@ -104,7 +105,7 @@ fn busy_turn_without_private_or_d02_custody_is_eagain(){
     let(mut g,req)=setup();g.runtime.child=None;
     assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
     assert!(g.pending.is_none()&&g.runtime.admission.is_none()&&g.receipt.is_none());
-    assert!(g.runtime.child.is_none()&&g.runtime.descriptors[1].is_none());
+    assert!(g.runtime.child.is_none()&&g.runtime.processes[1].descriptors.is_none());
     assert_eq!(g.runtime.pipes.closed,1);
 }
 #[test]
@@ -113,7 +114,7 @@ fn queued_request_keeps_exact_key_across_busy_turns(){
     for _ in 0..3{
         assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Retained));
         assert_eq!(g.pending,Some(req));assert_eq!(g.runtime.child,child);
-        assert!(g.runtime.descriptors[1].is_some());assert_eq!(g.runtime.pipes.closed,0);
+        assert!(g.runtime.processes[1].descriptors.is_some());assert_eq!(g.runtime.pipes.closed,0);
     }
 }
 #[test]
@@ -151,10 +152,10 @@ fn exact_completed_receipt_remains_idempotent_without_scheduler_access(){
 #[test]
 fn unaccepted_cleanup_failure_keeps_private_resources_owned(){
     let(mut g,req)=setup();g.runtime.child=None;
-    g.runtime.descriptors[1].as_mut().unwrap().fail_close=true;
+    g.runtime.processes[1].descriptors.as_mut().unwrap().fail_close=true;
     let child=g.runtime.child;
     assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Retained));
-    assert_eq!(g.runtime.child,child);assert!(g.runtime.descriptors[1].is_some());
+    assert_eq!(g.runtime.child,child);assert!(g.runtime.processes[1].descriptors.is_some());
     assert_eq!(g.runtime.pipes.closed,0);
 }
 '''

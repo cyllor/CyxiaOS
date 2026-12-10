@@ -1,0 +1,271 @@
+#![allow(dead_code)]
+extern crate self as cyxia_kernel_core;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+mod control_plane {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct Identity { pub id: u64, pub generation: u64 }
+    impl Identity { pub fn valid(self) -> bool { self.id != 0 && self.generation != 0 } }
+}
+mod frame_meta_v0199 {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct Owner { pub slot: u32, pub generation: u64 }
+}
+mod security {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Error { Invalid, Unauthorized, Stale, Busy, Conflict, Capacity }
+    pub mod memory {
+        pub use super::Error;
+        pub const PAGE_SIZE: u64 = 4096;
+        #[path = "ACTUAL_PROCESS_OWNER"]
+        pub mod process_owner;
+    }
+}
+use control_plane::Identity;
+use security::Error as SvcError;
+use security::memory::process_owner::OwnerBinding;
+const BUSINESS_FAULT: u32 = 1;
+fn fatal(_: u32) -> ! { panic!("unexpected native fatal") }
+static LIVE_EPOCH: AtomicU64 = AtomicU64::new(7);
+fn is_live_epoch(epoch: u64) -> bool { LIVE_EPOCH.load(Ordering::Acquire) == epoch }
+
+mod task_services {
+    use super::*;
+    mod owner_context {
+        use super::*;
+        pub const OWNER_SLOTS: usize = 16;
+        pub static CURRENT: AtomicUsize = AtomicUsize::new(0);
+        pub static ACTIVE: [AtomicU64; OWNER_SLOTS] = [const { AtomicU64::new(0) }; OWNER_SLOTS];
+        #[derive(Clone, Copy)]
+        pub struct Registered { pub binding: OwnerBinding, pub epoch: u64 }
+        #[derive(Clone, Copy)]
+        pub struct Registration { pub slot: usize, pub binding: OwnerBinding, pub epoch: u64 }
+        pub struct RegisteredRead { pub record: Registered, pub pin: Option<super::runtime_registry::ReadPin> }
+        impl core::ops::Deref for RegisteredRead {
+            type Target = Registered;
+            fn deref(&self) -> &Registered { &self.record }
+        }
+        pub fn parent() -> OwnerBinding {
+            OwnerBinding::new(Identity { id: 1, generation: 7 },
+                frame_meta_v0199::Owner { slot: 1, generation: 7 }, 4096, 1, 7).unwrap()
+        }
+        pub fn current() -> Result<(OwnerBinding, usize, u64), SvcError> {
+            let slot = CURRENT.load(Ordering::Acquire);
+            let binding = if slot == 0 { parent() } else { super::runtime_registry::read(slot)?.binding };
+            Ok((binding, 0, 7))
+        }
+        pub fn registered_binding(actor: Identity) -> Result<Option<OwnerBinding>, SvcError> {
+            if actor.id == 1 { return Ok(Some(parent())); }
+            for slot in super::runtime_registry::FIRST..OWNER_SLOTS {
+                if super::runtime_registry::mask() & (1 << slot) == 0 { continue; }
+                let record = super::runtime_registry::read(slot)?;
+                if record.binding.subject().id == actor.id { return Ok(Some(record.binding)); }
+            }
+            Ok(None)
+        }
+        pub fn authorize(actor: Identity) -> Result<(OwnerBinding, usize, u64), SvcError> {
+            let value = current()?;
+            if value.0.subject() != actor { return Err(SvcError::Unauthorized); }
+            Ok(value)
+        }
+        pub fn active_mask(slot: usize) -> u64 { ACTIVE[slot].load(Ordering::Acquire) }
+        pub fn with_selection<T>(token: Registration, f: impl FnOnce() -> T) -> Result<T, SvcError> {
+            let read = super::runtime_registry::read(token.slot)?;
+            if read.binding != token.binding { return Err(SvcError::Stale); }
+            let old = CURRENT.swap(token.slot, Ordering::AcqRel);
+            ACTIVE[token.slot].store(1, Ordering::Release);
+            let value = f();
+            ACTIVE[token.slot].store(0, Ordering::Release);
+            CURRENT.store(old, Ordering::Release);
+            drop(read);
+            Ok(value)
+        }
+    }
+    mod managed_roots {
+        use super::*;
+        #[derive(Clone, Copy)]
+        pub struct RootToken { pub binding: OwnerBinding, pub slot: usize, pub epoch: u64 }
+        impl RootToken {
+            pub fn binding(self) -> OwnerBinding { self.binding }
+            pub fn registry_slot(self) -> usize { self.slot }
+            pub fn epoch(self) -> u64 { self.epoch }
+        }
+        pub struct RootRetired { pub binding: OwnerBinding, pub slot: usize, pub epoch: u64 }
+        impl RootRetired {
+            pub fn matches(&self, binding: OwnerBinding, slot: usize, epoch: u64) -> bool {
+                self.binding == binding && self.slot == slot && self.epoch == epoch
+            }
+        }
+    }
+    mod tlb_requests {
+        use super::*;
+        pub static DRAINED: AtomicBool = AtomicBool::new(true);
+        pub static RESETS: AtomicUsize = AtomicUsize::new(0);
+        pub fn check_slot_drained(_: usize, _: OwnerBinding) -> Result<(), SvcError> {
+            if DRAINED.load(Ordering::Acquire) { Ok(()) } else { Err(SvcError::Busy) }
+        }
+        pub unsafe fn reset_drained_slot(_: usize) { RESETS.fetch_add(1, Ordering::Relaxed); }
+    }
+    mod stop_requests {
+        use super::*;
+        pub static DRAINED: AtomicBool = AtomicBool::new(true);
+        pub static RESETS: AtomicUsize = AtomicUsize::new(0);
+        pub fn check_slot_drained(_: usize, _: OwnerBinding) -> Result<(), SvcError> {
+            if DRAINED.load(Ordering::Acquire) { Ok(()) } else { Err(SvcError::Busy) }
+        }
+        pub unsafe fn reset_drained_slot(_: usize) { RESETS.fetch_add(1, Ordering::Relaxed); }
+    }
+    mod runtime_registry {
+        // ACTUAL_REGISTRY
+
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+            fn reset() {
+                for slot in &REGISTRY {
+                    assert_eq!(slot.gate.load(Ordering::Acquire), 0);
+                    assert_eq!(slot.root_readers.load(Ordering::Acquire), 0);
+                    slot.phase.store(EMPTY, Ordering::Relaxed);
+                    slot.serial.store(0, Ordering::Relaxed);
+                    slot.root_gone.store(false, Ordering::Relaxed);
+                    slot.root_started.store(false, Ordering::Relaxed);
+                    unsafe { *slot.record.get() = None; *slot.reserved_actor.get() = None; }
+                }
+                ADMISSION_HELD.store(false, Ordering::Relaxed);
+                LIVE_EPOCH.store(7, Ordering::Relaxed);
+                owner_context::CURRENT.store(0, Ordering::Relaxed);
+                for mask in &owner_context::ACTIVE { mask.store(0, Ordering::Relaxed); }
+                tlb_requests::DRAINED.store(true, Ordering::Relaxed);
+                stop_requests::DRAINED.store(true, Ordering::Relaxed);
+                tlb_requests::RESETS.store(0, Ordering::Relaxed);
+                stop_requests::RESETS.store(0, Ordering::Relaxed);
+            }
+            fn actor(id: u64) -> Identity { Identity { id, generation: 7 } }
+            fn root(reservation: &RuntimeReservation) -> managed_roots::RootToken {
+                managed_roots::RootToken {
+                    binding: OwnerBinding::new(reservation.actor(), reservation.frames(),
+                        (reservation.slot() as u64 + 1) * 4096, reservation.asid() as u16,
+                        reservation.incarnation()).unwrap(),
+                    slot: reservation.slot(), epoch: reservation.epoch(),
+                }
+            }
+            fn prepared(id: u64) -> PreparedRegistration {
+                let r = reserve_runtime(actor(id), 7).unwrap();
+                claim_root(&r).unwrap();
+                let root = root(&r);
+                complete_runtime(r, root).unwrap_or_else(|(_, e)| panic!("{e:?}"))
+            }
+            fn published(id: u64) -> Registration {
+                publish_runtime(prepared(id)).unwrap_or_else(|(_, e)| panic!("{e:?}"))
+            }
+            fn revoke(token: Registration) -> FinalizerToken {
+                let finalizer = begin_close(token).unwrap();
+                with_finalizer(&finalizer, || begin_root_reclaim(token.slot, token.binding)).unwrap().unwrap();
+                finalizer
+            }
+            fn proof(token: Registration) -> managed_roots::RootRetired {
+                managed_roots::RootRetired { binding: token.binding, slot: token.slot, epoch: token.epoch }
+            }
+
+            #[test]
+            fn duplicate_reserved_actor_and_capacity_are_bounded() {
+                reset();
+                let first = reserve_runtime(actor(2), 7).unwrap();
+                assert!(matches!(reserve_runtime(actor(2), 7), Err(SvcError::Conflict)));
+                let second = reserve_runtime(actor(3), 7).unwrap();
+                let third = reserve_runtime(actor(4), 7).unwrap();
+                assert!(matches!(reserve_runtime(actor(5), 7), Err(SvcError::Capacity)));
+                let serial = first.incarnation(); let slot = first.slot();
+                cancel_unused(first).unwrap_or_else(|(_, e)| panic!("{e:?}"));
+                let next = reserve_runtime(actor(5), 7).unwrap();
+                assert_eq!(next.slot(), slot); assert!(next.incarnation() > serial);
+                for held in [second, third, next] { cancel_unused(held).unwrap_or_else(|(_, e)| panic!("{e:?}")); }
+            }
+            #[test]
+            fn root_custody_prevents_unused_cancellation_until_rollback() {
+                reset();
+                let r = reserve_runtime(actor(2), 7).unwrap(); claim_root(&r).unwrap();
+                assert_eq!(claim_root(&r), Err(SvcError::Conflict));
+                let (r, error) = cancel_unused(r).err().unwrap(); assert_eq!(error, SvcError::Busy);
+                root_rolled_back(&r).unwrap();
+                cancel_unused(r).unwrap_or_else(|(_, e)| panic!("{e:?}"));
+                assert_eq!(mask(), 0);
+            }
+            #[test]
+            fn a_claimed_root_and_matching_incarnation_are_required() {
+                reset();
+                let r = reserve_runtime(actor(2), 7).unwrap(); let token = root(&r);
+                let (r, error) = complete_runtime(r, token).err().unwrap(); assert_eq!(error, SvcError::Stale);
+                claim_root(&r).unwrap();
+                let wrong = managed_roots::RootToken { epoch: 8, ..token };
+                let (r, error) = complete_runtime(r, wrong).err().unwrap(); assert_eq!(error, SvcError::Stale);
+                let p = complete_runtime(r, token).unwrap_or_else(|(_, e)| panic!("{e:?}"));
+                assert!(live(p.registration).is_err());
+                with_prepared(&p, || assert_eq!(owner_context::current().unwrap().0, token.binding)).unwrap();
+                let published = publish_runtime(p).unwrap_or_else(|(_, e)| panic!("{e:?}"));
+                assert_eq!(live(published), Ok(()));
+            }
+            #[test]
+            fn revoked_epoch_does_not_publish_prepared_root() {
+                reset(); let p = prepared(2); LIVE_EPOCH.store(8, Ordering::Release);
+                let (p, error) = publish_runtime(p).err().unwrap(); assert_eq!(error, SvcError::Stale);
+                assert!(live(p.registration).is_err());
+                let finalizer = cancel_prepared(p).unwrap_or_else(|(_, e)| panic!("{e:?}"));
+                assert_eq!(REGISTRY[finalizer.registration.slot - FIRST].phase.load(Ordering::Acquire), CLOSING);
+            }
+            #[test]
+            fn actual_root_reader_blocks_first_free_and_new_readers_stay_closed() {
+                reset(); let token = published(2); let pin = root_access(token.slot, token.binding).unwrap();
+                let finalizer = begin_close(token).unwrap(); assert!(live(token).is_err());
+                assert_eq!(with_finalizer(&finalizer, || begin_root_reclaim(token.slot, token.binding)).unwrap(), Err(SvcError::Busy));
+                assert!(matches!(root_access(token.slot, token.binding), Err(SvcError::Stale)));
+                drop(pin);
+                assert_eq!(with_finalizer(&finalizer, || begin_root_reclaim(token.slot, token.binding)).unwrap(), Ok(()));
+            }
+            #[test]
+            fn irq_pin_blocks_reuse_until_read_and_both_mailboxes_drain() {
+                reset(); let token = published(2); let mut finalizer = revoke(token); let proof = proof(token);
+                let old_irq = read(token.slot).unwrap();
+                assert_eq!(finish_retirement(&mut finalizer, &proof), Err(SvcError::Busy)); drop(old_irq);
+                stop_requests::DRAINED.store(false, Ordering::Release);
+                assert_eq!(finish_retirement(&mut finalizer, &proof), Err(SvcError::Busy));
+                assert_eq!(tlb_requests::RESETS.load(Ordering::Relaxed), 0);
+                stop_requests::DRAINED.store(true, Ordering::Release); tlb_requests::DRAINED.store(false, Ordering::Release);
+                assert_eq!(finish_retirement(&mut finalizer, &proof), Err(SvcError::Busy));
+                tlb_requests::DRAINED.store(true, Ordering::Release); finish_retirement(&mut finalizer, &proof).unwrap();
+                assert_eq!(tlb_requests::RESETS.load(Ordering::Relaxed), 1);
+                assert_eq!(stop_requests::RESETS.load(Ordering::Relaxed), 1);
+                let next = published(3); assert_eq!(next.slot, token.slot);
+                assert!(next.binding.asid_generation() > token.binding.asid_generation());
+                assert!(live(token).is_err()); assert!(root_access(token.slot, token.binding).is_err());
+                assert_eq!(finish_retirement(&mut finalizer, &proof), Err(SvcError::Stale));
+            }
+            #[test]
+            fn root_proof_identity_and_active_owner_are_required() {
+                reset(); let token = published(2); let mut finalizer = revoke(token);
+                let wrong = managed_roots::RootRetired { binding: owner_context::parent(), slot: token.slot, epoch: 7 };
+                assert_eq!(finish_retirement(&mut finalizer, &wrong), Err(SvcError::Stale));
+                owner_context::ACTIVE[token.slot].store(4, Ordering::Release);
+                assert_eq!(finish_retirement(&mut finalizer, &proof(token)), Err(SvcError::Busy));
+                owner_context::ACTIVE[token.slot].store(0, Ordering::Release);
+                finish_retirement(&mut finalizer, &proof(token)).unwrap();
+            }
+            #[test]
+            fn concurrent_duplicate_reservations_publish_only_one_slot() {
+                reset();
+                let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+                let jobs: Vec<_> = (0..4).map(|_| {
+                    let barrier = barrier.clone();
+                    std::thread::spawn(move || { barrier.wait(); reserve_runtime(actor(9), 7) })
+                }).collect();
+                let results: Vec<_> = jobs.into_iter().map(|job| job.join().unwrap()).collect();
+                assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+                for result in results {
+                    match result {
+                        Ok(r) => cancel_unused(r).unwrap_or_else(|(_, e)| panic!("{e:?}")),
+                        Err(e) => assert!(matches!(e, SvcError::Busy | SvcError::Conflict)),
+                    }
+                }
+            }
+        }
+    }
+}

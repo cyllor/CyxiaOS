@@ -150,6 +150,8 @@ def rust_constants(root: Path):
     # profile appears first in the Rust source and must not be inherited by
     # a broad field search or by treating one transition batch as capacity.
     selector = (r'const CAPACITY_PROFILE: DeploymentProfile = if cfg!\(feature = '
+                r'"v0303-group-arena-trial"\)\s*\{\s*'
+                r'DeploymentProfile::browser_group_capacity_trial_v3\(\)\s*\} else if cfg!\(feature = '
                 r'"v0303-browser-capacity-trial"\)\s*\{\s*'
                 r'DeploymentProfile::browser_capacity_trial_v2\(\)\s*\} else \{\s*'
                 r'DeploymentProfile::bounded_trial_v1\(\)\s*\};')

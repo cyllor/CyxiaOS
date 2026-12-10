@@ -8,7 +8,7 @@ suite's counted host seams. No native concurrency or hardware ACK is claimed.
 from pathlib import Path
 import unittest
 
-from tests.host.test_chromium_native_vm import NATIVE, block, execute
+from tests.host.test_chromium_native_vm import NATIVE, block, execute, adapt_vm_fixture_source
 from tests.host.test_parallel_vm_stop import source as vm_source
 
 
@@ -31,8 +31,20 @@ CASES = r'''
             // ACTUAL_PROCESS_PENDING
             fn fault(&mut self) { self.faults += 1; }
         }
+        // One-space selector seam; actual pool namespaces are tested separately.
+        struct FaultPool { inner: Vm<'static> }
+        impl FaultPool {
+            fn key_for_space(&self, space: Space) -> Result<u8, Errno> {
+                if space.actor == SPACE.actor && space.base == SPACE.base { Ok(0) }
+                else { Err(Errno::Stale) }
+            }
+            fn with_space<T>(&mut self, key: u8, operation: impl FnOnce(&mut Vm<'_>) -> Result<T, Errno>) -> Result<T, Errno> {
+                if key != 0 { return Err(Errno::Stale); }
+                operation(&mut self.inner)
+            }
+        }
         struct Group {
-            vm: Vm,
+            vm: FaultPool,
             owner: Space,
             linux: LinuxPending,
             parallel_faults: [Option<u64>; 2],
@@ -41,6 +53,7 @@ CASES = r'''
         const CAPTURED_ROOT: u64 = 0xb2_0000_0040_1000;
         impl Group {
             fn runtime_current_actor(&self) -> Identity { self.actor }
+            fn runtime_current_space(&self) -> Space { self.owner }
             fn runtime_authenticate(&self, root: u64) -> bool { root == CAPTURED_ROOT }
             fn runtime_child_shared(&self) -> bool { true }
             // ACTUAL_GROUP_FAULT
@@ -51,7 +64,7 @@ CASES = r'''
                 linux_mmap(0, 1, Protection::ReadWrite, false)));
             let context = current_fault(&v, address, true);
             (Group {
-                vm: v, owner: SPACE,
+                vm: FaultPool { inner: v }, owner: SPACE,
                 linux: LinuxPending { pending: None, faults: 0 },
                 parallel_faults: [None; 2],
                 actor: Identity { id: SPACE.actor.id + 1, generation: SPACE.actor.generation },
@@ -152,7 +165,9 @@ CASES = r'''
 
 def source():
     fault = PARALLEL.read_text()
-    cases = CASES.replace("// ACTUAL_GROUP_FAULT", "\n".join(
+    cases = CASES.replace("&mut group.vm)", "&mut group.vm.inner)").replace("group.vm.", "vm.")
+    cases = adapt_vm_fixture_source(cases).replace("vm.", "group.vm.inner.").replace("group.vm.inner.inner", "group.vm.inner")
+    cases = cases.replace("// ACTUAL_GROUP_FAULT", "\n".join(
         block(fault, signature) for signature in (
             "pub(super) fn parallel_fault(", "fn resume_parallel_fault(")))
     cases = cases.replace("// ACTUAL_PROCESS_PENDING", block(
@@ -174,8 +189,8 @@ class ParallelFaultLinuxCustodyTests(unittest.TestCase):
 
     def test_negative_control_generic_process_pending_deadlock_is_detected(self):
         actual = source()
-        old = "if !self.vm.jit_allows_entry(self.runtime_current_actor()) {"
-        new = "if self.linux.pending() || !self.vm.jit_allows_entry(self.runtime_current_actor()) {"
+        old = "let result = self.vm.with_space(as_key, |view| {"
+        new = "if self.linux.pending() { return Some(RunState::Runnable); } " + old
         self.assertEqual(actual.count(old), 1)
         result = self.run_case(actual.replace(old, new), "parallel-fault-linux-broad-pending",
             "parallel_fault_linux_unaccepted_call_")
@@ -185,7 +200,7 @@ class ParallelFaultLinuxCustodyTests(unittest.TestCase):
     def test_negative_control_linux_stop_theft_is_detected(self):
         actual = source()
         original = block(NATIVE.read_text(), "pub(super) fn mutation_stop(")
-        changed = original.replace("if self.pending_vm_stop.is_some() {", "if false {")
+        changed = original.replace("if self.header.pending_vm_stop.is_some() {", "if false {")
         self.assertNotEqual(original, changed)
         self.assertEqual(actual.count(original), 1)
         result = self.run_case(actual.replace(original, changed), "parallel-fault-linux-stop-theft",

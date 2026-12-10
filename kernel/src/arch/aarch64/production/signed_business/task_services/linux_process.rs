@@ -63,18 +63,27 @@ pub(super) struct Process {
     pending: Option<PendingCall>,
     exit_code: Option<u8>,
     vm_reclaimed: bool,
+    report_owner: bool,
 }
 
 impl Process {
     /// Perform every fallible registration check before Vm::prepare allocates
     /// frames. This owner is still unpublished and cannot enter EL0.
     pub(super) fn new(package: VerifiedLinuxPackage, space: Space) -> Result<Self, Error> {
+        Self::new_kind(package,space,true)
+    }
+    #[cfg(feature="v0303-group-arena-trial")]
+    pub(super) fn new_child(package:VerifiedLinuxPackage,space:Space)->Result<Self,Error>{
+        Self::new_kind(package,space,false)
+    }
+    fn new_kind(package:VerifiedLinuxPackage,space:Space,report_owner:bool)->Result<Self,Error>{
         let root_asid = space.root() | u64::from(space.asid) << 48;
         let registration =
             Registration::new(package, space.actor, root_asid).map_err(|_| Error::Denied)?;
         let binding = registration
             .authenticate(space.actor, root_asid)
             .ok_or(Error::Denied)?;
+        if report_owner {
         for value in &REPORT {
             value.store(0, Ordering::Relaxed);
         }
@@ -87,6 +96,7 @@ impl Process {
         write(4, space.actor.generation);
         write(8, u64::MAX);
         write(2, 1);
+        }
         Ok(Self {
             registration,
             binding,
@@ -95,6 +105,7 @@ impl Process {
             pending: None,
             exit_code: None,
             vm_reclaimed: false,
+            report_owner,
         })
     }
 
@@ -114,7 +125,7 @@ impl Process {
     pub(super) fn allocate_vm_request_id(&mut self) -> Result<u64, LinuxError> {
         let request_id = self.request_id.checked_add(1).ok_or(LinuxError::NoMemory)?;
         self.request_id = request_id;
-        write(11, request_id);
+        if self.report_owner { write(11, request_id); }
         Ok(request_id)
     }
 
@@ -152,8 +163,8 @@ impl Process {
             .registration
             .authenticate(space.actor, captured_root)
             .unwrap_or_else(|| fatal(BUSINESS_FAULT));
-        write(2, 2);
-        count(5);
+        if self.report_owner { write(2, 2); }
+        if self.report_owner { count(5); }
         // The protected binding is checked before the decoder can inspect x8.
         let decoded = self
             .binding
@@ -223,7 +234,7 @@ impl Process {
             self.close();
             return Some(RunState::Exited);
         }
-        count(7);
+        if self.report_owner { count(7); }
         let result = vm.linux_vm(space, deadline_ns, pending.request_id, pending.call);
         observe_vm(2, &result);
         let value = match result {
@@ -249,7 +260,7 @@ impl Process {
     }
 
     pub(super) fn fault(&self) {
-        count(6);
+        if self.report_owner { count(6); }
     }
 
     pub(super) fn observe_dispatch(
@@ -269,18 +280,26 @@ impl Process {
         DIAGNOSTIC[5].store(if settled { 1 } else { 2 }, Ordering::Release);
     }
 
+    pub(super) fn exit_native(&mut self, code: u8) -> u8 {
+        // Decoder/authentication failure may already own the terminal code.
+        // A later native retirement turn must not replace it with stale x0.
+        let terminal = *self.exit_code.get_or_insert(code);
+        self.close();
+        terminal
+    }
+
     pub(super) fn close(&mut self) {
         self.registration.retire();
-        write(8, u64::from(*self.exit_code.get_or_insert(125)));
-        write(2, 3);
+        let code=*self.exit_code.get_or_insert(125);
+        if self.report_owner { write(8, u64::from(code)); write(2, 3); }
     }
 
     /// Called only after native pending/BBM/physical and anonymous-table
     /// retirement returned. Fixed pinned image/root arenas are not heap pages.
     pub(super) fn vm_retired(&mut self, vm: &vm::Vm) {
         let (physical, reservations) = vm.linux_retirement_usage();
-        write(9, physical);
-        write(10, reservations);
+        if self.report_owner { write(9, physical); }
+        if self.report_owner { write(10, reservations); }
         if physical != 0 || reservations != 0 {
             fatal(BUSINESS_FAULT);
         }
@@ -300,6 +319,6 @@ impl Process {
         {
             fatal(BUSINESS_FAULT);
         }
-        write(2, 4);
+        if self.report_owner { write(2, 4); }
     }
 }

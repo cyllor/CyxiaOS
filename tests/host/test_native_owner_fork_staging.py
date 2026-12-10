@@ -1,7 +1,8 @@
 """Execute actual fork/exec memory phases with counted work and admission seams.
 
-Production runtime_launch, exec/fork fixed-page copying, fork_start and fork_retire are
-extracted on every run. This proves retained request/cursor ordering and work
+Production runtime_launch, exec/fork fixed-page copying and scoped VM lookup are
+extracted on every run. VmPool fork/retire are explicit counted seams; their
+implementation is tested by the pool suite. This proves retained request/cursor ordering and work
 bounds, not that a target turn finishes within its unchanged D01 reservation.
 """
 import os
@@ -28,16 +29,12 @@ def source(runtime=None, fork=None):
     replacements = {
         "// ACTUAL_GROUP_METHODS": "\n".join(block(runtime, signature) for signature in (
             "pub(super) fn runtime_launch(", "fn runtime_launch_memory_step(", "fn runtime_space_call<",
-            "fn runtime_exec_memory_step(",
-        )),
-        "// ACTUAL_VM_METHODS": "\n".join(block(fork, signature) for signature in (
-            "pub(in super::super) fn fork_start(", "pub(in super::super) fn fork_pending(",
-            "pub(in super::super) fn fork_retire(", "pub(in super::super) fn fork_registration(",
+            "fn runtime_exec_memory_step(", "fn runtime_fixed_writable(",
         )),
         "// ACTUAL_RECORDS": "\n".join(block(runtime, signature, True) for signature in (
             "pub(super) struct Descriptor {", "enum Mode {", "struct Child {", "struct LaunchPreparation {",
             "enum ExecPhase {", "struct ExecPreparation {",
-        )) + "\n" + block(fork, "enum Phase {", True),
+        )),
         "// ACTUAL_CONSTANTS": declaration(business, "IMAGE_BYTES") + "\n"
             + declaration(image, "ROLE_STACK_BYTES") + "\n"
             + "\n".join(declaration(runtime, name) for name in (

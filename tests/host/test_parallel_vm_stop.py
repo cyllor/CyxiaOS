@@ -6,7 +6,7 @@ hardware SGIs, native CPU concurrency or a Chromium workload.
 from pathlib import Path
 import unittest
 
-from tests.host.test_chromium_native_vm import NATIVE, block, execute
+from tests.host.test_chromium_native_vm import NATIVE, block, execute, adapt_vm_fixture_source
 from tests.host.test_native_jit_owner import source as jit_source
 
 
@@ -236,13 +236,10 @@ CASES = r'''
 def source():
     actual = jit_source()
     native = NATIVE.read_text()
-    actual = actual.replace("    impl Vm {", "    impl Vm {\n" + "\n".join(
+    actual = actual.replace("    impl Vm<'_> {", "    impl Vm<'_> {\n" + "\n".join(
         block(native, signature) for signature in (
             "pub(super) fn mutation_stop(", "pub(super) fn mutation_resume(")), 1)
-    if "pending_vm_stop:" in native:
-        actual = actual.replace("                pending_protect: None,",
-            "                pending_protect: None,\n                pending_vm_stop: None,", 1)
-    return actual.replace("mod tests {", "mod tests {\n" + CASES, 1)
+    return actual.replace("mod tests {", "mod tests {\n" + adapt_vm_fixture_source(CASES), 1)
 
 
 class ParallelVmStopTests(unittest.TestCase):

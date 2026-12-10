@@ -3,6 +3,16 @@
 use super::group_custody::Custody;
 use super::*;
 
+#[cfg(feature = "v0303-group-arena-trial")]
+#[path = "parallel/arena.rs"]
+mod arena;
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(in super::super) use arena::{drive, observe, retire_child, wake};
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) const CONTEXT_SLOTS: usize = 3;
+#[cfg(not(feature = "v0303-group-arena-trial"))]
+pub(super) const CONTEXT_SLOTS: usize = 2;
+
 static CUSTODY: Custody = Custody::new();
 static ENTERED: AtomicU64 = AtomicU64::new(0);
 #[used]
@@ -11,7 +21,7 @@ static REPORT: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
 pub(in super::super) const METADATA_BYTES: usize = core::mem::size_of::<Custody>()
     + core::mem::size_of::<AtomicU64>()
     + core::mem::size_of_val(&REPORT)
-    + core::mem::size_of::<[Option<u64>; 2]>();
+    + core::mem::size_of::<[Option<u64>; CONTEXT_SLOTS]>();
 
 fn actor(epoch: u64) -> Identity {
     let key = thread(GROUP_CPU, epoch);
@@ -22,12 +32,17 @@ fn actor(epoch: u64) -> Identity {
 }
 
 pub(in super::super) fn owns(key: ObjectKey) -> bool {
-    prepared(key.generation)
+    #[cfg(feature = "v0303-group-arena-trial")]
+    return prepared(key.generation) && native_runtime::published_actor(Identity {
+        id: key.id, generation: key.generation,
+    });
+    #[cfg(not(feature = "v0303-group-arena-trial"))]
+    { prepared(key.generation)
         && (key == thread(GROUP_CPU, key.generation)
             || is_child(Identity {
                 id: key.id,
                 generation: key.generation,
-            }))
+            })) }
 }
 
 fn access<T>(f: impl FnOnce(&mut Group) -> T) -> Option<T> {
@@ -50,6 +65,7 @@ fn finish<T>(mut f: impl FnMut(&mut Group) -> T) -> T {
     }
 }
 
+#[cfg(not(feature = "v0303-group-arena-trial"))]
 pub(in super::super) fn wake(epoch: u64) {
     if !prepared(epoch) || CUSTODY.closed() {
         return;
@@ -83,7 +99,7 @@ impl Turn {
     /// the now-terminal parent in that interval. Existing context loans and
     /// stop receipts remain owned until their actual return and final drain.
     fn complete(index: usize, state: RunState, code: i32, entered: bool, continued: bool) -> Self {
-        if index == 0 && state == RunState::Exited {
+        if !cfg!(feature = "v0303-group-arena-trial") && index == 0 && state == RunState::Exited {
             CUSTODY.close();
         }
         Self {
@@ -104,16 +120,18 @@ impl Turn {
     }
 }
 
+#[cfg(not(feature = "v0303-group-arena-trial"))]
 enum Preparation {
     Complete(Turn),
     Enter {
-        tables: fixed_tables::Root,
+        tables: RootProvenance,
         shared: bool,
         registration: owner_context::Registration,
         tracked: bool,
     },
 }
 
+#[cfg(not(feature = "v0303-group-arena-trial"))]
 pub(in super::super) fn drive(
     slot: usize,
     key: ObjectKey,
@@ -167,6 +185,7 @@ pub(in super::super) fn drive(
     turn
 }
 
+#[cfg(not(feature = "v0303-group-arena-trial"))]
 fn drive_context(
     index: usize,
     slot: usize,
@@ -222,9 +241,8 @@ fn drive_context(
             let validate = || with_static_table_ledger(|ledger| tables.validate_for_enter(ledger));
             #[cfg(feature = "v0303-native-fork-vm-trial")]
             let validated = if !shared {
-                let child = group
-                    .vm
-                    .fork_registration()
+                let child = group.vm.legacy_child_key()
+                    .and_then(|key| group.vm.registration(key).ok())
                     .unwrap_or_else(|| fatal(BUSINESS_FAULT));
                 owner_context::with_registration(child, validate).and_then(core::convert::identity)
             } else {
@@ -242,21 +260,23 @@ fn drive_context(
             #[allow(unused_mut)]
             let mut tracked = shared;
             if shared {
-                match group.observe_owner_enter(tables, context) {
+                match group.observe_owner_enter(tables.fixed().unwrap_or_else(|| fatal(BUSINESS_FAULT)), context) {
                     Ok(()) => (),
                     Err(SvcError::Busy) => return Preparation::Complete(Turn::pending()),
                     Err(_) => fatal(BUSINESS_FAULT),
                 }
             } else {
                 #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
-                if slot != tables.slot() {
+                if tables.fixed().is_none_or(|root| slot != root.slot()) {
                     fatal(BUSINESS_FAULT);
                 }
                 #[cfg(feature = "v0303-native-fork-vm-trial")]
-                if let Some(child) = group.vm.fork_registration() {
+                if let Some(child_key) = group.vm.legacy_child_key() {
+                    let child = group.vm.registration(child_key).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     let result = owner_context::with_registration(child, || {
                         let (_, cpu, generation) = owner_context::authorize(group.child.actor)?;
-                        group.vm.fork_observe_enter(cpu, generation)
+                        group.vm.with_space(child_key, |view| Ok(view.observe_enter(cpu, generation)))
+                            .map_err(vm_service_error)?
                     });
                     match result {
                         Ok(Ok(())) => (),
@@ -313,7 +333,9 @@ fn drive_context(
         if !shared && tracked {
             owner_context::with_registration(registration, || -> Result<(), SvcError> {
                 let (binding, cpu, generation) = owner_context::authorize(group.child.actor)?;
-                group.vm.fork_observe_stopped(cpu, generation)?;
+                let child_key = group.vm.legacy_child_key().ok_or(SvcError::Stale)?;
+                group.vm.with_space(child_key, |view| Ok(view.observe_stopped(cpu, generation)))
+                    .map_err(vm_service_error)??;
                 stop_requests::returned(binding, generation, stopped.root_asid)
             })
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT))
@@ -358,7 +380,7 @@ fn drive_context(
 fn enter_detached(
     slot: usize,
     context: &mut user::Context,
-    tables: fixed_tables::Root,
+    tables: RootProvenance,
     exec: signed_exec_trap::Execution,
     deadline: u64,
     tracked: bool,
@@ -404,14 +426,17 @@ fn enter_detached(
     }
 }
 
+#[cfg(not(feature = "v0303-group-arena-trial"))]
 pub(in super::super) fn observe(
-    epoch: u64,
+    key: ObjectKey,
     reserved: u64,
     cost: u64,
     finished: u64,
     ok: bool,
     continued: bool,
 ) {
+    let epoch = key.generation;
+    if key != thread(GROUP_CPU, epoch) { return; }
     let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let _ = access(|group| {
@@ -425,7 +450,9 @@ pub(in super::super) fn observe(
     });
 }
 
-pub(in super::super) fn retire_child(epoch: u64, code: i32) {
+#[cfg(not(feature = "v0303-group-arena-trial"))]
+pub(in super::super) fn retire_child(key: ObjectKey, code: i32) {
+    let epoch = key.generation;
     let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     finish(|group| {
@@ -448,6 +475,14 @@ pub(in super::super) fn retire(epoch: u64) {
     }
     let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    #[cfg(feature = "v0303-group-arena-trial")]
+    loop {
+        // Admission is closed and every architectural context loan returned.
+        // Real outstanding D01/D02 obligations still block finalization.
+        if finish(|group| group.runtime_arena_shutdown_step(125)) { break; }
+        poll_later();
+    }
+    #[cfg(not(feature = "v0303-group-arena-trial"))]
     finish(|group| {
         group.runtime_select(0, 0);
         group.retire();
@@ -455,10 +490,23 @@ pub(in super::super) fn retire(epoch: u64) {
     REPORT[7].store(CUSTODY.outstanding(), Ordering::Release);
 }
 
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(in super::super) fn root_retirement_complete(task: ObjectKey) -> bool {
+    if !CUSTODY.closed() || CUSTODY.outstanding() != 0 { return false; }
+    let Ok(token) = owner_context::registration(actor(task.generation)) else { return false; };
+    let Ok(_active) = owner_context::activate(token) else { return false; };
+    finish(|group| group.runtime_root_retired(task))
+}
+
 pub(in super::super) fn retirement_complete(epoch: u64) {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    { let _ = epoch; return; }
+    #[cfg(not(feature = "v0303-group-arena-trial"))]
+    {
     let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     finish(|group| group.finish_linux_retirement());
+    }
 }
 
 /// Group retirement has released its foreground before the worker clears
@@ -467,11 +515,25 @@ pub(in super::super) fn retirement_complete(epoch: u64) {
 pub(in super::super) fn clear_parent_root(holder: Identity, tables: fixed_tables::Root) {
     let token = owner_context::registration(holder).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    #[cfg(feature = "v0303-group-arena-trial")]
+    {
+        finish(|group| {
+            if group.owner.tables.is_some() {
+                clear_fixed_root(tables);
+                group.owner.tables = None;
+            }
+        });
+        return;
+    }
+    #[cfg(not(feature = "v0303-group-arena-trial"))]
     clear_fixed_root(tables);
 }
 
 impl Group {
     pub(super) fn parallel_fault(&mut self, context: &user::Context, captured_root: u64) -> bool {
+        #[cfg(feature = "v0303-group-arena-trial")]
+        let index = self.runtime_current_context_key().map(|key| key.slot()).unwrap_or(CONTEXT_SLOTS);
+        #[cfg(not(feature = "v0303-group-arena-trial"))]
         let index = usize::from(self.runtime_current_actor() != self.owner.actor);
         if index >= self.parallel_faults.len() || !self.runtime_authenticate(captured_root) {
             return false;
@@ -487,54 +549,48 @@ impl Group {
     /// the original faulting instruction until every peer's stop is captured.
     /// Do not re-enter a faulting context through an outstanding stop gate.
     fn resume_parallel_fault(&mut self, context: &user::Context) -> Option<RunState> {
+        #[cfg(feature = "v0303-group-arena-trial")]
+        let index = self.runtime_current_context_key().map(|key| key.slot()).unwrap_or(CONTEXT_SLOTS);
+        #[cfg(not(feature = "v0303-group-arena-trial"))]
         let index = usize::from(self.runtime_current_actor() != self.owner.actor);
         let root = self.parallel_faults.get(index).copied().flatten()?;
         if !self.runtime_authenticate(root) {
             return Some(RunState::Exited);
         }
-        let shared = index == 0 || self.runtime_child_shared();
-        if !shared {
-            self.parallel_faults[index] = None;
-            #[cfg(feature = "v0303-native-fork-vm-trial")]
-            if let Some(registration) = self.vm.fork_registration() {
-                let handled = owner_context::with_registration(registration, || {
-                    self.vm.fault(self.child, context)
-                })
-                .unwrap_or(false);
-                return Some(if handled {
-                    RunState::Runnable
-                } else {
-                    self.runtime_queue_child_exit(139)
-                });
-            }
+        let space = self.runtime_current_space();
+        let Some(as_key) = self.vm.key_for_space(space).ok() else {
             return Some(RunState::Exited);
-        }
-        // Process::pending also retains an unaccepted syscall waiting for
-        // this fault's stop. Blocking its owner on that waiter would deadlock.
-        // mutation_stop below checks the VM's actual pending_vm_stop custody;
-        // an accepted Linux mutation still excludes this fault until complete.
-        if !self.vm.jit_allows_entry(self.runtime_current_actor()) {
-            return Some(RunState::Runnable);
-        }
-        match self.vm.mutation_stop() {
-            Ok(true) => (),
-            Ok(false) | Err(Errno::Again) => return Some(RunState::Runnable),
-            Err(_) => return Some(RunState::Exited),
-        }
-        let handled = self.vm.fault(self.owner, context);
-        match self.vm.mutation_resume() {
-            Ok(()) => (),
+        };
+        // The original fault and exact AS incarnation retain the stop request.
+        // A pending syscall has independent custody; do not lose this fault
+        // just because another metadata caller temporarily owns the window.
+        let result = self.vm.with_space(as_key, |view| {
+            if !view.jit_allows_entry(space.actor) { return Err(Errno::Again); }
+            match view.mutation_stop()? {
+                true => (),
+                false => return Err(Errno::Again),
+            }
+            let handled = view.fault(space, context);
+            view.mutation_resume()?;
+            Ok(handled)
+        });
+        let handled = match result {
+            Ok(handled) => handled,
             Err(Errno::Again) => return Some(RunState::Runnable),
-            Err(_) => return Some(RunState::Exited),
-        }
+            Err(_) => false,
+        };
         self.parallel_faults[index] = None;
         if handled {
-            self.linux.fault();
+            #[cfg(feature = "v0303-group-arena-trial")]
+            self.runtime_linux_mut().fault();
+            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            if index == 0 || self.runtime_child_shared() { self.linux.fault(); }
+            return Some(RunState::Runnable);
         }
-        Some(if handled {
-            RunState::Runnable
-        } else {
-            RunState::Exited
-        })
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if index != 0 || cfg!(feature = "v0303-group-arena-trial") {
+            return Some(self.runtime_queue_child_exit(139));
+        }
+        Some(RunState::Exited)
     }
 }

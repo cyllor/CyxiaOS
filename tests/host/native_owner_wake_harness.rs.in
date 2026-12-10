@@ -42,6 +42,11 @@ mod user {
 struct Identity{id:u64,generation:u64}
 #[derive(Clone,Copy)]
 struct Space{actor:Identity}
+mod vm {
+    // ACTUAL_AS_KEY
+    // Explicit fixture enrollment seam; production minting stays in VmPool.
+    pub fn enrolled_key()->AddressSpaceKey{AddressSpaceKey{slot:0,generation:7}}
+}
 mod native_owner {
     use super::*;
     const WORDS:usize=512;
@@ -54,12 +59,13 @@ mod native_owner {
             context.simd=std::array::from_fn(|i|[i as u64,!(i as u64)]);
             context.pc=0x4000;context.sp=0x8000;context.tpidr_el0=0x9000;
             self.pending=Some(Pending{message:std::array::from_fn(|i|i as u64^0xa5a5),
-                context,actor,root:0x10_0000,vm_key:0x77});
+                context,actor,root:0x10_0000,vm_key:0x77,space:vm::enrolled_key(),session:19,completed:false});
         }
         fn snapshot(&self)->Vec<u64>{
             let Some(p)=&self.pending else{return Vec::new()};
             let mut words=p.message.to_vec();
             words.extend([p.actor.id,p.actor.generation,p.root,p.vm_key]);
+            words.extend([p.space.slot() as u64,p.space.generation(),p.session,u64::from(p.completed)]);
             words.extend(p.context.regs);
             words.extend([p.context.pc,p.context.status,p.context.sp,p.context.esr,p.context.far,
                 p.context.kind,p.context.tpidr_el0,p.context.fpcr,p.context.fpsr]);
@@ -87,10 +93,12 @@ struct Lease{ready:bool}
 impl Lease{fn ready(&self,_:&Pipes)->Result<bool,i32>{Ok(self.ready)}}
 struct Operation{lease:Lease}
 struct Pipes;
+struct ContextRuntime{
+    wait:Option<Wait>,wake_result:Option<i64>,pipe_operation:Option<Operation>,signal_resume:bool,
+    signals:Signals,signal_stopped:bool,exit_pending:bool,
+}
 struct Runtime{
-    waits:[Option<Wait>;2],wake_result:[Option<i64>;2],child:Option<Child>,pipes:Pipes,
-    pipe_operations:[Option<Operation>;2],parent_exited:bool,signal_resume:[bool;2],
-    signals:[Signals;2],signal_stopped:[bool;2],exit_pending:[bool;2],exec:Option<Exec>,
+    contexts:[ContextRuntime;2],child:Option<Child>,pipes:Pipes,parent_exited:bool,exec:Option<Exec>,
 }
 struct Group{
     owner:Space,child:Space,native_owner:native_owner::State,linux:Linux,runtime:Runtime,
@@ -102,7 +110,7 @@ impl Group{
     fn runtime_futex_key(&self,_:Space,_:u64,_:bool)->Result<FutexKey,RuntimeError>{Ok(FutexKey{root:1})}
     fn runtime_user_write(&self,_:Space,_:u64,_:&[u8])->Result<(),RuntimeError>{Ok(())}
     fn runtime_cancel_wait(&mut self,index:usize,result:i64){
-        self.runtime.waits[index]=None;self.runtime.wake_result[index]=Some(result);
+        self.runtime.contexts[index].wait=None;self.runtime.contexts[index].wake_result=Some(result);
     }
     // ACTUAL_METHODS
 }
@@ -123,10 +131,9 @@ fn setup()->Group{
         child:Space{actor:Identity{id:0x120,generation:7}},native_owner:native_owner::State::new(),
         linux:Linux{pending:None},receipt:Some(ChildReceipt{request_id:9,digest:[0x42;32],terminal:None}),
         child_sleep:None,join:None,
-        runtime:Runtime{waits:[None;2],wake_result:[None;2],child:Some(Child{mode:Mode::Thread,
-            released:true,reaped:false}),pipes:Pipes,pipe_operations:[None,None],parent_exited:false,
-            signal_resume:[false;2],signals:[Signals{ready:false},Signals{ready:false}],
-            signal_stopped:[false;2],exit_pending:[false;2],exec:None},
+        runtime:Runtime{contexts:std::array::from_fn(|_|ContextRuntime{wait:None,wake_result:None,
+            pipe_operation:None,signal_resume:false,signals:Signals{ready:false},signal_stopped:false,exit_pending:false}),
+            child:Some(Child{mode:Mode::Thread,released:true,reaped:false}),pipes:Pipes,parent_exited:false,exec:None},
     }
 }
 fn actor_key(index:usize)->ObjectKey{if index==0{thread(2,7)}else{key(0x120)}}
@@ -185,14 +192,14 @@ fn endpoint_pending_keeps_complete_request_and_context_for_each_actor(){
 fn completed_wait_replies_survive_busy_until_both_exact_grants_settle(){
     let mut g=setup();let parent=start(0);let child=start(1);
     for index in 0..2{
-        g.runtime.waits[index]=Some(Wait::Futex{address:0x1000,key:FutexKey{root:1},bitset:1,deadline:Some(1)});
+        g.runtime.contexts[index].wait=Some(Wait::Futex{address:0x1000,key:FutexKey{root:1},bitset:1,deadline:Some(1)});
     }
     g.wake();assert_active(parent);assert_active(child);
-    assert!(g.runtime.waits.iter().all(Option::is_none));
-    assert_eq!(g.runtime.wake_result,[Some(-110);2]);
+    assert!(g.runtime.contexts.iter().all(|row|row.wait.is_none()));
+    assert_eq!([g.runtime.contexts[0].wake_result,g.runtime.contexts[1].wake_result],[Some(-110);2]);
     settle(parent,RunState::Blocked);settle(child,RunState::Blocked);
     assert!(dispatch(0).is_none()&&dispatch(1).is_none());
-    g.wake();assert_eq!(g.runtime.wake_result,[Some(-110);2]);
+    g.wake();assert_eq!([g.runtime.contexts[0].wake_result,g.runtime.contexts[1].wake_result],[Some(-110);2]);
     assert_eq!(dispatch(0).unwrap().thread,parent.thread);
     assert_eq!(dispatch(1).unwrap().thread,child.thread);
 }
@@ -202,15 +209,15 @@ fn lock_miss_retains_every_persistent_pending_record(){
     for index in 0..2{
         let mut g=setup();let actor=if index==0{g.owner.actor}else{g.child.actor};
         g.native_owner=native_owner::queued(actor);g.linux.pending=Some(pending_vm());
-        g.runtime.wake_result[index]=Some(1234);
+        g.runtime.contexts[index].wake_result=Some(1234);
         let before=native_owner::snapshot(&g.native_owner);
         LOCK.set(false);g.wake();
         assert_eq!(native_owner::snapshot(&g.native_owner),before);
-        assert_eq!(g.linux.pending,Some(pending_vm()));assert_eq!(g.runtime.wake_result[index],Some(1234));
+        assert_eq!(g.linux.pending,Some(pending_vm()));assert_eq!(g.runtime.contexts[index].wake_result,Some(1234));
         assert!(dispatch(0).is_none()&&dispatch(1).is_none());
         LOCK.set(true);g.wake();
         assert_eq!(native_owner::snapshot(&g.native_owner),before);
-        assert_eq!(g.runtime.wake_result[index],Some(1234));
+        assert_eq!(g.runtime.contexts[index].wake_result,Some(1234));
         assert_eq!(dispatch(index).unwrap().thread,actor_key(index));
     }
 }
@@ -242,14 +249,14 @@ fn join_keeps_original_reply_and_unready_state_until_parent_wakes(){
 #[test]
 fn missing_exited_and_stale_clock_objects_are_still_fatal(){
     for case in 0..3{
-        let mut g=setup();g.runtime.wake_result[1]=Some(66);
+        let mut g=setup();g.runtime.contexts[1].wake_result=Some(66);
         match case{
             0=>{with_scheduler(|s|s.remove(g.child_key()).unwrap());g.runtime.child=None;g.receipt=None;},
             1=>{let child=start(1);settle(child,RunState::Exited);},
             2=>NOW.set(0),_=>unreachable!(),
         }
         let failed=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.wake()));
-        assert!(failed.is_err(),"case {case}");assert_eq!(g.runtime.wake_result[1],Some(66));
+        assert!(failed.is_err(),"case {case}");assert_eq!(g.runtime.contexts[1].wake_result,Some(66));
     }
 }
 

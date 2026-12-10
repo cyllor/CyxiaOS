@@ -5,7 +5,7 @@ workload qualification. The expanded deployment remains an opt-in experiment.
 """
 import unittest
 
-from tests.host.test_chromium_native_vm import execute, harness_source
+from tests.host.test_chromium_native_vm import execute, harness_source, adapt_vm_fixture_source
 
 
 CASES = r'''
@@ -218,7 +218,7 @@ CASES = r'''
 
 class ExpandedNativeVmTests(unittest.TestCase):
     def test_actual_expanded_native_owner_with_small_transition_batches(self):
-        source = harness_source().replace("mod tests {", "mod tests {\n" + CASES, 1)
+        source = harness_source().replace("mod tests {", "mod tests {\n" + adapt_vm_fixture_source(CASES), 1)
         result = execute(source, "expanded", filters=("expansion_",),
                          features=("v0303-browser-vm-trial", "v0303-browser-capacity-trial"),
                          extra_inputs=(__import__("pathlib").Path(__file__),))

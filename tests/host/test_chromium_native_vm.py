@@ -68,8 +68,24 @@ def cfg_declaration(source, name, condition):
     return found[0]
 
 
+def adapt_vm_fixture_source(source):
+    """Migrate test setup/observations only; never rewrite production bodies."""
+    state = block(NATIVE.read_text(), "pub(super) struct VmState {")
+    fields = re.findall(r"(?m)^\s*(\w+):", state)
+    source = re.sub(r"\b(v|vm)\.used\s*=\s*(\d+);", r"pool::fill_receipts(&mut \1.receipts, \2);", source)
+    source = re.sub(r"\b(v|vm)\.used\b", r"\1.receipts.completed().count()", source)
+    source = re.sub(r"\b(v|vm)\.permissions\[([^\]]+)\]", r"\1.regions.permissions(\2)", source)
+    source = re.sub(r"\b(v|vm)\.backing_leases\[([^\]]+)\]", r"\1.regions.backing(\2)", source)
+    source = re.sub(r"\b(v|vm)\.receipts\[([^\]]+)\]\.unwrap\(\)", r"\1.receipts.completed().nth(\2).unwrap()", source)
+    source = re.sub(r"\b(v|vm)\.budget\s*=\s*(VmBudget::new\([\s\S]*?\.unwrap\(\));", r"\1.budget = Box::leak(Box::new(\2));", source)
+    source = re.sub(r"\b(v|vm)\.(" + "|".join(fields) + r")\b(?!\s*\()", r"\1.header.\2", source)
+    source = re.sub(r"(->\s*\(?\s*)Vm\b(?!<)", r"\1Vm<'static>", source)
+    return source
+
+
 def harness_source():
     native = NATIVE.read_text()
+    pool = (NATIVE.parent / "task_vm/pool.rs").read_text()
     services = SERVICES.read_text()
     frame_meta = (CORE / "frame_meta_v0199.rs").read_text()
     geometry = (CORE / "control_plane/pie_image_v0199/placement.rs").read_text()
@@ -77,6 +93,7 @@ def harness_source():
         "pub(super) fn possesses(", "pub(super) fn contains(", "fn slot(",
         "fn region(", "fn retry(", "fn record(", "fn active_pages(",
         "fn reserve_receipt(", "fn reserve_completion(", "fn available(", "fn choose(",
+        "fn cancel_memory_without_custody(",
         "fn subject(", "fn browser_trial(", "fn usage(", "fn preflight_budget(",
         "fn asid(", "fn live(", "pub(super) fn observe_enter(", "pub(super) fn observe_stopped(", "fn acknowledge_targets(",
         "fn begin_execution_fence(", "fn finish_execution_fence(", "fn cancel_unpublished_execution_fence(",
@@ -126,7 +143,7 @@ def harness_source():
             *(block(native, signature, True) for signature in (
                 "struct Frame {", "struct Mapping {", "impl Mapping {", "struct PageState {",
                 "enum Operation {", "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
-                "pub(super) struct Vm {")),
+                "pub(super) struct VmState {", "pub(super) struct VmHeader {", "pub(super) struct Vm<'a> {")),
             declaration(native, "Region", "type"),
             declaration(native, "PageStates", "type"),
         ]),
@@ -136,8 +153,11 @@ def harness_source():
             block(services, "fn selector("), block(services, "fn check_selector("),
         ]),
         "// ACTUAL_VM_METHODS": "\n".join(block(native, signature) for signature in methods),
+        "// ACTUAL_POOL_TYPES": pool[pool.index("use super::*;"):pool.index("pub(in super::super) struct VmPool")]
+            .replace("pub(in super::super)", "pub(super)")
+            + block(pool, "pub(in super::super) struct VmPool").replace("pub(in super::super)", "pub(super)"),
     }
-    result = TEMPLATE.read_text()
+    result = adapt_vm_fixture_source(TEMPLATE.read_text())
     for marker, replacement in replacements.items():
         if result.count(marker) != 1:
             raise ValueError(f"expected one template marker: {marker}")
@@ -180,6 +200,7 @@ def execute(source, name, filters=(), features=(), extra_inputs=()):
                 CORE / "security/memory/transitions.rs", NATIVE.parent / "task_vm/linux.rs", NATIVE.parent / "task_vm/protect.rs",
                 CORE / "security/memory/process_owner.rs", CORE / "security/memory/vm_capacity.rs",
                 CORE / "security/memory/mapped_backing.rs", NATIVE.parent / "task_vm/backing.rs",
+                NATIVE.parent / "task_vm/pool.rs", NATIVE.parent / "task_vm/tables.rs",
                 TEMPLATE, Path(__file__), ROOT / "tools/doctor.py",
             ) + tuple(extra_inputs)
             receipt = {

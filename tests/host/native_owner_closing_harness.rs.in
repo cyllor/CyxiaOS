@@ -33,9 +33,13 @@ mod closing {
         impl Root {
             pub fn epoch(self)->u64{7}
             pub fn slot(self)->usize{2}
+            pub fn fixed(self)->Option<Self>{Some(self)}
             pub fn validate_for_enter(self,_:&())->Result<(),super::SvcError>{Ok(())}
         }
     }
+    // This legacy-profile harness has only fixed roots; managed-root identity
+    // and generation gates execute in the separate arena/registry suites.
+    type RootProvenance=fixed_tables::Root;
     #[derive(Clone,Copy)]
     struct Space{actor:Identity,tables:Option<fixed_tables::Root>}
     mod owner_context {

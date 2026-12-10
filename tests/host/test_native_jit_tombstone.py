@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_native_jit_owner import JIT, source, execute
+from tests.host.test_chromium_native_vm import adapt_vm_fixture_source
 
 
 TESTS = r'''
@@ -311,7 +312,7 @@ TESTS = r'''
 def retirement_source():
     actual = source()
     end = actual.rfind("    }\n}")
-    return actual[:end] + TESTS + actual[end:]
+    return actual[:end] + adapt_vm_fixture_source(TESTS) + actual[end:]
 
 
 class NativeJitTombstoneTests(unittest.TestCase):

@@ -1,0 +1,173 @@
+#![allow(dead_code)]
+mod boot {
+    use core::ptr::{addr_of, addr_of_mut};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    const BUSINESS_CORES:usize=3;
+    const GROUP_CPU:usize=2;
+    const CLOSED:u64=u64::MAX;
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)] enum Error { Invalid, Denied }
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)] struct Identity { id:u64,generation:u64 }
+    impl Identity { fn valid(self)->bool { self.id!=0&&self.generation!=0 } }
+    struct Space { actor:Identity }
+    mod user {
+        // ACTUAL_CONTEXT
+    }
+    // A sealed fixed-root handle is supplied by the caller. Its physical
+    // page tables and prior D01 admission are outside this ordering test.
+    mod fixed_tables {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)] pub(super) struct Root(pub(super) u64);
+    }
+    static mut CONTEXTS:[user::Context;BUSINESS_CORES]=[const{user::Context::empty()};BUSINESS_CORES];
+    static mut ROOTS:[Option<fixed_tables::Root>;BUSINESS_CORES]=[None;BUSINESS_CORES];
+    static PREPARED:AtomicU64=AtomicU64::new(0);
+    static PUBLISHED:AtomicU64=AtomicU64::new(0);
+    static EPOCH:AtomicU64=AtomicU64::new(0);
+    mod cpu {
+        use super::*;
+        pub(super) static SLOT:AtomicUsize=AtomicUsize::new(0);
+        pub(super) fn registered_slot()->Option<usize> { let slot=SLOT.load(Ordering::Acquire); (slot!=usize::MAX).then_some(slot) }
+    }
+    mod task_services {
+        use super::*;
+        mod owner_context {
+            use super::*;
+            // ACTUAL_STAGING
+        }
+        // ACTUAL_RECORDS
+        pub(super) struct ContextRuntime { pub(super) record:ContextRecord,pub(super) saved:Option<user::Context> }
+        pub(super) struct Runtime { pub(super) contexts:[ContextRuntime;3] }
+        pub(super) struct Group { pub(super) owner:Space,pub(super) owner_context:*mut user::Context,pub(super) runtime:Runtime }
+        static mut GROUP:core::mem::MaybeUninit<Group>=core::mem::MaybeUninit::uninit();
+        pub(super) static GROUP_PREPARED:AtomicBool=AtomicBool::new(false);
+        // ACTUAL_INSTALL
+        impl Group {
+            // ACTUAL_RUNTIME_INSTALL
+        }
+        pub(super) fn setup() {
+            let actor=Identity { id:258,generation:7 };
+            let mut runtime=Runtime { contexts:std::array::from_fn(|_|ContextRuntime { record:ContextRecord::empty(),saved:None }) };
+            let key=runtime.contexts[0].record.reserve(0,actor,ProcessKey { slot:0,generation:1 }).unwrap();
+            runtime.contexts[0].record.publish(key).unwrap();
+            let group=Group { owner:Space { actor },
+                owner_context:unsafe{addr_of_mut!(CONTEXTS).cast::<user::Context>().add(GROUP_CPU-1)},runtime };
+            unsafe { addr_of_mut!(GROUP).write(core::mem::MaybeUninit::new(group)); }
+            GROUP_PREPARED.store(true,Ordering::Release);
+        }
+        pub(super) fn with_group<T>(f:impl FnOnce(&mut Group)->T)->T {
+            f(unsafe{(&mut *addr_of_mut!(GROUP)).assume_init_mut()})
+        }
+        pub(super) fn corrupt_record(variant:usize) {
+            with_group(|group|{
+                let row=&mut group.runtime.contexts[0];
+                match variant {
+                    0=>{ row.record=ContextRecord::empty(); },
+                    1=>{ group.owner.actor.generation+=1; },
+                    2=>{ let key=row.record.key().unwrap(); row.record.close(key).unwrap(); },
+                    3=>{ let key=row.record.key().unwrap(); row.record.lend(key).unwrap(); },
+                    _=>{
+                        row.record=ContextRecord::empty();
+                        let key=row.record.reserve(1,group.owner.actor,ProcessKey { slot:0,generation:1 }).unwrap();
+                        row.record.publish(key).unwrap();
+                    },
+                }
+            });
+        }
+    }
+    // ACTUAL_PUBLISH
+    #[cfg(test)] mod tests {
+        use super::*;
+        const BIT:u64=1<<GROUP_CPU;
+        fn words(context:&user::Context)->Vec<u64> {
+            let mut values=context.regs.to_vec();
+            values.extend([context.pc,context.status,context.sp,context.esr,context.far,context.kind,context.tpidr_el0,context.fpcr,context.fpsr]);
+            for q in context.simd { values.extend(q); } values
+        }
+        fn admitted(seed:u64)->user::Context {
+            let mut context=user::Context::empty();
+            context.regs=std::array::from_fn(|i|seed+i as u64);
+            context.pc=0x4000+seed; context.sp=0x8000+seed; context.status=0x1000+seed;
+            context.esr=0x5000+seed; context.far=0x6000+seed; context.kind=seed;
+            context.tpidr_el0=0x9000+seed; context.fpcr=0xa000+seed; context.fpsr=0xb000+seed;
+            context.simd=std::array::from_fn(|i|[seed+i as u64,!seed^i as u64]); context
+        }
+        fn source_words(slot:usize)->Vec<u64> {
+            words(unsafe{&*addr_of!(CONTEXTS).cast::<user::Context>().add(slot-1)})
+        }
+        fn root(slot:usize)->Option<fixed_tables::Root> {
+            unsafe{addr_of!(ROOTS).cast::<Option<fixed_tables::Root>>().add(slot-1).read()}
+        }
+        fn saved()->Option<Vec<u64>> {
+            task_services::with_group(|group|group.runtime.contexts[0].saved.as_ref().map(words))
+        }
+        fn setup() {
+            PREPARED.store(0,Ordering::Relaxed); PUBLISHED.store(0,Ordering::Relaxed); EPOCH.store(0,Ordering::Relaxed);
+            cpu::SLOT.store(0,Ordering::Relaxed);
+            for slot in 1..=BUSINESS_CORES {
+                unsafe {
+                    addr_of_mut!(CONTEXTS).cast::<user::Context>().add(slot-1).write(if slot==GROUP_CPU{user::Context::empty()}else{admitted(slot as u64)});
+                    addr_of_mut!(ROOTS).cast::<Option<fixed_tables::Root>>().add(slot-1).write(Some(fixed_tables::Root(slot as u64)));
+                }
+            }
+            task_services::setup();
+        }
+        #[test] fn admitted_context_is_moved_in_full_before_publication() {
+            setup(); let left=source_words(1); let right=source_words(3); let context=admitted(17); let expected=words(&context);
+            assert_eq!(publish_prepared_context(GROUP_CPU,BIT,context,fixed_tables::Root(0x7000)),Ok(()));
+            assert_eq!(PREPARED.load(Ordering::Acquire),BIT); assert_eq!(saved(),Some(expected));
+            assert_eq!(source_words(GROUP_CPU),words(&user::Context::empty()));
+            assert_eq!(root(GROUP_CPU),Some(fixed_tables::Root(0x7000)));
+            assert_eq!(source_words(1),left); assert_eq!(source_words(3),right);
+            assert_eq!(root(1),Some(fixed_tables::Root(1))); assert_eq!(root(3),Some(fixed_tables::Root(3)));
+            task_services::with_group(|group|assert!(group.runtime.contexts[1..].iter().all(|row|row.saved.is_none())));
+        }
+        #[test] fn empty_pc_or_sp_is_rejected_without_publication() {
+            for field in 0..3 {
+                setup(); let mut context=admitted(29);
+                if field!=1 { context.pc=0; } if field!=0 { context.sp=0; } let expected=words(&context);
+                assert_eq!(publish_prepared_context(GROUP_CPU,BIT,context,fixed_tables::Root(0x7000)),Err(Error::Invalid));
+                assert_eq!(PREPARED.load(Ordering::Acquire),0); assert!(saved().is_none());
+                assert_eq!(source_words(GROUP_CPU),expected);
+            }
+        }
+        #[test] fn nonstaging_or_unprepared_group_never_publishes_or_moves_context() {
+            for gate in 0..5 {
+                setup(); match gate {
+                    0=>cpu::SLOT.store(1,Ordering::Release),
+                    1=>cpu::SLOT.store(usize::MAX,Ordering::Release),
+                    2=>PUBLISHED.store(7,Ordering::Release),
+                    3=>EPOCH.store(7,Ordering::Release),
+                    _=>task_services::GROUP_PREPARED.store(false,Ordering::Release),
+                }
+                let context=admitted(31); let expected=words(&context);
+                assert_eq!(publish_prepared_context(GROUP_CPU,BIT,context,fixed_tables::Root(0x7000)),Err(Error::Denied));
+                assert_eq!(PREPARED.load(Ordering::Acquire),0); assert!(saved().is_none());
+                assert_eq!(source_words(GROUP_CPU),expected);
+            }
+        }
+        #[test] fn duplicate_context_preserves_first_payload_and_does_not_publish() {
+            setup(); let first=admitted(41); let before=words(&first);
+            unsafe { addr_of_mut!(CONTEXTS).cast::<user::Context>().add(GROUP_CPU-1).write(first); }
+            assert_eq!(task_services::install_prepared_root_context(),Ok(()));
+            assert_eq!(PREPARED.load(Ordering::Acquire),0); assert_eq!(saved(),Some(before.clone()));
+            let second=admitted(43); let expected=words(&second);
+            assert_eq!(publish_prepared_context(GROUP_CPU,BIT,second,fixed_tables::Root(0x7000)),Err(Error::Denied));
+            assert_eq!(PREPARED.load(Ordering::Acquire),0); assert_eq!(saved(),Some(before));
+            assert_eq!(source_words(GROUP_CPU),expected);
+        }
+        #[test] fn actual_record_preconditions_reject_handoff_without_consuming_source() {
+            for variant in 0..5 {
+                setup(); task_services::corrupt_record(variant); let context=admitted(47); let expected=words(&context);
+                assert_eq!(publish_prepared_context(GROUP_CPU,BIT,context,fixed_tables::Root(0x7000)),Err(Error::Denied));
+                assert_eq!(PREPARED.load(Ordering::Acquire),0); assert!(saved().is_none());
+                assert_eq!(source_words(GROUP_CPU),expected);
+            }
+        }
+        #[test] fn another_business_slot_keeps_its_own_outer_context() {
+            setup(); let context=admitted(53); let expected=words(&context);
+            assert_eq!(publish_prepared_context(1,1<<1,context,fixed_tables::Root(0x3000)),Ok(()));
+            assert_eq!(PREPARED.load(Ordering::Acquire),1<<1); assert!(saved().is_none());
+            assert_eq!(source_words(1),expected); assert_eq!(root(1),Some(fixed_tables::Root(0x3000)));
+            assert_eq!(source_words(GROUP_CPU),words(&user::Context::empty()));
+        }
+    }
+}

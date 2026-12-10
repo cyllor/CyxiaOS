@@ -9,7 +9,7 @@ from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_chromium_native_vm import ROOT, NATIVE, block, harness_source, execute
+from test_chromium_native_vm import ROOT, NATIVE, block, harness_source, execute, adapt_vm_fixture_source
 
 JIT = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs"
 
@@ -23,11 +23,11 @@ def source():
     # Read-only test observations; no production method is replaced.
     jit += r"""
 pub(super) fn review_phase(vm: &super::Vm) -> u8 {
-    vm.jit.pending.map_or(0, |p| match p.phase {
+    vm.header.jit.pending.map_or(0, |p| match p.phase {
         Phase::Break=>1, Phase::ReadyPublish=>2, Phase::Publish=>3, Phase::Commit=>4, Phase::NextBatch=>5 })
 }
 pub(super) fn review_receipted(vm: &super::Vm, req: Request)->bool {
-    vm.jit.receipts[..vm.jit.used].iter().flatten().any(|r|r.request==req)
+    vm.jit_receipts.completed().any(|r|r.request==req)
 }
 pub(super) fn diagnostic() -> [u64; 9] {
     core::array::from_fn(|i| DIAGNOSTIC[i].load(Ordering::Acquire))
@@ -38,7 +38,7 @@ pub(super) fn diagnostic() -> [u64; 9] {
     stop_methods = ("fn execution_stop_key(", "fn begin_execution_stop(",
                     "fn poll_execution_stop(", "fn begin_stopped_execution_fence(",
                     "fn cancel_execution_stop(", "fn cancel_stopped_execution_fence(")
-    actual = actual.replace("    impl Vm {", "    impl Vm {\n" + "\n".join(
+    actual = actual.replace("    impl Vm<'_> {", "    impl Vm<'_> {\n" + "\n".join(
         block(NATIVE.read_text(), signature) for signature in stop_methods), 1)
     actual = actual.replace("    mod tlb_requests {", STOP_TRANSPORT + "\n    mod tlb_requests {", 1)
     actual = actual.replace("            assert!(!execute);", "            assert!(!(write && execute));")
@@ -94,7 +94,7 @@ pub(super) fn diagnostic() -> [u64; 9] {
 """, 1)
     actual = actual.replace("            tlb_requests::reset();", "            tlb_requests::reset();\n            stop_requests::reset();\n            JIT_CLAIMS.with(|c| c.borrow_mut().clear());\n            CLEAN_CALLS.with(|c| c.set(0));\n            CLEAN_FAIL_AT.with(|c| c.set(None));")
     end = actual.rfind("    }\n}")
-    actual = actual[:end] + TESTS + actual[end:]
+    actual = actual[:end] + adapt_vm_fixture_source(TESTS) + actual[end:]
     return actual
 
 

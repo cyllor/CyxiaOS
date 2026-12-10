@@ -23,7 +23,7 @@ fn observe(index: usize, value: u64) { REPORT[index].store(value, Ordering::Rele
 fn increment(index: usize) { REPORT[index].fetch_add(1, Ordering::AcqRel); }
 
 const OBJECTS: usize = 32;
-const JIT_RECEIPTS: usize = 64;
+pub(super) const JIT_RECEIPTS: usize = 64;
 // A separate opt-in policy: retire whole private code pages, keep their VA
 // unavailable for this address-space generation, and never infer that opaque
 // language-runtime references disappeared. Exhaustion is a no-effect refusal.
@@ -138,7 +138,7 @@ struct Pending {
 struct Stopping { request: Request, key: u64 }
 
 #[derive(Clone, Copy)]
-struct Receipt { request: Request, ticket: Ticket }
+pub(super) struct Receipt { pub(super) request: Request, pub(super) ticket: Ticket }
 
 pub(super) struct State {
     objects: [Option<Object>; OBJECTS],
@@ -153,8 +153,6 @@ pub(super) struct State {
     retirement: Option<Request>,
     reference_generation: u64,
     references: [Option<ReferenceToken>; OBJECTS],
-    receipts: [Option<Receipt>; JIT_RECEIPTS],
-    used: usize,
     last_session: u64,
     last_request: u64,
     #[cfg(feature = "v0303-jit-tombstone-trial")]
@@ -169,18 +167,12 @@ impl State {
             ticket: Ticket { request_id: 0, content_generation: 0, session_id: 0 },
             writer: None, writable: false, closed: false, stopping: None, pending: None,
             retirement: None, reference_generation: 0, references: [None; OBJECTS],
-            receipts: [None; JIT_RECEIPTS], used: 0, last_session: 0, last_request: 0,
+            last_session: 0, last_request: 0,
             #[cfg(feature = "v0303-jit-tombstone-trial")]
             tombstones: [None; TOMBSTONE_SLOTS],
             #[cfg(feature = "v0303-jit-tombstone-trial")]
             page_retirement: None,
         }
-    }
-    fn record(&mut self, request: Request, ticket: Ticket) {
-        self.receipts[self.used] = Some(Receipt { request, ticket });
-        self.used += 1;
-        self.last_session = request.session_id;
-        self.last_request = request.request_id;
     }
     fn writer_matches(&self, request: Request) -> bool {
         self.writable && self.writer == Some(request.writer)
@@ -188,40 +180,45 @@ impl State {
     }
 }
 
-impl Vm {
+impl Vm<'_> {
+    fn jit_record(&mut self, request: Request, ticket: Ticket) {
+        self.jit_receipts.complete(Receipt { request, ticket }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        self.header.jit.last_session = request.session_id;
+        self.header.jit.last_request = request.request_id;
+    }
     pub(super) fn jit_requires_retirement(&self) -> bool {
         #[cfg(feature = "v0303-jit-tombstone-trial")]
-        if self.jit.page_retirement.is_some() { return true; }
-        self.jit.retirement.is_some()
+        if self.header.jit.page_retirement.is_some() { return true; }
+        self.header.jit.retirement.is_some()
     }
 
     /// The scheduler applies this gate to every real thread before root entry.
     /// While an RW/NX scope is open, only that protected writer can execute
     /// static code. All JIT pages remain NX even for that writer.
     pub(in super::super) fn jit_allows_entry(&self, thread: Identity) -> bool {
-        !self.jit.closed && self.jit.stopping.is_none()
-            && self.jit.pending.is_none() && self.jit.retirement.is_none()
-            && (!self.jit.writable || self.jit.writer == Some(thread))
+        !self.header.jit.closed && self.header.jit.stopping.is_none()
+            && self.header.jit.pending.is_none() && self.header.jit.retirement.is_none()
+            && (!self.header.jit.writable || self.header.jit.writer == Some(thread))
     }
 
     /// Exec may rotate the protected session only after all code and writer
     /// obligations ended. Completed receipts remain under their old session;
     /// neither a fresh user sequence nor replacing registers erases custody.
     pub(in super::super) fn jit_allows_exec(&self) -> bool {
-        !self.jit.closed && !self.jit.writable && self.jit.writer.is_none()
-            && self.jit.stopping.is_none() && self.jit.pending.is_none() && self.jit.retirement.is_none()
-            && self.jit.objects.iter().all(Option::is_none)
-            && self.jit.references.iter().all(Option::is_none)
+        !self.header.jit.closed && !self.header.jit.writable && self.header.jit.writer.is_none()
+            && self.header.jit.stopping.is_none() && self.header.jit.pending.is_none() && self.header.jit.retirement.is_none()
+            && self.header.jit.objects.iter().all(Option::is_none)
+            && self.header.jit.references.iter().all(Option::is_none)
     }
 
     pub(in super::super) fn jit_request_retained(&self, request_id: u64) -> bool {
         #[cfg(feature = "v0303-jit-tombstone-trial")]
-        if self.jit.page_retirement.is_some_and(|p| p.request.request_id == request_id) {
+        if self.header.jit.page_retirement.is_some_and(|p| p.request.request_id == request_id) {
             return true;
         }
-        self.jit.stopping.is_some_and(|p| p.request.request_id == request_id)
-            || self.jit.pending.is_some_and(|p| p.request.request_id == request_id)
-            || self.jit.retirement.is_some_and(|r| r.request_id == request_id)
+        self.header.jit.stopping.is_some_and(|p| p.request.request_id == request_id)
+            || self.header.jit.pending.is_some_and(|p| p.request.request_id == request_id)
+            || self.header.jit.retirement.is_some_and(|r| r.request_id == request_id)
     }
 
     /// Called only by the protected endpoint after a successful copy-out of
@@ -230,12 +227,7 @@ impl Vm {
     pub(in super::super) fn jit_receipt_delivered(&mut self, session: u64, request: u64)
         -> Result<(), Errno>
     {
-        let slot = self.jit.receipts[..self.jit.used].iter().position(|receipt| {
-            receipt.is_some_and(|r| r.request.session_id == session && r.request.request_id == request)
-        }).ok_or(Errno::Stale)?;
-        self.jit.receipts.copy_within(slot + 1..self.jit.used, slot);
-        self.jit.used -= 1;
-        self.jit.receipts[self.jit.used] = None;
+        self.jit_receipts.delivered(session, request)?;
         // Keep the completed-request frontier even when the receipt array is
         // empty. The native endpoint authenticates every session transition.
         Ok(())
@@ -245,7 +237,7 @@ impl Vm {
         #[cfg(feature = "v0303-jit-tombstone-trial")]
         if self.jit_tombstone_overlaps(address, length) { return true; }
         let Some(end) = address.checked_add(length) else { return true; };
-        self.jit.objects.iter().flatten().any(|o| o.overlaps(address, end))
+        self.header.jit.objects.iter().flatten().any(|o| o.overlaps(address, end))
     }
 
     /// Protected endpoint dispatch validates the RuntimeBundle and session
@@ -257,6 +249,10 @@ impl Vm {
         let started = now_ns();
         let mut stage = 1;
         let result = self.jit_execute(space, deadline_ns, request, &mut stage);
+        if result.is_err() && !self.jit_request_retained(request.request_id)
+            && self.execution_stop_key().is_none() {
+            self.jit_receipts.cancel_unaccepted(request);
+        }
         if let Err(error) = result {
             let command = match request.command {
                 Command::BeginWrite => 4, Command::EndWrite => 5, Command::Flush => 6,
@@ -279,7 +275,7 @@ impl Vm {
         if space.actor != self.subject()
             || request.request_id == 0 || request.session_id == 0 || !request.writer.valid()
         { return Err(Errno::Auth); }
-        if let Some(receipt) = self.jit.receipts[..self.jit.used].iter().flatten()
+        if let Some(receipt) = self.jit_receipts.completed()
             .find(|r| r.request.session_id == request.session_id
                 && r.request.request_id == request.request_id)
         {
@@ -287,30 +283,30 @@ impl Vm {
                 else { Err(Errno::Conflict) };
         }
         #[cfg(feature = "v0303-jit-tombstone-trial")]
-        if let Some(pending) = self.jit.page_retirement {
+        if let Some(pending) = self.header.jit.page_retirement {
             if pending.request != request { return Err(Errno::Again); }
             *stage = 25;
             return self.jit_advance_page_retirement(Some(deadline_ns));
         }
-        if let Some(pending) = self.jit.pending {
+        if let Some(pending) = self.header.jit.pending {
             if pending.request != request { return Err(Errno::Again); }
             *stage = 10;
             return self.jit_advance(false, Some(deadline_ns));
         }
-        if self.jit.stopping.is_some_and(|stopping| stopping.request != request) {
+        if self.header.jit.stopping.is_some_and(|stopping| stopping.request != request) {
             return Err(Errno::Again);
         }
-        if let Some(retirement) = self.jit.retirement {
+        if let Some(retirement) = self.header.jit.retirement {
             if retirement != request { return Err(Errno::Again); }
             *stage = 22;
             return if matches!(request.command, Command::RetireObject | Command::RetireRange) {
                 self.jit_retire(request)
             } else { Ok(Outcome::Pending) };
         }
-        if self.retiring || !self.live() { return Err(Errno::Auth); }
+        if self.header.retiring || !self.live() { return Err(Errno::Auth); }
         #[cfg(feature = "v0303-group-parallel-trial")]
-        if self.pending_vm_stop.is_some()
-            || (self.execution_stop_key().is_some() && self.jit.stopping.is_none())
+        if self.header.pending_vm_stop.is_some()
+            || (self.execution_stop_key().is_some() && self.header.jit.stopping.is_none())
         {
             // A pending fault or ordinary VM operation owns its stop. New
             // JIT work cannot consume that key merely because every target
@@ -318,40 +314,40 @@ impl Vm {
             // were handled above, including a matching pre-transition stop.
             return Err(Errno::Again);
         }
-        if self.jit.used == JIT_RECEIPTS { return Err(Errno::Capacity); }
-        if self.jit.last_session == request.session_id
-            && request.request_id <= self.jit.last_request
+        if self.header.jit.last_session == request.session_id
+            && request.request_id <= self.header.jit.last_request
         { return Err(Errno::Stale); }
-        if self.pending_protect.is_some() || self.pending_unmap.is_some()
-            || (self.jit.closed && self.jit.stopping.is_none()) {
+        if self.header.pending_protect.is_some() || self.header.pending_unmap.is_some()
+            || (self.header.jit.closed && self.header.jit.stopping.is_none()) {
             return Err(Errno::Again);
         }
-        if self.execution.running_mask() != 0
+        if self.header.execution.running_mask() != 0
             && !matches!(request.command, Command::BeginWrite | Command::EndWrite)
             && !(cfg!(feature = "v0303-jit-tombstone-trial")
                 && matches!(request.command, Command::RetireObject | Command::RetireRange))
         { return Err(Errno::Auth); }
+        self.jit_receipts.prepare(request)?;
         observe(0, 0x4359_584a_4954_3131);
         observe(1, 1);
         match request.command {
             Command::BeginWrite => {
-                if self.jit.writable || self.jit.writer.is_some() { return Err(Errno::Busy); }
-                let generation = self.jit.content_generation.checked_add(1).ok_or(Errno::Capacity)?;
+                if self.header.jit.writable || self.header.jit.writer.is_some() { return Err(Errno::Busy); }
+                let generation = self.header.jit.content_generation.checked_add(1).ok_or(Errno::Capacity)?;
                 let ticket = Ticket { request_id: request.request_id,
                     content_generation: generation, session_id: request.session_id };
                 if !self.jit_stop_before_transition(request, deadline_ns, stage)? {
                     return Ok(Outcome::Pending);
                 }
                 self.jit_start_stopped_transition(request, deadline_ns, true, stage)?;
-                self.jit.ticket = ticket;
-                self.jit.content_generation = generation;
-                self.jit.writer = Some(request.writer);
+                self.header.jit.ticket = ticket;
+                self.header.jit.content_generation = generation;
+                self.header.jit.writer = Some(request.writer);
                 // The break and its recorded request own this turn. Target
                 // acknowledgements and make work resume on a fresh dispatch.
                 Ok(Outcome::Pending)
             }
             Command::EndWrite => {
-                if !self.jit.writer_matches(request) { return Err(Errno::Auth); }
+                if !self.header.jit.writer_matches(request) { return Err(Errno::Auth); }
                 if !self.jit_stop_before_transition(request, deadline_ns, stage)? {
                     return Ok(Outcome::Pending);
                 }
@@ -369,14 +365,14 @@ impl Vm {
             Command::Flush => {
                 *stage = 21;
                 let end = request.address.checked_add(request.length).ok_or(Errno::Format)?;
-                if request.length == 0 || !self.jit.objects.iter().flatten()
+                if request.length == 0 || !self.header.jit.objects.iter().flatten()
                     .any(|o| o.address <= request.address && end <= o.address + o.length)
                 { return Err(Errno::Auth); }
-                if self.jit.writable && !self.jit.writer_matches(request) { return Err(Errno::Auth); }
+                if self.header.jit.writable && !self.header.jit.writer_matches(request) { return Err(Errno::Auth); }
                 // A dirty-range hint cannot publish execution. EndWrite cleans
                 // every controlled physical page after it freezes all writers.
-                let ticket = self.jit.ticket;
-                self.jit.record(request, ticket);
+                let ticket = self.header.jit.ticket;
+                self.jit_record(request, ticket);
                 Ok(Outcome::Complete(ticket))
             }
         }
@@ -390,16 +386,16 @@ impl Vm {
     fn jit_stop_before_transition(&mut self, request: Request, deadline_ns: u64,
         stage: &mut u64,
     ) -> Result<bool, Errno> {
-        if let Some(stopping) = self.jit.stopping {
+        if let Some(stopping) = self.header.jit.stopping {
             if stopping.request != request { return Err(Errno::Again); }
             *stage = 23;
             return managed(self.poll_execution_stop(stopping.key));
         }
-        if self.execution.running_mask() == 0 { return Ok(true); }
+        if self.header.execution.running_mask() == 0 { return Ok(true); }
         *stage = 23;
         // Stop, BBM and (for EndWrite) code publication each consume a distinct
         // internal key. Preflight before accepting any stop obligation.
-        self.fence_sequence.checked_add(if request.command == Command::EndWrite { 3 } else { 2 })
+        self.header.fence_sequence.checked_add(if request.command == Command::EndWrite { 3 } else { 2 })
             .ok_or(Errno::Capacity)?;
         self.reserve_completion(self.active_pages(), self.completion_runs())?;
         let stopped = try_metadata(self.subject(), deadline_ns, || {
@@ -410,8 +406,8 @@ impl Vm {
         // original key. A later owner turn continues it rather than restarting
         // the operation or letting this stopped writer re-enter user mode.
         if let Some(key) = self.execution_stop_key() {
-            self.jit.stopping = Some(Stopping { request, key });
-            self.jit.closed = true;
+            self.header.jit.stopping = Some(Stopping { request, key });
+            self.header.jit.closed = true;
             observe(11, request.request_id);
         }
         stopped.map(|(_, complete)| complete)
@@ -421,13 +417,13 @@ impl Vm {
         write: bool, stage: &mut u64,
     ) -> Result<(), Errno> {
         match self.jit_begin_transition(request, deadline_ns, write, stage) {
-            Ok(()) => { self.jit.stopping = None; Ok(()) }
+            Ok(()) => { self.header.jit.stopping = None; Ok(()) }
             Err(error) => {
                 // Only a confirmed pre-break cancellation may remove stop
                 // custody. Capacity/Busy before that point remains retained.
-                if self.jit.stopping.is_some() && self.execution_stop_key().is_none() {
-                    self.jit.stopping = None;
-                    self.jit.closed = false;
+                if self.header.jit.stopping.is_some() && self.execution_stop_key().is_none() {
+                    self.header.jit.stopping = None;
+                    self.header.jit.closed = false;
                     observe(11, 0);
                 }
                 Err(error)
@@ -436,14 +432,14 @@ impl Vm {
     }
 
     fn jit_register(&mut self, request: Request) -> Result<Outcome, Errno> {
-        if !self.jit.writer_matches(request) || request.length == 0 { return Err(Errno::Auth); }
+        if !self.header.jit.writer_matches(request) || request.length == 0 { return Err(Errno::Auth); }
         let end = request.address.checked_add(request.length).ok_or(Errno::Format)?;
         if self.jit_overlaps(request.address, request.length) { return Err(Errno::Conflict); }
-        let object_slot = self.jit.objects.iter().position(Option::is_none).ok_or(Errno::Capacity)?;
-        let generation = self.jit.object_generation.checked_add(1).ok_or(Errno::Capacity)?;
-        if request.address < self.base || !self.contains(end - 1) { return Err(Errno::Auth); }
-        let first = (request.address - self.base) / PAGE as u64;
-        let last = (end - 1 - self.base) / PAGE as u64;
+        let object_slot = self.header.jit.objects.iter().position(Option::is_none).ok_or(Errno::Capacity)?;
+        let generation = self.header.jit.object_generation.checked_add(1).ok_or(Errno::Capacity)?;
+        if request.address < self.header.base || !self.contains(end - 1) { return Err(Errno::Auth); }
+        let first = (request.address - self.header.base) / PAGE as u64;
+        let last = (end - 1 - self.header.base) / PAGE as u64;
         if last - first >= MAX_PAGES as u64 { return Err(Errno::Capacity); }
         // Complete immutable preflight before claiming any physical custody.
         let mut frames = [None; MAX_PAGES];
@@ -452,7 +448,7 @@ impl Vm {
             if !mapping.present || !mapping.write || mapping.execute || mapping.shared || mapping.owned {
                 return Err(Errno::Auth);
             }
-            if self.backing_leases.iter().enumerate().any(|(slot, lease)| lease.is_some()
+            if self.regions.backings().enumerate().any(|(slot, lease)| lease.is_some()
                 && self.regions[slot].as_ref().is_some_and(|r| r.owns(page)))
             { return Err(Errno::Auth); }
             if unsafe { direct_leaf(mapping.frame.address).map_err(|_| Errno::Auth)?.read_volatile() } != 0 {
@@ -468,12 +464,12 @@ impl Vm {
             for frame in frames.iter().flatten() { ledger.claim_jit(frame.handle)?; }
             Ok(())
         }))?;
-        self.jit.objects[object_slot] = Some(Object { address: request.address, length: request.length,
+        self.header.jit.objects[object_slot] = Some(Object { address: request.address, length: request.length,
             generation, references: 0, untracked_references: false });
-        self.jit.object_generation = generation;
+        self.header.jit.object_generation = generation;
         increment(4);
-        let ticket = self.jit.ticket;
-        self.jit.record(request, ticket);
+        let ticket = self.header.jit.ticket;
+        self.jit_record(request, ticket);
         Ok(Outcome::Complete(ticket))
     }
 
@@ -482,7 +478,7 @@ impl Vm {
     ) -> Result<(), Errno> {
         *stage = 2;
         let batches = SPARSE_PAGE_SLOTS.div_ceil(MAX_PAGES) as u64;
-        self.fence_sequence.checked_add(batches * if write { 1 } else { 2 }).ok_or(Errno::Capacity)?;
+        self.header.fence_sequence.checked_add(batches * if write { 1 } else { 2 }).ok_or(Errno::Capacity)?;
         self.reserve_completion(self.active_pages(), self.completion_runs())?;
         *stage = 3;
         managed(self.validate_leaves())?;
@@ -502,7 +498,7 @@ impl Vm {
         for (slot, offset, state) in managed(self.states.slot_window(cursor, width))? {
             remaining = remaining.checked_sub(1).ok_or(Errno::Conflict)?;
             let region = self.regions[slot].as_ref().ok_or(Errno::Stale)?;
-            let address = self.base + (region.start() + offset) * PAGE as u64;
+            let address = self.header.base + (region.start() + offset) * PAGE as u64;
             if !self.jit_overlaps(address, PAGE as u64) { continue; }
             let previous = state.mapping.ok_or(Errno::Stale)?;
             if previous.shared || previous.owned || !previous.present || count == MAX_PAGES {
@@ -511,7 +507,7 @@ impl Vm {
             let next = Mapping { write, execute: !write, ..previous };
             let transition_request = TransitionRequest {
                 address_space_id: self.subject().id,
-                address_space_generation: self.owner_binding.asid_generation(),
+                address_space_generation: self.header.owner_binding.asid_generation(),
                 va: address, old_pte: managed(previous.descriptor())?,
                 proposed_pte: managed(next.descriptor())?,
             };
@@ -539,8 +535,8 @@ impl Vm {
                     let (fence, targets) = if previous_batch.is_none() {
                         self.begin_execution_fence()?
                     } else {
-                        (self.fence_sequence.checked_add(1).ok_or(SvcError::Capacity)?,
-                            self.execution.generations())
+                        (self.header.fence_sequence.checked_add(1).ok_or(SvcError::Capacity)?,
+                            self.header.execution.generations())
                     };
                     let mut sequence = V020_TASK_VM_TRANSITION_GENERATION.load(Ordering::Relaxed);
                     let tickets = match transitions.begin_for_targets(cpu, &mut sequence, &requests, targets) {
@@ -550,28 +546,28 @@ impl Vm {
                             if self.execution_stop_key().is_some() {
                                 self.cancel_stopped_execution_fence(fence)?;
                             } else {
-                                self.execution.cancel_unpublished(fence)?;
+                                self.header.execution.cancel_unpublished(fence)?;
                             }
                             return Err(error);
                         }
                     };
                     V020_TASK_VM_TRANSITION_GENERATION.store(sequence, Ordering::Release);
                     if let Some(previous) = previous_batch {
-                        tlb_requests::finish(self.owner_binding, previous.fence)
+                        tlb_requests::finish(self.header.owner_binding, previous.fence)
                             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                        self.execution.next_phase(previous.fence, fence)
+                        self.header.execution.next_phase(previous.fence, fence)
                             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                        self.fence_sequence = fence;
+                        self.header.fence_sequence = fence;
                     }
                     for (page, ticket) in pages.iter_mut().zip(tickets) {
                         if let Some(page) = page { page.transition = ticket; }
                     }
-                    self.jit.pending = Some(Pending { request, fence, phase: Phase::Break, pages,
+                    self.header.jit.pending = Some(Pending { request, fence, phase: Phase::Break, pages,
                         refused: false, next_slot: cursor + width, remaining });
                     *stage = 9;
-                    self.jit.closed = true;
+                    self.header.jit.closed = true;
                     observe(11, request.request_id);
-                    observe(8, self.execution.seen_mask());
+                    observe(8, self.header.execution.seen_mask());
                     for change in pages.iter().flatten() {
                         let region = self.regions[change.slot].unwrap();
                         self.tables.with_leaf(ledger, region.start() + change.offset, |ledger, entry| {
@@ -585,7 +581,7 @@ impl Vm {
                         }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     }
                     publish_breaks();
-                    self.execution.mark_invalidated(fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    self.header.execution.mark_invalidated(fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     for ticket in tickets.into_iter().flatten() {
                         transitions.wait_ack(ticket, 0).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     }
@@ -596,13 +592,13 @@ impl Vm {
     }
 
     fn jit_advance(&mut self, retiring: bool, deadline_ns: Option<u64>) -> Result<Outcome, Errno> {
-        let pending = self.jit.pending.ok_or(Errno::Stale)?;
+        let pending = self.header.jit.pending.ok_or(Errno::Stale)?;
         if pending.phase == Phase::NextBatch {
-            if retiring || self.retiring || !self.live() {
-                self.jit.retirement = Some(pending.request);
+            if retiring || self.header.retiring || !self.live() {
+                self.header.jit.retirement = Some(pending.request);
                 self.finish_execution_fence(pending.fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                self.jit.pending = None;
-                self.jit.closed = true;
+                self.header.jit.pending = None;
+                self.header.jit.closed = true;
                 return Ok(Outcome::Pending);
             }
             self.jit_begin_transition_batch(pending.request, deadline_ns.ok_or(Errno::Again)?,
@@ -615,8 +611,8 @@ impl Vm {
         }
         if pending.phase == Phase::Break {
             self.acknowledge_targets(pending.fence, &tickets)?;
-            if self.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
-            let allowed = !retiring && !self.retiring && self.live()
+            if self.header.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
+            let allowed = !retiring && !self.header.retiring && self.live()
                 && revalidate_vm_make(self.subject()).is_ok();
             let publish = allowed && pending.request.command == Command::EndWrite;
             managed(with_business_ledger(|ledger| {
@@ -660,7 +656,7 @@ impl Vm {
                     Ok(())
                 })
             }))?;
-            self.jit.pending = Some(Pending {
+            self.header.jit.pending = Some(Pending {
                 phase: if publish { Phase::ReadyPublish } else { Phase::Commit },
                 refused: !allowed, ..pending
             });
@@ -669,39 +665,39 @@ impl Vm {
             // publication and reply delivery run in later scheduler turns.
             return Ok(Outcome::Pending);
         }
-        let pending = self.jit.pending.unwrap();
+        let pending = self.header.jit.pending.unwrap();
         if pending.phase == Phase::Commit {
             // Authorization can close between publication and commit. A
             // completed architectural ACK is never a fresh permission grant.
-            let refused = pending.refused || retiring || self.retiring || !self.live()
+            let refused = pending.refused || retiring || self.header.retiring || !self.live()
                 || revalidate_vm_make(self.subject()).is_err();
             return self.jit_finish(pending, refused);
         }
         if pending.phase == Phase::ReadyPublish {
             // A fresh key resets every actual CPU's receipt while the
             // execution gate remains frozen continuously between phases.
-            let next = self.fence_sequence.checked_add(1).ok_or(Errno::Capacity)?;
-            managed(tlb_requests::finish(self.owner_binding, pending.fence))?;
-            self.execution.next_phase(pending.fence, next)
+            let next = self.header.fence_sequence.checked_add(1).ok_or(Errno::Capacity)?;
+            managed(tlb_requests::finish(self.header.owner_binding, pending.fence))?;
+            self.header.execution.next_phase(pending.fence, next)
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            self.fence_sequence = next;
-            self.jit.pending = Some(Pending { phase: Phase::Publish, fence: next, ..pending });
+            self.header.fence_sequence = next;
+            self.header.jit.pending = Some(Pending { phase: Phase::Publish, fence: next, ..pending });
             return Ok(Outcome::Pending);
         }
-        let pending = self.jit.pending.unwrap();
-        let generations = self.execution.generations();
-        managed(tlb_requests::start_code(self.owner_binding, pending.fence, generations))?;
+        let pending = self.header.jit.pending.unwrap();
+        let generations = self.header.execution.generations();
+        managed(tlb_requests::start_code(self.header.owner_binding, pending.fence, generations))?;
         tlb_requests::service_current();
-        let completed = managed(tlb_requests::completed(self.owner_binding, pending.fence, generations))?;
+        let completed = managed(tlb_requests::completed(self.header.owner_binding, pending.fence, generations))?;
         for (cpu, generation) in generations.into_iter().enumerate() {
             if completed & (1u64 << cpu) != 0 {
-                managed(self.execution.ack(pending.fence, cpu, generation))?;
+                managed(self.header.execution.ack(pending.fence, cpu, generation))?;
             }
         }
-        if self.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
+        if self.header.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
         observe(9, completed);
-        let refused = retiring || self.retiring || !self.live() || revalidate_vm_make(self.subject()).is_err();
-        self.jit.pending = Some(Pending { phase: Phase::Commit, refused, ..pending });
+        let refused = retiring || self.header.retiring || !self.live() || revalidate_vm_make(self.subject()).is_err();
+        self.header.jit.pending = Some(Pending { phase: Phase::Commit, refused, ..pending });
         Ok(Outcome::Pending)
     }
 
@@ -716,32 +712,32 @@ impl Vm {
         if refused {
             // Publish custody before finishing this architectural phase so
             // its native stop gate survives until the final VM retirement.
-            self.jit.retirement = Some(pending.request);
+            self.header.jit.retirement = Some(pending.request);
         }
         if !refused && pending.remaining != 0 {
             // The old targets remain frozen. Next turn starts one bounded
             // metadata/PTE batch with a new key; no partial writer grant or
             // EndWrite receipt is visible between batches.
-            self.jit.pending = Some(Pending { phase: Phase::NextBatch,
+            self.header.jit.pending = Some(Pending { phase: Phase::NextBatch,
                 pages: [None; MAX_PAGES], ..pending });
             return Ok(Outcome::Pending);
         }
         self.finish_execution_fence(pending.fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        self.jit.pending = None;
-        self.jit.closed = refused;
+        self.header.jit.pending = None;
+        self.header.jit.closed = refused;
         if refused {
             // The process stays closed. Original accepted result remains in
             // custody; a failed authorization is never a no-effect rejection.
             return Ok(Outcome::Pending);
         }
-        self.jit.writable = pending.request.command == Command::BeginWrite;
-        if !self.jit.writable {
-            self.jit.writer = None;
-            for object in self.jit.objects.iter_mut().flatten() { object.untracked_references = true; }
+        self.header.jit.writable = pending.request.command == Command::BeginWrite;
+        if !self.header.jit.writable {
+            self.header.jit.writer = None;
+            for object in self.header.jit.objects.iter_mut().flatten() { object.untracked_references = true; }
         }
-        let ticket = self.jit.ticket;
-        self.jit.record(pending.request, ticket);
-        increment(if self.jit.writable { 2 } else { 3 });
+        let ticket = self.header.jit.ticket;
+        self.jit_record(pending.request, ticket);
+        increment(if self.header.jit.writable { 2 } else { 3 });
         observe(10, ticket.content_generation);
         observe(11, 0);
         observe(12, pending.request.request_id);
@@ -753,7 +749,7 @@ impl Vm {
         if request.length == 0 { return Err(Errno::Format); }
         let mut count = 0;
         let mut referenced = false;
-        for object in self.jit.objects.iter().flatten().filter(|o| o.overlaps(request.address, end)) {
+        for object in self.header.jit.objects.iter().flatten().filter(|o| o.overlaps(request.address, end)) {
             if object.address < request.address || object.address + object.length > end {
                 return Err(Errno::Conflict);
             }
@@ -764,16 +760,16 @@ impl Vm {
             count += 1;
         }
         if count == 0 { return Err(Errno::Stale); }
-        if referenced || !self.jit.writer_matches(request) {
-            self.jit.closed = true;
-            self.jit.retirement = Some(request);
+        if referenced || !self.header.jit.writer_matches(request) {
+            self.header.jit.closed = true;
+            self.header.jit.retirement = Some(request);
             observe(13, request.request_id);
             return Ok(Outcome::Pending);
         }
         // Every covered object is unpublished or has native reference drain.
         // Release page exclusion only if no other object shares that page.
-        let old = self.jit.objects;
-        for object in &mut self.jit.objects {
+        let old = self.header.jit.objects;
+        for object in &mut self.header.jit.objects {
             if object.is_some_and(|o| o.overlaps(request.address, end)) { *object = None; }
         }
         let result = with_business_ledger(|ledger| {
@@ -783,7 +779,7 @@ impl Vm {
                 if mapping.execute { return Err(SvcError::Busy); }
             }
             for (slot, offset, state) in self.states.iter() {
-                let address = self.base + (self.regions[slot].unwrap().start() + offset) * PAGE as u64;
+                let address = self.header.base + (self.regions[slot].unwrap().start() + offset) * PAGE as u64;
                 if old.iter().flatten().any(|o| o.overlaps(address, address + PAGE as u64))
                     && !self.jit_overlaps(address, PAGE as u64)
                 {
@@ -791,7 +787,7 @@ impl Vm {
                 }
             }
             for (slot, offset, state) in self.states.iter() {
-                let address = self.base + (self.regions[slot].unwrap().start() + offset) * PAGE as u64;
+                let address = self.header.base + (self.regions[slot].unwrap().start() + offset) * PAGE as u64;
                 if old.iter().flatten().any(|o| o.overlaps(address, address + PAGE as u64))
                     && !self.jit_overlaps(address, PAGE as u64)
                 {
@@ -802,14 +798,14 @@ impl Vm {
             Ok(())
         });
         if let Err(error) = result {
-            self.jit.objects = old;
+            self.header.jit.objects = old;
             return Err(managed::<()>(Err(error)).unwrap_err());
         }
-        self.jit.retirement = None;
-        self.jit.closed = false;
+        self.header.jit.retirement = None;
+        self.header.jit.closed = false;
         increment(5);
-        let ticket = self.jit.ticket;
-        self.jit.record(request, ticket);
+        let ticket = self.header.jit.ticket;
+        self.jit_record(request, ticket);
         Ok(Outcome::Complete(ticket))
     }
 
@@ -817,56 +813,56 @@ impl Vm {
     /// User-provided counters and PC/LR-only scans cannot call this proof API.
     pub(in super::super) fn jit_hold_reference(&mut self, address: u64) -> Result<ReferenceToken, Errno> {
         #[cfg(feature = "v0303-jit-tombstone-trial")]
-        if self.jit.page_retirement.is_some_and(|p| p.tombstone.address <= address
+        if self.header.jit.page_retirement.is_some_and(|p| p.tombstone.address <= address
             && address < p.tombstone.address + p.tombstone.length)
             || self.jit_tombstone_overlaps(address, 1)
         { return Err(Errno::Busy); }
-        let slot = self.jit.references.iter().position(Option::is_none).ok_or(Errno::Capacity)?;
-        let reference_id = self.jit.reference_generation.checked_add(1).ok_or(Errno::Capacity)?;
-        let object = self.jit.objects.iter_mut().flatten()
+        let slot = self.header.jit.references.iter().position(Option::is_none).ok_or(Errno::Capacity)?;
+        let reference_id = self.header.jit.reference_generation.checked_add(1).ok_or(Errno::Capacity)?;
+        let object = self.header.jit.objects.iter_mut().flatten()
             .find(|o| o.address <= address && address < o.address + o.length).ok_or(Errno::Stale)?;
         object.references = object.references.checked_add(1).ok_or(Errno::Capacity)?;
         let token = ReferenceToken { object: object.address, generation: object.generation, reference_id };
-        self.jit.reference_generation = reference_id;
-        self.jit.references[slot] = Some(token);
-        observe(14, self.jit.references.iter().flatten().count() as u64);
+        self.header.jit.reference_generation = reference_id;
+        self.header.jit.references[slot] = Some(token);
+        observe(14, self.header.jit.references.iter().flatten().count() as u64);
         Ok(token)
     }
     pub(in super::super) fn jit_release_reference(&mut self, token: ReferenceToken) -> Result<(), Errno> {
-        let slot = self.jit.references.iter().position(|t| *t == Some(token)).ok_or(Errno::Stale)?;
-        let object = self.jit.objects.iter_mut().flatten()
+        let slot = self.header.jit.references.iter().position(|t| *t == Some(token)).ok_or(Errno::Stale)?;
+        let object = self.header.jit.objects.iter_mut().flatten()
             .find(|o| o.address == token.object && o.generation == token.generation).ok_or(Errno::Stale)?;
         object.references = object.references.checked_sub(1).ok_or(Errno::Conflict)?;
-        self.jit.references[slot] = None;
-        observe(14, self.jit.references.iter().flatten().count() as u64);
+        self.header.jit.references[slot] = None;
+        observe(14, self.header.jit.references.iter().flatten().count() as u64);
         Ok(())
     }
 
     pub(super) fn jit_observe_retired(&self) {
-        if self.retired && self.jit.content_generation != 0 { observe(15, 1); }
+        if self.header.retired && self.header.jit.content_generation != 0 { observe(15, 1); }
     }
 
     pub(super) fn jit_drain_retirement(&mut self) -> Result<(), Errno> {
         #[cfg(feature = "v0303-jit-tombstone-trial")]
-        if self.jit.page_retirement.is_some() {
+        if self.header.jit.page_retirement.is_some() {
             if self.jit_advance_page_retirement(None)? == Outcome::Pending { return Err(Errno::Again); }
         }
-        if let Some(stopping) = self.jit.stopping {
+        if let Some(stopping) = self.header.jit.stopping {
             if !managed(self.poll_execution_stop(stopping.key))? { return Err(Errno::Again); }
             // Preserve the already-closed native gate for the VM retirement
             // fence. Clearing this JIT phase is a custody transfer, not a
             // successful write/retirement receipt or permission to re-enter.
-            self.jit.retirement = Some(stopping.request);
-            self.jit.stopping = None;
+            self.header.jit.retirement = Some(stopping.request);
+            self.header.jit.stopping = None;
             observe(13, stopping.request.request_id);
         }
-        if self.execution.running_mask() != 0
-            || self.jit.objects.iter().flatten().any(|object| object.references != 0)
+        if self.header.execution.running_mask() != 0
+            || self.header.jit.objects.iter().flatten().any(|object| object.references != 0)
         { return Err(Errno::Again); }
-        self.jit.closed = true;
-        if self.jit.pending.is_some() {
+        self.header.jit.closed = true;
+        if self.header.jit.pending.is_some() {
             let _ = self.jit_advance(true, None)?;
-            if self.jit.pending.is_some() { return Err(Errno::Again); }
+            if self.header.jit.pending.is_some() { return Err(Errno::Again); }
         }
         // VM teardown owns actual stopped contexts. It performs the final NX
         // invalidation/target ACK and canonical reference/page retirement.
@@ -876,16 +872,16 @@ impl Vm {
 }
 
 #[cfg(feature = "v0303-jit-tombstone-trial")]
-impl Vm {
+impl Vm<'_> {
     /// Hardware isolation replaces access to the retired physical object. It
     /// does not turn opaque stack/heap/callback references into a zero count.
     /// The Region remains charged and unavailable to every future mapping in
     /// this VM. Only destruction of the complete address-space ends this guard.
     pub(in super::super) fn jit_tombstone_overlaps(&self, address: u64, length: u64) -> bool {
         let Some(end) = address.checked_add(length) else { return true; };
-        self.jit.page_retirement.is_some_and(|p| p.tombstone.address < end
+        self.header.jit.page_retirement.is_some_and(|p| p.tombstone.address < end
             && address < p.tombstone.address + p.tombstone.length)
-            || self.jit.tombstones.iter().flatten().any(|t| {
+            || self.header.jit.tombstones.iter().flatten().any(|t| {
             t.address < end && address < t.address + t.length
         })
     }
@@ -900,7 +896,7 @@ impl Vm {
         }
         let mut cursor = address;
         for _ in 0..TOMBSTONE_SLOTS {
-            let Some(next) = self.jit.tombstones.iter().flatten()
+            let Some(next) = self.header.jit.tombstones.iter().flatten()
                 .filter(|t| t.address <= cursor && cursor < t.address + t.length)
                 .map(|t| t.address + t.length).max()
             else { return false; };
@@ -914,16 +910,16 @@ impl Vm {
         stage: &mut u64,
     ) -> Result<Outcome, Errno> {
         let end = request.address.checked_add(request.length).ok_or(Errno::Format)?;
-        if request.length == 0 || request.address < self.base || !self.contains(end - 1) {
+        if request.length == 0 || request.address < self.header.base || !self.contains(end - 1) {
             return Err(Errno::Format);
         }
         if request.command == Command::RetireRange
             && (request.address % PAGE as u64 != 0 || request.length % PAGE as u64 != 0)
         { return Err(Errno::Format); }
-        if self.jit.writable && !self.jit.writer_matches(request) { return Err(Errno::Auth); }
+        if self.header.jit.writable && !self.header.jit.writer_matches(request) { return Err(Errno::Auth); }
         if self.jit_tombstone_covers(request.address, request.length) {
-            let ticket = self.jit.ticket;
-            self.jit.record(request, ticket);
+            let ticket = self.header.jit.ticket;
+            self.jit_record(request, ticket);
             return Ok(Outcome::Complete(ticket));
         }
         let start = request.address / PAGE as u64 * PAGE as u64;
@@ -933,7 +929,7 @@ impl Vm {
         if length / PAGE as u64 > SPARSE_PAGE_SLOTS as u64 { return Err(Errno::Capacity); }
         let mut objects = 0;
         let mut generation = 0;
-        for object in self.jit.objects.iter().flatten().filter(|o| o.overlaps(start, rounded_end)) {
+        for object in self.header.jit.objects.iter().flatten().filter(|o| o.overlaps(start, rounded_end)) {
             // Hardware isolation is page-granular. Never retire a live neighbour
             // to make an untrusted subpage liveness claim appear successful.
             if object.address < request.address || object.address + object.length > end
@@ -945,10 +941,10 @@ impl Vm {
         }
         if objects == 0 { return Err(Errno::Stale); }
         if self.jit_tombstone_overlaps(start, length) { return Err(Errno::Conflict); }
-        let tombstone_slot = self.jit.tombstones.iter().position(Option::is_none)
+        let tombstone_slot = self.header.jit.tombstones.iter().position(Option::is_none)
             .ok_or(Errno::Capacity)?;
         let batches = (length / PAGE as u64).div_ceil(MAX_PAGES as u64);
-        self.fence_sequence.checked_add(batches + 1).ok_or(Errno::Capacity)?;
+        self.header.fence_sequence.checked_add(batches + 1).ok_or(Errno::Capacity)?;
         self.reserve_completion(self.active_pages(), self.completion_runs())?;
         managed(self.validate_leaves())?;
         if !self.jit_stop_before_transition(request, deadline_ns, stage)? {
@@ -956,12 +952,12 @@ impl Vm {
         }
         // The same request owns all validation and architectural batches.
         // No physical page changes until every covered page passes preflight.
-        self.jit.page_retirement = Some(PageRetirement { request, fence: 0,
+        self.header.jit.page_retirement = Some(PageRetirement { request, fence: 0,
             phase: RetirementPhase::Validate, next_address: start,
             pages: [None; MAX_PAGES], cursor: 0, guard_released: false, tombstone_slot,
             tombstone: Tombstone { address: start, length, generation } });
-        self.jit.closed = true;
-        self.jit.stopping = None;
+        self.header.jit.closed = true;
+        self.header.jit.stopping = None;
         observe(13, request.request_id);
         Ok(Outcome::Pending)
     }
@@ -975,12 +971,12 @@ impl Vm {
         }
         let mut at = 0;
         for address in (start..end).step_by(PAGE) {
-            let page = (address - self.base) / PAGE as u64;
+            let page = (address - self.header.base) / PAGE as u64;
             let (slot, region) = self.regions.iter().enumerate()
                 .find_map(|(i, r)| r.filter(|r| r.owns(page)).map(|r| (i, r)))
                 .ok_or(Errno::Fault)?;
             let offset = page - region.start();
-            if self.backing_leases[slot].is_some() { return Err(Errno::Auth); }
+            if (*self.regions.backing(slot)).is_some() { return Err(Errno::Auth); }
             let Some(state) = self.states.get(slot, offset) else {
                 if managed(self.tables.read_leaf(page))? != 0 { return Err(Errno::Conflict); }
                 // A lazy anonymous hole has no physical obligation. Its VA
@@ -988,12 +984,12 @@ impl Vm {
                 continue;
             };
             let previous = state.mapping.ok_or(Errno::Fault)?;
-            if !previous.present || previous.owned || previous.shared || self.backing_leases[slot].is_some() {
+            if !previous.present || previous.owned || previous.shared || (*self.regions.backing(slot)).is_some() {
                 return Err(Errno::Auth);
             }
             let transition = TransitionRequest {
                 address_space_id: self.subject().id,
-                address_space_generation: self.owner_binding.asid_generation(),
+                address_space_generation: self.header.owner_binding.asid_generation(),
                 va: address, old_pte: managed(previous.descriptor())?, proposed_pte: 0,
             };
             pages[at] = Some(PageChange { slot, offset, previous,
@@ -1025,12 +1021,12 @@ impl Vm {
             if let Some(stop) = self.execution_stop_key() {
                 managed(self.cancel_execution_stop(stop))?;
             }
-            self.jit.page_retirement = None;
-            self.jit.closed = self.retiring || !self.live();
+            self.header.jit.page_retirement = None;
+            self.header.jit.closed = self.header.retiring || !self.live();
             observe(13, 0);
             return Err(error);
         }
-        self.jit.page_retirement = Some(if end == pending.tombstone.address + pending.tombstone.length {
+        self.header.jit.page_retirement = Some(if end == pending.tombstone.address + pending.tombstone.length {
             PageRetirement { phase: RetirementPhase::StartBatch,
                 next_address: pending.tombstone.address, ..pending }
         } else { PageRetirement { next_address: end, ..pending } });
@@ -1069,33 +1065,33 @@ impl Vm {
                     let (fence, targets) = if pending.fence == 0 {
                         self.begin_execution_fence()?
                     } else {
-                        (self.fence_sequence.checked_add(1).ok_or(SvcError::Capacity)?,
-                            self.execution.generations())
+                        (self.header.fence_sequence.checked_add(1).ok_or(SvcError::Capacity)?,
+                            self.header.execution.generations())
                     };
                     let mut sequence = V020_TASK_VM_TRANSITION_GENERATION.load(Ordering::Relaxed);
                     let tickets = match transitions.begin_for_targets(cpu, &mut sequence, &requests, targets) {
                         Ok(tickets) => tickets,
                         Err(error) => {
-                            if pending.fence == 0 { self.execution.cancel_unpublished(fence)?; }
+                            if pending.fence == 0 { self.header.execution.cancel_unpublished(fence)?; }
                             return Err(error);
                         }
                     };
                     V020_TASK_VM_TRANSITION_GENERATION.store(sequence, Ordering::Release);
                     if pending.fence != 0 {
-                        tlb_requests::finish(self.owner_binding, pending.fence)
+                        tlb_requests::finish(self.header.owner_binding, pending.fence)
                             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                        self.execution.next_phase(pending.fence, fence)
+                        self.header.execution.next_phase(pending.fence, fence)
                             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                        self.fence_sequence = fence;
+                        self.header.fence_sequence = fence;
                     }
                     for (page, ticket) in pages.iter_mut().zip(tickets) {
                         if let Some(page) = page { page.transition = ticket; }
                     }
-                    self.jit.page_retirement = Some(PageRetirement { fence, pages,
+                    self.header.jit.page_retirement = Some(PageRetirement { fence, pages,
                         phase: RetirementPhase::Reclaim, next_address: end,
                         cursor: 0, guard_released: false, ..pending });
-                    self.jit.closed = true;
-                    self.jit.stopping = None;
+                    self.header.jit.closed = true;
+                    self.header.jit.stopping = None;
                     observe(13, pending.request.request_id);
                     for page in pages.iter().flatten() {
                         ledger.claim_jit(page.previous.frame.handle)
@@ -1111,7 +1107,7 @@ impl Vm {
                         increment(7);
                     }
                     publish_breaks();
-                    self.execution.mark_invalidated(fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    self.header.execution.mark_invalidated(fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     for ticket in tickets.into_iter().flatten() {
                         transitions.wait_ack(ticket, 0).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     }
@@ -1125,7 +1121,7 @@ impl Vm {
     }
 
     fn jit_advance_page_retirement(&mut self, deadline_ns: Option<u64>) -> Result<Outcome, Errno> {
-        let pending = self.jit.page_retirement.ok_or(Errno::Stale)?;
+        let pending = self.header.jit.page_retirement.ok_or(Errno::Stale)?;
         match pending.phase {
             RetirementPhase::Validate => return self.jit_validate_retirement_batch(pending),
             RetirementPhase::StartBatch => return self.jit_start_retirement_batch(pending, deadline_ns),
@@ -1136,8 +1132,8 @@ impl Vm {
             *ticket = page.and_then(|p| p.transition);
         }
         self.acknowledge_targets(pending.fence, &tickets)?;
-        if self.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
-        if self.jit.objects.iter().flatten().any(|o| {
+        if self.header.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
+        if self.header.jit.objects.iter().flatten().any(|o| {
             o.overlaps(pending.tombstone.address, pending.tombstone.address + pending.tombstone.length)
                 && o.references != 0
         }) { return Ok(Outcome::Pending); }
@@ -1154,14 +1150,14 @@ impl Vm {
                             ledger.release_ref(page.previous.frame.handle, Reference::Pin, |_| Ok(()))?;
                             ledger.release_jit(page.previous.frame.handle)
                                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                            self.jit.page_retirement.as_mut().unwrap().guard_released = true;
+                            self.header.jit.page_retirement.as_mut().unwrap().guard_released = true;
                         }
                         let asid = self.asid();
                         Self::drop_page(ledger, &self.tables, &region, page.offset,
                             self.states.get_mut(page.slot, page.offset).ok_or(SvcError::Stale)?, asid)?;
                         transitions.finish_invalid(page.transition.unwrap(), page.request.unwrap(), observed)?;
                         self.states.remove(page.slot, page.offset);
-                        let current = self.jit.page_retirement.as_mut().unwrap();
+                        let current = self.header.jit.page_retirement.as_mut().unwrap();
                         current.cursor += 1;
                         current.guard_released = false;
                         Ok(())
@@ -1173,16 +1169,16 @@ impl Vm {
             }
         }
         if pending.next_address < pending.tombstone.address + pending.tombstone.length {
-            self.jit.page_retirement = Some(PageRetirement { phase: RetirementPhase::StartBatch,
+            self.header.jit.page_retirement = Some(PageRetirement { phase: RetirementPhase::StartBatch,
                 pages: [None; MAX_PAGES], cursor: 0, guard_released: false, ..pending });
             return Ok(Outcome::Pending);
         }
         let tombstone = pending.tombstone;
-        if self.jit.tombstones[pending.tombstone_slot].is_some() || tombstone.generation == 0 {
+        if self.header.jit.tombstones[pending.tombstone_slot].is_some() || tombstone.generation == 0 {
             return Err(Errno::Conflict);
         }
-        self.jit.tombstones[pending.tombstone_slot] = Some(tombstone);
-        for object in &mut self.jit.objects {
+        self.header.jit.tombstones[pending.tombstone_slot] = Some(tombstone);
+        for object in &mut self.header.jit.objects {
             if object.is_some_and(|o| o.overlaps(tombstone.address, tombstone.address + tombstone.length)) {
                 *object = None;
             }
@@ -1190,11 +1186,11 @@ impl Vm {
         // Publish the permanent VA exclusion before releasing the stop gate.
         // Closed remains set until the fence is fully settled; a revoked VM
         // can finish physical cleanup but never obtains a new entry grant.
-        self.jit.page_retirement = None;
+        self.header.jit.page_retirement = None;
         self.finish_execution_fence(pending.fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        self.jit.closed = self.retiring || !self.live();
-        let ticket = self.jit.ticket;
-        self.jit.record(pending.request, ticket);
+        self.header.jit.closed = self.header.retiring || !self.live();
+        let ticket = self.header.jit.ticket;
+        self.jit_record(pending.request, ticket);
         increment(5);
         observe(11, 0);
         observe(12, pending.request.request_id);

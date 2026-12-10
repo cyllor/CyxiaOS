@@ -78,7 +78,7 @@ fn observe_path(root: u64, middle: u64, leaf: u64) -> Path {
 # production validator over the same real Tables/Ledger state. The only added
 # instrumentation counts calls; no descriptor read or validation is replaced.
 LEGACY_TREE_VALIDATOR = r'''
-impl Tables {
+impl Tables<'_> {
     fn review_legacy_validate_tree(&self) -> Result<(), SvcError> {
         self.active()?;
         if self.nodes.iter().flatten().any(|node| !self.key_valid(node.key)) {
@@ -269,7 +269,8 @@ def digest(value):
 def input_hashes():
     files = [TABLES, WINDOW, WINDOW_PATH, MAINTENANCE, MAINTENANCE_ARCH, MAINTENANCE_ASM,
              COPY_WINDOW, ALIASES, SMP, FIXED, FILE_OWNER, TRAP, RESIDENT,
-             NATIVE, SERVICES, BUSINESS, TEMPLATE, Path(__file__),
+             NATIVE, TABLES.parent / "pool.rs", NATIVE.parent / "task_services/root_provenance.rs",
+             SERVICES, BUSINESS, TEMPLATE, Path(__file__),
              Path(__file__).with_name("test_chromium_native_vm.py"), ROOT / "Cargo.toml",
              ROOT / "Cargo.lock", ROOT / "rust-toolchain.toml",
              ROOT / "crates/arch-aarch64/src/entry.S", ROOT / "crates/arch-aarch64/src/vectors.S"]
@@ -301,6 +302,8 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
             *(declaration(services, name).replace("pub(in super::super) ", "")
               for name in ("GROUP_CPU", "OWNER_ASID")),
             *(declaration(native, name) for name in ("DIRECT_FLAGS", "MAX_PAGES")),
+            declaration(native, "TABLE_PATH_SLOTS"),
+            declaration(native, "CAPACITY_PROFILE"), declaration(native, "REGION_SLOTS"),
         ]),
         "// ACTUAL_PARENT_LAYOUTS": "\n".join([
             page, block(smp, "impl Page {"),
@@ -354,6 +357,14 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
         "// ACTUAL_EXECUTION_RETURN_HANDLER": block(trap, "pub(super) fn handle_return("),
         "// ACTUAL_FRAME": block(native, "struct Frame {", True),
         "// ACTUAL_FRAME_FOR": block(native, "fn frame_for("),
+        "// ACTUAL_MANAGED": block(native, "fn managed<"),
+        "// ACTUAL_POOL_KEYS": "\n".join([
+            declaration((TABLES.parent / "pool.rs").read_text(), "TABLE_ACCOUNTS"),
+            block((TABLES.parent / "pool.rs").read_text(), "pub(in super::super) struct AddressSpaceKey", True),
+            block((TABLES.parent / "pool.rs").read_text(), "impl AddressSpaceKey"),
+        ]).replace("pub(in super::super)", "pub(super)"),
+        "// ACTUAL_ROOT_PROVENANCE": '#[path = ' + json.dumps(str(NATIVE.parent / "task_services/root_provenance.rs")) + ']\nmod root_provenance;\nuse root_provenance::RootProvenance;',
+        "// ACTUAL_VM_SERVICE_ERROR": block(services, "fn vm_service_error("),
         "// ACTUAL_WINDOW_CONSTANTS": "\n".join(
             declaration(window, name) for name in ("PAGE_MASK", "ENTRIES", "NON_GLOBAL", "DAIF_MASK", "TCR_A1")),
         "// ACTUAL_WINDOW_HELPERS_AND_ENTRY": "\n".join([
@@ -366,7 +377,9 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
         "// ACTUAL_WINDOW_STATIC_FUNCTION_SIGNATURE": block(
             window, "pub(crate) unsafe fn with_static_entry<R>(").split("{", 1)[0].rstrip(),
     }
-    source = TEMPLATE.read_text()
+    source = TEMPLATE.read_text().replace("tables::Tables::prepare(", "prepare_tables(")
+    source = source.replace("Some(stage_fixed(", "Some(stage_provenance(")
+    source = source.replace("space.tables.unwrap()", "space.tables.unwrap().fixed().unwrap()")
     for marker, body in replacements.items():
         if source.count(marker + "\n") != 1:
             raise AssertionError(f"expected unique marker {marker}")
@@ -462,6 +475,7 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     all_scopes = {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs",
                   "window_predicates", "window_path", "fixed_retry_enter", "aliases", "control"}
     scoped_tests = {
+        "production::header_zero_owned_uses_no_allocator_capacity_and_nonzero_still_reserves": {"ledger"},
         **{"production::tables::tree_validation_regression::" + name:
            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"}
            for name in ("empty_browser_tree_bounds_node_lookups",
@@ -567,15 +581,72 @@ class ChromiumPageTableTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temporary.cleanup()
 
+    def test_header_zero_owned_pages_preserves_real_allocator_and_nonzero_reservations(self):
+        pool = (TABLES.parent / "pool.rs").read_text()
+        start = pool.index("let owned = ", pool.index("fn initialize_header("))
+        end = pool.index("for frame in owned.iter()", start)
+        statement = pool[start:end].strip()
+        probe = r'''
+    struct OwnedPageBinding(Owner);
+    impl OwnedPageBinding { fn frames(&self) -> Owner { self.0 } }
+    fn header_owned_probe(ledger: &mut Ledger<'_>, owned_pages: u16)
+        -> Result<[Option<Frame>; MAX_PAGES], SvcError>
+    {
+        let binding = OwnedPageBinding(OWNER);
+        // The complete production reservation expression is inserted here.
+        ACTUAL_OWNED_STATEMENT
+        Ok(owned)
+    }
+    #[test]
+    fn header_zero_owned_uses_no_allocator_capacity_and_nonzero_still_reserves() {
+        let mut rows = vec![FrameMeta::ZERO; frame_meta_v0199::COUNT];
+        let mut exhausted = ledger(&mut rows, Some(0));
+        let before = exhausted.inventory().unwrap();
+        assert_eq!(exhausted.reserve_batch::<MAX_PAGES>(0, OWNER), Err(SvcError::Invalid));
+        assert!(header_owned_probe(&mut exhausted, 0).unwrap().iter().all(Option::is_none));
+        assert_eq!(exhausted.inventory().unwrap(), before);
+        assert!(matches!(header_owned_probe(&mut exhausted, 1), Err(SvcError::Capacity)));
+        assert_eq!(exhausted.inventory().unwrap(), before);
+        drop(exhausted);
+        rows.fill(FrameMeta::ZERO);
+        let mut available = ledger(&mut rows, Some(2));
+        let first = header_owned_probe(&mut available, 1).unwrap();
+        assert_eq!(first.iter().flatten().count(), 1);
+        let before = available.inventory().unwrap();
+        assert_eq!(before.reserved, 1);
+        assert!(header_owned_probe(&mut available, 0).unwrap().iter().all(Option::is_none));
+        assert_eq!(available.inventory().unwrap(), before);
+        let second = header_owned_probe(&mut available, 1).unwrap();
+        assert_eq!(second.iter().flatten().count(), 1);
+        assert_ne!(first[0].unwrap().handle, second[0].unwrap().handle);
+        assert_eq!(available.inventory().unwrap().reserved, 2);
+    }
+'''.replace("ACTUAL_OWNED_STATEMENT", statement)
+        filters = ("production::header_zero_owned_uses_no_allocator_capacity_and_nonzero_still_reserves",)
+        result = execute(self.folder / "zero-owned", self.dependencies, TABLES.read_text(),
+                         filters=filters, production_extra_source=probe)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed; 0 failed", result.stdout)
+        # Restoring the old unconditional allocator call must expose its real
+        # Invalid result. This negative control changes no production module.
+        negative = probe.replace("if owned_pages == 0", "if false", 1)
+        self.assertNotEqual(negative, probe)
+        result = execute(self.folder / "zero-owned-old-allocation-control", self.dependencies,
+                         TABLES.read_text(), filters=filters, production_extra_source=negative,
+                         variant="negative-control-unconditional-zero-batch")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
     def test_tree_validation_keeps_exact_rejections_and_bounds_sparse_lookups(self):
         source = TABLES.read_text()
         for signature, counter in (
                 ("fn find(&self, key: Key) -> Result<Option<&Node>, SvcError> {", "REVIEW_FIND_CALLS"),
-                ("fn root_entry(&self, index: u16) -> Result<*const u64, SvcError> {", "REVIEW_ROOT_READS")):
+                ("fn root_read(&self, index: u16) -> Result<u64, SvcError> {", "REVIEW_ROOT_READS")):
             self.assertEqual(source.count(signature), 1)
             source = source.replace(signature,
                 signature + f"\n        {counter}.fetch_add(1, Ordering::Relaxed);", 1)
-        source += LEGACY_TREE_VALIDATOR + TREE_VALIDATION_CASES
+        cases = re.sub(r"\bt\.(root|state|binding)\b", r"t.header.\1", TREE_VALIDATION_CASES)
+        source += LEGACY_TREE_VALIDATOR + cases
         filters = tuple("production::tables::tree_validation_regression::" + name for name in (
             "empty_browser_tree_bounds_node_lookups",
             "sparse_browser_tree_bounds_lookups_by_registered_nodes",
@@ -776,7 +847,7 @@ fn expanded_tables_keep_real_group_limit_and_bounded_reclamation() {
 
     def test_negative_control_missing_asid_retirement_is_detected(self):
         source = TABLES.read_text()
-        original = "invalidate_user_asid(self.space.asid);"
+        original = "invalidate_user_asid(self.header.space.asid);"
         self.assertGreater(source.count(original), 0)
         mutant = source.replace(original, "// negative: missing completed ASID invalidation")
         result = execute(self.folder / "negative-missing-asid", self.dependencies, mutant,

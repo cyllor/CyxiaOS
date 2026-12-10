@@ -122,11 +122,22 @@ mod production {
         security::{Error as SvcError, memory::table_budget::{TableBudget, SubjectLimit, Account, Charge, Usage}},
     };
     use cyxia_kernel_core::security::memory::process_owner::{ExecutionSet, OwnerBinding};
+    use cyxia_kernel_core::security::memory::virtual_ranges::SparsePageScope;
+    use cyxia_kernel_core::security::memory::vm_capacity::DeploymentProfile;
     use cyxia_platform_virt::{RAM_BASE, USER_RAM_END, KERNEL_POOL_END};
     use placement::{AnonymousGeometry, AnonymousRegion};
     // ACTUAL_PARENT_CONSTANTS
     // ACTUAL_FRAME
     // ACTUAL_FRAME_FOR
+    // ACTUAL_MANAGED
+    // ACTUAL_ROOT_PROVENANCE
+    mod pool {
+        use super::*;
+        // ACTUAL_POOL_KEYS
+        pub(super) fn fixture_key(space: Space) -> AddressSpaceKey {
+            AddressSpaceKey { slot: u16::from(space.actor == CHILD), generation: 1 }
+        }
+    }
     // ACTUAL_TABLES_PATH
     mod tables;
     // ACTUAL_FIXED_PATH
@@ -281,6 +292,7 @@ mod production {
     }
     mod task_services {
         use super::*;
+        // ACTUAL_VM_SERVICE_ERROR
         pub(super) use super::owner_context;
         // Actual Group entry/stop hooks, including its stable Context binding.
         // VM-to-hardware scheduling remains an explicit ExecutionSet seam.
@@ -295,6 +307,11 @@ mod production {
         }
         pub(super) struct Vm { pub(super) execution: ExecutionSet<4> }
         impl Vm {
+            fn root_key(&self) -> usize { 0 }
+            fn with_space<T>(&mut self, key: usize, access: impl FnOnce(&mut Self) -> Result<T, Errno>) -> Result<T, Errno> {
+                if key != 0 { return Err(Errno::Stale); }
+                access(self)
+            }
             fn observe_enter(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
                 let binding = self.execution.binding();
                 assert_eq!(TRACKED_ACTIVE[cpu].load(Ordering::Acquire), 0,
@@ -593,7 +610,18 @@ mod production {
         set_word(pages[0], 0, pages[1] | 3); set_word(pages[0], 511, pages[2] | 3);
         stage.seal(ledger).unwrap()
     }
-    fn empty(space: Space, ledger: &Ledger<'_>, budget: &TableBudget<2>, account: Account) -> tables::Tables {
+    fn stage_provenance(storage: *mut Backing, binding: fixed_tables::Binding, ledger: &Ledger<'_>) -> RootProvenance {
+        stage_fixed(storage, binding, ledger).into()
+    }
+    fn prepare_tables(space: Space, binding: OwnerBinding, region: AnonymousRegion,
+        budget: &TableBudget<2>, account: Account, ledger: &Ledger<'_>) -> Result<tables::Tables<'static>, SvcError> {
+        let header = Box::leak(Box::new(tables::Header::prepare(space, binding, region, budget, account, ledger)?));
+        let mut nodes = Box::<tables::Nodes>::new_uninit();
+        unsafe { tables::Nodes::initialize(nodes.as_mut_ptr()); }
+        let nodes = Box::leak(unsafe { nodes.assume_init() });
+        Ok(tables::Tables::view(header, nodes, pool::fixture_key(space), [0; pool::TABLE_ACCOUNTS]))
+    }
+    fn empty(space: Space, ledger: &Ledger<'_>, budget: &TableBudget<2>, account: Account) -> tables::Tables<'static> {
         tables::Tables::prepare(space, vm_binding(space, OWNER), space.layout.anonymous.unwrap(), budget, account, ledger).unwrap()
     }
     fn vm_binding(space: Space, frames: Owner) -> OwnerBinding {

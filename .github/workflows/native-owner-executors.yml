@@ -41,6 +41,10 @@ on:
       - 'tools/fixtures/v0303-native-*.cc'
       - 'tools/fixtures/v0303-native-*.c'
       - 'tests/host/*native*owner*'
+      - 'tests/host/*native*arena*'
+      - 'tests/host/*native*vm*pool*'
+      - 'tests/host/*native*runtime*registry*'
+      - 'tests/host/*native*managed*root*'
       - 'tests/host/test_process_vm_owner.py'
       - 'tests/host/process_vm_*harness.rs.in'
       - '.github/workflows/native-owner-executors.yml'
@@ -83,6 +87,10 @@ on:
       - 'tools/fixtures/v0303-native-*.cc'
       - 'tools/fixtures/v0303-native-*.c'
       - 'tests/host/*native*owner*'
+      - 'tests/host/*native*arena*'
+      - 'tests/host/*native*vm*pool*'
+      - 'tests/host/*native*runtime*registry*'
+      - 'tests/host/*native*managed*root*'
       - 'tests/host/test_process_vm_owner.py'
       - 'tests/host/process_vm_*harness.rs.in'
       - '.github/workflows/native-owner-executors.yml'
@@ -158,6 +166,12 @@ jobs:
               tests.host.test_native_owner_admission tests.host.test_native_owner_admission_state \
               tests.host.test_native_owner_launch_custody tests.host.test_native_owner_fork_staging \
               tests.host.test_native_owner_fork_budget tests.host.test_native_owner_wait_custody \
+              tests.host.test_native_vm_pool tests.host.test_native_runtime_registry \
+              tests.host.test_native_managed_root_fence tests.host.test_native_arena_lifecycle \
+              tests.host.test_native_arena_dispatch tests.host.test_native_arena_exit \
+              tests.host.test_native_arena_abort tests.host.test_native_arena_boot \
+              tests.host.test_native_arena_retired tests.host.test_native_root_metadata \
+              tests.host.test_native_owner_build_input tests.host.test_native_owner_arena_fixture \
             2>&1 | tee artifacts/native-owner-host/native-methods.log
       - name: Preserve exact formatting changes after compilation
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
@@ -178,7 +192,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic]
+        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-arena, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic]
     env:
       EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: ubuntu-24.04

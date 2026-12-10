@@ -84,7 +84,7 @@ mod production {
     // ACTUAL_LINUX_OWNER
     // ACTUAL_PROTECT_OWNER
     // ACTUAL_BACKING_OWNER
-    use super::security::memory::virtual_ranges::{PageEntry, SparsePages, VirtualReservation, first_fit};
+    use super::security::memory::virtual_ranges::{PageEntry, SparsePages, ScopedSparsePages, SparsePageScope, VirtualReservation, first_fit, first_fit_regions};
     use super::{placement, rpc::Error as Errno, security::Error as SvcError};
     use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, marker::PhantomData, ptr::addr_of};
 
@@ -92,6 +92,33 @@ mod production {
     // ACTUAL_IDENTITIES
     // ACTUAL_TYPES
     // ACTUAL_HELPERS
+    use pool::VmPool;
+    mod pool {
+        // ACTUAL_POOL_TYPES
+        // Only final storage and initial empty state are fixture code. The
+        // views, receipt transitions and sparse namespace are production.
+        pub(super) fn fixture_views() -> (RegionView<'static>, ScopedSparsePages<'static, PageState, SPARSE_PAGE_SLOTS>, ReceiptView<'static>) {
+            let key = AddressSpaceKey { slot: 0, generation: 1 };
+            let regions = Box::leak(Box::new(Regions { rows: core::array::from_fn(|_| RegionRow::empty()) }));
+            let pages = Box::leak(Box::new(PageStates::new()));
+            let receipts = Box::leak(Box::new([None; RECEIPTS]));
+            (regions.view(key, REGION_SLOTS), pages.scoped(SparsePageScope::for_slot(0, REGION_SLOTS).unwrap()),
+                ReceiptView { rows: receipts, key, limit: RECEIPTS })
+        }
+        pub(super) fn fill_receipts(view: &mut ReceiptView<'_>, count: usize) {
+            assert!(count <= view.limit);
+            view.rows.fill(None);
+            for (index, row) in view.rows.iter_mut().take(count).enumerate() {
+                *row = Some((view.key, MemoryState::Complete(Receipt { id: index as u64 + 1,
+                    operation: Operation::Reserve { hint: 0, length: PAGE as u64, flags: 0 }, region: 0, error: None })));
+            }
+        }
+        #[cfg(feature = "v0303-native-owner-trial")]
+        pub(super) fn fixture_jit_receipts() -> JitReceiptView<'static> {
+            JitReceiptView { rows: Box::leak(Box::new([None; jit::JIT_RECEIPTS])),
+                key: AddressSpaceKey { slot: 0, generation: 1 }, limit: jit::JIT_RECEIPTS }
+        }
+    }
 
     // Explicit test seams. Identities above retain their production layout;
     // this ledger only counts requested effects and cannot prove FrameMeta
@@ -111,22 +138,27 @@ mod production {
     // This budget is a caller-wiring seam only. Actual TableBudget accounting
     // is exercised with the real Ledger in test_chromium_page_tables.
     struct TableBudget<const N: usize>;
-    struct TableSnapshot { fixed: u16, dynamic: u16 }
+    struct TableSnapshot { fixed: u16, dynamic: u16, group_fixed: u16, group_dynamic: u16 }
     impl<const N: usize> TableBudget<N> {
         fn account(&self, subject: Identity) -> Result<Identity, SvcError> {
             if subject != SPACE.actor { Err(SvcError::Unauthorized) } else { Ok(subject) }
         }
         fn snapshot(&self, _account: Identity) -> Result<TableSnapshot, SvcError> {
-            Ok(TableSnapshot { fixed: 5, dynamic: 0 })
+            Ok(TableSnapshot { fixed: 5, dynamic: 0, group_fixed: 5, group_dynamic: 0 })
         }
     }
     mod tables {
         use super::*;
-        pub(super) struct Tables {
+        // Hardware path storage remains an explicit seam; target layout is
+        // measured independently by native_vm_layout and the linked gate.
+        pub(super) struct Header;
+        pub(super) struct Nodes;
+        pub(super) struct Tables<'a> {
             pub(super) region: placement::AnonymousRegion,
             pub(super) paths: BTreeSet<u64>,
+            pub(super) borrow: PhantomData<&'a mut Header>,
         }
-        impl Tables {
+        impl Tables<'_> {
             fn path(&self, index: u64) -> u64 { self.region.page_address(index).unwrap() >> 21 }
             pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {
                 if index >= self.region.pages() { return Err(SvcError::Invalid); }
@@ -323,6 +355,7 @@ mod production {
     const OWNER_ASID: u8 = 42;
     mod owner_context {
         use super::*;
+        pub(super) struct Registration;
         pub(super) fn authorize(holder: Identity) -> Result<(OwnerBinding, usize, u64), SvcError> {
             OWNER_CONTEXT.with(|c| c.borrow().filter(|(b, _, _)| b.subject() == holder).ok_or(SvcError::Unauthorized))
         }
@@ -513,7 +546,7 @@ mod production {
         panic!("production fail-stop reached in host seam: {reason}")
     }
 
-    impl Vm {
+    impl Vm<'_> {
         // ACTUAL_VM_METHODS
     }
 
@@ -521,8 +554,8 @@ mod production {
     mod tests {
         use super::*;
 
-        fn vm() -> Vm { vm_with_geometry(placement::AnonymousGeometry::Legacy2MiB) }
-        fn vm_with_geometry(geometry: placement::AnonymousGeometry) -> Vm {
+        fn vm() -> Vm<'static> { vm_with_geometry(placement::AnonymousGeometry::Legacy2MiB) }
+        fn vm_with_geometry(geometry: placement::AnonymousGeometry) -> Vm<'static> {
             EFFECTS.with(|effects| *effects.borrow_mut() = Effects::default());
             tlb_requests::reset();
             TRANSITIONS.with(|transitions| *transitions.borrow_mut() = TransitionPage::new());
@@ -561,41 +594,45 @@ mod production {
                 receipt_slots: RECEIPTS as u16, transition_pages: MAX_PAGES as u16,
                 backing_objects: 4, mapping_references: 32,
             }, profile, core::mem::size_of::<Vm>() as u64 + PAGE_STATE_BYTES).unwrap();
-            Vm {
+            let header = Box::leak(Box::new(VmState {
+                space: SPACE, boot_epoch: 7, registration: None, last_memory_request: 0,
                 base: 64 << 30,
                 region,
-                table_budget: TableBudget,
-                budget: VmBudget::new(SPACE.actor, VmLimits {
-                    virtual_pages: if geometry == placement::AnonymousGeometry::BrowserTrial256GiBV1 { region.pages() } else { MAX_PAGES as u64 },
-                    committed_pages: (MAX_PAGES + 2) as u64, page_table_pages: 123,
-                    metadata_bytes: VM_METADATA_LIMIT_BYTES,
-                }).unwrap(),
-                capacity,
                 owner,
                 owner_binding,
                 execution,
                 fence_sequence: 0,
-                tables: tables::Tables { region, paths: BTreeSet::new() },
                 quota: MAX_PAGES,
                 page_count: 2,
                 owned,
                 owned_mapped: false,
-                regions: [None; REGION_SLOTS],
-                permissions: [None; REGION_SLOTS],
                 backings: backing::NativeBackings::new(),
-                backing_leases: [None; REGION_SLOTS],
                 mapping_authority: 31,
                 next_backing_object: 1,
-                states: Box::leak(Box::new(PageStates::new())),
-                receipts: [None; RECEIPTS],
-                used: 0,
                 pending_unmap: None,
                 pending_protect: None,
+                #[cfg(feature = "v0303-group-parallel-trial")] pending_vm_stop: None,
                 retiring: false,
                 retirement_key: None,
                 retirement_invalidated: false,
                 retirement_batch: [None; MAX_PAGES],
                 retired: false,
+            }));
+            let (regions, states, receipts) = pool::fixture_views();
+            Vm {
+                header,
+                table_budget: Box::leak(Box::new(TableBudget)),
+                budget: Box::leak(Box::new(VmBudget::new(SPACE.actor, VmLimits {
+                    virtual_pages: if geometry == placement::AnonymousGeometry::BrowserTrial256GiBV1 { region.pages() } else { MAX_PAGES as u64 },
+                    committed_pages: (MAX_PAGES + 2) as u64, page_table_pages: 123,
+                    metadata_bytes: VM_METADATA_LIMIT_BYTES,
+                }).unwrap())),
+                budget_subject: SPACE.actor,
+                capacity, other_usage: VmUsage::ZERO, other_completion_debt: 0,
+                tables: tables::Tables { region, paths: BTreeSet::new(), borrow: PhantomData },
+                regions, states, receipts,
+                #[cfg(feature = "v0303-native-owner-trial")]
+                jit_receipts: pool::fixture_jit_receipts(),
             }
         }
         fn reserve_operation(hint: u64) -> Operation {

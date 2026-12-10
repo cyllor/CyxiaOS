@@ -69,9 +69,25 @@ mod native {
             assert_eq!(registered_binding(Identity { generation: 10, ..first.actor }), Err(SvcError::Stale));
             assert_eq!(binding(Space { root: 0xc000, ..first }), Err(SvcError::Stale));
             assert_eq!(current(), Err(SvcError::Unauthorized));
+            assert_eq!(staged_binding(first_token, first), binding(first),
+                       "bootstrap verifies the typed token without an active foreground");
+            assert_eq!(staged_binding(second_token, first), Err(SvcError::Stale));
+            assert_eq!(staged_binding(Registration { epoch: 18, ..first_token }, first), Err(SvcError::Stale));
+            assert_eq!(staged_binding(Registration { slot: second_token.slot, ..first_token }, first), Err(SvcError::Stale));
+            assert_eq!(staged_binding(Registration { slot: OWNER_SLOTS, ..first_token }, first), Err(SvcError::Unauthorized));
+            for changed in [Space { root: 0xc000, ..first }, Space { asid: 24, ..first },
+                Space { actor: Identity { generation: 10, ..first.actor }, ..first }] {
+                assert_eq!(staged_binding(first_token, changed), Err(SvcError::Stale));
+            }
+            cpu::SLOT.store(2, Ordering::Relaxed);
+            assert_eq!(staged_binding(first_token, first), Err(SvcError::Unauthorized));
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            assert_eq!(current(), Err(SvcError::Unauthorized), "staged binding must not activate a CPU");
             PUBLISHED.store(17, Ordering::Release);
             EPOCH.store(17, Ordering::Release);
             assert!(!staging());
+            assert_eq!(staged_binding(first_token, first), Err(SvcError::Unauthorized),
+                       "publication closes the provenance-only bootstrap path");
             assert!(register_child(first_token, child).is_err(), "publication seals the owner registry");
             assert!(!ledger_context());
             let first_guard = activate(first_token).unwrap();

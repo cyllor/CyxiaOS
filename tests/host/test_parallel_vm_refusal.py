@@ -8,6 +8,7 @@ PTE/TLB hardware, package signature verification or a guest workload.
 """
 from pathlib import Path
 import unittest
+import re
 
 from tests.host.test_linux_process_owner import (
     CORE, OWNER, VM_OWNER,
@@ -237,7 +238,7 @@ def source(owner=None, wrapper=None):
     actual = actual.replace(item(actual, "mod vm {"), facade, 1)
     tests = item(actual, "mod tests {")
     helpers = tests[:tests.index("            #[test]")]
-    return actual.replace(tests, helpers + CASES + "\n        }", 1)
+    return actual.replace(tests, helpers + re.sub(r"\bvm\.(pending_vm_stop|pending_unmap|pending_protect|execution_stop|execution|retiring|base)\b", r"vm.header.\1", CASES) + "\n        }", 1)
 
 
 def run_harness(harness, name, case=None):
@@ -268,7 +269,7 @@ class ParallelVmRefusalTests(unittest.TestCase):
         old = "self.mutation_resume().map_err(errno)?;"
         linux = VM_OWNER.read_text()
         self.assertEqual(linux.count(old), 1)
-        result = run_harness(source(wrapper=linux.replace(old, "self.execution_stop = None; self.execution.stopping = None;")),
+        result = run_harness(source(wrapper=linux.replace(old, "self.header.execution_stop = None; self.header.execution.stopping = None;")),
             "parallel-refusal-negative-skipped-cleanup",
             "parallel_refusal_cleanup_delay_keeps_context_and_exact_pending_key")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)

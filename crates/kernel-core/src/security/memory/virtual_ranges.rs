@@ -306,13 +306,24 @@ pub fn first_fit<const RUNS: usize>(
     needed_pages: u64,
     regions: &[Option<VirtualReservation<RUNS>>],
 ) -> Result<u64, Error> {
+    first_fit_regions(window_pages, needed_pages, regions.iter().flatten())
+}
+
+/// Search a scoped region view without copying its entire descriptor array.
+/// The iterator is over the caller's already authenticated reservations and
+/// remains unchanged for this read-only search.
+pub fn first_fit_regions<'a, const RUNS: usize>(
+    window_pages: u64,
+    needed_pages: u64,
+    regions: impl Iterator<Item = &'a VirtualReservation<RUNS>> + Clone,
+) -> Result<u64, Error> {
     if window_pages == 0 || needed_pages == 0 {
         return Err(Error::Invalid);
     }
     if needed_pages > window_pages {
         return Err(Error::Exhausted);
     }
-    for region in regions.iter().flatten() {
+    for region in regions.clone() {
         if region.start_page + region.page_count > window_pages {
             return Err(Error::Invalid);
         }
@@ -324,7 +335,7 @@ pub fn first_fit<const RUNS: usize>(
             .filter(|&end| end <= window_pages)
             .ok_or(Error::Exhausted)?;
         let mut next = candidate;
-        for region in regions.iter().flatten() {
+        for region in regions.clone() {
             for run in region.runs.iter().flatten() {
                 let start = region.start_page + run.start;
                 let stop = region.start_page + run.end;
@@ -489,6 +500,163 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
             .iter_mut()
             .flatten()
             .map(|entry| (entry.region, entry.page, &mut entry.value))
+    }
+}
+
+// Draft addition to security/memory/virtual_ranges.rs. Not built or installed.
+// The scope is an index namespace, not authorization. Native VmPool validates
+// AddressSpaceKey, actor and OwnerBinding while holding its existing gate.
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SparsePageScope {
+    first: usize,
+    regions: usize,
+}
+
+impl SparsePageScope {
+    pub fn for_slot(slot: usize, regions: usize) -> Result<Self, Error> {
+        if regions == 0 {
+            return Err(Error::Invalid);
+        }
+        let first = slot.checked_mul(regions).ok_or(Error::Capacity)?;
+        first.checked_add(regions).ok_or(Error::Capacity)?;
+        Ok(Self { first, regions })
+    }
+
+    fn encode(self, region: usize) -> Result<usize, Error> {
+        if region >= self.regions {
+            return Err(Error::Invalid);
+        }
+        self.first.checked_add(region).ok_or(Error::Capacity)
+    }
+
+    fn decode(self, region: usize) -> Option<usize> {
+        region
+            .checked_sub(self.first)
+            .filter(|value| *value < self.regions)
+    }
+}
+
+/// One temporary exclusive projection of the existing single backing array.
+/// It cannot coexist with another mutable projection of that array in safe
+/// Rust. No per-page owner array or second allocator is introduced.
+pub struct ScopedSparsePages<'a, T: Copy, const N: usize> {
+    pages: &'a mut SparsePages<T, N>,
+    scope: SparsePageScope,
+    reserved_elsewhere: usize,
+}
+
+impl<T: Copy, const N: usize> SparsePages<T, N> {
+    pub fn scoped(&mut self, scope: SparsePageScope) -> ScopedSparsePages<'_, T, N> {
+        ScopedSparsePages {
+            pages: self,
+            scope,
+            reserved_elsewhere: 0,
+        }
+    }
+    pub fn scoped_reserving(
+        &mut self,
+        scope: SparsePageScope,
+        reserved_elsewhere: usize,
+    ) -> Result<ScopedSparsePages<'_, T, N>, Error> {
+        if reserved_elsewhere > self.free_capacity() {
+            return Err(Error::Capacity);
+        }
+        Ok(ScopedSparsePages {
+            pages: self,
+            scope,
+            reserved_elsewhere,
+        })
+    }
+
+    /// Pool retirement checks the raw namespace, including a row whose region
+    /// descriptor was incorrectly removed. A caller-provided empty count is
+    /// not enough to permit AddressSpaceKey generation/slot reuse.
+    pub fn scope_is_empty(&self, scope: SparsePageScope) -> bool {
+        self.iter()
+            .all(|(region, _, _)| scope.decode(region).is_none())
+    }
+}
+
+impl<T: Copy, const N: usize> ScopedSparsePages<'_, T, N> {
+    pub fn len(&self) -> usize {
+        self.iter().count()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.iter().next().is_none()
+    }
+    // Capacity is shared across all address spaces, not a copied allowance.
+    pub fn free_capacity(&self) -> usize {
+        self.pages.free_capacity() - self.reserved_elsewhere
+    }
+
+    pub fn get(&self, region: usize, page: u64) -> Option<&T> {
+        self.pages.get(self.scope.encode(region).ok()?, page)
+    }
+    pub fn get_mut(&mut self, region: usize, page: u64) -> Option<&mut T> {
+        self.pages.get_mut(self.scope.encode(region).ok()?, page)
+    }
+    pub fn can_insert_range(&self, region: usize, range: Range<u64>) -> Result<(), Error> {
+        let region = self.scope.encode(region)?;
+        self.pages.can_insert_range(region, range.clone())?;
+        let present = self
+            .pages
+            .iter()
+            .filter(|(r, page, _)| *r == region && range.contains(page))
+            .count() as u64;
+        if range
+            .end
+            .checked_sub(range.start)
+            .and_then(|n| n.checked_sub(present))
+            .is_none_or(|missing| missing > self.free_capacity() as u64)
+        {
+            return Err(Error::Capacity);
+        }
+        Ok(())
+    }
+    pub fn insert(&mut self, region: usize, page: u64, value: T) -> Result<(), Error> {
+        if self.get(region, page).is_none() && self.free_capacity() == 0 {
+            return Err(Error::Capacity);
+        }
+        self.pages.insert(self.scope.encode(region)?, page, value)
+    }
+    pub fn upsert(&mut self, region: usize, page: u64, value: T) -> Result<Option<T>, Error> {
+        if self.get(region, page).is_none() && self.free_capacity() == 0 {
+            return Err(Error::Capacity);
+        }
+        self.pages.upsert(self.scope.encode(region)?, page, value)
+    }
+    pub fn remove(&mut self, region: usize, page: u64) -> Option<T> {
+        self.pages.remove(self.scope.encode(region).ok()?, page)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (usize, u64, &T)> {
+        let scope = self.scope;
+        self.pages.iter().filter_map(move |(region, page, value)| {
+            scope.decode(region).map(|region| (region, page, value))
+        })
+    }
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (usize, u64, &mut T)> {
+        let scope = self.scope;
+        self.pages
+            .iter_mut()
+            .filter_map(move |(region, page, value)| {
+                scope.decode(region).map(|region| (region, page, value))
+            })
+    }
+    /// Bound work by physical metadata slots, including foreign/empty rows.
+    /// This is not `iter().skip(start).take(length)`.
+    pub fn slot_window(
+        &self,
+        start: usize,
+        length: usize,
+    ) -> Result<impl Iterator<Item = (usize, u64, &T)>, Error> {
+        let scope = self.scope;
+        Ok(self
+            .pages
+            .slot_window(start, length)?
+            .filter_map(move |(region, page, value)| {
+                scope.decode(region).map(|region| (region, page, value))
+            }))
     }
 }
 

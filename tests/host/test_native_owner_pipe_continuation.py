@@ -83,10 +83,10 @@ impl Descriptors{
 #[derive(Clone,Copy)]
 enum Wait{Pipe}
 // ACTUAL_RECORDS
+struct ProcessRuntime{descriptors:Option<Descriptors>}
+struct ContextRuntime{pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool}
 struct State{
-    current:usize,pipe_operations:[Option<PipeOperation>;2],pipes:Pipes,
-    descriptors:[Option<Descriptors>;2],waits:[Option<Wait>;2],
-    wake_result:[Option<i64>;2],retained:[bool;2],
+    current:usize,contexts:[ContextRuntime;2],pipes:Pipes,processes:[ProcessRuntime;2],
 }
 #[derive(Clone,Copy)]
 struct Space;
@@ -110,9 +110,8 @@ impl Group{
 }
 fn setup()->(Group,Rc<RefCell<Backend>>){
     let backend=Rc::new(RefCell::new(Backend::default()));
-    let g=Group{runtime:State{current:0,pipe_operations:[None,None],pipes:Pipes,
-        descriptors:[Some(Descriptors{backend:backend.clone()}),None],waits:[None,None],
-        wake_result:[None,None],retained:[false;2]},memory:[0;PAGE],copy_out_error:None};
+    let g=Group{runtime:State{current:0,contexts:std::array::from_fn(|_|ContextRuntime{pipe_operation:None,wait:None,wake_result:None,retained:false}),pipes:Pipes,
+        processes:[ProcessRuntime{descriptors:Some(Descriptors{backend:backend.clone()})},ProcessRuntime{descriptors:None}]},memory:[0;PAGE],copy_out_error:None};
     (g,backend)
 }
 fn regs(length:usize)->[u64;31]{let mut out=[0;31];out[1]=32;out[2]=length as u64;out}
@@ -122,8 +121,8 @@ fn original_read_binding_survives_fd_replacement(){
     assert_eq!(g.runtime_pipe_io(&r,false),Ok(None));
     assert_eq!(old.borrow().refs,1);
     let fresh=Rc::new(RefCell::new(Backend{bytes:b"n".to_vec(),..Backend::default()}));
-    g.runtime.descriptors[0]=Some(Descriptors{backend:fresh.clone()});
-    old.borrow_mut().bytes=b"o".to_vec();g.runtime.waits[0]=None;
+    g.runtime.processes[0].descriptors=Some(Descriptors{backend:fresh.clone()});
+    old.borrow_mut().bytes=b"o".to_vec();g.runtime.contexts[0].wait=None;
     assert_eq!(g.runtime_pipe_io(&r,false),Ok(Some(1)));
     assert_eq!(g.memory[32],b'o');assert_eq!(fresh.borrow().bytes,b"n");
     assert_eq!((old.borrow().refs,old.borrow().reads,old.borrow().releases),(0,1,1));
@@ -134,7 +133,7 @@ fn blocked_write_uses_the_original_input_snapshot(){
     g.memory[32..35].copy_from_slice(b"old");
     assert_eq!(g.runtime_pipe_io(&r,true),Ok(None));
     g.memory[32..35].copy_from_slice(b"new");b.borrow_mut().blocked_write=false;
-    g.runtime.waits[0]=None;
+    g.runtime.contexts[0].wait=None;
     assert_eq!(g.runtime_pipe_io(&r,true),Ok(Some(3)));
     assert_eq!(b.borrow().written,b"old");assert_eq!(b.borrow().writes,1);
     assert_eq!(b.borrow().refs,0);
@@ -144,7 +143,7 @@ fn failed_copy_out_retries_frozen_bytes_without_repeating_read(){
     let(mut g,b)=setup();let r=regs(1);b.borrow_mut().bytes=b"ab".to_vec();
     g.copy_out_error=Some(-11);
     assert_eq!(g.runtime_pipe_io(&r,false),Err(RuntimeError::Retained));
-    assert!(g.runtime.retained[0]);assert_eq!(b.borrow().bytes,b"b");
+    assert!(g.runtime.contexts[0].retained);assert_eq!(b.borrow().bytes,b"b");
     assert_eq!((b.borrow().refs,b.borrow().reads),(1,1));
     g.copy_out_error=None;
     assert_eq!(g.runtime_pipe_io(&r,false),Ok(Some(1)));
@@ -158,7 +157,7 @@ fn revoked_copy_out_completes_efault_after_the_exact_read(){
     assert_eq!(g.runtime_pipe_io(&r,false),Err(RuntimeError::Retained));
     g.copy_out_error=Some(-14);
     assert_eq!(g.runtime_pipe_io(&r,false),Ok(Some(-14)));
-    assert!(!g.runtime.retained[0]);assert!(g.runtime.pipe_operations[0].is_none());
+    assert!(!g.runtime.contexts[0].retained);assert!(g.runtime.contexts[0].pipe_operation.is_none());
     assert_eq!(g.memory[32],0);assert_eq!(b.borrow().bytes,b"b");
     assert_eq!((b.borrow().refs,b.borrow().reads,b.borrow().releases),(0,1,1));
 }
@@ -167,7 +166,7 @@ fn permanent_copy_error_survives_release_retry_without_copying_or_reading_again(
     let(mut g,b)=setup();let r=regs(1);b.borrow_mut().bytes=b"ab".to_vec();
     b.borrow_mut().fail_finish=true;g.copy_out_error=Some(-14);
     assert_eq!(g.runtime_pipe_io(&r,false),Err(RuntimeError::Retained));
-    assert!(matches!(g.runtime.pipe_operations[0].as_ref().unwrap().phase,PipePhase::Release(-14)));
+    assert!(matches!(g.runtime.contexts[0].pipe_operation.as_ref().unwrap().phase,PipePhase::Release(-14)));
     assert!(!g.runtime_cancel_wait(0,-4));
     b.borrow_mut().fail_finish=false;g.copy_out_error=None;
     assert_eq!(g.runtime_pipe_io(&r,false),Ok(Some(-14)));
@@ -236,15 +235,19 @@ mod signed_exec_trap{
 mod parallel{
     pub struct Turn{pub state:super::RunState,pub code:i32,pub entered:bool,pub continued:bool}
 }
+struct ProcessRuntime{descriptors:Option<Descriptors<'static>>,actions:Actions}
+struct ContextRuntime{
+    pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool,exit_pending:bool,
+    robust_list:u64,clear_tid:u64,signals:Signals,altstack:AltStack,signal_resume:bool,signal_stopped:bool,
+}
+impl ContextRuntime{
+    const fn empty()->Self{Self{pipe_operation:None,wait:None,wake_result:None,retained:false,exit_pending:false,
+        robust_list:0,clear_tid:0,signals:Signals::new(),altstack:AltStack::DISABLED,signal_resume:false,signal_stopped:false}}
+}
 struct State{
-    current:usize,pipe_operations:[Option<PipeOperation>;2],pipes:Pipes,
-    descriptors:[Option<Descriptors<'static>>;2],waits:[Option<Wait>;2],
-    wake_result:[Option<i64>;2],retained:[bool;2],exit_pending:[bool;2],
+    current:usize,contexts:[ContextRuntime;2],pipes:Pipes,processes:[ProcessRuntime;2],
     exec_in_progress:Option<usize>,exec:Option<Exec>,parent_exited:bool,exit_code:u8,
-    child:Option<Child>,terminate_group:bool,robust_list:[u64;2],clear_tid:[u64;2],
-    signals:[Signals;2],actions:[Actions;2],altstack:[AltStack;2],
-    signal_resume:[bool;2],signal_stopped:[bool;2],
-    child_failure:Option<i32>,
+    child:Option<Child>,terminate_group:bool,child_failure:Option<i32>,
 }
 #[derive(Clone,Copy,Debug)]
 enum Errno{Again}
@@ -284,6 +287,16 @@ impl Group{
     fn runtime_clone(&mut self,_:&user::Context)->Result<u64,RuntimeError>{Err(RuntimeError::Rejected(-38))}
     fn runtime_authenticate(&self,_:u64)->bool{self.authenticated}
     fn runtime_sandbox(&self)->Sandbox{Sandbox}
+    fn runtime_linux(&self)->&Linux{&self.linux}
+    fn runtime_linux_syscall(&mut self,context:&mut user::Context,root:u64,deadline:u64)->RunState{
+        self.linux.syscall(self.owner,root,context,&mut self.vm,deadline)
+    }
+    fn runtime_parent_pid(&self)->i64{self.owner.actor.id as i64}
+    fn runtime_is_ordinary_arena(&self)->bool{false}
+    fn runtime_jit_allows_entry(&mut self,_:Space,actor:Identity)->bool{self.vm.jit_allows_entry(actor)}
+    fn runtime_vm_retire(&mut self,space:Space)->Result<(),Errno>{
+        if space.actor==self.owner.actor{self.vm.try_retire()}else{self.vm.fork_retire()}
+    }
     fn runtime_process_identity(&self)->Identity{self.owner.actor}
     fn runtime_futex(&mut self,_:&[u64;31])->Result<Option<i64>,RuntimeError>{Err(RuntimeError::Rejected(-38))}
     fn runtime_exec(&mut self,_:&mut user::Context)->Result<i64,RuntimeError>{Err(RuntimeError::Rejected(-38))}
@@ -317,13 +330,9 @@ fn setup()->(Group,user::Context){
     descriptors.write(&mut pipes,write,b"ab",2).unwrap();
     let actor=Identity{id:0x102,generation:7};
     let g=Group{
-        runtime:State{current:0,pipe_operations:[None,None],pipes,
-            descriptors:[Some(descriptors),None],waits:[None,None],wake_result:[None,None],
-            retained:[false;2],exit_pending:[false;2],exec_in_progress:None,exec:None,
-            parent_exited:false,exit_code:0,child:None,terminate_group:false,
-            robust_list:[0;2],clear_tid:[0;2],signals:[const{Signals::new()};2],
-            actions:[const{Actions::new()};2],altstack:[AltStack::DISABLED;2],
-            signal_resume:[false;2],signal_stopped:[false;2],child_failure:None},
+        runtime:State{current:0,contexts:[const{ContextRuntime::empty()};2],pipes,
+            processes:[ProcessRuntime{descriptors:Some(descriptors),actions:Actions::new()},ProcessRuntime{descriptors:None,actions:Actions::new()}],
+            exec_in_progress:None,exec:None,parent_exited:false,exit_code:0,child:None,terminate_group:false,child_failure:None},
         memory:[0;PAGE],copy_out_error:None,owner:Space{actor,asid:1},
         child:Space{actor:Identity{id:0x120,generation:7},asid:2},
         vm:Vm{batches:0,calls:0,parent_calls:0,child_calls:0},linux:Linux{exit_calls:0},receipt:None,objects,authenticated:true,
@@ -341,8 +350,8 @@ fn termination_must_not_be_starved_by_failed_pipe_copyout(){
     assert_eq!(g.objects.snapshot().inflight_references,1);
     // A same-root peer can revoke the original buffer before the next turn.
     g.copy_out_error=Some(-14);
-    g.runtime.signals[0].raise(&g.runtime.actions[0],15,signal::Info::EMPTY,false).unwrap();
-    assert!(matches!(g.runtime.signals[0].next(&g.runtime.actions[0]),Some(signal::Delivery::Terminate(15))));
+    g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,15,signal::Info::EMPTY,false).unwrap();
+    assert!(matches!(g.runtime.contexts[0].signals.next(&g.runtime.processes[0].actions),Some(signal::Delivery::Terminate(15))));
     let mut exited=false;
     for _ in 0..4{
         // Exact order from both Group::resume_linux and runtime_drive_child_context.
@@ -352,7 +361,7 @@ fn termination_must_not_be_starved_by_failed_pipe_copyout(){
     assert!(exited,"pending default-terminate signal never reaches exit; pipe lease remains held");
     assert_eq!(g.objects.snapshot().inflight_references,0);
     let mut remaining=[0;2];
-    assert_eq!(g.runtime.descriptors[0].as_ref().unwrap().read(&mut g.runtime.pipes,0,&mut remaining),Ok(1));
+    assert_eq!(g.runtime.processes[0].descriptors.as_ref().unwrap().read(&mut g.runtime.pipes,0,&mut remaining),Ok(1));
     assert_eq!(remaining[0],b'b',"termination must not repeat the committed read");
 }
 #[test]
@@ -362,7 +371,7 @@ fn actual_exit_can_finish_a_retained_pipe_lease_once(){
     c.regs[8]=94;
     assert_eq!(g.runtime_finish_exit(&mut c,1),RunState::Exited);
     assert_eq!(g.objects.snapshot().inflight_references,0);
-    assert!(g.runtime.pipe_operations[0].is_none());
+    assert!(g.runtime.contexts[0].pipe_operation.is_none());
     assert!(g.runtime_thread_exit(0));
     assert_eq!(g.objects.snapshot().inflight_references,0);
 }
@@ -373,13 +382,13 @@ fn fatal_signal_settles_lease_even_while_copyout_stays_busy(){
     for number in [9,15]{
         let(mut g,mut c)=setup();g.copy_out_error=Some(-11);
         assert_eq!(g.runtime_pipe_io(&c.regs,false),Err(RuntimeError::Retained));
-        g.runtime.signals[0].raise(&g.runtime.actions[0],number,signal::Info::EMPTY,false).unwrap();
+        g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,number,signal::Info::EMPTY,false).unwrap();
         assert_eq!(g.runtime_resume_wait(&mut c,1),Some(RunState::Exited));
         assert_eq!(c.regs[0],u64::from(128+number));assert_eq!(g.linux.exit_calls,1);
         assert_eq!(g.objects.snapshot().inflight_references,0);
-        assert!(g.runtime.pipe_operations[0].is_none());
+        assert!(g.runtime.contexts[0].pipe_operation.is_none());
         let mut remaining=[0;2];
-        assert_eq!(g.runtime.descriptors[0].as_ref().unwrap().read(&mut g.runtime.pipes,0,&mut remaining),Ok(1));
+        assert_eq!(g.runtime.processes[0].descriptors.as_ref().unwrap().read(&mut g.runtime.pipes,0,&mut remaining),Ok(1));
         assert_eq!(remaining[0],b'b');
     }
 }
@@ -387,11 +396,11 @@ fn fatal_signal_settles_lease_even_while_copyout_stays_busy(){
 fn wrong_actor_cannot_consume_retained_pipe_via_fatal_signal(){
     let(mut g,mut c)=setup();g.copy_out_error=Some(-11);
     assert_eq!(g.runtime_pipe_io(&c.regs,false),Err(RuntimeError::Retained));
-    g.runtime.signals[0].raise(&g.runtime.actions[0],9,signal::Info::EMPTY,false).unwrap();
+    g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,9,signal::Info::EMPTY,false).unwrap();
     let original=g.owner.actor;g.owner.actor.id+=1;
     assert_eq!(g.runtime_resume_wait(&mut c,1),Some(RunState::Blocked));
     assert_eq!(g.objects.snapshot().inflight_references,1);
-    assert_eq!(g.runtime.pipe_operations[0].as_ref().unwrap().actor,original);
+    assert_eq!(g.runtime.contexts[0].pipe_operation.as_ref().unwrap().actor,original);
     assert_eq!(g.linux.exit_calls,0);
     g.owner.actor=original;
     assert_eq!(g.runtime_resume_wait(&mut c,1),Some(RunState::Exited));
@@ -403,23 +412,23 @@ fn blocked_terminate_and_handler_do_not_discard_committed_bytes(){
         let(mut g,mut c)=setup();g.copy_out_error=Some(-11);
         assert_eq!(g.runtime_pipe_io(&c.regs,false),Err(RuntimeError::Retained));
         let number=if handler{
-            g.runtime.actions[0].set_action(10,signal::Action{handler:0x1000,flags:signal::SA_RESTORER,restorer:0x2000,mask:0}).unwrap();
+            g.runtime.processes[0].actions.set_action(10,signal::Action{handler:0x1000,flags:signal::SA_RESTORER,restorer:0x2000,mask:0}).unwrap();
             10
         }else{
-            g.runtime.signals[0].set_mask(1<<14);
+            g.runtime.contexts[0].signals.set_mask(1<<14);
             15
         };
-        g.runtime.signals[0].raise(&g.runtime.actions[0],number,signal::Info::EMPTY,false).unwrap();
+        g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,number,signal::Info::EMPTY,false).unwrap();
         assert_eq!(g.runtime_resume_wait(&mut c,1),Some(RunState::Blocked));
         assert_eq!(g.objects.snapshot().inflight_references,1);
         assert_eq!(g.linux.exit_calls,0);
-        assert!(matches!(g.runtime.pipe_operations[0].as_ref().unwrap().phase,PipePhase::Deliver(1)));
+        assert!(matches!(g.runtime.contexts[0].pipe_operation.as_ref().unwrap().phase,PipePhase::Deliver(1)));
         g.copy_out_error=None;
         assert_eq!(g.runtime_resume_wait(&mut c,1),Some(RunState::Runnable));
         assert_eq!(g.memory[32],b'a');
         assert_eq!(g.objects.snapshot().inflight_references,0);
         let mut remaining=[0;2];
-        assert_eq!(g.runtime.descriptors[0].as_ref().unwrap().read(&mut g.runtime.pipes,0,&mut remaining),Ok(1));
+        assert_eq!(g.runtime.processes[0].descriptors.as_ref().unwrap().read(&mut g.runtime.pipes,0,&mut remaining),Ok(1));
         assert_eq!(remaining[0],b'b');
     }
 }
@@ -434,8 +443,8 @@ fn failed_child_signal_or_return_keeps_exit_until_each_charged_vm_batch(){
         let result=match path{
             0=>{
                 // Real signal encoder rejects an invalid frame stack before copyout.
-                g.runtime.actions[0].set_action(10,signal::Action{handler:0x1000,flags:signal::SA_RESTORER,restorer:0x2000,mask:0}).unwrap();
-                g.runtime.signals[1].raise(&g.runtime.actions[0],10,signal::Info::EMPTY,false).unwrap();
+                g.runtime.processes[0].actions.set_action(10,signal::Action{handler:0x1000,flags:signal::SA_RESTORER,restorer:0x2000,mask:0}).unwrap();
+                g.runtime.contexts[1].signals.raise(&g.runtime.processes[0].actions,10,signal::Info::EMPTY,false).unwrap();
                 c.sp=0;g.runtime_deliver_signal(&mut c)
             },
             1=>{c.regs[8]=139;g.runtime_syscall(&mut c,0x1000,1)},
@@ -443,14 +452,14 @@ fn failed_child_signal_or_return_keeps_exit_until_each_charged_vm_batch(){
         };
         assert_eq!(result,Some(RunState::Blocked),"failed child must retain its original exit custody");
         assert_eq!(g.vm.calls,0);
-        assert!(g.runtime.exit_pending[1]);
+        assert!(g.runtime.contexts[1].exit_pending);
         assert_eq!(g.runtime_resume_wait(&mut c,1),Some(RunState::Blocked));
         assert_eq!(g.vm.calls,1);
         assert_eq!(g.runtime_resume_wait(&mut c,2),Some(RunState::Blocked));
         assert_eq!(g.vm.calls,2);
         assert_eq!(g.runtime_resume_wait(&mut c,3),Some(RunState::Exited));
         assert_eq!(g.vm.calls,3);
-        assert!(!g.runtime.exit_pending[1]);
+        assert!(!g.runtime.contexts[1].exit_pending);
         assert_eq!(c.regs[0],if path==2{125}else{139});
         assert_eq!(g.linux.exit_calls,0);
     }
@@ -466,12 +475,12 @@ fn parent_exit_waits_for_one_vm_retirement_batch_per_charged_turn(){
             else{g.runtime_finish_exit(&mut c,1)};
         assert_eq!(first,RunState::Blocked);
         assert_eq!((g.vm.calls,g.linux.exit_calls),(1,0));
-        assert!(g.runtime.exit_pending[0]);
+        assert!(g.runtime.contexts[0].exit_pending);
         assert_eq!(g.runtime_resume_wait(&mut c,2),Some(RunState::Blocked));
         assert_eq!((g.vm.calls,g.linux.exit_calls),(2,0));
         assert_eq!(g.runtime_resume_wait(&mut c,3),Some(RunState::Exited));
         assert_eq!((g.vm.calls,g.linux.exit_calls),(3,1));
-        assert!(!g.runtime.exit_pending[0]);assert_eq!(c.regs[0],7);
+        assert!(!g.runtime.contexts[0].exit_pending);assert_eq!(c.regs[0],7);
     }
 }
 
@@ -486,7 +495,7 @@ fn parent_group_exit_preserves_request_until_native_child_receipt_and_vm_retirem
         parent.regs[0]=37;parent.regs[1]=0x12345678;parent.regs[8]=nr;
         let parent_request=parent.regs;let peer_before=child.regs;
         assert_eq!(g.runtime_syscall(&mut parent,0x1000,1),Some(RunState::Blocked));
-        assert!(g.runtime.terminate_group && g.runtime.exit_pending[0] && g.runtime.exit_pending[1]);
+        assert!(g.runtime.terminate_group && g.runtime.contexts[0].exit_pending && g.runtime.contexts[1].exit_pending);
         assert_eq!(g.runtime.exit_code,37);
         assert_eq!(child.regs,peer_before,"parent must not edit an executing peer context");
         for deadline in 2..5{
@@ -512,7 +521,7 @@ fn parent_group_exit_preserves_request_until_native_child_receipt_and_vm_retirem
         assert_eq!(g.runtime_resume_wait(&mut parent,8),Some(RunState::Blocked));
         assert_eq!(g.linux.exit_calls,0);assert_eq!(g.vm.parent_calls,0);
         assert_eq!(parent.regs,parent_request);
-        assert!(!g.runtime.exit_pending[1],"repeated parent polls must not requeue a finished child exit");
+        assert!(!g.runtime.contexts[1].exit_pending,"repeated parent polls must not requeue a finished child exit");
         g.receipt.as_mut().unwrap().terminal=Some((37,8));
         g.runtime.child.as_mut().unwrap().released=false;
         g.vm.batches=2;
@@ -534,7 +543,7 @@ fn parent_thread_exit_and_unrequested_peer_return_do_not_terminate_live_peer(){
     g.receipt=Some(Receipt{terminal:None});parent.regs[8]=93;parent.regs[0]=19;
     assert_eq!(g.runtime_syscall(&mut parent,0x1000,1),Some(RunState::Blocked));
     assert!(g.runtime.parent_exited);assert!(!g.runtime.terminate_group);
-    assert!(!g.runtime.exit_pending[1]);
+    assert!(!g.runtime.contexts[1].exit_pending);
     let peer_before=child.regs;
     g.runtime.current=1;
     assert_eq!(g.runtime_prepare_child(&mut child,2),None);
@@ -543,7 +552,7 @@ fn parent_thread_exit_and_unrequested_peer_return_do_not_terminate_live_peer(){
     assert_eq!((g.vm.calls,g.linux.exit_calls),(0,0));
     g.runtime.current=0;
     assert_eq!(g.runtime_resume_wait(&mut parent,4),Some(RunState::Blocked));
-    assert!(!g.runtime.exit_pending[1]);assert_eq!(g.linux.exit_calls,0);
+    assert!(!g.runtime.contexts[1].exit_pending);assert_eq!(g.linux.exit_calls,0);
 }
 
 '''

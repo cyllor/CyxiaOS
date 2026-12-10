@@ -365,3 +365,39 @@ fn randomized_fit_respects_live_holes_and_alignment_like_first_fit() {
     // first_fit remains deterministic and is explicitly not the ASLR path.
     assert_eq!(first_fit(16, 3, &regions), Ok(2));
 }
+
+#[test]
+fn scoped_pages_keep_same_region_page_separate_and_share_capacity() {
+    let a = SparsePageScope::for_slot(0, 64).unwrap();
+    let b = SparsePageScope::for_slot(1, 64).unwrap();
+    let mut pages = SparsePages::<u64, 2>::new();
+    pages.scoped(a).insert(3, 9, 11).unwrap();
+    pages.scoped(b).insert(3, 9, 22).unwrap();
+    assert_eq!(pages.scoped(a).get(3, 9), Some(&11));
+    assert_eq!(pages.scoped(b).get(3, 9), Some(&22));
+    assert_eq!(pages.scoped(a).free_capacity(), 0);
+    assert_eq!(pages.scoped(b).insert(4, 0, 33), Err(Error::Capacity));
+    assert_eq!(pages.scoped(a).remove(3, 9), Some(11));
+    assert!(!pages.scope_is_empty(b));
+    assert!(pages.scope_is_empty(a));
+    assert_eq!(pages.scoped(b).get(3, 9), Some(&22));
+}
+
+#[test]
+fn scoped_pages_bound_physical_windows_and_do_not_escape_region_namespace() {
+    let a = SparsePageScope::for_slot(0, 64).unwrap();
+    let b = SparsePageScope::for_slot(1, 64).unwrap();
+    let mut pages = SparsePages::<u64, 4>::new();
+    pages.scoped(b).insert(0, 0, 1).unwrap();
+    pages.scoped(a).insert(0, 0, 2).unwrap();
+    assert_eq!(pages.scoped(a).slot_window(0, 1).unwrap().count(), 0);
+    assert_eq!(pages.scoped(a).slot_window(1, 1).unwrap().count(), 1);
+    assert!(pages.scoped(a).slot_window(4, 1).is_err());
+    assert_eq!(pages.scoped(a).insert(64, 0, 3), Err(Error::Invalid));
+    assert_eq!(pages.scoped(a).get(64, 0), None);
+    assert_eq!(SparsePageScope::for_slot(1, 0), Err(Error::Invalid));
+    assert_eq!(
+        SparsePageScope::for_slot(usize::MAX, 2),
+        Err(Error::Capacity)
+    );
+}

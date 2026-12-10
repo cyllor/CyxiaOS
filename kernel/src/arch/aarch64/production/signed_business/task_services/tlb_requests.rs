@@ -26,6 +26,8 @@ impl Lane {
     };
 }
 struct Request {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    incarnation: AtomicU64,
     active: AtomicU64,
     last_completed: AtomicU64,
     targets: AtomicU64,
@@ -36,6 +38,8 @@ struct Request {
 }
 impl Request {
     const EMPTY: Self = Self {
+        #[cfg(feature = "v0303-group-arena-trial")]
+        incarnation: AtomicU64::new(0),
         active: AtomicU64::new(0),
         last_completed: AtomicU64::new(0),
         targets: AtomicU64::new(0),
@@ -79,7 +83,13 @@ fn owned_request(binding: OwnerBinding) -> Result<&'static Request, SvcError> {
     if !owner_context::staging() && owner_context::authorize(binding.subject())?.0 != binding {
         return Err(SvcError::Stale);
     }
-    Ok(&REQUESTS[owner_context::registered_index(binding)?])
+    let request = &REQUESTS[owner_context::registered_index(binding)?];
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if request.incarnation.compare_exchange(0, binding.asid_generation(),
+        Ordering::AcqRel, Ordering::Acquire).is_err()
+        && request.incarnation.load(Ordering::Acquire) != binding.asid_generation()
+    { return Err(SvcError::Stale); }
+    Ok(request)
 }
 
 fn matches(request: &Request, fence: u64, generations: [u64; CPUS]) -> Result<u64, SvcError> {
@@ -226,6 +236,35 @@ fn synchronize_instructions() {
     }
 }
 
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn check_slot_drained(slot: usize, binding: OwnerBinding) -> Result<(), SvcError> {
+    let request = REQUESTS.get(slot).ok_or(SvcError::Stale)?;
+    let incarnation = request.incarnation.load(Ordering::Acquire);
+    if incarnation != 0 && incarnation != binding.asid_generation() { return Err(SvcError::Stale); }
+    if request.active.load(Ordering::Acquire) != 0
+        || request.lanes.iter().any(|lane| lane.request.load(Ordering::Acquire) != 0) {
+        return Err(SvcError::Busy);
+    }
+    Ok(())
+}
+
+/// SAFETY: the registry's exclusive gate excludes every IRQ/foreground reader;
+/// the caller has checked both mailboxes and actual physical root retirement.
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) unsafe fn reset_drained_slot(slot: usize) {
+    let request = &REQUESTS[slot];
+    request.incarnation.store(0, Ordering::Relaxed);
+    request.active.store(0, Ordering::Relaxed);
+    request.last_completed.store(0, Ordering::Relaxed);
+    request.targets.store(0, Ordering::Relaxed);
+    request.publication.store(0, Ordering::Relaxed);
+    for lane in &request.lanes {
+        lane.request.store(0, Ordering::Relaxed);
+        lane.cpu_generation.store(0, Ordering::Relaxed);
+        lane.ack.store(0, Ordering::Relaxed);
+    }
+}
+
 struct Servicing<'a>(&'a AtomicBool);
 impl Drop for Servicing<'_> {
     fn drop(&mut self) {
@@ -254,6 +293,12 @@ pub(in super::super) fn service_current() {
         return;
     }
     for (slot, request) in REQUESTS.iter().enumerate() {
+        // Keep the complete record pinned before loading any mailbox key,
+        // through the architecture barrier and the target's ACK store.
+        let Ok(registration) = owner_context::registered_at(slot) else { continue; };
+        let (binding, epoch) = registration.parts();
+        #[cfg(feature = "v0303-group-arena-trial")]
+        if request.incarnation.load(Ordering::Acquire) != binding.asid_generation() { continue; }
         let fence = request.active.load(Ordering::Acquire);
         if fence == 0 {
             continue;
@@ -265,9 +310,6 @@ pub(in super::super) fn service_current() {
         {
             continue;
         }
-        let Ok((binding, epoch)) = owner_context::registered_at(slot) else {
-            continue;
-        };
         if epoch != observed_generation {
             continue;
         }

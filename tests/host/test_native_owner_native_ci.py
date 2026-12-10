@@ -549,7 +549,7 @@ class NativeAdmissionDiagnosticTests(unittest.TestCase):
     def test_all_native_workloads_capture_without_new_success_requirements(self):
         for case in ci.CASES:
             with self.subTest(case=case):
-                workload = ci.NativeWorkload(case)
+                workload = ci.workload_for(case)
                 self.assertEqual(workload.extra_reports["runtime-admission-diagnostic"],
                                  ("V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC", 72))
                 self.assertIn("runtime-admission-diagnostic", workload.optional_observation_reports)
@@ -728,7 +728,7 @@ class NativeWaitDiagnosticTests(unittest.TestCase):
     def test_all_cases_keep_wait_capture_optional(self):
         for case in ci.CASES:
             with self.subTest(case=case):
-                workload = ci.NativeWorkload(case)
+                workload = ci.workload_for(case)
                 self.assertEqual(workload.extra_reports["runtime-wait-diagnostic"],
                                  ("V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC", 256))
                 self.assertIn("runtime-wait-diagnostic", workload.optional_observation_reports)
@@ -789,11 +789,11 @@ class NativeProviderDynamicVerdictTests(NativeProviderVerdictTests):
 
 
 class NativeTaskSupplySelectionTests(unittest.TestCase):
-    def test_only_two_declared_cases_change_the_default_signed_supply(self):
+    def test_only_declared_cases_change_the_default_signed_supply(self):
         expected = {"jit": 4, "jit-tombstone": 10, "runtime-fork": 4,
                     "runtime-fork-vm": 5, "runtime-thread": 4,
                     "runtime-continuation": 4, "runtime-parallel": 4,
-                    "provider": 4, "provider-dynamic": 4}
+                    "provider": 4, "provider-dynamic": 4, "runtime-arena": 56}
         self.assertEqual(set(expected), set(ci.CASES))
         default = original.native_fixture.TASK_GRANT
         self.assertEqual(struct.unpack("<IIQQHHI", default),
@@ -804,7 +804,7 @@ class NativeTaskSupplySelectionTests(unittest.TestCase):
                 catalog = root / "catalog"
                 catalog.mkdir()
                 binding = sha256(b"test policy").digest() + sha256(b"test ELF").digest()
-                workload = None if case is None else ci.NativeWorkload(case)
+                workload = None if case is None else ci.workload_for(case)
                 supply = original.prepare_task_services(catalog, binding,
                     lambda name, message: runtime_fixture_tests.sign_scratch_fixture(root, message),
                     workload=workload)

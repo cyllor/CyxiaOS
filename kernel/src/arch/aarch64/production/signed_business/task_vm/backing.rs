@@ -593,17 +593,17 @@ impl NativeBackings {
     }
 }
 
-impl Vm {
+impl Vm<'_> {
     fn backing_import_gate(&self) -> Result<(), BackingError> {
-        if self.retiring
-            || self.pending_unmap.is_some()
-            || self.pending_protect.is_some()
-            || self.execution.seen_mask() != 0
-            || self.execution.running_mask() != 0
-            || self.execution.frozen_request().is_some()
-            || self.used != 0
+        if self.header.retiring
+            || self.header.pending_unmap.is_some()
+            || self.header.pending_protect.is_some()
+            || self.header.execution.seen_mask() != 0
+            || self.header.execution.running_mask() != 0
+            || self.header.execution.frozen_request().is_some()
+            || self.receipts.allocated() != 0
             || self.regions.iter().any(Option::is_some)
-            || self.mapping_authority == 0
+            || self.header.mapping_authority == 0
         {
             return Err(BackingError::Access);
         }
@@ -626,7 +626,7 @@ impl Vm {
         if binding.holder() != self.subject() || binding.owner() != source_owner.subject() {
             return Err(SvcError::Unauthorized);
         }
-        if binding.authority_generation() != self.mapping_authority {
+        if binding.authority_generation() != self.header.mapping_authority {
             return Err(SvcError::Stale);
         }
         if binding.kind() != Kind::SharedMemory
@@ -649,7 +649,7 @@ impl Vm {
             }
             // retain validates table/frame/owner generations under this same
             // canonical borrow before any source record can authorize a PTE.
-            self.backings.import_shared_frames(
+            self.header.backings.import_shared_frames(
                 ledger,
                 fd,
                 binding,
@@ -675,11 +675,11 @@ impl Vm {
             object,
             source_owner,
             self.subject(),
-            self.mapping_authority,
+            self.header.mapping_authority,
             bytes.len() as u64,
             private_write,
         )?;
-        self.backings.import_snapshot(fd, binding, bytes)
+        self.header.backings.import_snapshot(fd, binding, bytes)
     }
 
     /// The bootstrap object is bounded and initially empty. The normal native
@@ -699,10 +699,10 @@ impl Vm {
             object,
             self.subject(),
             self.subject(),
-            self.mapping_authority,
+            self.header.mapping_authority,
             length,
             writable,
         )?;
-        self.backings.import_shared(fd, binding)
+        self.header.backings.import_shared(fd, binding)
     }
 }

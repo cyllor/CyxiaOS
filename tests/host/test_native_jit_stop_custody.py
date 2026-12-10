@@ -7,6 +7,7 @@ from pathlib import Path
 import unittest
 
 from tests.host.test_parallel_vm_stop import source, execute
+from tests.host.test_chromium_native_vm import adapt_vm_fixture_source
 
 
 CASES = r'''
@@ -70,7 +71,7 @@ class NativeJitStopCustodyTests(unittest.TestCase):
     def test_actual_jit_admission_and_existing_continuations_have_distinct_stop_owners(self):
         actual = source()
         end = actual.rfind("    }\n}")
-        actual = actual[:end] + CASES + actual[end:]
+        actual = actual[:end] + adapt_vm_fixture_source(CASES) + actual[end:]
         result = execute(actual, "jit-stop-custody", filters=("jit_stop_custody_",), features=(
             "v0303-browser-vm-trial", "v0303-native-owner-trial", "v0303-group-parallel-trial",
             "v0303-jit-tombstone-trial", "v0303-browser-capacity-trial"),

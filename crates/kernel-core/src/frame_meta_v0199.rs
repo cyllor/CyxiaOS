@@ -807,6 +807,33 @@ impl<'a> Ledger<'a> {
         self.base + u64::from(h.index) * PAGE
     }
 
+    /// Recover the current canonical handle for an already allocated page
+    /// belonging to this exact frame-owner incarnation. This is provenance,
+    /// not a mapping, pin, data capability or proof of page-table purpose.
+    /// Native callers must first authenticate the retained root/leaf purpose
+    /// and then retain the returned handle before accessing physical bytes.
+    pub fn owned_allocation(&self, owner: Owner, address: u64) -> Result<Handle, Error> {
+        if !owner.valid() || !address.is_multiple_of(PAGE) {
+            return Err(Error::Unauthorized);
+        }
+        let offset = address.checked_sub(self.base).ok_or(Error::Invalid)?;
+        let index = usize::try_from(offset / PAGE).map_err(|_| Error::Invalid)?;
+        let row = self.rows.get(index).ok_or(Error::Invalid)?;
+        if row.flags & STATE != ALLOCATED
+            || row.flags & DIRTY != 0
+            || row.owner_slot != owner.slot
+            || row.owner_generation != owner.generation
+        {
+            return Err(Error::Stale);
+        }
+        Ok(Handle {
+            table: self.table,
+            index: index as u32,
+            owner,
+            generation: row.frame_generation,
+        })
+    }
+
     fn check_first_fit(&self, owner: Owner) -> Result<(), Error> {
         if self.static_mode || self.pool_mode {
             return Err(Error::Capacity);
@@ -1711,6 +1738,74 @@ mod tests {
             ledger.retain(handle, Reference::Share, |_| Ok(())),
             Err(Error::Stale)
         );
+    }
+
+    #[test]
+    fn owned_allocation_requires_live_canonical_owner_and_exact_page() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 41,
+            generation: 73,
+        };
+        let handle = ledger.reserve(owner).unwrap();
+        let address = ledger.address(handle);
+        assert_eq!(ledger.owned_allocation(owner, address), Err(Error::Stale));
+        ledger.commit(handle, true, |_| Ok(())).unwrap();
+        let row = ledger.rows[handle.index() as usize];
+        assert_eq!(ledger.owned_allocation(owner, address), Ok(handle));
+        assert_eq!(ledger.rows[handle.index() as usize], row);
+        assert_eq!(
+            ledger.owned_allocation(
+                Owner {
+                    generation: 74,
+                    ..owner
+                },
+                address
+            ),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            ledger.owned_allocation(Owner { slot: 42, ..owner }, address),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            ledger.owned_allocation(owner, address + 1),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            ledger.owned_allocation(owner, ledger.base + RAM_BYTES),
+            Err(Error::Invalid)
+        );
+        ledger.quarantine(handle).unwrap();
+        assert_eq!(ledger.owned_allocation(owner, address), Err(Error::Stale));
+        ledger.reclaim(handle, |_| Ok(())).unwrap();
+        assert_eq!(ledger.owned_allocation(owner, address), Err(Error::Stale));
+    }
+
+    #[test]
+    fn owned_allocation_resolves_current_generation_without_reviving_old_handle() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 41,
+            generation: 73,
+        };
+        let old = ledger.reserve(owner).unwrap();
+        let address = ledger.address(old);
+        ledger.commit(old, true, |_| Ok(())).unwrap();
+        ledger.quarantine(old).unwrap();
+        ledger.reclaim(old, |_| Ok(())).unwrap();
+        let replacement = ledger.reserve(owner).unwrap();
+        assert_eq!(ledger.address(replacement), address);
+        ledger.commit(replacement, true, |_| Ok(())).unwrap();
+        assert_eq!(ledger.owned_allocation(owner, address), Ok(replacement));
+        assert_ne!(replacement.generation(), old.generation());
+        assert_eq!(
+            ledger.retain(old, Reference::Pin, |_| panic!()),
+            Err(Error::Stale)
+        );
+        assert_eq!(ledger.reclaim(old, |_| panic!()), Err(Error::Stale));
     }
 
     #[test]

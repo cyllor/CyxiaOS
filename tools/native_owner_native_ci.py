@@ -31,7 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DRIVER = Path(__file__).resolve()
 FEATURE = "v0303-native-owner-trial"
 TARGET = build_ci.TARGET
-CASES = ("jit", "jit-tombstone", "runtime-fork", "runtime-fork-vm", "runtime-thread", "runtime-continuation", "runtime-parallel", "provider", "provider-dynamic")
+LEGACY_CASES = ("jit", "jit-tombstone", "runtime-fork", "runtime-fork-vm", "runtime-thread", "runtime-continuation", "runtime-parallel", "provider", "provider-dynamic")
+CASES = (*LEGACY_CASES, "runtime-arena")
 JIT_CASES = ("jit", "jit-tombstone")
 FORK_CASES = ("runtime-fork", "runtime-fork-vm")
 PROVIDER_CASES = ("provider", "provider-dynamic")
@@ -41,6 +42,7 @@ PROVIDER_CASES = ("provider", "provider-dynamic")
 TASK_VM_PAGES = {
     "jit": 4, "jit-tombstone": 10,
     "runtime-fork": 4, "runtime-fork-vm": 5,
+    "runtime-arena": 56,
     "runtime-thread": 4, "runtime-continuation": 4, "runtime-parallel": 4,
     "provider": 4, "provider-dynamic": 4,
 }
@@ -241,7 +243,7 @@ class NativeWorkload:
     optional_observation_reports = frozenset(("runtime-admission-diagnostic", "runtime-wait-diagnostic"))
 
     def __init__(self, case, *, target_sdk=None, cxx_sources=None):
-        require(case in CASES, "unsupported native owner trial case")
+        require(case in LEGACY_CASES, "unsupported native owner trial case")
         self.case = case
         self.target_sdk, self.cxx_sources = target_sdk, cxx_sources
         self.source = ROOT / "tools/fixtures" / ("v0303-native-" + case + ".S")
@@ -662,6 +664,13 @@ class NativeWorkload:
         return {"continuation": {"status": "PASS", **row}}
 
 
+def workload_for(case, **options):
+    if case == "runtime-arena":
+        from native_owner_arena_fixture import ArenaWorkload
+        return ArenaWorkload(**options)
+    return NativeWorkload(case, **options)
+
+
 def source_inputs():
     result = build_ci.source_inputs()
     for name in build_ci.git("ls-files", "-z", "tests/host", ".github/workflows/native-owner-executors.yml").split("\0"):
@@ -702,7 +711,7 @@ def check_run(result, protected, native, *, workload, kernel_sha, qemu_sha, judg
 
 
 def run(args):
-    workload = NativeWorkload(args.case, target_sdk=args.target_sdk, cxx_sources=args.cxx_sources)
+    workload = workload_for(args.case, target_sdk=args.target_sdk, cxx_sources=args.cxx_sources)
     output, target = args.output.resolve(), args.target_dir.resolve()
     output.mkdir(parents=True, exist_ok=False)
     report = {"schema_version": 1, "status": "FAIL", "proof_class": "RUNTIME_QEMU",
@@ -855,7 +864,7 @@ def main():
     guest.add_argument("--timeout", type=int, default=60)
     verify.add_argument("--capture", type=Path, required=True)
     args = parser.parse_args()
-    workload = NativeWorkload(args.case, target_sdk=getattr(args, "target_sdk", None),
+    workload = workload_for(args.case, target_sdk=getattr(args, "target_sdk", None),
                               cxx_sources=getattr(args, "cxx_sources", None))
     try:
         if args.command == "run":

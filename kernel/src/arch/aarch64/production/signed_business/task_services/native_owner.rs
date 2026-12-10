@@ -10,14 +10,21 @@ const IOCTL: u64 = 0xd000_5943;
 const WORDS: usize = 512;
 const PAYLOAD: usize = 256;
 const BYTES: usize = WORDS * 8;
+#[cfg(feature="v0303-group-arena-trial")]
+const LANES:usize=3;
+#[cfg(not(feature="v0303-group-arena-trial"))]
+const LANES:usize=2;
 type Message = [u64; WORDS];
 struct Pending {
     message: Message, context: user::Context, actor: Identity,
-    root: u64, vm_key: u64,
+    root: u64, vm_key: u64, space: vm::AddressSpaceKey, session: u64,
+    #[cfg(feature="v0303-group-arena-trial")]
+    caller: Option<native_runtime::ContextKey>,
+    completed: bool,
 }
-pub(super) struct State { last_request: [u64; 2], last_session: [u64; 2], pending: Option<Pending> }
+pub(super) struct State { last_request: [u64; LANES], last_session: [u64; LANES], actors: [Option<Identity>;LANES], pending: Option<Pending> }
 impl State {
-    pub(super) const fn new() -> Self { Self { last_request: [0; 2], last_session: [0; 2], pending: None } }
+    pub(super) const fn new() -> Self { Self { last_request: [0; LANES], last_session: [0; LANES], actors:[None;LANES], pending: None } }
     pub(super) fn pending_for(&self, actor: Identity) -> bool {
         self.pending.as_ref().is_some_and(|p| p.actor == actor)
     }
@@ -63,13 +70,13 @@ impl Group {
             && message[8] == profile.generation()
             && bytes(message)[72..104] == profile.manifest_digest()
     }
-    fn owner_copy_out(&self, address: u64, message: &Message) -> Result<(), Errno> {
-        let space = self.runtime_current_space();
-        copy_out(space, (space.root() == self.owner.root()).then_some(&self.vm), address, bytes(message))
+    fn owner_copy_out(&mut self, address: u64, message: &Message) -> Result<(), RuntimeError> {
+        self.runtime_copy_out(address, bytes(message))
     }
-    fn owner_jit_reply_delivered(&mut self, message: &Message, copied: &Result<(), Errno>) {
+    fn owner_jit_reply_delivered(&mut self, message: &Message, copied: &Result<(), RuntimeError>) {
         if copied.is_ok() && (4..=9).contains(&message[2]) && message[13] == 0 {
-            self.vm.jit_receipt_delivered(message[6], message[3])
+            let space=self.runtime_current_space();
+            self.runtime_vm_call(space,|view|view.jit_receipt_delivered(message[6],message[3]))
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
         }
     }
@@ -80,9 +87,10 @@ impl Group {
     /// retained operation merely because a userspace request changed its token.
     pub(super) fn native_owner_reset_session(&mut self, actor: Identity) -> bool {
         if self.native_owner.pending.is_some() || actor != self.runtime_current_actor() { return false; }
-        let slot = usize::from(actor != self.owner.actor);
+        let slot = self.runtime_replay_slot(actor).unwrap_or_else(||fatal(BUSINESS_FAULT));
         self.native_owner.last_request[slot] = 0;
         self.native_owner.last_session[slot] = self.runtime_session_id();
+        self.native_owner.actors[slot] = Some(actor);
         true
     }
     /// Rebind only the retired child's replay lane. The lifecycle owner calls
@@ -99,6 +107,7 @@ impl Group {
         { return false; }
         self.native_owner.last_request[1] = 0;
         self.native_owner.last_session[1] = 0;
+        self.native_owner.actors[1] = None;
         true
     }
     pub(super) fn resume_native_owner(&mut self, context: &mut user::Context,
@@ -106,18 +115,31 @@ impl Group {
     ) -> Option<RunState> {
         if !self.native_owner.pending_for(self.runtime_current_actor()) { return None; }
         let mut pending = self.native_owner.pending.take().unwrap();
-        if !self.runtime_authenticate(pending.root) || !is_live_epoch(pending.actor.generation) {
+        let exact = self.runtime_current_actor()==pending.actor
+            && self.runtime_session_id()==pending.session
+            && self.vm.key_for_space(self.runtime_current_space()).ok()==Some(pending.space);
+        #[cfg(feature="v0303-group-arena-trial")]
+        let exact=exact && pending.caller==self.runtime_current_context_key();
+        if !exact || !self.runtime_authenticate(pending.root) || !is_live_epoch(pending.actor.generation) {
             self.native_owner.pending = Some(pending); return Some(RunState::Exited);
         }
-        match self.owner_execute(&mut pending.message, &pending.context, pending.vm_key, deadline_ns) {
+        let execution=if pending.completed {Ok(false)}else{
+            self.owner_execute(&mut pending.message,&pending.context,pending.vm_key,deadline_ns)
+        };
+        match execution {
             Ok(true) | Err((true, _)) => { self.native_owner.pending = Some(pending); Some(RunState::Blocked) }
             result => {
                 if let Err((retained, code)) = result {
                     failure(&mut pending.message, retained, code);
                 }
+                pending.completed=true;
                 self.owner_message_session(&mut pending.message);
                 let copied = self.owner_copy_out(pending.context.regs[2], &pending.message);
                 self.owner_jit_reply_delivered(&pending.message, &copied);
+                if copied.is_err() {
+                    self.native_owner.pending=Some(pending);
+                    return Some(RunState::Blocked);
+                }
                 if copied.is_ok() && pending.message[2] == 3 && pending.message[13] == 0
                     && self.runtime_release_child(pending.message[3]).is_err()
                 {
@@ -145,7 +167,7 @@ impl Group {
             }
             3 => self.owner_launch(message, context),
             4..=9 => {
-                if self.runtime_current_space().actor != self.owner.actor { return Err((false,-95)); }
+                if !self.runtime_memory_owner() { return Err((false,-13)); }
                 let command = match message[2] {
                     4 => vm::jit::Command::BeginWrite, 5 => vm::jit::Command::EndWrite,
                     6 => vm::jit::Command::Flush, 7 => vm::jit::Command::RegisterObject,
@@ -154,7 +176,8 @@ impl Group {
                 let request = vm::jit::Request { request_id:message[3], session_id:message[6],
                     writer:self.runtime_current_actor(), command, address:message[19], length:message[20],
                     ticket:vm::jit::Ticket {request_id:message[16], content_generation:message[17], session_id:message[18]} };
-                match self.vm.jit(self.owner, deadline_ns, request) {
+                let space=self.runtime_current_space();
+                match self.runtime_vm_call(space,|view|view.jit(space,deadline_ns,request)) {
                     Ok(vm::jit::Outcome::Pending) => Ok(true),
                     Ok(vm::jit::Outcome::Complete(ticket)) => {
                         message[16]=ticket.request_id; message[17]=ticket.content_generation;
@@ -165,7 +188,7 @@ impl Group {
                     // snapshot/context in endpoint custody and retry with the
                     // next turn's deadline; a nested Begin still returns Busy.
                     Err(Errno::Again) => Ok(true),
-                    Err(error) => Err((self.vm.jit_request_retained(request.request_id), errno(error))),
+                    Err(error) => Err((self.runtime_vm_call(space,|view|Ok(view.jit_request_retained(request.request_id))).unwrap_or(true), errno(error))),
                 }
             }
             10 => self.owner_memory(message, vm_key, deadline_ns),
@@ -204,13 +227,14 @@ impl Group {
             };
         if message[25]==1 {
             let mut child=*message; child[21]=0;
-            self.owner_message_identity(&mut child,self.child.actor,self.runtime_child_session_id());
+            let (actor,session,_)=self.runtime_child_session().ok_or((true,-115))?;
+            self.owner_message_identity(&mut child,actor,session);
             self.runtime_write_child_reply(context.regs[2],bytes(&child)).map_err(|_|(true,-115))?;
         }
         message[21]=pid; Ok(false)
     }
     fn owner_memory(&mut self, message:&mut Message, key:u64, deadline_ns:u64) -> Result<bool,(bool,i64)> {
-        if self.runtime_current_space().actor != self.owner.actor || message[28] & !3 != 0
+        if !self.runtime_memory_owner() || message[28] & !3 != 0
             || message[20]==0 || !message[20].is_multiple_of(PAGE as u64)
             || !message[19].is_multiple_of(PAGE as u64) {return Err((false,-22));}
         let permission=match message[23] {
@@ -229,7 +253,10 @@ impl Group {
             // PROT_NONE cannot pretend to decommit, discard, remap or seal.
             _=>return Err((false,-95)),
         };
-        match self.vm.linux_vm(self.owner,deadline_ns,key,call) {
+        let space=self.runtime_current_space();
+        let outcome=self.runtime_vm_call(space,|view|Ok(view.linux_vm(space,deadline_ns,key,call)))
+            .map_err(|_|(true,-115))?;
+        match outcome {
             Ok(vm::linux::Outcome::Pending)=>Ok(true),
             Ok(vm::linux::Outcome::Refused(error))=>Err((false,error as i64)),
             Ok(vm::linux::Outcome::Complete(address))=>{
@@ -238,7 +265,7 @@ impl Group {
                 message[21]=if message[22]==0 {address} else {message[19]}; Ok(false)
             }
             Err(linux_vm::Error::Again)=>Ok(true),
-            Err(error)=>Err((self.vm.linux_request_retained(key),error as i64)),
+            Err(error)=>Err((self.runtime_vm_call(space,|view|Ok(view.linux_request_retained(key))).unwrap_or(true),error as i64)),
         }
     }
     pub(super) fn native_owner_call(&mut self, context: &mut user::Context,
@@ -257,17 +284,17 @@ impl Group {
         let mut message = [0u64; WORDS];
         let space = self.runtime_current_space();
         let input = self.runtime_copy_in(context.regs[2], bytes_mut(&mut message));
-        let output = visit_span(space, (space.root() == self.owner.root()).then_some(&self.vm),
-            context.regs[2], BYTES as u64, true, |_,_,_| Ok(()));
+        let output = self.runtime_validate_write(space,context.regs[2],BYTES);
         if input.is_err() || output.is_err() {
             context.regs[0] = (-14i64) as u64; return Some(RunState::Runnable);
         }
         let actor = self.runtime_current_actor();
-        let slot = usize::from(actor != self.owner.actor);
+        let slot = self.runtime_replay_slot(actor).unwrap_or_else(||fatal(BUSINESS_FAULT));
         let session = self.runtime_session_id();
-        if self.native_owner.last_session[slot] != session {
+        if self.native_owner.last_session[slot] != session || self.native_owner.actors[slot]!=Some(actor) {
             self.native_owner.last_request[slot] = 0;
             self.native_owner.last_session[slot] = session;
+            self.native_owner.actors[slot] = Some(actor);
         }
         if message[0] != MAGIC || message[1] != 1 || !(1..=10).contains(&message[2])
             || message[3] == 0 || message[3] <= self.native_owner.last_request[slot]
@@ -282,7 +309,7 @@ impl Group {
         }
         self.native_owner.last_request[slot] = message[3];
         let vm_key = if message[2] == 10 {
-            match self.linux.allocate_vm_request_id() {
+            match self.runtime_linux_mut().allocate_vm_request_id() {
                 Ok(key) => key,
                 Err(error) => {
                     failure(&mut message, false, error as i64);
@@ -291,10 +318,15 @@ impl Group {
                 }
             }
         } else { 0 };
+        let space_key=self.vm.key_for_space(space).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+        #[cfg(feature="v0303-group-arena-trial")]
+        let caller=self.runtime_current_context_key();
         match self.owner_execute(&mut message, context, vm_key, deadline_ns) {
             Ok(true) | Err((true, _)) => {
                 self.native_owner.pending = Some(Pending { message, actor, root: captured_root,
-                    vm_key, context: core::mem::replace(context, user::Context::empty()) });
+                    vm_key, space:space_key,session,
+                    #[cfg(feature="v0303-group-arena-trial")] caller,
+                    completed:false, context: core::mem::replace(context, user::Context::empty()) });
                 Some(RunState::Blocked)
             }
             result => {
@@ -302,10 +334,19 @@ impl Group {
                 self.owner_message_session(&mut message);
                 let copied = self.owner_copy_out(context.regs[2], &message);
                 self.owner_jit_reply_delivered(&message, &copied);
+                if copied.is_err() {
+                    self.native_owner.pending=Some(Pending {message,actor,root:captured_root,vm_key,
+                        space:space_key,session,
+                        #[cfg(feature="v0303-group-arena-trial")] caller,
+                        completed:true,context:core::mem::replace(context,user::Context::empty())});
+                    return Some(RunState::Blocked);
+                }
                 if copied.is_ok() && message[2] == 3 && message[13] == 0 {
                     if self.runtime_release_child(message[3]).is_err() {
                         self.native_owner.pending = Some(Pending {message, actor, root:captured_root,
-                            vm_key, context:core::mem::replace(context,user::Context::empty())});
+                            vm_key, space:space_key,session,
+                            #[cfg(feature="v0303-group-arena-trial")] caller,
+                            completed:true, context:core::mem::replace(context,user::Context::empty())});
                         return Some(RunState::Blocked);
                     }
                 }
@@ -313,5 +354,18 @@ impl Group {
                 Some(RunState::Runnable)
             }
         }
+    }
+}
+
+#[cfg(feature="v0303-group-arena-trial")]
+impl Group {
+    /// All AS and D02 effects have drained before dead endpoint custody drops.
+    pub(super) fn native_owner_shutdown_complete(&mut self)->bool{
+        if let Some(pending)=self.native_owner.pending.as_ref(){
+            if let Some(key)=self.runtime_context_key(ObjectKey{id:pending.actor.id,generation:pending.actor.generation}){
+                if self.runtime_context_live(key)||self.runtime_context_closing(key){return false;}
+            }
+        }
+        self.native_owner.pending=None;true
     }
 }

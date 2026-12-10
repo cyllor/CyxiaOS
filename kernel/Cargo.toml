@@ -95,6 +95,9 @@ v0303-group-parallel-trial = ["v0303-native-owner-trial"]
 v0303-browser-capacity-trial = ["v0303-native-owner-trial", "cyxia-posix/native-owner-metadata-v1"]
 # Independent-root eager anonymous fork; inherits the bounded aggregate supply.
 v0303-native-fork-vm-trial = ["v0303-browser-capacity-trial", "v0303-group-parallel-trial"]
+# Three independently retired address spaces under a separately signed group
+# policy. This does not change the legacy two-context manifest's authority.
+v0303-group-arena-trial = ["v0303-native-fork-vm-trial", "cyxia-kernel-core/v0303-group-arena-trial"]
 # Whole private JIT pages retire into non-reusable VA guards. This bounded
 # policy does not certify V8's opaque references or support subpage reuse.
 v0303-jit-tombstone-trial = ["v0303-browser-capacity-trial"]

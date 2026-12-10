@@ -4,6 +4,10 @@ use super::native_owner::{NATIVE_OWNER_RUNTIME_BYTES, NATIVE_OWNER_SIGNATURE_LAB
 use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 
+#[cfg(feature = "v0303-group-arena-trial")]
+#[path = "native_owner_group_tests.rs"]
+mod group;
+
 fn image() -> [u8; 128] {
     let mut raw = [0; 128];
     raw[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");

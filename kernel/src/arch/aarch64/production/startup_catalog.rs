@@ -385,6 +385,16 @@ pub(super) fn qualify_native_owner_runtime(
     package: VerifiedLinuxPackage,
     elf: &[u8],
 ) -> Result<VerifiedNativeOwnerRuntime, Error> {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    {
+        let manifest = include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/native-owner-runtime.bin"));
+        if manifest.get(..8) == Some(b"CYXGRP01") {
+            return CATALOG.qualify_native_group_runtime(
+                config, package, elf, manifest,
+                include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/native-owner-runtime.sig")),
+            );
+        }
+    }
     CATALOG.qualify_native_owner_runtime(
         config,
         package,

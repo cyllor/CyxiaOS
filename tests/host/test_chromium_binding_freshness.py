@@ -29,6 +29,15 @@ NATIVE_GROUP_CAPACITY_SOURCES = (
     "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs",
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner/group_policy.rs",
+    "kernel/build/business_package.rs",
+    "kernel/build/startup_catalog.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/root_provenance.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/runtime_registry.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
 )
 
 
@@ -47,7 +56,7 @@ class BindingFreshnessTests(unittest.TestCase):
         contract = port.load_contract()
         document = layout.load_profiles(contract)
         evidence = document["reference_backend"]["source_evidence"]
-        self.assertEqual(len(evidence), 84)
+        self.assertEqual(len(evidence), 93)
         self.assertEqual({item["path"] for item in evidence}, set(layout.REFERENCE_SOURCES))
         for item in evidence:
             with self.subTest(path=item["path"]):
@@ -126,7 +135,7 @@ class BindingFreshnessTests(unittest.TestCase):
 
     def test_artificial_native_source_change_is_rejected(self):
         # The exact SG-1 failure mode: a real bound file changes while the
-        # recorded digest stays stale. Materialize a private copy of all 84
+        # recorded digest stays stale. Materialize a private copy of all 93
         # sources and mutate each new child independently: an unchanged
         # parent module cannot hide drift in its concrete implementation.
         original = port.load_contract()

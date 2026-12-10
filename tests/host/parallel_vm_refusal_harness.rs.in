@@ -43,14 +43,27 @@ mod vm {
         pub call: Call,
     }
 
-    pub struct Vm {
-        pub outcomes: VecDeque<Result<linux::Outcome, LinuxError>>,
-        pub calls: Vec<Invocation>,
+    pub struct Header {
         pub pending_vm_stop: Option<(u64, Call)>,
         pub pending_unmap: Option<()>,
         pub pending_protect: Option<()>,
         pub execution_stop: Option<u64>,
         pub execution: Execution,
+        retiring: bool,
+        base: u64,
+    }
+    // Receipt storage is an explicit seam here; actual pool receipts are
+    // exercised by the native VM pool and refusal-producer suites.
+    struct Receipts;
+    impl Receipts {
+        fn prepare(&mut self, _: u64, _: Operation) -> Result<(), Errno> { Ok(()) }
+        fn cancel_unaccepted(&mut self, _: u64, _: Operation) {}
+    }
+    pub struct Vm {
+        pub header: Header,
+        receipts: Receipts,
+        pub outcomes: VecDeque<Result<linux::Outcome, LinuxError>>,
+        pub calls: Vec<Invocation>,
         pub stop_ready: bool,
         pub cleanup_error: Option<SvcError>,
         pub cleanup_calls: usize,
@@ -60,39 +73,37 @@ mod vm {
         pub physical: u64,
         pub reservations: u64,
         pub retire_calls: usize,
-        retiring: bool,
         tables: Tables,
-        base: u64,
     }
-
     impl Vm {
         pub fn scripted(outcomes: impl IntoIterator<Item = Result<linux::Outcome, LinuxError>>) -> Self {
             Self {
                 outcomes: outcomes.into_iter().collect(), calls: Vec::new(),
-                pending_vm_stop: None, pending_unmap: None, pending_protect: None,
-                execution_stop: None, execution: Execution::default(),
+                header: Header { pending_vm_stop: None, pending_unmap: None, pending_protect: None,
+                    execution_stop: None, execution: Execution::default(), retiring: false, base: 0x1000_0000 },
+                receipts: Receipts,
                 stop_ready: false, cleanup_error: None, cleanup_calls: 0,
                 leave_stopping: false, leave_frozen: false, clear_partial_protect: false,
                 physical: 0, reservations: 0, retire_calls: 0,
-                retiring: false, tables: Tables, base: 0x1000_0000,
+                tables: Tables,
             }
         }
         fn live(&self) -> bool { is_live_epoch(super::SPACE.actor.generation) }
         fn retry(&self, _: u64, _: Operation) -> Result<Option<usize>, Errno> { Ok(None) }
         fn jit_requires_retirement(&self) -> bool { false }
         fn begin_execution_stop(&mut self) -> Result<(u64, bool), SvcError> {
-            let key = *self.execution_stop.get_or_insert(41);
-            self.execution.stopping = Some(key);
+            let key = *self.header.execution_stop.get_or_insert(41);
+            self.header.execution.stopping = Some(key);
             Ok((key, self.stop_ready))
         }
         fn cancel_execution_stop(&mut self, key: u64) -> Result<(), SvcError> {
             self.cleanup_calls += 1;
             if let Some(error) = self.cleanup_error { return Err(error); }
-            if self.execution_stop != Some(key) { return Err(SvcError::Stale); }
+            if self.header.execution_stop != Some(key) { return Err(SvcError::Stale); }
             if !self.stop_ready { return Err(SvcError::Busy); }
-            self.execution_stop = None;
-            if !self.leave_stopping { self.execution.stopping = None; }
-            if self.leave_frozen { self.execution.frozen = Some(key + 1); }
+            self.header.execution_stop = None;
+            if !self.leave_stopping { self.header.execution.stopping = None; }
+            if self.leave_frozen { self.header.execution.frozen = Some(key + 1); }
             Ok(())
         }
         pub fn linux_retirement_usage(&self) -> (u64, u64) {
@@ -124,7 +135,7 @@ mod vm {
                 if self.clear_partial_protect {
                     // Advance-protect seam: a previous batch changed pages,
                     // the later batch failed, and its fence/continuation ended.
-                    self.pending_protect = None;
+                    self.header.pending_protect = None;
                 }
                 self.outcomes.pop_front().expect("unexpected inner VM invocation")
             }

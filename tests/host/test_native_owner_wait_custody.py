@@ -27,7 +27,7 @@ def source(runtime=None):
     base = base.replace(block(base, "pub fn runtime_wake("),
                         block(runtime, "pub(super) fn runtime_wake(").replace("pub(super)", "pub"))
     base = base.replace("struct Runtime{", "struct Runtime{current:usize,", 1)
-    base = base.replace("runtime:Runtime{waits:", "runtime:Runtime{current:0,waits:", 1)
+    base = base.replace("runtime:Runtime{contexts:", "runtime:Runtime{current:0,contexts:", 1)
     methods = block(runtime, "fn runtime_wait4(") + "\n" + block(
         runtime, "pub(super) fn runtime_current_actor(").replace("pub(super)", "pub") + r'''
     fn runtime_validate_write(&self, _:Space, address:u64, count:usize)->Result<(),RuntimeError>{
@@ -58,8 +58,12 @@ def diagnostic_source():
     runtime = RUNTIME.read_text()
     services = RUNTIME.parent.parent.joinpath("task_services.rs").read_text()
     base = source().replace("static WORDS:[AtomicU64;32]", "pub(super) static WORDS:[AtomicU64;32]", 1)
-    base = base.replace("struct Runtime{current:usize,", "struct Runtime{current:usize,retained:[bool;2],exec_in_progress:Option<usize>,exit_code:u8,actions:[();2],", 1)
-    base = base.replace("runtime:Runtime{current:0,", "runtime:Runtime{current:0,retained:[false;2],exec_in_progress:None,exit_code:0,actions:[();2],", 1)
+    # Only signal disposition lookup and cleanup are seams here. Match the
+    # actual process/context split so retained wait custody stays per context.
+    base = base.replace("struct ContextRuntime{", "struct ContextRuntime{retained:bool,", 1)
+    base = base.replace("ContextRuntime{wait:", "ContextRuntime{retained:false,wait:", 1)
+    base = base.replace("struct Runtime{current:usize,", "struct ProcessRuntime{actions:()}\nstruct Runtime{current:usize,exec_in_progress:Option<usize>,exit_code:u8,processes:[ProcessRuntime;2],", 1)
+    base = base.replace("runtime:Runtime{current:0,", "runtime:Runtime{current:0,exec_in_progress:None,exit_code:0,processes:std::array::from_fn(|_|ProcessRuntime{actions:()}),", 1)
     base = base.replace("struct Space{actor:Identity}", "struct Space{actor:Identity,asid:u16}\nimpl Space{fn root(&self)->u64{0}}", 1)
     base = base.replace("Space{actor:", "Space{asid:0,actor:")
     base = base.replace("struct Space{asid:0,actor:", "struct Space{actor:", 1)
@@ -114,7 +118,7 @@ fn context_words(c:&user::Context)->Vec<u64>{
     for q in c.simd{v.extend(q);}v
 }
 fn held_wait(g:&Group,index:usize)->Option<[u64;5]>{
-    g.runtime.waits[index].map(|w|match w{
+    g.runtime.contexts[index].wait.map(|w|match w{
         Wait::Child{status}=>[1,status,0,0,0],
         Wait::Futex{address,key,bitset,deadline}=>[2,address,key.root,u64::from(bitset),deadline.unwrap_or(u64::MAX)],
         Wait::Pipe=>[3,0,0,0,0],
@@ -130,11 +134,11 @@ fn wait_custody_blocked_child_copyout_retries_then_reaps_once(){
         assert_eq!(g.runtime_wait4(&context.regs),Ok(None));
         let original=held_wait(&g,0);completed_child(&mut g,7);COPY_RESULT.set(Err(error));
         g.wake();assert_active(parent);
-        assert_eq!(held_wait(&g,0),original);assert_eq!(g.runtime.wake_result[0],None);
+        assert_eq!(held_wait(&g,0),original);assert_eq!(g.runtime.contexts[0].wake_result,None);
         assert!(!g.runtime.child.as_ref().unwrap().reaped);
         assert!(COPIES.with(|v|v.borrow().is_empty()));
         COPY_RESULT.set(Ok(()));g.wake();assert_active(parent);
-        assert_eq!(g.runtime.wake_result[0],Some(g.child.actor.id as i64));
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(g.child.actor.id as i64));
         assert!(g.runtime.child.as_ref().unwrap().reaped);
         assert_eq!(held_wait(&g,0),None);
         let attempts=COPY_ATTEMPTS.get();
@@ -156,9 +160,9 @@ fn wait_custody_ready_child_retries_copyout_even_with_wnohang(){
             assert_eq!(g.runtime_wait4(&context.regs),Ok(None));
             assert_eq!(held_wait(&g,0),Some([1,0x4000,0,0,0]));
             assert!(!g.runtime.child.as_ref().unwrap().reaped);
-            g.wake();assert_eq!(g.runtime.wake_result[0],None);
+            g.wake();assert_eq!(g.runtime.contexts[0].wake_result,None);
             COPY_RESULT.set(Ok(()));g.wake();
-            assert_eq!(g.runtime.wake_result[0],Some(g.child.actor.id as i64));
+            assert_eq!(g.runtime.contexts[0].wake_result,Some(g.child.actor.id as i64));
             assert!(g.runtime.child.as_ref().unwrap().reaped);
             assert_eq!(COPIES.with(|v|v.borrow().clone()),vec![(0x4000,(3i32<<8).to_le_bytes().to_vec())]);
             assert_eq!(context_words(&context),words);
@@ -173,11 +177,11 @@ fn wait_custody_validation_busy_retains_original_wait_without_an_errno(){
         VALIDATE_RESULT.set(Err(error));
         assert_eq!(g.runtime_wait4(&context.regs),Ok(None));
         assert_eq!(held_wait(&g,0),Some([1,0x4000,0,0,0]));
-        assert_eq!(g.runtime.wake_result[0],None);
+        assert_eq!(g.runtime.contexts[0].wake_result,None);
         VALIDATE_RESULT.set(Ok(()));g.wake();
-        assert_eq!(COPY_ATTEMPTS.get(),0);assert_eq!(g.runtime.wake_result[0],None);
+        assert_eq!(COPY_ATTEMPTS.get(),0);assert_eq!(g.runtime.contexts[0].wake_result,None);
         completed_child(&mut g,0);g.wake();
-        assert_eq!(g.runtime.wake_result[0],Some(g.child.actor.id as i64));
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(g.child.actor.id as i64));
         assert_eq!(COPIES.with(|v|v.borrow().clone()),vec![(0x4000,vec![0;4])]);
     }
 }
@@ -188,7 +192,7 @@ fn wait_custody_permanent_child_copyout_is_fault_without_reaping(){
         let mut g=wait_group();let context=wait_context(&g,0);
         assert_eq!(g.runtime_wait4(&context.regs),Ok(None));completed_child(&mut g,9);
         COPY_RESULT.set(Err(RuntimeError::Rejected(errno)));g.wake();
-        assert_eq!(g.runtime.wake_result[0],Some(-14));assert_eq!(held_wait(&g,0),None);
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(-14));assert_eq!(held_wait(&g,0),None);
         assert!(!g.runtime.child.as_ref().unwrap().reaped);
         assert!(COPIES.with(|v|v.borrow().is_empty()));
         assert_eq!(g.runtime_wait4(&context.regs),Err(RuntimeError::Rejected(errno)));
@@ -215,11 +219,11 @@ fn wait_custody_futex_lookup_transient_preserves_key_and_expired_deadline(){
     for error in [RuntimeError::Retained,RuntimeError::Rejected(-11)]{
         for index in 0..2{
             let mut g=wait_group();
-            g.runtime.waits[index]=Some(Wait::Futex{address:0x9000,key:FutexKey{root:1},bitset:0xa5,deadline:Some(1)});
+            g.runtime.contexts[index].wait=Some(Wait::Futex{address:0x9000,key:FutexKey{root:1},bitset:0xa5,deadline:Some(1)});
             let original=held_wait(&g,index);KEY_RESULT.set(Err(error));g.wake();
-            assert_eq!(held_wait(&g,index),original);assert_eq!(g.runtime.wake_result[index],None);
+            assert_eq!(held_wait(&g,index),original);assert_eq!(g.runtime.contexts[index].wake_result,None);
             KEY_RESULT.set(Ok(FutexKey{root:1}));g.wake();
-            assert_eq!(held_wait(&g,index),None);assert_eq!(g.runtime.wake_result[index],Some(-110));
+            assert_eq!(held_wait(&g,index),None);assert_eq!(g.runtime.contexts[index].wake_result,Some(-110));
             assert_eq!(LOOKUPS.with(|v|v.borrow().clone()),vec![(0x9000,true);2]);
         }
     }
@@ -230,9 +234,9 @@ fn wait_custody_futex_changed_or_denied_key_is_a_real_fault(){
     for result in [Ok(FutexKey{root:2}),Err(RuntimeError::Rejected(-14)),
                    Err(RuntimeError::Rejected(-13)),Err(RuntimeError::Rejected(-116))]{
         let mut g=wait_group();
-        g.runtime.waits[0]=Some(Wait::Futex{address:0x9000,key:FutexKey{root:1},bitset:0xa5,deadline:Some(1)});
+        g.runtime.contexts[0].wait=Some(Wait::Futex{address:0x9000,key:FutexKey{root:1},bitset:0xa5,deadline:Some(1)});
         KEY_RESULT.set(result);g.wake();
-        assert_eq!(g.runtime.wake_result[0],Some(-14));assert_eq!(held_wait(&g,0),None);
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(-14));assert_eq!(held_wait(&g,0),None);
     }
 }
 '''
@@ -335,7 +339,7 @@ fn wait_observation_new_wait_keeps_terminal_identity_but_clears_old_delivery(){
 fn wait_observation_non_wait4_delivery_does_not_relabel_an_earlier_wait(){
     let mut g=observed_group();let mut context=wait_context(&g,1);
     assert_eq!(g.runtime_wait4(&context.regs),Ok(Some(0)));let before=wait_words();
-    context.regs[8]=98;g.runtime.wake_result[0]=Some(-110);
+    context.regs[8]=98;g.runtime.contexts[0].wake_result=Some(-110);
     assert_eq!(g.runtime_resume_wait(&mut context,100),Some(RunState::Runnable));
     assert_eq!(context.regs[0] as i64,-110);assert_eq!(wait_words(),before);
 }

@@ -64,7 +64,8 @@ struct Descriptors;
 impl Descriptors{
     fn close_all(&mut self,pipes:&mut Pipes)->Result<(),RuntimeError>{pipes.closed+=1;Ok(())}
 }
-struct State{admission:Option<Admission>,descriptors:[Option<Descriptors>;2],child:Option<Child>,pipes:Pipes}
+struct ProcessRuntime{descriptors:Option<Descriptors>}
+struct State{admission:Option<Admission>,processes:[ProcessRuntime;2],child:Option<Child>,pipes:Pipes}
 struct Group{owner:Space,child:Space,grant:Grant,pending:Option<d02::Request>,receipt:Option<ChildReceipt>,runtime:State}
 impl Group{
     fn child_key(&self)->ObjectKey{key(self.child.actor.id)}
@@ -86,7 +87,7 @@ fn setup()->(Group,d02::Request){
     let req=d02::Request{caller:actor(0x102),request_id:9,package:actor(31),group:actor(0x2000),digest:[0x42;32]};
     (Group{owner:Space{actor:req.caller},child:Space{actor:actor(0x120)},
         grant:Grant{package_id:31,child_budget_ns:20_000_000},pending:None,receipt:None,
-        runtime:State{admission:None,descriptors:[None,Some(Descriptors)],
+        runtime:State{admission:None,processes:[ProcessRuntime{descriptors:None},ProcessRuntime{descriptors:Some(Descriptors)}],
             child:Some(Child{request:req.request_id,digest:req.digest,released:false}),pipes:Pipes{closed:0}}},req)
 }
 fn spent_old_child()->(Group,d02::Request){
@@ -166,7 +167,7 @@ fn first_lock_miss_retains_the_private_construction_until_the_real_lock_is_avail
         NOW.store(at,Ordering::Relaxed);
         assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Retained));
         assert!(g.pending.is_none()&&g.runtime.admission.is_none()&&g.receipt.is_none());
-        assert_eq!(g.runtime.child,private);assert!(g.runtime.descriptors[1].is_some());
+        assert_eq!(g.runtime.child,private);assert!(g.runtime.processes[1].descriptors.is_some());
         assert_eq!(g.runtime.pipes.closed,0);
         assert_eq!(d02().query(req.caller,req.request_id),Err(Error::Stale));
         assert_eq!(d02().counts(),(0,0,0));assert_eq!(scheduler().thread_count(),0);
@@ -187,7 +188,7 @@ fn first_lock_miss_retains_the_private_construction_until_the_real_lock_is_avail
 }
 #[test]
 fn lock_miss_without_owned_construction_has_noeffect_eagain(){
-    let(mut g,req)=setup();g.runtime.child=None;g.runtime.descriptors[1]=None;
+    let(mut g,req)=setup();g.runtime.child=None;g.runtime.processes[1].descriptors=None;
     LOCK_AVAILABLE.store(false,Ordering::Relaxed);
     assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
     assert!(g.pending.is_none()&&g.runtime.admission.is_none()&&g.receipt.is_none());

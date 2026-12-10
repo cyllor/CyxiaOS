@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_chromium_native_vm import block, declaration, ROOT
+from test_chromium_native_vm import block, declaration, cfg_declaration, ROOT
 
 RUNTIME = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs"
 SERVICES = RUNTIME.parent.parent / "task_services.rs"
@@ -58,6 +58,7 @@ def wake_source():
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     business = (SERVICES.parent.parent / "signed_business.rs").read_text()
+    pool = (SERVICES.parent / "task_vm/pool.rs").read_text()
     template = Path(__file__).with_name("native_owner_wake_harness.rs.in").read_text()
     replacements = {
         "// ACTUAL_WINDOW": declaration((ROOT / "crates/contracts/src/resource.rs").read_text(),
@@ -71,8 +72,16 @@ def wake_source():
             + "\n" + block(business, "fn thread("),
         "// ACTUAL_CONTEXT": block(context, "pub struct Context {", True)
             + "\n" + block(context, "impl Context {"),
-        "// ACTUAL_NATIVE_PENDING": "\n".join(block(native_owner, item) for item in
-            ("struct Pending {", "pub(super) struct State {", "impl State {")),
+        "// ACTUAL_AS_KEY": "\n".join((
+            block(pool, "pub(in super::super) struct AddressSpaceKey {", True),
+            "impl AddressSpaceKey {", block(pool, "pub(in super::super) const fn slot("),
+            block(pool, "pub(in super::super) const fn generation("), "}",
+        )).replace("pub(in super::super)", "pub"),
+        "// ACTUAL_NATIVE_PENDING": "\n".join((
+            cfg_declaration(native_owner, "LANES", 'not(feature="v0303-group-arena-trial")'),
+            *(block(native_owner, item) for item in
+              ("struct Pending {", "pub(super) struct State {", "impl State {")),
+        )),
         "// ACTUAL_RECORDS": "\n".join((block(runtime, "enum Mode {", True),
             block(runtime, "pub(super) enum RuntimeError {", True).replace("pub(super)", "pub"),
             block(runtime, "mod wait_diagnostic {"),
@@ -117,13 +126,14 @@ impl Signals{fn new()->Self{Self}}
 #[derive(Clone,Copy)]
 struct AltStack;
 impl AltStack{const DISABLED:Self=Self;}
+struct ProcessRuntime{descriptors:Option<u8>}
+struct ContextRuntime{
+    wait:Option<u8>,wake_result:Option<i64>,clear_tid:u64,robust_list:u64,retained:bool,exit_pending:bool,
+    signals:Signals,altstack:AltStack,signal_stopped:bool,signal_resume:bool,pipe_operation:Option<u8>,
+}
 struct State{
     child:Option<Child>, child_retired:Option<Identity>, admission:Option<u8>,
-    launch:Option<u8>,exec:Option<u8>,descriptors:[Option<u8>;2],
-    waits:[Option<u8>;2],wake_result:[Option<i64>;2],clear_tid:[u64;2],
-    robust_list:[u64;2],retained:[bool;2],exit_pending:[bool;2],
-    signals:[Signals;2],altstack:[AltStack;2],signal_stopped:[bool;2],
-    signal_resume:[bool;2],pipe_operations:[Option<u8>;2],
+    launch:Option<u8>,exec:Option<u8>,processes:[ProcessRuntime;2],contexts:[ContextRuntime;2],
 }
 struct Group{
     runtime:State,child:Space,receipt:Option<Receipt>,pending:Option<u8>,
@@ -141,10 +151,10 @@ fn retired()->Group{
     Group{
         runtime:State{
             child:Some(Child{mode:Mode::Thread,released:false}),child_retired:None,
-            admission:None,launch:None,exec:None,descriptors:[None,None],
-            waits:[None,None],wake_result:[None,None],clear_tid:[0,0],robust_list:[0,0],
-            retained:[false;2],exit_pending:[false;2],signals:[Signals;2],altstack:[AltStack;2],
-            signal_stopped:[false;2],signal_resume:[false;2],pipe_operations:[None,None],
+            admission:None,launch:None,exec:None,processes:std::array::from_fn(|_|ProcessRuntime{descriptors:None}),
+            contexts:std::array::from_fn(|_|ContextRuntime{wait:None,wake_result:None,clear_tid:0,robust_list:0,
+                retained:false,exit_pending:false,signals:Signals,altstack:AltStack,signal_stopped:false,
+                signal_resume:false,pipe_operation:None}),
         },
         child:Space{actor:Identity{id:CHILD_ID,generation:7},tables:None},
         receipt:Some(Receipt{terminal:Some((0,99))}),pending:None,
@@ -171,11 +181,11 @@ fn every_pending_obligation_preserves_old_identity_and_receipt(){
         match case{
             0=>g.pending=Some(1),1=>g.runtime.admission=Some(1),
             2=>g.runtime.launch=Some(1),3=>g.runtime.exec=Some(1),
-            4=>g.runtime.descriptors[1]=Some(1),5=>g.runtime.waits[1]=Some(1),
-            6=>g.runtime.wake_result[1]=Some(0),7=>g.runtime.clear_tid[1]=4096,
-            8=>g.runtime.robust_list[1]=4096,9=>g.runtime.retained[1]=true,
-            10=>g.runtime.exit_pending[1]=true,11=>g.child.tables=Some(1),
-            12=>g.runtime.pipe_operations[1]=Some(1),13=>g.endpoint_ready=false,_=>unreachable!(),
+            4=>g.runtime.processes[1].descriptors=Some(1),5=>g.runtime.contexts[1].wait=Some(1),
+            6=>g.runtime.contexts[1].wake_result=Some(0),7=>g.runtime.contexts[1].clear_tid=4096,
+            8=>g.runtime.contexts[1].robust_list=4096,9=>g.runtime.contexts[1].retained=true,
+            10=>g.runtime.contexts[1].exit_pending=true,11=>g.child.tables=Some(1),
+            12=>g.runtime.contexts[1].pipe_operation=Some(1),13=>g.endpoint_ready=false,_=>unreachable!(),
         }
         assert_eq!(g.runtime_recycle_thread_slot(),Err(RuntimeError::Rejected(-11)),"case {case}");
         assert_eq!(g.child.actor.id,CHILD_ID);

@@ -87,9 +87,10 @@ def native_vm_layout():
 
     This profile has no native runtime, Linux process or fork. Its disabled
     continuation/fork charges are extracted from their actual cfg branches.
-    Every type stored by Vm, including Tables, fixed roots, Space and backing
-    custody, comes from the source used by the target build. No hardware
-    methods are required to evaluate size_of for these actual representations.
+    Every type stored by VmPool, including its per-space headers, shared node
+    and receipt rows, fixed roots, Space and backing custody, comes from the
+    target source. The short Vm/Tables views are not resident allocations.
+    No hardware methods are required to evaluate these actual representations.
     """
     from tests.host.test_chromium_native_vm import block, declaration, cfg_declaration
     directory = ROOT / "kernel/src/arch/aarch64/production/signed_business"
@@ -97,6 +98,8 @@ def native_vm_layout():
     business = directory.with_suffix(".rs").read_text()
     services = (directory / "task_services.rs").read_text()
     tables = (directory / "task_vm/tables.rs").read_text()
+    pool = (directory / "task_vm/pool.rs").read_text()
+    provenance = (directory / "task_services/root_provenance.rs").read_text()
     backing = (directory / "task_vm/backing.rs").read_text()
     fixed = (directory / "fixed_tables.rs").read_text()
     smp = (ROOT / "kernel/src/arch/aarch64/smp.rs").read_text()
@@ -114,7 +117,7 @@ def native_vm_layout():
         "use crate::security::memory::mapped_backing::MappingLease;",
         "use crate::security::memory::transitions::{TransitionKey, TransitionRequest};",
         *(declaration(vm, name) for name in (
-            "MAX_PAGES", "CAPACITY_PROFILE", "SPARSE_PAGE_SLOTS", "REGION_SLOTS", "RECEIPTS",
+            "MAX_PAGES", "CAPACITY_PROFILE", "SPARSE_PAGE_SLOTS", "TABLE_PATH_SLOTS", "REGION_SLOTS", "RECEIPTS",
             "VM_EXECUTION_CPUS", "VM_METADATA_LIMIT_BYTES", "PAGE_STATE_BYTES", "METADATA_BYTES")),
         cfg_declaration(vm, "CONTINUATION_BYTES", 'not(feature = "v0303-linux-process-trial")'),
         cfg_declaration(vm, "FORK_METADATA_BYTES", 'not(feature = "v0303-native-fork-vm-trial")'),
@@ -128,10 +131,12 @@ def native_vm_layout():
         "mod fixed_tables { use super::*;", declaration(fixed, "TABLES"),
         block(fixed, "pub(super) struct Binding {", True),
         block(fixed, "pub(super) struct Root {", True), "}",
+        block(provenance, "pub(super) enum RootProvenance {", True),
         "mod tables { use super::*; use crate::security::memory::table_budget::{Account, Charge};",
         declaration(tables, "NODES"),
         *(block(tables, signature, True) for signature in (
-            "enum State {", "enum Key {", "enum Parent {", "struct Node {", "pub(super) struct Tables {")),
+            "enum State {", "enum Key {", "enum Parent {", "struct Node {",
+            "pub(super) struct Header {", "struct NodeRow {", "pub(super) struct Nodes {")),
         "}",
         "mod backing { use super::*; use crate::security::memory::mapped_backing::{ObjectBinding, Registry};",
         *(declaration(backing, name) for name in ("MAX_BACKINGS", "MAX_BACKING_PAGES", "MAX_BACKING_MAPPINGS")),
@@ -140,8 +145,17 @@ def native_vm_layout():
         "}",
         *(block(vm, signature, True) for signature in (
             "struct Frame {", "struct Mapping {", "struct PageState {", "enum Operation {",
-            "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {", "pub(super) struct Vm {")),
+            "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
+            "pub(super) struct VmState {", "pub(super) struct VmHeader {")),
         declaration(vm, "Region", "type"), declaration(vm, "PageStates", "type"),
+        "mod pool { use super::*;",
+        *(declaration(pool, name) for name in ("ADDRESS_SPACES", "TABLE_ACCOUNTS")),
+        *(block(pool, signature, True) for signature in (
+            "pub(in super::super) struct AddressSpaceKey {", "struct RegionRow {",
+            "pub(super) struct Regions {", "enum MemoryState {",
+            "pub(super) struct MemoryReceipts {", "pub(in super::super) struct VmPool {")),
+        "}",
+        "use pool::VmPool;",
         "const _: () = assert!(METADATA_BYTES as u64 <= VM_METADATA_LIMIT_BYTES);",
         "}",
     ))
@@ -241,7 +255,8 @@ def native_tlb_observer():
     return '''
 pub(in super::super) fn host_lane(asid: u16, cpu: usize) -> (u64, u64) {
     for slot in 0..owner_context::OWNER_SLOTS {
-        if let Ok((binding, _)) = owner_context::registered_at(slot) {
+        if let Ok(registration) = owner_context::registered_at(slot) {
+            let (binding, _) = registration.parts();
             if binding.asid() == asid {
                 let lane = &REQUESTS[slot].lanes[cpu];
                 return (lane.request.load(Ordering::Acquire), lane.ack.load(Ordering::Acquire));
@@ -368,14 +383,22 @@ class ProcessVmOwnerTests(unittest.TestCase):
             "// ACTUAL_NATIVE_ADMISSION", admission).replace(
             "// ACTUAL_PARENT_ROOT_CLEANUP", cleanup)
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
-        for sharded, omit_cleanup_owner in ((False, False), (True, False), (False, True)):
-            with self.subTest(sharded=sharded, omit_cleanup_owner=omit_cleanup_owner), tempfile.TemporaryDirectory(prefix="cyx-vm-context-") as directory:
+        for sharded, omit_cleanup_owner, omit_staging_gate in ((False, False, False), (True, False, False), (False, True, False), (False, False, True)):
+            with self.subTest(sharded=sharded, omit_cleanup_owner=omit_cleanup_owner, omit_staging_gate=omit_staging_gate), tempfile.TemporaryDirectory(prefix="cyx-vm-context-") as directory:
                 path = Path(directory)
                 selected = source
                 if omit_cleanup_owner:
                     changed = re.sub(r"let _active = owner_context::activate\(token\)[^;]+;", "", cleanup)
                     self.assertNotEqual(changed, cleanup)
                     selected = source.replace(cleanup, changed)
+                if omit_staging_gate:
+                    owner_source = native.read_text()
+                    changed = owner_source.replace("if !staging() || token.slot >= BOOT_OWNER_SLOTS {",
+                                                   "if token.slot >= BOOT_OWNER_SLOTS {")
+                    self.assertNotEqual(changed, owner_source)
+                    mutated_owner = path / "owner_context.rs"
+                    mutated_owner.write_text(changed)
+                    selected = source.replace(str(native), str(mutated_owner))
                 (path / "context.rs").write_text(selected)
                 command = [rustc, "--edition=2024", "--test", str(path / "context.rs"), "-o", str(path / "context")]
                 if sharded:
@@ -384,9 +407,10 @@ class ProcessVmOwnerTests(unittest.TestCase):
                 self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
                 run = subprocess.run([str(path / "context"), "--test-threads=1"],
                                      capture_output=True, text=True, timeout=30)
-                self.assertEqual(run.returncode, 101 if omit_cleanup_owner else 0, run.stdout + run.stderr)
+                negative = omit_cleanup_owner or omit_staging_gate
+                self.assertEqual(run.returncode, 101 if negative else 0, run.stdout + run.stderr)
                 self.assertIn("::actual_registration_activates_cpu0_and_migrates_without_cpu_authority ... " +
-                              ("FAILED" if omit_cleanup_owner else "ok"), run.stdout)
+                              ("FAILED" if negative else "ok"), run.stdout)
 
     def test_actual_owner_execution_and_bbm_records(self):
         identity = (CORE / "control_plane/mod.rs").read_text()

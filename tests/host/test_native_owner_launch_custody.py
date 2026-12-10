@@ -25,6 +25,7 @@ def source(runtime=None):
     runtime = RUNTIME.read_text() if runtime is None else runtime
     owner = OWNER.read_text()
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
+    pool = (RUNTIME.parent.parent / "task_vm/pool.rs").read_text()
     launch = block(runtime, "pub(super) fn runtime_launch(")
     launch = launch[:launch.index("        if self.receipt.is_some() || self.pending.is_some() || self.child.tables.is_none()")]
     launch += "        self.construct_private(request_id, digest, parent_context)\n    }"
@@ -38,6 +39,8 @@ def source(runtime=None):
         "// ACTUAL_METHODS": methods,
         "// ACTUAL_PENDING": block(owner, "struct Pending {"),
         "// ACTUAL_PENDING_FOR": block(owner, "pub(super) fn pending_for("),
+        "// ACTUAL_AS_KEY": block(pool, "pub(in super::super) struct AddressSpaceKey {", True)
+            .replace("pub(in super::super)", "pub"),
         "// ACTUAL_DESCRIPTOR": block(runtime, "pub(super) struct Descriptor {", True),
         "// ACTUAL_CONSTANTS": "\n".join(declaration(owner, name) for name in (
             "MAGIC", "ENDPOINT", "IOCTL", "WORDS", "PAYLOAD", "BYTES"))
@@ -105,6 +108,20 @@ impl Descriptors {
 #[derive(Clone, Copy)]
 struct Space { actor: Identity, asid: u8, root: u64 }
 impl Space { fn root(self) -> u64 { self.root } }
+mod vm {
+    // ACTUAL_AS_KEY
+    pub fn enrolled_key() -> AddressSpaceKey { AddressSpaceKey { slot: 0, generation: 7 } }
+}
+// Explicit authenticated pool lookup seam; no physical page or capacity claim.
+struct Pool;
+impl Pool {
+    fn key_for_space(&self, space: Space) -> Result<vm::AddressSpaceKey, Errno> {
+        if space.actor != (Identity { id: 0x102, generation: 7 }) || space.root != 0x1000 || space.asid != 0xb2 {
+            return Err(Errno::Fault);
+        }
+        Ok(vm::enrolled_key())
+    }
+}
 // ACTUAL_DESCRIPTOR
 // ACTUAL_PENDING
 mod native_runtime { pub const MAX_ARGUMENTS: usize = super::MAX_ARGUMENTS;
@@ -114,7 +131,8 @@ impl OwnerState {
     // ACTUAL_PENDING_FOR
 }
 struct Child { request: u64, digest: [u8; 32], released: bool }
-struct Runtime { current: usize, descriptors: [Option<Descriptors>; 2], child: Option<Child>,
+struct ProcessRuntime { descriptors: Option<Descriptors> }
+struct Runtime { current: usize, processes: [ProcessRuntime; 2], child: Option<Child>,
     launch: Option<u8>, admission: Option<u8> }
 #[derive(Clone, Copy)]
 struct Receipt { request: u64, digest: [u8; 32] }
@@ -126,14 +144,19 @@ impl Linux {
 enum Admission { Retain, Accept, Reject }
 struct Group {
     owner: Space, child: Space, child_context: user::Context, runtime: Runtime,
-    linux: Linux, native_owner: OwnerState, pending: Option<u8>, receipt: Option<Receipt>,
+    linux: Linux, vm: Pool, native_owner: OwnerState, pending: Option<u8>, receipt: Option<Receipt>,
     admission: Admission, admissions: Vec<u64>, releases: Vec<u64>, constructions: usize,
     closed: usize, output: RefCell<Option<(u64, Message)>>,
 }
 impl Group {
     fn runtime_profile(&self) -> Profile { Profile }
     fn runtime_current_actor(&self) -> Identity { self.owner.actor }
+    fn runtime_current_space(&self) -> Space { self.owner }
+    fn runtime_session_id(&self) -> u64 { 17 }
     fn runtime_child_session_id(&self) -> u64 { 18 }
+    fn runtime_child_session(&self) -> Option<(Identity,u64,u8)> {
+        self.runtime.child.as_ref().map(|_| (self.child.actor,self.runtime_child_session_id(),1))
+    }
     fn runtime_authenticate(&self, root: u64) -> bool { self.linux.authenticate_stop(self.owner, root) }
     fn owner_copy_out(&self, address: u64, message: &Message) -> Result<(), Errno> {
         *self.output.borrow_mut() = Some((address, *message)); Ok(())
@@ -149,7 +172,7 @@ impl Group {
     // construction, a replaced Context, and another descriptor obligation.
     fn construct_private(&mut self, request: u64, digest: [u8; 32], context: &user::Context) -> Result<u64, RuntimeError> {
         self.constructions += 1; self.child_context = clone_context(context);
-        self.runtime.descriptors[1] = Some(Descriptors);
+        self.runtime.processes[1].descriptors = Some(Descriptors);
         self.runtime.child = Some(Child { request, digest, released: false });
         self.runtime_admit(request, digest)?; Ok(self.child.actor.id)
     }
@@ -160,7 +183,7 @@ impl Group {
         match self.admission {
             Admission::Retain => Err(RuntimeError::Retained),
             Admission::Accept => { self.receipt = Some(Receipt { request, digest }); Ok(()) }
-            Admission::Reject => { self.closed += usize::from(self.runtime.descriptors[1].take().is_some());
+            Admission::Reject => { self.closed += usize::from(self.runtime.processes[1].descriptors.take().is_some());
                 self.runtime.child = None; Err(RuntimeError::Rejected(-11)) }
         }
     }
@@ -193,8 +216,8 @@ fn setup() -> Group {
         owner: Space { actor: Identity { id: 0x102, generation: 7 }, asid: 0xb2, root: 0x1000 },
         child: Space { actor: Identity { id: 0x120, generation: 7 }, asid: 0xb4, root: 0x3000 },
         child_context: user::Context::empty(), runtime: Runtime { current: 0,
-            descriptors: [Some(Descriptors), None], child: None, launch: None, admission: None },
-        linux: Linux, native_owner: OwnerState { pending: None }, pending: None, receipt: None,
+            processes: [ProcessRuntime { descriptors: Some(Descriptors) }, ProcessRuntime { descriptors: None }], child: None, launch: None, admission: None },
+        linux: Linux, vm: Pool, native_owner: OwnerState { pending: None }, pending: None, receipt: None,
         admission: Admission::Retain, admissions: vec![], releases: vec![], constructions: 0,
         closed: 0, output: RefCell::new(None),
     }
@@ -203,7 +226,8 @@ fn start_private(group: &mut Group) -> user::Context {
     let mut message = message(); let saved = context();
     assert_eq!(group.owner_launch(&mut message, &saved), Ok(true));
     let root = group.owner.root() | u64::from(group.owner.asid) << 48;
-    group.native_owner.pending = Some(Pending { message, context: saved, actor: group.owner.actor, root, vm_key: 0 });
+    group.native_owner.pending = Some(Pending { message, context: saved, actor: group.owner.actor,
+        root, vm_key: 0, space: vm::enrolled_key(), session: group.runtime_session_id(), completed: false });
     assert_eq!(group.admissions, [9]); assert!(group.receipt.is_none()); user::Context::empty()
 }
 #[test]
@@ -218,7 +242,7 @@ fn audit_pause_keeps_exact_endpoint_context_and_one_construction_then_resumes() 
         assert_eq!(pending.context.simd[0], [0x2233, 0x4455]); assert_eq!(pending.context.tpidr_el0, 0x1234);
         assert_eq!(group.runtime.child.as_ref().unwrap().digest, digest);
         assert!(!group.runtime.child.as_ref().unwrap().released);
-        assert!(group.runtime.descriptors[1].is_some()); assert!(group.output.borrow().is_none());
+        assert!(group.runtime.processes[1].descriptors.is_some()); assert!(group.output.borrow().is_none());
         assert_eq!(group.admissions, [9]); assert!(group.releases.is_empty());
         assert_eq!((group.child_context.pc, group.child_context.regs[12]), (0x7788, 0xabcdef));
     }
@@ -242,7 +266,7 @@ fn audit_pause_without_construction_rejects_without_retaining_or_allocating() {
     let mut group = setup(); AUDIT.store(true, Ordering::Relaxed);
     assert_eq!(group.owner_launch(&mut message(), &context()), Err((false, -1)));
     assert!(group.native_owner.pending.is_none()); assert!(group.runtime.child.is_none());
-    assert!(group.runtime.descriptors[1].is_none()); assert!(group.admissions.is_empty());
+    assert!(group.runtime.processes[1].descriptors.is_none()); assert!(group.admissions.is_empty());
     assert_eq!(group.constructions, 0);
 }
 #[test]
@@ -267,7 +291,7 @@ fn epoch_close_preserves_the_pending_context_for_owner_retirement() {
     assert_eq!(group.resume_native_owner(&mut stopped, 300), Some(RunState::Exited));
     assert_eq!(group.native_owner.pending.as_ref().unwrap().message[3], 9);
     assert_eq!(group.native_owner.pending.as_ref().unwrap().context.pc, 0x7788);
-    assert!(group.runtime.descriptors[1].is_some()); assert!(!group.runtime.child.as_ref().unwrap().released);
+    assert!(group.runtime.processes[1].descriptors.is_some()); assert!(!group.runtime.child.as_ref().unwrap().released);
     assert_eq!(group.admissions, [9]); assert!(group.releases.is_empty());
 }
 #[test]
@@ -276,7 +300,7 @@ fn terminal_admission_refusal_reaches_the_caller_and_releases_custody() {
     group.admission = Admission::Reject;
     assert_eq!(group.resume_native_owner(&mut stopped, 300), Some(RunState::Runnable));
     assert!(group.native_owner.pending.is_none()); assert!(group.runtime.child.is_none());
-    assert!(group.runtime.descriptors[1].is_none()); assert_eq!(group.closed, 1);
+    assert!(group.runtime.processes[1].descriptors.is_none()); assert_eq!(group.closed, 1);
     assert!(group.releases.is_empty()); assert_eq!(group.admissions, [9, 9]);
     let output = group.output.borrow().as_ref().copied().unwrap();
     assert_eq!((output.1[3], output.1[13], output.1[14] as i64), (9, 1, -11));

@@ -2,6 +2,8 @@
 
 日期：2026-12-10。实现基线：`b19a0603286ffd31c029bdcba87076109171ab49`。正式设计基线仍是 `docs/design/v0.30.3` 的 `browser-lac-candidate-integration-r2`。本页记录独立 opt-in 候选，不把宿主状态机结果或旧提交的 QEMU PASS 转移到当前源码。
 
+当前三进程候选与验证边界见本页末尾「三进程 arena 与共享池增量」。前文按提交保留各轮历史结果，不能将历史 Guest 成功转移到新增 arena。
+
 ## 原因与实际变化
 
 原生 `Group` 曾由 CPU2 的 worker 永久持有 `&mut Group`。一个额外的线程或进程也在同一条 worker 链中串行进入 EL0。另一方面，VM 的总页状态容量与一次事务的八页工作数组共用同一常量。直接扩大这个常量既会扩大栈帧，也会扩大单次页表维护工作和静态元数据；仅修改运行时 manifest 的数量不产生实际进程、地址空间或回收能力。
@@ -320,3 +322,70 @@ runtime-thread 的 1/4 catalog，仅用于源码编译和链接布局测量；�
 135 个相关 Python 用例最终均已执行通过：首轮 134 PASS、1 项因 PATH 缺 cargo 未执行；该项补跑曾因构建缓存磁盘耗尽失败，迁移可再生缓存并使用已安装工具链后单独 PASS。原始环境失败与成功均保留。AArch64 组合 release 编译链接成功，ELF SHA-256 `67b1179b0856f9dcb7fc8a2a1a8b22bb956292ab00b545abf8b7866ebae16e10`，2,629,344 字节；KernelMetadata 实测 522,803 / 524,288 B，余 1,485 B；wait 诊断 ELF 符号实际 256 B。构建前后源码和签名 catalog 字节一致。
 
 编译使用原 runtime-thread owned1/vm4 已验签 catalog，仅证明编译与布局。发布时新 Guest 尚未运行，不能据此解释旧 fork-vm exit8，亦不能关闭启动期 deadline 失败。九个 CANDIDATE、29 个 UNBOUND、default revision 1、原生成功判据及既有时间/容量硬上限保持。三进程 arena 仍为独立 WIP。完整记录见 [v10 证据](evidence/v0303-group-capacity-20261210/wait-custody-v10/index.json)。
+
+
+## v10 实际 Actions 结果与保留的预算失败
+
+公开提交为 [`da3b1051`](https://github.com/cyllor/CyxiaOS/commit/da3b105135e4e34f6185ecdd418ad46e2d694055)，对应 tree `0697650e0a71fdbc1d4f05203cbb110c2f2a056a`。本地同树提交为 `aee77894`。
+
+| 验证 | 实际结果 |
+|---|---|
+| [原生执行端 push](https://github.com/cyllor/CyxiaOS/actions/runs/48561452252) | 原有九个 native case 和 host-contracts 全部成功 |
+| [原生执行端 PR](https://github.com/cyllor/CyxiaOS/actions/runs/48561469827) | host-contracts 与八个 native case 成功；runtime-fork-vm 失败 |
+| development、Linux native process、Chromium SDK/runtime closure、push/PR foundation | 成功 |
+
+PR 的 fork-vm 原始诊断为实际 CPU 使用 `2,102,897 ns`，超过原 D01 reservation `2,000,000 ns`，最终 exit125；当时仅观测到 2 次 syscall / 2 次 fault，wait4 诊断尚未记录请求，不能把它表述为再次证明 wait4 复制缺陷。独立 push 的 fork-vm 已执行 3 次 syscall / 3 次 fault，child288/gen1 以 0 退出；status 成功写回一次，原 PID288 交付给 parent258/gen1，最终 VM live pages 和 reservations 均为零。其最后一轮 CPU 使用为 `1,864,323 ns`。两个结果分别保留，没有以一次成功覆盖失败，也没有调整预算。
+
+原始受保护报告、可选诊断、串口、精确 source manifest 和有范围读取回执见 [v10 Actions 证据](evidence/v0303-group-capacity-20261210/wait-custody-v10/actions/index.json)。这些结果属于 v10 两上下文候选，不是本次三进程 arena 的验收证据。
+
+
+## 三进程 arena 与共享池增量
+
+本增量位于现有 Draft PR #298，显式 feature 为 `v0303-group-arena-trial`，没有加入默认启用项。它实现三个有独立身份、上下文及地址空间的运行期槽，目标结构用例为 Browser → exec Zygote → fork Renderer。代码、实际方法宿主验证和组合链接已经完成；当前本地原生运行仍在进入业务 EL0 前失败，须由新提交的 source-built QEMU Actions 继续验收。完整记录在 [arena-v11 证据索引](evidence/v0303-group-capacity-20261210/arena-v11/index.json)。
+
+### 容量、所有权与生命周期
+
+原 sparse 状态、region、内存/JIT receipt 和动态表节点由一份有预算的 `VmPool` 保管。每次只借出一个准确 AddressSpaceKey 对应的短 `Vm` 视图；原 fork snapshot 的单独大型数组已移除。ProcessKey、ContextKey、AddressSpaceKey 均携带 slot 与代际，原 actor/root/ASID/epoch 继续匹配。fork 作业保留源、目标、请求号、完整摘要和有限复制游标；尚未落页的复制责任仍占预算。现阶段仍是受限私有匿名页 eager copy，没有据此声称通用 COW 已完成。
+
+三进程共享总计 128 个页表页额度，其中固定根成本 15 页，共享动态额度 113 页。2,048 个 sparse 槽、64 个 region 和 128 个 receipt 是元数据容量；实际物理页面由独立签名供给和组账本约束。新 PUBLIC fixture 的供给为 owned1 / vm56，总 commitment 上限 57 页；既有九个 native case 的原有供给不变。
+
+运行期注册按 Reserved → Prepared → Live → Closing → retired/reuse 转移。Prepared 只可在专用同步作用域中准备，Live 才能进入用户态，Closing 只允许原 finalizer 完成清理。页表租约保管原 canonical 资源及退款责任。根撤销必须取得独立的新 fence：原动态 VM 的 ACK 不能代替 root unlink 后的 `next_phase`、目标 CPU 实际 ACK、RootToken 撤销和 reader drain。清理或退款 Busy 会保留原令牌，raw namespace 清零和带类型证明的释放完成前不能复用槽。
+
+Group 元数据引用不跨越 EL0。实际 Context 以完整 key 借出并归还；每进程的等待、信号、FD 和 endpoint replay 状态单独保管。退出只终结相应进程，全 Group 关闭则等待所有 Context 归还并按原 D01/D02 责任逐项收尾。根报告只有在全部进程达到真实终态后发布。
+
+### 构建和收尾复核中修正的问题
+
+| 已确认的问题 | 修复及保留的边界 |
+|---|---|
+| 构建端仍只接纳 128 B native runtime 输入 | 仅 arena feature 严格接纳独立 256 B 策略；旧 profile 仍严格为 128 B，签名仍为 64 B |
+| CPU0 staging 尚无前台 Activation，却调用运行态注册选择 | 增加只允许固定 boot slot 的 `staged_binding`，比较原 token、binding、epoch、Space；运行态 gate 未放宽 |
+| 初始 Context 在外层写入之前被移动 | 先完成真实 D01 admission 并写入完整 Context，再转移到 arena，最后 release 发布 PREPARED；empty PC/SP 拒绝 |
+| 查找下一个 owner 之前就要求该 owner 已经激活 | 将 `key_for_space` 限定为 Group 保管下的完整 canonical 元数据查找；真正 VM 操作及入场仍通过原授权作用域 |
+| Prepared 完成但 VM header 未安装，取消路径可能解包空 Reservation | 将同一 sealed lease 移交到原 AS key 的零普通页清理 header，再走原 cancel/finalizer/fence；零页不调用拒绝零计数的 FrameMeta allocator |
+| 受理后的暂时或永久构造错误过早返回 endpoint | 暂时错误保留原阶段和请求；永久错误先进入 Abort，全部回收后才返回拒绝 |
+| 认证失败终码 125 可被后续旧 x0=0 覆盖 | Linux Process 与 Context/ProcessRecord 保留第一个终码 |
+| arena 已真正移除根调度对象，外层再次 remove 返回 Stale 后漏记 RETIRED | 只接受完整根退休证明，要求精确身份、双 Zombie、无 loan/saved、真实移除、根已清和后代零责任；普通 Stale/Busy 仍保留原结果 |
+
+这些路径均有实际源码用例或组件回归，关键顺序另有逐项删除修复的变异负控。硬件/registry 等替身的范围在各 harness 中明确声明；宿主方法通过不代替 SGI、TLB、EL0 或实际回收的 Guest 证据。
+
+### 本地验证结果
+
+| 验证 | 结果与范围 |
+|---|---|
+| Native workflow 的 41 个宿主模块 | 最终一次完整执行 215 个 Python tests 全部 PASS；嵌套 Rust 用例不跨重复 harness 累加 |
+| 来源绑定、profile、VA/VM 容量、SDK | 127 个 Python tests 全部 PASS；包含新来源漂移和 arena 不能替代默认容量的拒绝用例 |
+| arena + JIT tombstone AArch64 release | 编译、链接 PASS；KernelMetadata **523,547 / 524,288 B**，余 **741 B**；VM **373,800 / 458,752 B** |
+| 新 256 B 输入与 PUBLIC lifecycle 签名 | 独立输入验证、真实 roster 验签 PASS，构建源与 catalog 前后相同 |
+| 正常 Chromium/content_shell | **NOT_RUN** |
+
+组合 ELF SHA-256 为 `c535b3a99e33641b063e1a33c6e08bf0d57abcb38edb791bcb9d62c384d3e626`。该组合只作编译、链接及布局验证，没有运行组合 Guest。全文件 manifest 另外记录构建期间从 HEAD 恢复的五个稀疏检出文档和 freshness 测试适配，不能表述为整个工作树一字未变。随后 profile checker 的严格选择器适配到显式 v3/v2/v1 三分支；最终仍只为默认 v1 推导旧候选容量。
+
+来源集合扩展为 93 个精确文件，新增子模块和 build-input 入口有自己的 SHA-256。默认 profile revision1、9 CANDIDATE / 29 UNBOUND、KernelMetadata 512 KiB 硬限及正式运行状态均保持。
+
+### 保留的失败与待完成原生验收
+
+本地每轮源、命令、输入、原始日志和报告分别归档：v1 构建拒绝输入长度；v2 Guest 启动协调跨窗；v2 唯一同内核对照越过媒体恢复后在 Group prepare 拒绝；v3 因新的源码缺陷中断构建；v4 真实 AArch64 编译捕获跨 crate Error 类型不匹配。上述源码问题已修复，失败没有被成功日志覆盖。
+
+最新 v5 已完成 prepare、unsigned build、sign、signed build 和独立输入校验，内核 SHA-256 为 `814424e9433bcdb37feda97237250eb5a32b03ff8d488747e2a94586fec6a39e`。Guest 在业务进入前记录协调 gap `6,217,375 ns`、crossed-window 标记为 1，root/runtime/arena 报告均未初始化。它仍为 **FAIL_BEFORE_EL0**，没有再次本地重试、提高时限或改写成功判据。当前本地使用既有 QEMU artifact，未主张通过 source-built QEMU 来源门；正式验证由 Actions 从锁定来源重建执行。
+
+新增 `runtime-arena` 的独立 oracle 必须同时看到三个不同 PID、三个实际独立根、角色真实入场时 live peak3、两次成功父子 wait、三次真实退休和零剩余责任。缺失任何一项均不能把该 case 标为 PASS。三个同时存活的进程也不等于三个 CPU 同时执行或普通浏览器规模的容量验证。动态 loader/libc/libc++ 闭包、通用 fork/COW 与 FD/IPC 继承、运行中 V8 不透明引用终结，以及正常 Chromium/content_shell 仍单独保留为未完成项。

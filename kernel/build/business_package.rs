@@ -41,8 +41,17 @@ pub(super) fn build(default_catalog: bool) {
             || (!linux_process && linux_count == 0),
         "Linux process assets require the explicit trial and a complete ELF/signature pair"
     );
+    let native_runtime_bytes = if env::var_os("CARGO_FEATURE_V0303_GROUP_ARENA_TRIAL").is_some() {
+        256
+    } else {
+        128
+    };
     let native_owner_inputs = [
-        ("native-owner-runtime.bin", 128, 128),
+        (
+            "native-owner-runtime.bin",
+            native_runtime_bytes,
+            native_runtime_bytes,
+        ),
         ("native-owner-runtime.sig", 64, 64),
     ];
     let native_owner_count = native_owner_inputs

@@ -65,6 +65,7 @@ impl Sha256 {
 #[derive(Clone, Copy)]
 struct Root { backing: u64, actor: Identity, slot: usize, asid: u8 }
 impl Root {
+    fn fixed(self) -> Option<Self> { Some(self) }
     fn bound_to(self, backing: u64, actor: Identity, slot: usize, asid: u8) -> bool {
         self.backing == backing && self.actor == actor && self.slot == slot && self.asid == asid
     }
@@ -87,8 +88,11 @@ struct Space { actor: Identity, backing: u64, asid: u8, tables: Option<Root> }
 impl Space { fn root(self) -> u64 { self.backing } }
 struct Vm;
 impl Vm {
-    fn fork_retire(&mut self) -> Result<(), Errno> { event("fork-retire"); Ok(()) }
-    fn fork_registration(&self) -> Option<u8> { Some(1) }
+    fn legacy_child_key(&self) -> Option<u8> { Some(1) }
+    fn retire_space(&mut self, key: u8) -> Result<(), Errno> {
+        assert_eq!(key, 1); event("fork-retire"); Ok(())
+    }
+    fn registration(&self, key: u8) -> Result<u8, Errno> { assert_eq!(key, 1); Ok(1) }
 }
 enum Errno { Again }
 #[derive(Clone, Copy)]
@@ -101,9 +105,10 @@ struct Child {
     mode: Mode, role: u8, registration: Registration, request: u64, digest: [u8; 32],
     sandbox: StaticSandbox, released: bool, reaped: bool,
 }
+struct ContextRuntime { signals: Signals, altstack: AltStack, clear_tid: u64 }
 struct Runtime {
     current: usize, child: Option<Child>, launch: Option<u8>,
-    signals: [Signals; 2], altstack: [AltStack; 2], clear_tid: [u64; 2],
+    contexts: [ContextRuntime; 2],
 }
 #[derive(Clone, Copy)]
 struct Receipt { request_id: u64, digest: [u8; 32], terminal: Option<(i32, u64)> }
@@ -179,8 +184,8 @@ fn setup() -> (Group, user::Context) {
         child: Space { actor: child, backing: 0x2000, asid: CHILD_ASID,
             tables: Some(Root { backing: 0x2000, actor: child, slot: GROUP_CPU, asid: CHILD_ASID }) },
         child_context: user::Context::empty(), child_sleep: None,
-        runtime: Runtime { current: 0, child: None, launch: None, signals: [Signals(7); 2],
-            altstack: [AltStack; 2], clear_tid: [0; 2] },
+        runtime: Runtime { current: 0, child: None, launch: None,
+            contexts: std::array::from_fn(|_| ContextRuntime { signals: Signals(7), altstack: AltStack, clear_tid: 0 }) },
         linux: Linux { allocated: 0 }, vm: Vm, pending: None, receipt: None,
         admission: Admission::Accept, release_pending: false, child_blocked: false,
         profile: Profile { processes: 2 },
@@ -214,7 +219,7 @@ mod parallel {
         assert_eq!(group.runtime_clone(&context), Ok(0x120));
         assert_eq!(events(), ["construct", "created-blocked", "clear-and-asid", "write-tid", "write-tid", "release"]);
         assert_cloned(&group.child_context, &context);
-        assert_eq!(group.runtime.clear_tid[1], context.regs[4]); assert!(group.child.tables.is_none());
+        assert_eq!(group.runtime.contexts[1].clear_tid, context.regs[4]); assert!(group.child.tables.is_none());
         CPU.store(3, Ordering::Release);
         let before = events(); group.disconnect_child();
         assert_eq!(events(), before, "CPU3 has no remaining legacy fixed-root debt");
