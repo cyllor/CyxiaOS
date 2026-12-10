@@ -1,0 +1,276 @@
+// Native CLONE/TLS/futex/clear_child_tid then signed self-image exec.
+.macro call nr
+    mov x8, #\nr
+    svc #0
+.endm
+.macro phase n
+    mov x19, #\n
+.endm
+.macro expect value
+    mov x9, #\value
+    cmp x0, x9
+    b.ne .Lfailed
+.endm
+.macro address reg, name
+    adrp \reg, \name
+    add \reg, \reg, :lo12:\name
+.endm
+.text
+.p2align 2
+.global _start
+.type _start, %function
+_start:
+    ldr x9, [sp]
+    cmp x9, #2
+    b.eq .Lexeced
+    cbnz x9, .Lfailed
+    phase 1
+    address x20, cells
+    mov x0, x20
+    mov x1, #0x80000
+    call 59
+    expect 0
+    ldp w9, w10, [x20]
+    cbnz w9, .Lfailed
+    cmp w10, #1
+    b.ne .Lfailed
+    phase 2
+    mov x0, #1
+    mov x1, xzr
+    mov x2, #2
+    call 25
+    expect 2                // Non-CLOEXEC alias of actual write OFD.
+    phase 3
+    address x9, parent_tls
+    msr tpidr_el0, x9
+    address x9, canary
+    mov x10, #33
+    str x10, [x9]
+    address x1, thread_stack_top
+    add x2, x20, #8
+    address x3, child_tls
+    add x4, x20, #12
+    mov x0, #0x0f00
+    movk x0, #0x013d, lsl #16 // Required flags, TLS, TID stores and clear.
+    call 220
+    cbz x0, .Lthread
+    cmp x0, #0
+    b.lt .Lfailed
+    mov x22, x0
+    ldr w9, [x20, #8]
+    cmp w9, w22
+    b.ne .Lfailed
+    phase 4
+.Lawait_child:
+    ldr w9, [x20, #16]
+    cbnz w9, .Lparent_continue
+    add x0, x20, #16
+    mov x1, #128
+    mov x2, xzr
+    mov x3, xzr
+    call 98                 // Child requires WAKE==1: a real kernel waiter.
+    cbz x0, .Lawait_child
+    cmn x0, #11
+    b.eq .Lawait_child
+    b .Lfailed
+.Lparent_continue:
+    mov w9, #1
+    str w9, [x20, #20]
+    add x0, x20, #20
+    mov x1, #129
+    mov x2, #1
+    call 98
+    phase 5
+.Ljoin:
+    ldr w2, [x20, #12]
+    cbz w2, .Ljoined
+    add x0, x20, #12
+    mov x1, #128
+    mov x3, xzr
+    call 98
+    cbz x0, .Ljoin
+    cmn x0, #11
+    b.eq .Ljoin
+    b .Lfailed
+.Ljoined:
+    address x9, canary
+    ldr x9, [x9]
+    cmp x9, #44
+    b.ne .Lfailed           // Thread writes the same actual mapping.
+    phase 6
+    address x0, alt
+    address x9, thread_stack
+    str x9, [x0]
+    mov x9, #8192
+    str x9, [x0, #16]
+    mov x1, xzr
+    call 132
+    expect 0
+    phase 7
+    address x0, action
+    address x9, handler
+    str x9, [x0]
+    mov x9, #0x4000000
+    str x9, [x0, #8]
+    address x9, restorer
+    str x9, [x0, #16]
+    mov x1, x0
+    mov x0, #10
+    mov x2, xzr
+    mov x3, #8
+    call 134
+    expect 0
+    phase 8
+    address x0, path
+    address x1, argv
+    str x0, [x1]
+    address x9, after
+    str x9, [x1, #8]
+    mov x2, xzr
+    call 221
+    b .Lfailed             // Successful exec never returns here.
+.Lexeced:
+    phase 9
+    mrs x9, tpidr_el0
+    cbnz x9, .Lfailed
+    address x9, canary
+    ldr x9, [x9]
+    cbnz x9, .Lfailed       // Reinstalled signed initial data.
+    mov x0, xzr
+    mov x1, #1
+    call 25
+    expect -9
+    mov x0, #1
+    mov x1, #1
+    call 25
+    expect -9              // Both original CLOEXEC descriptors closed.
+    mov x0, #2
+    mov x1, #3
+    call 25
+    expect 1               // Non-CLOEXEC alias keeps write OFD alive.
+    phase 10
+    mov x0, #2
+    address x1, after
+    mov x2, #1
+    call 64
+    expect -32             // Last reader closed; actual pipe reports EPIPE.
+    phase 11
+    mov x0, #10
+    mov x1, xzr
+    address x2, action
+    mov x3, #8
+    call 134
+    expect 0
+    address x9, action
+    ldr x9, [x9]
+    cbnz x9, .Lfailed
+    mov x0, xzr
+    address x1, alt
+    call 132
+    expect 0
+    address x9, alt
+    ldr w9, [x9, #8]
+    cmp w9, #2
+    b.ne .Lfailed           // Exec resets handler and disables altstack.
+    phase 12
+    address x24, message
+    mov x9, #0x5231
+    movk x9, #0x574e, lsl #16
+    movk x9, #0x584f, lsl #32
+    movk x9, #0x4359, lsl #48
+    str x9, [x24]
+    mov x9, #1
+    str x9, [x24, #8]
+    str x9, [x24, #16]
+    str x9, [x24, #24]
+    mov x0, #1023
+    mov x1, #0x5943
+    movk x1, #0xd000, lsl #16
+    mov x2, x24
+    call 29
+    expect 0
+    ldr x9, [x24, #104]
+    cbnz x9, .Lfailed
+    ldr x9, [x24, #48]
+    cmp x9, #3
+    b.ne .Lfailed           // New protected runtime session after exec.
+    mov x0, xzr
+    call 94
+    b .Lfailed
+.Lthread:
+    phase 13
+    mrs x9, tpidr_el0
+    address x10, child_tls
+    cmp x9, x10
+    b.ne .Lfailed
+    call 178
+    mov x22, x0
+    call 172
+    cmp x0, x22
+    b.eq .Lfailed           // TID differs; process identity is shared.
+    phase 14
+.Lwake_parent:
+    add x0, x20, #16
+    mov x1, #129
+    mov x2, #1
+    call 98
+    cmp x0, #1
+    b.eq .Lwoke_parent
+    cbnz x0, .Lfailed
+    call 124
+    b .Lwake_parent
+.Lwoke_parent:
+    mov w9, #1
+    str w9, [x20, #16]
+    add x0, x20, #16
+    mov x1, #129
+    mov x2, #1
+    call 98
+.Lawait_parent:
+    ldr w9, [x20, #20]
+    cbnz w9, .Lthread_done
+    add x0, x20, #20
+    mov x1, #128
+    mov x2, xzr
+    mov x3, xzr
+    call 98
+    cbz x0, .Lawait_parent
+    cmn x0, #11
+    b.eq .Lawait_parent
+    b .Lfailed
+.Lthread_done:
+    address x9, canary
+    mov x10, #44
+    str x10, [x9]
+    mov x0, xzr
+    call 93
+    b .Lfailed
+.size _start, .-_start
+.type handler, %function
+handler:
+    ret
+.size handler, .-handler
+.type restorer, %function
+restorer:
+    call 139
+    b .Lfailed
+.size restorer, .-restorer
+.Lfailed:
+    mov x0, x19
+    call 94
+    b .Lfailed
+.data
+.p2align 12
+message: .zero 4096
+cells: .zero 32
+canary: .quad 0
+parent_tls: .quad 0x8765
+child_tls: .quad 0x1234
+alt: .zero 24
+action: .zero 32
+argv: .zero 24
+path: .asciz "/proc/self/exe"
+after: .asciz "after"
+.p2align 4
+thread_stack: .zero 8192
+thread_stack_top:

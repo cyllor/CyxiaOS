@@ -15,6 +15,10 @@ use cyxia_kernel_core::security::offline_config_v1::{
 use cyxia_kernel_core::security::recovery_proof_store::RecoveryLocator;
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::security::startup_catalog_v0199::file_volume::UnifiedFileVolume;
+#[cfg(all(cyxia_business_package, feature = "v0303-native-owner-trial"))]
+use cyxia_kernel_core::security::startup_catalog_v0199::{
+    VerifiedLinuxPackage, VerifiedNativeOwnerRuntime,
+};
 use cyxia_kernel_core::security::{Error, startup_catalog_v0199::PinnedStartupCatalog};
 
 const CATALOG: PinnedStartupCatalog<'static> = PinnedStartupCatalog {
@@ -373,6 +377,27 @@ pub(super) fn qualify_linux_package(
     signature: &[u8; 64],
 ) -> Result<cyxia_kernel_core::security::startup_catalog_v0199::VerifiedLinuxPackage, Error> {
     CATALOG.qualify_linux_business_package(config, package_digest, signature)
+}
+
+#[cfg(all(cyxia_business_package, feature = "v0303-native-owner-trial"))]
+pub(super) fn qualify_native_owner_runtime(
+    config: &VerifiedOfflineConfig<'_>,
+    package: VerifiedLinuxPackage,
+    elf: &[u8],
+) -> Result<VerifiedNativeOwnerRuntime, Error> {
+    CATALOG.qualify_native_owner_runtime(
+        config,
+        package,
+        elf,
+        include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/startup-catalog/native-owner-runtime.bin"
+        )),
+        include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/startup-catalog/native-owner-runtime.sig"
+        )),
+    )
 }
 
 #[cfg(cyxia_file_owner_package)]

@@ -86,6 +86,9 @@ v0303-linux-vm-trial = ["v0303-browser-vm-trial"]
 # Signed, single-threaded AArch64 Linux process slice on the existing VM owner.
 # Separate package signature domain; absent from every default configuration.
 v0303-linux-process-trial = ["v0303-linux-vm-trial", "v020-production", "cyxia-kernel-core/v0303-linux-process-trial"]
+# Separate signed source-port owner endpoint and native execution mechanisms.
+# This bounded trial assigns no native syscall or production BrowserProfile.
+v0303-native-owner-trial = ["v0303-linux-process-trial", "cyxia-kernel-core/v0303-native-owner-trial", "cyxia-posix/native-owner-trial"]
 # Opt-in write-protection migration candidate for the remaining static control
 # tables: bootstrap identity/device/RAM-L2 seal, the role_loader fixed-table
 # geometry/protected-edit path, and the RAM-mapping (direct-map ram_l3) L3

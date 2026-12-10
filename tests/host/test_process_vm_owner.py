@@ -25,6 +25,13 @@ def item(text, signature):
     raise ValueError(signature)
 
 
+def mailbox_host_source(text):
+    # Only the architecture instruction block is replaced. Mailbox keys,
+    # target sets, phase binding and ACK stores remain verbatim native code.
+    return text.replace(item(text, "fn synchronize_instructions() {"),
+        "fn synchronize_instructions() { super::host_instruction_sync(); }")
+
+
 def native_types():
     identity = (CORE / "control_plane/mod.rs").read_text()
     frame = (CORE / "frame_meta_v0199.rs").read_text()
@@ -77,6 +84,12 @@ def native_startup_charge_check():
     charge_start = resident.index("    let kernel_metadata_bytes =")
     charge_end = resident.index("    #[cfg(cyxia_startup_catalog)]\n    let finding_bytes", charge_start)
     owner_charge = re.search(r"pub\(in super::super\) const OWNER_CONTEXT_METADATA_BYTES:[\s\S]*?;", services).group(0)
+    # This standalone layout test does not enroll native runtime/EL0 owners.
+    # Extract the actual feature-disabled charge, rather than introducing a
+    # local shadow value or pretending it covers the separate target build.
+    native_owner_charge = re.search(
+        r'#\[cfg\(not\(feature = "v0303-native-owner-trial"\)\)\]\nconst NATIVE_OWNER_METADATA_BYTES:[\s\S]*?;',
+        services).group(0)
     irq_charge = re.search(r"pub\(super\) const PROTECTED_BYTES:[\s\S]*?;", irq).group(0)
     irq_array = next(line for line in irq.splitlines() if line.startswith("static V020_IRQ_TIMING:"))
     return "\n".join((
@@ -100,7 +113,7 @@ def native_startup_charge_check():
           for name in ("NORMAL_SLOTS", "RECOVERY_SLOTS", "CONTROL_RPC_SLOT_BYTES", "CONTROL_RPC_POOL_BYTES")),
         "}",
         "const TRACKED_CPUS: usize = crate::security::memory::transitions::CPU_COUNT;",
-        owner_charge,
+        native_owner_charge, owner_charge,
         "fn actual_kernel_metadata_charge() -> usize {",
         "use startup_sizes::{DenialCounters, DecisionTotals, IRQ_TIMING_BYTES};",
         "let lock_ticket_bytes = crate::control_plane::policy_lock_v0199::tickets::LOCK_TICKET_PAGE_BYTES;",
@@ -128,8 +141,8 @@ def native_startup_charge_check():
                 check_charges(&[(Row::ProtectedContracts, actual_bbm + executor_bytes + rpc_bytes),
                                (Row::KernelMetadata, actual_metadata)])
             };
-            assert_eq!(OWNER_CONTEXT_METADATA_BYTES, 3358);
-            assert_eq!(metadata_bytes, 13_726);
+            assert_eq!(OWNER_CONTEXT_METADATA_BYTES, 3486);
+            assert_eq!(metadata_bytes, 13_854);
             assert_eq!(4096 + executor_bytes + rpc_bytes, 43_008);
             assert_eq!(check(8192, metadata_bytes), Err(Error::Exhausted));
             assert_eq!(check(4096, Row::KernelMetadata.limit_bytes() + 1), Err(Error::Exhausted));
@@ -173,7 +186,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
         for variant, expected in (("actual", 0), ("oversized-self-consistent-layout", 101)):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix="cyx-vm-charges-") as directory:
                 path = Path(directory)
-                (path / "tlb.rs").write_text(transport.read_text() + native_tlb_observer())
+                (path / "tlb.rs").write_text(mailbox_host_source(transport.read_text()) + native_tlb_observer())
                 selected = source.replace("// ACTUAL_NATIVE_TLB", f'#[path = "{path / "tlb.rs"}"] pub(super) mod tlb_requests;')
                 if expected:
                     transitions = CORE / "security/memory/transitions.rs"
@@ -230,10 +243,11 @@ class ProcessVmOwnerTests(unittest.TestCase):
         ))
         template = Path(__file__).with_name("process_vm_tlb_requests_harness.rs.in").read_text()
         observer = native_tlb_observer()
-        actual = transport.read_text()
+        actual = mailbox_host_source(transport.read_text())
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
         self.assertEqual(actual.count("invalidate_local_user_asid(binding.asid());"), 1)
         for variant, changed, expected in (("actual", actual, 0),
+            ("missing-code-sync", actual.replace("            synchronize_instructions();", "            // omitted code synchronization"), 101),
             ("missing-local-invalidation", actual.replace("invalidate_local_user_asid(binding.asid());", "// omitted target invalidation"), 101),
             ("early-ack", actual.replace("invalidate_local_user_asid(binding.asid());", "lane.ack.store(fence, Ordering::Release); invalidate_local_user_asid(binding.asid());"), 101)):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix="cyx-vm-tlb-") as directory:

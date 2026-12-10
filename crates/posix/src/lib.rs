@@ -32,6 +32,8 @@ pub mod ipc;
 pub mod itimer;
 pub mod limits;
 pub mod pipe;
+#[cfg(feature = "native-owner-trial")]
+pub mod native_process;
 pub mod process_identity;
 pub mod pty;
 pub mod runtime_directory;

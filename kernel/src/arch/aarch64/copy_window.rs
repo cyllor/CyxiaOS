@@ -83,6 +83,29 @@ pub(crate) unsafe fn copy_in(
     })
 }
 
+/// Clean a pinned code page to the point of unification without creating a
+/// writable physical alias. Code publication and target ISB/ACK follow later.
+///
+/// # Safety
+/// The native owner has stopped all writers, revoked writable PTEs, completed
+/// their target TLB round and holds this exact FrameMeta page pinned.
+#[cfg(feature = "v0303-native-owner-trial")]
+pub(crate) unsafe fn clean_code(
+    physical: u64,
+    owner: Identity,
+    user_asid: u8,
+) -> Result<(), Error> {
+    copy_fragment(physical, owner, user_asid, PAGE_SIZE as usize, false, |mapped| {
+        let ctr: u64;
+        unsafe { asm!("mrs {}, ctr_el0", out(reg) ctr, options(nomem, nostack, preserves_flags)); }
+        let line = 4usize << ((ctr >> 16) & 15);
+        for offset in (0..PAGE_SIZE as usize).step_by(line) {
+            unsafe { asm!("dc cvau, {}", in(reg) mapped.add(offset), options(nostack, preserves_flags)); }
+        }
+        unsafe { asm!("dsb ish", options(nostack, preserves_flags)); }
+    })
+}
+
 /// # Safety
 /// The caller holds the checked writable span exclusively and supplies a
 /// disjoint EL1 input. The readback takes place before the window closes.

@@ -1,0 +1,583 @@
+//! Native JIT execution, using the existing VM, FrameMeta and target mailboxes.
+//!
+//! This bounded candidate admits private resident anonymous pages only. The
+//! canonical physical ledger excludes new Mapping/Share/DMA aliases throughout
+//! JIT custody. A real stopped context is required before every transition;
+//! neither an affinity mask nor a TLB receipt can manufacture a CPU stop.
+use super::*;
+
+// Bounded trial observation only; never authority, stop evidence or a source
+// of ACKs. The native fixture pairs it with protected process exit and hashes.
+#[used]
+#[unsafe(export_name = "V0303_NATIVE_JIT_REPORT")]
+static REPORT: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
+pub(in super::super::super) const METADATA_BYTES: usize = core::mem::size_of::<[AtomicU64; 16]>();
+fn observe(index: usize, value: u64) { REPORT[index].store(value, Ordering::Release); }
+fn increment(index: usize) { REPORT[index].fetch_add(1, Ordering::AcqRel); }
+
+const OBJECTS: usize = 32;
+const JIT_RECEIPTS: usize = 64;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(in super::super::super) struct Ticket {
+    pub request_id: u64,
+    pub content_generation: u64,
+    pub session_id: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in super::super::super) enum Command {
+    BeginWrite,
+    EndWrite,
+    Flush,
+    RegisterObject,
+    RetireObject,
+    RetireRange,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in super::super::super) struct Request {
+    pub request_id: u64,
+    pub session_id: u64,
+    pub writer: Identity,
+    pub command: Command,
+    pub address: u64,
+    pub length: u64,
+    pub ticket: Ticket,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in super::super::super) enum Outcome {
+    Complete(Ticket),
+    Pending,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in super::super::super) struct ReferenceToken {
+    object: u64,
+    generation: u64,
+    reference_id: u64,
+}
+
+#[derive(Clone, Copy)]
+struct Object {
+    address: u64,
+    length: u64,
+    generation: u64,
+    references: u32,
+    // Once user code has observed an entry address, PC/LR alone do not prove
+    // every stack/heap/callback reference dead. Only native lifetime custody
+    // may clear this obligation; a V8 unregister request never clears it.
+    untracked_references: bool,
+}
+impl Object {
+    fn overlaps(self, start: u64, end: u64) -> bool {
+        self.address < end && start < self.address + self.length
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Phase { Break, ReadyPublish, Publish, Commit }
+
+#[derive(Clone, Copy)]
+struct PageChange {
+    slot: usize,
+    offset: u64,
+    previous: Mapping,
+    next: Mapping,
+    transition: Option<TransitionKey>,
+    request: Option<TransitionRequest>,
+}
+
+#[derive(Clone, Copy)]
+struct Pending {
+    request: Request,
+    fence: u64,
+    phase: Phase,
+    pages: [Option<PageChange>; MAX_PAGES],
+    refused: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Receipt { request: Request, ticket: Ticket }
+
+pub(super) struct State {
+    objects: [Option<Object>; OBJECTS],
+    object_generation: u64,
+    content_generation: u64,
+    ticket: Ticket,
+    writer: Option<Identity>,
+    writable: bool,
+    closed: bool,
+    pending: Option<Pending>,
+    retirement: Option<Request>,
+    reference_generation: u64,
+    references: [Option<ReferenceToken>; OBJECTS],
+    receipts: [Option<Receipt>; JIT_RECEIPTS],
+    used: usize,
+}
+impl State {
+    pub(super) const fn new() -> Self {
+        Self {
+            objects: [None; OBJECTS], object_generation: 0, content_generation: 0,
+            ticket: Ticket { request_id: 0, content_generation: 0, session_id: 0 },
+            writer: None, writable: false, closed: false, pending: None,
+            retirement: None, reference_generation: 0, references: [None; OBJECTS],
+            receipts: [None; JIT_RECEIPTS], used: 0,
+        }
+    }
+    fn record(&mut self, request: Request, ticket: Ticket) {
+        self.receipts[self.used] = Some(Receipt { request, ticket });
+        self.used += 1;
+    }
+    fn writer_matches(&self, request: Request) -> bool {
+        self.writable && self.writer == Some(request.writer)
+            && self.ticket == request.ticket && request.session_id == self.ticket.session_id
+    }
+}
+
+impl Vm {
+    /// The scheduler applies this gate to every real thread before root entry.
+    /// While an RW/NX scope is open, only that protected writer can execute
+    /// static code. All JIT pages remain NX even for that writer.
+    pub(in super::super) fn jit_allows_entry(&self, thread: Identity) -> bool {
+        !self.jit.closed && self.jit.pending.is_none() && self.jit.retirement.is_none()
+            && (!self.jit.writable || self.jit.writer == Some(thread))
+    }
+
+    /// Exec may rotate the protected session only after all code and writer
+    /// obligations ended. Completed receipts remain under their old session;
+    /// neither a fresh user sequence nor replacing registers erases custody.
+    pub(in super::super) fn jit_allows_exec(&self) -> bool {
+        !self.jit.closed && !self.jit.writable && self.jit.writer.is_none()
+            && self.jit.pending.is_none() && self.jit.retirement.is_none()
+            && self.jit.objects.iter().all(Option::is_none)
+            && self.jit.references.iter().all(Option::is_none)
+    }
+
+    pub(in super::super) fn jit_request_retained(&self, request_id: u64) -> bool {
+        self.jit.pending.is_some_and(|p| p.request.request_id == request_id)
+            || self.jit.retirement.is_some_and(|r| r.request_id == request_id)
+    }
+
+    pub(in super::super) fn jit_overlaps(&self, address: u64, length: u64) -> bool {
+        let Some(end) = address.checked_add(length) else { return true; };
+        self.jit.objects.iter().flatten().any(|o| o.overlaps(address, end))
+    }
+
+    /// Protected endpoint dispatch validates the RuntimeBundle and session
+    /// before calling this. This method independently checks the real owner,
+    /// native foreground, stopped CPU set, original key and finite capacity.
+    pub(in super::super) fn jit(
+        &mut self, space: Space, deadline_ns: u64, request: Request,
+    ) -> Result<Outcome, Errno> {
+        if space.actor != self.subject()
+            || request.request_id == 0 || request.session_id == 0 || !request.writer.valid()
+            || self.execution.running_mask() != 0
+        { return Err(Errno::Auth); }
+        if let Some(receipt) = self.jit.receipts[..self.jit.used].iter().flatten()
+            .find(|r| r.request.session_id == request.session_id
+                && r.request.request_id == request.request_id)
+        {
+            return if receipt.request == request { Ok(Outcome::Complete(receipt.ticket)) }
+                else { Err(Errno::Conflict) };
+        }
+        if let Some(pending) = self.jit.pending {
+            if pending.request != request { return Err(Errno::Again); }
+            return self.jit_advance(false);
+        }
+        if let Some(retirement) = self.jit.retirement {
+            if retirement != request { return Err(Errno::Again); }
+            return if matches!(request.command, Command::RetireObject | Command::RetireRange) {
+                self.jit_retire(request)
+            } else { Ok(Outcome::Pending) };
+        }
+        if self.retiring || !self.live() { return Err(Errno::Auth); }
+        if self.jit.used == JIT_RECEIPTS { return Err(Errno::Capacity); }
+        if self.jit.receipts[..self.jit.used].iter().rev().flatten()
+            .find(|r| r.request.session_id == request.session_id)
+            .is_some_and(|r| request.request_id <= r.request.request_id)
+        { return Err(Errno::Stale); }
+        if self.pending_protect.is_some() || self.pending_unmap.is_some() || self.jit.closed {
+            return Err(Errno::Again);
+        }
+        observe(0, 0x4359_584a_4954_3131);
+        observe(1, 1);
+        match request.command {
+            Command::BeginWrite => {
+                if self.jit.writable || self.jit.writer.is_some() { return Err(Errno::Busy); }
+                let generation = self.jit.content_generation.checked_add(1).ok_or(Errno::Capacity)?;
+                let ticket = Ticket { request_id: request.request_id,
+                    content_generation: generation, session_id: request.session_id };
+                self.jit_begin_transition(request, deadline_ns, true)?;
+                self.jit.ticket = ticket;
+                self.jit.content_generation = generation;
+                self.jit.writer = Some(request.writer);
+                self.jit_advance(false)
+            }
+            Command::EndWrite => {
+                if !self.jit.writer_matches(request) { return Err(Errno::Auth); }
+                self.jit_begin_transition(request, deadline_ns, false)?;
+                self.jit_advance(false)
+            }
+            Command::RegisterObject => self.jit_register(request),
+            Command::RetireObject | Command::RetireRange => self.jit_retire(request),
+            Command::Flush => {
+                let end = request.address.checked_add(request.length).ok_or(Errno::Format)?;
+                if request.length == 0 || !self.jit.objects.iter().flatten()
+                    .any(|o| o.address <= request.address && end <= o.address + o.length)
+                { return Err(Errno::Auth); }
+                if self.jit.writable && !self.jit.writer_matches(request) { return Err(Errno::Auth); }
+                // A dirty-range hint cannot publish execution. EndWrite cleans
+                // every controlled physical page after it freezes all writers.
+                let ticket = self.jit.ticket;
+                self.jit.record(request, ticket);
+                Ok(Outcome::Complete(ticket))
+            }
+        }
+    }
+
+    fn jit_register(&mut self, request: Request) -> Result<Outcome, Errno> {
+        if !self.jit.writer_matches(request) || request.length == 0 { return Err(Errno::Auth); }
+        let end = request.address.checked_add(request.length).ok_or(Errno::Format)?;
+        if self.jit_overlaps(request.address, request.length) { return Err(Errno::Conflict); }
+        let object_slot = self.jit.objects.iter().position(Option::is_none).ok_or(Errno::Capacity)?;
+        let generation = self.jit.object_generation.checked_add(1).ok_or(Errno::Capacity)?;
+        if request.address < self.base || !self.contains(end - 1) { return Err(Errno::Auth); }
+        let first = (request.address - self.base) / PAGE as u64;
+        let last = (end - 1 - self.base) / PAGE as u64;
+        if last - first >= MAX_PAGES as u64 { return Err(Errno::Capacity); }
+        // Complete immutable preflight before claiming any physical custody.
+        let mut frames = [None; MAX_PAGES];
+        for (at, page) in (first..=last).enumerate() {
+            let mapping = self.mapping(page).ok_or(Errno::Fault)?;
+            if !mapping.present || !mapping.write || mapping.execute || mapping.shared || mapping.owned {
+                return Err(Errno::Auth);
+            }
+            if self.backing_leases.iter().enumerate().any(|(slot, lease)| lease.is_some()
+                && self.regions[slot].as_ref().is_some_and(|r| r.owns(page)))
+            { return Err(Errno::Auth); }
+            if unsafe { direct_leaf(mapping.frame.address).map_err(|_| Errno::Auth)?.read_volatile() } != 0 {
+                return Err(Errno::Auth);
+            }
+            frames[at] = Some(mapping.frame);
+        }
+        managed(with_business_ledger(|ledger| {
+            // Claiming is idempotent for other code objects on the same page.
+            // A refusal is retained as alias exclusion, never a physical free.
+            // The exact native ledger checks every Mapping/Share/DMA counter.
+            for frame in frames.iter().flatten() { ledger.can_claim_jit(frame.handle)?; }
+            for frame in frames.iter().flatten() { ledger.claim_jit(frame.handle)?; }
+            Ok(())
+        }))?;
+        self.jit.objects[object_slot] = Some(Object { address: request.address, length: request.length,
+            generation, references: 0, untracked_references: false });
+        self.jit.object_generation = generation;
+        increment(4);
+        let ticket = self.jit.ticket;
+        self.jit.record(request, ticket);
+        Ok(Outcome::Complete(ticket))
+    }
+
+    fn jit_begin_transition(&mut self, request: Request, deadline_ns: u64, write: bool) -> Result<(), Errno> {
+        self.fence_sequence.checked_add(if write { 1 } else { 2 }).ok_or(Errno::Capacity)?;
+        self.reserve_completion(self.active_pages(), self.completion_runs())?;
+        managed(self.validate_leaves())?;
+        let mut pages = [None; MAX_PAGES];
+        let mut requests = [None; MAX_PAGES];
+        let mut count = 0;
+        for (slot, offset, state) in self.states.iter() {
+            let region = self.regions[slot].as_ref().ok_or(Errno::Stale)?;
+            let address = self.base + (region.start() + offset) * PAGE as u64;
+            if !self.jit_overlaps(address, PAGE as u64) { continue; }
+            let previous = state.mapping.ok_or(Errno::Stale)?;
+            if previous.shared || previous.owned || !previous.present || count == MAX_PAGES {
+                return Err(Errno::Auth);
+            }
+            let next = Mapping { write, execute: !write, ..previous };
+            let transition_request = TransitionRequest {
+                address_space_id: self.subject().id,
+                address_space_generation: self.owner_binding.asid_generation(),
+                va: address, old_pte: managed(previous.descriptor())?,
+                proposed_pte: managed(next.descriptor())?,
+            };
+            requests[count] = Some(transition_request);
+            pages[count] = Some(PageChange { slot, offset, previous, next,
+                transition: None, request: Some(transition_request) });
+            count += 1;
+        }
+        try_metadata(self.subject(), deadline_ns, || {
+            managed(with_business_ledger(|ledger| {
+                admit_vm(self.subject(), Some(deadline_ns))?;
+                for change in pages.iter().flatten() {
+                    ledger.check_jit(change.previous.frame.handle, 0)?;
+                    if unsafe { direct_leaf(change.previous.frame.address)?.read_volatile() } != 0 {
+                        return Err(SvcError::Unauthorized);
+                    }
+                }
+                with_transitions(|transitions| {
+                    let (_, cpu, _) = owner_context::authorize(self.subject())?;
+                    let (fence, targets) = self.begin_execution_fence()?;
+                    let mut sequence = V020_TASK_VM_TRANSITION_GENERATION.load(Ordering::Relaxed);
+                    let tickets = match transitions.begin_for_targets(cpu, &mut sequence, &requests, targets) {
+                        Ok(tickets) => tickets,
+                        Err(error) => { self.execution.cancel_unpublished(fence)?; return Err(error); }
+                    };
+                    V020_TASK_VM_TRANSITION_GENERATION.store(sequence, Ordering::Release);
+                    for (page, ticket) in pages.iter_mut().zip(tickets) {
+                        if let Some(page) = page { page.transition = ticket; }
+                    }
+                    self.jit.pending = Some(Pending { request, fence, phase: Phase::Break, pages, refused: false });
+                    self.jit.closed = true;
+                    observe(11, request.request_id);
+                    observe(8, self.execution.seen_mask());
+                    for change in pages.iter().flatten() {
+                        let region = self.regions[change.slot].unwrap();
+                        self.tables.with_leaf(ledger, region.start() + change.offset, |ledger, entry| {
+                            ledger.retain(change.previous.frame.handle, Reference::Pin, |pa| {
+                                if pa != change.previous.frame.address { return Err(SvcError::Stale); }
+                                Ok(())
+                            })?;
+                            entry.compare_replace(change.request.unwrap().old_pte, 0)?;
+                            increment(7);
+                            Ok(())
+                        }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    }
+                    publish_breaks();
+                    self.execution.mark_invalidated(fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    for ticket in tickets.into_iter().flatten() {
+                        transitions.wait_ack(ticket, 0).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    }
+                    Ok(())
+                })
+            }))
+        })
+    }
+
+    fn jit_advance(&mut self, retiring: bool) -> Result<Outcome, Errno> {
+        let pending = self.jit.pending.ok_or(Errno::Stale)?;
+        let mut tickets = [None; MAX_PAGES];
+        for (ticket, page) in tickets.iter_mut().zip(pending.pages) {
+            *ticket = page.and_then(|p| p.transition);
+        }
+        if pending.phase == Phase::Break {
+            self.acknowledge_targets(pending.fence, &tickets)?;
+            if self.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
+            let allowed = !retiring && !self.retiring && self.live()
+                && revalidate_vm_make(self.subject()).is_ok();
+            let publish = allowed && pending.request.command == Command::EndWrite;
+            managed(with_business_ledger(|ledger| {
+                with_transitions(|transitions| {
+                    for change in pending.pages.iter().flatten() {
+                        let region = self.regions[change.slot].unwrap();
+                        let observed = self.tables.read_leaf(region.start() + change.offset)?;
+                        transitions.verify_invalid(change.transition.ok_or(SvcError::Conflict)?,
+                            change.request.ok_or(SvcError::Conflict)?, observed)?;
+                        ledger.check_jit(change.previous.frame.handle, 1)?;
+                        if unsafe { direct_leaf(change.previous.frame.address)?.read_volatile() } != 0 {
+                            return Err(SvcError::Unauthorized);
+                        }
+                    }
+                    for change in pending.pages.iter().flatten() {
+                        if publish {
+                            // Every writable PTE is invalid and exact CPU
+                            // TLB receipts have arrived. Complete all fallible
+                            // RO windows before making the first RX leaf; a
+                            // later busy window can safely retry only cleans.
+                            unsafe { crate::machine::copy_window::clean_code(change.previous.frame.address,
+                                self.subject(), self.asid()) }?;
+                            increment(6);
+                        }
+                    }
+                    for change in pending.pages.iter().flatten() {
+                        let region = self.regions[change.slot].unwrap();
+                        let mapping = if allowed { change.next }
+                            else { Mapping { present: false, write: false, execute: false, ..change.previous } };
+                        self.tables.with_leaf(ledger, region.start() + change.offset, |_, entry| {
+                            if mapping.present { publish_leaf(entry, mapping, self.asid())?; }
+                            if allowed {
+                                transitions.finish(change.transition.unwrap(), change.request.unwrap(), entry.read())?;
+                            } else {
+                                transitions.finish_invalid(change.transition.unwrap(), change.request.unwrap(), entry.read())?;
+                            }
+                            Ok(())
+                        }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        self.states.get_mut(change.slot, change.offset).unwrap().mapping = Some(mapping);
+                    }
+                    Ok(())
+                })
+            }))?;
+            self.jit.pending = Some(Pending {
+                phase: if publish { Phase::ReadyPublish } else { Phase::Commit },
+                refused: !allowed, ..pending
+            });
+        }
+        let pending = self.jit.pending.unwrap();
+        if pending.phase == Phase::Commit {
+            return self.jit_finish(pending, pending.refused);
+        }
+        if pending.phase == Phase::ReadyPublish {
+            // A fresh key resets every actual CPU's receipt while the
+            // execution gate remains frozen continuously between phases.
+            let next = self.fence_sequence.checked_add(1).ok_or(Errno::Capacity)?;
+            managed(tlb_requests::finish(self.owner_binding, pending.fence))?;
+            self.execution.next_phase(pending.fence, next)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            self.fence_sequence = next;
+            self.jit.pending = Some(Pending { phase: Phase::Publish, fence: next, ..pending });
+        }
+        let pending = self.jit.pending.unwrap();
+        let generations = self.execution.generations();
+        managed(tlb_requests::start_code(self.owner_binding, pending.fence, generations))?;
+        tlb_requests::service_current();
+        let completed = managed(tlb_requests::completed(self.owner_binding, pending.fence, generations))?;
+        for (cpu, generation) in generations.into_iter().enumerate() {
+            if completed & (1u64 << cpu) != 0 {
+                managed(self.execution.ack(pending.fence, cpu, generation))?;
+            }
+        }
+        if self.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
+        observe(9, completed);
+        let refused = retiring || self.retiring || !self.live() || revalidate_vm_make(self.subject()).is_err();
+        self.jit_finish(pending, refused)
+    }
+
+    fn jit_finish(&mut self, pending: Pending, refused: bool) -> Result<Outcome, Errno> {
+        managed(with_business_ledger(|ledger| {
+            for change in pending.pages.iter().flatten() {
+                ledger.release_ref(change.previous.frame.handle, Reference::Pin, |_| Ok(()))
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
+            Ok(())
+        }))?;
+        self.finish_execution_fence(pending.fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        self.jit.pending = None;
+        self.jit.closed = refused;
+        if refused {
+            // The process stays closed. Original accepted result remains in
+            // custody; a failed authorization is never a no-effect rejection.
+            self.jit.retirement = Some(pending.request);
+            return Ok(Outcome::Pending);
+        }
+        self.jit.writable = pending.request.command == Command::BeginWrite;
+        if !self.jit.writable {
+            self.jit.writer = None;
+            for object in self.jit.objects.iter_mut().flatten() { object.untracked_references = true; }
+        }
+        let ticket = self.jit.ticket;
+        self.jit.record(pending.request, ticket);
+        increment(if self.jit.writable { 2 } else { 3 });
+        observe(10, ticket.content_generation);
+        observe(11, 0);
+        observe(12, pending.request.request_id);
+        Ok(Outcome::Complete(ticket))
+    }
+
+    fn jit_retire(&mut self, request: Request) -> Result<Outcome, Errno> {
+        let end = request.address.checked_add(request.length).ok_or(Errno::Format)?;
+        if request.length == 0 { return Err(Errno::Format); }
+        let mut count = 0;
+        let mut referenced = false;
+        for object in self.jit.objects.iter().flatten().filter(|o| o.overlaps(request.address, end)) {
+            if object.address < request.address || object.address + object.length > end {
+                return Err(Errno::Conflict);
+            }
+            if request.command == Command::RetireObject
+                && (object.address != request.address || object.length != request.length)
+            { return Err(Errno::Conflict); }
+            referenced |= object.references != 0 || object.untracked_references;
+            count += 1;
+        }
+        if count == 0 { return Err(Errno::Stale); }
+        if referenced || !self.jit.writer_matches(request) {
+            self.jit.closed = true;
+            self.jit.retirement = Some(request);
+            observe(13, request.request_id);
+            return Ok(Outcome::Pending);
+        }
+        // Every covered object is unpublished or has native reference drain.
+        // Release page exclusion only if no other object shares that page.
+        let old = self.jit.objects;
+        for object in &mut self.jit.objects {
+            if object.is_some_and(|o| o.overlaps(request.address, end)) { *object = None; }
+        }
+        let result = with_business_ledger(|ledger| {
+            for (_, _, state) in self.states.iter() {
+                let Some(mapping) = state.mapping else { continue; };
+                // Resolve page address from sparse owner metadata below.
+                if mapping.execute { return Err(SvcError::Busy); }
+            }
+            for (slot, offset, state) in self.states.iter() {
+                let address = self.base + (self.regions[slot].unwrap().start() + offset) * PAGE as u64;
+                if old.iter().flatten().any(|o| o.overlaps(address, address + PAGE as u64))
+                    && !self.jit_overlaps(address, PAGE as u64)
+                {
+                    ledger.check_jit(state.mapping.ok_or(SvcError::Stale)?.frame.handle, 0)?;
+                }
+            }
+            for (slot, offset, state) in self.states.iter() {
+                let address = self.base + (self.regions[slot].unwrap().start() + offset) * PAGE as u64;
+                if old.iter().flatten().any(|o| o.overlaps(address, address + PAGE as u64))
+                    && !self.jit_overlaps(address, PAGE as u64)
+                {
+                    ledger.release_jit(state.mapping.unwrap().frame.handle)
+                        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                }
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            self.jit.objects = old;
+            return Err(managed::<()>(Err(error)).unwrap_err());
+        }
+        self.jit.retirement = None;
+        self.jit.closed = false;
+        increment(5);
+        let ticket = self.jit.ticket;
+        self.jit.record(request, ticket);
+        Ok(Outcome::Complete(ticket))
+    }
+
+    /// Native lifetime owners may retain explicit protected code references.
+    /// User-provided counters and PC/LR-only scans cannot call this proof API.
+    pub(in super::super) fn jit_hold_reference(&mut self, address: u64) -> Result<ReferenceToken, Errno> {
+        let slot = self.jit.references.iter().position(Option::is_none).ok_or(Errno::Capacity)?;
+        let reference_id = self.jit.reference_generation.checked_add(1).ok_or(Errno::Capacity)?;
+        let object = self.jit.objects.iter_mut().flatten()
+            .find(|o| o.address <= address && address < o.address + o.length).ok_or(Errno::Stale)?;
+        object.references = object.references.checked_add(1).ok_or(Errno::Capacity)?;
+        let token = ReferenceToken { object: object.address, generation: object.generation, reference_id };
+        self.jit.reference_generation = reference_id;
+        self.jit.references[slot] = Some(token);
+        observe(14, self.jit.references.iter().flatten().count() as u64);
+        Ok(token)
+    }
+    pub(in super::super) fn jit_release_reference(&mut self, token: ReferenceToken) -> Result<(), Errno> {
+        let slot = self.jit.references.iter().position(|t| *t == Some(token)).ok_or(Errno::Stale)?;
+        let object = self.jit.objects.iter_mut().flatten()
+            .find(|o| o.address == token.object && o.generation == token.generation).ok_or(Errno::Stale)?;
+        object.references = object.references.checked_sub(1).ok_or(Errno::Conflict)?;
+        self.jit.references[slot] = None;
+        observe(14, self.jit.references.iter().flatten().count() as u64);
+        Ok(())
+    }
+
+    pub(super) fn jit_observe_retired(&self) {
+        if self.retired && self.jit.content_generation != 0 { observe(15, 1); }
+    }
+
+    pub(super) fn jit_drain_retirement(&mut self) -> Result<(), Errno> {
+        if self.execution.running_mask() != 0
+            || self.jit.objects.iter().flatten().any(|object| object.references != 0)
+        { return Err(Errno::Again); }
+        self.jit.closed = true;
+        if self.jit.pending.is_some() {
+            let _ = self.jit_advance(true)?;
+            if self.jit.pending.is_some() { return Err(Errno::Again); }
+        }
+        // VM teardown owns actual stopped contexts. It performs the final NX
+        // invalidation/target ACK and canonical reference/page retirement.
+        // Keep JIT object/receipt records until that owner itself is destroyed.
+        Ok(())
+    }
+}

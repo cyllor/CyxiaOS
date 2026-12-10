@@ -1,0 +1,103 @@
+# V0.30.3 原生 RuntimeOwner 执行端：静态试验候选
+
+日期：2026-12-10。设计依据：`browser-lac-candidate-integration-r2`。
+
+状态：**IMPLEMENTED_CANDIDATE / NATIVE_BUILD_NOT_RUN / NATIVE_EXECUTION_NOT_RUN**。
+本记录描述 `v0303-native-owner-trial` 特性下的具体执行路径，不代表完整 Chromium、动态 RuntimeBundle 或浏览器准入门禁通过。
+
+## 真实作用点
+
+执行器在 `kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs`，复用现有 `Group`、D01 调度器、D02 创建收据、受保护 Linux 注册以及 AArch64 EL0 上下文。没有调用桌面 Linux 的 fork/exec，也没有建立另一个调度器。
+
+运行时签名清单同时绑定配置摘要、实际静态 ELF 摘要、清单摘要、runtime generation、sandbox template generation、初始角色、子角色关系和资源上限。清单在启动时独立验签。对象创建和调用身份来自内核中的 actor、root/ASID 和当前停止上下文，不来自用户传入的 PID、角色或 FD 数字。
+
+`native_owner.rs` 通过已有 Linux ioctl 29 接入 RuntimeOwner；1023 仅为受保护端点的定位值。该协议没有新增公共 syscall。native RuntimeOwner C++ provider 的编译与接口测试是另一层证据：该 provider 的 `thread_local` 会产生 PT_TLS，而本静态清单目前拒绝 PT_TLS。因此，不能将 provider 交叉编译成功表述为 provider 已经在原生内核链接并执行。这里的机器级试验使用不依赖 libc/动态 TLS 的独立 AArch64 静态 PIE。
+
+## 子进程构造、停止和释放
+
+静态试验只有两个实际上下文：初始进程和一个 D02 child 槽。child 槽可承接一个独立进程，或者一个与父进程共享地址空间的线程。槽位一旦产生终结收据，本轮启动不复用其 PID、ASID 或子上下文。
+
+受保护启动路径按以下顺序完成工作：
+
+1. 验证当前注册、权限代次、角色直接派生关系和签名额度；冻结 argv 与继承描述符清单。
+2. 按实际 OFD 身份建立私有子 FD 表；未列入清单的 FD 没有进入子表。zygote fork 保留 FD 号和 CLOEXEC 位，父端写控制 FD 被排除。
+3. 准备独立私有内存或共享根的线程上下文；初始化 TLS、信号、robust-list、clear_child_tid 等实际状态。
+4. 安装内核私有 `StaticSandbox` 记录，绑定 subject、root/ASID、role、template generation、manifest digest 以及内存/派生能力上限。
+5. 向现有 D02 提交原请求，取得 Started 票据；D01 创建实际线程记录后立即设为 BLOCKED。
+6. 通过实际调度器状态完成 D02 收据；对于 fork，先把含新进程/session 身份的回复写入子进程实际内存。
+7. 在当前权限代次仍有效时释放 D01 runnable 状态。失败后继续保留原请求、Started 票据、收据和已发生的效果。
+
+`Queued`、`Unknown`、`Created` 和 `Rejected` 分开处理。恢复构造不会重新申请 request ID 或再次执行 scheduler admit。退出/撤权时，已开始构造先凭实际调度器效果协调收据，不能作为未开始队列直接取消。已终结线程也不会因 `released=false` 被误认为尚未释放的构造。
+
+这个沙箱是受签名约束的有限 native policy：每次进入和每个 syscall 都检查受保护绑定，Linux 调用只进入明确允许的实现；它没有完整解释或安装动态 Chromium SandboxTemplate。动态模板的安装失败、撤销和角色负面矩阵仍需要后续证据。
+
+## fork 与 exec 的具体范围
+
+### 静态 fork
+
+独立子进程使用单独固定 backing 和 root/ASID。两份签名映像使用相同用户虚拟地址；不可写 ELF 页来自同一份独立验证过的映像。fork 通过受检 copy window 复制父进程实际可写 ELF 页和用户栈到子进程私有物理页，不创建可写物理别名。完整整数、SIMD/FP、SP、PC 和 TLS 上下文复制后，子返回值设为零。
+
+这是一条真实的静态私有复制路径，**不是 fork/COW 实现**。存在动态 VM reservation 时，fork 在产生子进程效果前拒绝；不会用空映射或共享可写页伪装复制成功。
+
+### 静态 launch/exec
+
+RuntimeOwner launch-exec 从已验证的同一静态 ELF 重新建立子进程数据与栈。标准 Linux execve 221 仅接受 `/proc/self/exe` 和有限 argv、空环境；不同程序、动态 loader、活动 JIT 写入/引用、动态 VM reservation 或仍运行的共享根线程均在效果开始前被拒绝。
+
+允许的 self-exec 会重新写入签名 ELF 的私有 RW 数据、清零 BSS/栈，形成 argc/argv/auxv，替换完整 EL0 上下文并清零 TLS。实际 FD 表先保留到私有候选表，再在映像提交时执行 CLOEXEC。它重置信号处理函数、altstack、robust-list 和 clear_child_tid，按现有 POSIX 语义保留 SIG_IGN、信号 mask 和 pending obligations，并更新受保护 runtime session。旧 session 不能继续复用 owner 请求序列。
+
+exec 第一次实际修改映像之后发生失败时，旧映像不能继续运行；已保留的 OFD 表仍在内核 State 中，直到提交或退休。这里不声称支持文件系统路径查找、多对象 RuntimeBundle、动态重定位或 libc 初始 TLS。
+
+## 线程、同步与 FD/IPC
+
+| 能力 | 当前实际执行路径 | 明确边界 |
+| --- | --- | --- |
+| clone 220 | 同一 root 的 D01 子线程，完整 Context，父/子 TID 存储和 CHILD_CLEARTID | 一个附加线程；要求 CLONE_VM/FS/FILES/SIGHAND/THREAD；不支持任意 clone 组合或槽复用 |
+| TLS | 实际 TPIDR_EL0 保存/恢复，CLONE_SETTLS 使用已检查地址，exec 归零 | 无 PT_TLS loader、DTV 或动态 TLS 模块 |
+| futex 98 | WAIT/WAKE 和 BITSET；实际用户字比较；私有键绑定 root/VA，物理键绑定 frame generation；D01 阻塞/唤醒 | 无 PI/requeue/restart-block/realtime clock |
+| 退出 | 有界 robust-list、OWNER_DIED、实际 clear_child_tid 写零并唤醒；已退出 TID 永不再次进入 | 非 PI robust list；非法节点有界停止 |
+| FD | 复用 Process/OpenDescriptions，共享 OFD 标志和 generation；独立 FD 表、实际 dup/CLOEXEC/close | 静态 trial 仅 pipe 对象；无文件、socket 或 SCM_RIGHTS |
+| IPC | 实际 Pipes FIFO、字节读写、端点寿命；继承保留原 backend owner；最后引用关闭实际端点 | 无完整 poll/epoll；阻塞 pipe 遇到其他线程关闭/复用 FD 时返回 EBADF，尚非完整 Linux OFD wait lease |
+| wait4 | 实际 D02 child 终结状态、WNOHANG、阻塞等待 | 一个独立子进程；无 rusage/waitid |
+| 信号 | 现有 Actions/Signals、AArch64 用户帧、sigreturn、受限 kill/tgkill、mask、pending、altstack | 需要 SA_RESTORER，拒绝 SA_RESTART；无 vDSO、完整进程组/session、自动 SIGCHLD/SIGPIPE 生成闭环 |
+
+同根线程进入实际 root 时更新原 VM execution set；每次进入检查 `jit_allows_entry(actual_actor)`。JIT 写入期只有持票 writer 能进入，动态 VM 工作未完成时同根子线程也不能进入。
+
+内部 ControlRPC 错误码显式转换为 Linux errno；不会把内部 Fault=-12 直接返回用户。地址故障映射 EFAULT，容量映射 ENOMEM，格式映射 EINVAL。
+
+exec 在第一次实际修改前设置进程保管门；不确定结果持续禁止 EL0 和信号恢复，直到成功替换或外部退休。pipe 读取消耗字节、pipe2 安装 FD 后遇到 copy-out 失败也设置 actor 保管门，不能仅返回 Blocked 后由信号重新运行旧上下文。clone 的保管使用原 Started/构造状态恢复，未确认效果不换键、不重新构造。退休回收保留的 exec/child OFD 表。
+
+## 验证文件与证据级别
+
+`crates/posix/tests/native_process.rs` 测试实际白名单移除 FD、共享 OFD 标志和 FIFO 字节、陈旧 generation/重复目标不增加引用、CLOEXEC、最后 reader 关闭导致 EPIPE，以及全引用退休。当前没有 Rust/Cargo，**这些 Rust 测试未运行**。
+
+两份面向真实原生 EL0 的 fixture：
+
+- `tools/fixtures/v0303-native-runtime-fork.S`：Zygote 派生 Renderer，pipe 传递字节；父写端与未列入清单 FD 被剔除；共享 OFD 标志、独立可写页、新 child session、wait4 和退出。
+- `tools/fixtures/v0303-native-runtime-thread.S`：实际 CLONE、不同 TID/相同 PID、TLS、共享映射、至少一次真正排队的 futex waiter、clear_child_tid、join 后 self-exec、CLOEXEC/OFD 寿命、TLS/数据/信号/altstack 复位和新 session。
+
+两份 fixture 已由本地 Clang/LLD 编译链接为 AArch64 静态 PIE，独立 ELF 与机器码合同检查通过。RX text 和 RW/NX data 位于两个 PT_LOAD，满足 64 KiB 映像边界。这只证明 fixture 编译和合同吻合，**不证明内核 Rust 可编译或 native 行为已运行**。
+
+`V0303_NATIVE_RUNTIME_REPORT[16]` 是实际作用点计数，不是权限或成功替代物：
+
+| 索引 | 含义 | fork 预期 | thread/exec 预期 |
+| --- | --- | --- | --- |
+| 0、1 | magic 0x43595852554e5431、version 1 | 固定 | 固定 |
+| 2 | runtime 资源退休状态 | 4 | 4 |
+| 3 | 构造准备次数 | 1 | 0 |
+| 4 | clone 准备次数 | 0 | 1 |
+| 5 | exec 提交次数 | 0 | 1 |
+| 6 | 子上下文实际 EL0 返回次数 | 至少 1 | 至少 1 |
+| 7、8 | futex 排队、实际唤醒数 | 0、0 | 各至少 1 |
+| 9、10 | pipe 实际读写字节 | 1、1 | 0、0 |
+| 11 | 子上下文退休次数 | 1 | 1 |
+| 12、13 | 退休后 OFD refs、pending waits | 0、0 | 0、0 |
+| 14 | clear_child_tid 实际写零次数 | 0 | 1 |
+| 15 | 身份拒绝数 | 0 | 0 |
+
+CI runner 还必须同时观察原 Linux process 报告 state 4、退出码零、物理页/VM reservations 归零，不能只检查 runtime 报告。最终 scheduler 清理和 fixed root 退休仍走原有原生退出链。
+
+## 尚未验证与未完成事项
+
+Rust 内核编译、cargo 行为测试、QEMU 实际执行、现场多核/TLB 证据和全程预算测量均为 **NOT_RUN**。新状态按真实 size_of 入账，没有增加控制池或内核栈额度；最终大小、栈帧和运行时间必须由原生构建及执行证据确认。
+
+动态 RuntimeBundle、完整运行库闭包、fork/COW、任意文件 exec、PT_TLS/vDSO、完整 Linux 线程/信号/FD/IPC 语义和真实 content_shell 启动仍未完成。host fixture、C++ 交叉编译或 installed 标志不能替代这些门禁。

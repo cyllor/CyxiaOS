@@ -5,13 +5,14 @@ const MAX_ELF_BYTES: usize = 128 * 1024;
 
 pub(super) fn build(default_catalog: bool) {
     let linux_process = env::var_os("CARGO_FEATURE_V0303_LINUX_PROCESS_TRIAL").is_some();
+    let native_owner = env::var_os("CARGO_FEATURE_V0303_NATIVE_OWNER_TRIAL").is_some();
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_package)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_task_services)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_owner_package)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_read_client)");
     if !default_catalog {
         assert!(
-            !linux_process,
+            !linux_process && !native_owner,
             "Linux process trial requires a signed startup catalog"
         );
         return;
@@ -39,6 +40,24 @@ pub(super) fn build(default_catalog: bool) {
         (linux_process && linux_count == linux_inputs.len())
             || (!linux_process && linux_count == 0),
         "Linux process assets require the explicit trial and a complete ELF/signature pair"
+    );
+    let native_owner_inputs = [
+        ("native-owner-runtime.bin", 128, 128),
+        ("native-owner-runtime.sig", 64, 64),
+    ];
+    let native_owner_count = native_owner_inputs
+        .iter()
+        .filter(|(name, _, _)| {
+            input
+                .join(name)
+                .try_exists()
+                .expect("native owner runtime input metadata")
+        })
+        .count();
+    assert!(
+        (native_owner && linux_process && native_owner_count == native_owner_inputs.len())
+            || (!native_owner && native_owner_count == 0),
+        "Native owner assets require the explicit trial and a complete runtime/signature pair"
     );
     let file_owner = [
         ("file-owner.elf", 64, MAX_ELF_BYTES),
@@ -96,6 +115,11 @@ pub(super) fn build(default_catalog: bool) {
     println!("cargo:rustc-cfg=cyxia_business_package");
     if linux_process {
         for (name, min, max) in linux_inputs {
+            fs::write(out.join(name), load(input, name, min, max)).expect(name);
+        }
+    }
+    if native_owner {
+        for (name, min, max) in native_owner_inputs {
             fs::write(out.join(name), load(input, name, min, max)).expect(name);
         }
     }

@@ -256,6 +256,24 @@ impl<const N: usize> ExecutionSet<N> {
         Ok(())
     }
 
+    /// Start another architectural phase without reopening a single root.
+    /// The first round proved invalidation; code publication needs a distinct
+    /// key and every actual CPU's instruction synchronization afterward.
+    pub fn next_phase(&mut self, previous: u64, next: u64) -> Result<[u64; N], Error> {
+        self.request(previous)?;
+        if !self.invalidated || self.pending_mask != 0 || self.running_mask != 0 {
+            return Err(Error::Busy);
+        }
+        if next <= previous || next <= self.last_completed {
+            return Err(Error::Stale);
+        }
+        self.last_completed = previous;
+        self.request_id = next;
+        self.pending_mask = self.seen_mask;
+        self.invalidated = true;
+        Ok(self.cpu_generations)
+    }
+
     /// Reopen entry only after all target ACKs and the adapter's completed
     /// descriptor/reference settlement. Seen CPU history is never cleared.
     pub fn finish(&mut self, request_id: u64) -> Result<(), Error> {
@@ -374,6 +392,24 @@ mod tests {
         assert_eq!(set.cancel_unpublished(9), Err(Error::Busy));
         assert_eq!(set.pending_mask(), 2);
         assert_eq!(set.finish(9), Err(Error::Busy));
+    }
+
+    #[test]
+    fn publication_round_never_reuses_tlb_ack_or_reopens_entry() {
+        let mut set = ExecutionSet::<4>::new(owner()).unwrap();
+        set.enter(owner(), 0, 5).unwrap();
+        set.stopped(owner(), 0, 5).unwrap();
+        set.freeze(7).unwrap();
+        set.mark_invalidated(7).unwrap();
+        assert_eq!(set.next_phase(7, 8), Err(Error::Busy));
+        set.ack(7, 0, 5).unwrap();
+        assert_eq!(set.next_phase(7, 8), Ok([5, 0, 0, 0]));
+        assert_eq!(set.pending_mask(), 1);
+        assert_eq!(set.enter(owner(), 1, 9), Err(Error::Busy));
+        assert_eq!(set.ack(7, 0, 5), Err(Error::Stale));
+        assert_eq!(set.finish(8), Err(Error::Busy));
+        set.ack(8, 0, 5).unwrap();
+        set.finish(8).unwrap();
     }
 
     #[test]

@@ -1,0 +1,1275 @@
+//! Native finite process/thread execution for the signed owner trial.
+//!
+//! One D02 child reservation is shared by a process or a thread. Every actual
+//! EL0 entry is driven by the existing D01 scheduler; this is not a second
+//! scheduler. Static fork copies private writable backing, never aliases it.
+//! Dynamic VM fork/exec and a dynamic RuntimeBundle remain explicitly refused.
+use super::*;
+use cyxia_kernel_core::security::linux_process::Registration;
+use cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime;
+use cyxia_posix::{Errno as PosixError, OpenDescriptions};
+use cyxia_posix::native_process::{Descriptors, Mapping};
+use cyxia_posix::pipe::Pipes;
+use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
+
+#[used]
+#[unsafe(export_name = "V0303_NATIVE_RUNTIME_REPORT")]
+static REPORT: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
+fn report(index: usize, value: u64) { REPORT[index].store(value, Ordering::Release); }
+fn count(index: usize, value: u64) {
+    REPORT[index].fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(value))
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+}
+
+pub(super) const MAX_DESCRIPTORS: usize = 16;
+pub(super) const MAX_ARGUMENTS: usize = 64;
+const MAX_ARGUMENT_BYTES: usize = 3072;
+const MAX_COPY: usize = 256;
+const CLONE_VM: u64 = 0x100;
+const CLONE_FS: u64 = 0x200;
+const CLONE_FILES: u64 = 0x400;
+const CLONE_SIGHAND: u64 = 0x800;
+const CLONE_THREAD: u64 = 0x10000;
+const CLONE_SYSVSEM: u64 = 0x40000;
+const CLONE_SETTLS: u64 = 0x80000;
+const CLONE_PARENT_SETTID: u64 = 0x100000;
+const CLONE_CHILD_CLEARTID: u64 = 0x200000;
+const CLONE_CHILD_SETTID: u64 = 0x1000000;
+const THREAD_REQUIRED: u64 = CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD;
+const THREAD_OPTIONAL: u64 = CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID | CLONE_CHILD_SETTID;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum RuntimeError {
+    Rejected(i64),
+    Retained,
+}
+impl From<PosixError> for RuntimeError {
+    fn from(error: PosixError) -> Self { Self::Rejected(-(error as i32 as i64)) }
+}
+impl From<Errno> for RuntimeError {
+    fn from(error: Errno) -> Self {
+        Self::Rejected(match error {
+            Errno::Auth=>-13, Errno::Format|Errno::Schema=>-22,
+            Errno::Stale=>-116, Errno::Conflict=>-17,
+            Errno::Timeout|Errno::Expired=>-110,
+            Errno::Capacity|Errno::NoMemory=>-12,
+            Errno::Budget|Errno::Busy|Errno::Again=>-11,
+            Errno::Unsupported=>-38, Errno::Fault=>-14,
+            Errno::NoSpace=>-28, Errno::Io=>-5,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Descriptor {
+    pub source: i32,
+    pub destination: u32,
+    pub kind: u32,
+    pub whole_file: bool,
+    pub region_offset: i64,
+    pub region_bytes: u64,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Mode { Fork, Exec, Thread }
+
+/// A finite native policy installed by the protected loader/constructor. Its
+/// identities and template come only from the verified manifest. This is the
+/// static trial policy, not a claim to implement the dynamic Chromium template.
+#[derive(Clone, Copy)]
+struct StaticSandbox {
+    subject: Identity,
+    root_asid: u64,
+    role: u8,
+    template_generation: u64,
+    manifest: [u8;32],
+    memory_owner: bool,
+    may_derive: bool,
+}
+impl StaticSandbox {
+    fn install(profile:VerifiedNativeOwnerRuntime,subject:Identity,root_asid:u64,role:u8,memory_owner:bool,may_derive:bool)->Result<Self,RuntimeError>{
+        if !subject.valid() || root_asid==0 || role>4 || profile.template_generation()==0 {
+            return Err(RuntimeError::Rejected(-1));
+        }
+        Ok(Self{subject,root_asid,role,template_generation:profile.template_generation(),
+            manifest:profile.manifest_digest(),memory_owner,may_derive})
+    }
+    fn authentic(self,profile:VerifiedNativeOwnerRuntime,actor:Identity,root_asid:u64)->bool{
+        self.subject==actor && self.root_asid==root_asid && self.manifest==profile.manifest_digest()
+            && self.template_generation==profile.template_generation() && is_live_epoch(actor.generation)
+    }
+    fn allows(self,nr:u64)->bool{
+        match nr {
+            25|29|57|59|63|64|93|94|96|98|99|124|129|130|131|132|134|135|136|139|172|173|178|221=>true,
+            220|260=>self.may_derive,
+            214|215|216|222|226=>self.memory_owner,
+            _=>false,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Wait {
+    Futex { address: u64, key: FutexKey, bitset: u32, deadline: Option<u64> },
+    Pipe { fd: i32, description: u64, write: bool },
+    Child { status: u64 },
+}
+
+struct Child {
+    mode: Mode,
+    role: u8,
+    registration: Registration,
+    request: u64,
+    digest: [u8; 32],
+    sandbox: StaticSandbox,
+    released: bool,
+    reaped: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Admission { started: d02::Started, outcome: d02::Outcome, completed_ns: u64 }
+
+pub(super) struct State {
+    profile: Option<VerifiedNativeOwnerRuntime>,
+    parent_sandbox: Option<StaticSandbox>,
+    descriptors: [Option<Descriptors<'static>>; 2],
+    pipes: Pipes,
+    child: Option<Child>,
+    initial_child: user::Context,
+    clear_tid: [u64; 2],
+    robust_list: [u64; 2],
+    waits: [Option<Wait>; 2],
+    wake_result: [Option<i64>; 2],
+    current: usize,
+    entering: usize,
+    admission: Option<Admission>,
+    sessions: [u64; 2],
+    next_session: u64,
+    parent_exited: bool,
+    exit_code: u8,
+    terminate_group: bool,
+    image: Option<PieImage<'static>>,
+    prepared_exec: Option<Descriptors<'static>>,
+    exec_in_progress: Option<usize>,
+    retained: [bool; 2],
+    exit_pending: [bool; 2],
+    actions: [Actions; 2],
+    signals: [Signals; 2],
+    altstack: [AltStack; 2],
+    signal_stopped: [bool; 2],
+    signal_resume: [bool; 2],
+}
+impl State {
+    const fn empty() -> Self {
+        Self {
+            profile: None,
+            parent_sandbox: None,
+            descriptors: [None, None],
+            pipes: Pipes::new(),
+            child: None,
+            initial_child: user::Context::empty(),
+            clear_tid: [0; 2],
+            robust_list: [0; 2],
+            waits: [None; 2],
+            wake_result: [None; 2],
+            current: 0,
+            entering: 0,
+            admission: None,
+            sessions: [1, 2],
+            next_session: 3,
+            parent_exited: false,
+            exit_code: 0,
+            terminate_group: false,
+            image: None,
+            prepared_exec: None,
+            exec_in_progress: None,
+            retained: [false; 2],
+            exit_pending: [false; 2],
+            actions: [const { Actions::new() }; 2],
+            signals: [const { Signals::new() }; 2],
+            altstack: [AltStack::DISABLED; 2],
+            signal_stopped: [false; 2],
+            signal_resume: [false; 2],
+        }
+    }
+}
+
+// CPU0 initializes these once. The signed Group's exclusive foreground is
+// their only subsequent accessor. IRQ handlers never touch these resources.
+static mut STATE: State = State::empty();
+static mut OBJECTS: OpenDescriptions = OpenDescriptions::new();
+pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT);
+
+pub(super) fn prepare(profile: VerifiedNativeOwnerRuntime, owner: Space) -> Result<&'static mut State, Error> {
+    if !owner_context::staging() || profile.max_processes() > 2
+        || profile.max_threads_per_process() > 2 || profile.max_contexts() > 2
+        || profile.max_fds() > MAX_DESCRIPTORS as u16 || profile.max_ipc() > 8
+    { return Err(Error::Denied); }
+    // SAFETY: bootstrap is the unique writer; the returned reference moves
+    // into the one Group and is never duplicated or returned to an IRQ.
+    let state = unsafe { &mut *addr_of_mut!(STATE) };
+    if state.profile.is_some() { return Err(Error::Denied); }
+    let objects = unsafe { &*addr_of!(OBJECTS) };
+    let object_profile = cyxia_posix::limits::ObjectProfile {
+        name: "native-owner-static-trial-v1",
+        fds_per_process: usize::from(profile.max_fds()),
+        open_descriptions: usize::from(profile.max_fds()) * 2,
+        ..cyxia_posix::limits::PROFILE
+    };
+    objects.set_boot_limits(object_profile).map_err(|_| Error::Denied)?;
+    state.pipes.set_boot_limit(usize::from(profile.max_ipc())).map_err(|_| Error::Denied)?;
+    state.descriptors[0] = Some(Descriptors::empty(objects, owner.actor.id as u32));
+    state.profile = Some(profile);
+    state.parent_sandbox=Some(StaticSandbox::install(profile,owner.actor,owner.root()|u64::from(owner.asid)<<48,
+        profile.role(),true,true).map_err(|_|Error::Denied)?);
+    state.image = Some(PieImage::parse_verified(LINUX_PACKAGE, profile.package_digest())?);
+    report(0, 0x43595852554e5431); report(1, 1); report(2, 1);
+    Ok(state)
+}
+
+fn clone_context(source: &user::Context) -> user::Context {
+    user::Context {
+        regs: source.regs, pc: source.pc, status: source.status, sp: source.sp,
+        esr: source.esr, far: source.far, kind: source.kind, tpidr_el0: source.tpidr_el0,
+        simd: source.simd, fpcr: source.fpcr, fpsr: source.fpsr,
+    }
+}
+
+impl Group {
+    /// Reinstall private data from the exact immutable ELF qualified at boot.
+    /// Existing RX/RELRO pages never get a writable alias. The actual old user
+    /// root is stopped throughout this operation; a partial copy is retained.
+    fn runtime_reset_image(&self, space:Space)->Result<(),RuntimeError>{
+        let image=self.runtime.image.ok_or(RuntimeError::Rejected(-1))?;
+        for (base,length) in [(space.layout.image,IMAGE_BYTES),(space.layout.stack_top-ROLE_STACK_BYTES as u64,ROLE_STACK_BYTES)] {
+            for offset in (0..length).step_by(PAGE) {
+                if space.fragment(None,base+offset as u64,PAGE,true).is_ok() {
+                    self.runtime_validate_write(space,base+offset as u64,PAGE)?;
+                }
+            }
+        }
+        let mut page=[0u8;PAGE];
+        for offset in (0..IMAGE_BYTES).step_by(PAGE) {
+            let address=space.layout.image+offset as u64;
+            if space.fragment(None,address,PAGE,true).is_err(){continue;}
+            page.fill(0);
+            for segment in image.loads[..image.load_count].iter().flatten(){
+                let first=(offset as u64).max(segment.virtual_address);
+                let end=((offset+PAGE) as u64).min(segment.virtual_address+segment.file_bytes);
+                if end>first {
+                    let source=(segment.file_offset+first-segment.virtual_address) as usize;
+                    let target=(first-offset as u64) as usize;
+                    let length=(end-first) as usize;
+                    page[target..target+length].copy_from_slice(&image.verified_bytes[source..source+length]);
+                }
+            }
+            self.runtime_user_write(space,address,&page).map_err(|_|RuntimeError::Retained)?;
+        }
+        page.fill(0);
+        for offset in (0..ROLE_STACK_BYTES).step_by(PAGE){
+            self.runtime_user_write(space,space.layout.stack_top-ROLE_STACK_BYTES as u64+offset as u64,&page)
+                .map_err(|_|RuntimeError::Retained)?;
+        }
+        Ok(())
+    }
+
+    fn runtime_cstring(&self,space:Space,address:u64,out:&mut[u8])->Result<usize,RuntimeError>{
+        let mut used=0;
+        while used<out.len(){
+            let at=address.checked_add(used as u64).ok_or(RuntimeError::Rejected(-14))?;
+            let length=(PAGE-(at as usize & (PAGE-1))).min(MAX_COPY).min(out.len()-used);
+            self.runtime_user_read(space,at,&mut out[used..used+length])?;
+            if let Some(end)=out[used..used+length].iter().position(|b|*b==0){return Ok(used+end);}
+            used+=length;
+        }
+        Err(RuntimeError::Rejected(-7))
+    }
+
+    fn runtime_exec(&mut self,context:&mut user::Context)->Result<i64,RuntimeError>{
+        let space=self.runtime_current_space();let table=self.runtime_table();let index=self.runtime.current;
+        if self.runtime.exec_in_progress.is_some() || self.runtime.prepared_exec.is_some()
+            || self.vm.linux_retirement_usage().1!=0 || self.linux.pending() || !self.vm.jit_allows_exec()
+            || self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&c.released)
+            || self.runtime.parent_exited || !is_live_epoch(space.actor.generation) || recovery::audit_degraded()
+        {return Err(RuntimeError::Rejected(-16));}
+        let mut path=[0u8;32];let length=self.runtime_cstring(space,context.regs[0],&mut path)?;
+        if &path[..length]!=b"/proc/self/exe" {return Err(RuntimeError::Rejected(-2));}
+        if context.regs[2]!=0 && self.runtime_read_u64(space,context.regs[2])?!=0 {
+            return Err(RuntimeError::Rejected(-7));
+        }
+        let mut strings=[0u8;MAX_ARGUMENT_BYTES];let mut offsets=[(0usize,0usize);MAX_ARGUMENTS];
+        let mut argc=0;let mut used=0;
+        if context.regs[1]!=0 {
+            loop {
+                let address=context.regs[1].checked_add((argc*8) as u64).ok_or(RuntimeError::Rejected(-14))?;
+                let value=self.runtime_read_u64(space,address)?;
+                if value==0{break;}
+                if argc==MAX_ARGUMENTS{return Err(RuntimeError::Rejected(-7));}
+                let length=self.runtime_cstring(space,value,&mut strings[used..])?;
+                offsets[argc]=(used,length);used+=length+1;argc+=1;
+            }
+        }
+        let mut arguments=[&[][..];MAX_ARGUMENTS];
+        for (target,(offset,length)) in arguments[..argc].iter_mut().zip(&offsets[..argc]){
+            *target=&strings[*offset..*offset+*length];
+        }
+        let session=self.runtime.next_session;
+        let next=session.checked_add(1).ok_or(RuntimeError::Rejected(-12))?;
+        let replacement=self.runtime.descriptors[table].as_ref().unwrap().prepare_exec()?;
+        self.runtime.prepared_exec=Some(replacement);
+        self.runtime.exec_in_progress=Some(table);
+        if let Err(error)=self.runtime_reset_image(space){
+            if !matches!(error,RuntimeError::Retained){
+                self.runtime.prepared_exec.as_mut().unwrap().close_all(&mut self.runtime.pipes)?;
+                self.runtime.prepared_exec=None;
+                self.runtime.exec_in_progress=None;
+            }
+            return Err(error);
+        }
+        let mut fresh=clone_context(&self.runtime.initial_child);
+        fresh.pc=space.layout.image+self.runtime.image.unwrap().entry;
+        fresh.sp=self.runtime_argument_stack(space,fresh.pc,&arguments[..argc]).map_err(|_|RuntimeError::Retained)?;
+        fresh.tpidr_el0=0;
+        self.runtime.descriptors[table].as_mut().unwrap().close_all(&mut self.runtime.pipes).map_err(|_|RuntimeError::Retained)?;
+        self.runtime.descriptors[table]=self.runtime.prepared_exec.take();
+        self.runtime.clear_tid[index]=0;self.runtime.robust_list[index]=0;
+        self.runtime.waits[index]=None;self.runtime.wake_result[index]=None;
+        self.runtime.actions[table]=self.runtime.actions[table].for_exec();
+        self.runtime.signals[index]=self.runtime.signals[index].for_exec();
+        self.runtime.altstack[index]=AltStack::DISABLED;
+        self.runtime.sessions[table]=session;self.runtime.next_session=next;
+        if !self.native_owner_reset_session(self.runtime_current_actor()){return Err(RuntimeError::Retained);}
+        *context=fresh;self.runtime.exec_in_progress=None;count(5,1);
+        Ok(0)
+    }
+
+    pub(super) fn runtime_profile(&self) -> VerifiedNativeOwnerRuntime {
+        self.runtime.profile.unwrap_or_else(|| fatal(BUSINESS_FAULT))
+    }
+    pub(super) fn runtime_parent_turn(&mut self) { self.runtime.current = 0; }
+    pub(super) fn runtime_current_actor(&self) -> Identity {
+        if self.runtime.current == 0 { self.owner.actor } else { self.child.actor }
+    }
+    pub(super) fn runtime_current_space(&self) -> Space {
+        if self.runtime.current == 0 || self.runtime.child.as_ref().is_some_and(|c| c.mode == Mode::Thread) {
+            self.owner
+        } else { self.child }
+    }
+    pub(super) fn runtime_role(&self) -> u8 {
+        if self.runtime.current == 0 { self.runtime_profile().role() }
+        else { self.runtime.child.as_ref().map_or(u8::MAX, |c| c.role) }
+    }
+    pub(super) fn runtime_is_installed(&self) -> bool {
+        if self.runtime.exit_pending[self.runtime.current] || self.runtime.current==0 && self.runtime.parent_exited{return false;}
+        if self.runtime.retained[self.runtime.current] || self.runtime.exec_in_progress==Some(self.runtime_table()){return false;}
+        let space=self.runtime_current_space();
+        self.runtime_authenticate(space.root()|u64::from(space.asid)<<48)
+    }
+    fn runtime_sandbox(&self)->StaticSandbox{
+        if self.runtime.current==0{self.runtime.parent_sandbox.unwrap()}
+        else{self.runtime.child.as_ref().unwrap().sandbox}
+    }
+    pub(super) fn runtime_authenticate(&self, captured_root: u64) -> bool {
+        if self.runtime.current == 0 {
+            return self.runtime.parent_sandbox.is_some_and(|p|p.authentic(self.runtime_profile(),self.owner.actor,captured_root))
+                && self.linux.authenticate_stop(self.owner, captured_root);
+        }
+        let Some(child) = self.runtime.child.as_ref() else { return false; };
+        child.sandbox.authentic(self.runtime_profile(),self.child.actor,captured_root) && child.sandbox.role==child.role
+            && child.released && child.registration.authenticate(self.child.actor, captured_root).is_some()
+    }
+    pub(super) fn runtime_child_staged(&mut self) {
+        self.runtime.initial_child = clone_context(&self.child_context);
+    }
+
+    fn runtime_user_read(&self, space: Space, address: u64, bytes: &mut [u8]) -> Result<(), RuntimeError> {
+        visit_span(space, (space.root() == self.owner.root()).then_some(&self.vm), address,
+            bytes.len() as u64, false, |fragment, start, len| {
+                vm::pinned(fragment, |physical| unsafe {
+                    copy_window::copy_in(physical, space.actor, space.asid, &mut bytes[start..start+len])
+                })
+            }).map_err(RuntimeError::from)
+    }
+    fn runtime_user_write(&self, space: Space, address: u64, bytes: &[u8]) -> Result<(), RuntimeError> {
+        copy_out(space, (space.root() == self.owner.root()).then_some(&self.vm), address, bytes).map_err(RuntimeError::from)
+    }
+    fn runtime_validate_write(&self, space: Space, address: u64, count: usize) -> Result<(), RuntimeError> {
+        visit_span(space, (space.root() == self.owner.root()).then_some(&self.vm), address,
+            count as u64, true, |_,_,_| Ok(())).map_err(RuntimeError::from)
+    }
+
+    /// Bounded copying of real writable image/stack pages. Read-only executable
+    /// bytes are the identical separately-qualified image staged by CPU0.
+    /// No direct RAM alias is created; source/destination use checked copy windows.
+    fn runtime_fork_static(&mut self) -> Result<(), RuntimeError> {
+        if self.vm.linux_retirement_usage().1 != 0 { return Err(RuntimeError::Rejected(-38)); }
+        if self.child.layout.image != self.owner.layout.image || self.child.layout.stack_top != self.owner.layout.stack_top {
+            return Err(RuntimeError::Rejected(-22));
+        }
+        let mut bytes = [0u8; PAGE];
+        let stack = self.owner.layout.stack_top - ROLE_STACK_BYTES as u64;
+        for (start, length) in [(self.owner.layout.image, IMAGE_BYTES), (stack, ROLE_STACK_BYTES)] {
+            for page in (0..length).step_by(PAGE) {
+                let at = start + page as u64;
+                if self.owner.fragment(Some(&self.vm), at, PAGE, true).is_err() { continue; }
+                self.runtime_validate_write(self.child, at, PAGE)?;
+                self.runtime_user_read(self.owner, at, &mut bytes)?;
+                self.runtime_user_write(self.child, at, &bytes)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn runtime_argument_stack(&self, space:Space, entry:u64, arguments: &[&[u8]]) -> Result<u64, RuntimeError> {
+        if arguments.len() > MAX_ARGUMENTS { return Err(RuntimeError::Rejected(-7)); }
+        let mut bytes = [0u8; PAGE];
+        let mut used = 0usize;
+        let mut offsets = [0usize; MAX_ARGUMENTS];
+        for (index, argument) in arguments.iter().enumerate() {
+            if argument.contains(&0) { return Err(RuntimeError::Rejected(-22)); }
+            let next = used.checked_add(argument.len()+1).ok_or(RuntimeError::Rejected(-7))?;
+            if next > MAX_ARGUMENT_BYTES { return Err(RuntimeError::Rejected(-7)); }
+            offsets[index] = used;
+            bytes[used..used+argument.len()].copy_from_slice(argument);
+            used = next;
+        }
+        let strings = space.layout.stack_top - used as u64;
+        if used != 0 { self.runtime_user_write(space, strings, &bytes[..used])?; }
+        let words = 1 + arguments.len() + 1 + 1 + 6;
+        let sp = (strings.checked_sub((words * 8) as u64).ok_or(RuntimeError::Rejected(-7))?) & !15;
+        bytes[..words*8].fill(0);
+        bytes[..8].copy_from_slice(&(arguments.len() as u64).to_le_bytes());
+        for (index, offset) in offsets[..arguments.len()].iter().enumerate() {
+            bytes[(index+1)*8..(index+2)*8].copy_from_slice(&(strings + *offset as u64).to_le_bytes());
+        }
+        let aux = (arguments.len()+3)*8;
+        for (i, word) in [6u64, PAGE as u64, 9, entry, 0, 0].iter().enumerate() {
+            bytes[aux+i*8..aux+(i+1)*8].copy_from_slice(&word.to_le_bytes());
+        }
+        self.runtime_user_write(space, sp, &bytes[..words*8])?;
+        Ok(sp)
+    }
+    fn runtime_stage_arguments(&mut self, arguments:&[&[u8]])->Result<(),RuntimeError>{
+        self.child_context.sp=self.runtime_argument_stack(self.child,self.child_context.pc,arguments)?;
+        Ok(())
+    }
+
+    /// Prepare a restricted child and admit its actual native scheduler record
+    /// BLOCKED. The endpoint installs the child's reply before release. All
+    /// identities below come from the signed native Group and qualified profile.
+    pub(super) fn runtime_launch(&mut self, role: u8, fork: bool, request_id: u64,
+        arguments: &[&[u8]], descriptors: &[Descriptor], parent_context: &user::Context,
+    ) -> Result<u64, RuntimeError> {
+        if self.runtime.current != 0 || !self.linux.authenticate_stop(self.owner, self.owner.root() | u64::from(self.owner.asid)<<48) {
+            return Err(RuntimeError::Rejected(-1));
+        }
+        let profile = self.runtime_profile();
+        if !is_live_epoch(self.owner.actor.generation) || recovery::audit_degraded()
+            || request_id == 0 || role > 4 || profile.allowed_child_roles() & (1<<role) == 0
+            || profile.max_processes() < 2 || profile.max_contexts() < 2
+            || descriptors.len() > usize::from(profile.max_fds())
+        { return Err(RuntimeError::Rejected(-1)); }
+        let relation = matches!((profile.role(), role), (0,1)|(0,3)|(0,4)|(1,2));
+        if !relation || (fork && profile.role() != 1) { return Err(RuntimeError::Rejected(-1)); }
+        let mut hash = Sha256::new();
+        hash.update(request_id.to_le_bytes()); hash.update([role, u8::from(fork)]);
+        for argument in arguments { hash.update((argument.len() as u64).to_le_bytes()); hash.update(argument); }
+        let mut maps = [Mapping {source:0,destination:0,description:0}; MAX_DESCRIPTORS];
+        let mut count = 0;
+        for descriptor in descriptors {
+            hash.update(descriptor.source.to_le_bytes()); hash.update(descriptor.destination.to_le_bytes());
+            hash.update(descriptor.kind.to_le_bytes()); hash.update(descriptor.region_offset.to_le_bytes());
+            hash.update(descriptor.region_bytes.to_le_bytes()); hash.update([u8::from(descriptor.whole_file)]);
+            if descriptor.kind > 4 || !descriptor.whole_file || descriptor.region_offset != 0 || descriptor.region_bytes != 0 {
+                return Err(RuntimeError::Rejected(-38));
+            }
+            let identity = self.runtime.descriptors[0].as_ref().unwrap().identity(descriptor.source)?;
+            if descriptor.kind == 4 { continue; } // parent write control endpoint stays only in parent
+            let destination = if fork || descriptor.kind != 0 { descriptor.source }
+                else { i32::try_from(descriptor.destination).map_err(|_| RuntimeError::Rejected(-9))? };
+            maps[count] = Mapping {source:descriptor.source,destination,description:identity}; count+=1;
+        }
+        let digest: [u8;32] = hash.finalize().into();
+        if let Some(child) = self.runtime.child.as_ref() {
+            if child.request != request_id || child.digest != digest { return Err(RuntimeError::Rejected(-11)); }
+            self.runtime_admit(request_id, digest)?;
+            return Ok(self.child.actor.id);
+        }
+        if self.receipt.is_some() || self.pending.is_some() || self.child.tables.is_none() { return Err(RuntimeError::Rejected(-11)); }
+        let table = self.runtime.descriptors[0].as_ref().unwrap().prepare_child(self.child.actor.id as u32, &maps[..count], fork)?;
+        self.runtime.descriptors[1] = Some(table);
+        self.child_context = if fork { clone_context(parent_context) } else { clone_context(&self.runtime.initial_child) };
+        let prepared = if fork { self.runtime_fork_static() } else {
+            self.runtime_reset_image(self.child).and_then(|()|self.runtime_stage_arguments(arguments))
+        };
+        if let Err(error) = prepared {
+            self.runtime.descriptors[1].as_mut().unwrap().close_all(&mut self.runtime.pipes)?;
+            self.runtime.descriptors[1] = None;
+            return Err(error);
+        }
+        self.child_context.regs[0] = 0;
+        self.child_context.tpidr_el0 = if fork { parent_context.tpidr_el0 } else {0};
+        let registration = Registration::new(self.linux.qualified_package(), self.child.actor,
+            self.child.root() | u64::from(self.child.asid)<<48).map_err(|_| RuntimeError::Rejected(-1))?;
+        let sandbox=StaticSandbox::install(profile,self.child.actor,self.child.root()|u64::from(self.child.asid)<<48,role,false,false)?;
+        self.runtime.child = Some(Child { mode:if fork{Mode::Fork}else{Mode::Exec}, role, registration,
+            request:request_id, digest, sandbox, released:false, reaped:false });
+        self.runtime.actions[1]=if fork{self.runtime.actions[0].for_fork()}else{Actions::new()};
+        self.runtime.signals[1]=if fork{self.runtime.signals[0].for_fork()}else{Signals::new()};
+        self.runtime.altstack[1]=if fork{self.runtime.altstack[0]}else{AltStack::DISABLED};
+        self::count(3, 1);
+        self.runtime_admit(request_id, digest)?;
+        Ok(self.child.actor.id)
+    }
+
+    fn runtime_admit(&mut self, request_id: u64, digest: [u8;32]) -> Result<(), RuntimeError> {
+        if self.receipt.is_some_and(|r|r.request_id==request_id && r.digest==digest) {return Ok(());}
+        let epoch = self.owner.actor.generation;
+        let child = self.child_key();
+        let group = self.grant.group(epoch);
+        let req = d02::Request { caller:self.owner.actor, request_id,
+            package:Identity{id:self.grant.package_id,generation:epoch},
+            group:Identity{id:group.id,generation:epoch}, digest };
+        let budget_ns = self.grant.child_budget_ns;
+        let result = try_scheduler(|scheduler| {
+            let authorize = |_: &d02::Request| {
+                if !is_live_epoch(epoch) || recovery::audit_degraded() {Err(Error::Denied)} else {Ok(())}
+            };
+            let d02 = unsafe { &mut *addr_of_mut!(D02) };
+            let state=d02.submit(req, now_ns(), authorize).map_err(|_| {
+                if self.pending.is_some(){RuntimeError::Retained}else{RuntimeError::Rejected(-11)}
+            })?;
+            match state {
+                d02::State::Created(actor) if actor==self.child.actor && scheduler.thread_affinity(child)==Ok(1<<GROUP_CPU)=>{
+                    self.pending=None;
+                    self.receipt=Some(ChildReceipt{request_id,digest,terminal:None});
+                    return Ok(());
+                },
+                d02::State::Rejected=>{self.pending=None;return Err(RuntimeError::Rejected(-11));},
+                d02::State::Queued=>{
+                    self.pending=Some(req);
+                    let started=d02.start_one(now_ns(),scheduler.thread_count(),authorize)
+                        .map_err(|_|RuntimeError::Retained)?.ok_or(RuntimeError::Retained)?;
+                    if started.request!=req{return Err(RuntimeError::Retained);}
+                    let created=scheduler.admit(ThreadSpec{key:child,group,cpu:GROUP_CPU as u16,
+                        allowed_mask:1<<GROUP_CPU,minimum_ns:0,budget_ns},layout(epoch),now_ns());
+                    if created.is_ok(){scheduler.set_runnable(child,false,now_ns()).unwrap_or_else(|_|fatal(BUSINESS_FAULT));}
+                    self.runtime.admission=Some(Admission{started,
+                        outcome:if created.is_ok(){d02::Outcome::Created(self.child.actor)}else{d02::Outcome::NoEffect},completed_ns:now_ns()});
+                },
+                d02::State::Unknown=>{},
+                _=>return Err(RuntimeError::Retained),
+            }
+            let admitted=self.runtime.admission.ok_or(RuntimeError::Retained)?;
+            if admitted.started.request!=req{return Err(RuntimeError::Retained);}
+            d02.complete_started(admitted.started,d02::Completion{outcome:admitted.outcome,completed_ns:admitted.completed_ns},now_ns(),|ticket,completion| {
+                if ticket.request != req {return Err(Error::Stale);}
+                match completion.outcome {
+                    d02::Outcome::Created(actor) if actor == self.child.actor && scheduler.thread_affinity(child)==Ok(1<<GROUP_CPU) => Ok(()),
+                    d02::Outcome::NoEffect if scheduler.thread_affinity(child).is_err()=>Ok(()),
+                    _=>Err(Error::Stale),
+                }
+            }).map_err(|_| RuntimeError::Retained)?;
+            self.pending = None;
+            self.runtime.admission=None;
+            if admitted.outcome!=d02::Outcome::Created(self.child.actor){return Err(RuntimeError::Rejected(-11));}
+            self.receipt = Some(ChildReceipt{request_id,digest,terminal:None});
+            Ok(())
+        }).unwrap_or(Err(RuntimeError::Rejected(-11)));
+        if matches!(result,Err(RuntimeError::Rejected(_))) && self.pending.is_none() && self.receipt.is_none() {
+            if let Some(table)=self.runtime.descriptors[1].as_mut() {table.close_all(&mut self.runtime.pipes)?;}
+            self.runtime.descriptors[1]=None;
+            self.runtime.child=None;
+        }
+        result
+    }
+
+    pub(super) fn runtime_write_child_reply(&mut self, address:u64, bytes:&[u8]) -> Result<(),RuntimeError> {
+        let child=self.runtime.child.as_ref().ok_or(RuntimeError::Rejected(-3))?;
+        if child.mode != Mode::Fork {return Err(RuntimeError::Rejected(-22));}
+        if child.released && self.receipt.is_some_and(|r|r.request_id==child.request&&r.digest==child.digest){return Ok(());}
+        self.runtime_user_write(self.child,address,bytes)
+    }
+    pub(super) fn runtime_release_child(&mut self, request_id:u64) -> Result<(),RuntimeError> {
+        let child=self.runtime.child.as_ref().ok_or(RuntimeError::Rejected(-3))?;
+        if child.request!=request_id || !child.sandbox.authentic(self.runtime_profile(),self.child.actor,child.sandbox.root_asid)
+            || self.receipt.is_none() {return Err(RuntimeError::Retained);}
+        if child.released {return Ok(());}
+        if !is_live_epoch(self.owner.actor.generation) || recovery::audit_degraded() {return Err(RuntimeError::Retained);}
+        let key=self.child_key();
+        try_scheduler(|scheduler| {
+            if !is_live_epoch(self.owner.actor.generation) {return Err(RuntimeError::Retained);}
+            scheduler.set_runnable(key,true,now_ns()).map_err(|_|RuntimeError::Retained)?;
+            self.runtime.child.as_mut().unwrap().released=true;
+            Ok(())
+        }).unwrap_or(Err(RuntimeError::Retained))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct FutexKey {
+    root: u64,
+    address: u64,
+    physical: u64,
+    frame: Option<cyxia_kernel_core::frame_meta_v0199::Handle>,
+}
+
+impl Group {
+    pub(super) fn runtime_manifest(&self) -> VerifiedNativeOwnerRuntime { self.runtime_profile() }
+    pub(super) fn runtime_is_child(&self) -> bool { self.runtime.current == 1 }
+    pub(super) fn runtime_process_identity(&self) -> Identity {
+        if self.runtime.current == 1 && self.runtime.child.as_ref().is_some_and(|c| c.mode != Mode::Thread) {
+            self.child.actor
+        } else { self.owner.actor }
+    }
+    pub(super) fn runtime_session_id(&self) -> u64 {
+        self.runtime.sessions[self.runtime_table()]
+    }
+    pub(super) fn runtime_child_session_id(&self) -> u64 {
+        self.runtime.sessions[if self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread){0}else{1}]
+    }
+    pub(super) fn runtime_child_session(&self) -> Option<(Identity, u64, u8)> {
+        let child = self.runtime.child.as_ref()?;
+        Some((if child.mode == Mode::Thread {self.owner.actor}else{self.child.actor},
+            self.runtime_child_session_id(), child.role))
+    }
+    pub(super) fn runtime_copy_in(&self, address:u64, bytes:&mut [u8]) -> Result<(),RuntimeError> {
+        self.runtime_user_read(self.runtime_current_space(),address,bytes)
+    }
+    pub(super) fn runtime_copy_out(&self, address:u64, bytes:&[u8]) -> Result<(),RuntimeError> {
+        self.runtime_user_write(self.runtime_current_space(),address,bytes)
+    }
+    fn runtime_table(&self) -> usize {
+        if self.runtime.current == 1 && self.runtime.child.as_ref().is_some_and(|c|c.mode!=Mode::Thread) {1}else{0}
+    }
+    fn runtime_space_for(&self, index:usize) -> Space {
+        if index==0 || self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread) {self.owner}else{self.child}
+    }
+    fn runtime_futex_key(&self, space:Space, address:u64, private:bool)->Result<FutexKey,RuntimeError> {
+        if address & 3 != 0 {return Err(RuntimeError::Rejected(-22));}
+        let fragment=space.fragment((space.root()==self.owner.root()).then_some(&self.vm),address,4,true)?;
+        Ok(FutexKey {root:if private{space.root()}else{0}, address:if private{address}else{0},
+            physical:fragment.physical,frame:fragment.managed})
+    }
+    fn runtime_read_u32(&self,space:Space,address:u64)->Result<u32,RuntimeError> {
+        let mut bytes=[0u8;4];self.runtime_user_read(space,address,&mut bytes)?;Ok(u32::from_le_bytes(bytes))
+    }
+    fn runtime_read_u64(&self,space:Space,address:u64)->Result<u64,RuntimeError> {
+        let mut bytes=[0u8;8];self.runtime_user_read(space,address,&mut bytes)?;Ok(u64::from_le_bytes(bytes))
+    }
+
+    /// Actual same-root thread creation. Complete integer/FP/TLS state lives
+    /// in the existing kernel child slot and executes through the D01 owner.
+    fn runtime_clone(&mut self, context:&user::Context)->Result<u64,RuntimeError> {
+        let flags=context.regs[0];let stack=context.regs[1];let parent_tid=context.regs[2];
+        let tls=context.regs[3];let child_tid=context.regs[4];
+        if self.runtime.current!=0 || flags & THREAD_REQUIRED != THREAD_REQUIRED
+            || flags & !(THREAD_REQUIRED|THREAD_OPTIONAL)!=0 || stack==0 || stack & 15 != 0
+        {return Err(RuntimeError::Rejected(-38));}
+        if self.runtime_profile().max_threads_per_process()<2 || self.runtime_profile().max_contexts()<2
+        {return Err(RuntimeError::Rejected(-11));}
+        self.runtime_validate_write(self.owner,stack.checked_sub(16).ok_or(RuntimeError::Rejected(-14))?,16)?;
+        if flags & CLONE_SETTLS != 0 && tls!=0 {self.runtime_user_read(self.owner,tls,&mut [0u8;1])?;}
+        if flags & CLONE_PARENT_SETTID!=0 {self.runtime_validate_write(self.owner,parent_tid,4)?;}
+        if flags & (CLONE_CHILD_SETTID|CLONE_CHILD_CLEARTID)!=0 {self.runtime_validate_write(self.owner,child_tid,4)?;}
+        let replay=self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&!c.released)
+            && self.receipt.is_none_or(|r|r.terminal.is_none());
+        if !replay && (self.runtime.child.is_some()||self.receipt.is_some()||self.pending.is_some()) {
+            return Err(RuntimeError::Rejected(-11));
+        }
+        let request=if replay {self.runtime.child.as_ref().unwrap().request}
+            else{self.linux.allocate_vm_request_id().map_err(|_|RuntimeError::Rejected(-12))?};
+        let mut hash=Sha256::new();hash.update(b"NATIVE-CLONE-THREAD");
+        for word in [flags,stack,parent_tid,tls,child_tid,request] {hash.update(word.to_le_bytes());}
+        let digest:[u8;32]=hash.finalize().into();
+        if replay {
+            if self.runtime.child.as_ref().unwrap().digest!=digest{return Err(RuntimeError::Retained);}
+        }else{
+            self.child_context=clone_context(context);
+            self.child_context.regs[0]=0;
+            self.child_context.sp=stack;
+            if flags & CLONE_SETTLS!=0 {self.child_context.tpidr_el0=tls;}
+            let registration=Registration::new(self.linux.qualified_package(),self.child.actor,
+                self.owner.root()|u64::from(self.owner.asid)<<48).map_err(|_|RuntimeError::Rejected(-1))?;
+            let sandbox=StaticSandbox::install(self.runtime_profile(),self.child.actor,
+                self.owner.root()|u64::from(self.owner.asid)<<48,self.runtime_profile().role(),true,false)?;
+            self.runtime.child=Some(Child {mode:Mode::Thread,role:self.runtime_profile().role(),registration,
+                request,digest,sandbox,released:false,reaped:false});
+            self.runtime.signals[1]=self.runtime.signals[0].for_fork();
+            self.runtime.altstack[1]=AltStack::DISABLED;
+            count(4,1);
+        }
+        self.runtime_admit(request,digest)?;
+        let tid=(self.child.actor.id as u32).to_le_bytes();
+        if flags & CLONE_PARENT_SETTID!=0 {self.runtime_user_write(self.owner,parent_tid,&tid).map_err(|_|RuntimeError::Retained)?;}
+        if flags & CLONE_CHILD_SETTID!=0 {self.runtime_user_write(self.owner,child_tid,&tid).map_err(|_|RuntimeError::Retained)?;}
+        if flags & CLONE_CHILD_CLEARTID!=0 {self.runtime.clear_tid[1]=child_tid;}
+        self.runtime_release_child(request)?;
+        Ok(self.child.actor.id)
+    }
+
+    fn runtime_wake_futex(&mut self,key:FutexKey,maximum:u64,bitset:u32)->u64 {
+        let mut count=0;
+        for index in 0..2 {
+            if count==maximum {break;}
+            let Some(Wait::Futex {key:old,bitset:mask,..})=self.runtime.waits[index] else {continue;};
+            if old==key && mask & bitset!=0 {
+                self.runtime.waits[index]=None;
+                self.runtime.wake_result[index]=Some(0);
+                count+=1;
+            }
+        }
+        self::count(8,count);
+        count
+    }
+
+    fn runtime_futex(&mut self,regs:&[u64;31])->Result<Option<i64>,RuntimeError> {
+        let address=regs[0];let operation=regs[1];let value=regs[2];let timeout=regs[3];
+        if operation & !0x1ff != 0 {return Err(RuntimeError::Rejected(-38));}
+        let command=operation & 0x7f;
+        if !matches!(command,0|1|9|10) || operation & 0x100 != 0 {return Err(RuntimeError::Rejected(-38));}
+        let bitset=if command==9 || command==10 {u32::try_from(regs[5]).map_err(|_|RuntimeError::Rejected(-22))?}else{u32::MAX};
+        if bitset==0 {return Err(RuntimeError::Rejected(-22));}
+        let space=self.runtime_current_space();
+        let key=self.runtime_futex_key(space,address,operation & 0x80 != 0)?;
+        if command==1 || command==10 {return Ok(Some(self.runtime_wake_futex(key,value,bitset) as i64));}
+        let expected=u32::try_from(value).map_err(|_|RuntimeError::Rejected(-22))?;
+        let deadline=if timeout==0 {None}else{
+            let mut bytes=[0u8;16];self.runtime_user_read(space,timeout,&mut bytes)?;
+            let sec=i64::from_le_bytes(bytes[..8].try_into().unwrap());
+            let nanos=i64::from_le_bytes(bytes[8..].try_into().unwrap());
+            if sec<0 || !(0..1_000_000_000).contains(&nanos) {return Err(RuntimeError::Rejected(-22));}
+            let duration=(sec as u64).checked_mul(1_000_000_000).and_then(|n|n.checked_add(nanos as u64)).ok_or(RuntimeError::Rejected(-22))?;
+            Some(if command==9 {duration}else{now_ns().checked_add(duration).ok_or(RuntimeError::Rejected(-22))?})
+        };
+        // All actual contexts share one Group foreground. A wake syscall and
+        // this read/enqueue cannot interleave with another EL0 entry. The key
+        // retains the exact physical FrameMeta generation for address reuse.
+        if self.runtime_read_u32(space,address)?!=expected {return Err(RuntimeError::Rejected(-11));}
+        if deadline.is_some_and(|deadline|deadline<=now_ns()) {return Err(RuntimeError::Rejected(-110));}
+        self.runtime.waits[self.runtime.current]=Some(Wait::Futex {address,key,bitset,deadline});
+        count(7,1);
+        Ok(None)
+    }
+}
+
+impl Group {
+    fn runtime_pipe_io(&mut self,regs:&[u64;31],write:bool)->Result<Option<i64>,RuntimeError> {
+        let space=self.runtime_current_space();let table=self.runtime_table();
+        let fd=i32::try_from(regs[0]).map_err(|_|RuntimeError::Rejected(-9))?;
+        let count=usize::try_from(regs[2]).unwrap_or(usize::MAX);
+        let length=count.min(PAGE);let mut bytes=[0u8;PAGE];
+        if length!=0 {
+            if write {self.runtime_user_read(space,regs[1],&mut bytes[..length])?;}
+            else {self.runtime_validate_write(space,regs[1],length)?;}
+        }
+        let descriptions=self.runtime.descriptors[table].as_ref().unwrap();
+        let result=if write {descriptions.write(&mut self.runtime.pipes,fd,&bytes[..length],count)}
+            else {descriptions.read(&mut self.runtime.pipes,fd,&mut bytes[..length])};
+        match result {
+            Ok(n)=>{
+                self::count(if write{10}else{9},n as u64);
+                if !write && n!=0 {self.runtime_user_write(space,regs[1],&bytes[..n]).map_err(|_|RuntimeError::Retained)?;}
+                Ok(Some(n as i64))
+            },
+            Err(PosixError::Again)=>{
+                let descriptors=self.runtime.descriptors[table].as_ref().unwrap();
+                if descriptors.flags(fd)? & cyxia_posix::O_NONBLOCK!=0 {return Err(RuntimeError::Rejected(-11));}
+                self.runtime.waits[self.runtime.current]=Some(Wait::Pipe{fd,description:descriptors.identity(fd)?,write});
+                Ok(None)
+            },
+            Err(e)=>Err(e.into()),
+        }
+    }
+
+    fn runtime_pipe2(&mut self, address:u64, flags:u64)->Result<i64,RuntimeError> {
+        let space=self.runtime_current_space();let table=self.runtime_table();
+        let flags=u32::try_from(flags).map_err(|_|RuntimeError::Rejected(-22))?;
+        self.runtime_validate_write(space,address,8)?;
+        let pair=self.runtime.descriptors[table].as_mut().unwrap().pipe2(&mut self.runtime.pipes,flags)?;
+        let mut bytes=[0u8;8];bytes[..4].copy_from_slice(&pair[0].to_le_bytes());bytes[4..].copy_from_slice(&pair[1].to_le_bytes());
+        self.runtime_user_write(space,address,&bytes).map(|()|0).map_err(|_|RuntimeError::Retained)
+    }
+
+    fn runtime_fcntl(&mut self, regs:&[u64;31])->Result<i64,RuntimeError> {
+        let table=self.runtime_table();let descriptors=self.runtime.descriptors[table].as_mut().unwrap();
+        let fd=i32::try_from(regs[0]).map_err(|_|RuntimeError::Rejected(-9))?;
+        match regs[1] {
+            0=>descriptors.dup(fd,i32::try_from(regs[2]).map_err(|_|RuntimeError::Rejected(-22))?,false).map(i64::from).map_err(Into::into),
+            1=>descriptors.close_on_exec(fd).map(|v|if v{1}else{0}).map_err(Into::into),
+            2 if regs[2]<=1=>descriptors.set_close_on_exec(fd,regs[2]!=0).map(|()|0).map_err(Into::into),
+            3=>descriptors.flags(fd).map(i64::from).map_err(Into::into),
+            4=>descriptors.set_flags(fd,u32::try_from(regs[2]).map_err(|_|RuntimeError::Rejected(-22))?).map(|()|0).map_err(Into::into),
+            1030=>descriptors.dup(fd,i32::try_from(regs[2]).map_err(|_|RuntimeError::Rejected(-22))?,true).map(i64::from).map_err(Into::into),
+            _=>Err(RuntimeError::Rejected(-22)),
+        }
+    }
+}
+
+impl Group {
+    fn runtime_signal_target(&self,index:usize)->usize {
+        if index==1 && self.runtime.child.as_ref().is_some_and(|c|c.mode!=Mode::Thread){1}else{0}
+    }
+    fn runtime_send_signal(&mut self,regs:&[u64;31])->Result<i64,RuntimeError>{
+        let (tid,number)=if regs[8]==131{(regs[1],regs[2])}else{(regs[0],regs[1])};
+        let signal=u32::try_from(number).map_err(|_|RuntimeError::Rejected(-22))?;
+        if signal>64{return Err(RuntimeError::Rejected(-22));}
+        let index=if tid==self.owner.actor.id {
+            if self.runtime.parent_exited || self.runtime.exit_pending[0] {
+                if regs[8]==129 && self.has_child() && self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread){1}
+                else{return Err(RuntimeError::Rejected(-3));}
+            }else{0}
+        }else if tid==self.child.actor.id && self.has_child() && !self.runtime.exit_pending[1]{1}
+            else{return Err(RuntimeError::Rejected(-3));};
+        let table=self.runtime_signal_target(index);let caller=self.runtime_table();
+        if caller!=table && !(caller==0 && index==1 && regs[8]==129){return Err(RuntimeError::Rejected(-1));}
+        let pid=if table==0{self.owner.actor.id}else{self.child.actor.id};
+        if regs[8]==131 && regs[0]!=pid{return Err(RuntimeError::Rejected(-3));}
+        if signal==0{return Ok(0);}
+        let group=matches!(signal,9|18|19|20|21|22);
+        let sender_pid=self.runtime_process_identity().id as u32;
+        for target in 0..2 {
+            if target==0 && self.runtime.parent_exited || self.runtime.exit_pending[target]{continue;}
+            if target==1 && !self.has_child(){continue;}
+            if target!=index && (!group || self.runtime_signal_target(target)!=table){continue;}
+            if signal==18 || signal==9{self.runtime.signal_stopped[target]=false;self.runtime.signal_resume[target]=true;}
+            self.runtime.signals[target].raise(&self.runtime.actions[table],signal,
+                signal::Info{code:if regs[8]==131{-6}else{0},sender_pid,address:0},false)?;
+            if self.runtime.signals[target].ready() && self.runtime.waits[target].is_some(){
+                self.runtime.waits[target]=None;self.runtime.wake_result[target]=Some(-4);
+            }
+        }
+        Ok(0)
+    }
+
+    pub(super) fn runtime_deliver_signal(&mut self,context:&mut user::Context)->Option<RunState>{
+        let index=self.runtime.current;let table=self.runtime_table();let space=self.runtime_current_space();
+        if self.runtime.retained[index] || self.runtime.exit_pending[index] || self.runtime.exec_in_progress==Some(table)
+            || index==0 && self.runtime.parent_exited {return Some(RunState::Blocked);}
+        self.runtime.signal_resume[index]=false;
+        if self.runtime.signal_stopped[index] {return Some(RunState::Blocked);}
+        for _ in 0..64 {
+            match self.runtime.signals[index].next(&self.runtime.actions[table])? {
+                signal::Delivery::Ignore(signal)=>{let _=self.runtime.signals[index].consume(signal);},
+                signal::Delivery::Stop(signal)=>{
+                    let _=self.runtime.signals[index].consume(signal);self.runtime.signal_stopped[index]=true;
+                    return Some(RunState::Blocked);
+                },
+                signal::Delivery::Terminate(signal)=>{
+                    context.regs[0]=u64::from(128+signal);context.regs[8]=94;context.esr=0x5600_0000;
+                    return Some(self.runtime_finish_exit(context,now_ns()));
+                },
+                signal::Delivery::Handler{signal,action,info}=>{
+                    let saved=signal::FrameState{regs:context.regs,sp:context.sp,pc:context.pc,pstate:context.status,
+                        fault_address:context.far,simd:context.simd,fpsr:context.fpsr as u32,fpcr:context.fpcr as u32};
+                    let stack=self.runtime.altstack[index];
+                    let result=(||->Result<(),RuntimeError>{
+                        let address=stack.frame_address(context.sp,action.flags & signal::SA_ONSTACK!=0)?;
+                        let mut bytes=[0u8;signal::FRAME_BYTES];
+                        signal::encode_frame(&mut bytes,&saved,self.runtime.signals[index].mask(),signal,info)?;
+                        signal::set_frame_stack(&mut bytes,stack,context.sp);
+                        self.runtime_user_write(space,address,&bytes)?;
+                        self.runtime.signals[index].enter(&mut self.runtime.actions[table],signal,address)?;
+                        context.regs[0]=u64::from(signal);context.regs[1]=address;context.regs[2]=address+signal::UCONTEXT_OFFSET as u64;
+                        context.regs[29]=address+signal::RT_FRAME_BYTES as u64;context.regs[30]=action.restorer;
+                        context.sp=address;context.pc=action.handler;Ok(())
+                    })();
+                    return Some(if result.is_ok(){RunState::Runnable}else{RunState::Exited});
+                },
+            }
+        }
+        Some(RunState::Blocked)
+    }
+
+    fn runtime_wait4(&mut self,regs:&[u64;31])->Result<Option<i64>,RuntimeError> {
+        if self.runtime.current!=0 || self.runtime.child.as_ref().is_none_or(|c|c.mode==Mode::Thread||c.reaped)
+            || (regs[0] as i64 != -1 && regs[0]!=self.child.actor.id)
+        {return Err(RuntimeError::Rejected(-10));}
+        if regs[2] & !1 !=0 || regs[3]!=0 {return Err(RuntimeError::Rejected(-38));}
+        if let Some((code,_))=self.receipt.and_then(|r|r.terminal) {
+            if regs[1]!=0 {self.runtime_user_write(self.owner,regs[1],&((code&255)<<8).to_le_bytes())?;}
+            self.runtime.child.as_mut().unwrap().reaped=true;
+            return Ok(Some(self.child.actor.id as i64));
+        }
+        if regs[2]&1!=0 {return Ok(Some(0));}
+        if regs[1]!=0 {self.runtime_validate_write(self.owner,regs[1],4)?;}
+        self.runtime.waits[0]=Some(Wait::Child{status:regs[1]});
+        Ok(None)
+    }
+
+    fn runtime_signal_state(&mut self,context:&mut user::Context)->Result<i64,RuntimeError>{
+        let regs=context.regs;let index=self.runtime.current;let table=self.runtime_table();let space=self.runtime_current_space();
+        match regs[8] {
+            134=>{
+                if regs[3]!=8{return Err(RuntimeError::Rejected(-22));}
+                let signal=u32::try_from(regs[0]).map_err(|_|RuntimeError::Rejected(-22))?;
+                let old=self.runtime.actions[table].action(signal)?;
+                let action=if regs[1]==0{None}else{
+                    let mut bytes=[0u8;32];self.runtime_user_read(space,regs[1],&mut bytes)?;
+                    let action=Action::decode(&bytes)?;
+                    // Restart-block/vDSO support is a different signed closure.
+                    if action.flags & signal::SA_RESTART!=0{return Err(RuntimeError::Rejected(-95));}
+                    Actions::validate_action(signal,action)?;Some(action)
+                };
+                if regs[2]!=0{self.runtime_user_write(space,regs[2],&old.encode())?;}
+                if let Some(action)=action{self.runtime.actions[table].set_action(signal,action)?;}
+                Ok(0)
+            },
+            135=>{
+                if regs[3]!=8{return Err(RuntimeError::Rejected(-22));}
+                let old=self.runtime.signals[index].mask();
+                let new=if regs[1]==0{None}else{Some(self.runtime.signals[index].changed_mask(regs[0],self.runtime_read_u64(space,regs[1])?)?)};
+                if regs[2]!=0{self.runtime_user_write(space,regs[2],&old.to_le_bytes())?;}
+                if let Some(mask)=new{self.runtime.signals[index].set_mask(mask);}
+                Ok(0)
+            },
+            132=>{
+                let old=self.runtime.altstack[index];
+                let new=if regs[0]==0{None}else{
+                    if old.contains(context.sp){return Err(RuntimeError::Rejected(-1));}
+                    let mut bytes=[0u8;24];self.runtime_user_read(space,regs[0],&mut bytes)?;
+                    let stack=AltStack::decode(&bytes,true)?;
+                    if stack.size!=0{self.runtime_validate_write(space,stack.base,usize::try_from(stack.size).map_err(|_|RuntimeError::Rejected(-12))?)?;}
+                    Some(stack)
+                };
+                if regs[1]!=0{self.runtime_user_write(space,regs[1],&old.encode(context.sp))?;}
+                if let Some(stack)=new{self.runtime.altstack[index]=stack;}
+                Ok(0)
+            },
+            136=>{
+                if regs[1]!=8{return Err(RuntimeError::Rejected(-22));}
+                self.runtime_user_write(space,regs[0],&self.runtime.signals[index].pending().to_le_bytes())?;Ok(0)
+            },
+            139=>{
+                let mut bytes=[0u8;signal::FRAME_BYTES];self.runtime_user_read(space,context.sp,&mut bytes)?;
+                let (saved,mask)=signal::decode_frame(&bytes)?;let alt=signal::frame_stack(&bytes)?;
+                if alt.size!=0{self.runtime_validate_write(space,alt.base,usize::try_from(alt.size).map_err(|_|RuntimeError::Rejected(-14))?)?;}
+                context.regs=saved.regs;context.pc=saved.pc;context.sp=saved.sp;context.status=saved.pstate;
+                context.far=saved.fault_address;context.simd=saved.simd;context.fpsr=u64::from(saved.fpsr);context.fpcr=u64::from(saved.fpcr);
+                self.runtime.signals[index].set_mask(mask);self.runtime.altstack[index]=alt;
+                Ok(context.regs[0] as i64)
+            },
+            _=>Err(RuntimeError::Rejected(-38)),
+        }
+    }
+
+    fn runtime_finish_exit(&mut self,context:&mut user::Context,deadline:u64)->RunState {
+        let index=self.runtime.current;let nr=context.regs[8];
+        if !self.runtime_thread_exit(index){self.runtime.exit_pending[index]=true;return RunState::Blocked;}
+        self.runtime.exit_pending[index]=false;
+        if index==0 {
+            if nr==93 && self.has_child() && self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread){
+                self.runtime.parent_exited=true;self.runtime.exit_code=context.regs[0] as u8;
+                return RunState::Blocked;
+            }
+            return self.linux.syscall(self.owner,self.owner.root()|u64::from(self.owner.asid)<<48,context,&mut self.vm,deadline);
+        }
+        if nr==94 && self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread){
+            self.runtime.parent_exited=true;self.runtime.exit_code=context.regs[0] as u8;self.runtime.terminate_group=true;
+        }
+        RunState::Exited
+    }
+
+    /// Runs only after the caller's actual stopped root was authenticated.
+    /// None delegates to the original protected Linux decoder, never ABI3.
+    pub(super) fn runtime_syscall(&mut self,context:&mut user::Context,captured_root:u64,_deadline:u64)->Option<RunState> {
+        if !self.runtime_authenticate(captured_root) {count(15,1);return Some(RunState::Exited);}
+        if context.esr!=0x5600_0000 {context.regs[0]=(-22i64) as u64;return Some(RunState::Runnable);}
+        let nr=context.regs[8];let regs=context.regs;let index=self.runtime.current;let table=self.runtime_table();
+        if !self.runtime_sandbox().allows(nr){context.regs[0]=(-38i64) as u64;return Some(RunState::Runnable);}
+        let mut blocked=false;
+        let result:Result<i64,RuntimeError>=match nr {
+            172=>Ok(self.runtime_process_identity().id as i64),
+            173=>Ok(if table==0{0}else{self.owner.actor.id as i64}),
+            178=>Ok(self.runtime_current_actor().id as i64),
+            96=>{self.runtime.clear_tid[index]=regs[0];Ok(self.runtime_current_actor().id as i64)},
+            99=>{
+                if regs[1]!=24 || regs[0] & 7!=0 {Err(RuntimeError::Rejected(-22))}
+                else {self.runtime.robust_list[index]=regs[0];Ok(0)}
+            },
+            98=>match self.runtime_futex(&regs) {Ok(Some(value))=>Ok(value),Ok(None)=>{blocked=true;Ok(0)},Err(e)=>Err(e)},
+            124=>Ok(0),
+            220=>self.runtime_clone(context).map(|value|value as i64),
+            221=>self.runtime_exec(context),
+            132|134|135|136|139=>self.runtime_signal_state(context),
+            129|130|131=>self.runtime_send_signal(&regs),
+            59=>self.runtime_pipe2(regs[0],regs[1]),
+            57=>match i32::try_from(regs[0]) {
+                Ok(fd)=>self.runtime.descriptors[table].as_mut().unwrap().close(&mut self.runtime.pipes,fd).map(|()|0).map_err(Into::into),
+                Err(_)=>Err(RuntimeError::Rejected(-9)),
+            },
+            25=>self.runtime_fcntl(&regs),
+            63|64=>match self.runtime_pipe_io(&regs,nr==64) {Ok(Some(n))=>Ok(n),Ok(None)=>{blocked=true;Ok(0)},Err(e)=>Err(e)},
+            260=>match self.runtime_wait4(&regs) {Ok(Some(n))=>Ok(n),Ok(None)=>{blocked=true;Ok(0)},Err(e)=>Err(e)},
+            93|94=>return Some(self.runtime_finish_exit(context,_deadline)),
+            _ if index==1=>Err(RuntimeError::Rejected(-38)),
+            _=>return None,
+        };
+        match result {
+            Ok(_) if blocked=>Some(RunState::Blocked),
+            Ok(value)=>{context.regs[0]=value as u64;Some(RunState::Runnable)},
+            Err(RuntimeError::Rejected(_)) if nr==139=>Some(RunState::Exited),
+            Err(RuntimeError::Rejected(error))=>{context.regs[0]=error as u64;Some(RunState::Runnable)},
+            Err(RuntimeError::Retained)=>{if nr!=220{self.runtime.retained[index]=true;}Some(RunState::Blocked)},
+        }
+    }
+}
+
+impl Group {
+    fn runtime_exit_store(&mut self,space:Space,address:u64,value:u32,maximum:u64)->Result<bool,()> {
+        let mut keys=[None;2];
+        for (index,private) in [false,true].into_iter().enumerate(){
+            keys[index]=match self.runtime_futex_key(space,address,private){
+                Ok(key)=>Some(key),Err(RuntimeError::Rejected(-11))=>return Err(()),Err(_)=>None,
+            };
+        }
+        match self.runtime_user_write(space,address,&value.to_le_bytes()){
+            Ok(())=>{for key in keys.into_iter().flatten(){self.runtime_wake_futex(key,maximum,u32::MAX);}Ok(true)},
+            Err(RuntimeError::Rejected(-11))=>Err(()),
+            Err(_)=>Ok(false),
+        }
+    }
+    fn runtime_owner_died(&mut self,index:usize,space:Space,address:u64)->bool {
+        let actor=if index==0{self.owner.actor}else{self.child.actor};
+        let value=match self.runtime_read_u32(space,address){
+            Ok(value)=>value,Err(RuntimeError::Rejected(-11))=>return false,Err(_)=>return true,
+        };
+        if value & 0x3fff_ffff != actor.id as u32 {return true;}
+        let died=(value & 0x8000_0000)|0x4000_0000;
+        self.runtime_exit_store(space,address,died,1).is_ok()
+    }
+
+    fn runtime_thread_exit(&mut self,index:usize)->bool {
+        let space=self.runtime_space_for(index);
+        let head=self.runtime.robust_list[index];
+        // Linux robust traversal is bounded and best effort on invalid user
+        // pointers; an invalid node cannot authorize a write or loop forever.
+        if head!=0 {
+            let header=[self.runtime_read_u64(space,head),self.runtime_read_u64(space,head.saturating_add(8)),self.runtime_read_u64(space,head.saturating_add(16))];
+            if header.iter().any(|r|matches!(r,Err(RuntimeError::Rejected(-11)))){return false;}
+            if let [Ok(mut node),Ok(offset),Ok(pending)]=header {
+                if pending!=0 && pending & 1==0 {
+                    if let Some(address)=pending.checked_add_signed(offset as i64){if !self.runtime_owner_died(index,space,address){return false;}}
+                }
+                for _ in 0..64 {
+                    if node==head || node==0 || node & 1!=0 {break;}
+                    if node!=pending {
+                        if let Some(address)=node.checked_add_signed(offset as i64){if !self.runtime_owner_died(index,space,address){return false;}}
+                    }
+                    match self.runtime_read_u64(space,node){Ok(next)=>node=next,Err(RuntimeError::Rejected(-11))=>return false,Err(_)=>break,}
+                }
+            }
+        }
+        self.runtime.robust_list[index]=0;
+        let address=self.runtime.clear_tid[index];
+        if address!=0 {
+            match self.runtime_exit_store(space,address,0,u64::MAX){
+                Ok(true)=>count(14,1),Ok(false)=>{},Err(())=>return false,
+            }
+        }
+        self.runtime.clear_tid[index]=0;
+        self.runtime.waits[index]=None;
+        self.runtime.wake_result[index]=None;
+        self.runtime.signals[index]=Signals::new();self.runtime.signal_resume[index]=false;
+        true
+    }
+
+    /// Poll protected wait records without running an untrusted context.
+    /// A futex address remap is detected with the actual frame generation.
+    pub(super) fn runtime_wake(&mut self) {
+        for index in 0..2 {
+            if index==1 && (!self.has_child() || self.runtime.child.as_ref().is_none_or(|c|!c.released)){continue;}
+            let Some(wait)=self.runtime.waits[index] else{continue;};
+            let space=self.runtime_space_for(index);
+            let result=match wait {
+                Wait::Futex{address,key,deadline,..}=>{
+                    if self.runtime_futex_key(space,address,key.root!=0).ok()!=Some(key){Some(-14)}
+                    else if deadline.is_some_and(|deadline|now_ns()>=deadline){Some(-110)}else{None}
+                },
+                Wait::Pipe{fd,description,write}=>{
+                    let table=if index==1 && self.runtime.child.as_ref().is_some_and(|c|c.mode!=Mode::Thread){1}else{0};
+                    match self.runtime.descriptors[table].as_ref().unwrap().identity(fd) {
+                        Ok(current) if current==description=>{
+                            match self.runtime.descriptors[table].as_ref().unwrap().ready(&self.runtime.pipes,fd,write) {
+                                Ok(true)=>Some(i64::MIN),Ok(false)=>None,Err(error)=>Some(-(error as i32 as i64)),
+                            }
+                        },
+                        _=>Some(-9),
+                    }
+                },
+                Wait::Child{status}=>self.receipt.and_then(|r|r.terminal).map(|(code,_)| {
+                    if status!=0 && self.runtime_user_write(space,status,&((code&255)<<8).to_le_bytes()).is_err(){-14}
+                    else {self.runtime.child.as_mut().unwrap().reaped=true;self.child.actor.id as i64}
+                }),
+            };
+            if let Some(result)=result {
+                self.runtime.waits[index]=None;self.runtime.wake_result[index]=Some(result);
+            }
+        }
+        for index in 0..2 {
+            let continuation=index==0 && (self.runtime.parent_exited && !self.has_child()
+                || self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&!c.released)
+                    && self.receipt.is_none_or(|r|r.terminal.is_none()));
+            let signal=self.runtime.signal_resume[index] || self.runtime.signals[index].ready() && !self.runtime.signal_stopped[index];
+            if self.runtime.wake_result[index].is_none() && !continuation && !signal && !self.runtime.exit_pending[index] {continue;}
+            let key=if index==0{thread(GROUP_CPU,self.owner.actor.generation)}else{self.child_key()};
+            if let Some(result)=try_scheduler(|scheduler|scheduler.set_runnable(key,true,now_ns())){
+                result.unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+            }
+        }
+    }
+
+    pub(super) fn runtime_resume_wait(&mut self,context:&mut user::Context,deadline:u64)->Option<RunState> {
+        if self.runtime.exit_pending[self.runtime.current]{return Some(self.runtime_finish_exit(context,deadline));}
+        if self.runtime.retained[self.runtime.current] || self.runtime.exec_in_progress==Some(self.runtime_table()){return Some(RunState::Blocked);}
+        if self.runtime.current==0 && self.runtime.parent_exited && self.has_child(){return Some(RunState::Blocked);}
+        if self.runtime.current==0 && self.runtime.parent_exited && !self.has_child() {
+            context.regs[8]=94;context.regs[0]=u64::from(self.runtime.exit_code);context.esr=0x5600_0000;
+            return Some(self.linux.syscall(self.owner,self.owner.root()|u64::from(self.owner.asid)<<48,context,&mut self.vm,deadline));
+        }
+        if self.runtime.current==0 && self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&!c.released)
+            && self.receipt.is_none_or(|r|r.terminal.is_none()) {
+            return Some(match self.runtime_clone(context) {
+                Ok(tid)=>{context.regs[0]=tid;RunState::Runnable},
+                Err(RuntimeError::Rejected(_)) if self.runtime.child.is_some()=>RunState::Blocked,
+                Err(RuntimeError::Rejected(error))=>{context.regs[0]=error as u64;RunState::Runnable},
+                Err(RuntimeError::Retained)=>RunState::Blocked,
+            });
+        }
+        let result=self.runtime.wake_result[self.runtime.current].take()?;
+        if result==i64::MIN {
+            let space=self.runtime_current_space();
+            return self.runtime_syscall(context,space.root()|u64::from(space.asid)<<48,deadline);
+        }
+        context.regs[0]=result as u64;
+        Some(RunState::Runnable)
+    }
+
+    pub(super) fn runtime_retire_child(&mut self) {
+        count(11,1);
+        while !self.runtime_thread_exit(1){poll_later();}
+        self.runtime.exit_pending[1]=false;
+        if let Some(child)=self.runtime.child.as_mut(){child.registration.retire();child.released=false;}
+        if let Some(table)=self.runtime.descriptors[1].as_mut(){
+            table.close_all(&mut self.runtime.pipes).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+        }
+        self.runtime.descriptors[1]=None;
+    }
+    pub(super) fn runtime_retire(&mut self) {
+        while !self.runtime_thread_exit(0){poll_later();}
+        self.runtime.exit_pending[0]=false;
+        if let Some(table)=self.runtime.prepared_exec.as_mut(){table.close_all(&mut self.runtime.pipes).unwrap_or_else(|_|fatal(BUSINESS_FAULT));}
+        self.runtime.prepared_exec=None;
+        self.runtime.exec_in_progress=None;
+        if let Some(table)=self.runtime.descriptors[1].as_mut(){table.close_all(&mut self.runtime.pipes).unwrap_or_else(|_|fatal(BUSINESS_FAULT));}
+        self.runtime.descriptors[1]=None;
+        if let Some(table)=self.runtime.descriptors[0].as_mut(){
+            table.close_all(&mut self.runtime.pipes).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+        }
+        self.runtime.descriptors[0]=None;
+        let objects=unsafe{&*addr_of!(OBJECTS)};
+        report(12,objects.snapshot().references as u64);
+        report(13,self.runtime.waits.iter().filter(|w|w.is_some()).count() as u64);
+        if objects.snapshot().references!=0 || self.runtime.waits.iter().any(|w|w.is_some()){fatal(BUSINESS_FAULT);}
+        report(2,4);
+    }
+}
+
+impl Group {
+    pub(super) fn runtime_thread_context(&self, context:&user::Context)->bool {
+        self.runtime.current==1 && self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread)
+            && self.runtime.entering == core::ptr::from_ref(context) as usize
+    }
+
+    pub(super) fn runtime_drive_child(&mut self,exec:signed_exec_trap::Execution,deadline:u64)->(RunState,i32,bool) {
+        let Some(child)=self.runtime.child.as_ref() else {return (RunState::Blocked,0,false);};
+        if !child.released {return (RunState::Blocked,0,false);}
+        let thread=child.mode==Mode::Thread;
+        self.runtime.current=1;
+        let mut context=core::mem::replace(&mut self.child_context,user::Context::empty());
+        let result=self.runtime_drive_child_context(&mut context,exec,deadline,thread);
+        self.child_context=context;
+        self.runtime.entering=0;
+        self.runtime.current=0;
+        result
+    }
+
+    fn runtime_drive_child_context(&mut self,context:&mut user::Context,exec:signed_exec_trap::Execution,deadline:u64,shared:bool)->(RunState,i32,bool) {
+        let deadline_ns=((u128::from(deadline)*1_000_000_000)/u128::from(timer::frequency())) as u64;
+        let space=self.runtime_current_space();
+        if !self.runtime_authenticate(space.root()|u64::from(space.asid)<<48){count(15,1);return (RunState::Exited,-1,false);}
+        if let Some(state)=self.resume_native_owner(context,deadline_ns){return (state,context.regs[0] as i32,false);}
+        if let Some(state)=self.runtime_resume_wait(context,deadline_ns){return (state,context.regs[0] as i32,false);}
+        if let Some(state)=self.runtime_deliver_signal(context){return (state,context.regs[0] as i32,false);}
+        if shared && (self.linux.pending() || !self.vm.jit_allows_entry(self.child.actor)) {
+            return (RunState::Runnable,0,false);
+        }
+        let tables=if shared{self.owner.tables}else{self.child.tables}.unwrap_or_else(||fatal(BUSINESS_FAULT));
+        self.runtime.entering=core::ptr::from_ref(context) as usize;
+        let returned=if shared {
+            enter_tracked(GROUP_CPU,context,tables,exec,deadline,Some(self))
+        }else{
+            enter(GROUP_CPU-1,context,tables,exec,deadline)
+        };
+        let Some(returned)=returned else{return (RunState::Runnable,0,false);};
+        count(6,1);
+        if !self.runtime_authenticate(returned.root_asid){return (RunState::Exited,-1,true);}
+        let code=context.regs[0] as i32;
+        let state=match returned.event {
+            signed_exec_trap::Return::Syscall=>{
+                if let Some(state)=self.native_owner_call(context,returned.root_asid,deadline_ns){state}
+                else {self.runtime_syscall(context,returned.root_asid,deadline_ns).unwrap_or_else(|| {
+                    context.regs[0]=(-38i64) as u64;RunState::Runnable
+                })}
+            },
+            signed_exec_trap::Return::TerminateTask if shared && self.vm.fault(self.owner,context)=>RunState::Runnable,
+            signed_exec_trap::Return::TerminateTask=>RunState::Exited,
+            signed_exec_trap::Return::FailStop=>fatal(BUSINESS_FAULT),
+            _=>RunState::Runnable,
+        };
+        (state,code,true)
+    }
+}
+
+impl Group {
+    /// Revocation cannot cancel UNKNOWN construction as queued work. Reconcile
+    /// the retained native ticket against the actual scheduler before teardown.
+    pub(super) fn runtime_drain_creation(&mut self) {
+        let Some(req)=self.pending else{return;};
+        loop {
+            let result=try_scheduler(|scheduler|{
+                let d02=unsafe{&mut *addr_of_mut!(D02)};
+                let state=d02.query(req.caller,req.request_id).map_err(|_|())?;
+                let state=if state==d02::State::Unknown {
+                    let a=self.runtime.admission.ok_or(())?;
+                    if a.started.request!=req{return Err(());}
+                    d02.complete_started(a.started,d02::Completion{outcome:a.outcome,completed_ns:a.completed_ns},now_ns(),|ticket,completion|{
+                        if ticket.request!=req{return Err(Error::Stale);}
+                        match completion.outcome {
+                            d02::Outcome::Created(actor) if actor==self.child.actor && scheduler.thread_affinity(self.child_key())==Ok(1<<GROUP_CPU)=>Ok(()),
+                            d02::Outcome::NoEffect if scheduler.thread_affinity(self.child_key()).is_err()=>Ok(()),
+                            _=>Err(Error::Stale),
+                        }
+                    }).map_err(|_|())?
+                }else{state};
+                match state {
+                    d02::State::Queued=>{
+                        d02.cancel_queued(req.caller,req.request_id,now_ns(),|r|{
+                            if *r==req && scheduler.thread_affinity(self.child_key()).is_err(){Ok(())}else{Err(Error::Stale)}
+                        }).map_err(|_|())?;
+                    },
+                    d02::State::Created(actor) if actor==self.child.actor=>{
+                        if scheduler.thread_affinity(self.child_key())!=Ok(1<<GROUP_CPU){return Err(());}
+                        self.receipt=Some(ChildReceipt{request_id:req.request_id,digest:req.digest,terminal:None});
+                    },
+                    d02::State::Rejected=>{},
+                    _=>return Err(()),
+                }
+                self.pending=None;self.runtime.admission=None;Ok(())
+            });
+            if result==Some(Ok(())){break;}
+            // Unknown effects remain in their original protected custody.
+            poll_later();
+        }
+    }
+}

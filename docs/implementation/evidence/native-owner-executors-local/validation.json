@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "status": "LOCAL_CANDIDATE_NATIVE_VALIDATION_PENDING",
+  "baseline_commit": "91d2883bf7551dc92e82d233546441c47eed5c8e",
+  "branch": "work/v0303-native-owner-executors-20261210",
+  "source_state": "LOCAL_WORKTREE_SNAPSHOT",
+  "source_delta_manifest": "source-delta-sha256.json",
+  "source_delta_manifest_sha256": "98679bd4a0a252d166ac65e9116ea1e8b883dc6475553fe3b1f452acbf29c7a2",
+  "changed_source_files": 49,
+  "host_tests": {
+    "status": "PASS",
+    "tests": 77,
+    "receipt": "host-tests.json",
+    "log": "host-tests.log",
+    "log_sha256": "4d57a9410bad36f635c999bcb133e82e88ce98a106b7fd9373de7651f36e60ff"
+  },
+  "provider": {
+    "status": "AARCH64_OBJECT_COMPILE_PASS",
+    "receipt": "provider-compile.json",
+    "strong_definitions": [
+      "GetRuntimeOwner",
+      "GetJitOwner",
+      "ExpectedRuntimeIdentity"
+    ],
+    "linked_native_program": false,
+    "guest_execution": false
+  },
+  "fixtures": {
+    "jit": {
+      "status": "COMPILE_AND_LINK_PASS",
+      "receipt": "jit-compile.json",
+      "source_sha256": "e8e68a9049d111f3d106825619a444c50495e9bd60565264032e67d52fd95915",
+      "elf_sha256": "b2fc6a2ad2db283d9d0cd7fdc4465ea77618c7ae0922626681f2e389ff91d55d",
+      "elf_bytes": 5520,
+      "static_success_svc_sites": 13,
+      "assertion_phases": 17,
+      "guest_execution": false
+    },
+    "runtime-fork": {
+      "status": "COMPILE_AND_LINK_PASS",
+      "receipt": "runtime-fork-compile.json",
+      "source_sha256": "1fdbbced5a3a4693297419a678e465e2501d35744de85dcb73e78ea6da432532",
+      "elf_sha256": "a566b6f80eb87f275475037c01f2857ebb5ded744a059ecfeb3a96617d359aa6",
+      "elf_bytes": 12992,
+      "static_success_svc_sites": 17,
+      "assertion_phases": 14,
+      "guest_execution": false
+    },
+    "runtime-thread": {
+      "status": "COMPILE_AND_LINK_PASS",
+      "receipt": "runtime-thread-compile.json",
+      "source_sha256": "f61a649ca007115b294ed5b4c1b6f3fd93c7635bd015d52b1978fb9800984a65",
+      "elf_sha256": "4c9359e90bad5718bc927c78fba867c981267bb9e49d8d258893cbcb08edaecc",
+      "elf_bytes": 21632,
+      "static_success_svc_sites": 24,
+      "assertion_phases": 14,
+      "guest_execution": false
+    }
+  },
+  "rust_kernel_build": "NOT_RUN",
+  "rust_behavior_tests": "NOT_RUN",
+  "rustfmt": "NOT_RUN",
+  "native_qemu_cases": {
+    "jit": "NOT_RUN",
+    "runtime-fork": "NOT_RUN",
+    "runtime-thread": "NOT_RUN"
+  },
+  "full_v8_jit": "NOT_RUN",
+  "content_shell": "NOT_RUN",
+  "formal_design_files_changed": false,
+  "formal_gates_promoted": false,
+  "publication": {
+    "pushed": false,
+    "actions_started": false,
+    "pull_request_created": false,
+    "blocker": "Automatic approval review rejected public-source publication; repository ownership verified, explicit user authorization for this payload still required."
+  },
+  "limits": {
+    "feature": "v0303-native-owner-trial",
+    "default_enabled": false,
+    "execution_model": "STATIC_SELF_CONTAINED",
+    "contexts_per_group": 2,
+    "child_slots_per_boot": 1,
+    "fd_max": 16,
+    "pipe_max": 8,
+    "dynamic_vm_data_pages_max": 8,
+    "jit_objects_max": 32,
+    "jit_completion_receipts_max": 64
+  },
+  "remaining_scope": [
+    "Native Rust build and execution evidence",
+    "General simultaneous multi-CPU preemption/stop",
+    "Live V8 safepoint/stack/callback code retirement",
+    "Dynamic RuntimeBundle/PT_TLS/libc closure",
+    "Dynamic VM fork/COW and general exec",
+    "Full file/socket/IPC and browser resource profiles",
+    "Normal multi-process content_shell"
+  ]
+}

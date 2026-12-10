@@ -225,7 +225,14 @@ def compile_linux(clang, linker, output):
     return parsed, commands, workload_contract(raw, parsed)
 
 
-def prepare(output, clang, rustc):
+def prepare(output, clang, rustc, *, workload=None):
+    """Prepare this fixture, or an explicitly supplied native trial workload.
+
+    Alternate workloads are in-process trusted code supplied by a separate
+    driver, never loaded from a receipt, path, or user-controlled module name.
+    The default program, counters and verifier remain this module's original
+    Linux VM workload. Each alternate program owns its separate contract.
+    """
     output, clang, rustc = output.absolute(), clang.absolute(), rustc.absolute()
     require(clang.is_file() and os.access(clang, os.X_OK), "clang is not executable")
     require(rustc.is_file() and os.access(rustc, os.X_OK), "rustc is not executable")
@@ -271,7 +278,9 @@ def prepare(output, clang, rustc):
             (catalog / "business-package.elf").write_bytes(native_bytes)
             message = b"CYX/STARTUP-BUSINESS-PACKAGE/v1" + sha256(config).digest() + sha256(native_bytes).digest()
             (catalog / "business-package.sig").write_bytes(sign("native-business", message))
-            linux_elf, commands, workload = compile_linux(clang, linker, catalog / "linux-process.elf")
+            compiler = compile_linux if workload is None else workload.compile
+            linux_elf, commands, workload_contract_value = compiler(
+                clang, linker, catalog / "linux-process.elf")
             linux_bytes = (catalog / "linux-process.elf").read_bytes()
             binding = sha256(config).digest() + sha256(linux_bytes).digest()
             (catalog / "linux-process-to-sign.bin").write_bytes(LINUX_LABEL + binding)
@@ -280,6 +289,7 @@ def prepare(output, clang, rustc):
             (catalog / "business-task-services.bin").write_bytes(grant)
             message = b"CYX/STARTUP-BUSINESS-TASK-SERVICES/v1" + binding + grant
             (catalog / "business-task-services.sig").write_bytes(sign("linux-task-services", message))
+            extra_inputs = {} if workload is None else workload.prepare_catalog(catalog)
         genesis_report = genesis.generate_image(output / "seed.raw", catalog=catalog,
                                                 public_key=output / "bootstrap-public.bin")
     finally:
@@ -289,24 +299,31 @@ def prepare(output, clang, rustc):
             else:
                 os.environ[name] = value
     receipt = {
-        "schema_version": 1, "kind": "ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT",
-        "feature": FEATURE, "guest_execution": False, "production_authority": False,
+        "schema_version": 1,
+        "kind": "ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT" if workload is None else workload.input_kind,
+        "feature": FEATURE if workload is None else workload.feature,
+        "guest_execution": False, "production_authority": False,
         "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
         "public_key_hex": PUBLIC_KEY.hex(), "lifecycle_signature": "NOT_CREATED",
         "catalog": str(catalog), "linux_elf": linux_elf, "elf_commands": commands,
-        "workload_contract": workload,
+        "workload_contract": workload_contract_value,
         "signature_checks": proofs, "genesis": genesis_report,
         "tools": {"clang": {"path": str(clang), **identity(clang)},
                   "rustc": {"path": str(rustc), **identity(rustc)},
                   "linker": {"path": str(linker), **identity(linker)}},
         "source_sha256": {str(path.relative_to(ROOT)): identity(path)["sha256"] for path in (
-            Path(__file__).resolve(), ROOT / "tools/fixtures/v0303-linux-process.S",
+            Path(__file__).resolve(),
+            ROOT / "tools/fixtures/v0303-linux-process.S" if workload is None else workload.source,
             ROOT / "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
             ROOT / "crates/kernel-core/src/security/network/tls_deadline.rs",
             ROOT / "tools/v020_task_vm_fixture.py", ROOT / "tools/fixtures/v020-task-vm.S")},
         "outputs": {str(path.relative_to(output)): identity(path)
                     for path in sorted(catalog.iterdir()) if path.is_file()},
     }
+    if workload is not None:
+        receipt["native_inputs"] = extra_inputs
+        receipt["source_sha256"].update({str(path.relative_to(ROOT)): identity(path)["sha256"]
+                                         for path in workload.extra_sources})
     (output / "prepare.json").write_text(json.dumps(receipt, indent=2) + "\n")
     return receipt
 
@@ -391,7 +408,7 @@ def freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline):
         qmp.deadline = previous
 
 
-def run(qemu_binary, kernel, fixture, output, timeout=30):
+def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
     from transport import FrameDecoder
@@ -404,9 +421,10 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     output.mkdir()
     catalog = fixture / "catalog"
     prepared = json.loads((fixture / "prepare.json").read_text())
-    require(prepared["kind"] == "ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT",
+    require(prepared["kind"] == ("ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT"
+                                  if workload is None else workload.input_kind),
             "expected a separate native process test fixture")
-    source = ROOT / "tools/fixtures/v0303-linux-process.S"
+    source = ROOT / "tools/fixtures/v0303-linux-process.S" if workload is None else workload.source
     require(prepared["source_sha256"][str(source.relative_to(ROOT))] == identity(source)["sha256"],
             "workload source changed after fixture preparation")
     for name in ("linux-process.elf", "linux-process.sig", "offline-config.bin"):
@@ -417,7 +435,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     require(parsed["kind"] == 2 and parsed["machine"] == 183,
             "this fixed-address evidence reader requires a non-KASLR AArch64 kernel")
     linux_bytes = (catalog / "linux-process.elf").read_bytes()
-    expected_workload = workload_contract(linux_bytes, decode(linux_bytes))
+    contract_reader = workload_contract if workload is None else workload.contract
+    expected_workload = contract_reader(linux_bytes, decode(linux_bytes))
     # JSON keys are strings after loading; normalize the independently derived
     # contract before comparing it with the signed fixture's preparation log.
     require(prepared.get("workload_contract") == json.loads(json.dumps(expected_workload)),
@@ -427,6 +446,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     require(config in elf, "kernel does not embed the exact signed fixture configuration")
     verify_signature(PUBLIC_KEY, LINUX_LABEL + sha256(config).digest() + sha256(linux_bytes).digest(),
                      (catalog / "linux-process.sig").read_bytes())
+    if workload is not None:
+        workload.validate_inputs(catalog, prepared, elf)
     report_location = symbol(elf, REPORT_SYMBOL, [segment for segment in parsed["segments"]
                                                 if segment["type"] == 1])
     require(report_location["size"] == REPORT_BYTES, "unexpected protected report extent")
@@ -437,6 +458,13 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
         segment for segment in parsed["segments"] if segment["type"] == 1])
     require(unmap_diagnostic_location["size"] == UNMAP_DIAGNOSTIC_BYTES,
             "unexpected unmap diagnostic symbol extent")
+    extra_locations = {}
+    if workload is not None:
+        for name, (export, extent) in workload.extra_reports.items():
+            location = symbol(elf, export, [segment for segment in parsed["segments"]
+                                            if segment["type"] == 1])
+            require(location["size"] == extent, "unexpected native owner report extent: " + name)
+            extra_locations[name] = location
     seed_report = genesis.verify_image(fixture / "seed.raw", catalog=catalog,
                                        public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -444,10 +472,11 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--no-clobber",
                     str(fixture / "seed.raw"), str(disk)], check=True)
     result = {
-        "schema_version": 1, "kind": "NATIVE_QEMU_PROTECTED_LINUX_PROCESS",
+        "schema_version": 1, "kind": ("NATIVE_QEMU_PROTECTED_LINUX_PROCESS"
+                                        if workload is None else workload.run_kind),
         "status": "FAIL", "guest_execution": False, "production_acceptance": False,
         "qemu_started": False, "qmp_transport": "owned_stdio_pipes",
-        "control_plane": "UNVERIFIED", "feature": FEATURE,
+        "control_plane": "UNVERIFIED", "feature": FEATURE if workload is None else workload.feature,
         "kernel": {"path": str(kernel), **identity(kernel)},
         "qemu": {"path": str(qemu_binary), **identity(qemu_binary),
                  "version": subprocess.check_output([str(qemu_binary), "--version"],
@@ -458,8 +487,13 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
         "seed": seed_report, "report_location": report_location,
         "diagnostic_location": diagnostic_location,
         "unmap_diagnostic_location": unmap_diagnostic_location,
-        "timeout_seconds": timeout, "judge_sha256": identity(Path(__file__).resolve())["sha256"],
+        "timeout_seconds": timeout,
+        "judge_sha256": identity(Path(__file__).resolve() if workload is None else workload.judge_file)["sha256"],
     }
+    if workload is not None:
+        result["native_inputs"] = prepared["native_inputs"]
+        result["extra_report_locations"] = extra_locations
+    extra_captures = {}
     raw_serial, serial = bytearray(), bytearray()
     decoder = FrameDecoder()
     proc = sock = qmp = None
@@ -501,6 +535,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
             diagnostic_read()
             result["last_report"] = dict(zip(REPORT_FIELDS,
                                              struct.unpack("<12Q", raw), strict=True))
+            for name, location in extra_locations.items():
+                extra_captures[name] = capture("native-" + name + ".bin", location)
             # snapshot is called only after QMP stop. This independent bounded
             # observation never replaces the report/72-byte D01 diagnostic or
             # changes any success counter, budget or conservative-close test.
@@ -550,7 +586,10 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
                     stable = freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
                     require(struct.unpack_from("<5Q", stable) == struct.unpack_from("<5Q", observed),
                             "protected process identity/state changed during UART capture")
-                    result["report"] = verify_report(stable)
+                    report_reader = verify_report if workload is None else workload.verify_report
+                    result["report"] = report_reader(stable)
+                    if workload is not None:
+                        result["native_reports"] = workload.verify_extra(extra_captures, result["report"])
                     control = rows(serial.decode("utf-8", errors="replace").splitlines(),
                                    "CYXIA_CONTROL_PLANE")
                     require(control == [(0, 0, result["report"]["generation"])],

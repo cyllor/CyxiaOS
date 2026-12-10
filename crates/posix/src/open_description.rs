@@ -315,6 +315,25 @@ impl OpenDescriptions {
         handle: Handle,
         kind: u8,
     ) -> Result<Option<Released>, Errno> {
+        self.release_with_filesystem(Some(fs), handle, kind)
+    }
+
+    /// Native runtime pipe/IPC teardown does not instantiate a second file
+    /// service. A file-backed entry must use its actual filesystem owner.
+    #[cfg(feature = "native-owner-trial")]
+    pub(crate) fn release_without_filesystem(
+        &self,
+        handle: Handle,
+    ) -> Result<Option<Released>, Errno> {
+        self.release_with_filesystem(None, handle, 0)
+    }
+
+    fn release_with_filesystem(
+        &self,
+        mut fs: Option<&mut FileSystem>,
+        handle: Handle,
+        kind: u8,
+    ) -> Result<Option<Released>, Errno> {
         let mut table = self.inner.borrow_mut();
         let entry = *table.entry(handle)?;
         let class_refs = match kind {
@@ -326,13 +345,22 @@ impl OpenDescriptions {
         if class_refs == 0 {
             return Err(Errno::Badf);
         }
+        if fs.is_none()
+            && matches!(entry.value.ok_or(Errno::Badf)?.object,
+                Object::File(_) | Object::Directory { .. })
+        {
+            return Err(Errno::Access);
+        }
         if entry.references == 1 {
             let description = entry.value.ok_or(Errno::Badf)?;
             match description.object {
                 Object::File(inode) => {
-                    fs.notify_close(Some(inode), description.flags & 3 != super::O_RDONLY)?
+                    fs.as_mut().ok_or(Errno::Access)?.notify_close(
+                        Some(inode), description.flags & 3 != super::O_RDONLY)?
                 }
-                Object::Directory { inode, .. } => fs.notify_close(inode, false)?,
+                Object::Directory { inode, .. } => {
+                    fs.as_mut().ok_or(Errno::Access)?.notify_close(inode, false)?
+                },
                 _ => {}
             }
         }
@@ -342,7 +370,7 @@ impl OpenDescriptions {
                 inode: Some(inode), ..
             } = entry.value.ok_or(Errno::Badf)?.object
         {
-            fs.unpin(inode)?;
+            fs.as_mut().ok_or(Errno::Access)?.unpin(inode)?;
         }
         if kind == 1 {
             table.entries[handle.slot].staged -= 1;

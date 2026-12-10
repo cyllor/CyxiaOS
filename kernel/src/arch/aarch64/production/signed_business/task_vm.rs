@@ -27,6 +27,9 @@ use zeroize::Zeroize;
 
 #[path = "task_vm/backing.rs"]
 mod backing;
+#[cfg(feature = "v0303-native-owner-trial")]
+#[path = "task_vm/jit.rs"]
+pub(in super::super) mod jit;
 #[cfg(feature = "v0303-linux-vm-trial")]
 #[path = "task_vm/linux.rs"]
 pub(super) mod linux;
@@ -106,6 +109,7 @@ struct Mapping {
     // page. Each alias here holds only its own Mapping reference.
     shared: bool,
     write: bool,
+    execute: bool,
     // A PROT_NONE mapping keeps its physical responsibility and contents.
     // Visibility of the leaf is independent of ownership of the backing.
     present: bool,
@@ -116,7 +120,7 @@ impl Mapping {
         if !self.present {
             return Ok(0);
         }
-        mmu::encode_user_leaf(PhysAddr(self.frame.address), self.write, false)
+        mmu::encode_user_leaf(PhysAddr(self.frame.address), self.write, self.execute)
             .map_err(|_| SvcError::Conflict)
     }
 }
@@ -221,6 +225,8 @@ pub(super) struct Vm {
     used: usize,
     pending_unmap: Option<PendingUnmap>,
     pending_protect: Option<PendingProtect>,
+    #[cfg(feature = "v0303-native-owner-trial")]
+    jit: jit::State,
     retiring: bool,
     retirement_key: Option<u64>,
     retirement_invalidated: bool,
@@ -495,7 +501,7 @@ fn publish_leaf(entry: &mut Entry<'_>, mapping: Mapping, asid: u8) -> Result<(),
     if entry.read() != 0 || unsafe { direct_leaf(address)?.read_volatile() } != 0 {
         return Err(SvcError::Conflict);
     }
-    let leaf = mmu::encode_user_leaf(PhysAddr(address), mapping.write, false)
+    let leaf = mmu::encode_user_leaf(PhysAddr(address), mapping.write, mapping.execute)
         .map_err(|_| SvcError::Unauthorized)?;
     // The table's FrameMeta pin and temporary write window remain held.
     // The data frame has no high alias; this leaf is UXN/PXN/non-global.
@@ -670,6 +676,8 @@ impl Vm {
             used: 0,
             pending_unmap: None,
             pending_protect: None,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            jit: jit::State::new(),
             retiring: false,
             retirement_key: None,
             retirement_invalidated: false,
@@ -1141,6 +1149,7 @@ impl Vm {
                     owned: true,
                     shared: false,
                     write: flags == 2,
+                    execute: false,
                     present: true,
                 };
                 self.tables
@@ -1212,6 +1221,10 @@ impl Vm {
         }
         let region = self.regions[index].unwrap();
         let range = managed(region.range(offset, pages, PAGE as u64))?;
+        #[cfg(feature = "v0303-native-owner-trial")]
+        if self.jit_overlaps(self.base + (region.start() + range.start) * PAGE as u64, len) {
+            return Err(Errno::Auth);
+        }
         // Reserve all extent-split metadata before any PTE is cleared. While
         // this unmap is pending, no other operation may change VA ownership.
         let remaining = managed(region.removed(range.clone()))?;
@@ -1810,6 +1823,7 @@ impl Vm {
                 owned: false,
                 shared,
                 write: protection.writable(),
+                execute: false,
                 present: true,
             };
             self.tables
@@ -1839,6 +1853,8 @@ impl Vm {
             return Ok(());
         }
         self.retiring = true;
+        #[cfg(feature = "v0303-native-owner-trial")]
+        self.jit_drain_retirement()?;
         if let Err(error) = self.advance_protect() {
             // A completed permission refusal is recorded for exact replay.
             // It has already released its transition pins; exit may proceed.
@@ -1940,6 +1956,8 @@ impl Vm {
             self.finish_execution_fence(key)?;
             self.retirement_key = None;
             self.retired = true;
+            #[cfg(feature = "v0303-native-owner-trial")]
+            self.jit_observe_retired();
             Ok(())
         }))
     }

@@ -22,6 +22,10 @@ impl Vm {
         self.preflight_budget(VmUsage::ZERO)?;
         managed(self.validate_leaves())?;
         let region = self.regions[slot].ok_or(Errno::Stale)?;
+        #[cfg(feature = "v0303-native-owner-trial")]
+        if self.jit_overlaps(self.base + (region.start() + first) * PAGE as u64,
+            (end - first) * PAGE as u64)
+        { return Err(Errno::Auth); }
         if let Some(lease) = self.backing_leases[slot].filter(|_| protection.readable()) {
             managed(
                 self.backings

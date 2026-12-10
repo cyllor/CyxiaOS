@@ -97,9 +97,24 @@ impl Process {
         })
     }
 
+    #[cfg(feature = "v0303-native-owner-trial")]
+    pub(super) fn qualified_package(&self) -> VerifiedLinuxPackage {
+        self.registration.qualified_package()
+    }
+
     pub(super) fn authenticate_stop(&self, space: Space, captured_root: u64) -> bool {
         captured_root == self.root_asid
             && self.registration.authenticate(space.actor, captured_root) == Some(self.binding)
+    }
+
+    /// VM requests from the native-owner endpoint and ordinary Linux syscalls
+    /// share this one monotonic owner namespace. A pending endpoint stores the
+    /// returned key once and never reallocates it while resuming.
+    pub(super) fn allocate_vm_request_id(&mut self) -> Result<u64, LinuxError> {
+        let request_id = self.request_id.checked_add(1).ok_or(LinuxError::NoMemory)?;
+        self.request_id = request_id;
+        write(11, request_id);
+        Ok(request_id)
     }
 
     pub(super) fn pending(&self) -> bool {
@@ -143,12 +158,10 @@ impl Process {
                 RunState::Exited
             }
             Ok(Dispatch::LinuxVm(call)) => {
-                let Some(request_id) = self.request_id.checked_add(1) else {
+                let Ok(request_id) = self.allocate_vm_request_id() else {
                     self.close();
                     return RunState::Exited;
                 };
-                self.request_id = request_id;
-                write(11, request_id);
                 let result = vm.linux_vm(space, deadline_ns, request_id, call);
                 observe_vm(1, &result);
                 match result {

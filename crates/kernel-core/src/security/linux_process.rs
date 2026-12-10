@@ -29,6 +29,13 @@ impl Registration {
         })
     }
 
+    /// Reuse the original catalog proof while the native owner stages a child.
+    /// This token does not install a root, scheduler record or sandbox.
+    #[cfg(feature = "v0303-native-owner-trial")]
+    pub const fn qualified_package(&self) -> VerifiedLinuxPackage {
+        self.package
+    }
+
     pub const fn package_digest(&self) -> [u8; 32] {
         self.package.digest()
     }

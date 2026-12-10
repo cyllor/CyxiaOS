@@ -141,7 +141,7 @@ def harness_source():
     return result
 
 
-def execute(source, name, filters=()):
+def execute(source, name, filters=(), features=(), extra_inputs=()):
     rustc = Path(os.environ.get("RUSTC", str(RUST_BIN / "rustc")))
     if not rustc.is_absolute():
         raise ValueError("RUSTC must be one absolute executable path")
@@ -156,6 +156,8 @@ def execute(source, name, filters=()):
         version = subprocess.run([rustc, "-vV"], cwd=ROOT, env=env(), capture_output=True,
                                  text=True, timeout=30)
         command = [rustc, "--edition=2024", "--test", str(path), "-o", str(binary)]
+        for feature in features:
+            command.extend(["--cfg", f'feature="{feature}"'])
         compiled = subprocess.run(command, cwd=ROOT, env=env(), capture_output=True,
                                   text=True, timeout=120)
         run_command = [str(binary), "--test-threads=1", *filters]
@@ -175,7 +177,7 @@ def execute(source, name, filters=()):
                 CORE / "security/memory/process_owner.rs", CORE / "security/memory/vm_capacity.rs",
                 CORE / "security/memory/mapped_backing.rs", NATIVE.parent / "task_vm/backing.rs",
                 TEMPLATE, Path(__file__), ROOT / "tools/doctor.py",
-            )
+            ) + tuple(extra_inputs)
             receipt = {
                 "kind": "HOST_ACTUAL_NATIVE_VM_WITH_COUNTED_EFFECT_SEAMS",
                 "guest_execution": False,
@@ -186,6 +188,7 @@ def execute(source, name, filters=()):
                 "prepare_method_executed": False,
                 "fixed_root_sealing_executed": False,
                 "linux_process_feature_enabled": False,
+                "enabled_feature_cfgs": list(features),
                 "continuation_metadata_constant_extracted_for_disabled_feature": True,
                 "pte_markers_are_sparse_host_seams": True,
                 "fault_method_executed_with_counted_seams": result is not None and not filters,

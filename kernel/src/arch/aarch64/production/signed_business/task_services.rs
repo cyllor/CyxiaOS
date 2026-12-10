@@ -16,6 +16,12 @@ use cyxia_kernel_core::{
 #[cfg(feature = "v0303-linux-process-trial")]
 #[path = "task_services/linux_process.rs"]
 mod linux_process;
+#[cfg(feature = "v0303-native-owner-trial")]
+#[path = "task_services/native_runtime.rs"]
+pub(super) mod native_runtime;
+#[cfg(feature = "v0303-native-owner-trial")]
+#[path = "task_services/native_owner.rs"]
+mod native_owner;
 #[path = "task_services/owner_context.rs"]
 pub(super) mod owner_context;
 #[path = "task_services/tlb_requests.rs"]
@@ -27,7 +33,12 @@ pub(in super::super) const BBM_PROTECTED_BYTES: usize = vm::BBM_PROTECTED_BYTES;
 pub(in super::super) const LOCK_TICKET_PROTECTED_BYTES: usize = vm::LOCK_TICKET_PROTECTED_BYTES;
 pub(in super::super) const OWNER_CONTEXT_METADATA_BYTES: usize = owner_context::METADATA_BYTES
     + tlb_requests::METADATA_BYTES
-    + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>();
+    + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>()
+    + NATIVE_OWNER_METADATA_BYTES;
+#[cfg(feature = "v0303-native-owner-trial")]
+const NATIVE_OWNER_METADATA_BYTES: usize = native_runtime::METADATA_BYTES + native_owner::METADATA_BYTES + vm::jit::METADATA_BYTES;
+#[cfg(not(feature = "v0303-native-owner-trial"))]
+const NATIVE_OWNER_METADATA_BYTES: usize = 0;
 pub(in super::super) const GROUP_CPU: usize = 2;
 pub(super) const CHILD_ASID: u8 = 0xB4;
 const OWNER_ASID: u8 = 0xB0 + GROUP_CPU as u8;
@@ -57,6 +68,8 @@ pub(super) struct Grant {
     pub(super) child_budget_ns: u64,
     owned_pages: u16,
     vm_pages: u16,
+    #[cfg(feature = "v0303-native-owner-trial")]
+    owner_runtime: cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime,
 }
 
 pub(super) fn qualify(
@@ -87,6 +100,13 @@ pub(super) fn qualify(
         child_budget_ns,
         owned_pages,
         vm_pages: vm_pages as u16,
+        #[cfg(feature = "v0303-native-owner-trial")]
+        owner_runtime: startup_catalog::qualify_native_owner_runtime(
+            config,
+            startup_catalog::qualify_linux_package(config, digest, LINUX_SIGNATURE)
+                .map_err(|_| Error::Denied)?,
+            LINUX_PACKAGE,
+        ).map_err(|_| Error::Denied)?,
     })
 }
 
@@ -306,6 +326,8 @@ struct Join {
 }
 
 pub(super) struct Group {
+    #[cfg(feature = "v0303-native-owner-trial")]
+    native_owner: native_owner::State,
     grant: Grant,
     owner: Space,
     child: Space,
@@ -321,6 +343,8 @@ pub(super) struct Group {
     foreground: Option<owner_context::Activation>,
     #[cfg(feature = "v0303-linux-process-trial")]
     linux: linux_process::Process,
+    #[cfg(feature = "v0303-native-owner-trial")]
+    runtime: &'static mut native_runtime::State,
 }
 
 #[unsafe(link_section = ".bss.sec_n")]
@@ -395,8 +419,14 @@ pub(super) fn prepare(
         },
         backing: addr_of_mut!(CHILD_BACKING),
         layout: Layout {
+            #[cfg(not(feature = "v0303-native-owner-trial"))]
             image,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            image: root_layout.image,
+            #[cfg(not(feature = "v0303-native-owner-trial"))]
             stack_top,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            stack_top: root_layout.stack_top,
             child: None,
             anonymous: None,
             #[cfg(cyxia_file_owner_package)]
@@ -467,9 +497,13 @@ pub(super) fn prepare(
         }
         vm
     };
+    #[cfg(feature = "v0303-native-owner-trial")]
+    let runtime = native_runtime::prepare(grant.owner_runtime, owner)?;
     // SAFETY: only CPU0 initializes GROUP before publishing the epoch.
     unsafe {
         addr_of_mut!(GROUP).write(core::mem::MaybeUninit::new(Group {
+            #[cfg(feature = "v0303-native-owner-trial")]
+            native_owner: native_owner::State::new(),
             grant,
             owner,
             child,
@@ -485,6 +519,8 @@ pub(super) fn prepare(
             foreground: None,
             #[cfg(feature = "v0303-linux-process-trial")]
             linux,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            runtime,
         }));
     }
     GROUP_PREPARED.store(true, Ordering::Release);
@@ -527,20 +563,25 @@ pub(super) fn prepare_child(
     // SAFETY: the parent root and grant were staged by this CPU, and the
     // EPOCH is closed to every secondary until this child image is sealed.
     let group = unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() };
+    let binding = fixed_tables::Binding {
+        actor: group.child.actor,
+        epoch,
+        slot: GROUP_CPU,
+        asid: CHILD_ASID,
+    };
+    #[cfg(not(feature = "v0303-native-owner-trial"))]
     let (context, tables) = stage_package(
-        group.child.backing,
-        package,
-        group.child.layout,
-        &[],
-        fixed_tables::Binding {
-            actor: group.child.actor,
-            epoch,
-            slot: GROUP_CPU,
-            asid: CHILD_ASID,
-        },
+        group.child.backing, package, group.child.layout, &[], binding,
+    )?;
+    #[cfg(feature = "v0303-native-owner-trial")]
+    let (context, tables) = stage_pie_with_stack(
+        group.child.backing, LINUX_PACKAGE, package.linux.digest(),
+        group.child.layout, &[], binding, true,
     )?;
     group.child_context = context;
     group.child.tables = Some(tables);
+    #[cfg(feature = "v0303-native-owner-trial")]
+    group.runtime_child_staged();
     GROUP_READY.store(epoch, Ordering::Release);
     Ok(())
 }
@@ -587,7 +628,12 @@ impl Group {
         context: &user::Context,
     ) -> Result<(), SvcError> {
         let (binding, cpu, generation) = owner_context::authorize(self.owner.actor)?;
-        if self.owner_context != core::ptr::from_ref(context).cast_mut()
+        let expected_context = self.owner_context == core::ptr::from_ref(context).cast_mut();
+        #[cfg(feature = "v0303-native-owner-trial")]
+        let expected_context = expected_context || self.runtime_thread_context(context);
+        #[cfg(feature = "v0303-native-owner-trial")]
+        if !self.runtime_is_installed() || !self.vm.jit_allows_entry(self.runtime_current_actor()) { return Err(SvcError::Busy); }
+        if !expected_context
             || !binding.matches(self.owner.actor, tables.address(), u16::from(tables.asid()))
         {
             return Err(SvcError::Stale);
@@ -599,9 +645,10 @@ impl Group {
         &mut self,
         context: &user::Context,
     ) -> Result<(), SvcError> {
-        if self.owner_context != core::ptr::from_ref(context).cast_mut() {
-            return Err(SvcError::Stale);
-        }
+        let expected_context = self.owner_context == core::ptr::from_ref(context).cast_mut();
+        #[cfg(feature = "v0303-native-owner-trial")]
+        let expected_context = expected_context || self.runtime_thread_context(context);
+        if !expected_context { return Err(SvcError::Stale); }
         let (_, cpu, generation) = owner_context::authorize(self.owner.actor)?;
         self.vm.observe_stopped(cpu, generation)
     }
@@ -645,6 +692,16 @@ impl Group {
         deadline_ns: u64,
         captured_root: u64,
     ) -> RunState {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        {
+            self.runtime_parent_turn();
+            if let Some(state) = self.native_owner_call(context, captured_root, deadline_ns) {
+                return state;
+            }
+            if let Some(state) = self.runtime_syscall(context, captured_root, deadline_ns) {
+                return state;
+            }
+        }
         #[cfg(feature = "v0303-linux-process-trial")]
         {
             let _ = sleeping_until;
@@ -987,6 +1044,16 @@ impl Group {
     }
 
     pub(super) fn wake(&mut self) {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        {
+            self.runtime_wake();
+            for (actor,key) in [(self.owner.actor,thread(GROUP_CPU,self.owner.actor.generation)),(self.child.actor,self.child_key())] {
+                if !self.native_owner_pending(actor) {continue;}
+                if let Some(result) = try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns())) {
+                    result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                }
+            }
+        }
         #[cfg(feature = "v0303-linux-process-trial")]
         if self.linux.pending() {
             let key = thread(GROUP_CPU, self.owner.actor.generation);
@@ -1054,6 +1121,8 @@ impl Group {
         exec: signed_exec_trap::Execution,
         deadline: u64,
     ) -> (RunState, i32, bool) {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        { return self.runtime_drive_child(exec, deadline); }
         if !self.has_child() || self.child_sleep.is_some() {
             fatal(BUSINESS_FAULT);
         }
@@ -1106,6 +1175,19 @@ impl Group {
         context: &mut user::Context,
         deadline_ns: u64,
     ) -> Option<RunState> {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        {
+            self.runtime_parent_turn();
+            if let Some(state) = self.resume_native_owner(context, deadline_ns) {
+                return Some(state);
+            }
+            if let Some(state) = self.runtime_resume_wait(context, deadline_ns) {
+                return Some(state);
+            }
+            if let Some(state) = self.runtime_deliver_signal(context) {
+                return Some(state);
+            }
+        }
         self.linux
             .resume(self.owner, context, &mut self.vm, deadline_ns)
     }
@@ -1143,6 +1225,8 @@ impl Group {
     }
 
     pub(super) fn retire_child(&mut self, code: i32) {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        self.runtime_retire_child();
         let key = self.child_key();
         self.disconnect_child();
         loop {
@@ -1165,6 +1249,8 @@ impl Group {
     }
 
     pub(super) fn retire(&mut self) {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        self.runtime_drain_creation();
         #[cfg(feature = "v0303-linux-process-trial")]
         self.linux.close();
         if self.has_child() {
@@ -1179,6 +1265,8 @@ impl Group {
                 .cancel_queued(req.caller, req.request_id, now_ns(), |_| Ok(()))
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
         }
+        #[cfg(feature = "v0303-native-owner-trial")]
+        self.runtime_retire();
         self.vm.retire();
         #[cfg(feature = "v0303-linux-process-trial")]
         self.linux.vm_retired(&self.vm);

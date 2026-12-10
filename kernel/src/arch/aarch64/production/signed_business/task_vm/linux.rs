@@ -45,6 +45,12 @@ fn backing_errno(error: LinuxError) -> Errno {
 
 #[allow(dead_code)]
 impl Vm {
+    #[cfg(feature = "v0303-native-owner-trial")]
+    pub(in super::super) fn linux_request_retained(&self, request_id: u64) -> bool {
+        self.pending_unmap.is_some_and(|p| p.receipt.id == request_id)
+            || self.pending_protect.is_some_and(|p| p.receipt.id == request_id)
+    }
+
     /// All arguments come from a stopped, authenticated Linux registration.
     /// Call decoding alone is insufficient; this checks the exact native space
     /// and current epoch before touching request IDs or allocating resources.
@@ -92,6 +98,15 @@ impl Vm {
                 Err(Errno::Again) => Ok(Outcome::Pending),
                 Err(error) => Err(errno(error)),
             };
+        }
+        // Completed receipts and accepted continuations keep their original
+        // meaning. The JIT exclusion gate applies only to a new VM mutation.
+        #[cfg(feature = "v0303-native-owner-trial")]
+        match call {
+            linux_vm::Call::Munmap { address, length }
+            | linux_vm::Call::Mprotect { address, length, .. }
+                if self.jit_overlaps(address, length) => return Err(LinuxError::Access),
+            _ => {}
         }
         match call {
             linux_vm::Call::Mmap {

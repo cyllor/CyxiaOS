@@ -29,6 +29,9 @@ struct Request {
     active: AtomicU64,
     last_completed: AtomicU64,
     targets: AtomicU64,
+    // 0: descriptor invalidation; 1: subsequent code publication. The key
+    // binds this phase so a prior TLB receipt cannot count as an I-cache ACK.
+    publication: AtomicU64,
     lanes: [Lane; CPUS],
 }
 impl Request {
@@ -36,6 +39,7 @@ impl Request {
         active: AtomicU64::new(0),
         last_completed: AtomicU64::new(0),
         targets: AtomicU64::new(0),
+        publication: AtomicU64::new(0),
         lanes: [const { Lane::EMPTY }; CPUS],
     };
 }
@@ -125,6 +129,23 @@ pub(super) fn start(
     fence: u64,
     generations: [u64; CPUS],
 ) -> Result<(), SvcError> {
+    start_phase(binding, fence, generations, false)
+}
+
+pub(super) fn start_code(
+    binding: OwnerBinding,
+    fence: u64,
+    generations: [u64; CPUS],
+) -> Result<(), SvcError> {
+    start_phase(binding, fence, generations, true)
+}
+
+fn start_phase(
+    binding: OwnerBinding,
+    fence: u64,
+    generations: [u64; CPUS],
+    publication: bool,
+) -> Result<(), SvcError> {
     if fence == 0 {
         return Err(SvcError::Invalid);
     }
@@ -158,6 +179,7 @@ pub(super) fn start(
             }
         }
         request.targets.store(targets, Ordering::Relaxed);
+        request.publication.store(u64::from(publication), Ordering::Relaxed);
         // Publish the whole set before notifying any CPU. Until this release
         // interrupt readers ignore every lane, including a partly built set.
         request.active.store(fence, Ordering::Release);
@@ -165,6 +187,9 @@ pub(super) fn start(
         return Err(SvcError::Busy);
     }
     let targets = matches(request, fence, generations)?;
+    if request.publication.load(Ordering::Acquire) != u64::from(publication) {
+        return Err(SvcError::Conflict);
+    }
     let local = cpu::registered_slot().ok_or(SvcError::Unauthorized)?;
     let remote = targets & !acknowledged(request, fence, targets) & !(1u64 << local);
     if remote != 0 {
@@ -189,6 +214,16 @@ pub(super) fn completed(
     let request = owned_request(binding)?;
     let targets = matches(request, fence, generations)?;
     Ok(acknowledged(request, fence, targets))
+}
+
+fn synchronize_instructions() {
+    // The native JIT owner completed DC CVAU through its read-only window,
+    // removed every RW alias and installed RX before publishing this phase.
+    // Each target performs its own instruction barrier before its own ACK.
+    unsafe {
+        core::arch::asm!("dsb ish", "ic ialluis", "dsb ish", "isb",
+            options(nostack, preserves_flags));
+    }
 }
 
 struct Servicing<'a>(&'a AtomicBool);
@@ -239,6 +274,9 @@ pub(in super::super) fn service_current() {
         // There are no owner/ledger/transition locks in this path. The sender
         // has frozen entry and published invalid descriptors before the key.
         invalidate_local_user_asid(binding.asid());
+        if request.publication.load(Ordering::Acquire) == 1 {
+            synchronize_instructions();
+        }
         // This CPU's ISB is inside the preceding primitive, before the release.
         lane.ack.store(fence, Ordering::Release);
     }
