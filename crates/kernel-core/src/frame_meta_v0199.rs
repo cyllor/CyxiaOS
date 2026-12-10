@@ -160,6 +160,13 @@ pub struct Handle {
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(core::mem::size_of::<Handle>() == 32);
 impl Handle {
+    /// Stable physical owner carried by this protected ledger handle. This
+    /// read-only identity does not transfer ownership or authorize a mapping;
+    /// retain/release still validate the table, frame and owner generations.
+    pub const fn owner(self) -> Owner {
+        self.owner
+    }
+
     pub fn index(self) -> u32 {
         self.index
     }
@@ -1085,6 +1092,22 @@ impl<'a> Ledger<'a> {
         *c = n;
         Ok(())
     }
+    /// Check exact-handle reference drain without changing allocation state.
+    /// Shared-object owners use this while holding the same exclusive ledger
+    /// borrow through quarantine/reclaim. A live borrower can still retain a
+    /// new Mapping while its Share keeps retirement pending; prematurely
+    /// quarantining here would revoke that borrower's allocation authority.
+    pub fn check_unreferenced(&mut self, h: Handle) -> Result<(), Error> {
+        if self.pool_mode {
+            return Err(Error::Busy);
+        }
+        let row = self.row(h)?;
+        if !matches!(row.flags & STATE, ALLOCATED | RESERVED | QUARANTINED) || !row.empty_refs() {
+            return Err(Error::Busy);
+        }
+        Ok(())
+    }
+
     pub fn quarantine(&mut self, h: Handle) -> Result<(), Error> {
         if self.pool_mode {
             return Err(Error::Busy);
@@ -1532,6 +1555,76 @@ mod tests {
         assert_eq!(ledger.rows[h.index() as usize], held);
         ledger.reclaim(h, |_| Ok(())).unwrap();
         assert_eq!(ledger.quarantine(h), Err(Error::Stale));
+    }
+
+    #[test]
+    fn native_handle_exposes_physical_owner_without_transfer() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 41,
+            generation: 73,
+        };
+        let handle = ledger.reserve(owner).unwrap();
+        assert_eq!(handle.owner(), owner);
+        ledger.commit(handle, true, |_| Ok(())).unwrap();
+        ledger.retain(handle, Reference::Share, |_| Ok(())).unwrap();
+        assert_eq!(handle.owner(), owner);
+        ledger.quarantine(handle).unwrap();
+        assert_eq!(ledger.reclaim(handle, |_| Ok(())), Err(Error::Busy));
+        ledger
+            .release_ref(handle, Reference::Share, |_| Ok(()))
+            .unwrap();
+        ledger.reclaim(handle, |_| Ok(())).unwrap();
+        let replacement = ledger
+            .reserve(Owner {
+                generation: 74,
+                ..owner
+            })
+            .unwrap();
+        assert_eq!(replacement.owner().generation, 74);
+        assert_eq!(handle.owner().generation, 73);
+        assert_eq!(
+            ledger.retain(handle, Reference::Share, |_| Ok(())),
+            Err(Error::Stale)
+        );
+    }
+
+    #[test]
+    fn shared_owner_retirement_preflight_preserves_live_borrower_admission() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 41,
+            generation: 73,
+        };
+        let handle = ledger.reserve(owner).unwrap();
+        ledger.commit(handle, true, |_| Ok(())).unwrap();
+        ledger.retain(handle, Reference::Share, |_| Ok(())).unwrap();
+        let before = ledger.rows[handle.index() as usize];
+        assert_eq!(ledger.check_unreferenced(handle), Err(Error::Busy));
+        assert_eq!(ledger.rows[handle.index() as usize], before);
+        // An authorized borrowed object can still fault a new alias while
+        // the original owner waits for its last Share to be returned.
+        ledger
+            .retain(handle, Reference::Mapping, |_| Ok(()))
+            .unwrap();
+        ledger
+            .release_ref(handle, Reference::Share, |_| Ok(()))
+            .unwrap();
+        assert_eq!(ledger.check_unreferenced(handle), Err(Error::Busy));
+        ledger
+            .release_ref(handle, Reference::Mapping, |_| Ok(()))
+            .unwrap();
+        ledger.check_unreferenced(handle).unwrap();
+        assert_eq!(
+            ledger.rows[handle.index() as usize].flags & STATE,
+            ALLOCATED
+        );
+        ledger.quarantine(handle).unwrap();
+        ledger.check_unreferenced(handle).unwrap();
+        ledger.reclaim(handle, |_| Ok(())).unwrap();
+        assert_eq!(ledger.check_unreferenced(handle), Err(Error::Stale));
     }
 
     #[test]

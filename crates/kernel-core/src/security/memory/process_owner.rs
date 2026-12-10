@@ -1,0 +1,403 @@
+//! Protected process VM identity and actual execution CPU incarnations.
+//!
+//! These records do not authorize a process, stop a CPU or execute TLBI. The
+//! native owner serializes them with dispatch and supplies the exact CPU's
+//! stop and architectural completion evidence. Affinity, online masks and
+//! role numbers are deliberately absent from this interface.
+use super::{Error, PAGE_SIZE};
+use crate::control_plane::Identity;
+use crate::frame_meta_v0199::Owner as FrameOwner;
+
+/// An admitted VM's identity. The frame registry slot is independent of the
+/// subject ID; neither is obtained by truncating or interpreting a CPU number.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OwnerBinding {
+    subject: Identity,
+    frames: FrameOwner,
+    root_pa: u64,
+    asid: u16,
+    asid_generation: u64,
+}
+
+impl OwnerBinding {
+    pub fn new(
+        subject: Identity,
+        frames: FrameOwner,
+        root_pa: u64,
+        asid: u16,
+        asid_generation: u64,
+    ) -> Result<Self, Error> {
+        if !subject.valid()
+            || frames.slot == u32::MAX
+            || frames.generation == 0
+            || root_pa == 0
+            || !root_pa.is_multiple_of(PAGE_SIZE)
+            || asid == 0
+            || asid_generation == 0
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            subject,
+            frames,
+            root_pa,
+            asid,
+            asid_generation,
+        })
+    }
+
+    pub const fn subject(self) -> Identity {
+        self.subject
+    }
+    pub const fn frames(self) -> FrameOwner {
+        self.frames
+    }
+    pub const fn root_pa(self) -> u64 {
+        self.root_pa
+    }
+    pub const fn asid(self) -> u16 {
+        self.asid
+    }
+    pub const fn asid_generation(self) -> u64 {
+        self.asid_generation
+    }
+
+    pub fn matches(self, subject: Identity, root_pa: u64, asid: u16) -> bool {
+        self.subject == subject && self.root_pa == root_pa && self.asid == asid
+    }
+}
+
+/// O(N) bounded storage. Entry/stop/ACK are O(1); freezing is O(N).
+/// Retain this record across migration and policy/affinity changes.
+#[derive(Debug)]
+pub struct ExecutionSet<const N: usize> {
+    binding: OwnerBinding,
+    cpu_generations: [u64; N],
+    seen_mask: u64,
+    running_mask: u64,
+    request_id: u64,
+    last_completed: u64,
+    pending_mask: u64,
+    invalidated: bool,
+}
+
+impl<const N: usize> ExecutionSet<N> {
+    pub fn new(binding: OwnerBinding) -> Result<Self, Error> {
+        if N == 0 || N > u64::BITS as usize {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            binding,
+            cpu_generations: [0; N],
+            seen_mask: 0,
+            running_mask: 0,
+            request_id: 0,
+            last_completed: 0,
+            pending_mask: 0,
+            invalidated: false,
+        })
+    }
+
+    pub const fn binding(&self) -> OwnerBinding {
+        self.binding
+    }
+    pub const fn seen_mask(&self) -> u64 {
+        self.seen_mask
+    }
+    pub const fn running_mask(&self) -> u64 {
+        self.running_mask
+    }
+    pub const fn pending_mask(&self) -> u64 {
+        self.pending_mask
+    }
+    pub const fn frozen_request(&self) -> Option<u64> {
+        if self.request_id == 0 {
+            None
+        } else {
+            Some(self.request_id)
+        }
+    }
+    pub const fn generations(&self) -> [u64; N] {
+        self.cpu_generations
+    }
+    pub fn cpu_generation(&self, cpu: usize) -> Option<u64> {
+        self.cpu_generations
+            .get(cpu)
+            .copied()
+            .filter(|generation| *generation != 0)
+    }
+
+    /// Immediately before the native TTBR0/ASID entry, after all fallible
+    /// authorization and table checks. This grants no execution authority.
+    pub fn enter(
+        &mut self,
+        binding: OwnerBinding,
+        cpu: usize,
+        cpu_generation: u64,
+    ) -> Result<(), Error> {
+        if binding != self.binding {
+            return Err(Error::Stale);
+        }
+        if cpu >= N || cpu_generation == 0 {
+            return Err(Error::Invalid);
+        }
+        if self.request_id != 0 || self.running_mask & (1u64 << cpu) != 0 {
+            return Err(Error::Busy);
+        }
+        let previous = self.cpu_generations[cpu];
+        // CPU slot reuse cannot replace evidence from an old incarnation.
+        if previous != 0 && previous != cpu_generation {
+            return Err(Error::Stale);
+        }
+        self.cpu_generations[cpu] = cpu_generation;
+        self.seen_mask |= 1u64 << cpu;
+        self.running_mask |= 1u64 << cpu;
+        Ok(())
+    }
+
+    /// Only after the actual return path captured this root and detached it
+    /// from the CPU. Stopping preserves cached-translation obligations.
+    pub fn stopped(
+        &mut self,
+        binding: OwnerBinding,
+        cpu: usize,
+        cpu_generation: u64,
+    ) -> Result<(), Error> {
+        if binding != self.binding {
+            return Err(Error::Stale);
+        }
+        self.target(cpu, cpu_generation)?;
+        let bit = 1u64 << cpu;
+        if self.running_mask & bit == 0 {
+            return Err(Error::Conflict);
+        }
+        self.running_mask &= !bit;
+        Ok(())
+    }
+
+    /// Freeze the actual history and close every new entry. Current native
+    /// callers already hold stopped-context custody; no wait under a VM lock.
+    /// Retrying this exact request retains its original targets and ACKs.
+    pub fn freeze(&mut self, request_id: u64) -> Result<[u64; N], Error> {
+        if request_id == 0 {
+            return Err(Error::Invalid);
+        }
+        if self.request_id != 0 {
+            return if self.request_id == request_id {
+                Ok(self.cpu_generations)
+            } else {
+                Err(Error::Busy)
+            };
+        }
+        if request_id <= self.last_completed {
+            return Err(Error::Stale);
+        }
+        if self.running_mask != 0 {
+            return Err(Error::Busy);
+        }
+        self.request_id = request_id;
+        self.pending_mask = self.seen_mask;
+        self.invalidated = false;
+        Ok(self.cpu_generations)
+    }
+
+    fn request(&self, request_id: u64) -> Result<(), Error> {
+        if self.request_id == 0 || self.request_id != request_id {
+            Err(Error::Stale)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The adapter has completed all invalid-PTE stores and their publication
+    /// barrier. From here there is no cancellation or timeout release path.
+    pub fn mark_invalidated(&mut self, request_id: u64) -> Result<(), Error> {
+        self.request(request_id)?;
+        self.invalidated = true;
+        Ok(())
+    }
+
+    /// Safe only on the pre-break path. A failed capacity/admission preflight
+    /// can restore entry; a visible invalidation cannot be discarded.
+    pub fn cancel_unpublished(&mut self, request_id: u64) -> Result<(), Error> {
+        self.request(request_id)?;
+        if self.invalidated {
+            return Err(Error::Busy);
+        }
+        self.request_id = 0;
+        self.pending_mask = 0;
+        Ok(())
+    }
+
+    fn target(&self, cpu: usize, cpu_generation: u64) -> Result<(), Error> {
+        let Some(expected) = self.cpu_generations.get(cpu) else {
+            return Err(Error::Invalid);
+        };
+        if *expected == 0 {
+            return Err(Error::Unauthorized);
+        }
+        if *expected != cpu_generation {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
+    /// Call from the native acknowledgement path only after that exact CPU
+    /// performed its TLBI/DSB/ISB for this request. A local broadcast does not
+    /// entitle its sender to call this for another CPU. Duplicate ACKs are
+    /// idempotent; a stop, offline event or newer CPU incarnation is no ACK.
+    pub fn ack(&mut self, request_id: u64, cpu: usize, cpu_generation: u64) -> Result<(), Error> {
+        self.request(request_id)?;
+        self.target(cpu, cpu_generation)?;
+        if !self.invalidated || self.running_mask != 0 {
+            return Err(Error::Busy);
+        }
+        self.pending_mask &= !(1u64 << cpu);
+        Ok(())
+    }
+
+    /// Reopen entry only after all target ACKs and the adapter's completed
+    /// descriptor/reference settlement. Seen CPU history is never cleared.
+    pub fn finish(&mut self, request_id: u64) -> Result<(), Error> {
+        self.request(request_id)?;
+        if !self.invalidated || self.pending_mask != 0 {
+            return Err(Error::Busy);
+        }
+        self.last_completed = request_id;
+        self.request_id = 0;
+        self.invalidated = false;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn owner() -> OwnerBinding {
+        OwnerBinding::new(
+            Identity {
+                id: 0x1_0000_0011,
+                generation: 9,
+            },
+            FrameOwner {
+                slot: 77,
+                generation: 11,
+            },
+            0x4800_0000,
+            0x42,
+            13,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn owner_identity_is_not_a_cpu_or_frame_slot() {
+        let binding = owner();
+        assert_eq!(binding.subject().id, 0x1_0000_0011);
+        assert_eq!(binding.frames().slot, 77);
+        assert_eq!(binding.asid_generation(), 13);
+        assert!(!binding.matches(
+            Identity {
+                id: 17,
+                generation: 9
+            },
+            binding.root_pa(),
+            binding.asid()
+        ));
+        assert!(
+            OwnerBinding::new(
+                binding.subject(),
+                FrameOwner {
+                    slot: u32::MAX,
+                    generation: 1
+                },
+                binding.root_pa(),
+                binding.asid(),
+                1
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn cpu0_and_migration_preserve_exact_incarnations() {
+        let mut set = ExecutionSet::<4>::new(owner()).unwrap();
+        assert_eq!(set.seen_mask(), 0);
+        set.enter(owner(), 0, 5).unwrap();
+        assert_eq!(set.freeze(1), Err(Error::Busy));
+        set.stopped(owner(), 0, 5).unwrap();
+        set.enter(owner(), 3, 19).unwrap();
+        set.stopped(owner(), 3, 19).unwrap();
+        assert_eq!(set.freeze(1), Ok([5, 0, 0, 19]));
+        assert_eq!(set.seen_mask(), 0b1001);
+        assert_eq!(set.binding(), owner());
+    }
+
+    #[test]
+    fn frozen_targets_block_new_entry_until_each_native_ack() {
+        let mut set = ExecutionSet::<4>::new(owner()).unwrap();
+        for (cpu, generation) in [(0, 5), (2, 8)] {
+            set.enter(owner(), cpu, generation).unwrap();
+            set.stopped(owner(), cpu, generation).unwrap();
+        }
+        set.freeze(7).unwrap();
+        assert_eq!(set.enter(owner(), 1, 3), Err(Error::Busy));
+        assert_eq!(set.ack(7, 0, 5), Err(Error::Busy));
+        set.mark_invalidated(7).unwrap();
+        set.ack(7, 0, 5).unwrap();
+        set.ack(7, 0, 5).unwrap();
+        assert_eq!(set.freeze(7), Ok([5, 0, 8, 0]));
+        assert_eq!(set.pending_mask(), 4);
+        assert_eq!(set.finish(7), Err(Error::Busy));
+        assert_eq!(set.freeze(8), Err(Error::Busy));
+        set.ack(7, 2, 8).unwrap();
+        assert_eq!(set.finish(8), Err(Error::Stale));
+        set.finish(7).unwrap();
+        assert_eq!(set.seen_mask(), 5);
+        assert_eq!(set.freeze(7), Err(Error::Stale));
+        set.enter(owner(), 1, 3).unwrap();
+    }
+
+    #[test]
+    fn missing_ack_and_cpu_reuse_cannot_forget_old_obligations() {
+        let mut set = ExecutionSet::<4>::new(owner()).unwrap();
+        set.enter(owner(), 1, 31).unwrap();
+        assert_eq!(set.stopped(owner(), 1, 32), Err(Error::Stale));
+        set.stopped(owner(), 1, 31).unwrap();
+        assert_eq!(set.enter(owner(), 1, 32), Err(Error::Stale));
+        set.freeze(9).unwrap();
+        set.mark_invalidated(9).unwrap();
+        assert_eq!(set.ack(9, 1, 32), Err(Error::Stale));
+        assert_eq!(set.ack(9, 0, 31), Err(Error::Unauthorized));
+        assert_eq!(set.ack(8, 1, 31), Err(Error::Stale));
+        assert_eq!(set.cancel_unpublished(9), Err(Error::Busy));
+        assert_eq!(set.pending_mask(), 2);
+        assert_eq!(set.finish(9), Err(Error::Busy));
+    }
+
+    #[test]
+    fn never_entered_root_has_no_invented_cpu_targets() {
+        let mut set = ExecutionSet::<4>::new(owner()).unwrap();
+        assert_eq!(set.freeze(1), Ok([0; 4]));
+        assert_eq!(set.ack(1, 2, 9), Err(Error::Unauthorized));
+        set.cancel_unpublished(1).unwrap();
+        set.freeze(1).unwrap();
+        assert_eq!(set.finish(1), Err(Error::Busy));
+        set.mark_invalidated(1).unwrap();
+        set.finish(1).unwrap();
+        assert_eq!(set.seen_mask(), 0);
+    }
+
+    #[test]
+    fn mismatched_owner_and_out_of_bound_cpu_are_atomic() {
+        let mut set = ExecutionSet::<4>::new(owner()).unwrap();
+        let wrong = OwnerBinding { asid: 9, ..owner() };
+        assert_eq!(set.enter(wrong, 0, 1), Err(Error::Stale));
+        assert_eq!(set.enter(owner(), 4, 1), Err(Error::Invalid));
+        assert_eq!(set.enter(owner(), 0, 0), Err(Error::Invalid));
+        assert_eq!(set.generations(), [0; 4]);
+        assert!(ExecutionSet::<0>::new(owner()).is_err());
+        assert!(ExecutionSet::<65>::new(owner()).is_err());
+    }
+}

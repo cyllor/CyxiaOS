@@ -230,6 +230,149 @@ impl<'a> Process<'a> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// LA-T03 / BA-04 privilege-drop commit seam (CANDIDATE / NOT_RUN).
+//
+// A fork/exec child stays UN-ADMITTED until the protected inheritance
+// whitelist check, sanitization and template install all complete and the
+// commit point releases it against the current authorization + generation.
+// `StagedChild` exposes no usable descriptor table before publication; the
+// only way to obtain the `Process` is `publish`, which consumes a
+// `ChildAdmissionGate`. The gate is implemented by the supervisor over
+// kernel-core `security::inheritance_matrix` (posix cannot depend on
+// kernel-core outside tests, so the trait is the structural seam). Nothing
+// here admits a child by itself, and production fork/COW admission remains
+// gated on version-matched prerequisite evidence (BA-07).
+// ---------------------------------------------------------------------------
+
+/// Which derivation produced a staged child. Fork-without-exec cannot rely on
+/// CLOEXEC for inheritance cleanup: out-of-template FDs must be explicitly
+/// removed from the fork table (`sanitize_close`), never merely flagged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StagedRelation {
+    Fork,
+    Exec,
+}
+
+/// The supervisor's protected admission gate. `admit` must run the whitelist
+/// check, sanitization (including explicit out-of-template FD removal on the
+/// fork path) and template install, then consume the commit point against the
+/// current authorization and generation. It is fail-closed: any violation,
+/// install failure or stale generation returns `Err` and no child is released.
+pub trait ChildAdmissionGate {
+    fn admit(&mut self, child: &mut StagedChild<'_>, fs: &mut FileSystem) -> Result<(), Errno>;
+}
+
+/// An un-admitted fork/exec child. The prepared table is held privately; there
+/// is no `Deref`/accessor that yields a usable `Process` before `publish`.
+/// On any failure the supervisor must `abort` to close the staged table
+/// explicitly (the fork-without-exec cleanup obligation).
+pub struct StagedChild<'a> {
+    process: Option<Process<'a>>,
+    relation: StagedRelation,
+}
+
+impl<'a> StagedChild<'a> {
+    fn new(process: Process<'a>, relation: StagedRelation) -> Self {
+        Self {
+            process: Some(process),
+            relation,
+        }
+    }
+
+    pub const fn relation(&self) -> StagedRelation {
+        self.relation
+    }
+
+    pub fn owner(&self) -> Result<u32, Errno> {
+        self.process.as_ref().map(|p| p.owner).ok_or(Errno::Inval)
+    }
+
+    /// Whether a staged FD is still present. The gate uses this to find
+    /// out-of-template descriptors that must be explicitly removed.
+    pub fn fd_present(&self, fd: i32) -> bool {
+        match self.process.as_ref() {
+            Some(p) => usize::try_from(fd)
+                .ok()
+                .filter(|v| *v < OPEN_MAX)
+                .is_some_and(|v| p.fds[v].is_some()),
+            None => false,
+        }
+    }
+
+    /// Explicitly close one staged FD (real removal, not a CLOEXEC flag).
+    /// This is the fork-without-exec sanitization step; it mutates only the
+    /// un-admitted table and never publishes a child.
+    pub fn sanitize_close(
+        &mut self,
+        fs: &mut FileSystem,
+        fd: i32,
+    ) -> Result<Option<crate::Released>, Errno> {
+        match self.process.as_mut() {
+            Some(p) => match p.close(fs, fd) {
+                Ok(released) => Ok(released),
+                Err(Errno::Badf) => Ok(None),
+                Err(e) => Err(e),
+            },
+            None => Err(Errno::Inval),
+        }
+    }
+
+    /// The only publication path. Consumes the gate; on success takes the
+    /// admitted `Process` out (a second publish is `Inval`). On failure the
+    /// child stays staged so the caller MUST `abort` to close its references —
+    /// a rejected publication never leaks the fork table and never relies on
+    /// CLOEXEC or on `Drop` for inheritance cleanup.
+    pub fn publish(
+        &mut self,
+        gate: &mut impl ChildAdmissionGate,
+        fs: &mut FileSystem,
+    ) -> Result<Process<'a>, Errno> {
+        let owner = self.owner()?;
+        gate.admit(self, fs)?;
+        let process = self.process.take().ok_or(Errno::Inval)?;
+        // The gate may have sanitized the table; ownership is unchanged.
+        debug_assert_eq!(process.owner, owner);
+        Ok(process)
+    }
+
+    /// Close the staged table explicitly and retire the un-admitted child.
+    /// Required after any failed preparation/publication; idempotent empties
+    /// are returned as `None`. Never relies on CLOEXEC.
+    pub fn abort(
+        &mut self,
+        fs: &mut FileSystem,
+    ) -> Result<[Option<crate::Released>; OPEN_MAX], Errno> {
+        match self.process.take() {
+            Some(mut p) => p.close_all(fs),
+            None => Ok([None; OPEN_MAX]),
+        }
+    }
+}
+
+impl<'a> Process<'a> {
+    /// Stage a fork child without admitting it. The FD table is copied with
+    /// shared OFD references (see `fork_descriptors`); the child remains
+    /// un-admitted until a `ChildAdmissionGate` releases it.
+    pub fn stage_fork_child(&self, child_owner: u32) -> Result<StagedChild<'a>, Errno> {
+        Ok(StagedChild::new(
+            self.fork_descriptors(child_owner)?,
+            StagedRelation::Fork,
+        ))
+    }
+
+    /// Stage an exec replacement without admitting it. CLOEXEC descriptors are
+    /// purged for the exec path (see `prepare_exec_descriptors`); the old table
+    /// stays intact until commit. The child remains un-admitted until the gate
+    /// releases it.
+    pub fn stage_exec_child(&self) -> Result<StagedChild<'a>, Errno> {
+        Ok(StagedChild::new(
+            self.prepare_exec_descriptors()?,
+            StagedRelation::Exec,
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -544,5 +687,146 @@ mod tests {
         ));
         assert!(parent.fstat(&fs, file).is_ok());
         assert_eq!(parent.flags(1), Ok(crate::O_WRONLY));
+    }
+
+    // --- LA-T03 / BA-04 un-admitted child staging + admission gate ---------
+
+    struct ApproveGate;
+    impl ChildAdmissionGate for ApproveGate {
+        fn admit(
+            &mut self,
+            _child: &mut StagedChild<'_>,
+            _fs: &mut FileSystem,
+        ) -> Result<(), Errno> {
+            Ok(())
+        }
+    }
+
+    struct RejectGate(Errno);
+    impl ChildAdmissionGate for RejectGate {
+        fn admit(
+            &mut self,
+            _child: &mut StagedChild<'_>,
+            _fs: &mut FileSystem,
+        ) -> Result<(), Errno> {
+            Err(self.0)
+        }
+    }
+
+    /// A gate that explicitly removes one out-of-template FD before releasing
+    /// (the fork-without-exec sanitization step), never relying on CLOEXEC.
+    struct SanitizeGate {
+        remove: i32,
+    }
+    impl ChildAdmissionGate for SanitizeGate {
+        fn admit(&mut self, child: &mut StagedChild<'_>, fs: &mut FileSystem) -> Result<(), Errno> {
+            child.sanitize_close(fs, self.remove)?;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn staged_fork_child_is_unadmitted_until_the_gate_releases() {
+        let mut fs = FileSystem::new();
+        let objects = crate::OpenDescriptions::new();
+        let mut parent = Process::new(&objects, 10).unwrap();
+        let file = parent
+            .open(&mut fs, "/data", O_CREAT | O_RDWR, 0o600)
+            .unwrap();
+        let before = objects.snapshot();
+        let mut staged = parent.stage_fork_child(11).unwrap();
+        assert_eq!(staged.relation(), StagedRelation::Fork);
+        assert_eq!(staged.owner(), Ok(11));
+        assert!(staged.fd_present(file));
+        // Staging acquires the fork references but publishes no child.
+        assert_eq!(objects.snapshot().references, 2 * before.references);
+        let mut child = staged.publish(&mut ApproveGate, &mut fs).unwrap();
+        // A second publication of the consumed child is rejected.
+        assert_eq!(
+            staged.publish(&mut ApproveGate, &mut fs).err(),
+            Some(Errno::Inval)
+        );
+        assert_eq!(child.owner, 11);
+        // The admitted child shares the parent's OFD (shared offset/status).
+        assert_eq!(
+            child.description_identity(file),
+            parent.description_identity(file)
+        );
+        assert!(parent.fstat(&fs, file).is_ok());
+        child.close_all(&mut fs).unwrap();
+        parent.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().references, 0);
+    }
+
+    #[test]
+    fn gate_rejection_keeps_the_child_staged_and_abort_closes_the_table() {
+        let mut fs = FileSystem::new();
+        let objects = crate::OpenDescriptions::new();
+        let mut parent = Process::new(&objects, 10).unwrap();
+        let file = parent
+            .open(&mut fs, "/data", O_CREAT | O_RDWR, 0o600)
+            .unwrap();
+        let before = objects.snapshot();
+        let mut staged = parent.stage_fork_child(11).unwrap();
+        // A revocation/stale-generation gate blocks publication.
+        assert_eq!(
+            staged.publish(&mut RejectGate(Errno::Again), &mut fs).err(),
+            Some(Errno::Again)
+        );
+        // The rejected child stays staged (no leak, no Drop cleanup): its FD is
+        // still present and abort releases exactly the fork references.
+        assert!(staged.fd_present(file));
+        staged.abort(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().references, before.references);
+        // Aborting an already-retired child is an idempotent empty.
+        assert!(staged.abort(&mut fs).unwrap().iter().all(Option::is_none));
+        parent.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().references, 0);
+    }
+
+    #[test]
+    fn fork_without_exec_removes_out_of_template_fds_explicitly_not_cloexec() {
+        let mut fs = FileSystem::new();
+        let objects = crate::OpenDescriptions::new();
+        let mut parent = Process::new(&objects, 10).unwrap();
+        let secret = parent
+            .open(&mut fs, "/secret", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+            .unwrap();
+        let mut staged = parent.stage_fork_child(11).unwrap();
+        // CLOEXEC purifies nothing on the fork path: the FD is still present.
+        assert!(staged.fd_present(secret));
+        let mut child = staged
+            .publish(&mut SanitizeGate { remove: secret }, &mut fs)
+            .unwrap();
+        // Explicit removal sanitized the out-of-template FD away.
+        assert!(child.fstat(&fs, secret).is_err());
+        assert!(child.fstat(&fs, 0).is_ok());
+        // The parent keeps its own descriptor.
+        assert!(parent.fstat(&fs, secret).is_ok());
+        child.close_all(&mut fs).unwrap();
+        parent.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().references, 0);
+    }
+
+    #[test]
+    fn exec_staging_purges_cloexec_and_publish_preserves_the_owner() {
+        let mut fs = FileSystem::new();
+        let objects = crate::OpenDescriptions::new();
+        let mut parent = Process::new(&objects, 10).unwrap();
+        let [read, write] = parent.install_pipe([256, 257], O_CLOEXEC).unwrap();
+        let alias = parent.dup(read).unwrap();
+        let mut staged = parent.stage_exec_child().unwrap();
+        assert_eq!(staged.relation(), StagedRelation::Exec);
+        assert_eq!(staged.owner(), Ok(10));
+        // CLOEXEC descriptors are purged for exec; the alias survives.
+        assert!(!staged.fd_present(read));
+        assert!(!staged.fd_present(write));
+        assert!(staged.fd_present(alias));
+        let mut child = staged.publish(&mut ApproveGate, &mut fs).unwrap();
+        assert_eq!(child.owner, 10);
+        assert_eq!(child.pipe(alias), Ok(Some(256)));
+        child.close_all(&mut fs).unwrap();
+        parent.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().references, 0);
     }
 }

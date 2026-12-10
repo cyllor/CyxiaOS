@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "runtime_bundle_freeze_candidate_not_frozen",
+  "candidate_id": "LA64-STATIC-musl-1.2.6-arm64-candidate-r1",
+  "design_advancement": "lac-admission-path-r1",
+  "date": "2026-12-09",
+  "proposal_revision": "0.3",
+  "status": "CANDIDATE",
+  "freeze_status": "NOT_FROZEN",
+  "runtime_validation": "NOT_RUN",
+  "purpose": "为 LAC §6.3 生产准入路径的门控候选构造器（L2）提供一个可消费的 RuntimeBundle 冻结候选身份与字段骨架。本对象不是冻结、不授予执行资格、不提升任何 LA-R/G 门，也不证明 Linux 后端已运行。",
+  "governance": {
+    "candidate_not_run": true,
+    "no_gate_claim": true,
+    "no_fabricated_hashes": true,
+    "enosys_until_verified_loader": true,
+    "no_fallback_to_native_v3_or_nativeos": true,
+    "personality_not_switchable_by_request": true,
+    "default_build_closure_unchanged": true,
+    "opt_in_feature_gated": true,
+    "production_admission_gated_on": "验证装载器 + LA-T 真实证据（见 admission_gate）"
+  },
+  "target": {
+    "profile": "LA64-STATIC-v1",
+    "stage": "L1",
+    "isa": "aarch64",
+    "endianness": "little",
+    "page_size": 4096,
+    "image_type": "ET_EXEC",
+    "closure_kind": "static_musl",
+    "dynamic_loader": null,
+    "dynamic_loader_note": "静态 ET_EXEC 无 PT_INTERP；libc 以静态归档链入映像，不存在独立动态装载器。动态 glibc 的 Debian 13 arm64 快照（LA-ADR-003）是 L3 独立后续切片，不与本静态候选混用摘要或证据。",
+    "el1_constraints": "soft-float / 无 NEON；有界、受检、fail-closed"
+  },
+  "abi_basis": {
+    "kind": "linux_aarch64",
+    "syscall_number_source": "musl 1.2.6 arch/aarch64/bits/syscall.h.in",
+    "syscall_number_source_status": "PINNED_IN_CODE",
+    "decode_basis": "crates/posix/src/linux_abi.rs::decode",
+    "decode_notes": "AArch64 64=write、80=fstat；未支持调用返回 Nosys；x86 号不作 Arm 解释。",
+    "image_loading_basis": "crates/posix/src/executable.rs::parse_for_profile",
+    "image_loading_notes": "受控 ELF64 小端、e_type=ET_EXEC(2)、e_machine=abi.machine()（AArch64=183）、段权限/对齐/重叠/边界。",
+    "binding_basis": "crates/kernel-core/src/security/syscall_binding.rs::AbiBinding",
+    "binding_notes": "native_from_registry 仅承认原生 ABI v3；Personality::LinuxAarch64 无生产构造器；dispatch_aarch64 的 Linux 分支返回 -38（ENOSYS），不检查调用号、不调用原生授权、不回退 native v3/NativeOs。",
+    "isa_identity_basis": "crates/contracts/src/image.rs::ImageAbi（Aarch64=183、X86_64=62）",
+    "code_existence_is_not_acceptance": true
+  },
+  "closure": {
+    "libc": {
+      "name": "musl",
+      "version": "1.2.6",
+      "version_status": "PINNED_IN_CODE_NOT_BYTE_VERIFIED",
+      "package_version": null,
+      "package_version_status": "UNBOUND",
+      "snapshot_date": null,
+      "snapshot_date_status": "UNBOUND",
+      "source_signature_verification": {
+        "status": "NOT_RUN",
+        "method": null,
+        "signer_identity": null,
+        "result": null
+      },
+      "byte_hashes": {
+        "status": "NOT_RUN",
+        "algorithm": "sha256",
+        "libc_archive_sha256": null,
+        "note": "未下载目标包，未计算字节哈希；不虚构无法验证的摘要。"
+      },
+      "license": null,
+      "license_status": "UNBOUND"
+    },
+    "static_linker": {
+      "role": "把 musl libc.a 与目标对象静态链入 ET_EXEC 映像的工具链候选",
+      "name": null,
+      "name_status": "UNBOUND",
+      "version": null,
+      "version_status": "UNBOUND",
+      "byte_hashes": {
+        "status": "NOT_RUN",
+        "sha256": null
+      }
+    },
+    "shared_libraries": [],
+    "data_files": [],
+    "dependency_closure_status": "UNBOUND",
+    "dependencies_and_licenses_status": "UNBOUND"
+  },
+  "required_freeze_fields": {
+    "immutable_digest": {
+      "value": null,
+      "status": "NOT_RUN"
+    },
+    "snapshot_date": {
+      "value": null,
+      "status": "UNBOUND"
+    },
+    "package_version": {
+      "value": null,
+      "status": "UNBOUND",
+      "pinned_in_code_version": "1.2.6"
+    },
+    "source_signature_verification": {
+      "value": null,
+      "status": "NOT_RUN"
+    },
+    "byte_hashes": {
+      "value": null,
+      "status": "NOT_RUN"
+    },
+    "loader_libc_library_data_manifest": {
+      "value": null,
+      "status": "UNBOUND"
+    },
+    "dependencies_and_licenses": {
+      "value": null,
+      "status": "UNBOUND"
+    },
+    "layout": {
+      "value": null,
+      "status": "UNBOUND"
+    },
+    "fallback_relation": {
+      "value": null,
+      "status": "UNBOUND"
+    }
+  },
+  "admission_gate": {
+    "production_admission": "BLOCKED",
+    "linux_abi_branch_current_behavior": "ENOSYS (-38)",
+    "blocked_reason": "验证装载器与 LA-T 真实证据未取得；RuntimeBundle 未冻结（字节哈希/签名/快照日期均 UNBOUND/NOT_RUN）。AbiBinding Linux 分支保持 ENOSYS，不翻转生产。",
+    "first_slice": "LA64-STATIC-v1 / L1",
+    "required_la_t_first_slice": [
+      "LA-T01",
+      "LA-T08",
+      "LA-T09",
+      "LA-T11",
+      "LA-T12",
+      "LA-T13",
+      "LA-T18"
+    ],
+    "required_la_t_first_slice_status": "NOT_RUN",
+    "collision_negative_control": "LA-T01：AArch64 Linux 64/0x40=write 对 F04 0x40=read_snapshot；Linux 80/0x50=fstat 对 F04 0x50=service_call。同一数字、不同受保护 ABI 绑定必须无误分派、无权限绕过。",
+    "la_r_prerequisite_reference": "Proposal.md §7.5 与 verification_plan.json requirements/test_groups 互反映射（本次不改计划）",
+    "consumer": "L2 门控候选构造器（crates/kernel-core/src/security/syscall_binding.rs），opt-in feature-gated，默认构建闭包不变",
+    "freeze_before_admission": "取得真实包字节、来源签名验证与哈希后生成新运行时代际，按 Proposal.md §14 激活/回退规则登记；候选身份不得直接开启准入。"
+  },
+  "verification_plan_binding": {
+    "path": "verification_plan.json",
+    "changed_by_this_candidate": false,
+    "note": "verification_plan.json 语义保持与归档 0.2 计划一致（仅 proposal_revision=0.3）；本候选不新增/修改 LA-T 命令或运行状态。"
+  },
+  "provenance": {
+    "source_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+    "design_package": "docs/design/v0.30.3/04_Linux应用兼容",
+    "created_by_lane": "L1",
+    "initiative": "lac-gap3",
+    "external_package_downloaded": false,
+    "runtime_tests_executed": false
+  }
+}

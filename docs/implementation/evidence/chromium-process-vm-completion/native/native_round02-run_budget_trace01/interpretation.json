@@ -1,0 +1,61 @@
+{
+  "kind": "NATIVE_BUDGET_PREFIX_DIAGNOSTIC_INTERPRETATION",
+  "status": "DIAGNOSTIC_CAPTURE_COMPLETE_NATIVE_PROCESS_NOT_REACHED",
+  "strict_verifier_status": "FAIL",
+  "formal_budget_acceptance": false,
+  "trace_sealed": false,
+  "published_count": 0,
+  "nonzero_contiguous_rows": 61,
+  "kernel_sha256": "f5e5fec0460077bfbcc8b8e86e48852a6f14d2430973247f712402e0e293bcc5",
+  "collector_sha256": "0f1aea36a6a7ac59d395dd7fa7a930cc59ff9c0d882ea8fb73ada4933bd84c30",
+  "trace_sha256": "94e57d91b441e3017c9925fd5fd4ab9d820344cfee44b63cecb305479d135950",
+  "host_qmp_capture_after_successful_stop": true,
+  "capture_is_first_command_after_stop": true,
+  "same_guest_parameters": true,
+  "unchanged_affinity_and_inputs": true,
+  "single_additional_run_seconds": 2.388,
+  "failure_interval": {
+    "row_index": 60,
+    "kind": "Recovery paid grant in unfinished startup media span",
+    "media_start_row_index": 46,
+    "start_wall_ns": 1201393744,
+    "end_wall_ns": 1218966512,
+    "start_cpu_tick": 62483548,
+    "end_cpu_tick": 73052678,
+    "actual_cpu_ns": 10569130,
+    "prepaid_ns": 8000000,
+    "over_budget_ns": 2569130,
+    "deadline_ns": 1251393744,
+    "start_window": 12,
+    "end_window": 12,
+    "deadline_exceeded": false,
+    "serial_exact_match": [
+      {
+        "marker": "V020_SIGNED_RESIDENT_OVERRUN",
+        "a": 0,
+        "b": 10569130,
+        "c": 8000000,
+        "matching_row_indices": [
+          60
+        ]
+      }
+    ]
+  },
+  "prior_frame_registration": {
+    "start_row_index": 1,
+    "end_row_index": 41,
+    "reported_batches": 8,
+    "reported_total_cpu_ns_across_batches": 47387100,
+    "per_grant_limit_ns": 8000000,
+    "completed": true
+  },
+  "protected_linux_report_all_zero": true,
+  "protected_linux_diagnostic_all_zero": true,
+  "interpretation": [
+    "The new sample reached and completed FrameMeta registration, unlike the prior Round02 sample.",
+    "The exact final Recovery counter delta matches the UART overrun, with no deadline expiry or aligned-window crossing for that paid interval.",
+    "The prefix localizes this rejection to the unfinished startup media/boot-reconcile span. It does not identify the individual instruction or operation consuming the CPU time.",
+    "The unsealed trace is diagnostic evidence only; no formal trace-replay pass or process-VM runtime pass is claimed.",
+    "No further runtime attempt was performed after this one authorized capture."
+  ]
+}

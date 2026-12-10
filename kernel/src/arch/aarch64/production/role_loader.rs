@@ -23,6 +23,10 @@ use cyxia_kernel_core::control_plane::{
 };
 #[cfg(cyxia_signed_resident)]
 use cyxia_kernel_core::security::syscall_binding::AbiBinding;
+#[cfg(all(cyxia_signed_resident, feature = "v0302-candidate"))]
+use cyxia_kernel_core::security::syscall_binding::{
+    LinuxPackageInput, RuntimeBundleCandidate, VerifiedLinuxRuntime,
+};
 
 // PIE loader layout (mirrors v0199_control_bringup).
 const PAGE: usize = 4096;
@@ -570,8 +574,11 @@ pub(super) fn registered_role_abi(
 
 /// Return the installed personality only after the existing live registration,
 /// complete role record, root/ASID and foreground owner have authenticated.
-/// A user register/ELF label cannot construct this binding. Linux package
-/// admission remains closed: LifecycleBinding::new accepts native ABI v3 only.
+/// A user register/ELF label cannot construct this binding. Default Linux
+/// package admission remains closed: LifecycleBinding::new accepts native ABI
+/// v3 only. The opt-in candidate path (`admit_linux_runtime_candidate`,
+/// v0302-candidate) is owner-installed and unwired; it enrolls no backend, so a
+/// Linux binding still refuses every call with ENOSYS until a verified loader.
 #[cfg(cyxia_signed_resident)]
 pub(super) fn registered_role_binding(
     index: usize,
@@ -587,6 +594,56 @@ pub(super) fn registered_role_binding(
         Registration::Live(binding) => binding.authenticate_binding(member, captured_ttbr0, cpu),
         _ => None,
     }
+}
+
+/// CANDIDATE/NOT_RUN opt-in Linux package admission (LA-T01 mechanism).
+///
+/// Consumes the frozen L1 RuntimeBundle candidate and the owner's exclusive
+/// immutable package copy. It installs a Linux `AbiBinding` ONLY after
+/// (1) authenticating the package against the frozen candidate and (2) building
+/// the protected CPU0 lifecycle registration. It is never called by the default
+/// production boot/turn loop: default admission stays `LifecycleBinding::new`
+/// (native ABI v3 only) and the Linux dispatch branch still returns ENOSYS until
+/// a verified Linux package loader + LA-T real evidence exist. The actual Linux
+/// ELF/PT_INTERP staging is a separate loader responsibility (LA-T02); this entry
+/// point admits an already owner-staged protected task record.
+///
+/// No syscall number, register, ELF tag, role string or CPU number selects the
+/// personality: the protected constructor fixes it after authentication. Native
+/// retirement/stop consumers intentionally do not recognize the Linux
+/// personality (they fail closed); a Linux lifecycle path is a later lane.
+#[cfg(all(cyxia_signed_resident, feature = "v0302-candidate"))]
+#[allow(dead_code)] // Unwired candidate entry point for a future verified Linux loader.
+pub(super) fn admit_linux_runtime_candidate(
+    index: usize,
+    generation: u64,
+    member: NativeRole,
+    asid: u8,
+    frozen: &RuntimeBundleCandidate,
+    input: &LinuxPackageInput<'_>,
+) -> Result<(), Error> {
+    if generation == 0
+        || ROLES.get(index) != Some(&member.role)
+        || member.actor.id != u64::from(member.role.id())
+        || member.actor.generation != generation
+        || member.caps != 0
+        || member.endpoint_id != 0
+        || super::cpu::registered_slot() != Some(profile::CONTROL_CPU)
+    {
+        return Err(Error::Denied);
+    }
+    let _load = PACKAGE_LOAD.acquire()?;
+    // (1) Authenticate the immutable package against the frozen candidate.
+    let verified = VerifiedLinuxRuntime::verify(frozen, input).map_err(|_| Error::Denied)?;
+    // (2) Protected task registration: the owner-installed Linux constructor
+    //     binds this exact holder generation to the staged root and ASID.
+    let binding = LifecycleBinding::linux_candidate(member, asid, &verified)?;
+    // SAFETY: CPU0 exclusively owns this registration slot; no exception hook
+    // reads it. The candidate is unwired: production never calls this path.
+    unsafe { registration(index).write(Registration::Live(binding)) };
+    // Linux has no native ABI version; native-only consumers fail closed.
+    PIE_SYSCALL_ABI[index].store(0, Ordering::Release);
+    Ok(())
 }
 
 /// Disconnect a stopped CPU0 role's root before permitting in-slot restaging.

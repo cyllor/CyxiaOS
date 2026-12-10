@@ -7,6 +7,7 @@
 //! dedicated window, with separate static and ordinary ownership contracts.
 use super::*;
 use crate::machine::table_window::{self, Entry};
+use cyxia_kernel_core::security::memory::process_owner::OwnerBinding;
 use cyxia_kernel_core::security::memory::table_budget::{Account, Charge, TableBudget};
 
 const ENTRIES: usize = PAGE / core::mem::size_of::<u64>();
@@ -78,6 +79,7 @@ impl Plan {
 #[must_use = "retain the table owner until checked native retirement"]
 pub(super) struct Tables {
     space: Space,
+    binding: OwnerBinding,
     owner: Owner,
     root: u64,
     fixed: fixed_tables::Root,
@@ -202,6 +204,7 @@ fn link_managed(
     index: usize,
     child: Frame,
     reachable: bool,
+    asid: u8,
 ) -> Result<(), SvcError> {
     edit(ledger, parent, index, |ledger, entry| {
         ledger.retain(child.handle, Reference::Mapping, |address| {
@@ -211,7 +214,7 @@ fn link_managed(
             readonly(address)?;
             entry.compare_replace(0, address | 3)?;
             if reachable {
-                invalidate_user_asid(OWNER_ASID);
+                invalidate_user_asid(asid);
             }
             Ok(())
         })
@@ -267,7 +270,7 @@ fn rollback(
 impl Tables {
     pub(super) fn prepare(
         space: Space,
-        owner: Owner,
+        binding: OwnerBinding,
         region: placement::AnonymousRegion,
         budget: &TableBudget<2>,
         account: Account,
@@ -276,15 +279,15 @@ impl Tables {
         if cpu::registered_slot() != Some(0)
             || EPOCH.load(Ordering::Acquire) != 0
             || PUBLISHED.load(Ordering::Acquire) != 0
-            || u64::from(owner.slot) != space.actor.id
-            || owner.generation == 0
-            || owner.generation != space.actor.generation
-            || space.asid != OWNER_ASID
+            || !binding.matches(space.actor, space.root(), u16::from(space.asid))
             || space.layout.anonymous != Some(region)
             || budget.account(space.actor)? != account
-            || budget.group().generation != owner.generation
+            || budget.group().generation != space.actor.generation
         {
             return Err(SvcError::Unauthorized);
+        }
+        if owner_context::binding(space)? != binding {
+            return Err(SvcError::Stale);
         }
         budget.preflight(account, 0)?;
         let root = space.root();
@@ -292,7 +295,7 @@ impl Tables {
             return Err(SvcError::Invalid);
         }
         let fixed = space.tables.ok_or(SvcError::Unauthorized)?;
-        if !fixed.bound_to(space.backing, space.actor, GROUP_CPU, space.asid)
+        if !fixed.bound_to(space.backing, space.actor, fixed.slot(), space.asid)
             || fixed.address() != root
         {
             return Err(SvcError::Stale);
@@ -300,7 +303,8 @@ impl Tables {
         fixed.validate_ready(ledger)?;
         let result = Self {
             space,
-            owner,
+            binding,
+            owner: binding.frames(),
             root,
             fixed,
             region,
@@ -318,27 +322,21 @@ impl Tables {
     }
 
     fn context(&self) -> Result<(), SvcError> {
-        let allowed = match cpu::registered_slot() {
-            // close() revokes admission before abort_prepared retires. CLOSED
-            // permits existing CPU0 obligations to drain, never new prepare.
-            Some(0) => {
-                let epoch = EPOCH.load(Ordering::Acquire);
-                (epoch == 0 || epoch == CLOSED) && PUBLISHED.load(Ordering::Acquire) == 0
-            }
-            Some(GROUP_CPU) => PUBLISHED.load(Ordering::Acquire) == self.owner.generation,
-            _ => false,
-        };
-        if !allowed {
-            return Err(SvcError::Unauthorized);
+        // Binding lookup authenticates both unpublished preparation/abort
+        // and the actual runtime activation, including CPU0 and migration.
+        // Public construction of an OwnerBinding is not owner registration.
+        if owner_context::binding(self.space)? != self.binding {
+            return Err(SvcError::Stale);
         }
         if self.space.root() != self.root
-            || self.space.actor.id != u64::from(self.owner.slot)
-            || self.space.actor.generation != self.owner.generation
-            || self.space.asid != OWNER_ASID
+            || !self
+                .binding
+                .matches(self.space.actor, self.root, u16::from(self.space.asid))
+            || self.binding.frames() != self.owner
             || !self.fixed.bound_to(
                 self.space.backing,
                 self.space.actor,
-                GROUP_CPU,
+                self.fixed.slot(),
                 self.space.asid,
             )
             || self.fixed.address() != self.root
@@ -469,9 +467,13 @@ impl Tables {
     fn same_space(&self, space: Space, address: u64) -> bool {
         space.backing == self.space.backing
             && space.root() == self.root
-            && space.actor.id == u64::from(self.owner.slot)
-            && space.actor.generation == self.owner.generation
-            && space.asid == OWNER_ASID
+            && self
+                .binding
+                .matches(space.actor, space.root(), u16::from(space.asid))
+            && space.tables.is_some_and(|fixed| {
+                fixed.bound_to(space.backing, space.actor, self.fixed.slot(), space.asid)
+                    && fixed.address() == self.root
+            })
             && space.layout.anonymous == Some(self.region)
             && self.region.contains(address)
     }
@@ -567,7 +569,7 @@ impl Tables {
                 })?;
                 let result = self.fixed.with_entry(ledger, index as usize, |entry| {
                     entry.compare_replace(0, node.frame.address | 3)?;
-                    invalidate_user_asid(OWNER_ASID);
+                    invalidate_user_asid(self.space.asid);
                     Ok(())
                 });
                 if result.is_err() {
@@ -587,9 +589,14 @@ impl Tables {
                 }
                 result
             }
-            Parent::Managed { frame, index } => {
-                link_managed(ledger, frame, index as usize, node.frame, true)
-            }
+            Parent::Managed { frame, index } => link_managed(
+                ledger,
+                frame,
+                index as usize,
+                node.frame,
+                true,
+                self.space.asid,
+            ),
         }
     }
 
@@ -690,7 +697,14 @@ impl Tables {
                 if staged.iter().flatten().any(|parent| {
                     matches!(parent.key, Key::Middle { .. }) && same_frame(parent.frame, frame)
                 }) {
-                    link_managed(ledger, frame, slot as usize, node.frame, false)?;
+                    link_managed(
+                        ledger,
+                        frame,
+                        slot as usize,
+                        node.frame,
+                        false,
+                        self.space.asid,
+                    )?;
                     linked[index] = true;
                 }
             }
@@ -825,7 +839,7 @@ impl Tables {
                         // Disconnect the checked empty subtree before releasing
                         // the child's Mapping or reclaiming its physical frame.
                         entry.compare_replace(frame.address | 3, 0)?;
-                        invalidate_user_asid(OWNER_ASID);
+                        invalidate_user_asid(self.space.asid);
                         Ok(())
                     })
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -836,7 +850,7 @@ impl Tables {
             } => {
                 edit(ledger, parent, index as usize, |_, entry| {
                     entry.compare_replace(frame.address | 3, 0)?;
-                    invalidate_user_asid(OWNER_ASID);
+                    invalidate_user_asid(self.space.asid);
                     Ok(())
                 })
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));

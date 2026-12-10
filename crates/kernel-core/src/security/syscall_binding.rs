@@ -11,6 +11,10 @@
 //! before reaching its bounded VM/exit decoder. Without that feature its Linux
 //! branch refuses every call. No syscall number, register, ELF label, role
 //! string or CPU number can install/change the personality.
+//!
+//! The separate v0302 RuntimeBundle candidate has its own private personality.
+//! Candidate registration never enables the process-trial backend, even when
+//! both features are built together; all candidate calls remain ENOSYS.
 
 #[cfg(feature = "v0302-candidate")]
 use super::abi_bridge_matrix::AbiKind;
@@ -27,6 +31,9 @@ enum Personality {
     // Installed only through the feature-gated, qualified-package registry.
     #[allow(dead_code)]
     LinuxAarch64,
+    // Content-authenticated candidate only; not a qualified process package.
+    #[cfg(feature = "v0302-candidate")]
+    LinuxCandidateAarch64,
 }
 
 /// Snapshot of an already authenticated native registration. Private fields and
@@ -55,6 +62,113 @@ pub enum Dispatch {
     Return(i64),
 }
 
+// ---- Candidate Linux package admission (LA-T01; opt-in, CANDIDATE/NOT_RUN) ----
+//
+// The default production closure is unchanged: `native_from_registry` still
+// admits native ABI v3 only, `LifecycleBinding::new` still rejects every other
+// ABI, and the candidate dispatch branch refuses every call with ENOSYS. These
+// gated items let the protected owner install a Linux binding ONLY after
+// authenticating a frozen L1 RuntimeBundle candidate and publishing the protected
+// task registration. No syscall number, register, ELF tag, role string or CPU
+// number can reach the constructor or choose the personality. A verified Linux
+// package loader + LA-T real evidence are still required before any production
+// Linux admission; this mechanism is not that proof and enrolls no backend.
+
+/// Draft frozen RuntimeBundle candidate interface (LAC §5.2). L1 owns the
+/// immutable manifest artifact; the integrator rebinds these digests to the
+/// frozen `runtime_bundle_candidate.json` at serial integration. Every field is
+/// a SHA-256 digest; a zero digest is UNBOUND and fails admission closed. This
+/// is a protected boot record, not a wire schema or a package self-claim.
+#[cfg(feature = "v0302-candidate")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RuntimeBundleCandidate {
+    /// SHA-256 of the immutable RuntimeBundle manifest bytes.
+    pub manifest_digest: [u8; 32],
+    /// SHA-256 of the approved dynamic loader (PT_INTERP) image.
+    pub loader_digest: [u8; 32],
+    /// SHA-256 of the frozen libc image.
+    pub libc_digest: [u8; 32],
+    /// SHA-256 of the application image.
+    pub image_digest: [u8; 32],
+}
+
+/// The owner's exclusive, immutable package copy presented for authentication.
+/// Mirrors the native `RolePackageInput` discipline: the loader hashes these
+/// bytes against the frozen candidate; no live EL0 byte is read here.
+#[cfg(feature = "v0302-candidate")]
+#[derive(Clone, Copy)]
+pub struct LinuxPackageInput<'a> {
+    pub manifest_bytes: &'a [u8],
+    pub image_bytes: &'a [u8],
+    pub loader_bytes: &'a [u8],
+    pub libc_bytes: &'a [u8],
+}
+
+/// Authenticated Linux runtime proof. Private fields and a single constructor
+/// keep it owner-installed: only `VerifiedLinuxRuntime::verify` can mint it, and
+/// only after every frozen digest is bound and every presented byte hashes to
+/// the frozen candidate. It grants no object/capability rights. The personality
+/// constructor (`AbiBinding::linux_candidate_from_registry`) stays crate-private, so no
+/// external crate can install a Linux binding without this authenticated proof.
+#[cfg(feature = "v0302-candidate")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct VerifiedLinuxRuntime {
+    bundle_digest: [u8; 32],
+    image_digest: [u8; 32],
+}
+
+#[cfg(feature = "v0302-candidate")]
+impl VerifiedLinuxRuntime {
+    /// Bounded authentication of a candidate Linux package against the frozen L1
+    /// RuntimeBundle candidate. Fail-closed: UNBOUND digests, empty/oversize
+    /// inputs or any hash mismatch deny admission and mint no proof. This
+    /// authenticates immutable content only; it is not a trusted-launch proof and
+    /// enrolls no syscall backend (the candidate dispatch branch still returns
+    /// ENOSYS). Mirrors the native `VerifiedRolePackage::verify` owner discipline.
+    pub fn verify(
+        frozen: &RuntimeBundleCandidate,
+        input: &LinuxPackageInput<'_>,
+    ) -> Result<Self, Error> {
+        use sha2::{Digest, Sha256};
+        const MAX_MANIFEST_BYTES: usize = 64 * 1024;
+        const MAX_COMPONENT_BYTES: usize = 8 * 1024 * 1024;
+        let manifest = input.manifest_bytes;
+        if manifest.is_empty()
+            || manifest.len() > MAX_MANIFEST_BYTES
+            || input.image_bytes.is_empty()
+            || input.image_bytes.len() > MAX_COMPONENT_BYTES
+            || input.loader_bytes.len() > MAX_COMPONENT_BYTES
+            || input.libc_bytes.len() > MAX_COMPONENT_BYTES
+        {
+            return Err(Error::Invalid);
+        }
+        // UNBOUND fields fail closed; an empty digest is never "approved".
+        if frozen.manifest_digest == [0; 32]
+            || frozen.loader_digest == [0; 32]
+            || frozen.libc_digest == [0; 32]
+            || frozen.image_digest == [0; 32]
+        {
+            return Err(Error::Invalid);
+        }
+        let hash = |bytes: &[u8]| -> [u8; 32] {
+            let mut h = Sha256::new();
+            h.update(bytes);
+            h.finalize().into()
+        };
+        if hash(manifest) != frozen.manifest_digest
+            || hash(input.image_bytes) != frozen.image_digest
+            || hash(input.loader_bytes) != frozen.loader_digest
+            || hash(input.libc_bytes) != frozen.libc_digest
+        {
+            return Err(Error::Unauthorized);
+        }
+        Ok(Self {
+            bundle_digest: frozen.manifest_digest,
+            image_digest: frozen.image_digest,
+        })
+    }
+}
+
 impl AbiBinding {
     fn valid_registration(holder: Identity, root_asid: u64) -> bool {
         let root = root_asid & ((1u64 << 48) - 1);
@@ -75,6 +189,37 @@ impl AbiBinding {
             holder,
             root_asid,
             personality: Personality::NativeV3,
+        })
+    }
+
+    /// Gated candidate Linux content-registration constructor (LA-T01; opt-in, NOT_RUN).
+    /// Called by the protected registry owner ONLY after it authenticated the
+    /// frozen RuntimeBundle candidate (`verify_runtime_bundle_candidate`) and
+    /// owns the live protected task registration. The personality is fixed here;
+    /// no ABI version field, ELF tag, register, role string or CPU number is
+    /// accepted or can select it. Default production admission stays native v3
+    /// (`native_from_registry`); this constructor is unreachable without the
+    /// candidate feature and an owner-minted proof.
+    #[cfg(feature = "v0302-candidate")]
+    pub(crate) fn linux_candidate_from_registry(
+        holder: Identity,
+        root_asid: u64,
+        verified: &VerifiedLinuxRuntime,
+    ) -> Result<Self, Error> {
+        let root = root_asid & ((1u64 << 48) - 1);
+        if !holder.valid()
+            || verified.bundle_digest == [0; 32]
+            || verified.image_digest == [0; 32]
+            || root == 0
+            || !root.is_multiple_of(4096)
+            || root_asid >> 48 == 0
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            holder,
+            root_asid,
+            personality: Personality::LinuxCandidateAarch64,
         })
     }
 
@@ -103,6 +248,8 @@ impl AbiBinding {
         match self.personality {
             Personality::NativeV3 => Some(ABI_VERSION),
             Personality::LinuxAarch64 => None,
+            #[cfg(feature = "v0302-candidate")]
+            Personality::LinuxCandidateAarch64 => None,
         }
     }
 
@@ -116,7 +263,7 @@ impl AbiBinding {
     pub const fn abi_kind(self) -> AbiKind {
         match self.personality {
             Personality::NativeV3 => AbiKind::NativeV3,
-            Personality::LinuxAarch64 => AbiKind::LinuxAarch64,
+            Personality::LinuxAarch64 | Personality::LinuxCandidateAarch64 => AbiKind::LinuxAarch64,
         }
     }
 
@@ -141,6 +288,9 @@ impl AbiBinding {
                     Err(error) => Dispatch::Return(preflight_errno(error)),
                 },
             ),
+            // A RuntimeBundle content proof is never process-trial authority.
+            #[cfg(feature = "v0302-candidate")]
+            Personality::LinuxCandidateAarch64 => Ok(Dispatch::Return(-38)),
             #[cfg(feature = "v0303-linux-process-trial")]
             Personality::LinuxAarch64 => Ok(Self::dispatch_linux(esr, registers)),
             // A default build cannot enroll Linux or reach its VM backend.

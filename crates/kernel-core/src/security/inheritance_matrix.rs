@@ -16,7 +16,7 @@
 //! retained object all fail closed before any untrusted instruction.
 
 use super::Error;
-use super::process_templates::Role;
+use super::process_templates::{InstallStep, Role, SandboxInstall};
 use crate::control_plane::Identity;
 
 /// The seven §5.1.1 inheritance object classes, in table order.
@@ -396,6 +396,352 @@ pub fn commit_release(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// LA-T03 process-derivation relations + child admission sequencer
+// (CANDIDATE / NOT_RUN; LAC §8.1, BA-04/BA-07).
+//
+// The role-pair whitelist above covers browser zygote spawn. The relations
+// below cover Linux fork/clone/exec/wait derivation. Both consume the same
+// seven inheritance classes, the same `sanitize_view`, and the same protected
+// `commit_release`. Production fork/COW admission stays gated on
+// version-matched prerequisite evidence (BA-07); nothing here runs a child.
+// ---------------------------------------------------------------------------
+
+/// A Linux process-derivation relation (LAC §8.1). The clone flags→class
+/// mapping lives in the posix ABI semantics layer; this table is keyed by the
+/// resulting relation, never by a raw syscall number or an argv claim.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DerivationRelation {
+    /// fork-class: private address space (COW), only the calling thread copied,
+    /// FD references (shared OFD) inherited. AArch64 composes this via clone.
+    Fork,
+    /// thread clone: shared VM/FD/signal tables within one process; not a new
+    /// privilege domain and never an independent authorization.
+    ThreadClone,
+    /// exec replacement: identity preserved, CLOEXEC purged, credentials
+    /// recomputed, new image admitted separately; cumulative budget kept.
+    Exec,
+    /// vfork-class: real `CLONE_VM | CLONE_VFORK` sharing with the caller
+    /// suspended until child exec/exit. Gated: never substituted by fork.
+    Vfork,
+}
+
+/// Inheritance classes a Linux derivation relation may retain. Same-role only:
+/// a role change is a template-validated admission, never a flag/argv claim.
+/// Mojo endpoints and display credentials are browser-internal and are not
+/// inherited by any Linux relation in the current slice (fail-closed).
+///
+/// `Vfork` is deliberately `Unauthorized`: admitting it requires real shared-VM
+/// and parent-suspension evidence (BA-07), which does not exist yet. The
+/// workflow must be blocked honestly, not faked with an ordinary fork.
+pub fn relation_classes(
+    relation: DerivationRelation,
+    parent_role: Role,
+    child_role: Role,
+) -> Result<u8, Error> {
+    if parent_role != child_role {
+        // A fork/clone/exec child keeps its parent's role; a claimed role
+        // change (e.g. argv `--type`) is not derivation authority.
+        return Err(Error::Unauthorized);
+    }
+    let base = InheritanceClass::FdOfd.bit()
+        | InheritanceClass::NativeCapability.bit()
+        | InheritanceClass::RuntimeCode.bit()
+        | InheritanceClass::QuotaObligation.bit();
+    match relation {
+        // Shared (MAP_SHARED) mappings stay shared across fork; private pages
+        // become child-owned COW copies accounted in the quota, not inherited
+        // shared grants.
+        DerivationRelation::Fork => Ok(base | InheritanceClass::SharedMapping.bit()),
+        // A thread shares the whole address space, including shared mappings.
+        DerivationRelation::ThreadClone => Ok(base | InheritanceClass::SharedMapping.bit()),
+        // exec replaces the image; old mappings are not inherited. The new
+        // image's mappings are admitted by the loader, not by this relation.
+        DerivationRelation::Exec => Ok(base),
+        DerivationRelation::Vfork => Err(Error::Unauthorized),
+    }
+}
+
+/// The ordered admission phases of one child. The child is un-admitted until
+/// `Admitted`; `Failed` is terminal and never releases untrusted execution.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AdmissionPhase {
+    Staged,
+    Sanitized,
+    Installed,
+    Admitted,
+    Failed,
+}
+
+/// Sequences one child through whitelist check → sanitization → template
+/// install → protected commit. It wraps the bounded `SandboxInstall` state
+/// machine (single source of truth for install ordering/failure) and adds the
+/// inheritance-specific gates. The final `admit` consumes `commit_release`
+/// against the current authorization + generation; a check-then-publish with a
+/// changed generation is `Stale`, never a release.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ChildAdmission {
+    relation: DerivationRelation,
+    allowed: u8,
+    retained: u8,
+    phase: AdmissionPhase,
+    install: SandboxInstall,
+}
+
+impl ChildAdmission {
+    /// Stage a child: validate the protected parent identity, match the claimed
+    /// child role against the installed template role, and look up the relation
+    /// whitelist. A forged claim or unlisted relation fails closed here, before
+    /// any child state is sanitized or installed.
+    pub fn stage(
+        relation: DerivationRelation,
+        parent: Identity,
+        parent_role: Role,
+        claimed_child_role: Role,
+        template_role: Role,
+        policy_version: u16,
+    ) -> Result<Self, Error> {
+        if !parent.valid() {
+            return Err(Error::Unauthorized);
+        }
+        if claimed_child_role != template_role {
+            return Err(Error::Unauthorized);
+        }
+        let allowed = relation_classes(relation, parent_role, template_role)?;
+        Ok(Self {
+            relation,
+            allowed,
+            retained: 0,
+            phase: AdmissionPhase::Staged,
+            install: SandboxInstall::new(template_role, policy_version)?,
+        })
+    }
+
+    pub const fn relation(&self) -> DerivationRelation {
+        self.relation
+    }
+    pub const fn phase(&self) -> AdmissionPhase {
+        self.phase
+    }
+    pub const fn allowed(&self) -> u8 {
+        self.allowed
+    }
+    pub const fn retained(&self) -> u8 {
+        self.retained
+    }
+    /// The only release green light. True only after a successful `admit`.
+    pub const fn is_admitted(&self) -> bool {
+        matches!(self.phase, AdmissionPhase::Admitted)
+    }
+
+    /// Advance the bounded install steps (policy/supply/restricted). Delegates
+    /// to `SandboxInstall`; out-of-order or post-failure steps fail closed.
+    pub fn install_step(&mut self, step: InstallStep) -> Result<(), Error> {
+        if matches!(self.phase, AdmissionPhase::Failed) {
+            return Err(Error::Unauthorized);
+        }
+        self.install.advance(step)
+    }
+
+    /// Sanitize the complete inherited-object view. Requires the first three
+    /// install steps done (the child is restricted before sanitization runs).
+    /// The retained mask must stay inside the relation whitelist; any violation
+    /// fails the whole admission closed (no partial sanitization published).
+    pub fn sanitize(&mut self, view: &InheritanceView) -> Result<(), Error> {
+        if matches!(self.phase, AdmissionPhase::Failed) {
+            return Err(Error::Unauthorized);
+        }
+        if !matches!(self.phase, AdmissionPhase::Staged) {
+            return Err(Error::Busy);
+        }
+        let retained = sanitize_view(view)?;
+        if retained & !self.allowed != 0 {
+            self.fail();
+            return Err(Error::Unauthorized);
+        }
+        // The install's final ordered step is the inheritance sanitization.
+        self.install.advance(InstallStep::InheritanceSanitized)?;
+        self.retained = retained;
+        self.phase = AdmissionPhase::Sanitized;
+        Ok(())
+    }
+
+    /// Complete the template install at the current protected policy version.
+    pub fn install_complete(&mut self, current_policy_version: u16) -> Result<(), Error> {
+        if matches!(self.phase, AdmissionPhase::Failed) {
+            return Err(Error::Unauthorized);
+        }
+        if !matches!(self.phase, AdmissionPhase::Sanitized) {
+            return Err(Error::Busy);
+        }
+        match self.install.complete(current_policy_version) {
+            Ok(()) => {
+                self.phase = AdmissionPhase::Installed;
+                Ok(())
+            }
+            Err(e) => {
+                self.fail();
+                Err(e)
+            }
+        }
+    }
+
+    /// The protected final admission. Consumes the install green light, the
+    /// authenticated ABI binding, the retained⊆allowed mask and one generation
+    /// snapshot shared by check and publish. On any failure the admission is
+    /// terminal `Failed`; no untrusted instruction is released.
+    pub fn admit(
+        &mut self,
+        abi_authenticated: bool,
+        checked: Generations,
+        publish: Generations,
+    ) -> Result<(), Error> {
+        if matches!(self.phase, AdmissionPhase::Failed) {
+            return Err(Error::Unauthorized);
+        }
+        if !matches!(self.phase, AdmissionPhase::Installed) {
+            return Err(Error::Busy);
+        }
+        match commit_release(
+            self.install.may_release(),
+            abi_authenticated,
+            self.retained,
+            self.allowed,
+            checked,
+            publish,
+        ) {
+            Ok(()) => {
+                self.phase = AdmissionPhase::Admitted;
+                Ok(())
+            }
+            Err(e) => {
+                self.fail();
+                Err(e)
+            }
+        }
+    }
+
+    /// Record a terminal failure (e.g. a concurrent revocation discovered
+    /// mid-install). Closes the launch capability; nothing resurrects it.
+    pub fn fail(&mut self) {
+        self.install.fail();
+        self.phase = AdmissionPhase::Failed;
+    }
+}
+
+/// FD receive-publication gate (V04: acceptance and revocation share one gate).
+/// A SCM_RIGHTS receive slot reserved against an ancestor generation may only
+/// be published while that generation is still current. If the ancestor is
+/// revoked between reservation and publication, the slot is discarded and can
+/// never publish later; the accepted obligation is retained for reconciliation
+/// rather than silently dropped.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FdReceiveSlot {
+    reserved_generation: u64,
+    published: bool,
+    discarded: bool,
+}
+
+impl FdReceiveSlot {
+    pub fn reserve(generation: u64) -> Result<Self, Error> {
+        if generation == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            reserved_generation: generation,
+            published: false,
+            discarded: false,
+        })
+    }
+    pub const fn is_published(&self) -> bool {
+        self.published
+    }
+    pub const fn is_discarded(&self) -> bool {
+        self.discarded
+    }
+    /// Publish the reserved FD against the current revocation generation.
+    /// A changed generation is `Stale` and discards the slot permanently.
+    pub fn publish(&mut self, current_generation: u64) -> Result<(), Error> {
+        if self.discarded {
+            return Err(Error::Unauthorized);
+        }
+        if self.published {
+            return Err(Error::Busy);
+        }
+        if current_generation != self.reserved_generation {
+            self.discarded = true;
+            return Err(Error::Stale);
+        }
+        self.published = true;
+        Ok(())
+    }
+}
+
+/// Bounded obligation ledger for completion + reconciliation. Derivation,
+/// migration or admission failure never clears accepted obligations; they are
+/// retired only after every accepted obligation is completed or its cancellation
+/// is proven. `reconcile` is the retirement gate (LAC §8.3 RecoveryHeld→
+/// Completed): an unreconciled ledger is `Busy`, never a silent retire.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObligationLedger {
+    accepted: u64,
+    completed: u64,
+    cancelled_proven: u64,
+}
+
+impl Default for ObligationLedger {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ObligationLedger {
+    pub const fn new() -> Self {
+        Self {
+            accepted: 0,
+            completed: 0,
+            cancelled_proven: 0,
+        }
+    }
+    pub const fn accepted(&self) -> u64 {
+        self.accepted
+    }
+    pub fn accept(&mut self, count: u64) -> Result<(), Error> {
+        self.accepted = self.accepted.checked_add(count).ok_or(Error::Capacity)?;
+        Ok(())
+    }
+    pub fn complete(&mut self, count: u64) -> Result<(), Error> {
+        let completed = self.completed.checked_add(count).ok_or(Error::Capacity)?;
+        // cancelled_proven <= accepted is an invariant, so the subtraction is
+        // safe and the comparison never overflows. Validate before mutating.
+        if completed > self.accepted - self.cancelled_proven {
+            return Err(Error::Invalid);
+        }
+        self.completed = completed;
+        Ok(())
+    }
+    pub fn cancel_proven(&mut self, count: u64) -> Result<(), Error> {
+        let cancelled = self
+            .cancelled_proven
+            .checked_add(count)
+            .ok_or(Error::Capacity)?;
+        if cancelled > self.accepted - self.completed {
+            return Err(Error::Invalid);
+        }
+        self.cancelled_proven = cancelled;
+        Ok(())
+    }
+    /// Retirement gate: every accepted obligation must be completed or proven
+    /// cancelled. An outstanding obligation keeps the ledger unreconciled.
+    pub const fn reconcile(&self) -> Result<(), Error> {
+        if self.completed + self.cancelled_proven == self.accepted {
+            Ok(())
+        } else {
+            Err(Error::Busy)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -765,5 +1111,288 @@ mod tests {
             commit_release(true, true, retained, allowed, zero, zero),
             Err(Error::Invalid)
         );
+    }
+
+    // --- LA-T03 relation whitelist + child admission sequencer -------------
+
+    /// A Linux derivation view: no Mojo endpoint and no display credential are
+    /// inherited by any Linux relation in the current slice.
+    fn linux_view() -> InheritanceView {
+        let mut view = clean_view();
+        view.mojo.present = false;
+        view
+    }
+
+    /// An exec view: the old image's mappings are not inherited (truly
+    /// invalidated), so SharedMapping is not retained.
+    fn exec_view() -> InheritanceView {
+        let mut view = linux_view();
+        view.mapping = MappingView {
+            in_template: false,
+            owner_matches: true,
+            permissions_within_grant: true,
+            fd_closed: true,
+            truly_invalidated: true,
+        };
+        view
+    }
+
+    fn restricted(relation: DerivationRelation, role: Role) -> ChildAdmission {
+        let mut admission = ChildAdmission::stage(relation, PARENT, role, role, role, 1).unwrap();
+        admission
+            .install_step(InstallStep::PolicyValidated)
+            .unwrap();
+        admission.install_step(InstallStep::SupplyReserved).unwrap();
+        admission
+            .install_step(InstallStep::ChildRestricted)
+            .unwrap();
+        admission
+    }
+
+    #[test]
+    fn linux_relations_are_same_role_and_vfork_is_gated() {
+        let fork =
+            relation_classes(DerivationRelation::Fork, Role::Renderer, Role::Renderer).unwrap();
+        assert_ne!(fork & InheritanceClass::SharedMapping.bit(), 0);
+        assert_eq!(fork & InheritanceClass::MojoEndpoint.bit(), 0);
+        assert_eq!(fork & InheritanceClass::DisplayCredential.bit(), 0);
+        let exec =
+            relation_classes(DerivationRelation::Exec, Role::Renderer, Role::Renderer).unwrap();
+        // exec does not inherit the old image's mappings.
+        assert_eq!(exec & InheritanceClass::SharedMapping.bit(), 0);
+        assert_ne!(exec & InheritanceClass::FdOfd.bit(), 0);
+        // A claimed role change is not derivation authority.
+        assert_eq!(
+            relation_classes(DerivationRelation::Fork, Role::Renderer, Role::Browser),
+            Err(Error::Unauthorized)
+        );
+        // vfork requires real shared-VM/suspension evidence (BA-07); gated.
+        assert_eq!(
+            relation_classes(DerivationRelation::Vfork, Role::Renderer, Role::Renderer),
+            Err(Error::Unauthorized)
+        );
+    }
+
+    #[test]
+    fn child_admission_completes_the_full_chain_only_in_order() {
+        let mut admission = restricted(DerivationRelation::Fork, Role::Renderer);
+        assert_eq!(admission.phase(), AdmissionPhase::Staged);
+        assert!(!admission.is_admitted());
+        // Sanitization before the restricted step is out of order: rejected
+        // without partial advance, and the admission can still proceed.
+        let early = ChildAdmission::stage(
+            DerivationRelation::Fork,
+            PARENT,
+            Role::Renderer,
+            Role::Renderer,
+            Role::Renderer,
+            1,
+        )
+        .unwrap();
+        let mut early = early;
+        assert!(early.sanitize(&linux_view()).is_err());
+        assert_eq!(early.phase(), AdmissionPhase::Staged);
+
+        admission.sanitize(&linux_view()).unwrap();
+        assert_eq!(admission.phase(), AdmissionPhase::Sanitized);
+        assert_eq!(admission.retained(), admission.allowed());
+        // Admission before install completion is not a release.
+        assert!(admission.admit(true, generations(), generations()).is_err());
+        admission.install_complete(1).unwrap();
+        assert_eq!(admission.phase(), AdmissionPhase::Installed);
+        assert!(!admission.is_admitted());
+        admission.admit(true, generations(), generations()).unwrap();
+        assert!(admission.is_admitted());
+        assert_eq!(admission.phase(), AdmissionPhase::Admitted);
+        // No re-entry after admission.
+        assert!(admission.admit(true, generations(), generations()).is_err());
+    }
+
+    #[test]
+    fn forged_child_role_and_invalid_parent_fail_at_stage() {
+        // argv claims a role different from the installed template.
+        assert_eq!(
+            ChildAdmission::stage(
+                DerivationRelation::Fork,
+                PARENT,
+                Role::Renderer,
+                Role::Network,
+                Role::Renderer,
+                1
+            ),
+            Err(Error::Unauthorized)
+        );
+        // Claimed role change via a matching template is still not a relation.
+        assert_eq!(
+            ChildAdmission::stage(
+                DerivationRelation::Fork,
+                PARENT,
+                Role::Renderer,
+                Role::Browser,
+                Role::Browser,
+                1
+            ),
+            Err(Error::Unauthorized)
+        );
+        // Invalid protected parent identity.
+        assert_eq!(
+            ChildAdmission::stage(
+                DerivationRelation::Fork,
+                Identity {
+                    id: 0,
+                    generation: 4
+                },
+                Role::Renderer,
+                Role::Renderer,
+                Role::Renderer,
+                1
+            ),
+            Err(Error::Unauthorized)
+        );
+        // vfork cannot even stage.
+        assert_eq!(
+            ChildAdmission::stage(
+                DerivationRelation::Vfork,
+                PARENT,
+                Role::Renderer,
+                Role::Renderer,
+                Role::Renderer,
+                1
+            ),
+            Err(Error::Unauthorized)
+        );
+    }
+
+    #[test]
+    fn mid_install_failure_and_policy_mismatch_never_admit() {
+        // Failure after two steps: terminal, nothing resurrects it.
+        let mut admission = ChildAdmission::stage(
+            DerivationRelation::Fork,
+            PARENT,
+            Role::Renderer,
+            Role::Renderer,
+            Role::Renderer,
+            1,
+        )
+        .unwrap();
+        admission
+            .install_step(InstallStep::PolicyValidated)
+            .unwrap();
+        admission.install_step(InstallStep::SupplyReserved).unwrap();
+        admission.fail();
+        assert_eq!(admission.phase(), AdmissionPhase::Failed);
+        assert!(!admission.is_admitted());
+        assert_eq!(
+            admission.install_step(InstallStep::ChildRestricted),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(admission.sanitize(&linux_view()), Err(Error::Unauthorized));
+        assert_eq!(admission.install_complete(1), Err(Error::Unauthorized));
+        assert_eq!(
+            admission.admit(true, generations(), generations()),
+            Err(Error::Unauthorized)
+        );
+
+        // Stale policy version at completion fails closed.
+        let mut admission = restricted(DerivationRelation::Fork, Role::Renderer);
+        admission.sanitize(&linux_view()).unwrap();
+        assert_eq!(admission.install_complete(2), Err(Error::Stale));
+        assert_eq!(admission.phase(), AdmissionPhase::Failed);
+        assert!(!admission.is_admitted());
+        assert_eq!(admission.install_complete(1), Err(Error::Unauthorized));
+    }
+
+    #[test]
+    fn concurrent_revocation_between_check_and_publish_is_stale_not_release() {
+        let mut admission = restricted(DerivationRelation::Fork, Role::Renderer);
+        admission.sanitize(&linux_view()).unwrap();
+        admission.install_complete(1).unwrap();
+        let checked = generations();
+        let mut publish = checked;
+        publish.revocation += 1;
+        assert_eq!(admission.admit(true, checked, publish), Err(Error::Stale));
+        assert_eq!(admission.phase(), AdmissionPhase::Failed);
+        assert!(!admission.is_admitted());
+        // A retry after the terminal failure never releases.
+        assert_eq!(
+            admission.admit(true, checked, checked),
+            Err(Error::Unauthorized)
+        );
+        // Unauthenticated ABI binding likewise fails closed.
+        let mut admission = restricted(DerivationRelation::Fork, Role::Renderer);
+        admission.sanitize(&linux_view()).unwrap();
+        admission.install_complete(1).unwrap();
+        assert_eq!(
+            admission.admit(false, checked, checked),
+            Err(Error::Unauthorized)
+        );
+        assert!(!admission.is_admitted());
+    }
+
+    #[test]
+    fn out_of_whitelist_retention_fails_the_relation_closed() {
+        // A Mojo endpoint retained on a Linux fork is outside the relation.
+        let mut view = linux_view();
+        view.mojo.present = true;
+        let mut admission = restricted(DerivationRelation::Fork, Role::Renderer);
+        assert_eq!(admission.sanitize(&view), Err(Error::Unauthorized));
+        assert_eq!(admission.phase(), AdmissionPhase::Failed);
+        assert!(!admission.is_admitted());
+        // exec retaining an old shared mapping is outside the exec relation.
+        let mut view = linux_view();
+        view.mapping.in_template = true;
+        let mut admission = restricted(DerivationRelation::Exec, Role::Renderer);
+        assert_eq!(admission.sanitize(&view), Err(Error::Unauthorized));
+        assert_eq!(admission.phase(), AdmissionPhase::Failed);
+        // The clean exec view (mappings invalidated) is admitted.
+        let mut admission = restricted(DerivationRelation::Exec, Role::Renderer);
+        admission.sanitize(&exec_view()).unwrap();
+        admission.install_complete(1).unwrap();
+        admission.admit(true, generations(), generations()).unwrap();
+        assert!(admission.is_admitted());
+    }
+
+    #[test]
+    fn fd_receive_publish_and_revoke_interleave_share_one_gate() {
+        // Reservation and publication at the same generation succeed.
+        let mut slot = FdReceiveSlot::reserve(5).unwrap();
+        assert!(!slot.is_published());
+        slot.publish(5).unwrap();
+        assert!(slot.is_published());
+        assert_eq!(slot.publish(5), Err(Error::Busy));
+        // Ancestor revoked between reserve and publish: stale, slot discarded.
+        let mut slot = FdReceiveSlot::reserve(5).unwrap();
+        assert_eq!(slot.publish(6), Err(Error::Stale));
+        assert!(slot.is_discarded());
+        assert!(!slot.is_published());
+        // The discarded slot can never publish later, even at the old generation.
+        assert_eq!(slot.publish(5), Err(Error::Unauthorized));
+        assert_eq!(slot.publish(6), Err(Error::Unauthorized));
+        // Zero generation is invalid request data.
+        assert_eq!(FdReceiveSlot::reserve(0), Err(Error::Invalid));
+    }
+
+    #[test]
+    fn accepted_obligations_complete_and_reconcile_before_retirement() {
+        let mut ledger = ObligationLedger::new();
+        ledger.accept(4).unwrap();
+        // Outstanding obligations keep the ledger unreconciled.
+        assert_eq!(ledger.reconcile(), Err(Error::Busy));
+        ledger.complete(2).unwrap();
+        assert_eq!(ledger.reconcile(), Err(Error::Busy));
+        ledger.cancel_proven(2).unwrap();
+        assert_eq!(ledger.reconcile(), Ok(()));
+        // Over-completion is rejected without partial mutation.
+        let mut ledger = ObligationLedger::new();
+        ledger.accept(2).unwrap();
+        assert_eq!(ledger.complete(3), Err(Error::Invalid));
+        assert_eq!(ledger.accepted(), 2);
+        assert_eq!(ledger.reconcile(), Err(Error::Busy));
+        // Bounded counters: overflow is a Capacity rejection.
+        let mut ledger = ObligationLedger::new();
+        ledger.accept(u64::MAX).unwrap();
+        assert_eq!(ledger.accept(1), Err(Error::Capacity));
+        // An empty ledger is vacuously reconciled.
+        assert_eq!(ObligationLedger::new().reconcile(), Ok(()));
     }
 }

@@ -2,7 +2,7 @@
 
 日期：2026-12-07。版本：V0.30.3 DRAFT。已确认方向：统一CPU调度、控制面可选接入。G0 REVIEW_PENDING；G1 NOT_READY；G2/G3/G4-QEMU/G5-ARCH NOT_RUN。
 
-本包由完整SAD-00与F01–F15、Linux应用兼容与浏览器移植专章、架构审核/治理附件、来源与修订映射组成。主包整合修订为 browser-port-integration-r1；Linux兼容专章修订0.3，浏览器专章修订0.2，技术选择Proposed，运行NOT_RUN。先读[架构总览与版本决策](00_架构总览与版本决策.md)，再读[SAD-00](SAD-00_总体架构设计.md)，按功能进入分册。完整正文已整合R2/R3和本轮修订，不要求读者手工把增量拼回旧版。历史版号、协议常量及测试ID为稳定身份，不能全局替换。
+本包由完整SAD-00与F01–F15、Linux应用兼容与浏览器移植专章、架构审核/治理附件、来源与修订映射组成。当前主包整合修订为 browser-lac-candidate-integration-r2；Linux兼容专章修订0.3，浏览器专章修订0.2，技术选择Proposed，运行NOT_RUN。先读[架构总览与版本决策](00_架构总览与版本决策.md)，再读[SAD-00](SAD-00_总体架构设计.md)，按功能进入分册。完整正文已整合R2/R3和本轮修订，不要求读者手工把增量拼回旧版。历史版号、协议常量及测试ID为稳定身份，不能全局替换。
 
 ## 完整分册
 
@@ -29,13 +29,13 @@
 
 [兼容专章索引](04_Linux应用兼容/README.md)、[完整方案](04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md)及[Word专章](04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.docx)已纳入本包；SAD-00和F01–F15尾部均有本册责任、原生配置边界和验证关联。完整合订包含当前分册及专章正文。
 
-10项LAC需求、19个LA-T测试组单独列于[验证计划](04_Linux应用兼容/verification_plan.json)，不与原207项设计目录混为同一计数。当前实际修订、原件身份及证据适用范围见[合入记录](03_来源与追溯/Linux兼容合入记录.json)。
+10项LAC需求、19个LA-T测试组单独列于[验证计划](04_Linux应用兼容/verification_plan.json)，不与原207项设计目录混为同一计数。原 r1 整合身份见[Linux 合入记录](03_来源与追溯/Linux兼容合入记录.json)；当前准入候选正文的 before/after 身份见[候选合入记录](03_来源与追溯/浏览器与LAC候选合入记录.json)。
 
 ## 浏览器移植设计
 
 [专章索引](05_浏览器移植/README.md)、[完整方案](05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md)和[Word 专章](05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.docx)落实 CyxAudit 建议。总体设计、F01/F02/F03/F04/F13/F15、总览和 ICD/TM/AVP/ACM 同步责任与验证关联；完整合订收录当前全部正文。
 
-28 项 BR 需求与 28 个 BP-T 候选测试组见[验证计划](05_浏览器移植/verification_plan.json)，实际配置候选见[profile_candidate.json](05_浏览器移植/profile_candidate.json)。新增标签独立于原 199+8 和 LAC 10/19 目录；B0 尚未冻结，运行 NOT_RUN。原始方案、审计及证据保存在专章 history，设计响应见[审计响应](05_浏览器移植/audit_response.json)，本次精确身份见[浏览器合入记录](03_来源与追溯/浏览器移植合入记录.json)。
+28 项 BR 需求与 28 个 BP-T 候选测试组见[验证计划](05_浏览器移植/verification_plan.json)，实际配置候选见[profile_candidate.json](05_浏览器移植/profile_candidate.json)。新增标签独立于原 199+8 和 LAC 10/19 目录；B0 尚未冻结，运行 NOT_RUN。原始方案、审计及证据保存在专章 history，设计响应见[审计响应](05_浏览器移植/audit_response.json)，原 r1 精确身份见[浏览器合入记录](03_来源与追溯/浏览器移植合入记录.json)；当前路径 A 容量正文由[候选合入记录](03_来源与追溯/浏览器与LAC候选合入记录.json)另行绑定。
 
 ## 审核与工程交接
 
@@ -57,4 +57,4 @@
 
 历史 Linux 兼容合入时的 Word 内容与渲染证据见[Linux兼容纳入内容保真](02_架构审核/交付证据/Linux兼容纳入_MD_Word保真.json)及[渲染核验记录](02_架构审核/交付证据/Linux兼容纳入_Word渲染核验.json)。旧交付证据继续只绑定其原版对象，不宣称已复审新增字节。
 
-本次浏览器合入重新核验当前 Word 内容，见[内容保真](02_架构审核/交付证据/浏览器纳入_MD_Word保真.json)及[渲染核验](02_架构审核/交付证据/浏览器纳入_Word渲染核验.json)。新证据按对象摘要记录范围，不继承历史页面检查的通过结论。
+browser-r1 合入时的 Word 证据见[内容保真](02_架构审核/交付证据/浏览器纳入_MD_Word保真.json)及[渲染核验](02_架构审核/交付证据/浏览器纳入_Word渲染核验.json)，保持原对象身份。当前 r2 的 20 份 Word 正文、表格及显式链接由静态校验器独立复核，结果按当前提交另行输出；未新增页级渲染验收。完整 r1 的重建方式和 r2 适用范围见[前像归档说明](03_来源与追溯/候选合入前/README.md)。

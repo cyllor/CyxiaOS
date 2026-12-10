@@ -111,6 +111,9 @@ static LEDGER_HELD: AtomicBool = AtomicBool::new(false);
 static REGISTERED: AtomicBool = AtomicBool::new(false);
 static REGISTERED_PAGES: AtomicU64 = AtomicU64::new(0);
 static PERMANENT_ROWS: AtomicU64 = AtomicU64::new(0);
+// Initial ordinary-pool supply observed by the canonical boot inventory.
+// Unlike REGISTERED_PAGES (registered static pages), this is a data capacity.
+static ORDINARY_POOL_CAPACITY: AtomicU64 = AtomicU64::new(0);
 static SERVICE_ARENA_PAGES: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -322,11 +325,26 @@ pub(super) fn with_business_ledger<T>(
     access: impl FnOnce(&mut Ledger<'static>) -> Result<T, LedgerError>,
 ) -> Result<T, LedgerError> {
     let slot = cyxia_arch_aarch64::cpu::registered_slot().ok_or(LedgerError::Unauthorized)?;
-    if slot != 0 && slot != super::signed_business::GROUP_CPU {
+    if !super::signed_business::vm_ledger_context() {
         return Err(LedgerError::Unauthorized);
     }
     let mut ledger = acquire_ledger(slot)?;
     access(&mut ledger)
+}
+
+/// Hardware/profile upper bound, not current free supply or allocation rights.
+/// Reuse the boot inventory already published by the canonical owner; never
+/// rescan the dense frame table on a process's bounded admission path.
+#[cfg(cyxia_business_task_services)]
+pub(super) fn business_pool_capacity() -> Result<u64, LedgerError> {
+    if !REGISTERED.load(Ordering::Acquire) || REGISTERED_PAGES.load(Ordering::Acquire) == 0 {
+        return Err(LedgerError::Unauthorized);
+    }
+    let capacity = ORDINARY_POOL_CAPACITY.load(Ordering::Relaxed);
+    if capacity > COUNT as u64 {
+        return Err(LedgerError::Conflict);
+    }
+    Ok(capacity)
 }
 
 #[cfg(any(cyxia_startup_catalog, feature = "v020-production-diagnostic"))]
@@ -377,6 +395,7 @@ fn registered_pages(inv: &Inventory) -> u64 {
 pub(super) fn register_or_fatal() {
     match register_production_statics() {
         Ok((inv, service_pages)) if service_pages > 0 => {
+            ORDINARY_POOL_CAPACITY.store(u64::from(inv.free), Ordering::Relaxed);
             publish_counts(
                 registered_pages(&inv),
                 u64::from(inv.permanent),
