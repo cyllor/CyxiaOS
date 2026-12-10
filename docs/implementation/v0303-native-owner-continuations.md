@@ -7,6 +7,10 @@
 F01/F02/F03/F12/F13/F15 的资格、预算、引用终结、真实运行证据和失败保管要求。
 本文件记录实现增量，不修改冻结设计的正式验收状态。
 
+最新代码 `b2970e0b792504e609bb9fe345ce7f5fd34ea796` 的五组原生 QEMU 用例已全部通过，
+包括真实强 C++ provider 的目标执行。源码树为 `fbe23ce977e79ea46e8ad8bd389baa8d2ae8427b`。
+这次结果闭合了本文件列出的有限执行链，用户提出的六项完整浏览器能力仍有下表中的缺口。
+
 ## 用户提出的六项缺口
 
 | 缺口 | 本轮实现 | 仍未闭合的部分 |
@@ -15,8 +19,8 @@ F01/F02/F03/F12/F13/F15 的资格、预算、引用终结、真实运行证据�
 | 运行中 V8 代码退休 | 退出与 JIT 转换竞争时保持原生停止门直到最终 VM 回收确认 | V8 旧栈、返回地址、回调等不透明引用的完整终结仍未证明；已发布对象不能在活进程中直接释放 |
 | 动态运行时闭包 | 新增受签名执行模型约束的静态 PT_TLS、R_AARCH64_RELATIVE、TLS 初始化及 exec 重建 | PT_INTERP/PT_DYNAMIC、共享库装载、符号解析、动态 TLS 和完整 libc/libc++ 运行闭包仍未实现 |
 | fork/exec、FD/IPC | 真实 pipe 操作持有 OFD 引用和续体；同映像 exec 重建 TLS/重定位；线程退休后可再 clone | 动态 VM fork/COW、任意映像 exec、通用文件/socket/SCM_RIGHTS 尚未实现 |
-| 浏览器规模与接线 | 附加线程槽可顺序复用；真实强 C++ provider 增加独立签名目标程序 | 同时实际上下文仍为两个，动态 VM 数据页仍为八页；不能当作浏览器容量 |
-| 正常 Chromium/V8 | 新程序可用于验证 provider → 原生 endpoint → JIT/Runtime 的真实接线 | 正常 V8 JIT、动态 RuntimeBundle 和多进程 content_shell 仍为 NOT_RUN |
+| 浏览器规模与接线 | 真实 Guest 已验证两代线程退休与一次槽复用；强 C++ provider 在独立签名程序内完成目标执行 | 同时实际上下文仍为两个，动态 VM 数据页仍为八页；不能当作浏览器容量 |
+| 正常 Chromium/V8 | 已验证 provider → 原生 endpoint → JIT/Runtime，实际发布并执行返回 42、7 的代码 | 正常 V8 JIT、动态 RuntimeBundle 和多进程 content_shell 仍为 NOT_RUN |
 
 ## 主动停止与 JIT 责任移交
 
@@ -37,7 +41,8 @@ JIT BeginWrite/EndWrite 遇到仍运行的上下文时保管完整原请求，�
 初始预检和 break、确认后的 cache/make、发布 key 准备、发布 ACK、最终 commit
 分别占用调度轮次。每次返回 Pending 都保留原请求、页 pin 和关闭的进入门；最终
 commit 重新验证当前权限与退休状态。这样不会在一轮内级联全部架构维护并紧接
-回复复制；实际是否满足 2 ms 派发额度仍以新源码 Guest 记录为准。
+回复复制；新源码的 JIT 和 provider Guest 均完成并正常退休。该结果没有放宽 2 ms
+派发额度，但单次通过及最后一个 dispatch 的记录不构成全部 JIT 阶段的最坏时延证明。
 
 退出可在停止、BBM、发布中的任一阶段接管原责任。已接受的 JIT 请求继续保留；
 中间架构 fence 的结束不释放 native stop gate，最终 VM retirement fence 完成后
@@ -111,6 +116,46 @@ PipeLease/Signals 后端，验证 EFAULT、FD 复用、终止与精确释放的�
 宿主状态机/硬件 seam 测试、实际 AArch64 编译和 QEMU Guest 运行分别记录。
 原有三个目标 case 保留；新增 `runtime-continuation` 和 `provider` 独立 case。
 每个 case 绑定源码 SHA/tree、工具链、签名输入、kernel ELF、QEMU 和原始报告。
+
+### 修复后完整 Actions：b2970e0
+
+[Native owner 运行 48482044448](https://github.com/cyllor/CyxiaOS/actions/runs/48482044448)
+的 host 与五组 Guest 全部通过；
+[foundation 运行 48482044455](https://github.com/cyllor/CyxiaOS/actions/runs/48482044455)
+的 source-and-host、native-build、native-window 三项也全部通过。
+完整机器可读结果见 [b2970e0-ci.json](evidence/native-owner-continuations-ci/b2970e0-ci.json)，
+原始报告、QMP/UART、签名输入和构建收据见
+[b2970e0-reports.zip](evidence/native-owner-continuations-ci/b2970e0-reports.zip)。
+
+| 原生 case | 实际结果 | 关键原始计数与动作 |
+| --- | --- | --- |
+| jit | PASS | Begin/End 各 2；cache clean 2、PTE break 3、内容代际 2；实际代码返回 42 后改为 7；最终请求 9 |
+| runtime-fork | PASS | 固定签名映像子进程启动 1、EL0 进入 7、退休 1；pipe 读写各 1 字节；父子可写页隔离及 FD 白名单检查完成 |
+| runtime-thread | PASS | clone 1、self-exec 1、EL0 子进入 5；futex 等待/唤醒 1/1、clear-child-tid 1；exec 重建及 CLOEXEC/OFD 检查完成 |
+| runtime-continuation | PASS | clone 2、子退休 2、clear-child-tid 2、槽复用 1；pipe 等待/恢复 1/1、完整操作 3；旧 FD 被复用后原读取仍使用原 OFD |
+| provider | PASS | 强 C++ provider 实际虚调用、独立 TLS、self-exec；clone/exec 各 1；JIT Begin/End 各 2、最终请求 10，真实执行返回 42、7 的代码 |
+
+五组最终都记录 exit=0、state=4、VM 活页与预留为零；有 Runtime 报告的四组最终
+OFD 引用和等待项为零，continuation 的活动 pipe 操作也为零。两个 JIT case 的
+实际 execution_seen_mask 与 publication_ack_mask 都是 `0x4`，只覆盖 CPU2；
+`retire_complete=0`，物理回收由完整进程退休完成。这没有证明并行同地址空间执行
+或活 V8 进程中的代码引用终结。源码最多 32 个 TID 生命周期，本次 Guest 只覆盖
+两代线程和一次复用，不能表述为 32 代压力验证。
+
+continuation 保留的最后准入观察是 request=2、stage=5、domain=0、raw=0、
+custody=0x0b，后续完成由终结报告证明。该观察没有公开内部 Deferred 原因；不能
+推断其必定为 Budget，也不能因为成功后仍留有旧观察就判为最终未结算。JIT/provider
+保留的旧 `Again=-13` 观察同理，不覆盖最终严格判定。
+
+独立复核逐项核对了 3,269 个源码输入、实际 kernel/QEMU 二进制摘要、签名目录、
+编译后调用契约和原始受保护报告。Host 的 kernel-core 为 1,263 PASS、1 个既有
+ignored，POSIX 为 554 PASS，实际 Scheduler 预算回归为 2 PASS，顶层 Python
+方法与编排回归为 97 PASS；该 97 项包含嵌入 Rust harness，不与内部用例重复求和。
+foundation 另有维护窗口 16 次、ASID/帧退休 15 次有限 QEMU 场景通过，其证据范围
+仍是各自 fixture，不能替代原生 owner 的并行运行或正常浏览器验收。
+
+前一提交的四组 Guest 失败及本地三次失败原样保留。通过结果只绑定修复后的提交，
+没有改变固定程序的成功计数、CPU 预算或正式 gate。
 
 ### 首次完整 Actions：44970ef
 

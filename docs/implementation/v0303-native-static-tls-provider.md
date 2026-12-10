@@ -49,6 +49,34 @@
 
 exec 后 provider 请求号依次为 Query 1、ExpectedRuntimeIdentity 内部 Query 2、EnterProcess 内部 Query 3 与 Enter 4、Memory 5、Begin 6、Register 7、End 8、Begin 9、End 10。exec 前子线程的 Query 属于旧会话；受保护 exec 提交重置该会话序列，内部 VM 请求分配器保持单调。
 
+## 本轮原生执行结果：b2970e0
+
+代码提交 `b2970e0b792504e609bb9fe345ce7f5fd34ea796` 在
+[Native owner Actions 48482044448](https://github.com/cyllor/CyxiaOS/actions/runs/48482044448)
+的 provider job `148931755583` 通过。原始 artifact 为 `16371340861`，
+SHA-256 为 `1b388bff3667f5d90c9ccfbfe5c9e8edd744bb072d9a72dd563320908cd1a05c`。
+完整结果及原始报告索引见
+[b2970e0-ci.json](evidence/native-owner-continuations-ci/b2970e0-ci.json)。
+
+独立复核重新检查了实际 ELF、签名目录、内核嵌入、编译后调用契约、3,269 项源码
+摘要与 SDK/C++ 源树。应用 ELF 为 18,120 字节，SHA-256 为
+`4bbddc777e95d19bcc8e43844819673e05601604e49d13f6ecc57a777ebc557a`，与前次
+失败的 `44970ef` 用例相同；没有替换 provider、加入 clone 重试或放宽判据。
+
+原始受保护报告给出 exit=0、state=4、request=2、faults=1，最终 VM 活页和预留为零。
+Runtime 报告给出 clone=1、exec=1、child_entries=2、futex waits/woken=1/1、
+clear_child_tid=1、retired_children=1，最终 OFD 引用和等待项为零。结合固定程序
+控制流，这次真实执行已走过初始化/零填充 TLS、父子 TLS 隔离、同映像 exec 重建、
+强 provider 虚调用及两轮返回值检查。
+
+JIT 报告给出 Begin/End 各 2、cache clean=2、PTE breaks=3、内容代际=2、最后
+完成请求=10，最终未决请求和显式引用为零、物理退休完成。execution_seen_mask
+和 publication_ack_mask 均为 `0x4`，仍只有 CPU2；live-object retire_complete
+为 0。保留的旧 metadata_gate `Again=-13` 是非权威历史观察，不能覆盖最终完成。
+
+该结果证明有限静态程序中 provider 的目标接线已经执行。PT_INTERP/PT_DYNAMIC、
+完整 libc/libc++ 动态闭包、正常 V8 和多进程 content_shell 仍未运行，正式 gate 不提升。
+
 ## 初次原生诊断与失败保留
 
 本地源码 `bdd7c92` 的首轮 provider Guest 已执行并退出失败 13；保护报告记录内部请求 1、faults=0，Runtime 记录 clone 构造计数 1、子 EL0 进入 0、clear_tid=0、exec=0。该结果没有进入 JIT，不能归为 provider 或动态闭包通过。原始失败目录及当次 ELF、签名输入、内核摘要由本轮原生证据保留。
@@ -65,7 +93,7 @@ exec 后 provider 请求号依次为 Query 1、ExpectedRuntimeIdentity 内部 Qu
 - 独立签名 native-owner 资格测试：6 项通过，包含模型字段签名替换拒绝和旧路径 TLS 拒绝。
 - Python 签名输入与模型资格测试：旧 6 项和新增 7 项共 13 项通过。
 - 实际 C++ provider ELF 已交叉链接；`validate_native_owner_image` 使用生产 Rust 解析器在两个 ASLR 基址装载，并逐页核对恢复结果与 TLS 初始化。
-- 新增原生执行 case 的最终结果应读取本轮 Native owner CI 证据；本节不复用前一提交的 Guest 通过记录。
+- 新增原生执行 case 已取得上节所列 `b2970e0` 的独立 Guest 结果；本地行为测试与目标结果分别记录。
 - 正常 V8 JIT、动态 RuntimeBundle、正常多进程 `content_shell` 仍为 `NOT_RUN`，完整动态运行时仍未实现。
 
 ## 派生源绑定

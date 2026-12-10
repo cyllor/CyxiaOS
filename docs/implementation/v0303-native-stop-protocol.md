@@ -35,6 +35,11 @@ RUSTC=/path/to/rustc python -m unittest discover -s tests/host -p test_chromium_
 
 测试中的 CPU slot、GIC、停止屏障和完整 Context 返回是明确的宿主 seam；它们不能替代 AArch64 多核 Guest 或实体缓存/时序证明。目标构建、最新合并树的 QEMU 结果由集成记录另行绑定。原来 `0x4` 的真实 seen/ACK mask 保留原适用范围，不改写为多核通过。
 
+修复后提交 `b2970e0` 的五组原生 QEMU 用例已通过，见
+[实现与原始证据索引](v0303-native-owner-continuations.md)。JIT 与真实 C++ provider
+均完成两轮发布，但实际 seen/ACK 仍为 `0x4`；这次结果继续只覆盖 CPU2，不提升
+本节所列并行停止的验收范围。
+
 ## 设计追踪与尚待接入
 
 本增量为 BR-17 / `BP-T17-04`（并发执行/迁核）、`BP-T17-05`（ACK 缺失/超时/退出）以及 BR-26 / `BP-T26-02`、`BP-T26-04` 提供实现部件和宿主负例。它不提升这些 case 的原生运行状态、BrowserProfile、正式 G0–G5 或生产资格。
