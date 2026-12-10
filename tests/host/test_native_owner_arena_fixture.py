@@ -88,7 +88,7 @@ class ArenaFixtureTests(unittest.TestCase):
         after[28:32]=before[28:32];self.assertEqual(after,before)
         self.assertEqual(struct.unpack_from('<Q',arena.encode_manifest(bytes([7])*32),112),(448*1024,))
         self.assertEqual(ci.workload_for('runtime-arena').case,'runtime-arena')
-        self.assertEqual(set(self.work.extra_reports),{'arena','runtime','runtime-admission-diagnostic','runtime-wait-diagnostic'})
+        self.assertEqual(set(self.work.extra_reports),{'arena','runtime','runtime-admission-diagnostic','runtime-wait-diagnostic','arena-progress-diagnostic'})
 
     def test_three_actual_roots_are_required_and_each_terminal_obligation_is_checked(self):
         base=self.work.verify_report(protected())
@@ -123,6 +123,34 @@ class ArenaFixtureTests(unittest.TestCase):
         self.assertIn('decode_error',observations['runtime_wait'])
         captures['arena']=capture(entered_roles=3)
         with self.assertRaises(ValueError):self.work.verify_extra(captures,base)
+
+    def test_progress_identity_cursor_and_optional_capture_never_change_verdict(self):
+        words=[0]*73;words[:8]=[arena.PROGRESS_MAGIC,1,8,1,7,900,1,0];words[-1]=8
+        words[8:24]=[1,7,2,3,289,1,4,2,11,(1<<64)-12,260,1,5,2,8,2]
+        words[40:56]=[7,288,1,1,4,3,3,66,0,29,7,0x1234,0x96000006,0x1000,0xb200004000,800]
+        raw=struct.pack('<73Q',*words);result=arena.decode_progress(raw)
+        self.assertFalse(result['authoritative']);self.assertFalse(result['atomic_snapshot'])
+        self.assertEqual(result['constructor']['phase_name'],'memory')
+        self.assertEqual(result['constructor']['failure'],-12)
+        self.assertEqual(result['constructor']['source_generation'],5)
+        row=result['contexts'][1]
+        self.assertEqual((row['actor_id'],row['context_generation'],row['process_generation']),(288,7,4))
+        self.assertTrue(row['pending']['linux']);self.assertTrue(row['pending']['native_owner']);self.assertTrue(row['fault_retained'])
+        self.assertEqual((row['last_x19'],row['last_pc']),(7,0x1234))
+        self.assertFalse(result['contexts'][0]['recorded'])
+        self.assertFalse(arena.decode_progress(bytes(arena.PROGRESS_BYTES))['recorded'])
+        base=self.work.verify_report(protected());captures={'arena':capture(),'runtime':runtime()}
+        expected=self.work.verify_extra(captures,base)
+        for optional in (None,raw,b'bad',bytes(arena.PROGRESS_BYTES)):
+            supplied=dict(captures)
+            if optional is not None:supplied['arena-progress-diagnostic']=optional
+            self.assertEqual(self.work.verify_extra(supplied,base),expected)
+            self.assertFalse(self.work.observations(supplied)['arena_progress']['authoritative'])
+            supplied['arena']=capture(entered_roles=3)
+            with self.assertRaises(ValueError):self.work.verify_extra(supplied,base)
+        for offset,value in ((0,0),(1,2),(2,9),(72,10),(3,3)):
+            bad=words.copy();bad[offset]=value
+            with self.subTest(offset=offset),self.assertRaises(ValueError):arena.decode_progress(struct.pack('<73Q',*bad))
 
     def test_compiled_static_graph_cannot_drop_third_role_calls_or_phases(self):
         calls=(29,29,59,29,63,260,94,29,172,173,222,226,226,29,260,215,93,29,29,173,25,226,222,215,215,64,93)

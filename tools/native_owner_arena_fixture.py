@@ -23,6 +23,53 @@ SOURCE=ROOT/'tools/fixtures/v0303-native-arena.S'
 # Two managed image/stack sets consume 48 canonical data pages; three owned
 # pages and the peak private anonymous set fit the exact 57-page shared grant.
 VM_PAGES=56
+PROGRESS_MAGIC=0x4359584152504731
+PROGRESS_BYTES=584
+PROGRESS_CONTEXT_FIELDS=('context_generation','actor_id','actor_generation','process_slot','process_generation',
+    'context_phase','process_phase','flags','wait_kind','last_x8','last_x19','last_pc','last_esr','last_far','fault_root','at_ns')
+PROGRESS_CONSTRUCTION_FIELDS=('caller_slot','caller_generation','process_slot','process_generation','actor_id','actor_generation',
+    'request_id','phase','page','failure','flags','source_slot','source_generation','destination_slot','destination_generation','context_slot')
+
+def decode_progress(raw):
+    """Observe retained arena state without treating a sampled row as authority.
+
+    Context and constructor samples have distinct times. The last nonempty
+    stopped Context is retained while Linux/endpoint continuations own it;
+    user registers are diagnostic inputs, never trusted role declarations.
+    """
+    require(len(raw)==PROGRESS_BYTES,'unexpected arena progress diagnostic extent')
+    values=struct.unpack('<73Q',raw)
+    result={'recorded':any(values),'authoritative':False,'atomic_snapshot':False,
+        'static_bytes':PROGRESS_BYTES,'selection':'LAST_OBSERVED_ARENA_CONTEXT_AND_CONSTRUCTOR'}
+    if not any(values):return result
+    require(values[0]==PROGRESS_MAGIC and values[1]==1,'unrecognized arena progress diagnostic header')
+    require(values[2]==values[-1] and values[2]%2==0,'arena progress sampled an incomplete update')
+    require(values[3]<3,'invalid arena progress selected slot')
+    result.update(sequence=values[2],last_context_slot=values[3],last_context_generation=values[4],
+                  at_ns=values[5],constructor_present=bool(values[6]),reserved_header=values[7])
+    if values[6]:
+        row=dict(zip(PROGRESS_CONSTRUCTION_FIELDS,values[8:24],strict=True))
+        if row['failure']>=1<<63:row['failure']-=1<<64
+        row['phase_name']={0:'root',1:'install',2:'memory',3:'admit',4:'ready',5:'abort'}.get(row['phase'],'unknown')
+        row['custody']={name:bool(row['flags']&(1<<bit)) for bit,name in enumerate(
+            ('reservation','lease','prepared','registration','charge','pending_d02','admission','receipt','fork'))}
+        row['unknown_flags']=row['flags']&~511
+        result['constructor']=row
+    phases={0:'vacant',1:'reserved',2:'prepared',3:'live',4:'closing',5:'zombie'}
+    result['contexts']=[]
+    for index in range(3):
+        row=dict(zip(PROGRESS_CONTEXT_FIELDS,values[24+index*16:40+index*16],strict=True))
+        row.update(slot=index,recorded=row['context_generation']!=0)
+        if row['recorded']:
+            row['context_phase_name']=phases.get(row['context_phase'],'unknown')
+            row['process_phase_name']=phases.get(row['process_phase'],'unknown')
+            row['wait_name']={0:'none',1:'futex',2:'pipe',3:'legacy_child',4:'arena_child'}.get(row['wait_kind'],'unknown')
+            row['pending']={name:bool(row['flags']&(1<<bit)) for bit,name in enumerate(
+                ('loaned','linux','exit','forced_exit','signal_resume','signal_stopped','native_owner','pipe_operation','wake_result'))}
+            row['unknown_flags']=row['flags']&~511
+            row['fault_retained']=row['fault_root']!=0
+        result['contexts'].append(row)
+    return result
 
 def encode_manifest(elf_digest):
     require(len(elf_digest)==32 and elf_digest!=bytes(32),'invalid group ELF digest')
@@ -69,6 +116,7 @@ def receipt(config,elf,manifest,signature):
                  [('browser',['zygote'],'exec'),('zygote',['renderer'],'fork'),('renderer',[],'none')]]}
 
 class ArenaWorkload(NativeWorkload):
+    optional_observation_reports=NativeWorkload.optional_observation_reports|frozenset(('arena-progress-diagnostic',))
     def __init__(self,*,target_sdk=None,cxx_sources=None):
         self.case='runtime-arena';self.feature=FEATURE;self.source=SOURCE
         self.target_sdk,self.cxx_sources=target_sdk,cxx_sources
@@ -76,9 +124,16 @@ class ArenaWorkload(NativeWorkload):
             ROOT/'crates/kernel-core/src/security/startup_catalog_v0199/native_owner/group_policy.rs')
         self.extra_reports={'arena':('V0303_NATIVE_ARENA_REPORT',128),
             'runtime':('V0303_NATIVE_RUNTIME_REPORT',128),
+            'arena-progress-diagnostic':('V0303_NATIVE_ARENA_PROGRESS_DIAGNOSTIC',PROGRESS_BYTES),
             'runtime-admission-diagnostic':('V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC',72),
             'runtime-wait-diagnostic':('V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC',256)}
         self.profile={};self.phases=11
+    def observations(self,captures):
+        result=super().observations(captures)
+        try:progress=decode_progress(captures.get('arena-progress-diagnostic',b''))
+        except ValueError as error:progress={'authoritative':False,'decode_error':str(error)}
+        result['arena_progress']=progress
+        return result
     def task_grant(self):
         grant=bytearray(process_fixture.native_fixture.TASK_GRANT)
         struct.pack_into('<I',grant,28,VM_PAGES)

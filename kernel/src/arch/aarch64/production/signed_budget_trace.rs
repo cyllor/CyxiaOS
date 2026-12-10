@@ -48,6 +48,60 @@ static V020_SIGNED_CPU_BUDGET_TRACE: Evidence = Evidence {
     rows: [const { [const { AtomicU64::new(0) }; ROW_WORDS] }; CAPACITY],
 };
 
+// Temporary bounded startup observation: no entry below participates in
+// accounting or admission. CPU0 writes after the original gap settlement;
+// the reader captures it only after stopping a failed guest.
+#[cfg(cyxia_startup_catalog)]
+const WAIT_WORDS: usize = 18;
+#[cfg(cyxia_startup_catalog)]
+#[unsafe(no_mangle)]
+static V020_SIGNED_STARTUP_WAIT_TRACE: [AtomicU64; 5 + 2 * WAIT_WORDS] =
+    [const { AtomicU64::new(0) }; 5 + 2 * WAIT_WORDS];
+#[cfg(cyxia_startup_catalog)]
+pub(super) const WAIT_TRACE_BYTES: usize =
+    core::mem::size_of_val(&V020_SIGNED_STARTUP_WAIT_TRACE);
+
+#[cfg(cyxia_startup_catalog)]
+pub(super) struct WaitProbe([u64; WAIT_WORDS]);
+
+#[cfg(cyxia_startup_catalog)]
+impl WaitProbe {
+    pub(super) fn new(deadline: u64, start: Sample, irqs: u64) -> Self {
+        let mut words = [0; WAIT_WORDS];
+        words[..4].copy_from_slice(&[deadline, start.wall, start.cpu_tick, irqs]);
+        Self(words)
+    }
+
+    pub(super) fn phase(&mut self, phase: usize, wall: u64, cpu: u64, irqs: u64) {
+        let at = 4 + phase * 3;
+        self.0[at..at + 3].copy_from_slice(&[wall, cpu, irqs]);
+    }
+
+    pub(super) fn finish(mut self, end: Sample, irqs: u64, fault: bool) {
+        self.0[13..17].copy_from_slice(&[
+            end.wall, end.cpu_tick, irqs, u64::from(fault),
+        ]);
+        self.0[17] = end.cpu_tick.checked_sub(self.0[2]).unwrap_or(u64::MAX);
+        let trace = &V020_SIGNED_STARTUP_WAIT_TRACE;
+        let sequence = trace[2].load(Ordering::Relaxed);
+        trace[2].store(sequence + 1, Ordering::Release);
+        let count = trace[3].load(Ordering::Relaxed) + 1;
+        for (cell, value) in trace[5..5 + WAIT_WORDS].iter().zip(self.0) {
+            cell.store(value, Ordering::Relaxed);
+        }
+        if count == 1 || self.0[17] > trace[5 + 2 * WAIT_WORDS - 1].load(Ordering::Relaxed) {
+            for (cell, value) in trace[5 + WAIT_WORDS..].iter().zip(self.0) {
+                cell.store(value, Ordering::Relaxed);
+            }
+            trace[4].store(count, Ordering::Relaxed);
+        }
+        trace[0].store(0x4359_5857_4149_5431, Ordering::Relaxed);
+        trace[1].store(1, Ordering::Relaxed);
+        trace[3].store(count, Ordering::Relaxed);
+        trace[2].store(sequence + 2, Ordering::Release);
+    }
+}
+
 // D08 uses the older signed scratch lifecycle profile, whose Decision grant
 // allows one captured return. The existing budget rows count returns but do
 // not distinguish a timer from a syscall. Keep a small read-only diagnostic

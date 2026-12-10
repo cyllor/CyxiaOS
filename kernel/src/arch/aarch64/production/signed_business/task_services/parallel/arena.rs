@@ -36,6 +36,7 @@ pub(in super::super::super) fn drive(
     };
     let turn = drive_context(slot, key, object.generation, &mut context, exec, deadline, deadline_ns);
     finish(|group| {
+        group.runtime_observe_arena_progress(key,&context);
         let returned = core::mem::replace(&mut context, user::Context::empty());
         if let Err((retained, _)) = group.runtime_return_context(key, returned) {
             context = retained;

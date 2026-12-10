@@ -80,6 +80,8 @@ mod snapshots;
 
 const fn kernel_metadata_charge() -> usize {
     let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
+    #[cfg(cyxia_startup_catalog)]
+    let bytes = bytes + budget_trace::WAIT_TRACE_BYTES;
     #[cfg(cyxia_business_task_services)]
     let bytes = bytes + signed_business::LOCK_TICKET_PROTECTED_BYTES
         + signed_business::OWNER_CONTEXT_METADATA_BYTES;
@@ -1007,6 +1009,9 @@ struct Continuous {
 struct Budget {
     ledger: Cpu0BudgetLedger,
     continuous: Option<Continuous>,
+    // CPU0 owns all early media work; no EL0 or network worker is admitted.
+    // Cleared at the media handoff before loading any lifecycle role.
+    quiescent_boot: bool,
 }
 
 impl Budget {
@@ -1127,8 +1132,17 @@ impl Budget {
 
     fn idle_until(&mut self, deadline_ns: u64) -> Result<(), Fault> {
         let start = self.sample_gap()?;
-        if wait_until(deadline_ns)? {
-            let end = self.sample_gap()?;
+        #[cfg(cyxia_startup_catalog)]
+        let mut probe = budget_trace::WaitProbe::new(
+            deadline_ns, start, super::IRQS[0].load(Ordering::Relaxed),
+        );
+        if wait_until(deadline_ns, self.quiescent_boot, #[cfg(cyxia_startup_catalog)] &mut probe)? {
+            let observed = self.sample_gap();
+            #[cfg(cyxia_startup_catalog)]
+            if let Some(continuous) = self.continuous.as_ref() {
+                probe.finish(continuous.cursor, super::IRQS[0].load(Ordering::Relaxed), observed.is_err());
+            }
+            let end = observed?;
             if let Some(continuous) = self.continuous.as_mut() {
                 continuous.idle_ns = continuous
                     .idle_ns
@@ -2963,7 +2977,11 @@ fn next_boundary(now_ns: u64) -> Result<u64, Error> {
         .ok_or(Error::Clock)
 }
 
-fn wait_until(deadline_ns: u64) -> Result<bool, Error> {
+fn wait_until(
+    deadline_ns: u64,
+    quiescent_boot: bool,
+    #[cfg(cyxia_startup_catalog)] probe: &mut budget_trace::WaitProbe,
+) -> Result<bool, Error> {
     let deadline = u64::try_from(
         (u128::from(deadline_ns) * u128::from(timer::frequency())).div_ceil(1_000_000_000),
     )
@@ -2971,13 +2989,30 @@ fn wait_until(deadline_ns: u64) -> Result<bool, Error> {
     if timer::ticks() >= deadline {
         return Ok(false);
     }
-    // SAFETY: the boot GIC handler rearms CPU0's EL1 timer. This
-    // wait leaves the stopped EL0 contexts untouched.
+    // SAFETY: CPU0 owns the timer and enters here with IRQs masked. Before
+    // the media handoff, block completions are polled and no EL0/network
+    // work can run. A masked timer wake needs no timer exception or rearm.
     unsafe {
         timer::arm(deadline);
+    }
+    #[cfg(cyxia_startup_catalog)]
+    probe.phase(0, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
+    if quiescent_boot {
+        timer::idle();
+        // Deassert the level-triggered PPI before unmasking. Software
+        // pending IRQs (including terminal SGIs) are not cleared by this;
+        // the ordinary vector below still services them after an early or
+        // simultaneous wake. Thus a pending SGI cannot cause a masked loop.
+        unsafe { cpu::disable_timer() };
+    }
+    unsafe {
         timer::enable_irqs();
     }
-    timer::idle();
+    if !quiescent_boot {
+        // Published runtime work keeps its existing interrupt-driven wait.
+        // The periodic handler also covers a tick delivered before WFI.
+        timer::idle();
+    }
     // Keep the EL1 idle tick out of the next role's quantum. EL0 entry
     // unmasks IRQs in its saved PSTATE after installing the private root.
     unsafe {
@@ -2986,8 +3021,14 @@ fn wait_until(deadline_ns: u64) -> Result<bool, Error> {
             "isb",
             options(nomem, nostack, preserves_flags),
         );
+    }
+    #[cfg(cyxia_startup_catalog)]
+    probe.phase(1, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
+    unsafe {
         cpu::disable_timer();
     }
+    #[cfg(cyxia_startup_catalog)]
+    probe.phase(2, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
     Ok(true)
 }
 
@@ -3085,6 +3126,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
     let mut budget = Budget {
         ledger: Cpu0BudgetLedger::new(),
         continuous: None,
+        quiescent_boot: cfg!(cyxia_startup_catalog),
     };
     #[cfg(feature = "v020-el1-kaslr")]
     if !crate::machine::kernel_address::relocation_active() {
@@ -3214,6 +3256,9 @@ pub(super) fn run(info: &BootInfo) -> ! {
         }
         (deployment, grants, snapshot_authority, staged)
     };
+    // No later wait may defer IRQ service: role loading, control readiness
+    // and network staging follow this point and can publish runnable work.
+    budget.quiescent_boot = false;
     #[cfg(not(cyxia_startup_catalog))]
     let grants = RoleServices::NONE;
     #[cfg(not(cyxia_startup_catalog))]

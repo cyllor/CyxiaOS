@@ -167,6 +167,28 @@ def capture_failure_budget_trace(elf, parsed, capture):
     return evidence, {}
 
 
+def capture_failure_startup_observations(elf, parsed, capture):
+    """Optional exact-ELF observations; never inputs to a PASS verifier."""
+    observations, errors = {}, {}
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    for name, filename in (("V020_SIGNED_STARTUP_WAIT_TRACE", "failure-startup-wait-trace.bin"),
+                           ("V020_IRQ_TIMING", "failure-irq-timing.bin")):
+        try:
+            location = symbol(elf, name, loads)
+            extent = location["size"]
+            require(type(extent) is int and 0 < extent <= 4096 and extent % 8 == 0,
+                    "unexpected optional startup observation extent")
+            location = terminal_mapped_range(loads, location, extent, name)
+            raw = capture(filename, location)
+            observations[name] = {"authoritative": False, "location": location,
+                                  "file": filename, "bytes": len(raw),
+                                  "sha256": sha256(raw).hexdigest(), "complete": len(raw) == extent}
+            require(len(raw) == extent, "partial optional startup observation")
+        except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
+            errors[name] = str(error)
+    return observations, errors
+
+
 def terminal_report_locations(elf, parsed):
     """Resolve optional observations inside exact mapped PT_LOAD extents."""
     locations, errors = {}, {}
@@ -874,6 +896,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
                     observations, errors, evidence = capture_terminal_reports(terminal_locations, capture)
                     samples, stack_errors = capture_terminal_stacks(observations, stack_bounds, capture_stack)
                     budget_trace, budget_errors = capture_failure_budget_trace(elf, parsed, capture_stack)
+                    startup_observations, startup_errors = capture_failure_startup_observations(elf, parsed, capture_stack)
                 finally:
                     qmp.deadline = previous
                 result["terminal_observations"] = observations
@@ -883,6 +906,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
                 result["terminal_stack_capture_errors"] = {**stack_bound_errors, **stack_errors}
                 result["failure_budget_trace"] = budget_trace
                 result["failure_budget_trace_capture_errors"] = budget_errors
+                result["failure_startup_observations"] = startup_observations
+                result["failure_startup_observation_errors"] = startup_errors
 
         def failure_snapshot(marker, phase):
             result.setdefault("terminal_failure", {"marker": marker, "phase": phase,

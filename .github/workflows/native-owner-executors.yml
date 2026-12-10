@@ -42,6 +42,8 @@ on:
       - 'tools/fixtures/v0303-native-*.c'
       - 'tests/host/*native*owner*'
       - 'tests/host/test_native_fork_error_observation.py'
+      - 'tests/host/test_sparse_vm_cost.py'
+      - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/*native*arena*'
       - 'tests/host/*native*vm*pool*'
       - 'tests/host/*native*runtime*registry*'
@@ -89,6 +91,8 @@ on:
       - 'tools/fixtures/v0303-native-*.c'
       - 'tests/host/*native*owner*'
       - 'tests/host/test_native_fork_error_observation.py'
+      - 'tests/host/test_sparse_vm_cost.py'
+      - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/*native*arena*'
       - 'tests/host/*native*vm*pool*'
       - 'tests/host/*native*runtime*registry*'
@@ -170,9 +174,11 @@ jobs:
               tests.host.test_native_owner_admission tests.host.test_native_owner_admission_state \
               tests.host.test_native_owner_launch_custody tests.host.test_native_owner_fork_staging \
               tests.host.test_native_owner_fork_budget tests.host.test_native_owner_wait_custody \
-              tests.host.test_native_fork_error_observation \
+              tests.host.test_native_fork_error_observation tests.host.test_sparse_vm_cost \
+              tests.host.test_signed_startup_wait \
               tests.host.test_native_vm_pool tests.host.test_native_runtime_registry \
               tests.host.test_native_managed_root_fence tests.host.test_native_arena_lifecycle \
+              tests.host.test_native_arena_progress \
               tests.host.test_native_arena_dispatch tests.host.test_native_arena_exit \
               tests.host.test_native_arena_abort tests.host.test_native_arena_boot \
               tests.host.test_native_arena_retired tests.host.test_native_root_metadata \

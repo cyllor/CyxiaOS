@@ -10,9 +10,16 @@ static PUBLISHED_EPOCHS:[core::sync::atomic::AtomicU64;SLOTS]=[const{core::sync:
 #[used]
 #[unsafe(export_name="V0303_NATIVE_ARENA_REPORT")]
 static ARENA_REPORT:[core::sync::atomic::AtomicU64;16]=[const{core::sync::atomic::AtomicU64::new(0)};16];
+// Optional observation only: one bounded row per Context incarnation, plus
+// the retained constructor. This never participates in admission or verdicts.
+const PROGRESS_MAGIC:u64=0x4359584152504731;
+const PROGRESS_WORDS:usize=8+16+SLOTS*16+1;
+#[used]
+#[unsafe(export_name="V0303_NATIVE_ARENA_PROGRESS_DIAGNOSTIC")]
+static ARENA_PROGRESS:[core::sync::atomic::AtomicU64;PROGRESS_WORDS]=[const{core::sync::atomic::AtomicU64::new(0)};PROGRESS_WORDS];
 fn arena_observe(index:usize,value:u64){ARENA_REPORT[index].store(value,Ordering::Release);}
 pub(super) fn initialize_report(epoch:u64){arena_observe(0,0x4359584152454e31);arena_observe(1,1);arena_observe(2,1);arena_observe(15,epoch);}
-pub(super) const PUBLICATION_BYTES:usize=core::mem::size_of_val(&ARENA_REPORT)+core::mem::size_of_val(&PUBLISHED_ACTORS)+core::mem::size_of_val(&PUBLISHED_EPOCHS);
+pub(super) const PUBLICATION_BYTES:usize=core::mem::size_of_val(&ARENA_REPORT)+core::mem::size_of_val(&ARENA_PROGRESS)+core::mem::size_of_val(&PUBLISHED_ACTORS)+core::mem::size_of_val(&PUBLISHED_EPOCHS);
 pub(super) fn published_actor(actor:Identity)->bool{
     actor.valid()&&PUBLISHED_ACTORS.iter().enumerate().any(|(slot,value)|{
         let id=value.load(Ordering::Acquire);
@@ -254,6 +261,64 @@ fn construction_response(txn:&mut Construction,result:Result<u64,RuntimeError>,r
 }
 
 impl Group {
+    /// Group serialization is the sole writer. Read existing retained records
+    /// directly; diagnostics must not reopen a VM, acquire authority or make a
+    /// failed/cancelled construction fatal. Sequence markers reject torn reads.
+    pub(in super::super) fn runtime_observe_arena_progress(&self,key:ContextKey,context:&user::Context){
+        let Some(row)=self.runtime.contexts.get(key.slot())else{return;};
+        if !row.record.matches(key){return;}
+        let Some(process_key)=row.record.process()else{return;};
+        let Some(process)=self.runtime.processes.get(process_key.slot())else{return;};
+        if !process.record.matches(process_key)||process.record.actor()!=row.record.actor(){return;}
+        let actor=row.record.actor();let at=now_ns();
+        let sequence=ARENA_PROGRESS[2].load(Ordering::Relaxed).wrapping_add(2)&!1;
+        ARENA_PROGRESS[0].store(0,Ordering::Release);
+        ARENA_PROGRESS[2].store(sequence.wrapping_sub(1),Ordering::Release);
+        ARENA_PROGRESS[1].store(1,Ordering::Relaxed);
+        for (slot,value) in ARENA_PROGRESS[3..8].iter().zip([key.slot() as u64,key.generation(),at,u64::from(self.runtime.constructor.is_some()),0]){
+            slot.store(value,Ordering::Relaxed);
+        }
+        let mut construction=[0u64;16];
+        if let Some(txn)=self.runtime.constructor.as_ref(){
+            let flags=u64::from(txn.reservation.is_some())|(u64::from(txn.lease.is_some())<<1)
+                |(u64::from(txn.prepared.is_some())<<2)|(u64::from(txn.registration.is_some())<<3)
+                |(u64::from(txn.charge.is_some())<<4)|(u64::from(txn.pending.is_some())<<5)
+                |(u64::from(txn.admission.is_some())<<6)|(u64::from(txn.receipt.is_some())<<7)|(u64::from(txn.fork)<<8);
+            construction=[txn.caller.slot() as u64,txn.caller.generation(),txn.process.slot() as u64,txn.process.generation(),
+                txn.actor.id,txn.actor.generation,txn.request,txn.phase as u64,txn.page as u64,txn.failure as u64,flags,
+                txn.source.slot() as u64,txn.source.generation(),txn.destination.slot() as u64,txn.destination.generation(),txn.context.slot() as u64];
+        }
+        for (slot,value) in ARENA_PROGRESS[8..24].iter().zip(construction){slot.store(value,Ordering::Relaxed);}
+        let start=24+key.slot()*16;
+        if ARENA_PROGRESS[start].load(Ordering::Relaxed)!=key.generation()
+            ||ARENA_PROGRESS[start+1].load(Ordering::Relaxed)!=actor.id
+            ||ARENA_PROGRESS[start+2].load(Ordering::Relaxed)!=actor.generation{
+            for value in &ARENA_PROGRESS[start..start+16]{value.store(0,Ordering::Relaxed);}
+        }
+        let linux_pending=if process_key.slot()==0{self.linux.pending()}
+            else{process.linux.as_ref().is_some_and(|linux|linux.pending())};
+        let flags=u64::from(row.record.loaned())|(u64::from(linux_pending)<<1)|(u64::from(row.exit_pending)<<2)
+            |(u64::from(row.forced_exit.is_some())<<3)|(u64::from(row.signal_resume)<<4)
+            |(u64::from(row.signal_stopped)<<5)|(u64::from(self.native_owner_pending(actor))<<6)
+            |(u64::from(row.pipe_operation.is_some())<<7)|(u64::from(row.wake_result.is_some())<<8);
+        let wait=match row.wait{None=>0,Some(Wait::Futex{..})=>1,Some(Wait::Pipe)=>2,Some(Wait::Child{..})=>3,Some(Wait::ArenaChild{..})=>4};
+        let state=[key.generation(),actor.id,actor.generation,process_key.slot() as u64,process_key.generation(),
+            row.record.phase() as u64,process.record.phase() as u64,flags,wait];
+        for (slot,value) in ARENA_PROGRESS[start..start+9].iter().zip(state){slot.store(value,Ordering::Relaxed);}
+        // A Pending Linux call temporarily owns the stopped Context. Preserve
+        // its last actual trap instead of replacing it with the empty loan.
+        if context.pc!=0{
+            for (slot,value) in ARENA_PROGRESS[start+9..start+14].iter().zip([context.regs[8],context.regs[19],context.pc,context.esr,context.far]){
+                slot.store(value,Ordering::Relaxed);
+            }
+        }
+        ARENA_PROGRESS[start+14].store(self.parallel_faults.get(key.slot()).copied().flatten().unwrap_or(0),Ordering::Relaxed);
+        ARENA_PROGRESS[start+15].store(at,Ordering::Relaxed);
+        ARENA_PROGRESS[PROGRESS_WORDS-1].store(sequence,Ordering::Release);
+        ARENA_PROGRESS[2].store(sequence,Ordering::Release);
+        ARENA_PROGRESS[0].store(PROGRESS_MAGIC,Ordering::Release);
+    }
+
     pub(in super::super) fn runtime_arena(&self) -> bool {
         self.runtime.profile.is_some_and(|profile| profile.group_policy().is_some())
     }
@@ -843,6 +908,7 @@ impl Group {
     pub(in super::super) fn runtime_complete_context(&mut self,key:ContextKey,context:&mut user::Context,
         event:signed_exec_trap::Return,root:u64,deadline:u64)->parallel::Turn{
         if self.runtime_select_key(key,core::ptr::from_ref(context) as usize).is_err(){fatal(BUSINESS_FAULT);}
+        self.runtime_observe_arena_progress(key,context);
         if self.runtime_authenticate(root){self.runtime_observe_arena_entry(root);}
         let state=if !self.runtime_authenticate(root){
             context.regs[0]=125;context.regs[8]=93;self.runtime_arena_finish_exit(context,deadline)

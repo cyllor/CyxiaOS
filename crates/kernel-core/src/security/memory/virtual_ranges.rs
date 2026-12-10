@@ -559,7 +559,7 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
         scope: SparsePageScope,
         reserved_elsewhere: usize,
     ) -> Result<ScopedSparsePages<'_, T, N>, Error> {
-        if reserved_elsewhere > self.free_capacity() {
+        if reserved_elsewhere != 0 && reserved_elsewhere > self.free_capacity() {
             return Err(Error::Capacity);
         }
         Ok(ScopedSparsePages {
@@ -598,6 +598,9 @@ impl<T: Copy, const N: usize> ScopedSparsePages<'_, T, N> {
     }
     pub fn can_insert_range(&self, region: usize, range: Range<u64>) -> Result<(), Error> {
         let region = self.scope.encode(region)?;
+        if self.reserved_elsewhere == 0 {
+            return self.pages.can_insert_range(region, range);
+        }
         self.pages.can_insert_range(region, range.clone())?;
         let present = self
             .pages
@@ -614,13 +617,37 @@ impl<T: Copy, const N: usize> ScopedSparsePages<'_, T, N> {
         }
         Ok(())
     }
+
+    fn insertion_region(&self, region: usize) -> Result<usize, Error> {
+        self.scope.encode(region).map_err(|error| {
+            // Preserve the original insertion error order: a missing key in
+            // a full projection is Capacity even when its local region is
+            // invalid. Valid regions do not need this extra capacity scan.
+            if self.free_capacity() == 0 {
+                Error::Capacity
+            } else {
+                error
+            }
+        })
+    }
+
     pub fn insert(&mut self, region: usize, page: u64, value: T) -> Result<(), Error> {
+        if self.reserved_elsewhere == 0 {
+            return self
+                .pages
+                .insert(self.insertion_region(region)?, page, value);
+        }
         if self.get(region, page).is_none() && self.free_capacity() == 0 {
             return Err(Error::Capacity);
         }
         self.pages.insert(self.scope.encode(region)?, page, value)
     }
     pub fn upsert(&mut self, region: usize, page: u64, value: T) -> Result<Option<T>, Error> {
+        if self.reserved_elsewhere == 0 {
+            return self
+                .pages
+                .upsert(self.insertion_region(region)?, page, value);
+        }
         if self.get(region, page).is_none() && self.free_capacity() == 0 {
             return Err(Error::Capacity);
         }

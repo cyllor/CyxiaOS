@@ -2018,25 +2018,25 @@ impl Vm<'_> {
             || self
                 .check_mapping_range(context.far & !(PAGE as u64 - 1), PAGE as u64)
                 .is_err()
-            || self
-                .preflight_budget(VmUsage {
-                    committed_pages: u64::from(
-                        shared_frame.is_none()
-                            && self
-                                .states
-                                .get(slot, offset)
-                                .is_none_or(|state| state.reserved.is_none()),
-                    ),
-                    ..VmUsage::ZERO
-                })
-                .is_err()
         {
             return false;
         }
+        // This exclusive view keeps the row stable through the read-only
+        // preflight checks. Reuse one lookup instead of rescanning the entire
+        // sparse pool for each field of the same missing first-touch key.
+        let previous = self.states.get(slot, offset).copied();
         if self
-            .states
-            .get(slot, offset)
-            .is_some_and(|state| state.mapping.is_some())
+            .preflight_budget(VmUsage {
+                committed_pages: u64::from(
+                    shared_frame.is_none() && previous.is_none_or(|state| state.reserved.is_none()),
+                ),
+                ..VmUsage::ZERO
+            })
+            .is_err()
+        {
+            return false;
+        }
+        if previous.is_some_and(|state| state.mapping.is_some())
             || self.tables.leaf(space, context.far) != Ok(0)
         {
             return false;
@@ -2044,7 +2044,7 @@ impl Vm<'_> {
         // Reserve bounded metadata before requesting a physical frame. A Busy
         // ledger turn leaves no empty row behind; an acquired frame remains
         // recorded through commit failure and owner retirement.
-        if self.states.get(slot, offset).is_none()
+        if previous.is_none()
             && self
                 .states
                 .insert(slot, offset, PageState::default())
