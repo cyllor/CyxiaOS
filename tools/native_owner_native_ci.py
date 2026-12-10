@@ -864,7 +864,9 @@ def run(args):
         require(source_inputs() == before, "native source inputs changed during the signed builds")
         invoke("guest", [sys.executable, "-B", DRIVER, "guest", "--case", args.case,
                          "--qemu", args.qemu.resolve(), "--kernel", output / "kernel.elf",
-                         "--fixture", fixture, "--output", output / "guest", "--timeout", "60"], env, timeout=120)
+                         "--fixture", fixture, "--output", output / "guest", "--timeout", "60",
+                         *(["--host-qmp-timing"] if getattr(args, "host_qmp_timing", False) else [])],
+               env, timeout=120)
         invoke("recheck-report", [sys.executable, "-B", DRIVER, "verify-report", "--case", args.case,
                                   "--capture", output / "guest"], env, timeout=30)
         result = json.loads((output / "guest/run.json").read_text())
@@ -925,6 +927,9 @@ def main():
     for name in ("qemu", "kernel", "fixture", "output"):
         guest.add_argument("--" + name, type=Path, required=True)
     guest.add_argument("--timeout", type=int, default=60)
+    for subparser in (native, guest):
+        subparser.add_argument("--host-qmp-timing", action="store_true",
+                              help="record optional bounded host QMP timing diagnostics")
     verify.add_argument("--capture", type=Path, required=True)
     args = parser.parse_args()
     workload = workload_for(args.case, target_sdk=getattr(args, "target_sdk", None),
@@ -936,7 +941,8 @@ def main():
             result = process_fixture.prepare(args.output, args.clang, args.rustc, workload=workload)
         elif args.command == "guest":
             result = process_fixture.run(args.qemu, args.kernel, args.fixture, args.output,
-                                         args.timeout, workload=workload)
+                                         args.timeout, workload=workload,
+                                         host_qmp_timing=args.host_qmp_timing)
         else:
             report = workload.verify_report((args.capture / "report.bin").read_bytes())
             extra = workload.read_extra_captures(args.capture)

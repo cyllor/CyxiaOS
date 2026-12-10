@@ -32,6 +32,7 @@ on:
       - 'tools/verify_ed25519.py'
       - 'tools/elf64.py'
       - 'tools/qmp_stdio.py'
+      - 'tools/qmp_host_timing.py'
       - 'tools/run_qemu.py'
       - 'tools/transport.py'
       - 'tools/v020_production_modes.py'
@@ -45,6 +46,10 @@ on:
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_signed_startup_wait.py'
+      - 'tests/host/test_scratch_block_metered.py'
+      - 'tests/host/test_scratch_block_observation.py'
+      - 'tests/host/test_native_qmp_host_timing.py'
+      - 'tests/host/test_native_jit_budget.py'
       - 'tests/host/*native*arena*'
       - 'tests/host/*native*vm*pool*'
       - 'tests/host/*native*runtime*registry*'
@@ -82,6 +87,7 @@ on:
       - 'tools/verify_ed25519.py'
       - 'tools/elf64.py'
       - 'tools/qmp_stdio.py'
+      - 'tools/qmp_host_timing.py'
       - 'tools/run_qemu.py'
       - 'tools/transport.py'
       - 'tools/v020_production_modes.py'
@@ -95,6 +101,10 @@ on:
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_signed_startup_wait.py'
+      - 'tests/host/test_scratch_block_metered.py'
+      - 'tests/host/test_scratch_block_observation.py'
+      - 'tests/host/test_native_qmp_host_timing.py'
+      - 'tests/host/test_native_jit_budget.py'
       - 'tests/host/*native*arena*'
       - 'tests/host/*native*vm*pool*'
       - 'tests/host/*native*runtime*registry*'
@@ -160,6 +170,7 @@ jobs:
           set -euo pipefail
           RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. \
             python3 -B -m unittest -v tests.host.test_native_jit_owner \
+              tests.host.test_native_jit_budget \
               tests.host.test_native_jit_tombstone tests.host.test_native_jit_tombstone_ci \
               tests.host.test_native_jit_stop_custody tests.host.test_parallel_vm_stop \
               tests.host.test_parallel_fault_linux_custody tests.host.test_parallel_vm_refusal \
@@ -177,12 +188,15 @@ jobs:
               tests.host.test_native_owner_launch_custody tests.host.test_native_owner_fork_staging \
               tests.host.test_native_owner_fork_budget tests.host.test_native_owner_wait_custody \
               tests.host.test_native_fork_error_observation tests.host.test_sparse_vm_cost tests.host.test_native_vm_fault_cost \
-              tests.host.test_signed_startup_wait \
+              tests.host.test_signed_startup_wait tests.host.test_scratch_block_metered \
+              tests.host.test_scratch_block_observation \
+              tests.host.test_native_qmp_host_timing \
               tests.host.test_native_vm_pool tests.host.test_native_runtime_registry \
               tests.host.test_native_managed_root_fence tests.host.test_native_arena_lifecycle \
               tests.host.test_native_arena_progress \
               tests.host.test_native_arena_admission \
               tests.host.test_native_arena_dispatch tests.host.test_native_arena_exit \
+              tests.host.test_native_arena_exit_budget \
               tests.host.test_native_arena_abort tests.host.test_native_arena_boot \
               tests.host.test_native_arena_retired tests.host.test_native_root_metadata \
               tests.host.test_native_owner_build_input tests.host.test_native_owner_arena_fixture \
@@ -224,6 +238,7 @@ jobs:
           git rev-parse HEAD HEAD^{tree} > artifacts/native-owner-native/tools/source.txt
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_linux_process_native_ci tests.host.test_linux_process_fixture \
+            tests.host.test_native_qmp_host_timing \
             tests.host.test_native_owner_native_ci tests.host.test_native_owner_runtime_fixture \
             tests.host.test_native_owner_static_image \
             2>&1 | tee artifacts/native-owner-native/tools/host-tests.log
@@ -329,7 +344,7 @@ jobs:
             --clang "$native_clang" "${provider_inputs[@]}" \
             --qemu-source "$RUNNER_TEMP/native-owner-qemu" \
             --qemu "$RUNNER_TEMP/native-owner-qemu/build/qemu-system-aarch64" \
-            --expected-commit "$EXPECTED_SOURCE" \
+            --expected-commit "$EXPECTED_SOURCE" --host-qmp-timing \
             2>&1 | tee artifacts/native-owner-native/tools/driver.log
       - name: Retain failed-run disks after the fixture has finished
         if: failure()

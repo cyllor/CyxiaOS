@@ -1,0 +1,252 @@
+#![allow(dead_code)]
+mod native {
+    use std::cell::{Cell, RefCell};
+    use core::ptr::addr_of;
+    const SLOTS: usize = 2;
+    thread_local! {
+        static NOW: Cell<u64> = const { Cell::new(10) };
+        static EVENTS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    }
+    fn now_ns() -> u64 { NOW.get() }
+    fn event(name: &'static str) { EVENTS.with(|e| e.borrow_mut().push(name)); }
+    fn count(name: &str) -> usize { EVENTS.with(|e| e.borrow().iter().filter(|x| **x == name).count()) }
+    const BUSINESS_FAULT: u64 = 1;
+    fn fatal(_: u64) -> ! { panic!("unexpected invariant failure") }
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    struct Key(usize);
+    impl Key { fn slot(self) -> usize { self.0 } }
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum Phase { Vacant, Live, Closing, Zombie }
+    #[derive(Clone, Copy)]
+    struct Space;
+    #[derive(Debug, Eq, PartialEq)]
+    enum Error { Busy }
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum RunState { Blocked, Exited }
+    mod user {
+        pub(super) struct Context { pub(super) regs: [u64; 31] }
+    }
+    struct ProcessRecord { phase: Phase, exit_code: i32 }
+    impl ProcessRecord {
+        fn phase(&self) -> Phase { self.phase }
+        fn space(&self) -> Option<Key> { Some(Key(1)) }
+        fn close(&mut self, key: Key, code: i32) -> Result<(), Error> {
+            assert_eq!(key, Key(1));
+            if self.phase == Phase::Live { self.exit_code = code; self.phase = Phase::Closing; }
+            event("process-close"); Ok(())
+        }
+    }
+    struct ContextRecord { key: Option<Key>, phase: Phase }
+    impl ContextRecord {
+        fn key(&self) -> Option<Key> { self.key }
+        fn phase(&self) -> Phase { self.phase }
+        fn loaned(&self) -> bool { false }
+        fn process(&self) -> Option<Key> { Some(Key(1)) }
+        fn close(&mut self, key: Key) -> Result<(), Error> {
+            assert_eq!(key, Key(1)); self.phase = Phase::Closing; event("context-close"); Ok(())
+        }
+    }
+    struct ContextRuntime { record: ContextRecord, exit_pending: bool, forced_exit: Option<i32>,
+        saved: Option<user::Context>, pipe_operation: Option<()>, wait: Option<()> }
+    struct Descriptors;
+    impl Descriptors {
+        fn close_all(&mut self, _: &mut ()) -> Result<(), Error> { event("fd-close"); Ok(()) }
+    }
+    struct Linux { code: Option<u8>, reclaimed: bool }
+    impl Linux {
+        fn exit_native(&mut self, code: u8) -> u8 {
+            event("linux-close"); *self.code.get_or_insert(code)
+        }
+        fn vm_retired(&mut self, view: &View) {
+            assert!(view.retired); self.reclaimed = true; event("record-retired");
+        }
+    }
+    mod owner_context {
+        use super::*;
+        pub(super) struct Finalizer { pub(super) identity: u64 }
+        pub(super) fn begin_close(registration: u64) -> Result<Finalizer, Error> {
+            assert_eq!(registration, 0xabc); event("begin-close");
+            Ok(Finalizer { identity: registration })
+        }
+        pub(super) fn with_finalizer<T>(token: &Finalizer, call: impl FnOnce() -> T) -> Result<T, Error> {
+            assert_eq!(token.identity, 0xabc); event("finalizer"); Ok(call())
+        }
+    }
+    struct ProcessRuntime {
+        record: ProcessRecord, descriptors: Option<Descriptors>, linux: Option<Linux>,
+        finalizer: Option<owner_context::Finalizer>,
+    }
+    struct Runtime { current_key: Option<Key>, contexts: [ContextRuntime; 2], processes: [ProcessRuntime; 2], pipes: (),
+        prepared_exec: Option<Descriptors>, exec: Option<()>, exec_in_progress: Option<()> }
+    struct Objects;
+    struct Snapshot { references: u64 }
+    impl Objects { fn snapshot(&self) -> Snapshot { Snapshot { references: 0 } } }
+    static OBJECTS: Objects = Objects;
+    fn report(_: usize, _: u64) { event("group-report"); }
+    struct View { retired: bool }
+    struct Pool { busy: bool, record_busy: bool, expire_on_drain: bool, expire_on_retire: bool, retired: bool }
+    impl Pool {
+        fn registration(&self, key: Key) -> Result<u64, Error> { assert_eq!(key, Key(1)); Ok(0xabc) }
+        fn drain_fork_jobs(&mut self, key: Key) -> Result<(), Error> {
+            assert_eq!(key, Key(1)); event("drain");
+            if self.expire_on_drain { NOW.set(100); }
+            Ok(())
+        }
+        fn retire_space(&mut self, key: Key) -> Result<(), Error> {
+            assert_eq!(key, Key(1)); event("retire");
+            if self.busy { return Err(Error::Busy); }
+            self.retired = true;
+            if self.expire_on_retire { NOW.set(100); }
+            Ok(())
+        }
+        fn with_space<T>(&mut self, key: Key, call: impl FnOnce(&View) -> Result<T, Error>) -> Result<T, Error> {
+            assert_eq!(key, Key(1)); event("usage");
+            if self.record_busy { return Err(Error::Busy); }
+            call(&View { retired: self.retired })
+        }
+    }
+    struct Group { runtime: Runtime, vm: Pool, linux: Linux, thread_ready: bool }
+    impl Group {
+        fn runtime_arena(&self) -> bool { true }
+        fn runtime_cancel_construction(&mut self) -> Result<bool, Error> { Ok(true) }
+        fn runtime_select_key(&mut self, key: Key, _: usize) -> Result<(), Error> {
+            self.runtime.current_key = Some(key); Ok(())
+        }
+        fn runtime_clear_selection(&mut self) { self.runtime.current_key = None; }
+        fn native_owner_shutdown_complete(&self) -> bool { true }
+        fn runtime_retire_context(&mut self, key: Key, _: i32) -> Result<bool, Error> {
+            assert_eq!(key, Key(1)); assert!(self.vm.retired);
+            assert!(self.runtime.processes[1].linux.as_ref().unwrap().reclaimed);
+            assert_eq!(self.runtime.processes[1].record.phase, Phase::Closing);
+            self.runtime.contexts[1].record.phase = Phase::Zombie;
+            self.runtime.contexts[1].saved = None;
+            self.runtime.processes[1].record.phase = Phase::Zombie;
+            event("context-retired"); Ok(true)
+        }
+        fn runtime_selected_context(&self) -> &ContextRuntime { &self.runtime.contexts[1] }
+        fn runtime_current_space(&self) -> Space { Space }
+        fn runtime_thread_exit(&mut self, index: usize) -> bool {
+            assert_eq!(index, 1); event("thread-exit"); self.thread_ready
+        }
+        fn runtime_linux_mut(&mut self) -> &mut Linux { self.runtime.processes[1].linux.as_mut().unwrap() }
+        // ACTUAL_EXIT
+    }
+    fn fixture() -> (Group, user::Context) {
+        NOW.set(10); EVENTS.with(|e| e.borrow_mut().clear());
+        (Group { runtime: Runtime {
+            current_key: Some(Key(1)), pipes: (), prepared_exec: None, exec: None, exec_in_progress: None,
+            contexts: std::array::from_fn(|i| ContextRuntime {
+                record: ContextRecord { key: (i == 1).then_some(Key(1)), phase: if i == 1 { Phase::Live } else { Phase::Vacant } },
+                exit_pending: false, forced_exit: None, saved: None, pipe_operation: None, wait: None }),
+            processes: std::array::from_fn(|_| ProcessRuntime {
+                record: ProcessRecord { phase: Phase::Live, exit_code: 0 }, descriptors: Some(Descriptors),
+                linux: Some(Linux { code: None, reclaimed: false }), finalizer: None,
+            }),
+        }, vm: Pool { busy: false, record_busy: false, expire_on_drain: false, expire_on_retire: false, retired: false },
+           linux: Linux { code: None, reclaimed: false }, thread_ready: true },
+         user::Context { regs: std::array::from_fn(|i| if i == 0 { 11 } else if i == 8 { 93 } else { 0 }) })
+    }
+    fn closing() -> (Group, user::Context) {
+        let (mut group, context) = fixture();
+        group.runtime.processes[1].record.phase = Phase::Closing;
+        group.runtime.processes[1].record.exit_code = 11;
+        group.runtime.processes[1].linux.as_mut().unwrap().code = Some(11);
+        group.runtime.processes[1].descriptors = None;
+        group.runtime.contexts[1].exit_pending = true;
+        group.runtime.contexts[1].record.phase = Phase::Closing;
+        (group, context)
+    }
+    #[test]
+    fn closed_group_shutdown_progresses_without_an_ordinary_dispatch_wake() {
+        let (mut group, context) = fixture();
+        group.runtime.contexts[1].saved = Some(context);
+        NOW.set(1_000_000);
+        assert!(!group.runtime_arena_shutdown_step(125));
+        assert_eq!(group.runtime.processes[1].record.phase, Phase::Closing);
+        assert_eq!(count("retire"), 0, "closure and VM still use separate finite steps");
+        assert!(!group.runtime_arena_shutdown_step(125));
+        assert_eq!(group.runtime.processes[1].record.phase, Phase::Zombie);
+        assert_eq!(group.runtime.processes[1].record.exit_code, 125);
+        assert_eq!(count("context-retired"), 1);
+        assert!(group.runtime.contexts[1].saved.is_none());
+        assert!(group.runtime_arena_shutdown_step(125));
+        assert_eq!(count("context-retired"), 1);
+    }
+    #[test]
+    fn first_exit_closes_admission_and_defers_vm_to_another_dispatch() {
+        let (mut group, mut context) = fixture();
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Blocked);
+        assert_eq!(group.runtime.processes[1].record.phase, Phase::Closing);
+        assert_eq!(group.runtime.processes[1].record.exit_code, 11);
+        assert!(group.runtime.contexts[1].exit_pending);
+        assert_eq!((count("thread-exit"), count("fd-close"), count("linux-close")), (1, 1, 1));
+        assert_eq!((count("begin-close"), count("drain"), count("retire"), count("usage")), (0, 0, 0, 0));
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Exited);
+        assert_eq!(context.regs[0], 11);
+        assert_eq!(count("thread-exit"), 1);
+        assert!(!group.runtime.contexts[1].exit_pending);
+    }
+    #[test]
+    fn expired_live_exit_keeps_exact_context_and_wake_obligation() {
+        let (mut group, mut context) = fixture(); let before = context.regs;
+        NOW.set(100);
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Blocked);
+        assert_eq!(context.regs, before);
+        assert_eq!(group.runtime.processes[1].record.phase, Phase::Live);
+        assert!(group.runtime.contexts[1].exit_pending);
+        assert_eq!((count("thread-exit"), count("retire")), (0, 0));
+    }
+    #[test]
+    fn expired_closing_exit_preserves_finalizer_without_backend_work() {
+        let (mut group, mut context) = closing();
+        group.runtime.processes[1].finalizer = Some(owner_context::Finalizer { identity: 0xabc });
+        NOW.set(101);
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Blocked);
+        assert_eq!(group.runtime.processes[1].finalizer.as_ref().unwrap().identity, 0xabc);
+        assert_eq!((count("drain"), count("retire"), count("usage")), (0, 0, 0));
+    }
+    #[test]
+    fn deadline_after_drain_keeps_same_finalizer_for_retry() {
+        let (mut group, mut context) = closing(); group.vm.expire_on_drain = true;
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Blocked);
+        assert_eq!(count("retire"), 0);
+        assert_eq!(group.runtime.processes[1].finalizer.as_ref().unwrap().identity, 0xabc);
+        NOW.set(10); group.vm.expire_on_drain = false;
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Exited);
+        assert_eq!(count("begin-close"), 1);
+    }
+    #[test]
+    fn vm_busy_keeps_terminal_and_finalizer_without_reopening_entry() {
+        let (mut group, mut context) = closing(); group.vm.busy = true;
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Blocked);
+        assert!(group.runtime.contexts[1].exit_pending);
+        assert_eq!(group.runtime.processes[1].record.exit_code, 11);
+        assert!(group.runtime.processes[1].finalizer.is_some());
+        assert_eq!(count("usage"), 0);
+        group.vm.busy = false;
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Exited);
+        assert_eq!((count("begin-close"), count("linux-close")), (1, 0));
+    }
+    #[test]
+    fn deadline_after_physical_retirement_defers_usage_publication() {
+        let (mut group, mut context) = closing(); group.vm.expire_on_retire = true;
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Blocked);
+        assert!(group.vm.retired);
+        assert_eq!(count("usage"), 0);
+        assert!(!group.runtime.processes[1].linux.as_ref().unwrap().reclaimed);
+        assert!(group.runtime.processes[1].finalizer.is_some());
+        NOW.set(10); group.vm.expire_on_retire = false;
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Exited);
+    }
+    #[test]
+    fn refused_usage_publication_retains_closed_process_and_first_code() {
+        let (mut group, mut context) = closing(); group.vm.record_busy = true;
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Blocked);
+        assert!(group.runtime.contexts[1].exit_pending);
+        assert!(group.runtime.processes[1].finalizer.is_some());
+        context.regs[0] = 0; group.vm.record_busy = false;
+        assert_eq!(group.runtime_arena_finish_exit(&mut context, 100), RunState::Exited);
+        assert_eq!(context.regs[0], 11);
+        assert_eq!(count("record-retired"), 1);
+    }
+}

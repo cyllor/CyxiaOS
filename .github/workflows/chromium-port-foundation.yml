@@ -21,6 +21,12 @@ on:
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
+      - 'tests/host/test_native_arena_exit_budget.py'
+      - 'tests/host/native_arena_exit_budget_harness.rs.in'
+      - 'tests/host/test_scratch_block_metered.py'
+      - 'tests/host/test_scratch_block_observation.py'
+      - 'tests/host/test_native_qmp_host_timing.py'
+      - 'tests/host/test_native_jit_budget.py'
       - 'tests/host/test_lac_gap3_*.py'
       - 'tests/host/test_verify_lac_gap3_*.py'
       - 'tests/host/test_linux_process_*.py'
@@ -81,6 +87,7 @@ on:
       - 'kernel/src/arch/aarch64/panic_stop.rs'
       - 'kernel/src/arch/aarch64/panic_stop/**'
       - 'kernel/src/arch/aarch64/copy_window.rs'
+      - 'kernel/src/arch/aarch64/scratch_blk.rs'
       - 'kernel/src/arch/aarch64/mod.rs'
       - 'kernel/src/arch/aarch64/boot.rs'
       - 'kernel/src/arch/aarch64/boot/kaslr.rs'
@@ -100,6 +107,7 @@ on:
       - 'tools/verify_v020_signed_resident.py'
       - 'vendor/**'
       - 'tools/qmp_stdio.py'
+      - 'tools/qmp_host_timing.py'
       - 'tools/test_qmp_stdio.py'
       - 'tools/run_qemu.py'
       - 'tools/v020_production_qemu.py'
@@ -132,6 +140,12 @@ on:
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
+      - 'tests/host/test_native_arena_exit_budget.py'
+      - 'tests/host/native_arena_exit_budget_harness.rs.in'
+      - 'tests/host/test_scratch_block_metered.py'
+      - 'tests/host/test_scratch_block_observation.py'
+      - 'tests/host/test_native_qmp_host_timing.py'
+      - 'tests/host/test_native_jit_budget.py'
       - 'tests/host/test_lac_gap3_*.py'
       - 'tests/host/test_verify_lac_gap3_*.py'
       - 'tests/host/test_linux_process_*.py'
@@ -192,6 +206,7 @@ on:
       - 'kernel/src/arch/aarch64/panic_stop.rs'
       - 'kernel/src/arch/aarch64/panic_stop/**'
       - 'kernel/src/arch/aarch64/copy_window.rs'
+      - 'kernel/src/arch/aarch64/scratch_blk.rs'
       - 'kernel/src/arch/aarch64/mod.rs'
       - 'kernel/src/arch/aarch64/boot.rs'
       - 'kernel/src/arch/aarch64/boot/kaslr.rs'
@@ -211,6 +226,7 @@ on:
       - 'tools/verify_v020_signed_resident.py'
       - 'vendor/**'
       - 'tools/qmp_stdio.py'
+      - 'tools/qmp_host_timing.py'
       - 'tools/test_qmp_stdio.py'
       - 'tools/run_qemu.py'
       - 'tools/v020_production_qemu.py'
@@ -340,6 +356,9 @@ jobs:
             CYX_LINUX_PROCESS_OWNER_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/linux-process-owner" \
             python3 -B -m unittest -v \
               tests.host.test_linux_process_owner tests.host.test_linux_process_fixture \
+              tests.host.test_native_arena_exit_budget tests.host.test_scratch_block_metered \
+              tests.host.test_scratch_block_observation \
+              tests.host.test_native_jit_budget \
             2>&1 | tee artifacts/chromium-ci/linux-process-owner.log
       - name: Execute production VM methods with bounded host seams
         run: |
@@ -460,6 +479,7 @@ jobs:
           set -euo pipefail
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tools.test_verify_chromium_window_native tools.test_verify_chromium_retirement_native tools.test_qmp_stdio \
+            tests.host.test_native_qmp_host_timing \
             2>&1 | tee artifacts/chromium-ci/native-window-oracle.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

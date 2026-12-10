@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85",
+          "sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85",
+          "sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85",
+          "sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538",
+          "sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538",
+          "sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538",
+          "sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85",
+          "sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd",
           "locator": "v8.small_va"
         },
         {
@@ -399,7 +399,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538",
+          "sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553",
           "locator": "current_backend"
         },
         {
@@ -467,7 +467,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538",
+          "sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553",
           "locator": "current_backend"
         },
         {
@@ -598,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85",
+          "sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd",
           "locator": "dependencies"
         },
         {
@@ -625,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538",
+          "sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553",
           "locator": "reference_backend"
         },
         {
@@ -657,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538",
+          "sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85",
+          "sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd",
           "locator": "v8.small_va"
         }
       ]
@@ -740,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85",
+          "sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd",
           "locator": "v8"
         },
         {
@@ -890,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85",
+          "sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538",
+          "sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553",
           "locator": "reference_backend.notes"
         },
         {
@@ -2096,6 +2096,54 @@
         "ports/chromium/upstream.lock.json": {
           "previous_sha256": "bd8ff0ec87a163c3e5905b214b449853c1b5b0e483f3adf82f7b36148141d383",
           "sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "61a23109af3e452ab310fc0299ec98cf159e4cae",
+      "reason": "2026-12-11 CyxDiag: bind finite arena exit phases with the original dispatch deadline and preserved closed-group supervisor progression, plus one physical fork-copy page per turn. The composed round also propagates existing Recovery checkpoints through block polling and adds opt-in bounded host QMP timing observations. Preserve original request custody, metadata limits, deadlines, success oracles, candidate values and normal-browser NOT_RUN qualification. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+          "previous_sha256": "4fe9b6268544a408e7980fd013003a767e6a87f390d28d9dbb7627fd44bf8565",
+          "sha256": "c65d5742fcbe9f3ce89e647fd957a5ef2350e8a204f2f4eb26a44cc640a494cd"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": {
+          "previous_sha256": "6a73bffae0d5f052a7d2f5b3ac85276069d3f753ed8a3ca9c2e10e3e2c2f89a8",
+          "sha256": "d66c26bb9a125b6fdb4d48946d554d7a2c10c90b9c97065a8aac8b224036f15b"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538",
+          "sha256": "e66ced690531709af4acdf9f965b17813ce10ddeb1e4a520a2f53986bed1b185"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85",
+          "sha256": "78f859b2008c2cc9f2ff1173f986d327ff767adbe7f47ab7370389bb1ecedac6"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "2b6d9c733b2cec9d6780fd87de10aed964b8d6bd",
+      "reason": "2026-12-11 CyxDiag: bind reviewed native JIT dispatch deadline checks, retained cursor and one-page clean/make continuation, together with the optional 256-byte first-refusal ScratchBlock transfer/flush observation charged to KernelMetadata. Preserve original request custody, callback count/results, CPU/wall deadlines, success oracles, default profile, candidate classifications and normal-browser NOT_RUN qualification. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs": {
+          "previous_sha256": "26c07ad4ab7840f7e6e6d56517306993c327f9ecb98eb6d7978003834807d371",
+          "sha256": "ef1e4c3b04328bc1b2711ca02e8126d89207c0ef21f040e0daea86456cd8c90c"
+        },
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "285d483d2e694dfce420db1bfebcd44018443374e08895b193e52843f8bc304e",
+          "sha256": "72b8e79d900e49729b71c7337169902cdd549bf792a93d018be7f5e8a1e5e7b6"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "e66ced690531709af4acdf9f965b17813ce10ddeb1e4a520a2f53986bed1b185",
+          "sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "78f859b2008c2cc9f2ff1173f986d327ff767adbe7f47ab7370389bb1ecedac6",
+          "sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd"
         }
       },
       "added_source_paths": []

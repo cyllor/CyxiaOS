@@ -1,0 +1,351 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-11",
+  "scope": "Source-specific repair and diagnostic evidence; not normal Chromium acceptance",
+  "source_commit": "6632033e58b58bd700ec6d20cfef50aecd34f44b",
+  "source_tree": "c15e95268d2162641f282d2cae6960883c9bac9f",
+  "repairs": [
+    {
+      "commit": "fd1c199f",
+      "scope": "finite arena exit phases under original dispatch deadline"
+    },
+    {
+      "commit": "681f62de",
+      "scope": "preserve private closed-group supervisor retirement progression"
+    },
+    {
+      "commit": "dec2ebea",
+      "scope": "propagate existing Recovery checks into block completion, preserving refused custody"
+    },
+    {
+      "commit": "61a23109af3e452ab310fc0299ec98cf159e4cae",
+      "scope": "one successful physical fork copy page per paid turn"
+    },
+    {
+      "commit": "58c6c70a02fe78c2b4d4120d4660106531a1bbb9",
+      "scope": "JIT continuation deadline checks and one-page clean/make cursor"
+    }
+  ],
+  "diagnostics": {
+    "qmp_host_timing_commit": "c8093d9f",
+    "block_observer_commit": "2b6d9c73",
+    "observer_author_commit": "362eddb6c17cf863b9eef77185b630e40dfd7975",
+    "observer_bytes": 256,
+    "observer_authoritative": false,
+    "scope": "drive_metered transfer/flush only; attach and finish_io recovery excluded",
+    "independent_review": "No remaining blocking findings on exact reviewed source bytes; no native success claimed"
+  },
+  "host_validation": {
+    "head": "6632033e58b58bd700ec6d20cfef50aecd34f44b",
+    "tree": "c15e95268d2162641f282d2cae6960883c9bac9f",
+    "native_module_count": 54,
+    "jobs": [
+      {
+        "name": "native-methods",
+        "exit_code": 0,
+        "seconds": 90.56901207600094,
+        "log_sha256": "e3d039a8cda1f5cf77d4963c2c84a5226eb5596736b522aa23f4277fca3f6bbf"
+      },
+      {
+        "name": "source-binding",
+        "exit_code": 0,
+        "seconds": 1.6047537880003802,
+        "log_sha256": "19bb5e200b8f537633d9d1500346dcf008b656d78dba6c08ad7b5cfab2ca6faa"
+      },
+      {
+        "name": "rustfmt",
+        "exit_code": 0,
+        "seconds": 4.958931553001094,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "head_after": "6632033e58b58bd700ec6d20cfef50aecd34f44b",
+    "tree_after": "c15e95268d2162641f282d2cae6960883c9bac9f",
+    "tracked_status_after": "",
+    "source_unchanged": true,
+    "pass": true,
+    "python_tests_native_methods": 264,
+    "python_tests_binding": 119,
+    "rust_counts_not_added_to_python_counts": true
+  },
+  "local_native": {
+    "case": "runtime-arena",
+    "status": "FAIL",
+    "guest_execution": true,
+    "guest_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+    "commands": [
+      {
+        "label": "prepare",
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "unsigned-build",
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "sign-lifecycle",
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "signed-build",
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "guest",
+        "status": "COMPLETED",
+        "returncode": 1
+      }
+    ],
+    "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+    "source_input_count": 3343,
+    "source_input_mismatches_after": [],
+    "tracked_clean_after": true,
+    "duration_seconds": 98.44971735400031,
+    "qemu_sha256": "d8d87dee01014c2543e2eed8dc0fb348d4bf20afad2c92b16f777254df499743",
+    "signed_elf_sha256": "e93e5a0fd74f637d737be6ca02f6fbd404aa5734cb7932a641a6d7260ca10e75",
+    "kernel_metadata": {
+      "bytes": 513595,
+      "limit_bytes": 524288,
+      "remaining_bytes": 10693,
+      "symbol": {
+        "va": 18446743799911290456,
+        "pa": 1079645784,
+        "size": 32
+      }
+    },
+    "observer_capture": {
+      "authoritative": false,
+      "location": {
+        "va": 18446743799916013064,
+        "pa": 1084368392,
+        "size": 256
+      },
+      "file": "failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "5b2ffbea1b74b4dffe9352533f3cbf5a86b0ff6251f82867a1684259b9a65d37",
+      "complete": true,
+      "observation": {
+        "authoritative": false,
+        "recorded": true,
+        "static_bytes": 256,
+        "selection": "FIRST_TRANSFER_FLUSH_METER_REFUSAL_OR_LATEST_IO",
+        "scope": "drive_metered transfer/flush work; excludes attach and finish_io recovery",
+        "ordinals_are_request_identities": false,
+        "clock_scope": "per-vCPU CPU counter and bracketed architectural wall ticks",
+        "magic": 4853007115071467569,
+        "version": 1,
+        "sequence_begin": 302518,
+        "active": 0,
+        "frozen": 1,
+        "operation_kind": 1,
+        "first_sector": 8928,
+        "part_ordinal": 18446744073709551615,
+        "outer_phase": 0,
+        "driver_stage": 0,
+        "checkpoint_ordinal": 1,
+        "poll_checkpoint_ordinal": 0,
+        "previous_return_wall_before": 0,
+        "previous_return_cpu": 0,
+        "previous_return_wall_after": 0,
+        "callback_entry_wall_before": 569519396,
+        "callback_entry_cpu": 434273510,
+        "callback_entry_wall_after": 569519494,
+        "callback_exit_wall_before": 569544272,
+        "callback_exit_cpu": 434294838,
+        "callback_exit_wall_after": 569544421,
+        "work_entry_wall_before": 0,
+        "work_entry_cpu": 0,
+        "work_entry_wall_after": 0,
+        "work_exit_wall_before": 0,
+        "work_exit_cpu": 0,
+        "work_exit_wall_after": 0,
+        "error_domain": 1,
+        "raw_error": 6,
+        "wall_frequency": 62500000,
+        "validity_flags": 6,
+        "sequence_end": 302518,
+        "error_domain_name": "SecurityError",
+        "outer_phase_name": "io_entry",
+        "driver_stage_name": "none",
+        "clock_uncertain": false,
+        "observation_uncertain": false,
+        "callback_exit_follows_refusal": true,
+        "poll_checkpoint_boundary": null,
+        "intervals": {
+          "work_since_previous_checkpoint": {
+            "observed": false
+          },
+          "checkpoint_callback": {
+            "observed": true,
+            "clock_uncertain": false,
+            "cpu_ns": 21328,
+            "wall_lower_ns": 396448,
+            "wall_upper_ns": 400400
+          },
+          "last_outer_operation": {
+            "observed": false
+          }
+        }
+      }
+    },
+    "terminal_cpu0_grant": {
+      "source": "raw unsealed trace; diagnostic prefix only",
+      "row_index": 455,
+      "scope": "Recovery",
+      "reserved_cpu_ns": 8000000,
+      "cpu_start": 422812563,
+      "cpu_end": 434280513,
+      "actual_cpu_ns": 11467950,
+      "wall_start_ns": 9100186960,
+      "wall_end_ns": 9112320464,
+      "wall_deadline_ns": 9150186960,
+      "cpu_before_observer_callback_ns": 11460947,
+      "cpu_callback_entry_to_settlement_ns": 7003,
+      "cpu_settlement_to_callback_exit_ns": 14325
+    },
+    "interpretation": "The existing media grant is already over its CPU reservation before this READ first checkpoint. Current operation has not reached begin/drain/poll/copy/ACK. The callback bracket includes post-settlement observation and cannot retroactively enlarge the debit. Scope reset removes the prior I/O/intervening filesystem interval, so no unique instruction/driver/QMP cause is established.",
+    "business_arena_entered": false,
+    "native_observations": {
+      "runtime_admission_last_error": {
+        "recorded": false,
+        "authoritative": false,
+        "static_bytes": 72,
+        "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+      },
+      "runtime_wait": {
+        "recorded": false,
+        "authoritative": false,
+        "static_bytes": 256,
+        "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+        "atomic_snapshot": false
+      },
+      "arena_progress": {
+        "recorded": false,
+        "authoritative": false,
+        "atomic_snapshot": false,
+        "static_bytes": 584,
+        "selection": "LAST_OBSERVED_ARENA_CONTEXT_AND_CONSTRUCTOR"
+      }
+    },
+    "artifacts": {
+      "kernel.elf": {
+        "bytes": 2861536,
+        "sha256": "e93e5a0fd74f637d737be6ca02f6fbd404aa5734cb7932a641a6d7260ca10e75"
+      },
+      "source-inputs.json": {
+        "bytes": 386187,
+        "sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a"
+      },
+      "summary.json": {
+        "bytes": 17023,
+        "sha256": "5080a5baff8a0860835d6a7799eeb9de3ef9ce9499d12c4561bfbb86fb8017fe"
+      },
+      "guest/run.json": {
+        "bytes": 18377,
+        "sha256": "e98944b6039ba11958588138b8f773802db79cb7a88bf490d307f28fd548e57e"
+      },
+      "guest/serial.txt": {
+        "bytes": 921,
+        "sha256": "96dc6bc90f5062acb891cbc25907442c6857204eca8bab7c49bae7c9254c1aae"
+      },
+      "guest/qmp.jsonl": {
+        "bytes": 100758,
+        "sha256": "f85f9b7423b6f2a8ea3155f5ddacd19ae10cf925fb79d605b96c1da7911ec1dd"
+      },
+      "guest/qmp-host-timing.jsonl": {
+        "bytes": 54163,
+        "sha256": "4fc1c668ac65a6ef13e5541f4b27d68cfdeb6b19b67a9b937588a1e51349ae9c"
+      },
+      "guest/failure-cpu0-budget-trace.bin": {
+        "bytes": 266240,
+        "sha256": "b5ebd8cf614bbfbc1bfda796baf7d4912e821bc4d3f17a17225bf8ff2d872401"
+      },
+      "guest/failure-startup-wait-trace.bin": {
+        "bytes": 328,
+        "sha256": "ef810aff9547dd3a5322af76f320612dde752420cb69ca140f771bc9ca12537f"
+      },
+      "guest/failure-irq-timing.bin": {
+        "bytes": 1536,
+        "sha256": "a5d01d1160095471b277a23a64c28eed744154be9ac3252f7923d9b79a28d33e"
+      },
+      "guest/failure-block-budget-observation.bin": {
+        "bytes": 256,
+        "sha256": "5b2ffbea1b74b4dffe9352533f3cbf5a86b0ff6251f82867a1684259b9a65d37"
+      }
+    },
+    "source_input_inference": {
+      "recorded_program_counter": false,
+      "seed_and_final_disk_equal_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "redo_blocks_2_through_4097_all_zero": true,
+      "path": "Empty boot pair bypasses active-redo Journal/preflight; after resident home validation, require_zero_blocks scans [8,4098). Block1116 follows read1115 and its bounded 4096-byte zero check.",
+      "timing_limit": "Source/input inference identifies the logical scan, not which previous-I/O, zero-check or active-grant segment consumed the measured CPU."
+    },
+    "qmp_observation_review": {
+      "calls": 374,
+      "transcript_ids_names_order_match": true,
+      "records_dropped": 0,
+      "capture_errors": 0,
+      "bytes": 54163,
+      "authoritative": false,
+      "stop_after_secure_degraded": true,
+      "max_capabilities_ns": 37141000,
+      "max_ringbuf_ns": 34699000,
+      "max_pmemsave_ns": 7897000,
+      "durations_rounded": true,
+      "limit": "No shared clock anchor or causal overlap with the Guest failure established."
+    },
+    "preceding_wait": {
+      "trace_row": 453,
+      "actual_cpu_ns": 28440,
+      "fault": 0,
+      "end_wall_ns": 9100171392,
+      "ends_before_failed_grant": true
+    },
+    "prior_media_grants": {
+      "count": 84,
+      "all_within_cpu_and_wall_limits": true,
+      "max_cpu_ns": 5826706
+    }
+  },
+  "retained_remote_baseline": {
+    "commit": "e8752ca323a67eb7bf2bf59b92f6eb5f048ceac9",
+    "push_run": 48654568771,
+    "pr_run": 48654578507,
+    "guest_pass": 15,
+    "guest_fail": 5,
+    "guest_not_run": 0,
+    "not_inherited_by_current_source": true
+  },
+  "retained_local_failures": [
+    {
+      "commit": "3a5e12a2f8b87db342ed7ff6a4706d4fd4eec232",
+      "result": "UNSIGNED_BUILD_FAIL",
+      "guest": "NOT_RUN",
+      "cause": "reviewed driver input digest not yet rebound; subsequently refreshed without bypassing validator"
+    },
+    {
+      "commit": "c2ab23dc542ecd8031652f3eb4fad7ad53b7557b",
+      "result": "build/sign PASS; Guest FAIL before business",
+      "terminal_recovery_cpu_ns": 57243002,
+      "same_failure_not_assumed": true
+    }
+  ],
+  "qualification": {
+    "metadata_cap_bytes": 524288,
+    "coordination_cpu_ns": 2000000,
+    "recovery_cpu_ns": 8000000,
+    "recovery_wall_ns": 50000000,
+    "guest_timeout_seconds": 60,
+    "candidate": 9,
+    "still_unbound": 29,
+    "default_profile_unchanged": true,
+    "native_ready": false,
+    "production_acceptance": false,
+    "browser_execution": "NOT_RUN"
+  },
+  "publication_status_at_recording": "Local candidate verified as above; new remote exact-source matrices pending publication"
+}

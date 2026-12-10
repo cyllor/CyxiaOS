@@ -82,6 +82,8 @@ const fn kernel_metadata_charge() -> usize {
     let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
     #[cfg(cyxia_startup_catalog)]
     let bytes = bytes + budget_trace::WAIT_TRACE_BYTES;
+    #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
+    let bytes = bytes + crate::virtio_platform::BLOCK_BUDGET_OBSERVATION_BYTES;
     #[cfg(cyxia_business_task_services)]
     let bytes = bytes + signed_business::LOCK_TICKET_PROTECTED_BYTES
         + signed_business::OWNER_CONTEXT_METADATA_BYTES;

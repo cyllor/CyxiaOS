@@ -1,0 +1,243 @@
+"""Execute the actual bounded observer and retain malformed optional captures.
+
+These tests exercise observation/callback semantics, not native CPU cost or
+the protected Guest oracle. The real AArch64 build owns its metadata charge.
+"""
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(os.environ.get("CYXIA_TEST_ROOT", Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(ROOT / "tools"))
+import v0303_linux_process_fixture as fixture
+from tests.host.test_scratch_block_metered import CASES, SEAM, function, observer_module
+from tests.host import test_linux_process_fixture as linux_fixture_tests
+
+
+CLOCKS = r'''
+extern crate self as cyxia_arch_aarch64;
+extern crate self as cyxia_kernel_core;
+mod security { pub(crate) type Error = crate::SecurityError; }
+mod cpu {
+    pub static CPU: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    pub fn slot() -> usize { CPU.load(std::sync::atomic::Ordering::Relaxed) }
+}
+mod timer {
+    use std::sync::atomic::{AtomicU64,Ordering};
+    pub static WALL: AtomicU64 = AtomicU64::new(1000);
+    pub static CPU: AtomicU64 = AtomicU64::new(100);
+    pub static READS: AtomicU64 = AtomicU64::new(0);
+    pub fn ticks() -> u64 { READS.fetch_add(1,Ordering::Relaxed); WALL.fetch_add(10,Ordering::Relaxed) }
+    pub fn cpu_ticks() -> u64 { READS.fetch_add(1,Ordering::Relaxed); CPU.fetch_add(5,Ordering::Relaxed) }
+    pub fn frequency() -> u64 { 1_000_000_000 }
+}
+'''
+
+
+OBSERVER_CASES = r'''
+#[cfg(test)] mod tests {
+    use super::*;
+    fn reset() {
+        for word in &RECORD { word.store(0,Ordering::Relaxed); }
+        cpu::CPU.store(0,Ordering::Relaxed);
+        timer::WALL.store(1000,Ordering::Relaxed);
+        timer::CPU.store(100,Ordering::Relaxed);
+        timer::READS.store(0,Ordering::Relaxed);
+    }
+    fn snapshot() -> [u64;32] { std::array::from_fn(get) }
+    #[test] fn first_refusal_retains_prior_return_and_exact_inner_boundary() {
+        reset(); assert_eq!(METADATA_BYTES,256); assert!(enter()); request(1,6176);
+        let observed=checkpoint_enter(true); checkpoint_exit(observed,None);
+        let previous=[get(PREVIOUS),get(PREVIOUS+1),get(PREVIOUS+2)];
+        before(Work::Poll,u64::MAX);
+        let reads=timer::READS.load(Ordering::Relaxed);
+        queue_stage(11);
+        assert_eq!(timer::READS.load(Ordering::Relaxed),reads,"Board stage hook read a clock");
+        let observed=checkpoint_enter(true);
+        checkpoint_exit(observed,Some(SecurityError::Budget));
+        assert_eq!([get(PREVIOUS),get(PREVIOUS+1),get(PREVIOUS+2)],previous);
+        assert_eq!((get(ACTIVE),get(FROZEN),get(5),get(6)),(0,1,1,6176));
+        assert_eq!((get(PHASE),get(DRIVER_STAGE),get(ORDINAL),get(POLL_ORDINAL)),(6,11,2,1));
+        assert_eq!((get(27),get(28)),(1,SecurityError::Budget as u64));
+        assert!(get(ENTRY+1)>=previous[1] && get(EXIT+1)>=get(ENTRY+1));
+        assert_eq!(get(2),get(31)); assert_eq!(get(2)%2,0);
+        let frozen=snapshot(); let reads=timer::READS.load(Ordering::Relaxed);
+        after(Work::Poll); leave(true); assert!(!enter()); request(3,0);
+        before(Work::Acknowledge,0); queue_stage(20);
+        let observed=checkpoint_enter(true); checkpoint_exit(observed,None);
+        assert_eq!(snapshot(),frozen,"later work replaced first refusal");
+        assert_eq!(timer::READS.load(Ordering::Relaxed),reads);
+    }
+    #[test] fn scopes_reset_previous_success_ordinals_and_queue_labels() {
+        reset(); assert!(enter()); request(1,8);
+        before(Work::Poll,0); queue_stage(18);
+        let observed=checkpoint_enter(true); checkpoint_exit(observed,None);
+        after(Work::Poll); before(Work::Acknowledge,0); after(Work::Acknowledge);
+        let observed=checkpoint_enter(true);
+        assert_eq!((get(DRIVER_STAGE),get(POLL_ORDINAL)),(0,0));
+        checkpoint_exit(observed,None); leave(true);
+        assert!(enter()); request(2,16);
+        assert_eq!(get(FLAGS)&PREVIOUS_VALID,0);
+        assert_eq!((get(ORDINAL),get(POLL_ORDINAL),get(DRIVER_STAGE)),(0,0,0));
+        let observed=checkpoint_enter(true); checkpoint_exit(observed,Some(SecurityError::Unknown));
+        assert_eq!(get(FLAGS)&PREVIOUS_VALID,0,"invented a prior successful checkpoint");
+    }
+    #[test] fn inactive_and_other_cpus_cannot_write_or_sample() {
+        reset(); queue_stage(11); before(Work::Begin,0); assert_eq!(snapshot(),[0;32]);
+        assert_eq!(timer::READS.load(Ordering::Relaxed),0);
+        cpu::CPU.store(1,Ordering::Relaxed); assert!(!enter());
+        assert_eq!(snapshot(),[0;32]); cpu::CPU.store(0,Ordering::Relaxed);
+        assert!(enter()); request(1,0); before(Work::Poll,0); let original=snapshot();
+        let reads=timer::READS.load(Ordering::Relaxed);
+        cpu::CPU.store(1,Ordering::Relaxed);
+        queue_stage(20); request(3,0); before(Work::Begin,1); after(Work::Poll);
+        let observed=checkpoint_enter(true); checkpoint_exit(observed,Some(SecurityError::Budget));
+        leave(true); assert!(!enter()); assert_eq!(snapshot(),original);
+        assert_eq!(timer::READS.load(Ordering::Relaxed),reads);
+        cpu::CPU.store(0,Ordering::Relaxed);
+    }
+    #[test] fn clock_regression_is_recorded_without_changing_callback_error() {
+        reset(); assert!(enter()); request(1,0);
+        let observed=checkpoint_enter(true);
+        timer::CPU.store(0,Ordering::Relaxed); timer::WALL.store(0,Ordering::Relaxed);
+        checkpoint_exit(observed,Some(SecurityError::Budget));
+        assert_ne!(get(FLAGS)&CLOCK_UNCERTAIN,0);
+        assert_eq!(get(28),SecurityError::Budget as u64);
+        assert_eq!(get(FROZEN),1);
+    }
+    #[test] fn every_outer_operation_has_separate_before_and_after_brackets() {
+        reset(); assert!(enter()); request(1,0);
+        for work in [Work::Begin,Work::Drain,Work::Poll,Work::Copy,Work::Acknowledge] {
+            before(work,0); assert_eq!(get(PHASE),work as u64*2);
+            assert_eq!(get(FLAGS)&WORK_EXIT_VALID,0);
+            after(work); assert_eq!(get(PHASE),work as u64*2+1);
+            assert_eq!(get(FLAGS)&(WORK_ENTRY_VALID|WORK_EXIT_VALID),24);
+            assert!(get(WORK_EXIT+1)>get(WORK_ENTRY+1));
+        }
+    }
+}
+'''
+
+
+class ScratchBlockObservationTests(unittest.TestCase):
+    def test_actual_observer_and_completion_callers(self):
+        source = (ROOT / "kernel/src/arch/aarch64/scratch_blk.rs").read_text()
+        actual = "\n".join(function(source, name) for name in
+                           ("operation", "drive_metered", "complete", "issue_flush"))
+        program = SEAM + CLOCKS + observer_module(True, OBSERVER_CASES) + actual + CASES
+        self.run_rust(program)
+
+    def test_default_profile_keeps_actual_callback_flow_without_clock_reads(self):
+        source = (ROOT / "kernel/src/arch/aarch64/scratch_blk.rs").read_text()
+        actual = "\n".join(function(source, name) for name in
+                           ("operation", "drive_metered", "complete", "issue_flush"))
+        program = SEAM + CLOCKS + observer_module(False) + actual + CASES + r'''
+#[test] fn disabled_observer_has_no_clock_cost() {
+    let mut device=ScratchBlock::default(); let mut calls=0;
+    let result=drive_metered(&mut device,&mut ||{calls+=1;Ok(())},|d,c|issue_flush(d,c));
+    assert_eq!(result,Ok(())); assert_eq!(calls,3);
+    assert_eq!(timer::READS.load(std::sync::atomic::Ordering::Relaxed),0);
+}
+'''
+        self.run_rust(program)
+
+    def run_rust(self, program):
+        with tempfile.TemporaryDirectory(prefix="cyx-block-observer-") as temporary:
+            directory = Path(temporary)
+            source, binary = directory / "probe.rs", directory / "probe"
+            source.write_text(program)
+            built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                                    str(source), "-o", str(binary)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            ran = subprocess.run([str(binary), "--test-threads=1", "--nocapture"], capture_output=True,
+                                 text=True, timeout=30)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            print(ran.stdout)
+
+
+def refusal_words():
+    words = [0] * 32
+    for index, value in {0: fixture.BLOCK_BUDGET_OBSERVATION_MAGIC, 1: 1, 2: 4, 4: 1, 5: 1,
+                         6: 6176, 7: (1 << 64) - 1, 8: 6, 9: 18, 10: 12, 11: 9,
+                         27: 1, 28: 6, 29: 1_000_000_000, 30: 1 | 2 | 4 | 8, 31: 4}.items():
+        words[index] = value
+    words[12:21] = [100, 10, 102, 200, 50, 202, 300, 60, 302]
+    words[21:24] = [110, 12, 112]
+    return words
+
+
+class BlockObservationDecodeTests(unittest.TestCase):
+    def test_refusal_splits_work_and_callback_without_promoting_custody(self):
+        decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *refusal_words()))
+        self.assertFalse(decoded["authoritative"])
+        self.assertFalse(decoded["ordinals_are_request_identities"])
+        self.assertEqual(decoded["error_domain_name"], "SecurityError")
+        self.assertEqual(decoded["poll_checkpoint_boundary"], "payload_acquired")
+        self.assertEqual(decoded["intervals"]["work_since_previous_checkpoint"]["cpu_ns"], 40)
+        self.assertEqual(decoded["intervals"]["checkpoint_callback"]["cpu_ns"], 10)
+        self.assertFalse(decoded["intervals"]["last_outer_operation"]["observed"])
+        self.assertTrue(decoded["callback_exit_follows_refusal"])
+        self.assertNotIn("completed", decoded)
+        skipped = refusal_words(); skipped[9] = 17
+        decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *skipped))
+        self.assertEqual(decoded["poll_checkpoint_boundary"], "zero_length_payload_sync_skipped")
+
+    def test_missing_prior_return_and_uncertain_clocks_never_become_zero_cost(self):
+        words = refusal_words(); words[30] &= ~1
+        decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+        self.assertFalse(decoded["intervals"]["work_since_previous_checkpoint"]["observed"])
+        for index in (19, 29):
+            words = refusal_words(); words[index] = 0
+            decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+            self.assertTrue(decoded["clock_uncertain"])
+            self.assertNotIn("cpu_ns", decoded["intervals"]["checkpoint_callback"])
+
+    def capture(self, raw, *, missing=False, extent=256):
+        load = {"type": 1, "flags": 6, "va": 0x1000, "pa": 0x2000, "mem": 4096}
+        def locate(_elf, name, _loads):
+            if missing or name != fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL:
+                raise ValueError("missing symbol " + name)
+            return {"va": 0x1100, "pa": 0x2100, "size": extent}
+        with patch.object(fixture, "symbol", side_effect=locate):
+            return fixture.capture_failure_startup_observations(b"exact-elf", {"segments": [load]},
+                                                               lambda *_: raw)
+
+    def test_absent_profile_adds_no_block_observation_or_error(self):
+        captured, errors = self.capture(b"", missing=True)
+        self.assertNotIn(fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL, captured)
+        self.assertNotIn(fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL, errors)
+
+    def test_malformed_record_retains_raw_hash_and_original_terminal_failure(self):
+        raw = bytes([0xff]) * 256
+        captured, errors = self.capture(raw)
+        name = fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL
+        self.assertTrue(captured[name]["complete"])
+        self.assertNotIn("observation", captured[name])
+        self.assertIn("header", errors[name])
+        runner = linux_fixture_tests.LinuxProcessTerminalRunTests(methodName="runTest")
+        panic = linux_fixture_tests.LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        with patch.object(fixture, "capture_failure_startup_observations", return_value=(captured, errors)):
+            result, _, _ = runner.run_fixture([panic])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("PANIC_STOP", result["error"])
+        self.assertEqual(result["failure_startup_observation_errors"], errors)
+
+    def test_partial_sequence_invalid_domain_and_extent_are_diagnostic_errors(self):
+        for index, value in ((2, 3), (27, 2), (28, 8), (11, 14), (30, 128)):
+            with self.subTest(index=index):
+                words = refusal_words(); words[index] = value
+                captured, errors = self.capture(struct.pack("<32Q", *words))
+                self.assertIn(fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL, errors)
+                self.assertIn(fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL, captured)
+        captured, errors = self.capture(bytes(264), extent=264)
+        self.assertNotIn(fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL, captured)
+        self.assertIn(fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL, errors)
+
+
+if __name__ == "__main__":
+    unittest.main()

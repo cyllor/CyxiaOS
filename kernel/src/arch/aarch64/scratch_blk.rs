@@ -28,7 +28,7 @@
 //!   read by the same CPU0 caller afterwards (`last_error`, `max_latency_us`);
 //!   they never influence control flow or DMA.
 use super::*;
-use crate::virtio_platform::Board;
+use crate::virtio_platform::{Board, block_budget_observation as budget_observation};
 use core::{
     mem::MaybeUninit,
     num::NonZeroU64,
@@ -39,7 +39,7 @@ use cyxia_driver_virtio::reset::{RESET_PROOF_BYTES, ResetProof};
 use cyxia_driver_virtio::{
     Error as DriverError, Platform, Transport,
     block::{BatchedBlockIo, BlockTerminalCustody, Operation, SECTOR_BYTES},
-    queue::{BatchMemory, Token},
+    queue::{BatchMemory, PollError, Token},
 };
 #[cfg(any(feature = "v020-production-media-signed", cyxia_startup_catalog))]
 use cyxia_kernel_core::security::durable_role_epoch_v0199::ConfirmedBootPolicy;
@@ -461,9 +461,14 @@ fn drive_metered(
     ) -> Result<(), SecurityError>,
 ) -> Result<(), SecurityError> {
     let mut budget_fault = false;
+    let observed = budget_observation::enter();
     let result = work(device, &mut || {
-        checkpoint().inspect_err(|_| budget_fault = true)
+        let sample = budget_observation::checkpoint_enter(observed);
+        let result = checkpoint();
+        budget_observation::checkpoint_exit(sample, result.as_ref().err().copied());
+        result.inspect_err(|_| budget_fault = true)
     });
+    budget_observation::leave(observed);
     if budget_fault {
         // A failed meter cannot authorize a reset. The pinned driver keeps
         // any earlier requests and tokens with their original deadlines.
@@ -522,6 +527,7 @@ fn transfer(
     } else {
         KIND_READ
     };
+    budget_observation::request(kind, first);
     if !first.is_multiple_of(SECTORS_PER_BLOCK)
         || device
             .sectors()
@@ -540,18 +546,22 @@ fn transfer(
         });
         let sector = first + i as u64 * SECTORS_PER_TRANSFER;
         let op = operation(first, i, write.is_some());
-        *slot = Some(
-            device
-                .begin(op, input, false, false, &Board)
-                .map_err(driver(sector, kind, PHASE_BEGIN))?,
-        );
+        budget_observation::before(budget_observation::Work::Begin, i as u64);
+        let begun = device
+            .begin(op, input, false, false, &Board)
+            .map_err(driver(sector, kind, PHASE_BEGIN));
+        budget_observation::after(budget_observation::Work::Begin);
+        *slot = Some(begun?);
     }
     #[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
     g1_shared_io::record_occupied(device);
     checkpoint()?;
-    device
+    budget_observation::before(budget_observation::Work::Drain, u64::MAX);
+    let drained = device
         .drain(&Board)
-        .map_err(driver(first, kind, PHASE_DRAIN))?;
+        .map_err(driver(first, kind, PHASE_DRAIN));
+    budget_observation::after(budget_observation::Work::Drain);
+    drained?;
     complete(device, first, &tokens, write.is_some(), out, checkpoint)?;
     #[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
     g1_shared_io::record_transfer(device, usize::from(write.is_some()))?;
@@ -572,10 +582,15 @@ fn complete(
     let mut bytes = [0; TRANSFER_BYTES];
     while remaining != 0 {
         checkpoint()?;
-        let Some(c) = device
-            .poll(&mut bytes, &Board)
-            .map_err(driver(first, kind, PHASE_POLL))?
-        else {
+        budget_observation::before(budget_observation::Work::Poll, u64::MAX);
+        let polled = device
+            .poll_with_checkpoint(&mut bytes, &Board, checkpoint)
+            .map_err(|error| match error {
+                PollError::Driver(error) => driver(first, kind, PHASE_POLL)(error),
+                PollError::Checkpoint(error) => error,
+            });
+        budget_observation::after(budget_observation::Work::Poll);
+        let Some(c) = polled? else {
             core::hint::spin_loop();
             continue;
         };
@@ -586,13 +601,18 @@ fn complete(
         if done[i] || c.operation != operation(first, i, write) {
             return Err(record(0, sector, kind, PHASE_MISMATCH));
         }
+        budget_observation::before(budget_observation::Work::Copy, i as u64);
         observe(kind, sector, c.latency_ns);
         if !write {
             out[i * TRANSFER_BYTES..(i + 1) * TRANSFER_BYTES].copy_from_slice(&bytes);
         }
-        device
+        budget_observation::after(budget_observation::Work::Copy);
+        budget_observation::before(budget_observation::Work::Acknowledge, i as u64);
+        let acknowledged = device
             .acknowledge(c.token)
-            .map_err(driver(sector, kind, PHASE_ACK))?;
+            .map_err(driver(sector, kind, PHASE_ACK));
+        budget_observation::after(budget_observation::Work::Acknowledge);
+        acknowledged?;
         done[i] = true;
         remaining -= 1;
     }
@@ -621,27 +641,39 @@ fn issue_flush(
     device: &mut ScratchBlock,
     checkpoint: &mut (impl FnMut() -> Result<(), SecurityError> + ?Sized),
 ) -> Result<(), SecurityError> {
+    budget_observation::request(KIND_FLUSH, 0);
     checkpoint()?;
-    let token = device
+    budget_observation::before(budget_observation::Work::Begin, 0);
+    let begun = device
         .begin(Operation::Flush, &EMPTY_INPUT, true, true, &Board)
-        .map_err(driver(0, KIND_FLUSH, PHASE_BEGIN))?;
+        .map_err(driver(0, KIND_FLUSH, PHASE_BEGIN));
+    budget_observation::after(budget_observation::Work::Begin);
+    let token = begun?;
     #[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
     g1_shared_io::record_occupied(device);
     let mut bytes = [0; TRANSFER_BYTES];
     loop {
         checkpoint()?;
-        match device
-            .poll(&mut bytes, &Board)
-            .map_err(driver(0, KIND_FLUSH, PHASE_POLL))?
-        {
+        budget_observation::before(budget_observation::Work::Poll, 0);
+        let polled = device
+            .poll_with_checkpoint(&mut bytes, &Board, checkpoint)
+            .map_err(|error| match error {
+                PollError::Driver(error) => driver(0, KIND_FLUSH, PHASE_POLL)(error),
+                PollError::Checkpoint(error) => error,
+            });
+        budget_observation::after(budget_observation::Work::Poll);
+        match polled? {
             Some(c) => {
                 if c.token != token || c.operation != Operation::Flush {
                     return Err(record(0, 0, KIND_FLUSH, PHASE_MISMATCH));
                 }
                 observe(KIND_FLUSH, 0, c.latency_ns);
-                device
+                budget_observation::before(budget_observation::Work::Acknowledge, 0);
+                let acknowledged = device
                     .acknowledge(c.token)
-                    .map_err(driver(0, KIND_FLUSH, PHASE_ACK))?;
+                    .map_err(driver(0, KIND_FLUSH, PHASE_ACK));
+                budget_observation::after(budget_observation::Work::Acknowledge);
+                acknowledged?;
                 #[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
                 g1_shared_io::record_transfer(device, 2)?;
                 return Ok(());

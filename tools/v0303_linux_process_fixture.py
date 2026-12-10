@@ -73,6 +73,19 @@ TERMINAL_STOP_UART_FIELDS = ("began", "ended", "sequence", "written", "status")
 FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
 FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
 FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
+BLOCK_BUDGET_OBSERVATION_SYMBOL = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION"
+BLOCK_BUDGET_OBSERVATION_FILE = "failure-block-budget-observation.bin"
+BLOCK_BUDGET_OBSERVATION_MAGIC = 0x4359584242473031
+BLOCK_BUDGET_OBSERVATION_FIELDS = (
+    "magic", "version", "sequence_begin", "active", "frozen", "operation_kind",
+    "first_sector", "part_ordinal", "outer_phase", "driver_stage", "checkpoint_ordinal",
+    "poll_checkpoint_ordinal", "previous_return_wall_before", "previous_return_cpu",
+    "previous_return_wall_after", "callback_entry_wall_before", "callback_entry_cpu",
+    "callback_entry_wall_after", "callback_exit_wall_before", "callback_exit_cpu",
+    "callback_exit_wall_after", "work_entry_wall_before", "work_entry_cpu",
+    "work_entry_wall_after", "work_exit_wall_before", "work_exit_cpu", "work_exit_wall_after",
+    "error_domain", "raw_error", "wall_frequency", "validity_flags", "sequence_end",
+)
 ASSERTION_PHASES = 38
 # Independent expectation for the signed success path, excluding the failure
 # handler's exit. Parser refusals are mmap phases 5/6 and mprotect phase 13.
@@ -172,21 +185,121 @@ def capture_failure_startup_observations(elf, parsed, capture):
     observations, errors = {}, {}
     loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
     for name, filename in (("V020_SIGNED_STARTUP_WAIT_TRACE", "failure-startup-wait-trace.bin"),
-                           ("V020_IRQ_TIMING", "failure-irq-timing.bin")):
+                           ("V020_IRQ_TIMING", "failure-irq-timing.bin"),
+                           (BLOCK_BUDGET_OBSERVATION_SYMBOL, BLOCK_BUDGET_OBSERVATION_FILE)):
         try:
-            location = symbol(elf, name, loads)
+            try:
+                location = symbol(elf, name, loads)
+            except ValueError as error:
+                if name == BLOCK_BUDGET_OBSERVATION_SYMBOL and str(error) == "missing symbol " + name:
+                    # The observer is absent from default/non-AArch64 builds.
+                    continue
+                raise
             extent = location["size"]
             require(type(extent) is int and 0 < extent <= 4096 and extent % 8 == 0,
                     "unexpected optional startup observation extent")
+            if name == BLOCK_BUDGET_OBSERVATION_SYMBOL:
+                require(extent == 256, "unexpected optional block observation extent")
             location = terminal_mapped_range(loads, location, extent, name)
             raw = capture(filename, location)
             observations[name] = {"authoritative": False, "location": location,
                                   "file": filename, "bytes": len(raw),
                                   "sha256": sha256(raw).hexdigest(), "complete": len(raw) == extent}
             require(len(raw) == extent, "partial optional startup observation")
+            if name == BLOCK_BUDGET_OBSERVATION_SYMBOL:
+                observations[name]["observation"] = decode_block_budget_observation(raw)
         except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
             errors[name] = str(error)
     return observations, errors
+
+
+def decode_block_budget_observation(raw):
+    """Read the optional first-refusal slot; never a budget/success verifier.
+
+    CPU samples use the pinned per-vCPU execution counter. Wall samples are
+    raw architectural ticks with the captured frequency. Neither interval
+    attributes cost exclusively to MMIO, QMP, the host, or a driver operation.
+    A callback-exit sample after refusal is diagnostic terminal-path work,
+    not an extension of the original settled grant. The slot covers only
+    drive_metered transfer/flush work; attach and finish_io recovery callbacks
+    are outside its scope, so an unfrozen slot cannot exclude those refusals.
+    """
+    require(len(raw) == 256, "unexpected block budget observation extent")
+    words = struct.unpack("<32Q", raw)
+    result = {"authoritative": False, "recorded": any(words), "static_bytes": 256,
+              "selection": "FIRST_TRANSFER_FLUSH_METER_REFUSAL_OR_LATEST_IO",
+              "scope": "drive_metered transfer/flush work; excludes attach and finish_io recovery",
+              "ordinals_are_request_identities": False,
+              "clock_scope": "per-vCPU CPU counter and bracketed architectural wall ticks"}
+    if not any(words):
+        return result
+    row = dict(zip(BLOCK_BUDGET_OBSERVATION_FIELDS, words, strict=True))
+    require(row["magic"] == BLOCK_BUDGET_OBSERVATION_MAGIC and row["version"] == 1,
+            "unsupported block budget observation header")
+    require(row["sequence_begin"] == row["sequence_end"] and row["sequence_begin"] % 2 == 0,
+            "incomplete block budget observation")
+    require(row["active"] in (0, 1) and row["frozen"] in (0, 1)
+            and not (row["active"] and row["frozen"]), "invalid block observation state")
+    require(row["operation_kind"] in (0, 1, 2, 3)
+            and row["part_ordinal"] in (0, 1, (1 << 64) - 1)
+            and row["outer_phase"] in (0, *range(2, 12))
+            and row["driver_stage"] in (0, *range(11, 21))
+            and row["poll_checkpoint_ordinal"] <= min(13, row["checkpoint_ordinal"])
+            and row["validity_flags"] & ~127 == 0, "invalid block observation fields")
+    flags = row["validity_flags"]
+    if row["frozen"]:
+        require(row["error_domain"] == 1 and row["raw_error"] <= 7
+                and flags & 6 == 6, "invalid block observation refusal")
+    else:
+        require(row["error_domain"] == row["raw_error"] == 0,
+                "unfrozen block observation has an error")
+    result.update(row)
+    result["error_domain_name"] = "SecurityError" if row["error_domain"] == 1 else None
+    result["outer_phase_name"] = ({0: "io_entry"} | {
+        2 * number + after: name + ("_after" if after else "_before")
+        for number, name in enumerate(("begin", "drain", "poll", "copy", "acknowledge"), 1)
+        for after in (0, 1)})[row["outer_phase"]]
+    result["driver_stage_name"] = ({0: "none"} | dict(enumerate((
+        "queue_status", "queue_flush", "queue_used_sync", "queue_idle_ack", "queue_element_sync",
+        "queue_decode", "queue_validate", "queue_payload_sync", "queue_copy_publish",
+        "queue_completion_ack"), 11)))[row["driver_stage"]]
+    result["clock_uncertain"] = bool(flags & 32) or row["wall_frequency"] == 0
+    result["observation_uncertain"] = bool(flags & 64)
+    result["callback_exit_follows_refusal"] = bool(row["frozen"])
+    boundaries = {1: "block_entry_before_capacity", 2: "block_capacity_checked",
+                  3: "queue_status_checked", 4: "queue_flush_done", 5: "used_index_acquired",
+                  6: "empty_irq_ack_done" if row["driver_stage"] == 14 else "used_element_acquired",
+                  7: "used_element_decoded", 8: "used_element_validated",
+                  9: "payload_acquired" if row["driver_stage"] == 18 else "zero_length_payload_sync_skipped",
+                  10: "queue_completion_published", 11: "completion_irq_ack_done",
+                  12: "block_capacity_rechecked", 13: "block_response_validated"}
+    result["poll_checkpoint_boundary"] = boundaries.get(row["poll_checkpoint_ordinal"])
+
+    def interval(start, end, valid):
+        if flags & valid != valid:
+            return {"observed": False}
+        a = [row[start + suffix] for suffix in ("_wall_before", "_cpu", "_wall_after")]
+        b = [row[end + suffix] for suffix in ("_wall_before", "_cpu", "_wall_after")]
+        uncertain = (bool(flags & 32) or a[0] > a[2] or b[0] > b[2] or b[0] < a[2] or b[1] < a[1]
+                     or row["wall_frequency"] == 0)
+        if uncertain:
+            result["clock_uncertain"] = True
+            return {"observed": True, "clock_uncertain": True}
+        frequency = row["wall_frequency"]
+        return {"observed": True, "clock_uncertain": False, "cpu_ns": b[1] - a[1],
+                "wall_lower_ns": (b[0] - a[2]) * 1_000_000_000 // frequency,
+                "wall_upper_ns": ((b[2] - a[0]) * 1_000_000_000 + frequency - 1) // frequency}
+
+    result["intervals"] = {
+        # Successful returns replace PREVIOUS for the next callback. Only a
+        # refused/in-progress callback retains its preceding return sample.
+        "work_since_previous_checkpoint": (
+            interval("previous_return", "callback_entry", 1 | 2)
+            if row["frozen"] or not flags & 4 else {"observed": False}),
+        "checkpoint_callback": interval("callback_entry", "callback_exit", 2 | 4),
+        "last_outer_operation": interval("work_entry", "work_exit", 8 | 16),
+    }
+    return result
 
 
 def terminal_report_locations(elf, parsed):
@@ -717,7 +830,8 @@ def capture_extra_reports(locations, capture, optional=frozenset()):
     return captures, errors
 
 
-def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
+def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
+        host_qmp_timing=False):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
     from transport import FrameDecoder
@@ -807,6 +921,10 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
     raw_serial, serial = bytearray(), bytearray()
     decoder = FrameDecoder()
     proc = sock = qmp = None
+    timing = None
+    if host_qmp_timing:
+        from qmp_host_timing import HostQmpTiming
+        timing = HostQmpTiming()
     terminal_snapshot_attempted = False
     with (output / "qemu-stderr.log").open("wb") as stderr:
         command = qemu_args(str(qemu_binary), "", kernel, 0, scratch=disk,
@@ -934,6 +1052,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
             deadline = time.monotonic() + timeout
             sock = PipeTransport(proc)
             qmp = Qmp(sock)
+            if timing is not None:
+                qmp = timing.wrap(qmp)
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
             result["guest_execution"] = True
             qmp.execute("qmp_capabilities")
@@ -994,14 +1114,21 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
                     if result["status"] == "PASS" or "error" not in result:
                         result["error"] = message
                     result["status"] = "FAIL"
-            if proc:
-                shutdown(proc, qmp)
-                result["qemu_exit"] = proc.returncode
-            if sock:
-                sock.close()
-            if qmp:
-                (output / "qmp.jsonl").write_text("".join(json.dumps(row) + "\n"
-                                                          for row in qmp.transcript))
+            try:
+                if proc:
+                    shutdown(proc, qmp)
+                    result["qemu_exit"] = proc.returncode
+                if sock:
+                    sock.close()
+                if qmp:
+                    (output / "qmp.jsonl").write_text("".join(json.dumps(row) + "\n"
+                                                              for row in qmp.transcript))
+            finally:
+                # Independent diagnostic data, never an acceptance input.
+                # Flush after cleanup attempt, including a failed shutdown;
+                # no observation file I/O occurs in the command path.
+                if timing is not None:
+                    result["host_qmp_timing_observation"] = timing.save(output)
     (output / "serial.bin").write_bytes(raw_serial)
     (output / "serial.txt").write_bytes(serial)
     result["transport"] = {"frames": decoder.frames, "lost": decoder.loss,
@@ -1036,6 +1163,8 @@ def main():
     for name in ("qemu", "kernel", "fixture", "output"):
         guest.add_argument("--" + name, type=Path, required=True)
     guest.add_argument("--timeout", type=float, default=30)
+    guest.add_argument("--host-qmp-timing", action="store_true",
+                       help="record bounded diagnostic host command intervals separately from QMP")
     args = parser.parse_args()
     try:
         if args.command == "prepare":
@@ -1045,7 +1174,8 @@ def main():
         elif args.command == "sign-lifecycle":
             result = sign_lifecycle(args.fixture, args.message)
         elif args.command == "run":
-            result = run(args.qemu, args.kernel, args.fixture, args.output, args.timeout)
+            result = run(args.qemu, args.kernel, args.fixture, args.output, args.timeout,
+                         host_qmp_timing=args.host_qmp_timing)
         else:
             result = verify_report(args.report.read_bytes())
     except (OSError, ValueError, subprocess.SubprocessError) as error:

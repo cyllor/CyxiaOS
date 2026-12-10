@@ -1497,7 +1497,15 @@ impl VmPool {
                     }
                     #[cfg(not(feature = "v0303-group-arena-trial"))]
                     copy(self)?;
-                    self.jobs[index].as_mut().unwrap().copied_pages += 1;
+                    let job = self.jobs[index].as_mut().unwrap();
+                    job.copied_pages += 1;
+                    job.page_cursor += 1;
+                    // Allocation, byte copy and publication for one page
+                    // already share this charged continuation. Yield before
+                    // another physical page; COPY_SLOTS only bounds scanning
+                    // empty/foreign rows. Keep the stop and remaining credits
+                    // on the same job until its separate Resume phase.
+                    return Ok(false);
                 }
                 self.jobs[index].as_mut().unwrap().page_cursor += 1;
             }

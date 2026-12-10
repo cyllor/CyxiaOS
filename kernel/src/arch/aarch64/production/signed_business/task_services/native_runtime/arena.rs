@@ -926,11 +926,24 @@ impl Group {
 }
 
 impl Group {
-    pub(super) fn runtime_arena_finish_exit(&mut self,context:&mut user::Context,_deadline:u64)->RunState{
+    pub(super) fn runtime_arena_finish_exit(&mut self,context:&mut user::Context,deadline:u64)->RunState{
+        self.runtime_arena_finish_exit_step(context,Some(deadline))
+    }
+
+    // A normal Context consumes its existing dispatch deadline. The private
+    // closed-Group supervisor has no live user Dispatch and drives one finite
+    // step itself; its original recovery accounting is not a new time grant.
+    // Do not encode that separate caller as a zero or unlimited deadline.
+    fn runtime_arena_finish_exit_step(&mut self,context:&mut user::Context,deadline:Option<u64>)->RunState{
+        let expired=||deadline.is_some_and(|deadline|now_ns()>=deadline);
         let Some(key)=self.runtime.current_key else{return RunState::Blocked;};
         if let Some(code)=self.runtime.contexts[key.slot()].forced_exit {context.regs[0]=code as u64;context.regs[8]=93;}
         let process=self.runtime_selected_context().record.process().unwrap();let slot=process.slot();
         let space=self.runtime_current_space();let as_key=self.runtime.processes[slot].record.space().unwrap();
+        // Retain the stopped Context before checking the remaining dispatch.
+        // An expired syscall turn must wake this same exit, never reenter EL0.
+        self.runtime.contexts[key.slot()].exit_pending=true;
+        if expired(){return RunState::Blocked;}
         if self.runtime.processes[slot].record.phase()==Phase::Live{
             if !self.runtime_thread_exit(key.slot()){
                 self.runtime.contexts[key.slot()].exit_pending=true;return RunState::Blocked;
@@ -943,19 +956,25 @@ impl Group {
             context.regs[0]=u64::from(terminal);
             self.runtime.processes[slot].record.close(process,i32::from(terminal)).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
             self.runtime.contexts[key.slot()].record.close(key).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+            // Thread/FD closure follows the user's EL0 work in this dispatch.
+            // VM retirement gets a fresh paid turn; Closing plus exit_pending
+            // preserves the first terminal code and the existing wake path.
+            return RunState::Blocked;
         }
-        self.runtime.contexts[key.slot()].exit_pending=true;
         if slot!=0&&self.runtime.processes[slot].finalizer.is_none(){
             let Ok(registration)=self.vm.registration(as_key)else{return RunState::Blocked;};
             let Ok(finalizer)=owner_context::begin_close(registration)else{return RunState::Blocked;};
             self.runtime.processes[slot].finalizer=Some(finalizer);
         }
+        if expired(){return RunState::Blocked;}
         if self.vm.drain_fork_jobs(as_key).is_err(){return RunState::Blocked;}
+        if expired(){return RunState::Blocked;}
         let finalizer=self.runtime.processes[slot].finalizer.take();
         let drained=if let Some(token)=finalizer.as_ref(){
             owner_context::with_finalizer(token,||self.vm.retire_space(as_key)).ok().and_then(Result::ok).is_some()
         }else{self.vm.retire_space(as_key).is_ok()};
         if !drained{self.runtime.processes[slot].finalizer=finalizer;return RunState::Blocked;}
+        if expired(){self.runtime.processes[slot].finalizer=finalizer;return RunState::Blocked;}
         let linux=if slot==0{&mut self.linux}else{self.runtime.processes[slot].linux.as_mut().unwrap()};
         let pool=&mut self.vm;
         let mut finalize=||pool.with_space(as_key,|view|{linux.vm_retired(view);Ok(())});
@@ -1244,7 +1263,7 @@ impl Group {
             if self.runtime.contexts[index].record.phase()==Phase::Live{
                 self.runtime.contexts[index].forced_exit.get_or_insert(code);context.regs[0]=code as u64;context.regs[8]=93;
             }
-            let state=self.runtime_arena_finish_exit(&mut context,0);self.runtime.contexts[index].saved=Some(context);
+            let state=self.runtime_arena_finish_exit_step(&mut context,None);self.runtime.contexts[index].saved=Some(context);
             if state==RunState::Exited{let _=self.runtime_retire_context(key,code);}
             self.runtime_clear_selection();return false;
         }

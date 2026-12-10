@@ -507,6 +507,45 @@ mod native_pool_tests {
         pool.cancel_key(key).unwrap();
     }
     #[test]
+    fn fork_copy_yields_with_parent_stop_and_remaining_child_credit_retained() {
+        let mut pool = fixture(16, 8);
+        let a = pool.root; let b = add_space(&mut pool);
+        region(&mut pool, a, 0, 3); region(&mut pool, b, 1, 3);
+        pool.regions.rows[1].source = Some((a, 0));
+        for offset in [0, 2] { pool.pages.insert(0, offset, mapped(offset as u32, 0)).unwrap(); }
+        pool.jobs[0] = Some(job(a, b, 2));
+        let original_usage = pool.usage().unwrap();
+
+        // One complete physical page is the yield boundary. This observes the
+        // actual pool loop; installation itself remains the documented seam.
+        // It is a work bound, not a host-time claim about the native 2 ms gate.
+        let mut ready = false;
+        for turn in 0..8 {
+            let before = state(&mut pool, b).installs;
+            ready = pool.fork_copy_step(a, b, 41, [0x55; 32]).unwrap();
+            let copies = state(&mut pool, b).installs - before;
+            println!("fork_copy_turn={turn} physical_install_calls={copies}");
+            assert!(copies <= 1, "a second physical page used the same charged continuation turn");
+            assert_eq!(pool.usage().unwrap(), original_usage, "yield lost the remaining child reservation");
+            assert!(pool.fork_pending(a, b, 41, [0x55; 32]));
+            if ready { break; }
+            assert_eq!(state(&mut pool, a).stop, Some(9), "parent resumed before copy completion");
+            assert_eq!(state(&mut pool, a).resumes, 0);
+            let cursor = pool.jobs[0].as_ref().unwrap().page_cursor;
+            let copied = pool.jobs[0].as_ref().unwrap().copied_pages;
+            assert_eq!(pool.fork_copy_step(a, b, 41, [0x54; 32]), Err(Errno::Stale));
+            assert_eq!(pool.jobs[0].as_ref().unwrap().page_cursor, cursor);
+            assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, copied);
+        }
+        assert!(ready, "bounded copy did not reach the retained resume phase");
+        assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, 2);
+        assert_eq!(state(&mut pool, b).installs, 2);
+        assert_eq!(state(&mut pool, a).resumes, 1);
+        assert_eq!(state(&mut pool, a).stop, None);
+        assert_eq!(pool.pages.iter().filter(|(r, _, _)| *r / REGION_SLOTS == b.slot()).count(), 2);
+    }
+
+    #[test]
     #[cfg(feature = "v0303-group-arena-trial")]
     fn fork_cursor_retains_same_slot_after_authorization_and_partial_install_failure() {
         let mut pool = fixture(16, 8);
@@ -533,6 +572,10 @@ mod native_pool_tests {
         assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, 0);
         assert_eq!(pool.pages.iter().filter(|(r, _, _)| *r / REGION_SLOTS == b.slot()).count(), 1);
         assert_eq!(pool.fork_copy_step(a, b, 41, [0x54; 32]), Err(Errno::Stale));
+        assert_eq!(pool.fork_copy_step(a, b, 41, [0x55; 32]), Ok(false));
+        assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, 1);
+        assert_eq!(pool.jobs[0].as_ref().unwrap().page_cursor, 2);
+        assert_eq!(state(&mut pool, a).stop, Some(9));
         assert_eq!(pool.fork_copy_step(a, b, 41, [0x55; 32]), Ok(false));
         assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, 2);
         assert_eq!(pool.pages.iter().filter(|(r, _, _)| *r / REGION_SLOTS == b.slot()).count(), 2);

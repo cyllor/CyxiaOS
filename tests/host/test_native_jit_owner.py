@@ -24,7 +24,8 @@ def source():
     jit += r"""
 pub(super) fn review_phase(vm: &super::Vm) -> u8 {
     vm.header.jit.pending.map_or(0, |p| match p.phase {
-        Phase::Break=>1, Phase::ReadyPublish=>2, Phase::Publish=>3, Phase::Commit=>4, Phase::NextBatch=>5 })
+        Phase::Break=>1, Phase::ReadyPublish=>2, Phase::Publish=>3, Phase::Commit=>4, Phase::NextBatch=>5,
+        Phase::Make=>6 })
 }
 pub(super) fn review_receipted(vm: &super::Vm, req: Request)->bool {
     vm.jit_receipts.completed().any(|r|r.request==req)
@@ -181,13 +182,22 @@ TESTS = r'''
         fn jit_ticket(v: &mut Vm, deadline: u64, request: jit::Request) -> jit::Ticket {
             // Advance only the current target; tests must explicitly service
             // every remote CPU before calling this bounded completion helper.
-            for _ in 0..8 {
+            for _ in 0..(SPARSE_PAGE_SLOTS * 4 + 16) {
                 match v.jit(SPACE, deadline, request).unwrap() {
                     jit::Outcome::Complete(ticket) => return ticket,
                     jit::Outcome::Pending => assert!(!v.jit_allows_entry(SPACE.actor)),
                 }
             }
             panic!("expected definite completion within the bounded phases")
+        }
+        fn jit_advance_to(v: &mut Vm, request: jit::Request, phase: u8) {
+            for _ in 0..(MAX_PAGES * 2 + 8) {
+                if jit::review_phase(v) == phase { return; }
+                assert_eq!(v.jit(SPACE, 123, request), Ok(jit::Outcome::Pending));
+                assert!(!v.jit_allows_entry(SPACE.actor));
+                assert!(!jit::review_receipted(v, request));
+            }
+            panic!("expected requested phase without an early receipt");
         }
         fn jit_page() -> (Vm, u64, jit::Ticket) {
             let mut v = vm();
@@ -257,6 +267,7 @@ TESTS = r'''
             tlb_requests::service_current();
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            jit_advance_to(&mut v, end, 2);
             assert!(!v.jit_allows_entry(SPACE.actor));
             let map = v.states.get(0, 0).unwrap().mapping.unwrap();
             assert!(map.execute && !map.write, "RX PTE does not itself release the native execution gate");
@@ -319,6 +330,7 @@ TESTS = r'''
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.execution.pending_mask(), 0, "completed BBM remains separate from a later publication key");
+            jit_advance_to(&mut v, end, 2);
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.execution.pending_mask(), 4, "BBM receipts are not code-publication receipts");
@@ -424,6 +436,7 @@ TESTS = r'''
             CLEAN_FAIL_AT.with(|c| c.set(Some(2)));
             let end = jit_request(3, jit::Command::EndWrite, ticket, 0, 0);
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.jit(SPACE, 123, end), Err(Errno::Again));
             assert!(v.jit_request_retained(end.request_id));
             assert!(!v.jit_allows_entry(SPACE.actor));
@@ -456,6 +469,10 @@ TESTS = r'''
             assert_eq!(v.try_retire(), Err(Errno::Again));
             assert!(v.jit_request_retained(end.request_id));
             assert_eq!(v.tables.read_leaf(0), Ok(0));
+            LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
+            assert_eq!(jit::review_phase(&v), 6);
+            assert_eq!(v.try_retire(), Err(Errno::Again)); // finish the bounded make/refusal step
+            assert_eq!(jit::review_phase(&v), 4);
             LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
             assert_eq!(v.try_retire(), Err(Errno::Again)); // finish JIT custody, start final VM fence
             LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
@@ -533,6 +550,10 @@ TESTS = r'''
             assert!(!v.retired && !v.states.is_empty());
             assert!(!v.jit_allows_entry(SPACE.actor));
             assert!(v.execution_stop_key().is_some(), "JIT completion during exit must not drop the native gate before the final VM fence receipt");
+            assert_eq!(jit::review_phase(&v), 6);
+            assert_eq!(v.try_retire(), Err(Errno::Again)); // finish the bounded make/refusal step
+            assert_eq!(jit::review_phase(&v), 4);
+            assert!(v.execution_stop_key().is_some());
             assert_eq!(v.try_retire(), Err(Errno::Again)); // commit refusal precedes final VM ACK
             assert!(v.execution_stop_key().is_some());
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
@@ -594,7 +615,7 @@ TESTS = r'''
         #[test]
         fn jit_native_publication_phases_use_distinct_turns_without_early_entry() {
             let (mut v,end)=review_end_at(1);
-            for expected in [2,3,4] {
+            for expected in [6,2,3,4] {
                 assert_eq!(v.jit(SPACE,123,end),Ok(jit::Outcome::Pending));
                 assert_eq!(jit::review_phase(&v),expected);
                 assert!(!v.jit_allows_entry(SPACE.actor));

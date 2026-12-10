@@ -550,7 +550,9 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
 
     def run_fixture(self, chunks, *, fail_terminal=False, missing_terminal=False,
                     fail_report=False, exit_code=0, software_fault=False, fail_stack=False,
-                    budget_trace=None, fail_budget_trace=False, short_budget_trace=False):
+                    budget_trace=None, fail_budget_trace=False, short_budget_trace=False,
+                    host_qmp_timing=None, timing_clock=None, fail_start=False,
+                    fail_shutdown=False):
         if software_fault:
             parsed, symbols, stack_name = TerminalStackTests.layout()
         else:
@@ -631,6 +633,8 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
 
         def shutdown(proc, connection):
             commands.append(("shutdown", None))
+            if fail_shutdown:
+                raise OSError("synthetic shutdown failure")
             proc.returncode = 0
 
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
@@ -659,15 +663,60 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
             stack.enter_context(patch.object(fixture.genesis, "verify_image", return_value={}))
             stack.enter_context(patch.object(fixture.subprocess, "run", return_value=SimpleNamespace(returncode=0)))
             stack.enter_context(patch.object(fixture.subprocess, "check_output", return_value="synthetic QEMU"))
-            stack.enter_context(patch.object(fixture.subprocess, "Popen", return_value=process))
+            stack.enter_context(patch.object(fixture.subprocess, "Popen", return_value=process,
+                side_effect=OSError("synthetic start failure") if fail_start else None))
             stack.enter_context(patch("qmp_stdio.PipeTransport", return_value=SimpleNamespace(close=lambda: None)))
             stack.enter_context(patch("run_qemu.Qmp", return_value=qmp))
             stack.enter_context(patch("v020_production_qemu.qemu_args", return_value=["synthetic-qemu"]))
             stack.enter_context(patch("v020_production_qemu.shutdown", side_effect=shutdown))
             stack.enter_context(patch.object(fixture.time, "monotonic", side_effect=lambda: now[0]))
             stack.enter_context(patch.object(fixture.time, "sleep", side_effect=lambda delay: now.__setitem__(0, now[0] + delay)))
-            result = fixture.run(binary, kernel, input_dir, root / "capture", timeout=1)
+            if timing_clock is not None:
+                stack.enter_context(patch("qmp_host_timing.time.monotonic_ns", side_effect=timing_clock))
+            options = {} if host_qmp_timing is None else {"host_qmp_timing": host_qmp_timing}
+            try:
+                result = fixture.run(binary, kernel, input_dir, root / "capture", timeout=1, **options)
+            finally:
+                timing_path = root / "capture/qmp-host-timing.jsonl"
+                self.last_host_timing = timing_path.read_bytes() if timing_path.exists() else None
+                transcript_path = root / "capture/qmp.jsonl"
+                self.last_qmp_transcript = transcript_path.read_bytes() if transcript_path.exists() else None
         return result, commands, now[0]
+
+    def test_host_command_timing_is_opt_in_and_does_not_change_panic_or_commands(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        baseline, original_commands, original_elapsed = self.run_fixture([panic])
+        self.assertIsNone(self.last_host_timing)
+        original_transcript = self.last_qmp_transcript
+        observed, commands, elapsed = self.run_fixture([panic], host_qmp_timing=True)
+        self.assertEqual(observed["status"], baseline["status"])
+        self.assertEqual(observed["error"], baseline["error"])
+        self.assertEqual(elapsed, original_elapsed)
+        self.assertEqual([name for name, _ in commands], [name for name, _ in original_commands])
+        self.assertEqual(self.last_qmp_transcript, original_transcript)
+        self.assertIsNotNone(self.last_host_timing)
+        self.assertFalse(observed["host_qmp_timing_observation"]["authoritative"])
+
+    def test_host_clock_failure_does_not_change_valid_retirement(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, _, _ = self.run_fixture([control], host_qmp_timing=True,
+            timing_clock=OSError("unavailable host clock"))
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["host_qmp_timing_observation"]["observer_error"], "clock-unavailable")
+        self.assertIsNotNone(self.last_host_timing)
+
+    def test_host_observations_flush_on_early_setup_and_shutdown_failure(self):
+        result, _, _ = self.run_fixture([], host_qmp_timing=True, fail_start=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"], "synthetic start failure")
+        self.assertEqual(result["host_qmp_timing_observation"]["recorded"], 0)
+        self.assertIsNotNone(self.last_host_timing)
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        with self.assertRaisesRegex(OSError, "synthetic shutdown failure"):
+            self.run_fixture([panic], host_qmp_timing=True, fail_shutdown=True)
+        self.assertIsNotNone(self.last_host_timing)
+        observations = [json.loads(line) for line in self.last_host_timing.splitlines()]
+        self.assertGreater(observations[-1]["recorded"], 0)
 
     def test_panic_stops_immediately_and_captures_the_actual_cpu_slots(self):
         panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP g=1 o=2 a=f u=0\n")

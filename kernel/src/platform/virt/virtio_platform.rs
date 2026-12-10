@@ -29,6 +29,249 @@ pub(crate) mod irq;
 #[cfg(feature = "v020-production")]
 pub(crate) use dma_stop::{DMA_STOP_DEVICES, registered_dma, reset_registered_dma};
 
+// This optional observation is owned by the same CPU0 I/O caller. Its
+// counters are local diagnostic ordinals, never request/receipt identities.
+// No observation participates in admission, settlement or device custody.
+// It covers drive_metered's transfer/flush work only. Attach and finish_io's
+// recovery checkpoints retain their original path outside this active scope.
+pub(crate) mod block_budget_observation {
+    #[derive(Clone, Copy)]
+    #[repr(u64)]
+    pub(crate) enum Work {
+        Begin = 1,
+        Drain = 2,
+        Poll = 3,
+        Copy = 4,
+        Acknowledge = 5,
+    }
+
+    #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
+    mod enabled {
+        use super::Work;
+        use cyxia_arch_aarch64::{cpu, timer};
+        use cyxia_kernel_core::security::Error as SecurityError;
+        use core::sync::atomic::{AtomicU64, Ordering};
+
+        const MAGIC: u64 = 0x4359_5842_4247_3031;
+        const ACTIVE: usize = 3;
+        const FROZEN: usize = 4;
+        const PHASE: usize = 8;
+        const DRIVER_STAGE: usize = 9;
+        const ORDINAL: usize = 10;
+        const POLL_ORDINAL: usize = 11;
+        const PREVIOUS: usize = 12;
+        const ENTRY: usize = 15;
+        const EXIT: usize = 18;
+        const WORK_ENTRY: usize = 21;
+        const WORK_EXIT: usize = 24;
+        const FLAGS: usize = 30;
+        const PREVIOUS_VALID: u64 = 1;
+        const ENTRY_VALID: u64 = 2;
+        const EXIT_VALID: u64 = 4;
+        const WORK_ENTRY_VALID: u64 = 8;
+        const WORK_EXIT_VALID: u64 = 16;
+        const CLOCK_UNCERTAIN: u64 = 32;
+        const OBSERVATION_UNCERTAIN: u64 = 64;
+
+        // All permanent state, including guards and publication words, is
+        // inside these 256 bytes and charged by kernel_metadata_charge().
+        #[unsafe(export_name = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION")]
+        static RECORD: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];
+        pub(crate) const METADATA_BYTES: usize = core::mem::size_of_val(&RECORD);
+        const _: () = assert!(METADATA_BYTES == 256);
+
+        fn get(at: usize) -> u64 {
+            RECORD[at].load(Ordering::Relaxed)
+        }
+        fn put(at: usize, value: u64) {
+            RECORD[at].store(value, Ordering::Relaxed);
+        }
+        fn writable() -> bool {
+            cpu::slot() == 0 && get(ACTIVE) != 0 && get(FROZEN) == 0
+        }
+        fn begin_update() -> u64 {
+            let even = get(2).wrapping_add(2) & !1;
+            RECORD[2].store(even | 1, Ordering::Release);
+            RECORD[31].store(even | 1, Ordering::Release);
+            even
+        }
+        fn end_update(even: u64) {
+            RECORD[31].store(even, Ordering::Release);
+            RECORD[2].store(even, Ordering::Release);
+        }
+        fn flag(value: u64) {
+            put(FLAGS, get(FLAGS) | value);
+        }
+        // Raw architectural wall ticks bracket the separate per-vCPU CPU
+        // sample. This is observation only: do not reject, clamp or retry a
+        // clock. A zero frequency or regression remains explicit uncertainty.
+        fn sample() -> [u64; 3] {
+            let before = timer::ticks();
+            let cpu = timer::cpu_ticks();
+            [before, cpu, timer::ticks()]
+        }
+        fn stamp(at: usize, value: [u64; 3]) {
+            for (cell, value) in RECORD[at..at + 3].iter().zip(value) {
+                cell.store(value, Ordering::Relaxed);
+            }
+            if value[0] > value[2] || get(29) == 0 {
+                flag(CLOCK_UNCERTAIN);
+            }
+        }
+        fn follows(at: usize, value: [u64; 3]) {
+            if value[0] < get(at + 2) || value[1] < get(at + 1) {
+                flag(CLOCK_UNCERTAIN);
+            }
+        }
+
+        pub(crate) fn enter() -> bool {
+            if cpu::slot() != 0 || get(FROZEN) != 0 {
+                return false;
+            }
+            if get(ACTIVE) != 0 {
+                flag(OBSERVATION_UNCERTAIN);
+                return false;
+            }
+            let sequence = begin_update();
+            for cell in &RECORD[3..31] {
+                cell.store(0, Ordering::Relaxed);
+            }
+            put(0, MAGIC);
+            put(1, 1);
+            put(ACTIVE, 1);
+            put(7, u64::MAX);
+            put(29, timer::frequency());
+            end_update(sequence);
+            true
+        }
+        pub(crate) fn leave(owned: bool) {
+            if owned && writable() {
+                let sequence = begin_update();
+                put(ACTIVE, 0);
+                end_update(sequence);
+            }
+        }
+        pub(crate) fn request(kind: u64, sector: u64) {
+            if writable() {
+                let sequence = begin_update();
+                put(5, kind);
+                put(6, sector);
+                end_update(sequence);
+            }
+        }
+        pub(crate) fn before(work: Work, part: u64) {
+            if !writable() {
+                return;
+            }
+            let value = sample();
+            let sequence = begin_update();
+            put(PHASE, work as u64 * 2);
+            put(7, part);
+            put(DRIVER_STAGE, 0);
+            put(POLL_ORDINAL, 0);
+            put(FLAGS, get(FLAGS) & !WORK_EXIT_VALID);
+            stamp(WORK_ENTRY, value);
+            flag(WORK_ENTRY_VALID);
+            end_update(sequence);
+        }
+        pub(crate) fn after(work: Work) {
+            if !writable() {
+                return;
+            }
+            let value = sample();
+            let sequence = begin_update();
+            if get(PHASE) != work as u64 * 2 {
+                flag(OBSERVATION_UNCERTAIN);
+            }
+            follows(WORK_ENTRY, value);
+            stamp(WORK_EXIT, value);
+            flag(WORK_EXIT_VALID);
+            put(PHASE, work as u64 * 2 + 1);
+            put(DRIVER_STAGE, 0);
+            put(POLL_ORDINAL, 0);
+            end_update(sequence);
+        }
+        pub(crate) fn checkpoint_enter(owned: bool) -> bool {
+            if !owned || !writable() {
+                return false;
+            }
+            let value = sample();
+            let sequence = begin_update();
+            put(ORDINAL, get(ORDINAL).saturating_add(1));
+            if get(PHASE) == Work::Poll as u64 * 2 {
+                put(POLL_ORDINAL, get(POLL_ORDINAL).saturating_add(1));
+            } else {
+                put(POLL_ORDINAL, 0);
+                put(DRIVER_STAGE, 0);
+            }
+            if get(ORDINAL) == u64::MAX || get(POLL_ORDINAL) == u64::MAX {
+                flag(OBSERVATION_UNCERTAIN);
+            }
+            if get(FLAGS) & PREVIOUS_VALID != 0 {
+                follows(PREVIOUS, value);
+            }
+            put(FLAGS, get(FLAGS) & !EXIT_VALID);
+            stamp(ENTRY, value);
+            flag(ENTRY_VALID);
+            end_update(sequence);
+            true
+        }
+        pub(crate) fn checkpoint_exit(observed: bool, error: Option<SecurityError>) {
+            if !observed || !writable() {
+                return;
+            }
+            let value = sample();
+            let sequence = begin_update();
+            follows(ENTRY, value);
+            stamp(EXIT, value);
+            flag(EXIT_VALID);
+            if let Some(error) = error {
+                // Domain 1 is SecurityError, not a driver discriminant.
+                // These reads follow the refusal; they cannot enlarge or
+                // retrospectively become part of its settled CPU grant.
+                put(27, 1);
+                put(28, error as u64);
+                put(ACTIVE, 0);
+                put(FROZEN, 1);
+            } else {
+                stamp(PREVIOUS, value);
+                flag(PREVIOUS_VALID);
+            }
+            end_update(sequence);
+        }
+        pub(crate) fn queue_stage(stage: u64) {
+            // Platform::diagnostic_stage permits scalar copying only. No
+            // clock, scheduling, owner borrow or device access occurs here.
+            if writable() && get(PHASE) == Work::Poll as u64 * 2 {
+                let sequence = begin_update();
+                put(DRIVER_STAGE, stage);
+                end_update(sequence);
+            }
+        }
+    }
+
+    #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
+    pub(crate) use enabled::*;
+
+    #[cfg(not(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial")))]
+    mod disabled {
+        use super::Work;
+        use cyxia_kernel_core::security::Error as SecurityError;
+        #[inline(always)] pub(crate) fn enter() -> bool { false }
+        #[inline(always)] pub(crate) fn leave(_: bool) {}
+        #[inline(always)] pub(crate) fn request(_: u64, _: u64) {}
+        #[inline(always)] pub(crate) fn before(_: Work, _: u64) {}
+        #[inline(always)] pub(crate) fn after(_: Work) {}
+        #[inline(always)] pub(crate) fn checkpoint_enter(_: bool) -> bool { false }
+        #[inline(always)] pub(crate) fn checkpoint_exit(_: bool, _: Option<SecurityError>) {}
+    }
+    #[cfg(not(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial")))]
+    pub(crate) use disabled::*;
+}
+
+#[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
+pub(crate) const BLOCK_BUDGET_OBSERVATION_BYTES: usize = block_budget_observation::METADATA_BYTES;
+
 pub struct Board;
 
 fn dma_line_bytes() -> usize {
@@ -121,6 +364,8 @@ fn board_queue_dma(
 // aliases. The FrameMeta admission below assigns a physical owner to each span.
 unsafe impl Platform for Board {
     fn diagnostic_stage(&self, stage: u64) {
+        #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
+        block_budget_observation::queue_stage(stage);
         let _ = stage;
     }
     fn physical(&self, address: usize, len: usize) -> Result<u64, Error> {

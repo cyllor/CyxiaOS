@@ -111,7 +111,7 @@ impl Object {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum Phase { Break, ReadyPublish, Publish, Commit, NextBatch }
+enum Phase { Break, Make, ReadyPublish, Publish, Commit, NextBatch }
 
 #[derive(Clone, Copy)]
 struct PageChange {
@@ -130,9 +130,11 @@ struct Pending {
     phase: Phase,
     pages: [Option<PageChange>; MAX_PAGES],
     refused: bool,
+    cursor: u8,
     next_slot: usize,
     remaining: usize,
 }
+const _: () = assert!(MAX_PAGES <= u8::MAX as usize);
 
 #[derive(Clone, Copy)]
 struct Stopping { request: Request, key: u64 }
@@ -563,7 +565,7 @@ impl Vm<'_> {
                         if let Some(page) = page { page.transition = ticket; }
                     }
                     self.header.jit.pending = Some(Pending { request, fence, phase: Phase::Break, pages,
-                        refused: false, next_slot: cursor + width, remaining });
+                        refused: false, cursor: 0, next_slot: cursor + width, remaining });
                     *stage = 9;
                     self.header.jit.closed = true;
                     observe(11, request.request_id);
@@ -593,6 +595,12 @@ impl Vm<'_> {
 
     fn jit_advance(&mut self, retiring: bool, deadline_ns: Option<u64>) -> Result<Outcome, Errno> {
         let pending = self.header.jit.pending.ok_or(Errno::Stale)?;
+        // An accepted operation retains its exact request, targets and pins
+        // when this ordinary dispatch is spent. Retirement passes None and
+        // still performs only the same finite step, under its existing owner.
+        if deadline_ns.is_some_and(|deadline| now_ns() >= deadline) {
+            return Ok(Outcome::Pending);
+        }
         if pending.phase == Phase::NextBatch {
             if retiring || self.header.retiring || !self.live() {
                 self.header.jit.retirement = Some(pending.request);
@@ -610,14 +618,24 @@ impl Vm<'_> {
             *ticket = page.and_then(|p| p.transition);
         }
         if pending.phase == Phase::Break {
-            self.acknowledge_targets(pending.fence, &tickets)?;
-            if self.header.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
-            let allowed = !retiring && !self.header.retiring && self.live()
-                && revalidate_vm_make(self.subject()).is_ok();
-            let publish = allowed && pending.request.command == Command::EndWrite;
-            managed(with_business_ledger(|ledger| {
-                with_transitions(|transitions| {
-                    for change in pending.pages.iter().flatten() {
+            if pending.cursor == 0 {
+                self.acknowledge_targets(pending.fence, &tickets)?;
+                if self.header.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
+                if deadline_ns.is_some_and(|deadline| now_ns() >= deadline) {
+                    return Ok(Outcome::Pending);
+                }
+            }
+            let refused = pending.refused || retiring || self.header.retiring || !self.live()
+                || revalidate_vm_make(self.subject()).is_err();
+            let pending = Pending { refused, ..pending };
+            // A later transient ledger/window error must not forget a
+            // refusal already observed for this accepted operation.
+            self.header.jit.pending = Some(pending);
+            let next = pending.pages.iter().enumerate().skip(usize::from(pending.cursor))
+                .find_map(|(index, change)| change.map(|change| (index, change)));
+            if let Some((index, change)) = next {
+                managed(with_business_ledger(|ledger| {
+                    with_transitions(|transitions| {
                         let region = self.regions[change.slot].unwrap();
                         let observed = self.tables.read_leaf(region.start() + change.offset)?;
                         transitions.verify_invalid(change.transition.ok_or(SvcError::Conflict)?,
@@ -626,25 +644,42 @@ impl Vm<'_> {
                         if unsafe { direct_leaf(change.previous.frame.address)?.read_volatile() } != 0 {
                             return Err(SvcError::Unauthorized);
                         }
-                    }
-                    for change in pending.pages.iter().flatten() {
-                        if publish {
-                            // Every writable PTE is invalid and exact CPU
-                            // TLB receipts have arrived. Complete all fallible
-                            // RO windows before making the first RX leaf; a
-                            // later busy window can safely retry only cleans.
+                        if !refused && pending.request.command == Command::EndWrite {
+                            // All writable leaves remain invalid. Complete
+                            // every fallible RO window in this batch before
+                            // making its first RX leaf, one page per turn.
                             unsafe { crate::machine::copy_window::clean_code(change.previous.frame.address,
                                 self.subject(), self.asid()) }?;
                             increment(6);
                         }
-                    }
-                    for change in pending.pages.iter().flatten() {
+                        Ok(())
+                    })
+                }))?;
+                let cursor = (index + 1) as u8;
+                if pending.pages[usize::from(cursor)..].iter().any(Option::is_some) {
+                    self.header.jit.pending = Some(Pending { cursor, ..pending });
+                    return Ok(Outcome::Pending);
+                }
+            }
+            self.header.jit.pending = Some(Pending { phase: Phase::Make, cursor: 0, ..pending });
+            return Ok(Outcome::Pending);
+        }
+        if pending.phase == Phase::Make {
+            let refused = pending.refused || retiring || self.header.retiring || !self.live()
+                || revalidate_vm_make(self.subject()).is_err();
+            let pending = Pending { refused, ..pending };
+            self.header.jit.pending = Some(pending);
+            let next = pending.pages.iter().enumerate().skip(usize::from(pending.cursor))
+                .find_map(|(index, change)| change.map(|change| (index, change)));
+            if let Some((index, change)) = next {
+                managed(with_business_ledger(|ledger| {
+                    with_transitions(|transitions| {
                         let region = self.regions[change.slot].unwrap();
-                        let mapping = if allowed { change.next }
+                        let mapping = if !refused { change.next }
                             else { Mapping { present: false, write: false, execute: false, ..change.previous } };
                         self.tables.with_leaf(ledger, region.start() + change.offset, |_, entry| {
                             if mapping.present { publish_leaf(entry, mapping, self.asid())?; }
-                            if allowed {
+                            if !refused {
                                 transitions.finish(change.transition.unwrap(), change.request.unwrap(), entry.read())?;
                             } else {
                                 transitions.finish_invalid(change.transition.unwrap(), change.request.unwrap(), entry.read())?;
@@ -652,17 +687,23 @@ impl Vm<'_> {
                             Ok(())
                         }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                         self.states.get_mut(change.slot, change.offset).unwrap().mapping = Some(mapping);
-                    }
-                    Ok(())
-                })
-            }))?;
+                        Ok(())
+                    })
+                }))?;
+                let cursor = (index + 1) as u8;
+                if pending.pages[usize::from(cursor)..].iter().any(Option::is_some) {
+                    // Already-made leaves stay recorded and closed on any
+                    // later refusal; final VM retirement invalidates them.
+                    self.header.jit.pending = Some(Pending { cursor, ..pending });
+                    return Ok(Outcome::Pending);
+                }
+            }
             self.header.jit.pending = Some(Pending {
-                phase: if publish { Phase::ReadyPublish } else { Phase::Commit },
-                refused: !allowed, ..pending
+                phase: if !refused && pending.request.command == Command::EndWrite {
+                    Phase::ReadyPublish
+                } else { Phase::Commit },
+                cursor: 0, ..pending
             });
-            // Cache maintenance and making the leaves consume this owner
-            // turn. Keep the original request, pins and closed entry gate;
-            // publication and reply delivery run in later scheduler turns.
             return Ok(Outcome::Pending);
         }
         let pending = self.header.jit.pending.unwrap();
