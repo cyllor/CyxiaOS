@@ -1,0 +1,41 @@
+{
+  "status": "FROZEN_INCOMPLETE_NOT_BUILDABLE",
+  "source_hashes_still_match_checkpoint": true,
+  "artifacts": {
+    "CHECKPOINT.md": {
+      "path": "/workspace/scratch/a1c55827eee0/shared-vm-pool-draft/CHECKPOINT.md",
+      "bytes": 16066,
+      "sha256": "a9e0c2146b34f6c0a7b8a8479e18cce581c98e00231de140fbf83363d147c1f2"
+    },
+    "arena-vm-pool-checkpoint.json": {
+      "path": "/workspace/scratch/a1c55827eee0/shared-vm-pool-draft/arena-vm-pool-checkpoint.json",
+      "bytes": 3610,
+      "sha256": "03b0ef5a8959ad35d99a9c3bfcaf8d57b70eac21b73250516be7e0d6dfe4027b"
+    },
+    "arena-vm-pool-wip.patch": {
+      "path": "/workspace/scratch/a1c55827eee0/shared-vm-pool-draft/arena-vm-pool-wip.patch",
+      "bytes": 233459,
+      "sha256": "9a5287fafa7fdfad212dc2eea82bead82d65fac865a332c996dd97fc5a276270"
+    },
+    "fork_job_consumer.rs": {
+      "path": "/workspace/scratch/a1c55827eee0/shared-vm-pool-draft/fork_job_consumer.rs",
+      "bytes": 9068,
+      "sha256": "14ca458c4a22a3937e20062e0913785084ac18b20b7a9e0d0392f597e405597f"
+    },
+    "old-vm-prepare.rs": {
+      "path": "/workspace/scratch/a1c55827eee0/shared-vm-pool-draft/old-vm-prepare.rs",
+      "bytes": 9150,
+      "sha256": "08df6a9cf58319f4d58c319441ccce5dd7cf7179b710324b2b6ed0aafe262841"
+    },
+    "0001-scoped-sparse-view.patch": {
+      "path": "/workspace/scratch/a1c55827eee0/shared-vm-pool-draft/0001-scoped-sparse-view.patch",
+      "bytes": 6312,
+      "sha256": "6b9b8f432e7d0d3041d05aee14e66cc7fd23296ed180d9c9e159c644486c4663"
+    },
+    "0002-live-receipt-consumers.patch": {
+      "path": "/workspace/scratch/a1c55827eee0/shared-vm-pool-draft/0002-live-receipt-consumers.patch",
+      "bytes": 8953,
+      "sha256": "dea3066d9ca4ea89df4901a0ee073672d21ad019a69fef0e045dc62c2f2fce12"
+    }
+  }
+}

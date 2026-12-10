@@ -1,0 +1,915 @@
+{
+  "recorded_at_utc": "2026-12-10T13:33:16.239313+00:00",
+  "agent": "/root/ci_posix",
+  "status": "STOPPED_FOR_USER_REQUESTED_SESSION_SAVE",
+  "active_command_sessions": [],
+  "active_exec_cells": [],
+  "local_head": "2b39c6583ceab8e964fc971fc4b8b45f56bb2ccb",
+  "remote_fourth_round_commit": "8690ce65278720703730df5fcd8197e1c866c87e",
+  "remote_fourth_round_tree": "d1ef155a7e5df82854a5f2b58953e14b0a61d434",
+  "git_status": " M .github/workflows/native-owner-executors.yml\n M docs/implementation/v0303-group-concurrency-capacity.md\n M kernel/src/arch/aarch64/production/signed_business/task_services.rs\n M kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs\n M tests/host/native_owner_wake_harness.rs.in\n M tests/host/test_native_owner_native_ci.py\n M tests/host/test_native_owner_pipe_continuation.py\n M tests/host/test_native_owner_runtime_lifecycle.py\n M tools/native_owner_native_ci.py\n?? tests/host/test_native_owner_wait_custody.py\n",
+  "main_freeze_files": [
+    {
+      "path": "/workspace/scratch/a1c55827eee0/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+      "bytes": 113776,
+      "sha256": "5b6be682f134d864fa8b5bb9d1bdb79e76d8e0bb8be7d1e54989065ee74e26e8"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+      "bytes": 52541,
+      "sha256": "850cfa0fdd608f7c2e368f70749f480751143fe4849e5131a607289803702e47"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/CyxiaOS/tools/native_owner_native_ci.py",
+      "bytes": 55449,
+      "sha256": "643525d9337a6f1ee6bf75d6a48c84f1b075351f5d291a902e83d3f40d8b0534"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/CyxiaOS/tests/host/test_native_owner_native_ci.py",
+      "bytes": 60945,
+      "sha256": "a238f0cfd43993e8a2eeb491d4c1135e4fe65a626469352f934a1e962edcc9ee"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/CyxiaOS/tests/host/test_native_owner_wait_custody.py",
+      "bytes": 21821,
+      "sha256": "c384f0948b3bf341a811e749bbb7d46b29dac6102c709a9d2ca5a1c254eccd03"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/CyxiaOS/tests/host/test_native_owner_runtime_lifecycle.py",
+      "bytes": 14185,
+      "sha256": "227daa389559b43f0b6d3d07be593ee5bd665448317820e8ccf86c7c2431d794"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/CyxiaOS/tests/host/native_owner_wake_harness.rs.in",
+      "bytes": 11889,
+      "sha256": "1ab710b96551021e63e3602824f7a4251aa135e291a199e2887e94d8c92e8a60"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/CyxiaOS/tests/host/test_native_owner_pipe_continuation.py",
+      "bytes": 32851,
+      "sha256": "27489461a0d1d2ed10e9deada7e530c4864b8e8eb1538495448382fe3ab6b607"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/CyxiaOS/.github/workflows/native-owner-executors.yml",
+      "bytes": 17881,
+      "sha256": "c8b198d3a031bd00527e5e65782b206695a18f7560acf5ea2250df87d6bd76a3"
+    }
+  ],
+  "binding": {
+    "v10_rebind_started": false,
+    "files_unchanged_since_user_save_request": true,
+    "stale_source_pins": [
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+        "bound_sha256": "f93663bee9530eefb9f65c1dc74067aabfa93bac92382e1d46237ab031df6bbf",
+        "current_sha256": "850cfa0fdd608f7c2e368f70749f480751143fe4849e5131a607289803702e47"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+        "bound_sha256": "f96286b91fb56b71968672b5b115eefa2668b0312a743c16253806460f07c0b4",
+        "current_sha256": "5b6be682f134d864fa8b5bb9d1bdb79e76d8e0bb8be7d1e54989065ee74e26e8"
+      }
+    ],
+    "required_preservation": [
+      "9 CANDIDATE",
+      "29 UNBOUND",
+      "default capacity revision 1",
+      "NOT_RUN/blocked qualification states"
+    ]
+  },
+  "build": {
+    "v10_started": false,
+    "v10_result": null,
+    "v10_script_created": false,
+    "catalog": "/workspace/scratch/a1c55827eee0/group-thread-fixture/catalog",
+    "catalog_case": "runtime-thread",
+    "owned_pages": 1,
+    "vm_pages": 4,
+    "target_directory": "/workspace/scratch/a1c55827eee0/capacity-validation/target",
+    "required_mode": "One AArch64 release compile/link/layout only; no Guest",
+    "expected_metadata_bytes_unmeasured": 522803,
+    "frozen_metadata_limit_bytes": 524288,
+    "start_free_minimum_bytes_from_v9_script": 100663296,
+    "running_free_minimum_bytes_from_v9_script": 33554432
+  },
+  "validation_completed": {
+    "focused_python": 90,
+    "focused_rust_case_executions": 58,
+    "old_source_wait_rust": {
+      "passed": 3,
+      "failed": 4
+    },
+    "core_negative_controls": 4,
+    "diagnostic_negative_controls": 3,
+    "whitespace": "PASS",
+    "guest_run": false
+  },
+  "archive": {
+    "actions_8690_created": false,
+    "local_fixes_v10_created": false,
+    "old_archives_unchanged": true
+  },
+  "fourth_round_cases": [
+    {
+      "case": "jit-tombstone",
+      "event": "push",
+      "run": 48549018253,
+      "job": 149160699069,
+      "artifact": 16407823489,
+      "zip_bytes": 42740240,
+      "status": "SUCCESS",
+      "directory": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push",
+      "grant": "owned1/vm10; exact Ed25519/source hashes verified"
+    },
+    {
+      "case": "runtime-fork-vm",
+      "event": "push",
+      "run": 48549018253,
+      "job": 149160699145,
+      "artifact": 16406628094,
+      "zip_bytes": 42789736,
+      "status": "FAIL",
+      "observed": "parent exit8; actual child code and wait return absent",
+      "directory": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push",
+      "grant": "owned1/vm5; exact Ed25519/source hashes verified"
+    },
+    {
+      "case": "runtime-fork-vm",
+      "event": "pull_request",
+      "run": 48549030026,
+      "job": 149160737578,
+      "artifact": 16408033757,
+      "zip_bytes": 42765620,
+      "status": "SUCCESS",
+      "directory": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr",
+      "grant": "owned1/vm5; same kernel/grant/signature bytes as failed push"
+    },
+    {
+      "case": "jit-tombstone",
+      "event": "pull_request",
+      "run": 48549030026,
+      "job": 149160737606,
+      "artifact": 16406988451,
+      "zip_bytes": 42756511,
+      "status": "FAIL",
+      "observed": "SECURE_DEGRADED startup media recovery, before VM/JIT; same kernel/grant/signature as successful push",
+      "directory": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr",
+      "grant": "owned1/vm10; exact Ed25519/source hashes verified"
+    }
+  ],
+  "attempt2_parent_report_not_independently_collected_here": {
+    "run": 48549018253,
+    "provider_job": 149168543186,
+    "provider_result": "success",
+    "jit_job": 149168544579,
+    "jit_result": "FAIL",
+    "fork_vm_job": 149168628847,
+    "fork_vm_result": "FAIL",
+    "other_jobs": "parent reported success",
+    "qualification": "Only provider rerun API was requested, but latest observed jobs cover a whole new suite; do not claim only one job actually reran."
+  },
+  "source_reference_helpers": [
+    "/workspace/scratch/a1c55827eee0/verify_round4_native_capture.py",
+    "/workspace/scratch/a1c55827eee0/extract_native_ci_ranges.py",
+    "/workspace/scratch/a1c55827eee0/archive_d6f050d9_evidence.py",
+    "/workspace/scratch/a1c55827eee0/archive_d6_local_fixes.py"
+  ],
+  "next_steps": [
+    "After user resumes, copy/adapt v9 rebinding and measurement scripts to new v10 output paths; never overwrite v9 outputs.",
+    "Rebind only the two stale source pins and dependent profiles/lock/candidate references, preserving gate values and history; freeze all changed source and tooling hashes.",
+    "Retain v9 disk guards and use the identical runtime-thread owned1/vm4 catalog and existing target for one release build; validate metadata and exact 256B diagnostic symbol; no Guest.",
+    "Run necessary binding/Chromium suite and changed-Rust formatting check without full-tree rewrite.",
+    "Read latest job metadata if needed, then archive existing fourth-round verified small captures and corrections plus local wait evidence; no full ZIP/seed/ELF in git archive.",
+    "Root alone snapshots/commits/pushes; this agent made no commit/push."
+  ],
+  "critical_evidence": [
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/verification.json",
+      "bytes": 6193,
+      "sha256": "58cee1f0c1cccd0ac9abc28916de2f2f1a53697ac033458b0d4ab2e5d1959505"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/verification.json",
+      "bytes": 9033,
+      "sha256": "7de161fbcdb77123842758fa2bc48dcf6fada32d43e2117fffca280d09312869"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/host.log",
+      "bytes": 18314,
+      "sha256": "b8e8729fde1d76dc8737d9b821552e6624602c243508350fb64810c7b1669a20"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/specification.json",
+      "bytes": 3792,
+      "sha256": "d15320cd2d6e27b29e8c88dd0d751eb1725ddff85c6e1a560e934e522988c2b8"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/controls.json",
+      "bytes": 3089,
+      "sha256": "8e42d7d73faaa7b8db6b0e1e421fd1404623d4987dc23b500c432f322b7d9784"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/actual-source-observations.json",
+      "bytes": 4607,
+      "sha256": "83a86623be02765230bae59f5ce54a25dcf859c300b54e05463a94d07e7dd4dd"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/v10-cache-cleanup.json",
+      "bytes": 1194,
+      "sha256": "25f279c3e7cd098cc20685394ff369b3873bfdc077b05b4cff36407883f88416"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/kernel-v9-8c2be567a3e0.elf",
+      "bytes": 2629080,
+      "sha256": "8c2be567a3e047e2b0f29cd1ac2bee067475dbace2b3e373f30759f6ee06c6ba"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/rebind-final-v9.py",
+      "bytes": 5572,
+      "sha256": "97be431222a501daa2ea3da2e665ba7fd0ec4756fb432e3996e5e380b161de69"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/measure-final-v9.py",
+      "bytes": 15138,
+      "sha256": "23ca858c8c622205b703e141c1bd824d5869f2516818e1e0e5ab906268f8f385"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/final-layout-v9-inputs.json",
+      "bytes": 14570,
+      "sha256": "97631729d3ffc0565021a53742030080a654393d469a183d1833f85ac412bf36"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/final-layout-v9.json",
+      "bytes": 34244,
+      "sha256": "35cbe2453262fb86cbf0adb8ae8e5279df5e805cedbd3147d924830b2e30df93"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/final-frozen-v9.json",
+      "bytes": 3131,
+      "sha256": "5651947cdfa06e02b680ba173bd807981c858085cd98c94e9da8a32e231dffe4"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/final-v9-artifact-index.json",
+      "bytes": 11784,
+      "sha256": "b59c2040d1d17b4cb8b1c55c60218639630e0f759d9e3362e60b4f9742491e83"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/chromium-final-v9-tests.json",
+      "bytes": 894,
+      "sha256": "b39c9872dc100ba4f2d0c82af53b2998b4910d6ad0143b0a3600e34206fad362"
+    }
+  ],
+  "evidence_inventory": [
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/decoded-grant.json",
+      "bytes": 1200,
+      "sha256": "5e947d9143be9231e29693f781ef86c8f3f34a811557be04440054ae47a966df"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/range-extraction.json",
+      "bytes": 6247,
+      "sha256": "b769c80e38e75c97780c666fcc08dc4d91742c3fb6dfb2e251b4c86a22c822f1"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/tools/driver.log",
+      "bytes": 14645,
+      "sha256": "8e41af123c5063a9c1579926d6daae388934bcce1a8a4b9fb18aa1312defa571"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c8d9bce6f2b5eec289f446d2a64dd9d180c042e4b30015a7cc46c6d7f68f8426"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "814d43d14c7822ff11d17c1f2744946f824faea36195d4f032dfea27b4c8f8a3"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "79669d11fbec74cf4be1a1ee711611ba5efa91415a66bb869a769de19a19540f"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "881f7d6871b3737ffd5128e284dcbfa0025e3ac96fad9326e4c9b0b6229c98f3"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/fixture/prepare.json",
+      "bytes": 10789,
+      "sha256": "86c2f5487fc7ee0bc128bb975007664da9371536bfc0e28fa6643f79d3a51898"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "9dd3e19d815e91d1f0a92349b54f77bff3cba4be3ebee0266163f5e5caf80c22"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/native-jit-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "77a4e61def1342cfbc451b5848e31a4857900b63687aceec6f401cb0a16be11d"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/native-jit.bin",
+      "bytes": 128,
+      "sha256": "754c8670fe8b765c46746fb4ebb737b91c2c96093bcec3817e9c5a40459d0dcd"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/qmp.jsonl",
+      "bytes": 122182,
+      "sha256": "7f4ba9e37abd2ec9c78cdbf4daecb83ece71fd60c09fccfef5499a2db1f11f17"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "915629dca03a3d8865ce58a161dc5dd93f404ff342331c9a45afcbaaf792c500"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "915629dca03a3d8865ce58a161dc5dd93f404ff342331c9a45afcbaaf792c500"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/run.json",
+      "bytes": 11009,
+      "sha256": "dc669ec0d715a31ba44c42a61d7348dc2ff1bd9ad634ee75b74b178676f59470"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/serial.bin",
+      "bytes": 4003,
+      "sha256": "a0ebd08bedbaf1690aad7ab19d105bb006421e881c0e50a8477c81cc05b6c615"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/serial.txt",
+      "bytes": 2491,
+      "sha256": "ec7e0999d4a0f21fd2ff695a03104541a4e2a6680a9fe188fe53dddf61c5d649"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/recheck-report.jsonl",
+      "bytes": 1622,
+      "sha256": "57af70c0ba428e7b9e064efe8a8ea5717292979fc2cbafc5cd94c334fb338bf8"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/recheck-report.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/source-inputs.json",
+      "bytes": 380403,
+      "sha256": "21cf00f9ef659b93affd976c9954af6c9c2bcd3c11eec07719d8fabd7bf26cb0"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/trial/summary.json",
+      "bytes": 14645,
+      "sha256": "8e41af123c5063a9c1579926d6daae388934bcce1a8a4b9fb18aa1312defa571"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-push/verified-capture.json",
+      "bytes": 3144,
+      "sha256": "2a4579451f37d916cbfba16734cb0b38aee2644841c8294152e88dc9585cd272"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/decoded-grant.json",
+      "bytes": 1201,
+      "sha256": "618070d1320c32358b872feb072af802a70c80886e4bbfef8c7df0452bc8b445"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/failure-disks.json",
+      "bytes": 529,
+      "sha256": "8cc7a312a5191a1ad47bab84a7b277f86ff3079b292fcaeb280e4fa21f9e7dfe"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/job-149160699145.log",
+      "bytes": 384381,
+      "sha256": "a571c991804dea139ec07bd9d9d7638cffed706f525229afac0926245358b780"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/range-extraction.json",
+      "bytes": 5972,
+      "sha256": "a9df2d9167523f98b8f451aa0ab3ffe8b0009bb20e1f434428eea1210ca0c7ee"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/tools/driver.log",
+      "bytes": 15285,
+      "sha256": "3b84c21f68ff57fc933ad864f53b041d7baf5beeb8b29defde77fc8b657e3dd5"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c8d9bce6f2b5eec289f446d2a64dd9d180c042e4b30015a7cc46c6d7f68f8426"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "d23c5947ef81e012fc5de92088e9f78b11ee0447ed9fd8b3fd26b4e25997adc5"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "05648687753ec491fcd926403f25bce8a661f010b7a823c574df1374a39587ed"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "4db1380f4a464cedcec6f5a74e1620f8e809c6eab2848bf4706e9afcce0b220c"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/fixture/prepare.json",
+      "bytes": 11457,
+      "sha256": "6eff520128049a1af448bbbdd5090b336c5d0d4e2ecd98a087a3502c2a564d28"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "a8237733e8774a58316ec717d78ef5a1d0dd5fcf43f5fbba44656a2d2537b740"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/native-parallel.bin",
+      "bytes": 96,
+      "sha256": "7a36a1ac6fbaec90dc6c379f123ed729a6514a146925fc8000a59c9a815bdd23"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "e26bcfba4f95f7a5963b05faf45fc8b73b09cc3aa96ce591cb7c54d8d7030e6a"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/qmp.jsonl",
+      "bytes": 144563,
+      "sha256": "03825df947f84c484bb4db620a7050aea313ad92af9254c7579d07527ea2cb4c"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "9c8bffb1bea746c5f889ba6c87c1ed5b964bcea1b5c9957975e2181e6e8368da"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "9c8bffb1bea746c5f889ba6c87c1ed5b964bcea1b5c9957975e2181e6e8368da"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/run.json",
+      "bytes": 13773,
+      "sha256": "4093dd5d5a0eb02276f0c15e2c1a9a4f85d068569bb92ff28d6084ea18d8e9f0"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/serial.bin",
+      "bytes": 4004,
+      "sha256": "8d49306b93b9cc64bbbbc178a36effa4692320bfbf8809f62d05578e8535f4fb"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/serial.txt",
+      "bytes": 2492,
+      "sha256": "3803d007822afd31baa46b9c8faa97c6c5fd0001c550ebf0b13abf6ebf479d91"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/source-inputs.json",
+      "bytes": 380403,
+      "sha256": "21cf00f9ef659b93affd976c9954af6c9c2bcd3c11eec07719d8fabd7bf26cb0"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/trial/summary.json",
+      "bytes": 15285,
+      "sha256": "3b84c21f68ff57fc933ad864f53b041d7baf5beeb8b29defde77fc8b657e3dd5"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-push/verified-capture.json",
+      "bytes": 4507,
+      "sha256": "8041ee6edc06748d567500d361d44541b1137b16e007e3cecb494f1fd7bf6757"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/decoded-grant.json",
+      "bytes": 1201,
+      "sha256": "d1f7a09f5a03c02b1c66173301b2751d9335204df5b753412571937a1ebc5b73"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/range-extraction.json",
+      "bytes": 6237,
+      "sha256": "fcc4ac71487655bf32704e489dbae4017cad74c37d06247c141a6c2852dcda04"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/tools/driver.log",
+      "bytes": 14485,
+      "sha256": "f9fc9d01fbb469d3821717418afb1ae15a44b1480d927f2a5772b8b111228995"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c8d9bce6f2b5eec289f446d2a64dd9d180c042e4b30015a7cc46c6d7f68f8426"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "d23c5947ef81e012fc5de92088e9f78b11ee0447ed9fd8b3fd26b4e25997adc5"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "05648687753ec491fcd926403f25bce8a661f010b7a823c574df1374a39587ed"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "4db1380f4a464cedcec6f5a74e1620f8e809c6eab2848bf4706e9afcce0b220c"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/fixture/prepare.json",
+      "bytes": 11457,
+      "sha256": "13b471dfd79f811ad7663a6bd67bbb5812f8ec9c1eb52be04d3ee2fbb2653032"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "474668a1a74bd9f6540e46a44309adc3d82a011c307946ced250cb317f9a6117"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/native-parallel.bin",
+      "bytes": 96,
+      "sha256": "a79951ad51f1c55bc8524731ab8c2172142d6425349a32f2990ab876e2ba5e92"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "90104651fded0c423328d4b7b6e2d7081dd72c2ee8cdaba74018c0351c390314"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/qmp.jsonl",
+      "bytes": 96962,
+      "sha256": "1a1fc3dbe2adeeaef6cd8c87831d4d8038f6ff88208a512f3ba7cc55caca2f27"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "0a7837eb57376e751dfdd1798018f7f2dcc7a1375316e55c6ee8d55b9866ff4e"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "0a7837eb57376e751dfdd1798018f7f2dcc7a1375316e55c6ee8d55b9866ff4e"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/run.json",
+      "bytes": 11229,
+      "sha256": "99ac3fce67e0e2cf3e54112fcda692a3b623a151c1a60619cc5d5f65ae681523"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/serial.bin",
+      "bytes": 4000,
+      "sha256": "b3b373af86066248caea065e2a7c82b93d65a9b09b9f63af07577aef9794b391"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/serial.txt",
+      "bytes": 2488,
+      "sha256": "4947ec3d51b84fd184ad3bd71ae1766d611938efebb445c380466a7938e19cec"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/recheck-report.jsonl",
+      "bytes": 1373,
+      "sha256": "fe4f8abcead966f618401825daa0604a386484e1bc2dbc1292a0b31f35540000"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/recheck-report.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/source-inputs.json",
+      "bytes": 380403,
+      "sha256": "21cf00f9ef659b93affd976c9954af6c9c2bcd3c11eec07719d8fabd7bf26cb0"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/trial/summary.json",
+      "bytes": 14485,
+      "sha256": "f9fc9d01fbb469d3821717418afb1ae15a44b1480d927f2a5772b8b111228995"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-fork-vm-pr/verified-capture.json",
+      "bytes": 2919,
+      "sha256": "1790de8535ecfafe832ce38e04d27da64509518f0e9b9d54eba37abe4c0885f7"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/decoded-grant.json",
+      "bytes": 1200,
+      "sha256": "b4a1520b89a7a1b06af684c64e673140f6ec30f9ab2c1e498a9fa71faebde2c1"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/failure-disks.json",
+      "bytes": 529,
+      "sha256": "f06f8127339d04007a718270188e0d260a522ac8e5ff2c83e9318926f8faa91b"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/range-extraction.json",
+      "bytes": 5969,
+      "sha256": "bb2dd9cdec52ad078f582a9c823d87f72789437dc67ba21b49f542ec38a5ae4e"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/tools/driver.log",
+      "bytes": 15542,
+      "sha256": "4b527138cf0dad09f059df8d55876e94a30bf902d4b311086cfa6e95e9475ffd"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c8d9bce6f2b5eec289f446d2a64dd9d180c042e4b30015a7cc46c6d7f68f8426"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "814d43d14c7822ff11d17c1f2744946f824faea36195d4f032dfea27b4c8f8a3"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "79669d11fbec74cf4be1a1ee711611ba5efa91415a66bb869a769de19a19540f"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "881f7d6871b3737ffd5128e284dcbfa0025e3ac96fad9326e4c9b0b6229c98f3"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/fixture/prepare.json",
+      "bytes": 10789,
+      "sha256": "d06f882c5c6d55e2395cc95cffd03d9f88d03f2d7bfb7de9c7149a4000913f95"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/native-jit-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/native-jit.bin",
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/qmp.jsonl",
+      "bytes": 58814,
+      "sha256": "6bb37e0d5265eb2d9d28bd7f2c708b9e3af3a9db8b56c79c3643b8181491c178"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/run.json",
+      "bytes": 13590,
+      "sha256": "f9210868c83d8fdac386a1563d37b3576b9d92c5cb9097a29f6563c4344b88bf"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/serial.bin",
+      "bytes": 1576,
+      "sha256": "4f0ad5cff0f88e976b76fe5a879ff08e5698244969a1e35568103e2f3854df3f"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/serial.txt",
+      "bytes": 982,
+      "sha256": "670b0d52bc69f3d90cd2349800450b38068b793bcc187b94f4ce263f4d8b84ed"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/source-inputs.json",
+      "bytes": 380403,
+      "sha256": "21cf00f9ef659b93affd976c9954af6c9c2bcd3c11eec07719d8fabd7bf26cb0"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/trial/summary.json",
+      "bytes": 15542,
+      "sha256": "4b527138cf0dad09f059df8d55876e94a30bf902d4b311086cfa6e95e9475ffd"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/ci-triage-8690ce65-jit-tombstone-pr/verified-capture.json",
+      "bytes": 4659,
+      "sha256": "9b9c0e5593f302f70f6d7389dfe29b82f3d7ad027f9cd17d310c1b34bbc6ec7b"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/after-host.log",
+      "bytes": 769,
+      "sha256": "660baaeb7b8fff1474152b0d5f76fbb4c0b64ac4a12d7a22ca611518c61f3e2b"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/before.json",
+      "bytes": 279,
+      "sha256": "f63dc128a4a8fe84bca2b6a06244c71c329b9fac1c2078c80df5be2535432be8"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/before.log",
+      "bytes": 3097,
+      "sha256": "d166ddaa8f2b300eec93be9b296ff8d1ac873d4791030799b96269b5ade7c1d8"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/fixed.log",
+      "bytes": 628,
+      "sha256": "6537b7475c2d65c45cf10c3e231909253091d62e5807df2a2239037aaa701ccc"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/initial-harness-config.log",
+      "bytes": 3766,
+      "sha256": "961b3bc2ae10dc1d8467efe864df4f70f23d3b3985eca8d8a46409151e467f3e"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/native-runtime-before.rs",
+      "bytes": 107737,
+      "sha256": "f96286b91fb56b71968672b5b115eefa2668b0312a743c16253806460f07c0b4"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/negative-blocked-copy.log",
+      "bytes": 1448,
+      "sha256": "9b7542ca64ca5771233d6da25d35943b8c6b108ae93222acd306895302916e4a"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/negative-futex-lookup.log",
+      "bytes": 1138,
+      "sha256": "54ad7870bc7f48c6a4905fa9dbbe529812844d663afed10dce3c70d7ad7bcb03"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/negative-ready-copy.log",
+      "bytes": 1092,
+      "sha256": "c1052ddd866b7eddbd2b9e21db12253bdbbe798b33e3863dfcebcb7de6becad3"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/negative-validation.log",
+      "bytes": 1118,
+      "sha256": "a5f8e28177534e9291fed17452705e94f4d22022f2417af376ad85bed80ab494"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-custody/verification.json",
+      "bytes": 6193,
+      "sha256": "58cee1f0c1cccd0ac9abc28916de2f2f1a53697ac033458b0d4ab2e5d1959505"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/actual-source-observations.json",
+      "bytes": 4607,
+      "sha256": "83a86623be02765230bae59f5ce54a25dcf859c300b54e05463a94d07e7dd4dd"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/before-core.log",
+      "bytes": 1894,
+      "sha256": "1ea871fe55dbe9f3d3acd3c30c545b59c4615cacda5b7beb9f6a0a60cca1df97"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/controls.json",
+      "bytes": 3089,
+      "sha256": "8e42d7d73faaa7b8db6b0e1e421fd1404623d4987dc23b500c432f322b7d9784"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/fixed-custody.log",
+      "bytes": 628,
+      "sha256": "6537b7475c2d65c45cf10c3e231909253091d62e5807df2a2239037aaa701ccc"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/fixed-observation.log",
+      "bytes": 970,
+      "sha256": "37feb906c7748caf48d484499f45c5a375fbcfc39a282c607805bd69a33e8892"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/host.log",
+      "bytes": 18314,
+      "sha256": "b8e8729fde1d76dc8737d9b821552e6624602c243508350fb64810c7b1669a20"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/negative-copy-custody.log",
+      "bytes": 1284,
+      "sha256": "9f218b58a16166666e8cf74fdf0c1d4d8063e4ec3cfff7862441b19a4762b1ad"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/negative-delivery-hook.log",
+      "bytes": 1254,
+      "sha256": "987d5a7f33546ac59f606d0a25b632fc618cc61c33f6a3455831a164763b9e07"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/negative-futex-custody.log",
+      "bytes": 1043,
+      "sha256": "5fc8beaa4068924fd63b7490b964608868618084354204cf9e3d5fe9a1127bb9"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/negative-probe-hook.log",
+      "bytes": 1236,
+      "sha256": "98cf6672888749d8c9a7a01c865364eef256fb178390dc90cfbb7b5c77b3b80d"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/negative-ready-custody.log",
+      "bytes": 1009,
+      "sha256": "3efe0efb0659a60d4966687addcc74d76c4db9492cde11adf6fe68eb067db6b5"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/negative-terminal-hook.log",
+      "bytes": 1827,
+      "sha256": "a8cf8a6e9159ca25d5fd0f722315d7b50cac955450b5f40774a4249c98f53a8b"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/negative-validation-custody.log",
+      "bytes": 1026,
+      "sha256": "3453a8adcf8973f69ba7d9b935dc6f68787854af6a812da3b186fe4495a8e122"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/specification.json",
+      "bytes": 3792,
+      "sha256": "d15320cd2d6e27b29e8c88dd0d751eb1725ddff85c6e1a560e934e522988c2b8"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/verification.json",
+      "bytes": 9033,
+      "sha256": "7de161fbcdb77123842758fa2bc48dcf6fada32d43e2117fffca280d09312869"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/wait-observation/verify_controls.py",
+      "bytes": 4543,
+      "sha256": "d6f01ac7569b1e711732cdc0d661455df25a7b94d70a0cfc71bd41aae93cfa33"
+    }
+  ],
+  "free_bytes_at_checkpoint": 113512448
+}

@@ -157,6 +157,86 @@ impl From<Errno> for RuntimeError {
     }
 }
 
+// Optional observations, never a completion receipt or a success oracle.
+// Writers hold the Group's exclusive metadata ownership. Both sequence words
+// bracket an update; a reader must reject unequal or odd sampled markers.
+mod wait_diagnostic {
+    use super::{Identity, RuntimeError};
+    use core::sync::atomic::{AtomicU64, Ordering};
+    // Word offsets (all u64, little endian in the native fixture):
+    // 0 magic, 1 version, 2 sequence begin, 3 valid bits, 4 last stage,
+    // 5 wait serial, 6 terminal actor, 7 generation, 8 signed code, 9 time;
+    // 10 wait actor, 11 generation, 12 expected child, 13 child generation,
+    // 14 requested pid, 15 original status pointer, 16 options;
+    // 17 immediate kind, 18 signed value, 19 status probe stage,
+    // 20 probe kind, 21 signed errno, 22 wake result, 23 delivered result;
+    // 24 delivered actor, 25 generation, 26 delivered status pointer;
+    // 27 copied, 28 copy retry errno, 29 copy Retained, 30 copy permanent errno;
+    // 31 sequence end. Counts cover this wait's copyouts, not validation probes.
+    // Valid bits: terminal=1, request=2, immediate=4, probe=8, wake=16, delivered=32.
+    // Stages: begin=1, immediate=2, probe=3, wake=4, delivered=5, terminal=6.
+    // Immediate kinds: value=1, pending=2, Linux errno=3, Retained=4.
+    // Probe stages: validation=1, immediate copy=2, wake copy=3.
+    // Probe kinds: success=1, retry Linux errno=2, Retained=3, permanent Linux errno=4.
+    #[used]
+    #[unsafe(export_name = "V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC")]
+    static WORDS:[AtomicU64;32]=[const{AtomicU64::new(0)};32];
+    pub(super) const METADATA_BYTES:usize=core::mem::size_of_val(&WORDS);
+    fn put(index:usize,value:u64){WORDS[index].store(value,Ordering::Relaxed);}
+    fn valid(bits:u64){WORDS[3].fetch_or(bits,Ordering::Relaxed);}
+    fn update(stage:u64,record:impl FnOnce()){
+        let sequence=WORDS[2].load(Ordering::Relaxed).wrapping_add(2)&!1;
+        WORDS[2].swap(sequence|1,Ordering::AcqRel);
+        WORDS[31].store(sequence|1,Ordering::Release);
+        put(0,0x4359585741495431);put(1,1);put(4,stage);
+        record();
+        WORDS[31].store(sequence,Ordering::Release);
+        WORDS[2].store(sequence,Ordering::Release);
+    }
+    pub(super) fn begin(actor:Identity,child:Identity,regs:&[u64;31]){
+        update(1,||{
+            put(3,WORDS[3].load(Ordering::Relaxed)&1);
+            WORDS[5].fetch_add(1,Ordering::Relaxed);
+            put(10,actor.id);put(11,actor.generation);put(12,child.id);put(13,child.generation);
+            put(14,regs[0]);put(15,regs[1]);put(16,regs[2]);
+            for index in 17..31{put(index,0);}
+            valid(2);
+        });
+    }
+    pub(super) fn terminal(actor:Identity,code:i32,when:u64){
+        update(6,||{
+            put(6,actor.id);put(7,actor.generation);put(8,i64::from(code) as u64);put(9,when);valid(1);
+        });
+    }
+    pub(super) fn immediate(result:&Result<Option<i64>,RuntimeError>){
+        let (kind,value)=match result{
+            Ok(Some(value))=>(1,*value),Ok(None)=>(2,0),
+            Err(RuntimeError::Rejected(errno))=>(3,*errno),Err(RuntimeError::Retained)=>(4,0),
+        };
+        update(2,||{put(17,kind);put(18,value as u64);valid(4);});
+    }
+    pub(super) fn probe(stage:u64,result:Result<(),RuntimeError>){
+        let (kind,value,count)=match result{
+            Ok(())=>(1,0,27),Err(RuntimeError::Rejected(-11))=>(2,-11,28),
+            Err(RuntimeError::Retained)=>(3,0,29),Err(RuntimeError::Rejected(errno))=>(4,errno,30),
+        };
+        update(3,||{
+            put(19,stage);put(20,kind);put(21,value as u64);valid(8);
+            if stage!=1{WORDS[count].fetch_add(1,Ordering::Relaxed);}
+        });
+    }
+    pub(super) fn wake_result(value:i64){update(4,||{put(22,value as u64);valid(16);});}
+    pub(super) fn delivered(actor:Identity,status:u64,value:i64){
+        update(5,||{
+            put(23,value as u64);put(24,actor.id);put(25,actor.generation);put(26,status);valid(32);
+        });
+    }
+}
+
+pub(super) fn observe_child_terminal(actor:Identity,code:i32,when:u64){
+    wait_diagnostic::terminal(actor,code,when);
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Descriptor {
     pub source: i32,
@@ -366,7 +446,7 @@ impl State {
 // their only subsequent accessor. IRQ handlers never touch these resources.
 static mut STATE: State = State::empty();
 static mut OBJECTS: OpenDescriptions = OpenDescriptions::new();
-pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CONTINUATION_REPORT) + core::mem::size_of_val(&ADMISSION_DIAGNOSTIC);
+pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CONTINUATION_REPORT) + core::mem::size_of_val(&ADMISSION_DIAGNOSTIC) + wait_diagnostic::METADATA_BYTES;
 
 pub(super) fn prepare(profile: VerifiedNativeOwnerRuntime, owner: Space) -> Result<&'static mut State, Error> {
     if !owner_context::staging() || profile.max_processes() > 2
@@ -1394,19 +1474,44 @@ impl Group {
     }
 
     fn runtime_wait4(&mut self,regs:&[u64;31])->Result<Option<i64>,RuntimeError> {
+        wait_diagnostic::begin(self.runtime_current_actor(),self.child.actor,regs);
+        let result=(||{
         if self.runtime.current!=0 || self.runtime.child.as_ref().is_none_or(|c|c.mode==Mode::Thread||c.reaped)
             || (regs[0] as i64 != -1 && regs[0]!=self.child.actor.id)
         {return Err(RuntimeError::Rejected(-10));}
         if regs[2] & !1 !=0 || regs[3]!=0 {return Err(RuntimeError::Rejected(-38));}
         if let Some((code,_))=self.receipt.and_then(|r|r.terminal) {
-            if regs[1]!=0 {self.runtime_user_write(self.owner,regs[1],&((code&255)<<8).to_le_bytes())?;}
+            if regs[1]!=0 {
+                let copied=self.runtime_user_write(self.owner,regs[1],&((code&255)<<8).to_le_bytes());
+                wait_diagnostic::probe(2,copied);
+                match copied {
+                    Ok(())=>(),
+                    Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>{
+                        // The terminal child remains unreaped until this exact
+                        // status copy has completed on a later wake attempt.
+                        self.runtime.waits[0]=Some(Wait::Child{status:regs[1]});
+                        return Ok(None);
+                    },
+                    Err(error)=>return Err(error),
+                }
+            }
             self.runtime.child.as_mut().unwrap().reaped=true;
             return Ok(Some(self.child.actor.id as i64));
         }
         if regs[2]&1!=0 {return Ok(Some(0));}
-        if regs[1]!=0 {self.runtime_validate_write(self.owner,regs[1],4)?;}
+        if regs[1]!=0 {
+            let validated=self.runtime_validate_write(self.owner,regs[1],4);
+            wait_diagnostic::probe(1,validated);
+            match validated {
+                Ok(())|Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>(),
+                Err(error)=>return Err(error),
+            }
+        }
         self.runtime.waits[0]=Some(Wait::Child{status:regs[1]});
         Ok(None)
+        })();
+        wait_diagnostic::immediate(&result);
+        result
     }
 
     fn runtime_signal_state(&mut self,context:&mut user::Context)->Result<i64,RuntimeError>{
@@ -1670,8 +1775,13 @@ impl Group {
             let space=self.runtime_space_for(index);
             let result=match wait {
                 Wait::Futex{address,key,deadline,..}=>{
-                    if self.runtime_futex_key(space,address,key.root!=0).ok()!=Some(key){Some(-14)}
-                    else if deadline.is_some_and(|deadline|now_ns()>=deadline){Some(-110)}else{None}
+                    match self.runtime_futex_key(space,address,key.root!=0) {
+                        Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>None,
+                        Ok(current) if current==key=>{
+                            if deadline.is_some_and(|deadline|now_ns()>=deadline){Some(-110)}else{None}
+                        },
+                        _=>Some(-14),
+                    }
                 },
                 Wait::Pipe=>{
                     match self.runtime.pipe_operations[index].as_ref().map(|p|p.lease.ready(&self.runtime.pipes)){
@@ -1679,12 +1789,22 @@ impl Group {
                         Some(Err(error))=>Some(-(error as i32 as i64)),None=>Some(-9),
                     }
                 },
-                Wait::Child{status}=>self.receipt.and_then(|r|r.terminal).map(|(code,_)| {
-                    if status!=0 && self.runtime_user_write(space,status,&((code&255)<<8).to_le_bytes()).is_err(){-14}
-                    else {self.runtime.child.as_mut().unwrap().reaped=true;self.child.actor.id as i64}
+                Wait::Child{status}=>self.receipt.and_then(|r|r.terminal).and_then(|(code,_)| {
+                    if status!=0 {
+                        let copied=self.runtime_user_write(space,status,&((code&255)<<8).to_le_bytes());
+                        wait_diagnostic::probe(3,copied);
+                        match copied {
+                            Ok(())=>(),
+                            Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>return None,
+                            Err(_)=>return Some(-14),
+                        }
+                    }
+                    self.runtime.child.as_mut().unwrap().reaped=true;
+                    Some(self.child.actor.id as i64)
                 }),
             };
             if let Some(result)=result {
+                if matches!(wait,Wait::Child{..}){wait_diagnostic::wake_result(result);}
                 if matches!(wait,Wait::Pipe) && result!=i64::MIN{
                     self.runtime_cancel_wait(index,result);
                 }else{
@@ -1755,6 +1875,9 @@ impl Group {
             return self.runtime_syscall(context,space.root()|u64::from(space.asid)<<48,deadline);
         }
         context.regs[0]=result as u64;
+        if context.regs[8]==260{
+            wait_diagnostic::delivered(self.runtime_current_actor(),context.regs[1],result);
+        }
         Some(RunState::Runnable)
     }
 

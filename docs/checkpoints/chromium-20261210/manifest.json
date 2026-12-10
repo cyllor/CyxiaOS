@@ -1,0 +1,1128 @@
+{
+  "status": "WIP_NOT_READY_FOR_MERGE",
+  "source_base_local": "2b39c6583ceab8e964fc971fc4b8b45f56bb2ccb",
+  "source_base_remote": "8690ce65278720703730df5fcd8197e1c866c87e",
+  "base_tree": "d1ef155a7e5df82854a5f2b58953e14b0a61d434",
+  "arena_local_commit": "a3b3206b57a04bed0087578c49a93041e45faf5e",
+  "arena_tree": "4ef9fda61d7c352b8ba1af2ea4b010f2dc3aaa0f",
+  "arena_patch_sha256": "c1e8e66772b16adbca23643fd5ac0e59e7792fb1c8db5c2fb944b58933be4c46",
+  "arena_patch_gzip_sha256": "9a5440649da705142441082f1397095fcc9af356ead29b8efbc2644164b45107",
+  "evidence_sha256": "abeb6842fdf2d96b076c4fabb3113dcd89a1d89055a1e3ece5b847e3ecc378a2",
+  "evidence_files": [
+    {
+      "path": "arena-group-policy-evidence/compile-command.json",
+      "bytes": 2260,
+      "sha256": "f9c8d9ebaf9a3741a80700a6dc222ad31162d61d891830423e15e7f648d05b07"
+    },
+    {
+      "path": "arena-group-policy-evidence/compile-qualified-command.json",
+      "bytes": 1323,
+      "sha256": "b2fb9e7df7e8c166a131493ec5d007303a65d8586e488ce2b42919ea72a6cf7c"
+    },
+    {
+      "path": "arena-group-policy-evidence/compile-qualified.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "arena-group-policy-evidence/compile-source-command.json",
+      "bytes": 1323,
+      "sha256": "e8bf030886c35de4e96b411bd6021cf1088968346f7e13e9b0bf97ec54ff7410"
+    },
+    {
+      "path": "arena-group-policy-evidence/compile-source.log",
+      "bytes": 1756,
+      "sha256": "eb0d30a50681b994b8c569054ed8fc61c23042a42422feff66c372177b13d20a"
+    },
+    {
+      "path": "arena-group-policy-evidence/compile.log",
+      "bytes": 31947,
+      "sha256": "da8fc4583df763e6f42c7fbb6fe6fb08d097703498310277cf04880dcf0a0897"
+    },
+    {
+      "path": "arena-group-policy-evidence/policy.rs",
+      "bytes": 53744,
+      "sha256": "da292868e6dfc3857f7610eb932c60940817cb0b7b1f342fa2163ccf7b362307"
+    },
+    {
+      "path": "arena-group-policy-evidence/raw.log",
+      "bytes": 1521,
+      "sha256": "7fd1c30e1eb7977e7b49edc325f64201d9c1cdde164f25da99897653c15e1882"
+    },
+    {
+      "path": "arena-group-policy-evidence/receipt.json",
+      "bytes": 4587,
+      "sha256": "781f4534ecfde561492a907df378d25a12f449e2393226fbf4a21b68a14b1696"
+    },
+    {
+      "path": "arena-runtime-split-evidence/01-clone.rs",
+      "bytes": 21653,
+      "sha256": "4ac1079a4fc1de434dc6006093c0a8b5d1d4f735c3f285c83db452ded187e471"
+    },
+    {
+      "path": "arena-runtime-split-evidence/03-clone.rs",
+      "bytes": 21653,
+      "sha256": "4ac1079a4fc1de434dc6006093c0a8b5d1d4f735c3f285c83db452ded187e471"
+    },
+    {
+      "path": "arena-runtime-split-evidence/05-clone.rs",
+      "bytes": 21653,
+      "sha256": "4ac1079a4fc1de434dc6006093c0a8b5d1d4f735c3f285c83db452ded187e471"
+    },
+    {
+      "path": "arena-runtime-split-evidence/07-lifecycle.rs",
+      "bytes": 8098,
+      "sha256": "406c77b3122ba750828a5bf7921ef1fd5ecf400178bf0cecc9a8d031c6f3eb27"
+    },
+    {
+      "path": "arena-runtime-split-evidence/09-wake.rs",
+      "bytes": 85676,
+      "sha256": "b1d15d103af0cbc8e82b67f2d13a3ceaeac98e778df4bb2aa81a6f4057850c20"
+    },
+    {
+      "path": "arena-runtime-split-evidence/11-admission.rs",
+      "bytes": 14925,
+      "sha256": "ae836d7c26d39fe9ef9654b5b48b2e79338e010f8dd319ed7663e28e2bb523c5"
+    },
+    {
+      "path": "arena-runtime-split-evidence/13-launch.rs",
+      "bytes": 23170,
+      "sha256": "d036e3ebfedecdd076220df8364ab8b42738e56f2b2f2feda6f865ba7a238f64"
+    },
+    {
+      "path": "arena-runtime-split-evidence/15-fork.rs",
+      "bytes": 39463,
+      "sha256": "7fb0395b1336cb85e97774cc299885a9517aa137a51fc7076246e850aca835c1"
+    },
+    {
+      "path": "arena-runtime-split-evidence/17-fork.rs",
+      "bytes": 39463,
+      "sha256": "7fb0395b1336cb85e97774cc299885a9517aa137a51fc7076246e850aca835c1"
+    },
+    {
+      "path": "arena-runtime-split-evidence/19-pipe.rs",
+      "bytes": 13827,
+      "sha256": "a9c22157f12af07bee926ef946c6983e9b816cfc23687e0446eaa777b94e8204"
+    },
+    {
+      "path": "arena-runtime-split-evidence/raw.log",
+      "bytes": 9062,
+      "sha256": "ab0f8dc5ab350fa4e9dbe2eff9717e585ad8cb33b2ff023358ab0d659c062f12"
+    },
+    {
+      "path": "arena-runtime-split-evidence/receipt.json",
+      "bytes": 2304,
+      "sha256": "de6e5b3b6cd30a774ba9ed78faa34df1b9e9ca6e9e02e1fecee079dcacaa98ff"
+    },
+    {
+      "path": "arena-runtime-split-evidence/run_selected.py",
+      "bytes": 2112,
+      "sha256": "814a5ab13a131e1d5c87a31dd2c267c8223facd7de343e7f0aadd9e24bdc6df3"
+    },
+    {
+      "path": "arena-runtime-split-evidence/subprocesses.jsonl",
+      "bytes": 4590,
+      "sha256": "bab4a73aa9f2fb88e7c43365376d25d66549872a16d56af287087e38086a9a1a"
+    },
+    {
+      "path": "capacity-validation/chromium-final-v9-tests.json",
+      "bytes": 894,
+      "sha256": "b39c9872dc100ba4f2d0c82af53b2998b4910d6ad0143b0a3600e34206fad362"
+    },
+    {
+      "path": "capacity-validation/chromium-final-v9-tests.log",
+      "bytes": 774,
+      "sha256": "2face3bc78072e1fbe3840442b8d072d255ecec1803e10b972dc3f8caab8b4c8"
+    },
+    {
+      "path": "capacity-validation/ci-posix-checkpoint-20261210.json",
+      "bytes": 41114,
+      "sha256": "78d4b6dcf262439144a17704eec2af396a8d2b960c3d63ec6b641bbffcaddefe"
+    },
+    {
+      "path": "capacity-validation/final-combined-build-v9.log",
+      "bytes": 11105,
+      "sha256": "ed612036a8e4253adeb9d1b5570bc31406b9cba9785d84532562f7c068702e24"
+    },
+    {
+      "path": "capacity-validation/final-frozen-v9.json",
+      "bytes": 3131,
+      "sha256": "5651947cdfa06e02b680ba173bd807981c858085cd98c94e9da8a32e231dffe4"
+    },
+    {
+      "path": "capacity-validation/final-layout-v9-inputs.json",
+      "bytes": 14570,
+      "sha256": "97631729d3ffc0565021a53742030080a654393d469a183d1833f85ac412bf36"
+    },
+    {
+      "path": "capacity-validation/final-layout-v9.json",
+      "bytes": 34244,
+      "sha256": "35cbe2453262fb86cbf0adb8ae8e5279df5e805cedbd3147d924830b2e30df93"
+    },
+    {
+      "path": "capacity-validation/final-rebinding-v9.json",
+      "bytes": 2577,
+      "sha256": "e01a011c7ae95ccff123e6a75babcd6ac52f747c12cedfb66fdd6b7113121fc1"
+    },
+    {
+      "path": "capacity-validation/final-startup-stack-v9.json",
+      "bytes": 5949,
+      "sha256": "a4d055a850e97aea738556453f09c8533eac6cdcef037896af5b1f251ba79a02"
+    },
+    {
+      "path": "capacity-validation/final-v9-artifact-index.json",
+      "bytes": 11784,
+      "sha256": "b59c2040d1d17b4cb8b1c55c60218639630e0f759d9e3362e60b4f9742491e83"
+    },
+    {
+      "path": "capacity-validation/measure-final-v9.py",
+      "bytes": 15138,
+      "sha256": "23ca858c8c622205b703e141c1bd824d5869f2516818e1e0e5ab906268f8f385"
+    },
+    {
+      "path": "capacity-validation/rebind-final-v9.py",
+      "bytes": 5572,
+      "sha256": "97be431222a501daa2ea3da2e665ba7fd0ec4756fb432e3996e5e380b161de69"
+    },
+    {
+      "path": "capacity-validation/v10-cache-cleanup.json",
+      "bytes": 1194,
+      "sha256": "25f279c3e7cd098cc20685394ff369b3873bfdc077b05b4cff36407883f88416"
+    },
+    {
+      "path": "capacity-validation/wait-custody/after-host.log",
+      "bytes": 769,
+      "sha256": "660baaeb7b8fff1474152b0d5f76fbb4c0b64ac4a12d7a22ca611518c61f3e2b"
+    },
+    {
+      "path": "capacity-validation/wait-custody/before.json",
+      "bytes": 279,
+      "sha256": "f63dc128a4a8fe84bca2b6a06244c71c329b9fac1c2078c80df5be2535432be8"
+    },
+    {
+      "path": "capacity-validation/wait-custody/before.log",
+      "bytes": 3097,
+      "sha256": "d166ddaa8f2b300eec93be9b296ff8d1ac873d4791030799b96269b5ade7c1d8"
+    },
+    {
+      "path": "capacity-validation/wait-custody/fixed.log",
+      "bytes": 628,
+      "sha256": "6537b7475c2d65c45cf10c3e231909253091d62e5807df2a2239037aaa701ccc"
+    },
+    {
+      "path": "capacity-validation/wait-custody/initial-harness-config.log",
+      "bytes": 3766,
+      "sha256": "961b3bc2ae10dc1d8467efe864df4f70f23d3b3985eca8d8a46409151e467f3e"
+    },
+    {
+      "path": "capacity-validation/wait-custody/native-runtime-before.rs",
+      "bytes": 107737,
+      "sha256": "f96286b91fb56b71968672b5b115eefa2668b0312a743c16253806460f07c0b4"
+    },
+    {
+      "path": "capacity-validation/wait-custody/negative-blocked-copy.log",
+      "bytes": 1448,
+      "sha256": "9b7542ca64ca5771233d6da25d35943b8c6b108ae93222acd306895302916e4a"
+    },
+    {
+      "path": "capacity-validation/wait-custody/negative-futex-lookup.log",
+      "bytes": 1138,
+      "sha256": "54ad7870bc7f48c6a4905fa9dbbe529812844d663afed10dce3c70d7ad7bcb03"
+    },
+    {
+      "path": "capacity-validation/wait-custody/negative-ready-copy.log",
+      "bytes": 1092,
+      "sha256": "c1052ddd866b7eddbd2b9e21db12253bdbbe798b33e3863dfcebcb7de6becad3"
+    },
+    {
+      "path": "capacity-validation/wait-custody/negative-validation.log",
+      "bytes": 1118,
+      "sha256": "a5f8e28177534e9291fed17452705e94f4d22022f2417af376ad85bed80ab494"
+    },
+    {
+      "path": "capacity-validation/wait-custody/verification.json",
+      "bytes": 6193,
+      "sha256": "58cee1f0c1cccd0ac9abc28916de2f2f1a53697ac033458b0d4ab2e5d1959505"
+    },
+    {
+      "path": "capacity-validation/wait-observation/actual-source-observations.json",
+      "bytes": 4607,
+      "sha256": "83a86623be02765230bae59f5ce54a25dcf859c300b54e05463a94d07e7dd4dd"
+    },
+    {
+      "path": "capacity-validation/wait-observation/before-core.log",
+      "bytes": 1894,
+      "sha256": "1ea871fe55dbe9f3d3acd3c30c545b59c4615cacda5b7beb9f6a0a60cca1df97"
+    },
+    {
+      "path": "capacity-validation/wait-observation/controls.json",
+      "bytes": 3089,
+      "sha256": "8e42d7d73faaa7b8db6b0e1e421fd1404623d4987dc23b500c432f322b7d9784"
+    },
+    {
+      "path": "capacity-validation/wait-observation/fixed-custody.log",
+      "bytes": 628,
+      "sha256": "6537b7475c2d65c45cf10c3e231909253091d62e5807df2a2239037aaa701ccc"
+    },
+    {
+      "path": "capacity-validation/wait-observation/fixed-observation.log",
+      "bytes": 970,
+      "sha256": "37feb906c7748caf48d484499f45c5a375fbcfc39a282c607805bd69a33e8892"
+    },
+    {
+      "path": "capacity-validation/wait-observation/host.log",
+      "bytes": 18314,
+      "sha256": "b8e8729fde1d76dc8737d9b821552e6624602c243508350fb64810c7b1669a20"
+    },
+    {
+      "path": "capacity-validation/wait-observation/negative-copy-custody.log",
+      "bytes": 1284,
+      "sha256": "9f218b58a16166666e8cf74fdf0c1d4d8063e4ec3cfff7862441b19a4762b1ad"
+    },
+    {
+      "path": "capacity-validation/wait-observation/negative-delivery-hook.log",
+      "bytes": 1254,
+      "sha256": "987d5a7f33546ac59f606d0a25b632fc618cc61c33f6a3455831a164763b9e07"
+    },
+    {
+      "path": "capacity-validation/wait-observation/negative-futex-custody.log",
+      "bytes": 1043,
+      "sha256": "5fc8beaa4068924fd63b7490b964608868618084354204cf9e3d5fe9a1127bb9"
+    },
+    {
+      "path": "capacity-validation/wait-observation/negative-probe-hook.log",
+      "bytes": 1236,
+      "sha256": "98cf6672888749d8c9a7a01c865364eef256fb178390dc90cfbb7b5c77b3b80d"
+    },
+    {
+      "path": "capacity-validation/wait-observation/negative-ready-custody.log",
+      "bytes": 1009,
+      "sha256": "3efe0efb0659a60d4966687addcc74d76c4db9492cde11adf6fe68eb067db6b5"
+    },
+    {
+      "path": "capacity-validation/wait-observation/negative-terminal-hook.log",
+      "bytes": 1827,
+      "sha256": "a8cf8a6e9159ca25d5fd0f722315d7b50cac955450b5f40774a4249c98f53a8b"
+    },
+    {
+      "path": "capacity-validation/wait-observation/negative-validation-custody.log",
+      "bytes": 1026,
+      "sha256": "3453a8adcf8973f69ba7d9b935dc6f68787854af6a812da3b186fe4495a8e122"
+    },
+    {
+      "path": "capacity-validation/wait-observation/specification.json",
+      "bytes": 3792,
+      "sha256": "d15320cd2d6e27b29e8c88dd0d751eb1725ddff85c6e1a560e934e522988c2b8"
+    },
+    {
+      "path": "capacity-validation/wait-observation/verification.json",
+      "bytes": 9033,
+      "sha256": "7de161fbcdb77123842758fa2bc48dcf6fada32d43e2117fffca280d09312869"
+    },
+    {
+      "path": "capacity-validation/wait-observation/verify_controls.py",
+      "bytes": 4543,
+      "sha256": "d6f01ac7569b1e711732cdc0d661455df25a7b94d70a0cfc71bd41aae93cfa33"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/decoded-grant.json",
+      "bytes": 1201,
+      "sha256": "d1f7a09f5a03c02b1c66173301b2751d9335204df5b753412571937a1ebc5b73"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/range-extraction.json",
+      "bytes": 6237,
+      "sha256": "fcc4ac71487655bf32704e489dbae4017cad74c37d06247c141a6c2852dcda04"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/tools/driver.log",
+      "bytes": 14485,
+      "sha256": "f9fc9d01fbb469d3821717418afb1ae15a44b1480d927f2a5772b8b111228995"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c8d9bce6f2b5eec289f446d2a64dd9d180c042e4b30015a7cc46c6d7f68f8426"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "d23c5947ef81e012fc5de92088e9f78b11ee0447ed9fd8b3fd26b4e25997adc5"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "05648687753ec491fcd926403f25bce8a661f010b7a823c574df1374a39587ed"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "4db1380f4a464cedcec6f5a74e1620f8e809c6eab2848bf4706e9afcce0b220c"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/fixture/prepare.json",
+      "bytes": 11457,
+      "sha256": "13b471dfd79f811ad7663a6bd67bbb5812f8ec9c1eb52be04d3ee2fbb2653032"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "474668a1a74bd9f6540e46a44309adc3d82a011c307946ced250cb317f9a6117"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/native-parallel.bin",
+      "bytes": 96,
+      "sha256": "a79951ad51f1c55bc8524731ab8c2172142d6425349a32f2990ab876e2ba5e92"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "90104651fded0c423328d4b7b6e2d7081dd72c2ee8cdaba74018c0351c390314"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/qmp.jsonl",
+      "bytes": 96962,
+      "sha256": "1a1fc3dbe2adeeaef6cd8c87831d4d8038f6ff88208a512f3ba7cc55caca2f27"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "0a7837eb57376e751dfdd1798018f7f2dcc7a1375316e55c6ee8d55b9866ff4e"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "0a7837eb57376e751dfdd1798018f7f2dcc7a1375316e55c6ee8d55b9866ff4e"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/run.json",
+      "bytes": 11229,
+      "sha256": "99ac3fce67e0e2cf3e54112fcda692a3b623a151c1a60619cc5d5f65ae681523"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/serial.bin",
+      "bytes": 4000,
+      "sha256": "b3b373af86066248caea065e2a7c82b93d65a9b09b9f63af07577aef9794b391"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/serial.txt",
+      "bytes": 2488,
+      "sha256": "4947ec3d51b84fd184ad3bd71ae1766d611938efebb445c380466a7938e19cec"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/recheck-report.jsonl",
+      "bytes": 1373,
+      "sha256": "fe4f8abcead966f618401825daa0604a386484e1bc2dbc1292a0b31f35540000"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/recheck-report.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/source-inputs.json",
+      "bytes": 380403,
+      "sha256": "21cf00f9ef659b93affd976c9954af6c9c2bcd3c11eec07719d8fabd7bf26cb0"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/trial/summary.json",
+      "bytes": 14485,
+      "sha256": "f9fc9d01fbb469d3821717418afb1ae15a44b1480d927f2a5772b8b111228995"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-pr/verified-capture.json",
+      "bytes": 2919,
+      "sha256": "1790de8535ecfafe832ce38e04d27da64509518f0e9b9d54eba37abe4c0885f7"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/decoded-grant.json",
+      "bytes": 1201,
+      "sha256": "618070d1320c32358b872feb072af802a70c80886e4bbfef8c7df0452bc8b445"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/failure-disks.json",
+      "bytes": 529,
+      "sha256": "8cc7a312a5191a1ad47bab84a7b277f86ff3079b292fcaeb280e4fa21f9e7dfe"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/job-149160699145.log",
+      "bytes": 384381,
+      "sha256": "a571c991804dea139ec07bd9d9d7638cffed706f525229afac0926245358b780"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/range-extraction.json",
+      "bytes": 5972,
+      "sha256": "a9df2d9167523f98b8f451aa0ab3ffe8b0009bb20e1f434428eea1210ca0c7ee"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/tools/driver.log",
+      "bytes": 15285,
+      "sha256": "3b84c21f68ff57fc933ad864f53b041d7baf5beeb8b29defde77fc8b657e3dd5"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c8d9bce6f2b5eec289f446d2a64dd9d180c042e4b30015a7cc46c6d7f68f8426"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "d23c5947ef81e012fc5de92088e9f78b11ee0447ed9fd8b3fd26b4e25997adc5"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "05648687753ec491fcd926403f25bce8a661f010b7a823c574df1374a39587ed"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "4db1380f4a464cedcec6f5a74e1620f8e809c6eab2848bf4706e9afcce0b220c"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/fixture/prepare.json",
+      "bytes": 11457,
+      "sha256": "6eff520128049a1af448bbbdd5090b336c5d0d4e2ecd98a087a3502c2a564d28"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "a8237733e8774a58316ec717d78ef5a1d0dd5fcf43f5fbba44656a2d2537b740"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/native-parallel.bin",
+      "bytes": 96,
+      "sha256": "7a36a1ac6fbaec90dc6c379f123ed729a6514a146925fc8000a59c9a815bdd23"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "e26bcfba4f95f7a5963b05faf45fc8b73b09cc3aa96ce591cb7c54d8d7030e6a"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/qmp.jsonl",
+      "bytes": 144563,
+      "sha256": "03825df947f84c484bb4db620a7050aea313ad92af9254c7579d07527ea2cb4c"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "9c8bffb1bea746c5f889ba6c87c1ed5b964bcea1b5c9957975e2181e6e8368da"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "9c8bffb1bea746c5f889ba6c87c1ed5b964bcea1b5c9957975e2181e6e8368da"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/run.json",
+      "bytes": 13773,
+      "sha256": "4093dd5d5a0eb02276f0c15e2c1a9a4f85d068569bb92ff28d6084ea18d8e9f0"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/serial.bin",
+      "bytes": 4004,
+      "sha256": "8d49306b93b9cc64bbbbc178a36effa4692320bfbf8809f62d05578e8535f4fb"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/serial.txt",
+      "bytes": 2492,
+      "sha256": "3803d007822afd31baa46b9c8faa97c6c5fd0001c550ebf0b13abf6ebf479d91"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/source-inputs.json",
+      "bytes": 380403,
+      "sha256": "21cf00f9ef659b93affd976c9954af6c9c2bcd3c11eec07719d8fabd7bf26cb0"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/trial/summary.json",
+      "bytes": 15285,
+      "sha256": "3b84c21f68ff57fc933ad864f53b041d7baf5beeb8b29defde77fc8b657e3dd5"
+    },
+    {
+      "path": "ci-triage-8690ce65-fork-vm-push/verified-capture.json",
+      "bytes": 4507,
+      "sha256": "8041ee6edc06748d567500d361d44541b1137b16e007e3cecb494f1fd7bf6757"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-errno-domain-correction.json",
+      "bytes": 1647,
+      "sha256": "c806aa1214e32c1e3128d55710a9920bcde4e409ed7d3232afad200d5f96cad8"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/failure-disks.json",
+      "bytes": 529,
+      "sha256": "f06f8127339d04007a718270188e0d260a522ac8e5ff2c83e9318926f8faa91b"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/range-extraction.json",
+      "bytes": 4846,
+      "sha256": "9c04664ed9f2f7c2e9147050e4ddc50268fe5d51a54b5a1b50a7e7ae863d6516"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/tools/driver.log",
+      "bytes": 15343,
+      "sha256": "1f812b6e29f024369c3e91db508de9c07934e6039732740fdfe9a81cabf24b76"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c8d9bce6f2b5eec289f446d2a64dd9d180c042e4b30015a7cc46c6d7f68f8426"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/triage.json",
+      "bytes": 1051,
+      "sha256": "eea7dacc979bb2d03a45cd3ee288a71b6a0e69bd8699729b21130eb68a4612a9"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/fixture/prepare.json",
+      "bytes": 10599,
+      "sha256": "6968f9fca40adce2aeac037cff3ca1d25bdec84143ecc21f559c3b0e0fdf0aef"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/native-jit-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/native-jit.bin",
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/qmp.jsonl",
+      "bytes": 34751,
+      "sha256": "a4c9e41e012a7245add6b5712507bcf31643144c20c7d2e93aac33fbf47a4ef7"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/run.json",
+      "bytes": 13422,
+      "sha256": "2682c7585de9634de8412faf6e2589b1f82af468d10d3cf40dacd5a2c7526e56"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/serial.bin",
+      "bytes": 1722,
+      "sha256": "15dc3f47204aa87b7ae97451365a4b29df6cbf9be15ec1b10a8890bc41c0fc6e"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/serial.txt",
+      "bytes": 1074,
+      "sha256": "8151cf26df499c7556cfa44f0f7dc4de73b8d1bfb933eaa2064fb37ddd28d767"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/source-inputs.json",
+      "bytes": 380403,
+      "sha256": "21cf00f9ef659b93affd976c9954af6c9c2bcd3c11eec07719d8fabd7bf26cb0"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-push/trial/summary.json",
+      "bytes": 15343,
+      "sha256": "1f812b6e29f024369c3e91db508de9c07934e6039732740fdfe9a81cabf24b76"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/decoded-grant.json",
+      "bytes": 1200,
+      "sha256": "b4a1520b89a7a1b06af684c64e673140f6ec30f9ab2c1e498a9fa71faebde2c1"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/failure-disks.json",
+      "bytes": 529,
+      "sha256": "f06f8127339d04007a718270188e0d260a522ac8e5ff2c83e9318926f8faa91b"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/range-extraction.json",
+      "bytes": 5969,
+      "sha256": "bb2dd9cdec52ad078f582a9c823d87f72789437dc67ba21b49f542ec38a5ae4e"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/tools/driver.log",
+      "bytes": 15542,
+      "sha256": "4b527138cf0dad09f059df8d55876e94a30bf902d4b311086cfa6e95e9475ffd"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c8d9bce6f2b5eec289f446d2a64dd9d180c042e4b30015a7cc46c6d7f68f8426"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "814d43d14c7822ff11d17c1f2744946f824faea36195d4f032dfea27b4c8f8a3"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "79669d11fbec74cf4be1a1ee711611ba5efa91415a66bb869a769de19a19540f"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "881f7d6871b3737ffd5128e284dcbfa0025e3ac96fad9326e4c9b0b6229c98f3"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/fixture/prepare.json",
+      "bytes": 10789,
+      "sha256": "d06f882c5c6d55e2395cc95cffd03d9f88d03f2d7bfb7de9c7149a4000913f95"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/native-jit-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/native-jit.bin",
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/qmp.jsonl",
+      "bytes": 58814,
+      "sha256": "6bb37e0d5265eb2d9d28bd7f2c708b9e3af3a9db8b56c79c3643b8181491c178"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/run.json",
+      "bytes": 13590,
+      "sha256": "f9210868c83d8fdac386a1563d37b3576b9d92c5cb9097a29f6563c4344b88bf"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/serial.bin",
+      "bytes": 1576,
+      "sha256": "4f0ad5cff0f88e976b76fe5a879ff08e5698244969a1e35568103e2f3854df3f"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/serial.txt",
+      "bytes": 982,
+      "sha256": "670b0d52bc69f3d90cd2349800450b38068b793bcc187b94f4ce263f4d8b84ed"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/source-inputs.json",
+      "bytes": 380403,
+      "sha256": "21cf00f9ef659b93affd976c9954af6c9c2bcd3c11eec07719d8fabd7bf26cb0"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/trial/summary.json",
+      "bytes": 15542,
+      "sha256": "4b527138cf0dad09f059df8d55876e94a30bf902d4b311086cfa6e95e9475ffd"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-pr/verified-capture.json",
+      "bytes": 4659,
+      "sha256": "9b9c0e5593f302f70f6d7389dfe29b82f3d7ad027f9cd17d310c1b34bbc6ec7b"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/decoded-grant.json",
+      "bytes": 1200,
+      "sha256": "5e947d9143be9231e29693f781ef86c8f3f34a811557be04440054ae47a966df"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/range-extraction.json",
+      "bytes": 6247,
+      "sha256": "b769c80e38e75c97780c666fcc08dc4d91742c3fb6dfb2e251b4c86a22c822f1"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/tools/driver.log",
+      "bytes": 14645,
+      "sha256": "8e41af123c5063a9c1579926d6daae388934bcce1a8a4b9fb18aa1312defa571"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c8d9bce6f2b5eec289f446d2a64dd9d180c042e4b30015a7cc46c6d7f68f8426"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "814d43d14c7822ff11d17c1f2744946f824faea36195d4f032dfea27b4c8f8a3"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "79669d11fbec74cf4be1a1ee711611ba5efa91415a66bb869a769de19a19540f"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "881f7d6871b3737ffd5128e284dcbfa0025e3ac96fad9326e4c9b0b6229c98f3"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/fixture/prepare.json",
+      "bytes": 10789,
+      "sha256": "86c2f5487fc7ee0bc128bb975007664da9371536bfc0e28fa6643f79d3a51898"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "9dd3e19d815e91d1f0a92349b54f77bff3cba4be3ebee0266163f5e5caf80c22"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/native-jit-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "77a4e61def1342cfbc451b5848e31a4857900b63687aceec6f401cb0a16be11d"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/native-jit.bin",
+      "bytes": 128,
+      "sha256": "754c8670fe8b765c46746fb4ebb737b91c2c96093bcec3817e9c5a40459d0dcd"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/qmp.jsonl",
+      "bytes": 122182,
+      "sha256": "7f4ba9e37abd2ec9c78cdbf4daecb83ece71fd60c09fccfef5499a2db1f11f17"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "915629dca03a3d8865ce58a161dc5dd93f404ff342331c9a45afcbaaf792c500"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "915629dca03a3d8865ce58a161dc5dd93f404ff342331c9a45afcbaaf792c500"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/run.json",
+      "bytes": 11009,
+      "sha256": "dc669ec0d715a31ba44c42a61d7348dc2ff1bd9ad634ee75b74b178676f59470"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/serial.bin",
+      "bytes": 4003,
+      "sha256": "a0ebd08bedbaf1690aad7ab19d105bb006421e881c0e50a8477c81cc05b6c615"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/serial.txt",
+      "bytes": 2491,
+      "sha256": "ec7e0999d4a0f21fd2ff695a03104541a4e2a6680a9fe188fe53dddf61c5d649"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/recheck-report.jsonl",
+      "bytes": 1622,
+      "sha256": "57af70c0ba428e7b9e064efe8a8ea5717292979fc2cbafc5cd94c334fb338bf8"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/recheck-report.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/source-inputs.json",
+      "bytes": 380403,
+      "sha256": "21cf00f9ef659b93affd976c9954af6c9c2bcd3c11eec07719d8fabd7bf26cb0"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/trial/summary.json",
+      "bytes": 14645,
+      "sha256": "8e41af123c5063a9c1579926d6daae388934bcce1a8a4b9fb18aa1312defa571"
+    },
+    {
+      "path": "ci-triage-8690ce65-jit-tombstone-push/verified-capture.json",
+      "bytes": 3144,
+      "sha256": "2a4579451f37d916cbfba16734cb0b38aee2644841c8294152e88dc9585cd272"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/range-extraction.json",
+      "bytes": 5657,
+      "sha256": "0dc7aa10555b129a43db4bed319d04b3bf29ab893da08c74b7b57447aee373d0"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/tools/driver.log",
+      "bytes": 15402,
+      "sha256": "c683b67b739fcebaaa0a5155a2986a1004c06c7282cf841b5de142349b74fefb"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c8d9bce6f2b5eec289f446d2a64dd9d180c042e4b30015a7cc46c6d7f68f8426"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/fixture/prepare.json",
+      "bytes": 11252,
+      "sha256": "e030a0b14eedc8034b4adf9de4315302de4599222543a2d6ee3f36cce11a0bf7"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "93df63506d976a197016679a53c1ed792a5dc8479b82149c2200d65f824222cf"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/native-jit-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "a14f128a7216660b38ebeb002623ce8dab2c8848011321dc0d62c9807a56d55a"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/native-jit.bin",
+      "bytes": 128,
+      "sha256": "4866233e0d72ce4561fecdbd35d52fd893e4df4345c89ada6756d98e253be495"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/native-parallel.bin",
+      "bytes": 96,
+      "sha256": "fbdd2bc4d7080471557de63d3c9671a48b844d46df086881311005317612ebb7"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "3fbbefe0ccd51bc6d31d51b12dcadf5655318014705269d5361d1eece57b56ce"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/qmp.jsonl",
+      "bytes": 97047,
+      "sha256": "e65e3782ad5a55eb19f2fe116441d0df7e6c423fe46ba945bc317123dc963d06"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "5bdd6040aa7437078b80c59af1cca1b83e89d12586531562041810e5819a3726"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "5bdd6040aa7437078b80c59af1cca1b83e89d12586531562041810e5819a3726"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/run.json",
+      "bytes": 12290,
+      "sha256": "7a260225f9712bdadc16db4c670535321fa0c91959ae8327720a1b7d1844e631"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/serial.bin",
+      "bytes": 4000,
+      "sha256": "d71bdcd167189fe527163816b2d85495a447803c2f779bf076cb22c2000971a1"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/serial.txt",
+      "bytes": 2488,
+      "sha256": "aadc1deb73239556d494848d2ea1799d421867cf11f7331cf963a86ea453004d"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/recheck-report.jsonl",
+      "bytes": 2440,
+      "sha256": "5c49b28075bca8209486cdfaef9a3a53611b94420d686a3d21adfce925f2834d"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/recheck-report.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/source-inputs.json",
+      "bytes": 380403,
+      "sha256": "21cf00f9ef659b93affd976c9954af6c9c2bcd3c11eec07719d8fabd7bf26cb0"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/trial/summary.json",
+      "bytes": 15402,
+      "sha256": "c683b67b739fcebaaa0a5155a2986a1004c06c7282cf841b5de142349b74fefb"
+    },
+    {
+      "path": "ci-triage-8690ce65-parallel-push/verified-capture.json",
+      "bytes": 2268,
+      "sha256": "4f5aba95272e9553807a9ae50c66536f16d5bc9fe9ec451f4eaa88170947c124"
+    },
+    {
+      "path": "ci-triage-8690ce65-provider-dynamic-push/job-149160699154.log",
+      "bytes": 61288,
+      "sha256": "9c43912070f4f735a020f1243485929da987c207e3309ab439de4c31d32a68f4"
+    },
+    {
+      "path": "ci-triage-8690ce65-provider-dynamic-push/one-job-retry.json",
+      "bytes": 345,
+      "sha256": "50c1ac0e8bc158b80912a16aa2e34eb98c2f3bab2c4b58d69fa29c84e24947bc"
+    },
+    {
+      "path": "ci-triage-8690ce65-provider-dynamic-push/triage.json",
+      "bytes": 698,
+      "sha256": "34577d272946a3cf16a141c00cdc2c7aaa9f944e98ef8ae91fa0c3ba6c042e46"
+    },
+    {
+      "path": "shared-vm-pool-draft/arena-vm-pool-checkpoint.json",
+      "bytes": 3610,
+      "sha256": "03b0ef5a8959ad35d99a9c3bfcaf8d57b70eac21b73250516be7e0d6dfe4027b"
+    }
+  ],
+  "main_v10_build": "NOT_STARTED",
+  "main_source_rebind": "NOT_STARTED_2_PINS_STALE",
+  "chromium_content_shell": "NOT_RUN",
+  "checkpoint_documents": [
+    {
+      "file": "evidence.tar.gz",
+      "sha256": "abeb6842fdf2d96b076c4fabb3113dcd89a1d89055a1e3ece5b847e3ecc378a2",
+      "bytes": 1289579
+    },
+    {
+      "file": "ci-posix-checkpoint-20261210.json",
+      "sha256": "78d4b6dcf262439144a17704eec2af396a8d2b960c3d63ec6b641bbffcaddefe",
+      "bytes": 41114
+    },
+    {
+      "file": "vm-pool-CHECKPOINT.md",
+      "sha256": "a9e0c2146b34f6c0a7b8a8479e18cce581c98e00231de140fbf83363d147c1f2",
+      "bytes": 16066
+    },
+    {
+      "file": "IMPLEMENTATION-CHECKPOINT.json",
+      "sha256": "615343a85a99ad63f64b9b261977fdb6e863067c5eafc71467bd5cfb78a994d3",
+      "bytes": 9092
+    },
+    {
+      "file": "arena-vm-pool-checkpoint.json",
+      "sha256": "03b0ef5a8959ad35d99a9c3bfcaf8d57b70eac21b73250516be7e0d6dfe4027b",
+      "bytes": 3610
+    },
+    {
+      "file": "arena-wip.patch.gz",
+      "sha256": "9a5440649da705142441082f1397095fcc9af356ead29b8efbc2644164b45107",
+      "bytes": 88892
+    },
+    {
+      "file": "README.md",
+      "sha256": "360db3533c43bdabaf649278400577c4049bd171ea478bf5bce7ed75992c274d",
+      "bytes": 13376
+    },
+    {
+      "file": "vm-pool-CHECKPOINT-INDEX.json",
+      "sha256": "14533eaa2883ee6578e4675aee22f191218b3b8960f8e7cd360b5a8e5df003aa",
+      "bytes": 1794
+    }
+  ]
+}

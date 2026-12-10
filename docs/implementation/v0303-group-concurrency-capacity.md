@@ -178,7 +178,9 @@ fork-vm 的原始 D01 诊断为预留 `2,000,000 ns`、实际 `2,097,847 ns`，
 
 ### 页表校验工作量
 
-jit-tombstone 的历史 `LAST_VM_JIT_ERROR` 曾记录 stage 4 `Auth(-13)`，
+jit-tombstone 的历史 `LAST_VM_JIT_ERROR` 曾记录 stage 4 原生 RPC `Again(-13)`，
+先前分析把该数值误标为 Auth；实际 `control_rpc_v1::Error::Auth` 是 `-1`，
+不能将这份原生 RPC 诊断按 Linux errno 解释。
 记录耗时为 `2,185,904 ns`，进入时剩余 deadline 为 `1,095,891 ns`。
 第三轮复核纠正了先前将此记录当作终止点的推断：第二、三轮的完整报告均有
 `begin_completed=1`、`last_completed_request=3`，说明 BeginWrite 随后完成，

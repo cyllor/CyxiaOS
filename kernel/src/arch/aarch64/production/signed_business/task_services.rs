@@ -1364,6 +1364,8 @@ impl Group {
             .as_mut()
             .expect("retired child has an exact admission receipt");
         task.terminal = Some((code, now));
+        #[cfg(feature = "v0303-native-owner-trial")]
+        native_runtime::observe_child_terminal(self.child.actor,code,now);
         // SAFETY: this is the same sole D02 constructor and retirement owner.
         unsafe { &mut *addr_of_mut!(D02) }
             .exited(self.child.actor, now, || Ok(()))

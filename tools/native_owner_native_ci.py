@@ -56,6 +56,16 @@ JIT_DIAGNOSTIC_FIELDS = ("magic", "request_id", "session_id", "wire_command", "s
 ADMISSION_DIAGNOSTIC_MAGIC = 0x43595841444D3131
 ADMISSION_DIAGNOSTIC_FIELDS = ("magic", "request_id", "actor_id", "actor_generation",
                                "stage", "error_domain", "raw_error", "custody_mask", "at_ns")
+WAIT_DIAGNOSTIC_MAGIC = 0x4359585741495431
+WAIT_DIAGNOSTIC_FIELDS = (
+    "magic", "version", "sequence_begin", "valid_mask", "stage", "wait_serial",
+    "terminal_actor", "terminal_generation", "terminal_code", "terminal_at_ns",
+    "wait_actor", "wait_generation", "expected_child", "expected_child_generation",
+    "requested_pid", "status_pointer", "options", "immediate_kind", "immediate_value",
+    "probe_stage", "probe_kind", "probe_errno", "wake_value", "delivered_value",
+    "delivered_actor", "delivered_generation", "delivered_status_pointer",
+    "copies_completed", "copy_retry_errno", "copy_retained", "copy_permanent_errno", "sequence_end",
+)
 JIT_SVCS = (29, 29, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 93)
 JIT_TOMBSTONE_SVCS = (29, 29, 29, 222, 29, 29, 29, 29, 226, 222, 215, 29, 29, 93)
 PARALLEL_SVCS = (29, 29, 220, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 98, 93, 93)
@@ -152,6 +162,74 @@ def decode_admission_diagnostic(raw):
     return result
 
 
+def decode_wait_diagnostic(raw):
+    """Decode optional wait observations without deriving a native verdict.
+
+    The last status probe may precede a successful copy and delivery. Terminal,
+    request, wake and delivery each have independent validity. Matching actor
+    generations are reported explicitly; mismatches never link two lifetimes.
+    Sequence markers detect an observed update, but this is not an atomic QMP
+    snapshot or a replacement for the protected retirement/success reports.
+    """
+    require(len(raw) == 256, "unexpected native runtime wait diagnostic extent")
+    values = struct.unpack("<32Q", raw)
+    result = {"recorded": any(values), "authoritative": False, "static_bytes": 256,
+              "selection": "WAIT_AND_CHILD_OBSERVATIONS", "atomic_snapshot": False}
+    if not any(values):
+        return result
+    row = dict(zip(WAIT_DIAGNOSTIC_FIELDS, values, strict=True))
+    require(row["magic"] == WAIT_DIAGNOSTIC_MAGIC and row["version"] == 1,
+            "unrecognized native runtime wait diagnostic header")
+    require(row["sequence_begin"] == row["sequence_end"] and row["sequence_begin"] % 2 == 0,
+            "native runtime wait diagnostic sampled an incomplete update")
+    for field in ("terminal_code", "requested_pid", "immediate_value", "probe_errno", "wake_value", "delivered_value"):
+        if row[field] >= 1 << 63:
+            row[field] -= 1 << 64
+    valid = {name: bool(row["valid_mask"] & bit) for name, bit in (
+        ("terminal", 1), ("request", 2), ("immediate", 4), ("probe", 8), ("wake", 16), ("delivered", 32))}
+    result.update(raw_fields=row, validity=valid, unknown_valid_bits=row["valid_mask"] & ~63,
+                  sequence_markers_match=True)
+    result["stage_name"] = {1: "wait_request", 2: "immediate_result", 3: "status_probe",
+                            4: "wake_result", 5: "resume_delivered", 6: "child_terminal"}.get(row["stage"], "unknown")
+    result["terminal_matches_wait_child"] = (
+        (row["terminal_actor"], row["terminal_generation"])
+        == (row["expected_child"], row["expected_child_generation"])
+        if valid["terminal"] and valid["request"] else None)
+    result["delivery_matches_wait_request"] = (
+        (row["delivered_actor"], row["delivered_generation"], row["delivered_status_pointer"])
+        == (row["wait_actor"], row["wait_generation"], row["status_pointer"])
+        if valid["delivered"] and valid["request"] else None)
+    if valid["terminal"]:
+        result["child_terminal"] = {"actor": row["terminal_actor"], "generation": row["terminal_generation"],
+                                    "code": row["terminal_code"], "at_ns": row["terminal_at_ns"]}
+    if valid["request"]:
+        result["wait_request"] = {"serial": row["wait_serial"], "actor": row["wait_actor"],
+            "generation": row["wait_generation"], "expected_child": row["expected_child"],
+            "expected_child_generation": row["expected_child_generation"], "pid": row["requested_pid"],
+            "status_pointer": row["status_pointer"], "options": row["options"]}
+        result["copyout_counts"] = {name: row[field] for name, field in (
+            ("completed", "copies_completed"), ("retry_linux_errno", "copy_retry_errno"),
+            ("retained", "copy_retained"), ("permanent_linux_errno", "copy_permanent_errno"))}
+    if valid["immediate"]:
+        kind = row["immediate_kind"]
+        result["immediate"] = {"kind": {1: "returned", 2: "pending", 3: "linux_errno", 4: "retained"}.get(kind, "unknown"),
+            "value": row["immediate_value"] if kind in (1, 3) else None,
+            "error_domain": {1: "NONE", 2: "NONE", 3: "LINUX", 4: "RUNTIME_RETENTION"}.get(kind, "unknown")}
+    if valid["probe"]:
+        kind = row["probe_kind"]
+        result["last_status_probe"] = {
+            "stage": {1: "validation", 2: "immediate_copyout", 3: "wake_copyout"}.get(row["probe_stage"], "unknown"),
+            "kind": {1: "completed", 2: "retry_linux_errno", 3: "retained", 4: "permanent_linux_errno"}.get(kind, "unknown"),
+            "error_domain": {1: "NONE", 2: "LINUX", 3: "RUNTIME_RETENTION", 4: "LINUX"}.get(kind, "unknown"),
+            "errno": row["probe_errno"] if kind in (2, 4) else None}
+    if valid["wake"]:
+        result["wake_result"] = row["wake_value"]
+    if valid["delivered"]:
+        result["delivery"] = {"actor": row["delivered_actor"], "generation": row["delivered_generation"],
+            "status_pointer": row["delivered_status_pointer"], "value": row["delivered_value"]}
+    return result
+
+
 class NativeWorkload:
     """An explicit, finite in-process workload; receipts cannot select code."""
 
@@ -160,7 +238,7 @@ class NativeWorkload:
     run_kind = "NATIVE_QEMU_PROTECTED_OWNER_EXECUTOR"
     judge_file = DRIVER
     extra_sources = (DRIVER, ROOT / "tools/native_owner_runtime_fixture.py")
-    optional_observation_reports = frozenset(("runtime-admission-diagnostic",))
+    optional_observation_reports = frozenset(("runtime-admission-diagnostic", "runtime-wait-diagnostic"))
 
     def __init__(self, case, *, target_sdk=None, cxx_sources=None):
         require(case in CASES, "unsupported native owner trial case")
@@ -213,6 +291,7 @@ class NativeWorkload:
             self.base_syscalls, self.base_request, self.minimum_faults = 1, 2, 1
         self.extra_reports["runtime-admission-diagnostic"] = (
             "V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC", 72)
+        self.extra_reports["runtime-wait-diagnostic"] = ("V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC", 256)
 
     def preparation_arguments(self):
         if self.case not in PROVIDER_CASES:
@@ -515,6 +594,11 @@ class NativeWorkload:
         except ValueError as error:
             admission = {"authoritative": False, "decode_error": str(error)}
         result = {"runtime_admission_last_error": admission}
+        try:
+            wait = decode_wait_diagnostic(captures.get("runtime-wait-diagnostic", b""))
+        except ValueError as error:
+            wait = {"authoritative": False, "decode_error": str(error)}
+        result["runtime_wait"] = wait
         if self.case in (*JIT_CASES, *PROVIDER_CASES, "runtime-parallel"):
             try:
                 observation = decode_jit_diagnostic(captures.get("jit-diagnostic", b""))

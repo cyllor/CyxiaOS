@@ -99,8 +99,8 @@ struct Group{
 impl Group{
     // Memory, POSIX resource readiness and clock/lock access are explicit seams.
     fn runtime_space_for(&self,index:usize)->Space{if index==0{self.owner}else{self.child}}
-    fn runtime_futex_key(&self,_:Space,_:u64,_:bool)->Result<FutexKey,()>{Ok(FutexKey{root:1})}
-    fn runtime_user_write(&self,_:Space,_:u64,_:&[u8])->Result<(),()>{Ok(())}
+    fn runtime_futex_key(&self,_:Space,_:u64,_:bool)->Result<FutexKey,RuntimeError>{Ok(FutexKey{root:1})}
+    fn runtime_user_write(&self,_:Space,_:u64,_:&[u8])->Result<(),RuntimeError>{Ok(())}
     fn runtime_cancel_wait(&mut self,index:usize,result:i64){
         self.runtime.waits[index]=None;self.runtime.wake_result[index]=Some(result);
     }

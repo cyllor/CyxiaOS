@@ -1,0 +1,143 @@
+{
+  "status": "FROZEN WIP at explicit user pause; not compile-ready; no commit/push",
+  "worktree": "/workspace/scratch/a1c55827eee0/CyxiaOS-arena",
+  "base": "2b39c6583ceab8e964fc971fc4b8b45f56bb2ccb",
+  "owner": "/root/ci_runtime",
+  "production_main_repo_untouched": true,
+  "owned_files": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+      "sha256": "74a90e4576447fbe3b249c1e2d3dfe96e875c94653cfd0b4feffcf38809421d8",
+      "untracked": false
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+      "sha256": "bf9481aa584afe70f14b0f9ef13d22d84899d1f77868769c6c6416b9568ba622",
+      "untracked": true
+    },
+    "kernel/Cargo.toml": {
+      "sha256": "58e9a75a3d329c4f3141cb1561ee427d7eb7abd82ee6a65f4042bcbf491503f6",
+      "untracked": false
+    },
+    "crates/kernel-core/Cargo.toml": {
+      "sha256": "a8f4c34dd73d5fea273473e2b9792f74e65ecd8fdd3e9c16fc67ed3ae2f4196a",
+      "untracked": false
+    },
+    "kernel/src/arch/aarch64/production/startup_catalog.rs": {
+      "sha256": "123a7190996725f94a56ee89a796f860b8134658387aa35633f6edd8aba01306",
+      "untracked": false
+    },
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner.rs": {
+      "sha256": "818ed9cf29fc142677063794d5dab3559f8be20f4bff95b3add245a2dc7d9268",
+      "untracked": false
+    },
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner/group_policy.rs": {
+      "sha256": "f5567b64299cbd7b83b3c4029f380ba251b4584646abd897faee8bcbf2ee466a",
+      "untracked": true
+    },
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner_tests.rs": {
+      "sha256": "f7adabfd4e05f1aeb668f678fd6900a364edf4fbd5ecbd15c16c4484792c4235",
+      "untracked": false
+    },
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner_group_tests.rs": {
+      "sha256": "cbfdfda73cf57569674e519d9159266a59db4d0671fc66bd485c535c9e108c6d",
+      "untracked": true
+    },
+    "tests/host/native_owner_clone_harness.rs.in": {
+      "sha256": "4b6374add9588fad3d2f35abad46293324f0d171eb20ec1565e4fd712dc3495b",
+      "untracked": false
+    },
+    "tests/host/native_owner_wake_harness.rs.in": {
+      "sha256": "1a014c4d6875cd9ecfc97896bf1464047fc5468025b8537b87cf8e63a83e9062",
+      "untracked": false
+    },
+    "tests/host/native_owner_fork_staging_harness.rs.in": {
+      "sha256": "d3bcfc1cd8b99ccb52317df2daeb9da4267231957a13021b632b148a08310a9e",
+      "untracked": false
+    },
+    "tests/host/test_native_owner_admission.py": {
+      "sha256": "ea2f9eda06afcb7c39b9ea0727a14875e89eb1053056ca79ea4caa1458dcddb3",
+      "untracked": false
+    },
+    "tests/host/test_native_owner_admission_state.py": {
+      "sha256": "dc2f221f58cb4a2b78d19587e71dfef908b77560222fa51204e3b9f13ead0ff7",
+      "untracked": false
+    },
+    "tests/host/test_native_owner_launch_custody.py": {
+      "sha256": "eea82b89dd259aa52c8c756f59d2ef746b696b31db687173a3861982d2d083bc",
+      "untracked": false
+    },
+    "tests/host/test_native_owner_runtime_lifecycle.py": {
+      "sha256": "dbf338f3720942eb18fc2947227cbf7ca32a61541a2fe182ab1040b5772bbf74",
+      "untracked": false
+    },
+    "tests/host/test_native_owner_pipe_continuation.py": {
+      "sha256": "7c1db83e33e6aa913e5c64e7d5ddd79ca693e7148c874ee8f22cf0c73db1c94d",
+      "untracked": false
+    }
+  },
+  "patch": {
+    "path": "/workspace/scratch/a1c55827eee0/three-process-arena-draft/arena-runtime-wip.patch",
+    "sha256": "de215d319242547b4612c7e2276dc3990d4d0aa51349fbdbdb56d2a87feb5996",
+    "scope": "only ci_runtime owned source/test changes, including untracked new files"
+  },
+  "verified": [
+    {
+      "stage": "two-slot process/context split",
+      "python_tests": 7,
+      "rust_tests": 54,
+      "runtime_sha256": "c7b642ea8063e218452d507b001ae9a40f318473b38d8fee33427d9aac3d48de",
+      "qualification": "host actual methods; before later cfg arena scaffolding"
+    },
+    {
+      "stage": "separate signed group policy",
+      "rust_tests": 13,
+      "new_group_tests": 5,
+      "legacy_and_profile_tests": 8,
+      "qualification": "actual-source qualifiers and strict Ed25519; delegates unchanged offline policy verifier to identified prebuilt core rlib"
+    }
+  ],
+  "test_receipts": {
+    "/workspace/scratch/a1c55827eee0/arena-runtime-split-evidence/receipt.json": "de6e5b3b6cd30a774ba9ed78faa34df1b9e9ca6e9e02e1fecee079dcacaa98ff",
+    "/workspace/scratch/a1c55827eee0/arena-group-policy-evidence/receipt.json": "781f4534ecfde561492a907df378d25a12f449e2393226fbf4a21b68a14b1696"
+  },
+  "not_verified": [
+    "current native_runtime with new arena cfg scaffolding",
+    "arena.rs record logic",
+    "whole arena worktree build",
+    "AArch64 build",
+    "new seed/signature generation",
+    "Guest/native Actions",
+    "three simultaneously live processes/address spaces"
+  ],
+  "known_incomplete_compilation": [
+    "runtime_select references runtime_arena() and runtime_checked_context() that are not implemented",
+    "native_runtime::prepare new-feature root_key parameter is not supplied by task_services::prepare",
+    "ContextKey/ProcessKey visibility in arena.rs currently pub(super) may not support re-export to task_services; reconcile pub(in super::super)",
+    "Group still stores vm::Vm and legacy owner/child/Linux singletons; binding has changed Vm to a scoped view and introduced VmPool, so the common Group VM consumer migration is pending",
+    "new production qualifier signature dispatch has not had an AArch64/full-kernel compile; core policy verified in bounded host harness"
+  ],
+  "interfaces": {
+    "vm_key": "task_vm::AddressSpaceKey private slot:u16/generation:u64; only VmPool mints, registry incarnation remains distinct",
+    "pool": "prepare_in_place(storage,root,grant,boot_epoch); root_key(); reserve_key(); space(key); binding(key); with_space(key,FnOnce(&mut Vm)->Result); install_space(key,Space,Option<Registration>,&mut Option<RootLease>,owned_pages); set_registration; bind_group_policy",
+    "fork": "pool owns ForkJob[2]; source,dest,request,full [u8;32] digest,absolute deadline for start/copy; retire_step only VM debt, finalizer releases root",
+    "registry": "reserve_runtime(actor,boot_epoch)->RuntimeReservation; complete_runtime(reservation,RootToken)->PreparedRegistration; with_prepared; publish_runtime only after FD/endpoint/D02; begin_close->FinalizerToken; with_finalizer; finish_retirement(token,RootRetired)",
+    "policy": "VerifiedNativeOwnerRuntime::group_policy()->Option<VerifiedGroupPolicy>; role(u8)->Option<VerifiedRole>; vm_quota()->VerifiedGroupVmQuota in security::startup_catalog_v0199::native_owner::group_policy"
+  },
+  "next_steps": [
+    "merge main wait custody fix and latest diagnostics through the ProcessRuntime/ContextRuntime field map; do not overwrite newer main source",
+    "coordinate root/binding frozen API then connect Group VmPool in-place prepare and legacy child slot install; fix known missing helpers and key visibility",
+    "replace selectors/dispatch with full ContextKey->ProcessKey->AddressSpaceKey validation; no bare slot authorization and no Group reference crossing EL0",
+    "implement ordinary child allocation/root preparation/FD setup/Linux Process/explicit per-role policy/D02 custody and publication, with original caller+request+digest",
+    "change outer worker observe and retire callbacks to pass actual dispatch ObjectKey; loan and restore exact contexts under metadata guard and retain real stop/ACK debts",
+    "generalize pending waits/VM/JIT/native endpoint/replay lanes/exit/exec/retirement and generation-safe reuse; per-process close must not kill ordinary descendants or lose debt",
+    "measure actual AArch64 layouts and shared accounting before final enablement; fixed roots15+dynamic113=128, aggregate OFD32 and 512KiB metadata cap unchanged",
+    "run meaningful actual-source regressions, then root-controlled full build/native Actions; no capacity or Chromium PASS claim from preparation tests"
+  ],
+  "notes": [
+    "Runtime ProcessRuntime currently has Option<linux_process::Process> in each of 3 rows; root row None still occupies storage. Deduplicate or measure within metadata cap rather than assuming provisional budget.",
+    "ProcessRecord::retired/release are lifecycle primitives only; no real root retirement proof caller is wired yet. Do not call them based on booleans/timeouts.",
+    "Current three-slot counts and root record initialization do not implement child process allocation or dispatch.",
+    "No edits were made by ci_runtime to task_services.rs, parallel.rs, linux_process.rs, native_owner.rs endpoint, or signed_business.rs during this WIP stage. Their required migrations remain pending.",
+    "Old native-owner-metadata-v1 OpenDescriptions capacity32 is shared. New group does not multiply it to48; signed logical fds16/process does not promise48 distinct OFDs.",
+    "Prior design draft remains at three-process-arena-draft/DESIGN.md and CALLER_WIRING.md; preserve generator make-preparatory-patch.py for structural rebase."
+  ]
+}
