@@ -3,6 +3,7 @@
 use super::group_custody::Custody;
 use super::*;
 
+#[path = "parallel/child_failure.rs"]
 mod child_failure;
 
 #[cfg(feature = "v0303-group-arena-trial")]

@@ -94,7 +94,7 @@ def harness_source():
         "fn region(", "fn retry(", "fn record(", "fn active_pages(",
         "fn reserve_receipt(", "fn reserve_completion(", "fn available(", "fn choose(",
         "fn cancel_memory_without_custody(",
-        "fn subject(", "fn browser_trial(", "fn usage(", "fn preflight_budget(",
+        "fn subject(", "fn browser_trial(", "fn usage(", "fn usage_observing(", "fn preflight_budget(",
         "fn asid(", "fn live(", "pub(super) fn observe_enter(", "pub(super) fn observe_stopped(", "fn acknowledge_targets(",
         "fn begin_execution_fence(", "fn finish_execution_fence(", "fn cancel_unpublished_execution_fence(",
         "fn completion_runs(", "fn check_mapping_range(", "fn reserve_owned(",

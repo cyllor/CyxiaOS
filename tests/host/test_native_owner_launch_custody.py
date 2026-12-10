@@ -162,6 +162,12 @@ impl Group {
         self.runtime.child.as_ref().map(|_| (self.child.actor,self.runtime_child_session_id(),1))
     }
     fn runtime_authenticate(&self, root: u64) -> bool { self.linux.authenticate_stop(self.owner, root) }
+    fn runtime_validate_write(&self, _:Space, _:u64, _:usize)->Result<(),RuntimeError>{
+        panic!("unaccepted input is outside this accepted-launch seam")
+    }
+    fn owner_accept_message(&mut self,_:&mut user::Context,_:u64,_:u64,_:&mut Message)->Option<RunState>{
+        panic!("unaccepted input is outside this accepted-launch seam")
+    }
     fn owner_copy_out(&self, address: u64, message: &Message) -> Result<(), Errno> {
         *self.output.borrow_mut() = Some((address, *message)); Ok(())
     }
@@ -231,7 +237,8 @@ fn start_private(group: &mut Group) -> user::Context {
     assert_eq!(group.owner_launch(&mut message, &saved), Ok(true));
     let root = group.owner.root() | u64::from(group.owner.asid) << 48;
     group.native_owner.pending = Some(Pending { message, context: saved, actor: group.owner.actor,
-        root, vm_key: 0, space: Some(vm::enrolled_key()), session: group.runtime_session_id(), completed: false });
+        root, vm_key: 0, space: Some(vm::enrolled_key()), session: group.runtime_session_id(),
+        accepted: true, input_copied: true, completed: false });
     assert_eq!(group.admissions, [9]); assert!(group.receipt.is_none()); user::Context::empty()
 }
 #[test]

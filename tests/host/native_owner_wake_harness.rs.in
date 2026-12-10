@@ -59,7 +59,8 @@ mod native_owner {
             context.simd=std::array::from_fn(|i|[i as u64,!(i as u64)]);
             context.pc=0x4000;context.sp=0x8000;context.tpidr_el0=0x9000;
             self.pending=Some(Pending{message:std::array::from_fn(|i|i as u64^0xa5a5),
-                context,actor,root:0x10_0000,vm_key:0x77,space:Some(vm::enrolled_key()),session:19,completed:false});
+                context,actor,root:0x10_0000,vm_key:0x77,space:Some(vm::enrolled_key()),session:19,
+                accepted:true,input_copied:true,completed:false});
         }
         fn snapshot(&self)->Vec<u64>{
             let Some(p)=&self.pending else{return Vec::new()};
@@ -67,7 +68,7 @@ mod native_owner {
             words.extend([p.actor.id,p.actor.generation,p.root,p.vm_key]);
             words.push(u64::from(p.space.is_some()));
             words.extend(p.space.map_or([0,0],|key|[key.slot() as u64,key.generation()]));
-            words.extend([p.session,u64::from(p.completed)]);
+            words.extend([p.session,u64::from(p.accepted),u64::from(p.input_copied),u64::from(p.completed)]);
             words.extend(p.context.regs);
             words.extend([p.context.pc,p.context.status,p.context.sp,p.context.esr,p.context.far,
                 p.context.kind,p.context.tpidr_el0,p.context.fpcr,p.context.fpsr]);
@@ -76,6 +77,10 @@ mod native_owner {
         }
     }
     pub fn queued(actor:Identity)->State{let mut state=State::new();state.queue(actor);state}
+    pub fn unaccepted(actor:Identity,copied:bool)->State{
+        let mut state=queued(actor);let pending=state.pending.as_mut().unwrap();
+        pending.accepted=false;pending.input_copied=copied;pending.vm_key=0;pending.space=None;state
+    }
     pub fn snapshot(state:&State)->Vec<u64>{state.snapshot()}
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -178,15 +183,17 @@ fn peer_wake_preserves_active_parent_dispatch_and_linux_request(){
 #[test]
 fn endpoint_pending_keeps_complete_request_and_context_for_each_actor(){
     for index in 0..2{
+      for copied in [None,Some(false),Some(true)]{
         let mut g=setup();let active=start(index);
         let actor=if index==0{g.owner.actor}else{g.child.actor};
-        g.native_owner=native_owner::queued(actor);
+        g.native_owner=match copied{None=>native_owner::queued(actor),Some(copied)=>native_owner::unaccepted(actor,copied)};
         let before=native_owner::snapshot(&g.native_owner);
         g.wake();assert_active(active);assert_eq!(native_owner::snapshot(&g.native_owner),before);
         settle(active,RunState::Blocked);assert!(dispatch(index).is_none());
         g.wake();assert_eq!(native_owner::snapshot(&g.native_owner),before);
         assert!(dispatch(1-index).is_none());
         assert_eq!(dispatch(index).unwrap().thread,active.thread);
+      }
     }
 }
 

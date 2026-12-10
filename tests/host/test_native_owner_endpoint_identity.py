@@ -16,14 +16,16 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_chromium_native_vm import ROOT, block, declaration
 
 
-def source():
+def source(owner=None):
     directory = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services"
-    owner = (directory / "native_owner.rs").read_text()
+    owner = (directory / "native_owner.rs").read_text() if owner is None else owner
     pool = (directory.parent / "task_vm/pool.rs").read_text()
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     runtime = (directory / "native_runtime.rs").read_text()
+    arena = (directory / "native_runtime/arena.rs").read_text()
     replacements = {
         "// ACTUAL_CONTEXT": block(context, "pub struct Context {", True) + "\n" + block(context, "impl Context {"),
+        "// ACTUAL_ARENA_KEY": block(arena, "pub(in super::super) struct ContextKey {", True),
         "// ACTUAL_KEY": block(pool, "pub(in super::super) struct AddressSpaceKey {", True).replace("pub(in super::super)", "pub"),
         "// ACTUAL_ERROR": block(runtime, "pub(super) enum RuntimeError {", True),
         "// ACTUAL_ENDPOINT": "\n".join((
@@ -31,6 +33,7 @@ def source():
             "type Message=[u64;WORDS];",
             *(block(owner, marker) for marker in ("struct Pending {", "pub(super) struct State {", "impl State {", "fn bytes(", "fn bytes_mut(", "fn failure(")),
             "impl Group {", block(owner, "pub(super) fn native_owner_call("),
+            *(block(owner, marker) for marker in ("fn owner_retain_input(", "fn owner_accept_message(") if marker in owner),
             block(owner, "pub(super) fn resume_native_owner("), "}",
         )),
     }
@@ -52,23 +55,24 @@ class NativeOwnerEndpointIdentityTests(unittest.TestCase):
             ("ignore-pending-space", ignored, "changed_space_kind_or_generation_cannot_resume", 101),
             ("consume-pending-on-busy", consumed, "busy_identity_validation_retains_the_original_request", 101),
         )
-        for name, selected, case, expected in variants:
-            with self.subTest(variant=name), tempfile.TemporaryDirectory(prefix="cyx-endpoint-identity-") as folder:
-                if name != "actual":
-                    self.assertNotEqual(selected, actual)
-                folder = Path(folder)
-                path, binary = folder / "endpoint.rs", folder / "endpoint"
-                path.write_text(selected)
-                compiled = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-                    str(path), "-o", str(binary)], text=True, capture_output=True, timeout=60)
-                self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
-                command = [str(binary), "--test-threads=1", "--nocapture"]
-                if case:
-                    command += ["--exact", "endpoint::tests::" + case]
-                ran = subprocess.run(command, text=True, capture_output=True, timeout=30)
-                self.assertEqual(ran.returncode, expected, ran.stdout + ran.stderr)
-                self.assertIn("test result: ok" if expected == 0 else "1 failed", ran.stdout)
-                print(ran.stdout if expected == 0 else f"negative-control {name}: observed expected exit {expected}")
+        for profile, cfg in (("legacy", []), ("arena", ["--cfg", 'feature="v0303-group-arena-trial"'])):
+            for name, selected, case, expected in variants:
+                with self.subTest(profile=profile,variant=name), tempfile.TemporaryDirectory(prefix="cyx-endpoint-identity-") as folder:
+                    if name != "actual":
+                        self.assertNotEqual(selected, actual)
+                    folder = Path(folder)
+                    path, binary = folder / "endpoint.rs", folder / "endpoint"
+                    path.write_text(selected)
+                    compiled = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                        str(path), "-o", str(binary), *cfg], text=True, capture_output=True, timeout=60)
+                    self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+                    command = [str(binary), "--test-threads=1", "--nocapture"]
+                    if case:
+                        command += ["--exact", "endpoint::tests::" + case]
+                    ran = subprocess.run(command, text=True, capture_output=True, timeout=30)
+                    self.assertEqual(ran.returncode, expected, ran.stdout + ran.stderr)
+                    self.assertIn("test result: ok" if expected == 0 else "1 failed", ran.stdout)
+                    print(f"profile={profile}\n"+(ran.stdout if expected == 0 else f"negative-control {name}: observed expected exit {expected}"))
 
 
 if __name__ == "__main__":

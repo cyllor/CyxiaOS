@@ -20,6 +20,9 @@ struct Pending {
     root: u64, vm_key: u64, space: Option<vm::AddressSpaceKey>, session: u64,
     #[cfg(feature="v0303-group-arena-trial")]
     caller: Option<native_runtime::ContextKey>,
+    // Before acceptance, None is unvalidated, never a fixed-child proof.
+    // A complete input snapshot survives subsequent validation contention.
+    accepted: bool, input_copied: bool,
     completed: bool,
 }
 pub(super) struct State { last_request: [u64; LANES], last_session: [u64; LANES], actors: [Option<Identity>;LANES], pending: Option<Pending> }
@@ -115,6 +118,33 @@ impl Group {
     ) -> Option<RunState> {
         if !self.native_owner.pending_for(self.runtime_current_actor()) { return None; }
         let mut pending = self.native_owner.pending.take().unwrap();
+        let exact = self.runtime_current_actor()==pending.actor
+            && self.runtime_session_id()==pending.session;
+        #[cfg(feature="v0303-group-arena-trial")]
+        let exact=exact && pending.caller==self.runtime_current_context_key();
+        if !exact || !self.runtime_authenticate(pending.root) || !is_live_epoch(pending.actor.generation) {
+            self.native_owner.pending = Some(pending); return Some(RunState::Exited);
+        }
+        if !pending.accepted {
+            if pending.input_copied {
+                match self.runtime_validate_write(self.runtime_current_space(),pending.context.regs[2],BYTES) {
+                    Ok(()) => (),
+                    Err(RuntimeError::Retained | RuntimeError::Rejected(-11)) => {
+                        self.native_owner.pending=Some(pending);return Some(RunState::Blocked);
+                    }
+                    Err(_) => {
+                        *context=pending.context;context.regs[0]=(-14i64) as u64;
+                        return Some(RunState::Runnable);
+                    }
+                }
+                *context=pending.context;
+                return self.owner_accept_message(context,pending.root,deadline_ns,&mut pending.message);
+            }
+            // No complete message has been accepted. Re-read only through
+            // the original authenticated stopped Context and user pointer.
+            *context=pending.context;
+            return self.native_owner_call(context,pending.root,deadline_ns);
+        }
         // A legacy fixed child has no pool slot. Its exact sealed identity is
         // checked again; a transient validation never consumes its request.
         let space_exact = match self.runtime_endpoint_space(self.runtime_current_space()) {
@@ -125,12 +155,7 @@ impl Group {
             }
             Err(_) => false,
         };
-        let exact = self.runtime_current_actor()==pending.actor
-            && self.runtime_session_id()==pending.session
-            && space_exact;
-        #[cfg(feature="v0303-group-arena-trial")]
-        let exact=exact && pending.caller==self.runtime_current_context_key();
-        if !exact || !self.runtime_authenticate(pending.root) || !is_live_epoch(pending.actor.generation) {
+        if !space_exact {
             self.native_owner.pending = Some(pending); return Some(RunState::Exited);
         }
         let execution=if pending.completed {Ok(false)}else{
@@ -295,9 +320,32 @@ impl Group {
         let space = self.runtime_current_space();
         let input = self.runtime_copy_in(context.regs[2], bytes_mut(&mut message));
         let output = self.runtime_validate_write(space,context.regs[2],BYTES);
-        if input.is_err() || output.is_err() {
+        if matches!(input,Err(RuntimeError::Rejected(code)) if code != -11)
+            || matches!(output,Err(RuntimeError::Rejected(code)) if code != -11) {
             context.regs[0] = (-14i64) as u64; return Some(RunState::Runnable);
         }
+        if input.is_err() || output.is_err() {
+            return self.owner_retain_input(context,captured_root,&message,input.is_ok());
+        }
+        self.owner_accept_message(context,captured_root,deadline_ns,&mut message)
+    }
+    fn owner_retain_input(&mut self,context:&mut user::Context,captured_root:u64,
+        message:&Message,input_copied:bool,
+    )->Option<RunState>{
+        let actor=self.runtime_current_actor();let session=self.runtime_session_id();
+        #[cfg(feature="v0303-group-arena-trial")]
+        let caller=self.runtime_current_context_key();
+        self.native_owner.pending=Some(Pending{message:*message,actor,root:captured_root,
+            vm_key:0,space:None,session,
+            #[cfg(feature="v0303-group-arena-trial")] caller,
+            accepted:false,input_copied,completed:false,
+            context:core::mem::replace(context,user::Context::empty())});
+        Some(RunState::Blocked)
+    }
+    fn owner_accept_message(&mut self,context:&mut user::Context,captured_root:u64,
+        deadline_ns:u64,message:&mut Message,
+    )->Option<RunState>{
+        let space=self.runtime_current_space();
         let actor = self.runtime_current_actor();
         let slot = self.runtime_replay_slot(actor).unwrap_or_else(||fatal(BUSINESS_FAULT));
         let session = self.runtime_session_id();
@@ -311,10 +359,10 @@ impl Group {
             || message[13] != 0 || message[14] != 0 || message[21] != 0
             || message[15] > (BYTES - PAYLOAD) as u64 || message[29..32] != [0;3]
             || (message[2] != 3 && message[15] != 0)
-            || (message[2] != 1 && !self.owner_message_authenticated(&message))
+            || (message[2] != 1 && !self.owner_message_authenticated(message))
         {
-            failure(&mut message, false, -22);
-            context.regs[0] = self.owner_copy_out(context.regs[2], &message).map_or(-14i64, |_|0) as u64;
+            failure(message, false, -22);
+            context.regs[0] = self.owner_copy_out(context.regs[2], message).map_or(-14i64, |_|0) as u64;
             return Some(RunState::Runnable);
         }
         // Validate the original space before accepting its replay frontier or
@@ -322,6 +370,9 @@ impl Group {
         // fixed child; registered fork/arena processes always retain Some(key).
         let space_key=match self.runtime_endpoint_space(space) {
             Ok(key)=>key,
+            Err(RuntimeError::Retained | RuntimeError::Rejected(-11))=>{
+                return self.owner_retain_input(context,captured_root,message,true);
+            }
             Err(error)=>{
                 context.regs[0]=match error {RuntimeError::Retained=>-11,RuntimeError::Rejected(code)=>code} as u64;
                 return Some(RunState::Runnable);
@@ -332,40 +383,43 @@ impl Group {
             match self.runtime_linux_mut().allocate_vm_request_id() {
                 Ok(key) => key,
                 Err(error) => {
-                    failure(&mut message, false, error as i64);
-                    context.regs[0] = self.owner_copy_out(context.regs[2], &message).map_or(-14i64, |_|0) as u64;
+                    failure(message, false, error as i64);
+                    context.regs[0] = self.owner_copy_out(context.regs[2], message).map_or(-14i64, |_|0) as u64;
                     return Some(RunState::Runnable);
                 }
             }
         } else { 0 };
         #[cfg(feature="v0303-group-arena-trial")]
         let caller=self.runtime_current_context_key();
-        match self.owner_execute(&mut message, context, vm_key, deadline_ns) {
+        match self.owner_execute(message, context, vm_key, deadline_ns) {
             Ok(true) | Err((true, _)) => {
-                self.native_owner.pending = Some(Pending { message, actor, root: captured_root,
+                self.native_owner.pending = Some(Pending { message:*message, actor, root: captured_root,
                     vm_key, space:space_key,session,
                     #[cfg(feature="v0303-group-arena-trial")] caller,
-                    completed:false, context: core::mem::replace(context, user::Context::empty()) });
+                    accepted:true,input_copied:true,completed:false,
+                    context: core::mem::replace(context, user::Context::empty()) });
                 Some(RunState::Blocked)
             }
             result => {
-                if let Err((retained, code)) = result { failure(&mut message, retained, code); }
-                self.owner_message_session(&mut message);
-                let copied = self.owner_copy_out(context.regs[2], &message);
-                self.owner_jit_reply_delivered(&message, &copied);
+                if let Err((retained, code)) = result { failure(message, retained, code); }
+                self.owner_message_session(message);
+                let copied = self.owner_copy_out(context.regs[2], message);
+                self.owner_jit_reply_delivered(message, &copied);
                 if copied.is_err() {
-                    self.native_owner.pending=Some(Pending {message,actor,root:captured_root,vm_key,
+                    self.native_owner.pending=Some(Pending {message:*message,actor,root:captured_root,vm_key,
                         space:space_key,session,
                         #[cfg(feature="v0303-group-arena-trial")] caller,
-                        completed:true,context:core::mem::replace(context,user::Context::empty())});
+                        accepted:true,input_copied:true,completed:true,
+                        context:core::mem::replace(context,user::Context::empty())});
                     return Some(RunState::Blocked);
                 }
                 if copied.is_ok() && message[2] == 3 && message[13] == 0 {
                     if self.runtime_release_child(message[3]).is_err() {
-                        self.native_owner.pending = Some(Pending {message, actor, root:captured_root,
+                        self.native_owner.pending = Some(Pending {message:*message, actor, root:captured_root,
                             vm_key, space:space_key,session,
                             #[cfg(feature="v0303-group-arena-trial")] caller,
-                            completed:true, context:core::mem::replace(context,user::Context::empty())});
+                            accepted:true,input_copied:true,completed:true,
+                            context:core::mem::replace(context,user::Context::empty())});
                         return Some(RunState::Blocked);
                     }
                 }

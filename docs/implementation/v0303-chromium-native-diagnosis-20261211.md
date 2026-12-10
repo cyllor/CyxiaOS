@@ -63,3 +63,20 @@ PR runtime-fork artifact 16455497826 的 ZIP SHA256 为 `87d69be7747badd33a27738
 
 九项 CANDIDATE、二十九项 STILL_UNBOUND、默认 profile 与 normal-browser NOT_RUN 状态保持不变。后续组合候选的运行结果必须另记 source commit/tree，不能继承本页任何 PASS。
 
+## 后续修复与独立失败记录
+
+远端 `96b318567f2d178d50238f3d31ddcd49c3e71392`（tree `68be24df27b59b51f095013052720b2746c5d904`，同树本地 `3200218f`）的新增诊断模块缺少显式 Rust 路径声明。本地 unsigned AArch64 构建失败，Guest **NOT_RUN**；原始证据保留，不计入 4661 的 Guest 分母。随后补入 `#[path="parallel/child_failure.rs"]`。
+
+修正后的本地 `044356725e9d3ddbe4ef9dc3e05c459b333b9aca`、tree `06f6f46a045bf3e20016d21a1cad4849c67cc867` 完成 prepare、unsigned build、签名及 signed build，3335 个源码输入后验一致。单次 Guest 因启动早期 Coordination 计入 2451848 ns 超过 2 ms 而关闭；尚未到 FrameMeta 或业务阶段，arena、D01、Linux 观察均未记录。没有重跑，不能据此判定三进程准入修复的结果。完整 CPU0 原始预算轨迹 SHA256 为 `0f650533ffa628dcf936f6fb56678ced457709ba84f6e8397530746dc1ed833e`，启动原因继续单独分析。
+
+### HELLO 接纳前续办
+
+原始补丁 `2bb39bac1e95bc0d0ce569c2ee25af21bba76c61` 修复实际源码可复现的 Busy 路径：原实现把输入复制或输出校验的暂态失败返回为 `-14`，把 endpoint identity 暂态返回为 `-11`，没有保存停止 Context。新实现复用 Pending 保管原 actor/root/session/caller 和 Context；完整输入一经复制就保留同一快照，后续暂态不重新读取用户缓冲；完整复制尚未成功时才经原 Context 重读。
+
+接纳前不消费请求号前沿、不分配 VM request、不执行 owner；原有 session/actor 首次绑定、永久错误和已接纳请求的执行/交付语义保持。原源码新增回归 legacy 7 PASS/5 FAIL、arena 7 PASS/6 FAIL；修复后分别 12/12、13/13 PASS，既有顺序负控继续按预期失败。两个状态位占原 padding，Pending/State 元数据大小不变。该可达缺陷仍不是对历史 child exit 10 的唯一因果证明；另一 actor 占有单个 pending 时的既有直接 `-11` 行为未在本补丁中改变。
+
+### 首次缺页配额遍历合并
+
+原始补丁 `4cfe161521ab6d4e073826aa81783f06e4acec02` 在同一独占只读阶段，由完整配额遍历同时取得目标 PageState，省去独立的 missing-key 全池扫描。外属责任、完整配额检查以及 canonical insert 的冲突/容量校验仍执行。
+
+实际 `VmPool::with_space → Vm::fault` 回归由 8194 次稀疏行访问降至 6146 次；新 3/3、原 VM 172/172、稀疏 4/4、共享池 13/13 均通过。这证明确定的工作量减少，不能换算成未测量的原生纳秒收益或预算门通过。完整入口成本回归已加入 Native 与 Foundation 的 host 门及两种路径触发条件。

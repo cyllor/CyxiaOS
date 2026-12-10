@@ -987,6 +987,13 @@ impl Vm<'_> {
     }
 
     fn usage(&self) -> Result<VmUsage, Errno> {
+        self.usage_observing(|_, _, _| ())
+    }
+
+    fn usage_observing(
+        &self,
+        mut observe: impl FnMut(usize, u64, &PageState),
+    ) -> Result<VmUsage, Errno> {
         let table = managed(
             self.table_budget
                 .snapshot(managed(self.table_budget.account(self.subject()))?),
@@ -994,6 +1001,7 @@ impl Vm<'_> {
         let anonymous = self
             .states
             .iter()
+            .inspect(|(slot, page, state)| observe(*slot, *page, state))
             .map(|(_, _, state)| {
                 u64::from(state.reserved.is_some())
                     + u64::from(
@@ -2022,16 +2030,30 @@ impl Vm<'_> {
             return false;
         }
         // This exclusive view keeps the row stable through the read-only
-        // preflight checks. Reuse one lookup instead of rescanning the entire
-        // sparse pool for each field of the same missing first-touch key.
-        let previous = self.states.get(slot, offset).copied();
+        // preflight checks. Observe this key during the required usage pass;
+        // a separate missing-key search would scan the same sparse pool again.
+        let mut previous = None;
+        let usage = match self.usage_observing(|row, page, state| {
+            if previous.is_none() && row == slot && page == offset {
+                previous = Some(*state);
+            }
+        }) {
+            Ok(usage) => usage,
+            Err(_) => return false,
+        };
         if self
-            .preflight_budget(VmUsage {
-                committed_pages: u64::from(
-                    shared_frame.is_none() && previous.is_none_or(|state| state.reserved.is_none()),
-                ),
-                ..VmUsage::ZERO
-            })
+            .budget
+            .preflight(
+                self.budget_subject,
+                usage,
+                VmUsage {
+                    committed_pages: u64::from(
+                        shared_frame.is_none()
+                            && previous.is_none_or(|state| state.reserved.is_none()),
+                    ),
+                    ..VmUsage::ZERO
+                },
+            )
             .is_err()
         {
             return false;

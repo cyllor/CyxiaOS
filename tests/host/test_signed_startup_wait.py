@@ -195,7 +195,7 @@ mod production {
 
 
 class SignedStartupWait(unittest.TestCase):
-    def test_metadata_report_uses_actual_bounded_queue_and_preserves_the_frame(self):
+    def test_startup_reports_use_actual_call_sites_and_preserve_profile_delivery(self):
         resident = RESIDENT.read_text()
         smp = (ROOT / "kernel/src/arch/aarch64/smp.rs").read_text()
         console = (ROOT / "kernel/src/arch/aarch64/console.rs").read_text()
@@ -205,6 +205,8 @@ class SignedStartupWait(unittest.TestCase):
         marker = resident.index('        "V0303_KERNEL_METADATA_CHARGE",')
         call_start = resident.rfind("\n    ", 0, marker) + 5
         call = resident[call_start:resident.index("    );", marker) + 6].strip()
+        early = function(resident, "match budget.settle(early_grant, early_start, 0)")
+        early_call = early.split("Ok(used) => ", 1)[1].rsplit("Err(fault)", 1)[0].strip().removesuffix(",")
         pool = (ROOT / "crates/kernel-core/src/control_plane/control_pool_v0199.rs").read_text()
         pool = pool[:pool.index("#[cfg(test)]")]
         transport = (ROOT / "crates/contracts/src/transport.rs").read_text()
@@ -212,6 +214,7 @@ class SignedStartupWait(unittest.TestCase):
         harness = r'''
 #![allow(dead_code, unused_imports)]
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 #[derive(Debug, PartialEq, Eq)] enum ContractError { Invalid }
 #[derive(Debug, PartialEq, Eq)] enum PlatformError { Invalid, Again }
 #[derive(Debug, PartialEq, Eq)] enum Error { Denied, Exhausted }
@@ -226,12 +229,18 @@ mod cyxia_kernel_core { pub mod console { pub use crate::OutputQueue; } }
 mod native {
     use super::*;
     use pool::Row;
-    const LOAD_EVIDENCE: bool = false;
+    const LOAD_EVIDENCE: bool = cfg!(host_load_evidence);
+    const RECOVERY_NS: u64 = 8_000_000;
     static DIRECT_WRITES: AtomicU64 = AtomicU64::new(0);
+    static DIRECT_PAYLOADS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
     static LOG_SEQUENCE: AtomicU64 = AtomicU64::new(1);
     mod cpu { pub fn slot() -> usize { 0 } }
     mod signed_business { pub const OWNER_CONTEXT_METADATA_BYTES: usize = super::Row::KernelMetadata.limit_bytes(); }
-    fn report(_: &str, _: u64, _: u64, _: u64) { DIRECT_WRITES.fetch_add(1, Ordering::Relaxed); }
+    fn report(label: &str, a: u64, b: u64, c: u64) {
+        DIRECT_WRITES.fetch_add(1, Ordering::Relaxed);
+        let mut text = [0; 192];
+        DIRECT_PAYLOADS.lock().unwrap().push(report_payload(&mut text, label, a, b, c).to_vec());
+    }
     // PAYLOAD
     // ENQUEUE
     // REPORTS
@@ -239,8 +248,12 @@ mod native {
         let kernel_metadata_bytes = Row::KernelMetadata.limit_bytes();
         // METADATA_CALL
     }
+    fn emit_recovery0(used: u64) {
+        // EARLY_RECOVERY_CALL
+    }
     fn reset() {
         DIRECT_WRITES.store(0, Ordering::Relaxed); LOG_SEQUENCE.store(1, Ordering::Relaxed);
+        DIRECT_PAYLOADS.lock().unwrap().clear();
         with_recovery_reports(|r| { r.rows = [None; 32]; r.head = 0; r.len = 0; r.dropped = 0; });
     }
     struct Sink { bytes: Vec<u8>, blocked: bool }
@@ -250,6 +263,37 @@ mod native {
             let n = bytes.len().min(17); self.bytes.extend_from_slice(&bytes[..n]); Ok(n)
         }
     }
+    #[test]
+    fn recovery0_keeps_exact_values_and_the_existing_profile_contract() {
+        reset();
+        emit_recovery0(7_496_242);
+        let expected = b"V020_SIGNED_RESIDENT_RECOVERY a=0 b=7496242 c=8000000\n";
+        if cfg!(feature = "v0303-native-owner-trial") && !LOAD_EVIDENCE {
+            assert_eq!(DIRECT_WRITES.load(Ordering::Relaxed), 0,
+                "native Recovery0 synchronously wrote UART inside the startup coordination gap");
+            with_recovery_reports(|r| assert_eq!((r.len, r.dropped), (1, 0)));
+            let mut pending = OutputQueue::<128>::new();
+            assert_eq!(queue_recovery_report(&mut pending), Ok(true));
+            assert_eq!(pending.pending(), expected.len() + 28);
+            let mut sink = Sink { bytes: Vec::new(), blocked: true };
+            assert_eq!(pending.drain(&mut sink, 64), Ok(0));
+            assert_eq!(pending.pending(), expected.len() + 28,
+                "Again must retain the complete optional diagnostic");
+            while pending.pending() != 0 { assert!(pending.drain(&mut sink, 64).unwrap() <= 64); }
+            assert_eq!(&sink.bytes[24..24 + expected.len()], expected);
+            let end = sink.bytes.len() - 4;
+            assert_eq!(u32::from_le_bytes(sink.bytes[end..].try_into().unwrap()),
+                cyxia_contracts::transport::crc32(&sink.bytes[..end]));
+            assert_eq!(DIRECT_WRITES.load(Ordering::Relaxed), 0);
+            assert_eq!(queue_recovery_report(&mut pending), Ok(false));
+        } else {
+            assert_eq!(DIRECT_WRITES.load(Ordering::Relaxed), 1,
+                "legacy signed and explicit load evidence retain their synchronous wire contract");
+            assert_eq!(DIRECT_PAYLOADS.lock().unwrap().as_slice(), &[expected.to_vec()]);
+            with_recovery_reports(|r| assert_eq!((r.len, r.dropped), (0, 0)));
+        }
+    }
+    #[cfg(not(host_load_evidence))]
     #[test]
     fn metadata_is_queued_without_uart_and_fits_one_retained_frame() {
         reset(); emit_metadata();
@@ -267,6 +311,7 @@ mod native {
         assert_eq!(pool::check_charges(&[(Row::KernelMetadata, 524288)]), Ok(()));
         assert_eq!(pool::check_charges(&[(Row::KernelMetadata, 524289)]), Err(Error::Exhausted));
     }
+    #[cfg(not(host_load_evidence))]
     #[test]
     fn full_report_queue_stays_bounded_and_keeps_visible_loss() {
         reset();
@@ -291,22 +336,30 @@ mod native {
             "// PAYLOAD": function(smp, "fn report_payload<'a>"),
             "// ENQUEUE": function(console, "pub(crate) fn enqueue_resident_frame("),
             "// REPORTS": reports, "// METADATA_CALL": call,
+            "// EARLY_RECOVERY_CALL": early_call,
         }
         for marker, source in replacements.items():
             harness = harness.replace(marker, source)
         with tempfile.TemporaryDirectory(prefix="cyx-startup-metadata-") as temporary:
             source, binary = Path(temporary) / "metadata.rs", Path(temporary) / "metadata"
             source.write_text(harness)
-            compiled = subprocess.run(
-                [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--cfg", "cyxia_startup_catalog",
-                 "--test", str(source), "-o", str(binary)],
-                capture_output=True, text=True, timeout=60,
-            )
-            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
-            ran = subprocess.run([str(binary), "--test-threads=1"], capture_output=True, text=True, timeout=30)
-            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("2 passed; 0 failed", ran.stdout)
-            print(ran.stdout)
+            for name, options, passed in (
+                ("legacy-signed", [], 3),
+                ("native-owner", ["--cfg", 'feature="v0303-native-owner-trial"'], 3),
+                ("native-owner-load", ["--cfg", 'feature="v0303-native-owner-trial"',
+                                       "--cfg", "host_load_evidence"], 1),
+            ):
+                with self.subTest(profile=name):
+                    compiled = subprocess.run(
+                        [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--cfg", "cyxia_startup_catalog",
+                         *options, "--test", str(source), "-o", str(binary)],
+                        capture_output=True, text=True, timeout=60,
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+                    ran = subprocess.run([str(binary), "--test-threads=1"], capture_output=True, text=True, timeout=30)
+                    print(name, ran.stdout)
+                    self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+                    self.assertIn(f"{passed} passed; 0 failed", ran.stdout)
 
     def test_actual_wait_keeps_runtime_and_sgi_delivery_while_avoiding_boot_timer_irq(self):
         wait, call = wait_source()

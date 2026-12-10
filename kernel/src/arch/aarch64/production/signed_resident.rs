@@ -3154,7 +3154,14 @@ pub(super) fn run(info: &BootInfo) -> ! {
         .expect("CPU0 timer PPI");
     #[cfg(cyxia_startup_catalog)]
     match budget.settle(early_grant, early_start, 0) {
-        Ok(used) => report("V020_SIGNED_RESIDENT_RECOVERY", 0, used, RECOVERY_NS),
+        Ok(used) => {
+            // Native-owner diagnostics drain under the existing console grant.
+            // The legacy signed startup retains its immediate report order.
+            #[cfg(feature = "v0303-native-owner-trial")]
+            report_recovery("V020_SIGNED_RESIDENT_RECOVERY", 0, used, RECOVERY_NS);
+            #[cfg(not(feature = "v0303-native-owner-trial"))]
+            report("V020_SIGNED_RESIDENT_RECOVERY", 0, used, RECOVERY_NS);
+        }
         Err(fault) => fence(info, budget, OutputQueue::new(), fault),
     }
     #[cfg(all(cyxia_startup_catalog, feature = "prototype-memory"))]
