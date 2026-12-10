@@ -121,6 +121,16 @@ impl Process {
         self.pending.is_some()
     }
 
+    /// Native runtime work shares this bounded diagnostic header; values
+    /// 0x100 and above denote native stages and slot 1 is the Linux syscall.
+    /// The existing dispatch cost/settlement words and success report stay
+    /// unchanged. This observation confers no completion or authority.
+    #[cfg(feature = "v0303-native-owner-trial")]
+    pub(super) fn observe_native_runtime(&self, stage: u64, syscall: u64) {
+        DIAGNOSTIC[0].store(stage, Ordering::Relaxed);
+        DIAGNOSTIC[1].store(syscall, Ordering::Release);
+    }
+
     pub(super) fn syscall(
         &mut self,
         space: Space,

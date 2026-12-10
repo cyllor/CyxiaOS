@@ -2,7 +2,7 @@
 
 日期：2026-12-10。基线：`91d2883bf7551dc92e82d233546441c47eed5c8e`（PR #297 合并）。设计包：同版 `browser-lac-candidate-integration-r2`。工作分支：`work/v0303-native-owner-executors-20261210`。
 
-状态：**候选已发布；实际 Rust core/POSIX、原生内核构建及 QEMU thread/exec 用例通过，JIT 与 fork 的首轮 Guest 失败正在修复。** 本候选将上游调用桥接到实际内核作用点，并提供独立的原生验证入口。受限静态进程模型、运行中 V8 代码退休和完整动态运行时闭包仍有明确边界，不能据此把 BrowserProfile、BP-T17 或 G0–G5 提升为通过。
+状态：**候选已发布；第二轮 core/POSIX、原生构建、JIT、fork 与 Foundation 回归通过，thread/exec 的预算超限正在修复。** 本候选将上游调用桥接到实际内核作用点，并提供独立的原生验证入口。受限静态进程模型、运行中 V8 代码退休和完整动态运行时闭包仍有明确边界，不能据此把 BrowserProfile、BP-T17 或 G0–G5 提升为通过。
 
 ## 入口与身份
 
@@ -71,7 +71,7 @@
 
 - 新原生 Rust 内核构建：Actions 三个用例的 unsigned/signed 双构建全部通过，固定 Rust 1.95.0、AArch64 softfloat 目标，最终 ELF 摘要分别保留在对应 summary 中。
 - 实际 Rust JIT/FrameMeta/进程行为测试：Actions 提交 `44119c10e3806176fe90d891b7b4825b5d748a65` 的 core 1,253 项、POSIX 551 项以及实际方法/宿主验证组 57 项通过；core 另有 1 项 ignored，不计为通过。host job 因最后的格式补丁非空而失败，真实补丁已应用。
-- 新实现 QEMU Guest：runtime-thread 通过，jit 与 runtime-fork 首轮失败；下表保留真实结果。
+- 新实现 QEMU Guest：分轮结果见下表；不能把不同提交各自通过的用例拼接成同一提交全部通过。
 - 正常 V8 JIT、动态 RuntimeBundle 与多进程 content_shell：NOT_RUN，且仍受上述实现边界约束。
 - 正式验收结论：未提升。
 
@@ -88,6 +88,18 @@
 | Foundation 回归 | native-build 与 native-window 通过；source-and-host 仅格式检查失败，后续宿主链未运行 |
 
 修复保留首轮失败记录：应用 CI 真实格式补丁并重绑受影响的源码摘要；JIT 端点对原生 `Again` 保管原请求到下一 owner turn；fork 准备按有界批次续执行。修复效果须由新源码提交的原生矩阵重跑证明，首轮通过数不继承为新提交的通过结果。
+
+### 第二轮 Actions 实际证据
+
+源码提交 `c6fb2ffca64306da158a9afeb2b3fad58aaa8fbc`，run `48460992808`；索引为 `evidence/native-owner-executors-ci/c6fb2ffc-ci.json`。Core 1,253、POSIX 551、方法/工具组 61 项通过，rustfmt 补丁为空。Foundation run `48460992828` 的 source-and-host、native-build、native-window 全部通过。
+
+| 原生用例 | 第二轮结果与范围 |
+|---|---|
+| jit | PASS；Begin/End 各 2 次、真实 clean=2、PTE break=3、内容代际=2，执行返回 42 后重写并返回 7；最终无未决请求、物理退休完成。实际执行集合与 ACK mask 均为 4，仅证明 CPU2 这一实际目标，不能扩展成多目标同时执行的验证 |
+| runtime-fork | PASS；子 EL0 进入=7、pipe 读/写各 1、子退休=1，所有 FD 引用/等待/VM 页/预留归零、exit=0。最后退出 turn 的 112,566 ns 不是全部 fork turn 的最大耗时 |
+| runtime-thread | FAIL；clone、futex 唤醒、clear_tid 与 exec 提交已有实际计数，最后捕获的 turn 耗时 4,070,605 ns 超过 2,000,000 ns 预算，保守关闭 exit=125。原通用诊断没有最后 syscall 字段，不能单凭 exec 计数将这段耗时精确归因到 exec；也不能沿用首轮线程通过结果 |
+
+JIT 新诊断记录了 EndWrite 请求 6 在 metadata gate 返回原生 `Again=-13`，随后同一请求完成；该观察没有改变成功判据。源码核对发现 self-exec 仍在单个 turn 内重置全部可写映像与栈，属于明确的剩余同步热点。线程修复将原 argv/actor/session/FD 与页游标保管到后续 owner turn，映像重置、参数安装和最后状态提交分阶段执行，并记录实际 native syscall/阶段以支持下一轮归因。此修复等待第三轮同提交原生矩阵验证。
 
 ## 发布状态
 

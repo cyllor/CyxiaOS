@@ -1,5 +1,7 @@
 # V0.30.3 原生 JIT 执行端候选
 
+第二轮实际结果：提交 `c6fb2ffca64306da158a9afeb2b3fad58aaa8fbc`、Actions `48460992808` 的 JIT Guest 已通过，并从下载的二进制报告独立复核。Begin/End 各 2、clean=2、PTE break=3、代码实际返回 42/7，最终 VM 物理退休=1、未决请求/引用/页/预留全部归零。实际 seen/ACK mask 都是 4，即 CPU2；四个 vCPU 的配置本身不是多目标 ACK 的证据。9 个实际方法测试也已由同轮 host job 执行通过。
+
 基线：`91d2883bf7551dc92e82d233546441c47eed5c8e`，当前同版设计包 `browser-lac-candidate-integration-r2`。新增代码保持 `v0303-native-owner-trial` 显式启用，不分配新的 native syscall，不改变原生 19 个调用号、旧 wire 或 reserved。该候选不提升正式 BrowserProfile、G0–G5 或全部 BP-T17。
 
 ## 实际作用点

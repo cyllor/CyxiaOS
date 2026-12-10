@@ -141,6 +141,32 @@ struct LaunchPreparation {
     memory_ready: bool,
 }
 const LAUNCH_COPY_PAGES_PER_TURN: usize = 2;
+const EXEC_SNAPSHOT_BYTES_PER_TURN: usize = 64;
+
+#[derive(Clone, Copy)]
+enum ExecPhase { Snapshot, Memory, Arguments, Commit, Abort(i64) }
+
+/// Original caller, bounded argv snapshot and cursor remain in protected
+/// custody. The existing scheduler resumes these phases without EL0 entry.
+struct ExecPreparation {
+    actor: Identity,
+    root_asid: u64,
+    old_session: u64,
+    session: u64,
+    next_session: u64,
+    caller: usize,
+    table: usize,
+    argv: u64,
+    argument: Option<u64>,
+    argument_start: usize,
+    strings: [u8;MAX_ARGUMENT_BYTES],
+    offsets: [(u16,u16);MAX_ARGUMENTS],
+    argc: usize,
+    used: usize,
+    page: usize,
+    sp: u64,
+    phase: ExecPhase,
+}
 
 pub(super) struct State {
     profile: Option<VerifiedNativeOwnerRuntime>,
@@ -164,6 +190,7 @@ pub(super) struct State {
     terminate_group: bool,
     image: Option<PieImage<'static>>,
     prepared_exec: Option<Descriptors<'static>>,
+    exec: Option<ExecPreparation>,
     exec_in_progress: Option<usize>,
     retained: [bool; 2],
     exit_pending: [bool; 2],
@@ -197,6 +224,7 @@ impl State {
             terminate_group: false,
             image: None,
             prepared_exec: None,
+            exec: None,
             exec_in_progress: None,
             retained: [false; 2],
             exit_pending: [false; 2],
@@ -254,21 +282,18 @@ impl Group {
     /// Reinstall private data from the exact immutable ELF qualified at boot.
     /// Existing RX/RELRO pages never get a writable alias. The actual old user
     /// root is stopped throughout this operation; a partial copy is retained.
-    fn runtime_reset_image(&self, space:Space)->Result<(),RuntimeError>{
+    fn runtime_exec_memory_step(&self, space:Space, preparation:&mut ExecPreparation)->Result<(),RuntimeError>{
         let image=self.runtime.image.ok_or(RuntimeError::Rejected(-1))?;
-        for (base,length) in [(space.layout.image,IMAGE_BYTES),(space.layout.stack_top-ROLE_STACK_BYTES as u64,ROLE_STACK_BYTES)] {
-            for offset in (0..length).step_by(PAGE) {
-                if space.fragment(None,base+offset as u64,PAGE,true).is_ok() {
-                    self.runtime_validate_write(space,base+offset as u64,PAGE)?;
-                }
-            }
-        }
+        let total=(IMAGE_BYTES+ROLE_STACK_BYTES)/PAGE;
+        let mut copied=0;
         let mut page=[0u8;PAGE];
-        for offset in (0..IMAGE_BYTES).step_by(PAGE) {
-            let address=space.layout.image+offset as u64;
-            if space.fragment(None,address,PAGE,true).is_err(){continue;}
+        while preparation.page<total && copied<LAUNCH_COPY_PAGES_PER_TURN {
+            let offset=preparation.page*PAGE;
+            let address=if offset<IMAGE_BYTES {space.layout.image+offset as u64}
+                else {space.layout.stack_top-ROLE_STACK_BYTES as u64+(offset-IMAGE_BYTES) as u64};
+            if offset<IMAGE_BYTES && space.fragment(None,address,PAGE,true).is_err(){preparation.page+=1;continue;}
             page.fill(0);
-            for segment in image.loads[..image.load_count].iter().flatten(){
+            for segment in image.loads[..image.load_count].iter().flatten().filter(|_|offset<IMAGE_BYTES){
                 let first=(offset as u64).max(segment.virtual_address);
                 let end=((offset+PAGE) as u64).min(segment.virtual_address+segment.file_bytes);
                 if end>first {
@@ -279,12 +304,9 @@ impl Group {
                 }
             }
             self.runtime_user_write(space,address,&page).map_err(|_|RuntimeError::Retained)?;
+            preparation.page+=1;copied+=1;
         }
-        page.fill(0);
-        for offset in (0..ROLE_STACK_BYTES).step_by(PAGE){
-            self.runtime_user_write(space,space.layout.stack_top-ROLE_STACK_BYTES as u64+offset as u64,&page)
-                .map_err(|_|RuntimeError::Retained)?;
-        }
+        if preparation.page==total {preparation.phase=ExecPhase::Arguments;}
         Ok(())
     }
 
@@ -312,50 +334,117 @@ impl Group {
         if context.regs[2]!=0 && self.runtime_read_u64(space,context.regs[2])?!=0 {
             return Err(RuntimeError::Rejected(-7));
         }
-        let mut strings=[0u8;MAX_ARGUMENT_BYTES];let mut offsets=[(0usize,0usize);MAX_ARGUMENTS];
-        let mut argc=0;let mut used=0;
-        if context.regs[1]!=0 {
-            loop {
-                let address=context.regs[1].checked_add((argc*8) as u64).ok_or(RuntimeError::Rejected(-14))?;
-                let value=self.runtime_read_u64(space,address)?;
-                if value==0{break;}
-                if argc==MAX_ARGUMENTS{return Err(RuntimeError::Rejected(-7));}
-                let length=self.runtime_cstring(space,value,&mut strings[used..])?;
-                offsets[argc]=(used,length);used+=length+1;argc+=1;
-            }
-        }
-        let mut arguments=[&[][..];MAX_ARGUMENTS];
-        for (target,(offset,length)) in arguments[..argc].iter_mut().zip(&offsets[..argc]){
-            *target=&strings[*offset..*offset+*length];
-        }
         let session=self.runtime.next_session;
         let next=session.checked_add(1).ok_or(RuntimeError::Rejected(-12))?;
         let replacement=self.runtime.descriptors[table].as_ref().unwrap().prepare_exec()?;
         self.runtime.prepared_exec=Some(replacement);
         self.runtime.exec_in_progress=Some(table);
-        if let Err(error)=self.runtime_reset_image(space){
-            if !matches!(error,RuntimeError::Retained){
-                self.runtime.prepared_exec.as_mut().unwrap().close_all(&mut self.runtime.pipes)?;
-                self.runtime.prepared_exec=None;
-                self.runtime.exec_in_progress=None;
-            }
-            return Err(error);
+        self.runtime.exec=Some(ExecPreparation {
+            actor:self.runtime_current_actor(),root_asid:space.root()|u64::from(space.asid)<<48,
+            old_session:self.runtime_session_id(),session,next_session:next,caller:index,table,
+            argv:context.regs[1],argument:None,argument_start:0,
+            strings:[0;MAX_ARGUMENT_BYTES],offsets:[(0,0);MAX_ARGUMENTS],
+            argc:0,used:0,page:0,sp:0,phase:ExecPhase::Snapshot,
+        });
+        // This turn only accepts the stopped caller and descriptor candidate.
+        // Snapshot, memory, stack arguments and final commit use later credits.
+        Err(RuntimeError::Retained)
+    }
+
+    fn runtime_exec_snapshot(&self,space:Space,preparation:&mut ExecPreparation)->Result<(),RuntimeError>{
+        if preparation.argv==0{preparation.phase=ExecPhase::Memory;return Ok(());}
+        // The caller cannot enter and this static slice admits no other live
+        // same-root thread or shared dynamic mapping while argv is captured.
+        let mut remaining=EXEC_SNAPSHOT_BYTES_PER_TURN;let mut arguments=0;
+        while remaining!=0 && arguments<2 {
+            let start=if let Some(address)=preparation.argument{address}else{
+                let slot=preparation.argv.checked_add((preparation.argc*8) as u64).ok_or(RuntimeError::Rejected(-14))?;
+                let address=self.runtime_read_u64(space,slot)?;
+                if address==0{preparation.phase=ExecPhase::Memory;break;}
+                if preparation.argc==MAX_ARGUMENTS{return Err(RuntimeError::Rejected(-7));}
+                preparation.argument=Some(address);preparation.argument_start=preparation.used;address
+            };
+            let address=start.checked_add((preparation.used-preparation.argument_start) as u64).ok_or(RuntimeError::Rejected(-14))?;
+            let length=remaining.min(MAX_ARGUMENT_BYTES-preparation.used).min(PAGE-(address as usize&(PAGE-1)));
+            if length==0{return Err(RuntimeError::Rejected(-7));}
+            self.runtime_user_read(space,address,&mut preparation.strings[preparation.used..preparation.used+length])?;
+            remaining-=length;
+            if let Some(end)=preparation.strings[preparation.used..preparation.used+length].iter().position(|b|*b==0){
+                let bytes=preparation.used-preparation.argument_start+end;
+                preparation.offsets[preparation.argc]=(preparation.argument_start as u16,bytes as u16);
+                preparation.used+=end+1;preparation.argc+=1;preparation.argument=None;arguments+=1;
+            }else{preparation.used+=length;}
         }
+        Ok(())
+    }
+
+    fn runtime_resume_exec(&mut self,context:&mut user::Context)->Option<RunState>{
+        let pending=self.runtime.exec.as_ref()?;
+        if pending.caller!=self.runtime.current{return None;}
+        let mut preparation=self.runtime.exec.take().unwrap();
+        let space=self.runtime_current_space();
+        if preparation.actor!=self.runtime_current_actor() || preparation.old_session!=self.runtime_session_id()
+            || preparation.root_asid!=(space.root()|u64::from(space.asid)<<48)
+            || !self.runtime_authenticate(preparation.root_asid) || recovery::audit_degraded(){
+            self.runtime.exec=Some(preparation);return Some(RunState::Blocked);
+        }
+        match preparation.phase {
+            ExecPhase::Snapshot=>{
+                self.linux.observe_native_runtime(0x110,221);
+                if let Err(RuntimeError::Rejected(error))=self.runtime_exec_snapshot(space,&mut preparation)
+                    && error != -11 {preparation.phase=ExecPhase::Abort(error);}
+            },
+            ExecPhase::Memory=>{
+                self.linux.observe_native_runtime(0x111,221);
+                let _=self.runtime_exec_memory_step(space,&mut preparation);
+            },
+            ExecPhase::Arguments=>{
+                self.linux.observe_native_runtime(0x112,221);
+                let mut arguments=[&[][..];MAX_ARGUMENTS];
+                for (target,(offset,length)) in arguments[..preparation.argc].iter_mut().zip(&preparation.offsets[..preparation.argc]){
+                    *target=&preparation.strings[usize::from(*offset)..usize::from(*offset)+usize::from(*length)];
+                }
+                let entry=space.layout.image+self.runtime.image.unwrap().entry;
+                if let Ok(sp)=self.runtime_argument_stack(space,entry,&arguments[..preparation.argc]){
+                    preparation.sp=sp;preparation.phase=ExecPhase::Commit;
+                }
+            },
+            ExecPhase::Commit=>return Some(self.runtime_commit_exec(preparation,context)),
+            ExecPhase::Abort(error)=>{
+                self.linux.observe_native_runtime(0x114,221);
+                if self.runtime.prepared_exec.as_mut().unwrap().close_all(&mut self.runtime.pipes).is_ok(){
+                    self.runtime.prepared_exec=None;self.runtime.exec_in_progress=None;
+                    context.regs[0]=error as u64;return Some(RunState::Runnable);
+                }
+            },
+        }
+        self.runtime.exec=Some(preparation);
+        Some(RunState::Blocked)
+    }
+
+    fn runtime_commit_exec(&mut self,preparation:ExecPreparation,context:&mut user::Context)->RunState{
+        self.linux.observe_native_runtime(0x113,221);
+        // A failed precondition keeps the same stopped caller and candidate.
+        // Resetting this caller's endpoint counter is safe before publication:
+        // the entry gate stays closed and no other same-root thread is alive.
+        if !self.native_owner_reset_session(preparation.actor)
+            || self.runtime.descriptors[preparation.table].as_mut().unwrap().close_all(&mut self.runtime.pipes).is_err(){
+            self.runtime.exec=Some(preparation);return RunState::Blocked;
+        }
+        let index=preparation.caller;let table=preparation.table;
+        let space=self.runtime_current_space();
         let mut fresh=clone_context(&self.runtime.initial_child);
         fresh.pc=space.layout.image+self.runtime.image.unwrap().entry;
-        fresh.sp=self.runtime_argument_stack(space,fresh.pc,&arguments[..argc]).map_err(|_|RuntimeError::Retained)?;
-        fresh.tpidr_el0=0;
-        self.runtime.descriptors[table].as_mut().unwrap().close_all(&mut self.runtime.pipes).map_err(|_|RuntimeError::Retained)?;
+        fresh.sp=preparation.sp;fresh.tpidr_el0=0;
         self.runtime.descriptors[table]=self.runtime.prepared_exec.take();
         self.runtime.clear_tid[index]=0;self.runtime.robust_list[index]=0;
         self.runtime.waits[index]=None;self.runtime.wake_result[index]=None;
         self.runtime.actions[table]=self.runtime.actions[table].for_exec();
         self.runtime.signals[index]=self.runtime.signals[index].for_exec();
         self.runtime.altstack[index]=AltStack::DISABLED;
-        self.runtime.sessions[table]=session;self.runtime.next_session=next;
-        if !self.native_owner_reset_session(self.runtime_current_actor()){return Err(RuntimeError::Retained);}
+        self.runtime.sessions[table]=preparation.session;self.runtime.next_session=preparation.next_session;
         *context=fresh;self.runtime.exec_in_progress=None;count(5,1);
-        Ok(0)
+        RunState::Runnable
     }
 
     pub(super) fn runtime_profile(&self) -> VerifiedNativeOwnerRuntime {
@@ -1024,6 +1113,7 @@ impl Group {
         if !self.runtime_authenticate(captured_root) {count(15,1);return Some(RunState::Exited);}
         if context.esr!=0x5600_0000 {context.regs[0]=(-22i64) as u64;return Some(RunState::Runnable);}
         let nr=context.regs[8];let regs=context.regs;let index=self.runtime.current;let table=self.runtime_table();
+        self.linux.observe_native_runtime(0x100,nr);
         if !self.runtime_sandbox().allows(nr){context.regs[0]=(-38i64) as u64;return Some(RunState::Runnable);}
         let mut blocked=false;
         let result:Result<i64,RuntimeError>=match nr {
@@ -1058,7 +1148,12 @@ impl Group {
             Ok(value)=>{context.regs[0]=value as u64;Some(RunState::Runnable)},
             Err(RuntimeError::Rejected(_)) if nr==139=>Some(RunState::Exited),
             Err(RuntimeError::Rejected(error))=>{context.regs[0]=error as u64;Some(RunState::Runnable)},
-            Err(RuntimeError::Retained)=>{if nr!=220{self.runtime.retained[index]=true;}Some(RunState::Blocked)},
+            Err(RuntimeError::Retained)=>{
+                if nr!=220 && !(nr==221 && self.runtime.exec.as_ref().is_some_and(|p|p.caller==index)) {
+                    self.runtime.retained[index]=true;
+                }
+                Some(RunState::Blocked)
+            },
         }
     }
 }
@@ -1159,7 +1254,8 @@ impl Group {
                 || self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&!c.released)
                     && self.receipt.is_none_or(|r|r.terminal.is_none()));
             let signal=self.runtime.signal_resume[index] || self.runtime.signals[index].ready() && !self.runtime.signal_stopped[index];
-            if self.runtime.wake_result[index].is_none() && !continuation && !signal && !self.runtime.exit_pending[index] {continue;}
+            let exec=self.runtime.exec.as_ref().is_some_and(|p|p.caller==index);
+            if self.runtime.wake_result[index].is_none() && !continuation && !signal && !self.runtime.exit_pending[index] && !exec {continue;}
             let key=if index==0{thread(GROUP_CPU,self.owner.actor.generation)}else{self.child_key()};
             if let Some(result)=try_scheduler(|scheduler|scheduler.set_runnable(key,true,now_ns())){
                 result.unwrap_or_else(|_|fatal(BUSINESS_FAULT));
@@ -1169,6 +1265,7 @@ impl Group {
 
     pub(super) fn runtime_resume_wait(&mut self,context:&mut user::Context,deadline:u64)->Option<RunState> {
         if self.runtime.exit_pending[self.runtime.current]{return Some(self.runtime_finish_exit(context,deadline));}
+        if let Some(state)=self.runtime_resume_exec(context){return Some(state);}
         if self.runtime.retained[self.runtime.current] || self.runtime.exec_in_progress==Some(self.runtime_table()){return Some(RunState::Blocked);}
         if self.runtime.current==0 && self.runtime.parent_exited && self.has_child(){return Some(RunState::Blocked);}
         if self.runtime.current==0 && self.runtime.parent_exited && !self.has_child() {
@@ -1208,6 +1305,7 @@ impl Group {
         self.runtime.exit_pending[0]=false;
         if let Some(table)=self.runtime.prepared_exec.as_mut(){table.close_all(&mut self.runtime.pipes).unwrap_or_else(|_|fatal(BUSINESS_FAULT));}
         self.runtime.prepared_exec=None;
+        self.runtime.exec=None;
         self.runtime.exec_in_progress=None;
         if let Some(table)=self.runtime.descriptors[1].as_mut(){table.close_all(&mut self.runtime.pipes).unwrap_or_else(|_|fatal(BUSINESS_FAULT));}
         self.runtime.descriptors[1]=None;

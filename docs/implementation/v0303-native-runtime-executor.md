@@ -2,7 +2,7 @@
 
 日期：2026-12-10。设计依据：`browser-lac-candidate-integration-r2`。
 
-状态：**IMPLEMENTED_CANDIDATE / NATIVE_BUILD_PASS / THREAD_EXEC_GUEST_PASS / FORK_GUEST_FIX_PENDING**。通过结果对应 `44119c10`；续执行修复等待新提交的原生验证。
+状态：**IMPLEMENTED_CANDIDATE / NATIVE_BUILD_PASS / FORK_GUEST_PASS / THREAD_EXEC_RETEST_PENDING**。第二轮 `c6fb2ffc` 的 fork 已通过；thread 在 exec 已提交后捕获到超预算 turn，具体调用归因仍需阶段诊断，分页续执行修复等待新提交验证。
 本记录描述 `v0303-native-owner-trial` 特性下的具体执行路径，不代表完整 Chromium、动态 RuntimeBundle 或浏览器准入门禁通过。
 
 ## 真实作用点
@@ -48,6 +48,10 @@ RuntimeOwner launch-exec 从已验证的同一静态 ELF 重新建立子进程�
 允许的 self-exec 会重新写入签名 ELF 的私有 RW 数据、清零 BSS/栈，形成 argc/argv/auxv，替换完整 EL0 上下文并清零 TLS。实际 FD 表先保留到私有候选表，再在映像提交时执行 CLOEXEC。它重置信号处理函数、altstack、robust-list 和 clear_child_tid，按现有 POSIX 语义保留 SIG_IGN、信号 mask 和 pending obligations，并更新受保护 runtime session。旧 session 不能继续复用 owner 请求序列。
 
 exec 第一次实际修改映像之后发生失败时，旧映像不能继续运行；已保留的 OFD 表仍在内核 State 中，直到提交或退休。这里不声称支持文件系统路径查找、多对象 RuntimeBundle、动态重定位或 libc 初始 TLS。
+
+续执行候选通过 `ExecPreparation` 保管原 actor/root/session、当前参数地址、有限参数快照和复制游标，原停止 Context 继续由 Group 保管。接受 turn 只准备 FD 候选并阻塞；后续 D01 turn 依次推进 Snapshot、Memory、Arguments、Commit。Snapshot 每轮最多读取 64 字节字符串数据并处理两个参数，全部参数快照完成后才开始重置映像；Memory 每轮最多两个实际可写页，最后一批仍让出执行；参数栈安装与最后 FD/TLS/信号/session/Context 提交分别占用后续 turn。只有未改写映像的 Snapshot 确定性输入错误可 Abort 并恢复原调用，Memory 开始后的未知结果继续保管。
+
+已有 72 字节 D01 诊断的前两槽增加 native 命名空间：stage `0x100` 表示 native syscall 分派，`0x110`/`0x111`/`0x112`/`0x113`/`0x114` 分别表示 exec 快照、映像、参数、提交、放弃；第二槽在这些 stage 下表示实际 Linux syscall 号。其余预算/结算槽及原 128 字节 runtime 成功报告不变。这些阶段值只辅助观察，不产生授权或通过结论。
 
 ## 线程、同步与 FD/IPC
 
