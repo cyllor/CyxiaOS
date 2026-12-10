@@ -2,13 +2,83 @@
 
 ## 最新证据索引
 
-本页保留每轮独立的源码与失败分母。最新已结束的远端原生轮次为 **e875：15 Guest PASS、5 Guest FAIL、0 Guest NOT_RUN**（Push 6/4，PR 9/1）。下文的 4661 及更早记录仍是历史结果，不代表后续组合修复已经通过。
+最新冻结并完整校验的本地组合为 `772eb34277b4cfa35d7580c8637bdcfcbcd5e949`，tree `9024b0077c3c0dc122647cf2298e9c2e114072bb`。**276 项 Native Python、119 项绑定／配置测试及 rustfmt 全部通过**，执行前后源码未变。它加入隔离后已计费 arena 清理、失败报告的并发发布保护、匿名缺页分阶段及超时后有界取证；正常 Chromium / `content_shell` 仍为 **NOT_RUN**。
 
-最新已完整测试的本地组合源码为 `6632033e58b58bd700ec6d20cfef50aecd34f44b`，tree `c15e95268d2162641f282d2cae6960883c9bac9f`。它纳入 arena 退出分阶段、fork 单页复制、JIT 期限／单页续办、块设备内部预算检查，以及有界 QMP 和首个拒绝观察。冻结源码的 **264 项 native-method Python 测试、119 项绑定／配置测试及 rustfmt 全部 PASS**，测试前后源码身份相同。
+该版本的单次本地 arena 尝试完成 unsigned build、PUBLIC 签名和 signed build，**3,345 项源码输入后验一致**。实际链接 KernelMetadata 为 **513,603 / 524,288 B**，新增 8 B，剩余 10,685 B。Guest 在启动媒体 Recovery 阶段 **FAIL**，尚未进入三进程业务。实际 CPU 计费 **9,309,296 ns > 8,000,000 ns**，墙钟 **36,723,984 ns < 50,000,000 ns**；此结果没有验证新缺页／清理路径的 Guest 效果。
 
-该组合源码完成 unsigned build、PUBLIC 签名及 signed build，全部 **3,343 个源输入后验一致**；单次 arena Guest 仍在启动 media 阶段 **FAIL**，业务尚未进入。实际链接的 KernelMetadata 为 **513,595 / 524,288 B**。新快照证明本次 READ 的首个检查前，现有 Recovery grant 已消耗 **11,460,947 ns**；最终结算 **11,467,950 ns > 8,000,000 ns**，墙钟未超限。当前 READ 尚未执行 begin/poll，前一 I/O 与文件系统区间未被保留，不能宣称已确定唯一成本来源。
+最新已结束的远端原生轮次仍按精确源码保留：**f5bcb953 为 19 Guest PASS、1 Guest FAIL、0 NOT_RUN**（Push 10/0，PR 9/1）。旧 e875、6632 本地启动失败以及更早记录也全部保留；新组合的远端矩阵待本次发布后独立执行，不能继承历史 PASS。
 
-更早 `3a5e12a2` 的构建失败继续记为 **UNSIGNED_BUILD_FAIL / Guest NOT_RUN**，`c2ab23dc` 的 **57,243,002 ns** Recovery 失败也独立保留。各源码分别记账，正常 Chromium / `content_shell` 仍为 **NOT_RUN**。本文所列最新远端完整矩阵仍是 e875 的历史 **15 PASS / 5 FAIL**；新组合的远端运行尚待发布，不能继承历史 PASS。
+## 772eb342：隔离后清理、分步缺页与完整证据
+
+完整组件源码、回执 SHA、原失败分母、组合校验和单次本地原生审计见 [本轮证据](evidence/v0303-native-arena-recovery-fault-20261211.json)。
+
+| 改动 | 结果与边界 |
+|---|---|
+| arena 失败交接 | 真实 D01 超额后，在 Scheduler 锁释放前原子地写入整体失败、关闭 custody 并请求恢复，防止 peer 提前发布最后一个 Context 的成功终态。该交接不执行 VM／FD 清理。 |
+| 现有 Recovery 清理 | CPU0 使用原 Recovery 预算与轮转，逐步清理已关闭的 group；重查 gate、active dispatch、Context loan 与精确 root proof。保持 CPU3 隔离。 |
+| 完成发布 | `Requested → Drained → Settled`。物理清理发生在预付 Recovery turn 内；只有实际结算成功，才发布 Settled、允许等待中的固定父 worker 继续最终退休。结算失败继续保管责任。 |
+| 整体退出结果 | 保留每个进程已经接受的首次退出码，同时保留 arena 整体首次非零错误。两次有界 CAS 正确处理 MAX 哨兵、正常 0 和后续非零，正常 close(0) 不能覆盖执行器失败。 |
+| 新匿名页缺页 | BrowserTrial256GiBV1 新匿名数据帧先保存原预约和页表路径，下一次已计费调度再提交并发布叶项；使用实际新 L3 FSC，并重新检查准入和 owner。已有 eager 预约不增加让出，但共享新的复核；file/shared 与 legacy 几何不增加让出。 |
+| 超时取证 | Guest 超时原错误先固定；失败路径只尝试一次 stop。停止成功后所有诊断读取共用不续期的 5 秒 QMP 期限，随后恢复原 deadline；不会恢复 Guest。短读保留字节与 hash，并由解码器记录错误。 |
+
+本轮另确认了失败报告的可达并发窗口，不能据此倒推某个历史 PASS 确已遭遇该窗口。f5 的 19/1 继续按原始 driver oracle 分类保留。
+
+### 组合回归与测试准备阶段修正
+
+最初冻结的 `6bcc3267`、tree `00944c27faa802a7854fc4d397fa01ed77fb2901` 执行 **274 项 Python，5 项 FAIL**，binding／fmt 通过。五项分别是 JIT budget、JIT tombstone、partial protect、VM expansion 和 sparse cost；旧正向准备把第一次 handled fault 当成已发布映射。原失败日志未被覆盖，Guest 尚未执行。
+
+后续五个测试文件仅补完实际、有界的缺页续办，并在原操作前确认 present RW/NX、实际叶描述符及一次提交／发布。原工作上界、容量、外属记录、错误顺序、JIT 期限、BBM／ACK、权限前后缀、部分失败回执与退休断言保留。两个新 JIT 负向变体准确拒绝“只有预约”和“缺少实际叶”。冻结 `772eb342` 再执行 55 个模块，**276 Native Python、119 binding、rustfmt 全部 PASS**；内嵌 Rust 计数不重复累加。
+
+空稀疏池 fixture 的 pool→fault 行访问为预约阶段 **6,146**、完成阶段 **4,097**；直接 VM fixture 分别是 **4,098 / 2,049**。首次数据页 commit／leaf publication 为 0，续办各为 1。这是分阶段工作证据，不是通用扫描上界、总工作量下降或 2 ms 原生保证。
+
+### 单次本地 Guest：启动媒体 CPU 超额
+
+实际签名 ELF SHA256 为 `96d62fd6f933ae87193733abf5470a462b6edcf28255d8b9447526aa0bc68462`，source manifest SHA256 为 `5488a10dadad6c24cb8208bad29744f834d69f7d97a4464c9516c265d8674214`。驱动成功路径专用后验检查未到达；helper 和独立复算均确认 3,345 项输入一致、源码与 QEMU 未变。运行只有一次。
+
+Guest 通过校验的 UART 报告 `SECURE_DEGRADED`，arena／runtime／业务进度均未记录。CPU0 未封存预算前缀连续 616 行，最后一行的 **9,309,296 / 8,000,000 ns** 与 UART 一致，未越过原墙钟 deadline。冻结观察位于 READ sector **10856** 的 `drain_after`、第 4 个检查点：前一成功检查点返回时已用 **3,521,255 ns**，外层 drain bracket 为 **5,651,397 ns**，拒绝回调入口已用 **9,264,745 ns**。原错误值 6 对应 `SecurityError::Unknown`，包装的是底层预算结算失败；结算后另有 100,318 ns 诊断工作，不回填原 grant。
+
+这一 bracket 包括观察包装，以及容量复核和可能的私有队列发布；当前记录没有 private-count 字段，不能独占归因于 MMIO、队列循环、驱动某条指令或宿主调度。两个 READ token（slot 0/1、generation 1537、sector 10856/10860）继续保管，均未完成、未 reset。
+
+独立 QMP 核对为 498 次有序调用／返回、无记录错误或丢弃；唯一 stop 后的 17 项捕获全部返回，最后一项在 stop 返回后 30,750,861 ns 完成，没有 cont。此次并未触及 Guest 超时，故“过期 Guest deadline 后仍可取证”的边界来自 host 回归，不能冒称由这次原生超时验证。QMP 与 Guest CPU 没有跨时钟锚点，不能用其主机时间认定失败因果。
+
+全部预算仍为 **512 KiB metadata、2 ms D01、8 ms Recovery CPU、50 ms Recovery wall、60 s Guest**；9 CANDIDATE／29 STILL_UNBOUND、默认 profile、native_ready=false、production_acceptance=false 均保持。
+
+## f5bcb953 的最终远端原生矩阵
+
+[Push 48665908326](https://github.com/cyllor/CyxiaOS/actions/runs/48665908326) 为 **10/10 Guest PASS**；[PR 48665915494](https://github.com/cyllor/CyxiaOS/actions/runs/48665915494) 为 **9/10 Guest PASS、1 Guest FAIL**。均为 attempt 1，未用重跑替换失败。完整 job、artifact、ELF 和回执映射见 [f5 最终证据](evidence/v0303-chromium-native-f5-final-20261211.json)。
+
+| Case | Push | PR |
+|---|---|---|
+| jit | PASS | PASS |
+| jit-tombstone | PASS | PASS |
+| provider | PASS | PASS |
+| provider-dynamic | PASS | PASS |
+| runtime-thread | PASS | PASS |
+| runtime-fork | PASS | PASS |
+| runtime-fork-vm | PASS | PASS |
+| runtime-continuation | PASS | PASS |
+| runtime-parallel | PASS | PASS |
+| runtime-arena | PASS | FAIL：D01 超额后退休超时 |
+
+20 份回执的 commit、tree 和 source manifest 全部匹配；manifest SHA256 为 `93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a`。同一 case 的 Push / PR signed ELF 两两一致。19 份通过回执明确执行了运行后输入检查；失败回执通过 signed build 后、Guest 前的输入比较，但没有成功路径末尾的运行后检查，不能宣称第 20 项也有后验一致证据。
+
+两项 Native host-contracts 均通过，每项 native-method 集合为 264 项 Python 测试；内嵌 Rust 测试不重复累加。Foundation Push / PR 各 3 项、Development 4 项、target SDK 和 Linux-process-native 均完成并通过。宿主与构建检查不计入 20 项 Guest 分母。
+
+### 保留的三进程失败与清理缺陷
+
+PR arena job `149578882570`、artifact `16466231025` 已完成启动，属于业务阶段 Guest FAIL。最后 D01 预留 `2,000,000 ns`，实际 `2,508,827 ns`，`settled=2`，结束时间 `32,590,507,328 ns`。快照中 Browser 258 正在等待 pipe，Zygote 288 的 ESR 为 `0x92000045`、FAR 为 `0x2000000000`；Renderer 尚未出现。child 进度记录比该结算早 18,704 ns。
+
+源码可达路径已经确认：`settle_dispatch` 超额后隔离对应 CPU，worker 随后通过 `retire_child(...,125)` 留下 `exit_pending`；但子 Context 仍需 CPU3 的下一次已计费 dispatch 才能清理。CPU3 已被隔离，后续 dispatch 返回 NotReady，固定 worker 的退休路径不能替它完成 arena 退出；父进程可能一直保管 pipe wait。这是必须修复的生命周期缺陷，当前快照没有最终 CPU3 PC 或 quarantine bit，因此不把源码推断写成已观测寄存器值。
+
+同时更正前轮对 closed-group caller 的描述：f5 中 `parallel::retire` 在 GROUP_CPU 同步循环 `shutdown_step`，并没有独立 CPU0 Recovery grant。前轮 `None` 入口只解决了零 deadline 使清理停滞的问题，尚未兑现可独立推进的已计费恢复路径。后续修复必须先关闭并排空 gate、active dispatch 和 Context loan，再使用现有 Recovery 预算逐步退休；不得恢复被隔离 CPU 的业务配额。
+
+D01 记录没有 actor/CPU key，`vm_stage=2/result=1` 是更早 VM 完成留下的观察；因此不能凭它唯一归因到某个 fault 内部操作。更早 `arena_root_prepare` Error5 也不是当前终结原因证明。`loaned=true` 的采样点在归还前，不代表 loan 丢失。
+
+### 已通过范围与超时取证问题
+
+Push arena 完成三进程闭环：published / peak 均为 3、entered / retired role mask 均为 7、成功 wait 2、退休进程 3，exit error 和剩余义务为零。两份 arena ELF 相同，编译元数据都是 **513,595 / 524,288 B**。两份 fork-VM 都完成父子退出、wait status copyout 及 VM / OFD 清理。两份 tombstone 均完成 Begin / End 各 2 次、retire_complete=1、显式引用清零及物理退休；实际 execution / ACK mask 仍仅为 **0x4（CPU2）**，不证明多核同时 JIT 或 V8 不透明引用终结。
+
+失败 arena 超时时，原 runner 在 Guest 的 60 秒期限已到之后仍把 optional QMP 读取绑定到旧期限，导致 CPU fault、stop、预算和启动观察均在发送前拒绝。该轮只有一次 stop；8 项基础读取成功，后续 9 项 optional 读取报 `QMP capture deadline`。这些缺失仍保留，不从旧成功轮次补填。后续 host 修复只允许 Guest 停止后的读取共用有限诊断期限，原 Guest 超时与 FAIL 不变。
 
 ## 4661 历史结论与范围
 
@@ -152,7 +222,7 @@ Push artifact `16458224717` 最后 Recovery 记录为 wall 115253040 ns，超过
 | `fd1c199f` | arena 先保留 `exit_pending`，在 Live 线程和 FD 关闭后返回 Blocked，将 VM 物理退休留给下一次已计费 dispatch；drain / finalizer 前后检查期限，保留关闭状态和资源保管。 |
 | `dec2ebea` | 将实际 Recovery checkpoint 传入块设备内部队列轮询和 flush 的安全边界，区分驱动错误与 checkpoint 拒绝。拒绝后保留原 token、start、deadline 及 pinned buffer，不以预算拒绝为由 reset 或释放。完成响应经过状态、长度、token 和字节校验后才标 completed，直到 ACK 前保管不变；原 250 ms deadline 不变。 |
 | `c8093d9f` | 新增默认关闭的 `--host-qmp-timing`。只用宿主单调时钟记录既有 QMP 调用的名称和区间，不记录参数或回复；上限 4096 条 / 1 MiB，清理后落盘，超限截断。既有命令数量、次序、deadline、transcript 与 oracle 不变；观察器失败只影响诊断，不构成 Guest CPU 或暂停归因证明，也不声称零开销。 |
-| `681f62de` | 修正 arena 关闭组 caller 的回归：该 supervisor 原先传 0，新增期限检查会将其永久判过期；改为内部有界单步入口 `None`，正常 dispatch 仍传 `Some(deadline)`。保留该 caller 原 Recovery 计费与单步推进，不伪造零或无限 deadline，不重新派发已关闭的用户线程。 |
+| `681f62de` | 修正 arena 关闭组 caller 的回归：该 supervisor 原先传 0，新增期限检查会将其永久判过期；改为内部有界单步入口 `None`，正常 dispatch 仍传 `Some(deadline)`。保留既有 caller 控制流和单步推进，不伪造零或无限 deadline，不重新派发已关闭的用户线程；该同步 caller 当时尚无独立 CPU0 Recovery grant，见 f5 更正。 |
 | `61a23109` | fork VM 每成功安装一页即保存 cursor 并返回 Pending。原 `COPY_SLOTS=2` 仍限制空项或外属页扫描；同一 fork job、父/子 key、request、digest、stop、保留页与剩余 credit 不变，Resume 继续独立计费。 |
 
 ### 已完成的组件 host 验证

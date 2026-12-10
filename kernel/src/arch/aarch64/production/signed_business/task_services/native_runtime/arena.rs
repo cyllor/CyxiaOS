@@ -930,10 +930,8 @@ impl Group {
         self.runtime_arena_finish_exit_step(context,Some(deadline))
     }
 
-    // A normal Context consumes its existing dispatch deadline. The private
-    // closed-Group supervisor has no live user Dispatch and drives one finite
-    // step itself; its original recovery accounting is not a new time grant.
-    // Do not encode that separate caller as a zero or unlimited deadline.
+    // Both an ordinary Context and the closed-Group supervisor supply the
+    // deadline of their actual paid turn. Their CPU ledgers stay separate.
     fn runtime_arena_finish_exit_step(&mut self,context:&mut user::Context,deadline:Option<u64>)->RunState{
         let expired=||deadline.is_some_and(|deadline|now_ns()>=deadline);
         let Some(key)=self.runtime.current_key else{return RunState::Blocked;};
@@ -1250,12 +1248,16 @@ impl Group {
 
     /// Whole-Group revocation: caller closes custody before requesting drain.
     /// Each step retains original tickets and waits for real scheduler removal.
-    pub(in super::super) fn runtime_arena_shutdown_step(&mut self,code:i32)->bool{
+    pub(in super::super) fn runtime_arena_shutdown_step(&mut self,code:i32,deadline:u64)->bool{
+        if now_ns()>=deadline{return false;}
         if !self.runtime_arena()||self.runtime.contexts.iter().any(|c|c.record.loaned()){return false;}
+        ARENA_REPORT[13].fetch_or(code as u64,Ordering::AcqRel);
         if self.runtime_cancel_construction()!=Ok(true){return false;}
+        if now_ns()>=deadline{return false;}
         if let Some(table)=self.runtime.prepared_exec.as_mut(){if table.close_all(&mut self.runtime.pipes).is_err(){return false;}}
         self.runtime.prepared_exec=None;self.runtime.exec=None;self.runtime.exec_in_progress=None;
         for index in (0..SLOTS).rev(){
+            if now_ns()>=deadline{return false;}
             let Some(key)=self.runtime.contexts[index].record.key()else{continue;};
             if matches!(self.runtime.contexts[index].record.phase(),Phase::Vacant|Phase::Zombie){continue;}
             if self.runtime_select_key(key,0).is_err(){return false;}
@@ -1263,10 +1265,11 @@ impl Group {
             if self.runtime.contexts[index].record.phase()==Phase::Live{
                 self.runtime.contexts[index].forced_exit.get_or_insert(code);context.regs[0]=code as u64;context.regs[8]=93;
             }
-            let state=self.runtime_arena_finish_exit_step(&mut context,None);self.runtime.contexts[index].saved=Some(context);
+            let state=self.runtime_arena_finish_exit_step(&mut context,Some(deadline));self.runtime.contexts[index].saved=Some(context);
             if state==RunState::Exited{let _=self.runtime_retire_context(key,code);}
             self.runtime_clear_selection();return false;
         }
+        if now_ns()>=deadline{return false;}
         if !self.native_owner_shutdown_complete(){return false;}
         let objects=unsafe{&*addr_of!(OBJECTS)};
         if objects.snapshot().references!=0||self.runtime.contexts.iter().any(|c|c.pipe_operation.is_some()||c.wait.is_some()){return false;}

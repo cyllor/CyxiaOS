@@ -1003,29 +1003,33 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
             nonlocal terminal_snapshot_attempted
             terminal_snapshot_attempted = True
             qmp.execute("stop")
+            previous = qmp.deadline
+            # The Guest has stopped and this path is already failing. Give
+            # all diagnostic QMP reads one shared, finite allowance, separate
+            # from the original Guest deadline. No read renews this allowance
+            # and no diagnostic path resumes the Guest or changes its verdict.
+            qmp.deadline = time.monotonic() + 5.0
             try:
-                return snapshot()
-            finally:
-                # This path is already failing; a missing diagnostic cannot
-                # replace the original protected report result or exception.
-                previous = qmp.deadline
-                qmp.deadline = deadline if previous is None else min(deadline, previous)
                 try:
-                    observations, errors, evidence = capture_terminal_reports(terminal_locations, capture)
+                    return snapshot()
+                finally:
+                    # Optional raw evidence survives a short read; its own
+                    # decoder records the error without accepting the record.
+                    observations, errors, evidence = capture_terminal_reports(terminal_locations, capture_stack)
                     samples, stack_errors = capture_terminal_stacks(observations, stack_bounds, capture_stack)
                     budget_trace, budget_errors = capture_failure_budget_trace(elf, parsed, capture_stack)
                     startup_observations, startup_errors = capture_failure_startup_observations(elf, parsed, capture_stack)
-                finally:
-                    qmp.deadline = previous
-                result["terminal_observations"] = observations
-                result["terminal_observation_capture_errors"] = {**terminal_location_errors, **errors}
-                result["terminal_raw_evidence"] = evidence
-                result["terminal_stack_samples"] = samples
-                result["terminal_stack_capture_errors"] = {**stack_bound_errors, **stack_errors}
-                result["failure_budget_trace"] = budget_trace
-                result["failure_budget_trace_capture_errors"] = budget_errors
-                result["failure_startup_observations"] = startup_observations
-                result["failure_startup_observation_errors"] = startup_errors
+                    result["terminal_observations"] = observations
+                    result["terminal_observation_capture_errors"] = {**terminal_location_errors, **errors}
+                    result["terminal_raw_evidence"] = evidence
+                    result["terminal_stack_samples"] = samples
+                    result["terminal_stack_capture_errors"] = {**stack_bound_errors, **stack_errors}
+                    result["failure_budget_trace"] = budget_trace
+                    result["failure_budget_trace_capture_errors"] = budget_errors
+                    result["failure_startup_observations"] = startup_observations
+                    result["failure_startup_observation_errors"] = startup_errors
+            finally:
+                qmp.deadline = previous
 
         def failure_snapshot(marker, phase):
             result.setdefault("terminal_failure", {"marker": marker, "phase": phase,
@@ -1093,7 +1097,6 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                 require(proc.poll() is None, "QEMU exited before Linux retirement")
                 time.sleep(0.05)
             else:
-                stop_snapshot()
                 raise TimeoutError("protected Linux process did not retire before the capture deadline")
         except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             result["error"] = str(error)

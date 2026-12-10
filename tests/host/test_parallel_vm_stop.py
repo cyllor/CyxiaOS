@@ -98,9 +98,19 @@ CASES = r'''
             let address = complete(v.linux_vm(SPACE, 123, 1,
                 linux_mmap(0, pages as u64, Protection::ReadWrite, false)));
             for page in 0..pages {
-                assert!(v.fault(SPACE, &current_fault(&v, address + page as u64 * PAGE as u64, true)),
-                    "failed sparse page {page}");
+                let va = address + page as u64 * PAGE as u64;
+                finish_anonymous_fault(&mut v, va, true);
+                let state = v.states.get(0, page as u64).unwrap();
+                let mapping = state.mapping.expect("partial-protect setup needs a published page");
+                assert!(mapping.present && mapping.write && !mapping.execute);
+                assert!(state.reserved.is_none());
+                assert_eq!(v.tables.leaf(SPACE, va), Ok(mapping.descriptor().unwrap()));
             }
+            assert_eq!(v.states.len(), pages);
+            EFFECTS.with(|e| {
+                assert_eq!(e.borrow().commits.len(), pages);
+                assert_eq!(e.borrow().publications, pages);
+            });
             let call = linux_vm::Call::Mprotect { address, length: pages as u64 * PAGE as u64,
                 protection: Protection::Read };
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));

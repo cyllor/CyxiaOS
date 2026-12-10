@@ -2066,6 +2066,7 @@ impl Vm<'_> {
         // Reserve bounded metadata before requesting a physical frame. A Busy
         // ledger turn leaves no empty row behind; an acquired frame remains
         // recorded through commit failure and owner retirement.
+        let defer_anonymous = self.browser_trial() && source.is_none();
         if previous.is_none()
             && self
                 .states
@@ -2085,9 +2086,9 @@ impl Vm<'_> {
                     })?;
                 frame
             } else if let Some(frame) = state.reserved {
-                // An eager commitment already owns its path. A missing
-                // table here is an invariant failure, not a new allocation
-                // that could break the previously admitted commitment.
+                // An eager or continued reservation already owns its path.
+                // A missing table here is an invariant failure, not a new
+                // allocation that could break its admitted commitment.
                 if esr & 0x3f != 0x07 {
                     return Err(SvcError::Conflict);
                 }
@@ -2103,8 +2104,22 @@ impl Vm<'_> {
                 )?;
                 let frame = frames[0].unwrap_or_else(|| fatal(BUSINESS_FAULT));
                 state.reserved = Some(frame);
+                if defer_anonymous {
+                    // The large browser view has already paid for pool/usage
+                    // scans and table preparation. Retain its canonical data
+                    // reservation without committing or publishing it here.
+                    // The caller releases this completed stop and reenters the
+                    // same instruction on a later paid dispatch. Require that
+                    // new fault's actual L3 ESR; never replay the old level.
+                    return Err(SvcError::Busy);
+                }
                 frame
             };
+            if defer_anonymous {
+                // This recorded reservation may outlive the admission gate.
+                // Refusal keeps its exact frame for authoritative cleanup.
+                admit_vm(subject, None)?;
+            }
             if shared_frame.is_none() {
                 if !state.reserved_committed {
                     commit_frame(ledger, frame).map_err(|error| match error {
@@ -2144,6 +2159,9 @@ impl Vm<'_> {
                 execute: false,
                 present: true,
             };
+            if defer_anonymous {
+                revalidate_vm_make(subject)?;
+            }
             self.tables
                 .with_leaf(ledger, index, |ledger, entry| {
                     ledger.retain(frame.handle, Reference::Mapping, |_| {

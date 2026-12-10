@@ -1452,6 +1452,20 @@ mod production {
                 far: address,
             }
         }
+        // Positive browser fixtures finish the one retained-reservation yield.
+        // Negative ESR/permission/owner cases still call fault directly.
+        fn finish_anonymous_fault(v: &mut Vm, address: u64, write: bool) {
+            let first = current_fault(v, address, write);
+            assert!(v.fault(SPACE, &first));
+            if v.tables.leaf(SPACE, address) == Ok(0) {
+                assert!(v.browser_trial());
+                let fresh = current_fault(v, address, write);
+                assert_eq!(fresh.esr & 0x3f, 7);
+                assert!(v.fault(SPACE, &fresh));
+            }
+            assert_ne!(v.tables.leaf(SPACE, address).unwrap(), 0,
+                "positive fixture must finish with its original leaf published");
+        }
         fn complete(result: Result<linux::Outcome, linux_vm::Error>) -> u64 {
             let linux::Outcome::Complete(value) = result.unwrap() else { panic!("unexpected pending call") };
             value
@@ -1696,8 +1710,7 @@ mod production {
             assert!(!v.fault(SPACE, &write), "RO write must not obtain backing");
             assert_eq!(v.states.iter().count(), 0);
             LEDGER.with(|l| assert!(l.borrow().reserved.is_empty()));
-            let read = current_fault(&v, sandbox, false);
-            assert!(v.fault(SPACE, &read));
+            finish_anonymous_fault(&mut v, sandbox, false);
             let (_, _, state) = v.states.iter().next().unwrap();
             assert!(!state.mapping.unwrap().write);
             assert_eq!(v.usage().unwrap().committed_pages, 3);
@@ -1845,8 +1858,7 @@ mod production {
             assert_eq!(v.used, 1);
             let address = complete(v.linux_vm(SPACE, 123, 2, linux_mmap(v.base, 1, Protection::ReadWrite, false)));
             assert_eq!(address, BrowserLayout::trial_v1().v8().sandbox.start);
-            let fault = current_fault(&v, address, true);
-            assert!(v.fault(SPACE, &fault));
+            finish_anonymous_fault(&mut v, address, true);
         }
 
         #[test]
@@ -1854,8 +1866,7 @@ mod production {
             let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
             let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, (MAX_PAGES + 1) as u64, Protection::ReadWrite, false)));
             for page in 0..MAX_PAGES {
-                let fault = current_fault(&v, address + page as u64 * PAGE as u64, true);
-                assert!(v.fault(SPACE, &fault));
+                finish_anonymous_fault(&mut v, address + page as u64 * PAGE as u64, true);
             }
             let denied = current_fault(&v, address + MAX_PAGES as u64 * PAGE as u64, true);
             assert!(!v.fault(SPACE, &denied));
@@ -1904,8 +1915,7 @@ mod production {
             complete(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
                 address, length: PAGE as u64, protection: Protection::ReadWrite,
             }));
-            let fault = current_fault(&v, address, true);
-            assert!(v.fault(SPACE, &fault));
+            finish_anonymous_fault(&mut v, address, true);
             unsafe { page_entry(1).write(0x12345); }
             assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| v.retire())).is_err());
             assert_eq!(v.states.iter().count(), 1);

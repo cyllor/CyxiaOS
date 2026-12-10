@@ -45,6 +45,8 @@ on:
       - 'tests/host/test_native_fork_error_observation.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
+      - 'tests/host/test_parallel_fault_linux_custody.py'
+      - 'tests/host/test_linux_process_fixture.py'
       - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/test_scratch_block_metered.py'
       - 'tests/host/test_scratch_block_observation.py'
@@ -100,6 +102,8 @@ on:
       - 'tests/host/test_native_fork_error_observation.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
+      - 'tests/host/test_parallel_fault_linux_custody.py'
+      - 'tests/host/test_linux_process_fixture.py'
       - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/test_scratch_block_metered.py'
       - 'tests/host/test_scratch_block_observation.py'
@@ -196,7 +200,7 @@ jobs:
               tests.host.test_native_arena_progress \
               tests.host.test_native_arena_admission \
               tests.host.test_native_arena_dispatch tests.host.test_native_arena_exit \
-              tests.host.test_native_arena_exit_budget \
+              tests.host.test_native_arena_exit_budget tests.host.test_native_arena_recovery \
               tests.host.test_native_arena_abort tests.host.test_native_arena_boot \
               tests.host.test_native_arena_retired tests.host.test_native_root_metadata \
               tests.host.test_native_owner_build_input tests.host.test_native_owner_arena_fixture \

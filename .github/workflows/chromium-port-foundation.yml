@@ -21,7 +21,9 @@ on:
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
+      - 'tests/host/test_parallel_fault_linux_custody.py'
       - 'tests/host/test_native_arena_exit_budget.py'
+      - 'tests/host/*native*arena*recovery*'
       - 'tests/host/native_arena_exit_budget_harness.rs.in'
       - 'tests/host/test_scratch_block_metered.py'
       - 'tests/host/test_scratch_block_observation.py'
@@ -140,7 +142,9 @@ on:
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
+      - 'tests/host/test_parallel_fault_linux_custody.py'
       - 'tests/host/test_native_arena_exit_budget.py'
+      - 'tests/host/*native*arena*recovery*'
       - 'tests/host/native_arena_exit_budget_harness.rs.in'
       - 'tests/host/test_scratch_block_metered.py'
       - 'tests/host/test_scratch_block_observation.py'
@@ -356,7 +360,9 @@ jobs:
             CYX_LINUX_PROCESS_OWNER_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/linux-process-owner" \
             python3 -B -m unittest -v \
               tests.host.test_linux_process_owner tests.host.test_linux_process_fixture \
-              tests.host.test_native_arena_exit_budget tests.host.test_scratch_block_metered \
+              tests.host.test_parallel_fault_linux_custody \
+              tests.host.test_native_arena_exit_budget tests.host.test_native_arena_recovery \
+              tests.host.test_scratch_block_metered \
               tests.host.test_scratch_block_observation \
               tests.host.test_native_jit_budget \
             2>&1 | tee artifacts/chromium-ci/linux-process-owner.log

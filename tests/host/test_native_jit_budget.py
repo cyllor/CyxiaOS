@@ -159,6 +159,25 @@ ENDPOINT = r'''
 
 
 TESTS = r'''
+        fn budget_map_page(v: &mut Vm, at: u64) {
+            let (commits, publications) = EFFECTS.with(|e| {
+                let e = e.borrow(); (e.commits.len(), e.publications)
+            });
+            // Browser anonymous setup needs at most one reservation turn and
+            // one continuation with the root's fresh L3 fault status.
+            finish_anonymous_fault(v, at, true);
+            let mapping = v.mapping((at - v.base) / PAGE as u64)
+                .expect("JIT setup requires a mapped data page, not a retained reservation");
+            assert!(mapping.present && mapping.write && !mapping.execute);
+            assert_eq!(v.tables.leaf(SPACE, at), Ok(mapping.descriptor().unwrap()),
+                "JIT setup leaf must match its mapped data page");
+            EFFECTS.with(|e| {
+                let e = e.borrow();
+                assert_eq!(&e.commits[commits..], &[mapping.frame.handle]);
+                assert_eq!(e.publications - publications, 1);
+            });
+        }
+
         fn budget_endwrite(pages: u64) -> (Vm, jit::Request) {
             let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
             CLEAN_COST_NS.with(|c| c.set(0));
@@ -173,7 +192,7 @@ TESTS = r'''
                 linux_mmap(0, pages, Protection::ReadWrite, false)));
             for page in 0..pages {
                 let at = address + page * PAGE as u64;
-                assert!(v.fault(SPACE, &current_fault(&v, at, true)));
+                budget_map_page(&mut v, at);
                 jit_ticket(&mut v, 2_000_000,
                     jit_request(page + 2, jit::Command::RegisterObject, ticket, at, 64));
             }
@@ -399,6 +418,20 @@ class NativeJitBudgetTests(unittest.TestCase):
                           "v0303-browser-capacity-trial"), (JIT, OWNER, USER_CONTEXT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("10 passed", result.stdout)
+
+    def test_negative_control_retained_reservation_is_not_a_ready_jit_page(self):
+        actual = budget_source()
+        original = "finish_anonymous_fault(v, at, true);"
+        self.assertEqual(actual.count(original), 1)
+        mutant = actual.replace(original,
+            "assert!(v.fault(SPACE, &current_fault(v, at, true)));", 1)
+        result = execute(mutant, "jit-budget-reservation-only", (
+            "--exact", "production::tests::jit_budget_expired_accepted_break_keeps_exact_custody_without_work"),
+            ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
+             "v0303-browser-capacity-trial"), (JIT, OWNER, USER_CONTEXT, Path(__file__)))
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("JIT setup requires a mapped data page, not a retained reservation",
+                      result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

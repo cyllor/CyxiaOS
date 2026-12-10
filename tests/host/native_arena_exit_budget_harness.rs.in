@@ -2,6 +2,8 @@
 mod native {
     use std::cell::{Cell, RefCell};
     use core::ptr::addr_of;
+    use core::sync::atomic::{AtomicU64,Ordering};
+    static ARENA_REPORT:[AtomicU64;16]=[const{AtomicU64::new(0)};16];
     const SLOTS: usize = 2;
     thread_local! {
         static NOW: Cell<u64> = const { Cell::new(10) };
@@ -161,15 +163,15 @@ mod native {
         let (mut group, context) = fixture();
         group.runtime.contexts[1].saved = Some(context);
         NOW.set(1_000_000);
-        assert!(!group.runtime_arena_shutdown_step(125));
+        assert!(!group.runtime_arena_shutdown_step(125, 2_000_000));
         assert_eq!(group.runtime.processes[1].record.phase, Phase::Closing);
         assert_eq!(count("retire"), 0, "closure and VM still use separate finite steps");
-        assert!(!group.runtime_arena_shutdown_step(125));
+        assert!(!group.runtime_arena_shutdown_step(125, 2_000_000));
         assert_eq!(group.runtime.processes[1].record.phase, Phase::Zombie);
         assert_eq!(group.runtime.processes[1].record.exit_code, 125);
         assert_eq!(count("context-retired"), 1);
         assert!(group.runtime.contexts[1].saved.is_none());
-        assert!(group.runtime_arena_shutdown_step(125));
+        assert!(group.runtime_arena_shutdown_step(125, 2_000_000));
         assert_eq!(count("context-retired"), 1);
     }
     #[test]

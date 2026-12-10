@@ -552,7 +552,8 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                     fail_report=False, exit_code=0, software_fault=False, fail_stack=False,
                     budget_trace=None, fail_budget_trace=False, short_budget_trace=False,
                     host_qmp_timing=None, timing_clock=None, fail_start=False,
-                    fail_shutdown=False):
+                    fail_shutdown=False, fail_stop=False, short_terminal=False,
+                    stopped_read_delay=0.0, initial_qmp_deadline=None):
         if software_fault:
             parsed, symbols, stack_name = TerminalStackTests.layout()
         else:
@@ -570,7 +571,7 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
             symbols[name] = {"va": base["va"] + offset, "pa": base["pa"] + offset, "size": size}
         report = LinuxProcessEvidenceTests().wire(exit_code=exit_code)
         chunks = iter(chunks)
-        now, commands = [0.0], []
+        now, commands, attempts = [0.0], [], []
         process = SimpleNamespace(returncode=None, poll=lambda: None)
 
         class Qmp:
@@ -582,13 +583,25 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                 return {"QMP": {}}
 
             def execute(self, command, arguments=None):
+                name = (Path(arguments["filename"]).name
+                        if command == "pmemsave" else None)
+                attempts.append((command, name, self.deadline, now[0], self.running))
+                if self.deadline is not None and now[0] >= self.deadline:
+                    raise TimeoutError("QMP capture deadline")
                 commands.append((command, arguments))
+                if command == "stop" and fail_stop:
+                    raise OSError("synthetic stop failure")
                 if command in ("stop", "cont"):
                     self.running = command == "cont"
                 if command == "ringbuf-read":
                     return base64.b64encode(next(chunks, b"")).decode("ascii")
                 if command == "pmemsave":
-                    name = Path(arguments["filename"]).name
+                    if not self.running and stopped_read_delay:
+                        remaining = (stopped_read_delay if self.deadline is None
+                                     else min(stopped_read_delay, self.deadline - now[0]))
+                        now[0] += remaining
+                        if self.deadline is not None and now[0] >= self.deadline:
+                            raise TimeoutError("QMP response timeout")
                     if name == fixture.FAILURE_BUDGET_TRACE_FILE:
                         self_test.assertFalse(self.running,
                             "optional failure trace must only be read after QMP stop")
@@ -618,11 +631,14 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                         raw = TerminalDiagnosticTests.stop()
                     else:
                         raw = bytes(arguments["size"])
+                    if short_terminal and name == "terminal-cpu-0.bin":
+                        raw = raw[:-8]
                     Path(arguments["filename"]).write_bytes(raw)
                 return {}
 
         self_test = self
         qmp = Qmp()
+        qmp.deadline = initial_qmp_deadline
 
         def lookup(raw, name, loads):
             if missing_terminal and name in ("__exception_scratch", "__exception_scratch_end", "CYXIA_STOP_EVIDENCE"):
@@ -677,11 +693,79 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
             try:
                 result = fixture.run(binary, kernel, input_dir, root / "capture", timeout=1, **options)
             finally:
+                self.last_qmp_deadline = qmp.deadline
+                self.last_qmp_attempts = attempts
                 timing_path = root / "capture/qmp-host-timing.jsonl"
                 self.last_host_timing = timing_path.read_bytes() if timing_path.exists() else None
                 transcript_path = root / "capture/qmp.jsonl"
                 self.last_qmp_transcript = transcript_path.read_bytes() if transcript_path.exists() else None
         return result, commands, now[0]
+
+    def test_timeout_captures_stopped_diagnostics_with_one_shared_allowance(self):
+        for observed in (False, True):
+            for previous in (None, 90.0):
+                with self.subTest(host_qmp_timing=observed, previous=previous):
+                    result, commands, elapsed = self.run_fixture([], host_qmp_timing=observed,
+                        initial_qmp_deadline=previous)
+                    self.assertEqual(result["status"], "FAIL")
+                    self.assertEqual(result["error"],
+                        "protected Linux process did not retire before the capture deadline")
+                    self.assertEqual(set(result["terminal_observations"]),
+                        {"cpu_0", "cpu_1", "cpu_2", "cpu_3", "stop"})
+                    self.assertEqual(result["terminal_observation_capture_errors"], {})
+                    self.assertEqual([name for name, _ in commands].count("stop"), 1)
+                    self.assertNotIn("cont", [name for name, _ in commands])
+                    stopped = [attempt for attempt in self.last_qmp_attempts
+                               if attempt[0] == "pmemsave" and not attempt[4]]
+                    self.assertEqual(len(stopped), 8)
+                    self.assertEqual({attempt[2] for attempt in stopped}, {elapsed + 5.0})
+                    self.assertEqual(self.last_qmp_deadline, previous)
+
+    def test_timeout_diagnostics_cannot_renew_allowance_per_read(self):
+        result, commands, elapsed = self.run_fixture([], stopped_read_delay=1.0,
+            host_qmp_timing=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"],
+            "protected Linux process did not retire before the capture deadline")
+        stopped = [attempt for attempt in self.last_qmp_attempts
+                   if attempt[0] == "pmemsave" and not attempt[4]]
+        deadlines = {attempt[2] for attempt in stopped}
+        self.assertEqual(len(deadlines), 1)
+        self.assertNotIn(None, deadlines)
+        end = deadlines.pop()
+        self.assertAlmostEqual(end - stopped[0][3], 5.0)
+        self.assertAlmostEqual(elapsed, end)
+        self.assertEqual(set(result["terminal_observations"]), {"cpu_0"})
+        self.assertEqual(set(result["terminal_observation_capture_errors"]),
+            {"cpu_1", "cpu_2", "cpu_3", "stop"})
+        self.assertEqual([name for name, _ in commands].count("stop"), 1)
+        self.assertNotIn("cont", [name for name, _ in commands])
+        self.assertIsNone(self.last_qmp_deadline)
+
+    def test_timeout_remains_primary_when_stop_or_base_capture_fails(self):
+        for option, message in (("fail_stop", "synthetic stop failure"),
+                                ("fail_report", "protected report capture unavailable")):
+            with self.subTest(option=option):
+                result, commands, _ = self.run_fixture([], **{option: True})
+                self.assertEqual(result["status"], "FAIL")
+                self.assertEqual(result["error"],
+                    "protected Linux process did not retire before the capture deadline")
+                self.assertEqual(result["terminal_failure_snapshot_error"], message)
+                self.assertEqual([name for name, _ in commands].count("stop"), 1)
+                self.assertNotIn("cont", [name for name, _ in commands])
+                self.assertIsNone(self.last_qmp_deadline)
+
+    def test_timeout_retains_short_optional_terminal_bytes_without_accepting_them(self):
+        result, _, _ = self.run_fixture([], short_terminal=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"],
+            "protected Linux process did not retire before the capture deadline")
+        self.assertNotIn("cpu_0", result["terminal_observations"])
+        raw = TerminalDiagnosticTests.fault(0)[:-8]
+        self.assertEqual(result["terminal_raw_evidence"]["cpu_0"]["bytes"], len(raw))
+        self.assertEqual(result["terminal_raw_evidence"]["cpu_0"]["sha256"], sha256(raw).hexdigest())
+        self.assertEqual(result["terminal_observation_capture_errors"]["cpu_0"],
+            "incomplete terminal exception record")
 
     def test_host_command_timing_is_opt_in_and_does_not_change_panic_or_commands(self):
         panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")

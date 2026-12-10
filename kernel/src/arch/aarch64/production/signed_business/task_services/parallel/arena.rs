@@ -3,6 +3,75 @@
 use super::*;
 use super::super::native_runtime::{ContextKey, RuntimeError};
 
+// One boot-bound request owns the closed Group until its physical retirement
+// proof and the CPU0 Recovery settlement both complete. No failed business
+// CPU can manufacture another dispatch or erase this responsibility.
+static RETIREMENT: AtomicU64 = AtomicU64::new(0);
+pub(super) const METADATA_BYTES: usize = core::mem::size_of::<AtomicU64>();
+const REQUESTED: u64 = 1;
+const DRAINED: u64 = 2;
+const SETTLED: u64 = 3;
+
+pub(in super::super::super) fn request_retirement(epoch: u64) {
+    if epoch == 0 || epoch > u64::MAX >> 2 || !prepared(epoch) { fatal(BUSINESS_FAULT); }
+    // Publish conservative failure before Requested becomes observable. The
+    // report's first nonzero outcome survives a concurrent normal close.
+    super::super::linux_process::retain_arena_exit_error(125);
+    CUSTODY.close();
+    let request = epoch << 2 | REQUESTED;
+    if let Err(old) = RETIREMENT.compare_exchange(0, request, Ordering::AcqRel, Ordering::Acquire) {
+        if old >> 2 != epoch || old & 3 == 0 { fatal(BUSINESS_FAULT); }
+    }
+}
+
+pub(in super::super::super) fn retirement_requested(epoch: u64) -> bool {
+    let state = RETIREMENT.load(Ordering::Acquire);
+    epoch != 0 && state >> 2 == epoch && state & 3 != 0
+}
+
+pub(in super::super::super) fn retirement_settled(epoch: u64) -> bool {
+    epoch != 0 && RETIREMENT.load(Ordering::Acquire) == epoch << 2 | SETTLED
+}
+
+pub(in super::super::super) fn recovery_pending(epoch: u64) -> bool {
+    retirement_requested(epoch) && !retirement_settled(epoch)
+}
+
+/// CPU0 calls once under an existing prepaid Recovery turn. Gate/D01 drain is
+/// checked again with Group metadata held; no wait or ordinary dispatch is
+/// needed to obtain this independent cleanup authority.
+pub(in super::super::super) fn recover_retirement(
+    epoch: u64, deadline: u64, ready: &mut dyn FnMut() -> Result<bool, SvcError>,
+) -> Result<bool, SvcError> {
+    if cpu::registered_slot() != Some(0) || !prepared(epoch) { return Err(SvcError::Unauthorized); }
+    if !recovery_pending(epoch) { return Ok(false); }
+    let token = owner_context::registration(actor(epoch))?;
+    let _active = owner_context::activate(token)?;
+    access(|group| {
+        if !CUSTODY.closed() || CUSTODY.outstanding() != 0 || !ready()? { return Ok(false); }
+        if now_ns() >= deadline { return Err(SvcError::Busy); }
+        let request = epoch << 2 | REQUESTED;
+        let drained = epoch << 2 | DRAINED;
+        if RETIREMENT.load(Ordering::Acquire) == drained { return Ok(true); }
+        if group.runtime_arena_shutdown_step(125, deadline)
+            && group.runtime_root_retired(thread(GROUP_CPU, epoch))
+        {
+            RETIREMENT.compare_exchange(request, drained, Ordering::AcqRel, Ordering::Acquire)
+                .map_err(|_| SvcError::Stale)?;
+            REPORT[7].store(CUSTODY.outstanding(), Ordering::Release);
+            Ok(true)
+        } else { Ok(false) }
+    }).unwrap_or(Err(SvcError::Busy))
+}
+
+/// Publish the already checked retirement proof only after the grant that
+/// performed it really settled. Failed settlement leaves custody closed.
+pub(in super::super::super) fn complete_retirement(epoch: u64) {
+    if cpu::registered_slot() != Some(0) { fatal(BUSINESS_FAULT); }
+    RETIREMENT.compare_exchange(epoch << 2 | DRAINED, epoch << 2 | SETTLED,
+        Ordering::AcqRel, Ordering::Acquire).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+}
+
 fn service_errno(error: SvcError) -> Errno {
     match error {
         SvcError::Busy => Errno::Again,

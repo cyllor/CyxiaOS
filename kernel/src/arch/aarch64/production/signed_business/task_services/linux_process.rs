@@ -38,6 +38,21 @@ fn write(index: usize, value: u64) {
     REPORT[index].store(value, Ordering::Release);
 }
 
+/// An executor failure belongs to the whole arena even when every process
+/// already accepted exit(0). Preserve those process codes, but never replace
+/// a nonzero protected-report outcome with a concurrent normal close.
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn retain_arena_exit_error(code: u8) {
+    // new_kind's MAX means no accepted exit yet. A normal close may publish
+    // zero once; a racing failure may replace only that zero. Two CASes suffice
+    // because every nonzero outcome is terminal for this boot-owned report.
+    if REPORT[8].compare_exchange(u64::MAX, u64::from(code), Ordering::AcqRel, Ordering::Acquire)
+        == Err(0) && code != 0
+    {
+        let _ = REPORT[8].compare_exchange(0, u64::from(code), Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
 fn count(index: usize) {
     REPORT[index]
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |old| {
@@ -293,7 +308,13 @@ impl Process {
     pub(super) fn close(&mut self) {
         self.registration.retire();
         let code=*self.exit_code.get_or_insert(125);
-        if self.report_owner { write(8, u64::from(code)); write(2, 3); }
+        if self.report_owner {
+            #[cfg(feature = "v0303-group-arena-trial")]
+            retain_arena_exit_error(code);
+            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            write(8, u64::from(code));
+            write(2, 3);
+        }
     }
 
     /// Called only after native pending/BBM/physical and anonymous-table

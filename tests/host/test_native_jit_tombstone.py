@@ -14,6 +14,25 @@ from tests.host.test_chromium_native_vm import adapt_vm_fixture_source
 
 
 TESTS = r'''
+        fn tombstone_map_page(v: &mut Vm, at: u64) {
+            let (commits, publications) = EFFECTS.with(|e| {
+                let e = e.borrow(); (e.commits.len(), e.publications)
+            });
+            // Complete the bounded reservation yield using fresh fault status
+            // before any JIT object or retirement test assumes this page exists.
+            finish_anonymous_fault(v, at, true);
+            let mapping = v.mapping((at - v.base) / PAGE as u64)
+                .expect("JIT setup requires a mapped data page, not a retained reservation");
+            assert!(mapping.present && mapping.write && !mapping.execute);
+            assert_eq!(v.tables.leaf(SPACE, at), Ok(mapping.descriptor().unwrap()),
+                "JIT setup leaf must match its mapped data page");
+            EFFECTS.with(|e| {
+                let e = e.borrow();
+                assert_eq!(&e.commits[commits..], &[mapping.frame.handle]);
+                assert_eq!(e.publications - publications, 1);
+            });
+        }
+
         #[test]
         fn jit_tombstone_range_keeps_lazy_holes_and_private_headers_non_reusable() {
             let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
@@ -28,7 +47,7 @@ TESTS = r'''
                 linux_mmap(0, 9, Protection::ReadWrite, false)));
             for offset in [0, 1, 8] {
                 let at = address + offset * PAGE as u64;
-                assert!(v.fault(SPACE, &current_fault(&v, at, true)));
+                tombstone_map_page(&mut v, at);
             }
             for (id, offset) in [(2, 0), (3, 8)] {
                 jit_many_ticket(&mut v, jit_request(id, jit::Command::RegisterObject,
@@ -94,7 +113,7 @@ TESTS = r'''
                 linux_mmap(0, count as u64, Protection::ReadWrite, false)));
             for offset in 0..count {
                 let at = address + offset as u64 * PAGE as u64;
-                assert!(v.fault(SPACE, &current_fault(&v, at, true)));
+                tombstone_map_page(&mut v, at);
                 jit_many_ticket(&mut v, jit_request(offset as u64 + 2,
                     jit::Command::RegisterObject, ticket, at, 64));
             }
@@ -323,6 +342,19 @@ class NativeJitTombstoneTests(unittest.TestCase):
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("10 passed", result.stdout)
+
+    def test_negative_control_mapping_without_a_leaf_is_not_a_ready_jit_page(self):
+        actual = retirement_source()
+        original = "finish_anonymous_fault(v, at, true);"
+        self.assertEqual(actual.count(original), 1)
+        mutant = actual.replace(original, original + "\n"
+            "LEAVES.with(|leaves| { for leaf in leaves.borrow_mut().values_mut() { **leaf = 0; } });", 1)
+        result = execute(mutant, "jit-tombstone-missing-leaf", (
+            "--exact", "production::tests::jit_tombstone_range_keeps_lazy_holes_and_private_headers_non_reusable"),
+            ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
+             "v0303-browser-capacity-trial"), (JIT, Path(__file__)))
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("JIT setup leaf must match its mapped data page", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

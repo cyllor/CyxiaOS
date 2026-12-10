@@ -962,6 +962,45 @@ pub(super) fn progress() -> [u64; BUSINESS_CORES] {
     core::array::from_fn(|i| TURNS[i].load(Ordering::Acquire))
 }
 
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn arena_recovery_pending() -> bool {
+    task_services::parallel::recovery_pending(PUBLISHED.load(Ordering::Acquire))
+}
+
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn arena_recovery_step(
+    deadline: u64, checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+) -> Result<bool, SvcError> {
+    if cpu::registered_slot() != Some(0) { return Err(SvcError::Unauthorized); }
+    let epoch = PUBLISHED.load(Ordering::Acquire);
+    if !task_services::parallel::recovery_pending(epoch) { return Ok(false); }
+    checkpoint()?;
+    let token = Token { generation: epoch, plane: Plane::Business };
+    // CPU0 remains the unique configuration writer. Closing a gate retains
+    // its active permit through the real architectural return and settlement.
+    for gate in &GATES[GROUP_CPU..=GROUP_CPU + 1] {
+        match gate.close(token) {
+            Ok(()) => (),
+            Err(Error::Busy) => return Ok(false),
+            Err(_) => return Err(SvcError::Stale),
+        }
+    }
+    task_services::parallel::recover_retirement(epoch, deadline, &mut || {
+        checkpoint()?;
+        if !GATES[GROUP_CPU..=GROUP_CPU + 1].iter().all(|gate| gate.quiescent()) {
+            return Ok(false);
+        }
+        Ok(try_scheduler(|scheduler| {
+            scheduler.active(GROUP_CPU).is_none() && scheduler.active(GROUP_CPU + 1).is_none()
+        }) == Some(true))
+    })
+}
+
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn arena_recovery_complete() {
+    task_services::parallel::complete_retirement(PUBLISHED.load(Ordering::Acquire));
+}
+
 pub(crate) fn verify_captured_root(slot: usize) {
     let (active, stopped) = entry_mailboxes(slot, false);
     consume_captured_root(active, stopped);
@@ -1147,6 +1186,12 @@ fn retire(
     context: &mut user::Context,
     #[cfg(cyxia_business_task_services)] group: &mut Option<&mut task_services::Group>,
 ) -> ! {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if slot == GROUP_CPU + 1 {
+        // This executor also owns every admitted arena child. Publish the
+        // independent drain before clearing only its unrelated fixed worker.
+        task_services::parallel::request_retirement(task.generation);
+    }
     #[cfg(feature = "v0303-group-parallel-trial")]
     if slot == GROUP_CPU { task_services::parallel::retire(task.generation); }
     #[cfg(cyxia_file_owner_package)]
@@ -1401,6 +1446,12 @@ pub(crate) fn worker(slot: usize) -> ! {
     let exec = signed_exec_trap::Execution::configure().unwrap_or_else(|| fatal(BUSINESS_FAULT));
     let mut sleeping_until = None;
     loop {
+        #[cfg(feature = "v0303-group-arena-trial")]
+        if (slot == GROUP_CPU || slot == GROUP_CPU + 1)
+            && task_services::parallel::retirement_requested(epoch)
+        {
+            retire(slot, thread, storage, context, &mut group);
+        }
         if EPOCH.load(Ordering::Acquire) != epoch {
             retire(
                 slot,
@@ -1529,7 +1580,15 @@ pub(crate) fn worker(slot: usize) -> ! {
                 if let Some(result) = try_scheduler(|scheduler| {
                     let cost = timer::cpu_elapsed_ns(started);
                     let finished = now_ns();
-                    (scheduler.settle_dispatch(dispatch, cost, turn.state, finished, turn.entered), cost, finished)
+                    let settled = scheduler.settle_dispatch(dispatch, cost, turn.state, finished, turn.entered);
+                    #[cfg(feature = "v0303-group-arena-trial")]
+                    if settled.is_err() {
+                        // A peer may remove this last Context as soon as the
+                        // scheduler unlocks. Latch failure and close custody
+                        // first; this handoff performs scalar atomics only.
+                        task_services::parallel::request_retirement(epoch);
+                    }
+                    (settled, cost, finished)
                 }) { break result; }
                 poll_later();
             };
@@ -1543,7 +1602,8 @@ pub(crate) fn worker(slot: usize) -> ! {
             if settled.is_err() {
                 #[cfg(feature = "v0303-group-arena-trial")]
                 {
-                    task_services::parallel::retire_child(dispatch.thread, 125);
+                    // The failed settlement already published the independent
+                    // recovery request before releasing Scheduler ownership.
                     continue;
                 }
                 #[cfg(not(feature = "v0303-group-arena-trial"))]

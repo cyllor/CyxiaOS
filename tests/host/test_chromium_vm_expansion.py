@@ -39,11 +39,27 @@ CASES = r'''
             let address = complete(v.linux_vm(SPACE, 123, 1,
                 linux_mmap(0, count as u64, Protection::ReadWrite, false)));
             for offset in 0..count {
-                let fault = current_fault(v, address + offset as u64 * PAGE as u64, true);
-                assert!(v.fault(SPACE, &fault), "failed sparse page {offset}");
+                finish_anonymous_fault(v, address + offset as u64 * PAGE as u64, true);
             }
-            assert_eq!(v.states.len(), count);
+            assert_expanded_pages_ready(v, address, count);
             address
+        }
+
+        fn assert_expanded_pages_ready(v: &Vm, address: u64, count: usize) {
+            assert_eq!(v.states.len(), count);
+            for offset in 0..count {
+                let state = v.states.get(0, offset as u64).unwrap();
+                let mapping = state.mapping.expect("expanded setup needs a published page");
+                assert!(mapping.present && mapping.write && !mapping.execute);
+                assert!(state.reserved.is_none());
+                assert_eq!(v.tables.leaf(SPACE, address + offset as u64 * PAGE as u64),
+                    Ok(mapping.descriptor().unwrap()));
+            }
+            assert_eq!(v.usage().unwrap().committed_pages, count as u64 + 2);
+            EFFECTS.with(|e| {
+                assert_eq!(e.borrow().commits.len(), count);
+                assert_eq!(e.borrow().publications, count);
+            });
         }
 
         #[test]
@@ -139,8 +155,9 @@ CASES = r'''
             // Sparse insertion order must not select a non-prefix permission
             // batch or accidentally skip the middle of this operation.
             for offset in (0..pages).rev() {
-                assert!(v.fault(SPACE, &current_fault(&v, address + offset as u64 * PAGE as u64, true)));
+                finish_anonymous_fault(&mut v, address + offset as u64 * PAGE as u64, true);
             }
+            assert_expanded_pages_ready(&v, address, pages);
             let binding = v.owner_binding;
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
             v.observe_enter(0, 7).unwrap(); v.observe_stopped(0, 7).unwrap();

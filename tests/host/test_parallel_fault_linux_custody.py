@@ -59,7 +59,10 @@ CASES = r'''
             // ACTUAL_GROUP_FAULT
         }
         fn fault_group() -> (Group, user::Context) {
-            let mut v = vm();
+            fault_group_geometry(placement::AnonymousGeometry::Legacy2MiB)
+        }
+        fn fault_group_geometry(geometry: placement::AnonymousGeometry) -> (Group, user::Context) {
+            let mut v = vm_with_geometry(geometry);
             let address = complete(v.linux_vm(SPACE, 123, 1,
                 linux_mmap(0, 1, Protection::ReadWrite, false)));
             let context = current_fault(&v, address, true);
@@ -160,6 +163,35 @@ CASES = r'''
             assert!(group.vm.states.is_empty());
             assert_eq!(group.linux.faults, 0);
         }
+
+        #[test]
+        fn parallel_fault_linux_browser_reservation_reenters_with_a_fresh_fault() {
+            let (mut group, fault) = fault_group_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let binding = group.vm.owner_binding;
+            assert!(group.parallel_fault(&fault, CAPTURED_ROOT));
+            assert_eq!(group.linux.faults, 1);
+            assert!(group.parallel_faults[1].is_none());
+            assert!(group.vm.execution_stop.is_none());
+            assert_eq!(group.resume_parallel_fault(&fault), None,
+                "completed stop must not keep replaying its old parent-level ESR");
+            let saved = group.vm.states.get(0, 0).unwrap().reserved.unwrap();
+            assert!(group.vm.states.get(0, 0).unwrap().mapping.is_none());
+            EFFECTS.with(|e| { assert!(e.borrow().commits.is_empty()); assert_eq!(e.borrow().publications, 0); });
+
+            // A later paid EL0 entry retries the unchanged instruction and
+            // hardware supplies the new missing L3 level. This host seam
+            // derives it from the table walk, never from a saved old ESR.
+            let fresh = current_fault(&group.vm.inner, fault.far, true);
+            assert_eq!((fault.esr & 0x3f, fresh.esr & 0x3f), (5, 7));
+            assert_eq!(fault.far, fresh.far);
+            assert!(group.parallel_fault(&fresh, CAPTURED_ROOT));
+            assert_eq!(group.linux.faults, 2);
+            assert!(group.parallel_faults[1].is_none());
+            assert!(group.vm.execution_stop.is_none());
+            assert_eq!(group.vm.owner_binding, binding);
+            assert_eq!(group.vm.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, saved.handle);
+            EFFECTS.with(|e| { assert_eq!(e.borrow().commits, [saved.handle]); assert_eq!(e.borrow().publications, 1); });
+        }
 '''
 
 
@@ -185,7 +217,7 @@ class ParallelFaultLinuxCustodyTests(unittest.TestCase):
     def test_actual_group_fault_and_vm_stop_orderings(self):
         result = self.run_case(source(), "parallel-fault-linux-custody")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("3 passed", result.stdout)
+        self.assertIn("4 passed", result.stdout)
 
     def test_negative_control_generic_process_pending_deadlock_is_detected(self):
         actual = source()

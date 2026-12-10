@@ -2101,9 +2101,16 @@ fn recover_one_role(
     services: &mut Services,
     cursor: &mut usize,
 ) -> Result<(), Fault> {
-    let Some(index) = (0..ROLE_COUNT)
-        .map(|offset| (*cursor + offset) % ROLE_COUNT)
-        .find(|&index| tasks[index].recovery.pending())
+    let slots = ROLE_COUNT + usize::from(cfg!(feature = "v0303-group-arena-trial"));
+    let Some(index) = (0..slots)
+        .map(|offset| (*cursor + offset) % slots)
+        .find(|&index| {
+            if index < ROLE_COUNT { return tasks[index].recovery.pending(); }
+            #[cfg(feature = "v0303-group-arena-trial")]
+            return signed_business::arena_recovery_pending();
+            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            false
+        })
     else {
         return Ok(());
     };
@@ -2122,24 +2129,38 @@ fn recover_one_role(
         Err(Error::Exhausted) => return Ok(()),
         Err(error) => return Err(error.into()),
     };
-    *cursor = (index + 1) % ROLE_COUNT;
+    *cursor = (index + 1) % slots;
+    let mut checkpoint = || {
+        let used = timer::cpu_ticks()
+            .checked_sub(start.cpu_tick)
+            .map(timer::cpu_ns)
+            .ok_or(SvcError::Unknown)?;
+        if now_ns() >= grant.deadline_ns() || used >= RECOVERY_NS - STARTUP_OPERATION_MARGIN_NS {
+            return Err(SvcError::Busy);
+        }
+        Ok(())
+    };
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if index == ROLE_COUNT {
+        // The failed business CPU remains quarantined. This one finite
+        // closed-Group step uses the same separately prepaid Recovery class
+        // and rotation as lifecycle recovery, including when control is OFF.
+        let result = signed_business::arena_recovery_step(grant.deadline_ns(), &mut checkpoint);
+        let used = budget.settle(grant, start, 0)?;
+        if result == Ok(true) { signed_business::arena_recovery_complete(); }
+        if used != 0 { report_recovery("V020_SEC_S_RECOVERY_BUDGET", 1, used, RECOVERY_NS); }
+        return match result {
+            Ok(_) | Err(SvcError::Busy | SvcError::Unknown) => Ok(()),
+            Err(_) => Err(Error::Denied.into()),
+        };
+    }
     let result = recover_role_step(
         index,
         &mut tasks[index],
         boot,
         manifest,
         services,
-        &mut || {
-            let used = timer::cpu_ticks()
-                .checked_sub(start.cpu_tick)
-                .map(timer::cpu_ns)
-                .ok_or(SvcError::Unknown)?;
-            if now_ns() >= grant.deadline_ns() || used >= RECOVERY_NS - STARTUP_OPERATION_MARGIN_NS
-            {
-                return Err(SvcError::Busy);
-            }
-            Ok(())
-        },
+        &mut checkpoint,
     );
     let used = budget.settle(grant, start, 0)?;
     if used != 0 {
@@ -2623,9 +2644,13 @@ fn run_tasks(
         let roster_reported = ready_record.is_none();
         let dispatch_ready = roster_reported || control_open || !crate::CONTROL_PLANE_ENABLED;
         if dispatch_ready && window >= next_window {
+            #[cfg(feature = "v0303-group-arena-trial")]
+            let arena_pending = signed_business::arena_recovery_pending();
+            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            let arena_pending = false;
             #[cfg(cyxia_startup_catalog)]
-            if !standalone_load && next_boundary(now)? - now >= MAX_WALL_NS {
-                let role_pending = tasks.iter().any(|task| task.recovery.pending());
+            if (!standalone_load || arena_pending) && next_boundary(now)? - now >= MAX_WALL_NS {
+                let role_pending = arena_pending || tasks.iter().any(|task| task.recovery.pending());
                 let audit_pending = recovery::has_pending_persistence();
                 let snapshot_pending = services
                     .snapshots

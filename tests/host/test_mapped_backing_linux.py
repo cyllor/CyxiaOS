@@ -42,6 +42,22 @@ class LinuxMappedBackingConsumerTests(unittest.TestCase):
         for case in CASES:
             self.assertIn(case + " ... ok", result.stdout)
 
+    def test_browser_geometry_keeps_file_and_shared_faults_single_turn(self):
+        source = backing_harness_source()
+        setup = block(source, "fn backing_vm(")
+        browser = setup.replace("let mut v = vm();",
+            "let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);")
+        self.assertNotEqual(setup, browser)
+        # These fixtures derive their successful leaves from returned VAs.
+        # The legacy suite above retains its separate page-zero/guard-layout
+        # checks; changing that geometry would not preserve those premises.
+        cases = (CASES[0], CASES[1], CASES[10])
+        result = execute(source.replace(setup, browser, 1), "mapped-backing-linux-browser",
+                         cases, extra_inputs=(Path(__file__), TEMPLATE))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for case in cases:
+            self.assertIn(case + " ... ok", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

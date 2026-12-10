@@ -73,13 +73,46 @@ CASES = """
             assert!(v.fault(SPACE, &context));
             let visits = crate::sparse_row_cost::total();
             println!("first_anonymous_fault rows={visits} capacity={SPARSE_PAGE_SLOTS}");
-            // One usage pass, one initial key lookup and canonical insertion,
-            // plus a bounded final mutable lookup. Repeated missing-key queries
-            // must not scale the same sparse scan seven times on first touch.
+            // Retain the original first-touch row bound. The reservation
+            // turn still pays usage and canonical insertion/lookup work.
             assert!(visits <= 4 * SPARSE_PAGE_SLOTS + 4,
                 "one empty first touch repeatedly rescanned the full sparse pool");
             assert_eq!(v.states.len(), 1);
-            EFFECTS.with(|e| assert_eq!(e.borrow().publications, 1));
+            let state = *v.states.get(0, 0).unwrap();
+            let saved = state.reserved.expect("first fault must retain its frame");
+            assert!(state.mapping.is_none() && !state.reserved_committed);
+            assert_eq!(v.tables.leaf(SPACE, address), Ok(0));
+            assert_eq!(v.usage().unwrap().committed_pages, 3);
+            EFFECTS.with(|e| {
+                assert!(e.borrow().commits.is_empty());
+                assert_eq!(e.borrow().publications, 0);
+            });
+
+            let fresh = current_fault(&v, address, true);
+            assert_eq!((context.esr & 0x3f, fresh.esr & 0x3f), (5, 7));
+            assert!(!v.fault(SPACE, &context), "old parent-level ESR must not resume");
+            crate::sparse_row_cost::reset();
+            assert!(v.fault(SPACE, &fresh));
+            let completion = crate::sparse_row_cost::total();
+            println!("anonymous_fault_completion rows={completion} capacity={SPARSE_PAGE_SLOTS}");
+            // This same empty-pool fixture has its retained row in physical
+            // slot zero: one usage pass and one mutable lookup finish it.
+            // These are per-fixture visits, not a general occupancy ceiling.
+            assert!(completion <= SPARSE_PAGE_SLOTS + 1,
+                "completion repeated a missing-key or insertion scan");
+            assert_eq!(v.states.len(), 1);
+            let state = v.states.get(0, 0).unwrap();
+            assert_eq!(state.mapping.unwrap().frame.handle, saved.handle);
+            assert!(state.reserved.is_none() && !state.reserved_committed);
+            assert!(!state.mapping.unwrap().execute);
+            assert_ne!(v.tables.leaf(SPACE, address).unwrap(), 0);
+            assert_eq!(v.usage().unwrap().committed_pages, 3);
+            EFFECTS.with(|e| {
+                assert_eq!(e.borrow().commits, [saved.handle]);
+                assert_eq!(e.borrow().publications, 1);
+                assert_eq!(e.borrow().paths.len(), 1);
+            });
+            LEDGER.with(|l| assert_eq!(l.borrow().reserved, [saved.handle]));
         }
 
         #[test]

@@ -10,7 +10,10 @@ mod child_failure;
 #[path = "parallel/arena.rs"]
 mod arena;
 #[cfg(feature = "v0303-group-arena-trial")]
-pub(in super::super) use arena::{drive, observe, retire_child, wake};
+pub(in super::super) use arena::{
+    complete_retirement, drive, observe, recover_retirement, recovery_pending,
+    request_retirement, retirement_requested, retirement_settled, retire_child, wake,
+};
 #[cfg(feature = "v0303-group-arena-trial")]
 pub(super) const CONTEXT_SLOTS: usize = 3;
 #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -25,7 +28,12 @@ pub(in super::super) const METADATA_BYTES: usize = core::mem::size_of::<Custody>
     + core::mem::size_of::<AtomicU64>()
     + core::mem::size_of_val(&REPORT)
     + child_failure::METADATA_BYTES
+    + ARENA_METADATA_BYTES
     + core::mem::size_of::<[Option<u64>; CONTEXT_SLOTS]>();
+#[cfg(feature = "v0303-group-arena-trial")]
+const ARENA_METADATA_BYTES: usize = arena::METADATA_BYTES;
+#[cfg(not(feature = "v0303-group-arena-trial"))]
+const ARENA_METADATA_BYTES: usize = 0;
 
 fn actor(epoch: u64) -> Identity {
     let key = thread(GROUP_CPU, epoch);
@@ -505,25 +513,28 @@ pub(in super::super) fn retire_child(key: ObjectKey, code: i32) {
 }
 
 pub(in super::super) fn retire(epoch: u64) {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    {
+        request_retirement(epoch);
+        // This worker owns no dispatch or Context loan now. Keep its fixed
+        // parent root and stopped Context until CPU0's paid drain settles.
+        while !retirement_settled(epoch) { poll_later(); }
+        return;
+    }
+    #[cfg(not(feature = "v0303-group-arena-trial"))]
+    {
     CUSTODY.close();
     while CUSTODY.outstanding() != 0 {
         poll_later();
     }
     let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-    #[cfg(feature = "v0303-group-arena-trial")]
-    loop {
-        // Admission is closed and every architectural context loan returned.
-        // Real outstanding D01/D02 obligations still block finalization.
-        if finish(|group| group.runtime_arena_shutdown_step(125)) { break; }
-        poll_later();
-    }
-    #[cfg(not(feature = "v0303-group-arena-trial"))]
     finish(|group| {
         group.runtime_select(0, 0);
         group.retire();
     });
     REPORT[7].store(CUSTODY.outstanding(), Ordering::Release);
+    }
 }
 
 #[cfg(feature = "v0303-group-arena-trial")]
