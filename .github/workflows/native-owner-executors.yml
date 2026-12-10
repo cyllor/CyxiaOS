@@ -134,6 +134,8 @@ jobs:
           set -euo pipefail
           cargo test --locked --offline -p cyxia-posix --features native-owner-trial \
             2>&1 | tee artifacts/native-owner-host/posix.log
+          cargo test --locked --offline -p cyxia-prototype --test native_owner_admission_budget \
+            2>&1 | tee artifacts/native-owner-host/admission-budget.log
       - name: Execute actual native methods and strong provider rejection controls
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: |
@@ -146,7 +148,7 @@ jobs:
               tests.host.test_native_owner_native_ci tests.host.test_native_owner_static_image \
               tests.host.test_native_owner_stop tests.host.test_native_owner_recycle \
               tests.host.test_native_owner_runtime_lifecycle tests.host.test_native_owner_pipe_continuation \
-              tests.host.test_native_owner_admission \
+              tests.host.test_native_owner_admission tests.host.test_native_owner_admission_state \
             2>&1 | tee artifacts/native-owner-host/native-methods.log
       - name: Preserve exact formatting changes after compilation
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}

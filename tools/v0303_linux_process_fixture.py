@@ -408,6 +408,38 @@ def freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline):
         qmp.deadline = previous
 
 
+def extra_report_locations(elf, parsed, workload):
+    """Resolve report exports, keeping explicitly optional observations separate."""
+    locations, errors = {}, {}
+    if workload is None:
+        return locations, errors
+    optional = getattr(workload, "optional_observation_reports", frozenset())
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    for name, (export, extent) in workload.extra_reports.items():
+        try:
+            location = symbol(elf, export, loads)
+            require(location["size"] == extent, "unexpected native owner report extent: " + name)
+            locations[name] = location
+        except ValueError as error:
+            if name not in optional:
+                raise
+            errors[name] = str(error)
+    return locations, errors
+
+
+def capture_extra_reports(locations, capture, optional=frozenset()):
+    """A diagnostic read failure cannot replace a protected report verdict."""
+    captures, errors = {}, {}
+    for name, location in locations.items():
+        try:
+            captures[name] = capture("native-" + name + ".bin", location)
+        except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+            if name not in optional:
+                raise
+            errors[name] = str(error)
+    return captures, errors
+
+
 def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
@@ -458,13 +490,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
         segment for segment in parsed["segments"] if segment["type"] == 1])
     require(unmap_diagnostic_location["size"] == UNMAP_DIAGNOSTIC_BYTES,
             "unexpected unmap diagnostic symbol extent")
-    extra_locations = {}
-    if workload is not None:
-        for name, (export, extent) in workload.extra_reports.items():
-            location = symbol(elf, export, [segment for segment in parsed["segments"]
-                                            if segment["type"] == 1])
-            require(location["size"] == extent, "unexpected native owner report extent: " + name)
-            extra_locations[name] = location
+    extra_locations, extra_location_errors = extra_report_locations(elf, parsed, workload)
     seed_report = genesis.verify_image(fixture / "seed.raw", catalog=catalog,
                                        public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -535,13 +561,16 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
             diagnostic_read()
             result["last_report"] = dict(zip(REPORT_FIELDS,
                                              struct.unpack("<12Q", raw), strict=True))
-            for name, location in extra_locations.items():
-                extra_captures[name] = capture("native-" + name + ".bin", location)
+            captured, capture_errors = capture_extra_reports(extra_locations, capture,
+                getattr(workload, "optional_observation_reports", frozenset()))
+            extra_captures.clear()
+            extra_captures.update(captured)
             if workload is not None:
                 # Read observations at the stopped snapshot itself: an EL0
                 # assertion may reject the protected report before the
                 # workload's success oracle is called.
                 result["native_observations"] = workload.observations(extra_captures)
+                result["native_observation_capture_errors"] = {**extra_location_errors, **capture_errors}
             # snapshot is called only after QMP stop. This independent bounded
             # observation never replaces the report/72-byte D01 diagnostic or
             # changes any success counter, budget or conservative-close test.

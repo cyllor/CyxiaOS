@@ -20,10 +20,11 @@ RUNTIME = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_servic
 HARNESS = r'''
 #![allow(dead_code)]
 use std::ptr::addr_of_mut;
-use std::sync::atomic::{AtomicUsize,Ordering};
+use std::sync::atomic::{AtomicU64,AtomicUsize,Ordering};
 const GROUP_CPU:usize=2;
 const BUSINESS_FAULT:u32=1;
 static SCHEDULER_ATTEMPTS:AtomicUsize=AtomicUsize::new(0);
+// ACTUAL_DIAGNOSTIC
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct Identity{id:u64,generation:u64}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -44,7 +45,7 @@ struct Scheduler;
 impl Scheduler{
     fn thread_affinity(&self,_:u64)->Result<u64,Error>{panic!("busy scheduler must not be entered")}
     fn thread_count(&self)->usize{panic!("busy scheduler must not be entered")}
-    fn admit(&mut self,_:ThreadSpec,_:(),_:u64)->Result<(),Error>{panic!("busy scheduler must not be entered")}
+    fn prepare_admission(&mut self,_:ThreadSpec,_:(),_:u64)->Result<Option<()>,Error>{panic!("busy scheduler must not be entered")}
     fn set_runnable(&mut self,_:u64,_:bool,_:u64)->Result<(),Error>{panic!("busy scheduler must not be entered")}
 }
 fn try_scheduler<T>(_:impl FnOnce(&mut Scheduler)->T)->Option<T>{
@@ -57,7 +58,7 @@ mod d02{
     #[derive(Clone,Copy,Debug,Eq,PartialEq)]
     pub struct Started{pub request:Request}
     #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-    pub enum Outcome{Created(Identity),NoEffect}
+    pub enum Outcome{Created(Identity),NoEffect,Unknown}
     pub struct Completion{pub outcome:Outcome,pub completed_ns:u64}
     pub enum State{Created(Identity),Rejected,Queued,Unknown,Other}
     pub struct Owner;
@@ -73,7 +74,7 @@ struct Admission{started:d02::Started,outcome:d02::Outcome,completed_ns:u64}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct ChildReceipt{request_id:u64,digest:[u8;32],terminal:Option<(i32,u64)>}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-struct Child{actor:Identity,request:u64,digest:[u8;32]}
+struct Child{actor:Identity,request:u64,digest:[u8;32],released:bool}
 struct Space{actor:Identity}
 struct Pipes{closed:usize}
 struct Descriptors{fail_close:bool}
@@ -96,7 +97,7 @@ fn setup()->(Group,d02::Request){
     (Group{owner:Space{actor:owner},child:Space{actor:child},
         grant:Grant{package_id:31,child_budget_ns:2_000_000},pending:None,receipt:None,
         runtime:State{admission:None,descriptors:[None,Some(Descriptors{fail_close:false})],
-            child:Some(Child{actor:child,request:req.request_id,digest:req.digest}),pipes:Pipes{closed:0}}},req)
+            child:Some(Child{actor:child,request:req.request_id,digest:req.digest,released:false}),pipes:Pipes{closed:0}}},req)
 }
 #[test]
 fn first_busy_turn_without_accepted_effect_is_eagain(){
@@ -160,10 +161,12 @@ fn unaccepted_cleanup_failure_keeps_private_resources_owned(){
 
 class NativeAdmissionTests(unittest.TestCase):
     def test_actual_admission_busy_custody(self):
-        method = block(RUNTIME.read_text(), "fn runtime_admit(")
+        raw = RUNTIME.read_text()
+        method = "\n".join(block(raw, item) for item in ("fn runtime_admission_diagnostic(", "fn runtime_admit("))
+        diagnostic = raw[raw.index("const ADMISSION_DIAGNOSTIC_MAGIC:"):raw.index("\nfn report(")]
         with tempfile.TemporaryDirectory(prefix="cyx-native-admission-") as directory:
             source, binary = Path(directory) / "admission.rs", Path(directory) / "admission"
-            source.write_text(HARNESS.replace("// ACTUAL_METHOD", method))
+            source.write_text(HARNESS.replace("// ACTUAL_METHOD", method).replace("// ACTUAL_DIAGNOSTIC", diagnostic))
             compiled = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                                        str(source), "-o", str(binary)], text=True,
                                       capture_output=True, timeout=60)

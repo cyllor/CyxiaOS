@@ -20,7 +20,19 @@ def source():
     # every method body, request, object and transition record remains actual.
     jit = JIT.read_text().replace("pub(in super::super::super)", "pub(super)")
     jit = jit.replace("pub(in super::super)", "pub(super)")
-    jit += "\npub(super) fn diagnostic() -> [u64; 9] { core::array::from_fn(|i| DIAGNOSTIC[i].load(Ordering::Acquire)) }\n"
+    # Read-only test observations; no production method is replaced.
+    jit += r"""
+pub(super) fn review_phase(vm: &super::Vm) -> u8 {
+    vm.jit.pending.map_or(0, |p| match p.phase {
+        Phase::Break=>1, Phase::ReadyPublish=>2, Phase::Publish=>3, Phase::Commit=>4 })
+}
+pub(super) fn review_receipted(vm: &super::Vm, req: Request)->bool {
+    vm.jit.receipts[..vm.jit.used].iter().flatten().any(|r|r.request==req)
+}
+pub(super) fn diagnostic() -> [u64; 9] {
+    core::array::from_fn(|i| DIAGNOSTIC[i].load(Ordering::Acquire))
+}
+"""
     actual = actual.replace("    mod protect {", "    mod jit {\n" + jit + "\n}\n    mod protect {", 1)
     actual = actual.replace("                retiring: false,", "                jit: jit::State::new(),\n                execution_stop: None,\n                retiring: false,", 1)
     stop_methods = ("fn execution_stop_key(", "fn begin_execution_stop(",
@@ -166,33 +178,40 @@ TESTS = r'''
             jit::Request { request_id: id, session_id: 17, writer: SPACE.actor,
                 command, ticket, address, length }
         }
-        fn jit_ticket(result: Result<jit::Outcome, Errno>) -> jit::Ticket {
-            match result.unwrap() { jit::Outcome::Complete(ticket) => ticket,
-                _ => panic!("expected definite completion") }
+        fn jit_ticket(v: &mut Vm, deadline: u64, request: jit::Request) -> jit::Ticket {
+            // Advance only the current target; tests must explicitly service
+            // every remote CPU before calling this bounded completion helper.
+            for _ in 0..8 {
+                match v.jit(SPACE, deadline, request).unwrap() {
+                    jit::Outcome::Complete(ticket) => return ticket,
+                    jit::Outcome::Pending => assert!(!v.jit_allows_entry(SPACE.actor)),
+                }
+            }
+            panic!("expected definite completion within the bounded phases")
         }
         fn jit_page() -> (Vm, u64, jit::Ticket) {
             let mut v = vm();
-            let ticket = jit_ticket(v.jit(SPACE, 123, jit_request(1, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0)));
+            let ticket = jit_ticket(&mut v, 123, jit_request(1, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0));
             let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
             assert!(v.fault(SPACE, &current_fault(&v, address, true)));
-            jit_ticket(v.jit(SPACE, 123, jit_request(2, jit::Command::RegisterObject, ticket, address, 64)));
+            jit_ticket(&mut v, 123, jit_request(2, jit::Command::RegisterObject, ticket, address, 64));
             (v, address, ticket)
         }
         #[test]
         fn jit_native_publish_and_rewrite_use_real_vm_transitions() {
             let mut v = vm();
-            let ticket = jit_ticket(v.jit(SPACE, 123, jit_request(1, jit::Command::BeginWrite,
-                jit::Ticket::default(), 0, 0)));
+            let ticket = jit_ticket(&mut v, 123, jit_request(1, jit::Command::BeginWrite,
+                jit::Ticket::default(), 0, 0));
             let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
             assert!(v.fault(SPACE, &current_fault(&v, address, true)));
             let old_protect = linux_vm::Call::Mprotect { address, length: PAGE as u64,
                 protection: Protection::ReadWrite };
             complete(v.linux_vm(SPACE, 123, 2, old_protect));
-            jit_ticket(v.jit(SPACE, 123, jit_request(2, jit::Command::RegisterObject, ticket, address, 64)));
+            jit_ticket(&mut v, 123, jit_request(2, jit::Command::RegisterObject, ticket, address, 64));
             let end = jit_request(3, jit::Command::EndWrite, ticket, 0, 0);
             assert!(v.jit_allows_entry(SPACE.actor));
             assert!(!v.jit_allows_entry(Identity { id: 11, generation: 7 }));
-            jit_ticket(v.jit(SPACE, 123, end));
+            jit_ticket(&mut v, 123, end);
             let published = v.states.get(0, 0).unwrap().mapping.unwrap();
             assert!(!published.write && published.execute);
             assert!(v.jit_allows_entry(Identity { id: 11, generation: 7 }));
@@ -210,14 +229,14 @@ TESTS = r'''
             let publish = timeline.iter().rposition(|e| *e == "publish").unwrap();
             let round = timeline.iter().position(|e| *e == "code-publication-round").unwrap();
             assert!(clean < publish && publish < round);
-            let rewrite = jit_ticket(v.jit(SPACE, 123, jit_request(4, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0)));
+            let rewrite = jit_ticket(&mut v, 123, jit_request(4, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0));
             let writing = v.states.get(0, 0).unwrap().mapping.unwrap();
             assert!(writing.write && !writing.execute);
             assert_eq!(writing.frame.handle, published.frame.handle);
             assert!(rewrite.content_generation > ticket.content_generation);
             assert_eq!(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect { address, length: PAGE as u64,
                 protection: Protection::ReadWrite }), Err(linux_vm::Error::Access));
-            jit_ticket(v.jit(SPACE, 123, jit_request(5, jit::Command::EndWrite, rewrite, 0, 0)));
+            jit_ticket(&mut v, 123, jit_request(5, jit::Command::EndWrite, rewrite, 0, 0));
         }
         #[test]
         fn jit_native_missing_remote_code_ack_keeps_entry_closed() {
@@ -233,6 +252,7 @@ TESTS = r'''
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert!(!v.jit_allows_entry(SPACE.actor));
             assert_eq!(v.tables.read_leaf(0), Ok(0));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending)); // start the BBM target round
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
             tlb_requests::service_current();
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
@@ -241,10 +261,13 @@ TESTS = r'''
             let map = v.states.get(0, 0).unwrap().mapping.unwrap();
             assert!(map.execute && !map.write, "RX PTE does not itself release the native execution gate");
             assert_eq!(v.jit(SPACE, 123, jit_request(4, jit::Command::BeginWrite, ticket, 0, 0)), Err(Errno::Again));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending)); // new publication key
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending)); // target notification
+            assert_eq!(v.execution.pending_mask(), 4);
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
             tlb_requests::service_current();
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
-            jit_ticket(v.jit(SPACE, 123, end));
+            jit_ticket(&mut v, 123, end);
             assert!(v.jit_allows_entry(SPACE.actor));
         }
         #[test]
@@ -257,7 +280,7 @@ TESTS = r'''
             assert!(!v.jit_allows_entry(SPACE.actor));
             assert_eq!(v.execution.running_mask(), 1 << 2);
             jit_stopped(&mut v, 2, 7);
-            jit_ticket(v.jit(SPACE, 123, begin));
+            jit_ticket(&mut v, 123, begin);
         }
         #[test]
         fn jit_native_two_running_targets_need_distinct_stop_tlb_and_publication_receipts() {
@@ -288,11 +311,15 @@ TESTS = r'''
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.tables.read_leaf(0), Ok(0));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.execution.pending_mask(), 4, "stop receipts are not TLB receipts");
             assert!(!v.jit_allows_entry(SPACE.actor));
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
             tlb_requests::service_current();
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.execution.pending_mask(), 0, "completed BBM remains separate from a later publication key");
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.execution.pending_mask(), 4, "BBM receipts are not code-publication receipts");
             assert!(v.states.get(0, 0).unwrap().mapping.unwrap().execute);
@@ -301,7 +328,7 @@ TESTS = r'''
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
             tlb_requests::service_current();
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
-            jit_ticket(v.jit(SPACE, 123, end));
+            jit_ticket(&mut v, 123, end);
             assert!(v.jit_allows_entry(SPACE.actor));
             assert!(v.execution_stop_key().is_none());
         }
@@ -361,7 +388,7 @@ TESTS = r'''
             assert!(!v.jit_request_retained(1));
             assert!(v.jit_allows_exec());
             assert_eq!(v.fence_sequence, 0);
-            let ticket = jit_ticket(v.jit(SPACE, 300, begin));
+            let ticket = jit_ticket(&mut v, 300, begin);
             assert_eq!((ticket.request_id, ticket.content_generation, ticket.session_id), (1, 1, 17));
             assert_eq!(v.fence_sequence, 1);
             assert_eq!(jit::diagnostic()[4], 4);
@@ -372,12 +399,12 @@ TESTS = r'''
             let mut v = vm();
             assert!(v.jit_allows_exec());
             let begin = jit_request(1, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0);
-            let first = jit_ticket(v.jit(SPACE, 123, begin));
+            let first = jit_ticket(&mut v, 123, begin);
             assert!(!v.jit_allows_exec());
-            jit_ticket(v.jit(SPACE, 123, jit_request(2, jit::Command::EndWrite, first, 0, 0)));
+            jit_ticket(&mut v, 123, jit_request(2, jit::Command::EndWrite, first, 0, 0));
             assert!(v.jit_allows_exec());
             let after_exec = jit::Request { session_id: 18, ..begin };
-            let second = jit_ticket(v.jit(SPACE, 123, after_exec));
+            let second = jit_ticket(&mut v, 123, after_exec);
             assert_eq!(second.session_id, 18);
             assert!(second.content_generation > first.content_generation);
             assert_eq!(v.jit(SPACE, 123, begin), Ok(jit::Outcome::Complete(first)));
@@ -386,23 +413,24 @@ TESTS = r'''
         #[test]
         fn jit_native_later_clean_refusal_does_not_leave_a_partial_make() {
             let mut v = vm();
-            let ticket = jit_ticket(v.jit(SPACE, 123, jit_request(1, jit::Command::BeginWrite,
-                jit::Ticket::default(), 0, 0)));
+            let ticket = jit_ticket(&mut v, 123, jit_request(1, jit::Command::BeginWrite,
+                jit::Ticket::default(), 0, 0));
             let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 2, Protection::ReadWrite, false)));
             for page in 0..2 {
                 assert!(v.fault(SPACE, &current_fault(&v, address + page * PAGE as u64, true)));
             }
-            jit_ticket(v.jit(SPACE, 123, jit_request(2, jit::Command::RegisterObject, ticket,
-                address, 2 * PAGE as u64)));
+            jit_ticket(&mut v, 123, jit_request(2, jit::Command::RegisterObject, ticket,
+                address, 2 * PAGE as u64));
             CLEAN_FAIL_AT.with(|c| c.set(Some(2)));
             let end = jit_request(3, jit::Command::EndWrite, ticket, 0, 0);
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.jit(SPACE, 123, end), Err(Errno::Again));
             assert!(v.jit_request_retained(end.request_id));
             assert!(!v.jit_allows_entry(SPACE.actor));
             assert_eq!(v.tables.read_leaf(0), Ok(0));
             assert_eq!(v.tables.read_leaf(1), Ok(0));
             CLEAN_FAIL_AT.with(|c| c.set(None));
-            jit_ticket(v.jit(SPACE, 123, end));
+            jit_ticket(&mut v, 123, end);
             for page in 0..2 {
                 let mapping = v.states.get(0, page).unwrap().mapping.unwrap();
                 assert!(mapping.execute && !mapping.write);
@@ -429,6 +457,8 @@ TESTS = r'''
             assert!(v.jit_request_retained(end.request_id));
             assert_eq!(v.tables.read_leaf(0), Ok(0));
             LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
+            assert_eq!(v.try_retire(), Err(Errno::Again)); // finish JIT custody, start final VM fence
+            LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
             tlb_requests::service_current();
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
@@ -444,7 +474,7 @@ TESTS = r'''
             let (mut v, address, ticket) = jit_page();
             let partial = jit_request(3, jit::Command::RetireRange, ticket, address + 1, 63);
             assert_eq!(v.jit(SPACE, 123, partial), Err(Errno::Conflict));
-            jit_ticket(v.jit(SPACE, 123, jit_request(3, jit::Command::EndWrite, ticket, 0, 0)));
+            jit_ticket(&mut v, 123, jit_request(3, jit::Command::EndWrite, ticket, 0, 0));
             let retire = jit_request(4, jit::Command::RetireObject, ticket, address, 64);
             assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
             assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
@@ -471,7 +501,7 @@ TESTS = r'''
             assert_eq!(v.jit_release_reference(first), Err(Errno::Stale));
             assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
             v.jit_release_reference(second).unwrap();
-            jit_ticket(v.jit(SPACE, 123, retire));
+            jit_ticket(&mut v, 123, retire);
             assert!(!v.jit_overlaps(address, 64));
             assert_eq!(v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, frame);
             assert!(!JIT_CLAIMS.with(|c| c.borrow().contains(&frame)));
@@ -503,12 +533,83 @@ TESTS = r'''
             assert!(!v.retired && !v.states.is_empty());
             assert!(!v.jit_allows_entry(SPACE.actor));
             assert!(v.execution_stop_key().is_some(), "JIT completion during exit must not drop the native gate before the final VM fence receipt");
+            assert_eq!(v.try_retire(), Err(Errno::Again)); // commit refusal precedes final VM ACK
+            assert!(v.execution_stop_key().is_some());
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
             tlb_requests::service_current();
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
             v.try_retire().unwrap();
             assert!(v.retired && v.states.is_empty());
             assert!(v.execution_stop_key().is_none());
+        }
+        fn review_end_at(wanted:u8)->(Vm,jit::Request){
+            let(mut v,_address,ticket)=jit_page();
+            v.observe_enter(2,7).unwrap();
+            let end=jit_request(3,jit::Command::EndWrite,ticket,0,0);
+            assert_eq!(v.jit(SPACE,123,end),Ok(jit::Outcome::Pending));
+            jit_stopped(&mut v,2,7);
+            for _ in 0..8 {
+                if jit::review_phase(&v)==wanted {break;}
+                assert_eq!(v.jit(SPACE,123,end),Ok(jit::Outcome::Pending));
+            }
+            assert_eq!(jit::review_phase(&v),wanted);
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            assert!(v.execution_stop_key().is_some());
+            assert!(!jit::review_receipted(&v,end));
+            LEDGER.with(|l|assert_eq!(l.borrow().pins.len(),1));
+            (v,end)
+        }
+        fn review_exit_at(wanted:u8){
+            let(mut v,end)=review_end_at(wanted);
+            for _ in 0..12 {
+                match v.try_retire(){
+                    Ok(())=>break,
+                    Err(Errno::Again)=>{
+                        assert!(!v.jit_allows_entry(SPACE.actor));
+                        assert!(v.execution_stop_key().is_some());
+                        assert!(!jit::review_receipted(&v,end));
+                    },
+                    other=>panic!("retire failed {other:?}"),
+                }
+            }
+            assert!(v.retired && v.states.is_empty());
+            assert!(v.execution_stop_key().is_none());
+            assert!(!jit::review_receipted(&v,end));
+            LEDGER.with(|l|assert!(l.borrow().pins.is_empty()));
+        }
+        #[test] fn jit_native_exit_ready_publish(){review_exit_at(2);}
+        #[test] fn jit_native_exit_publish(){review_exit_at(3);}
+        #[test] fn jit_native_exit_commit(){review_exit_at(4);}
+        #[test] fn jit_native_commit_revalidates_revoked_admission(){
+            let(mut v,end)=review_end_at(4);
+            EFFECTS.with(|e|e.borrow_mut().admission_error=Some(SvcError::Unauthorized));
+            assert_eq!(v.jit(SPACE,123,end),Ok(jit::Outcome::Pending));
+            assert!(!jit::review_receipted(&v,end));
+            assert!(v.jit_request_retained(end.request_id));
+            assert!(v.execution_stop_key().is_some());
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            assert!(!v.retired && !v.states.is_empty());
+        }
+
+        #[test]
+        fn jit_native_publication_phases_use_distinct_turns_without_early_entry() {
+            let (mut v,end)=review_end_at(1);
+            for expected in [2,3,4] {
+                assert_eq!(v.jit(SPACE,123,end),Ok(jit::Outcome::Pending));
+                assert_eq!(jit::review_phase(&v),expected);
+                assert!(!v.jit_allows_entry(SPACE.actor));
+                assert!(!jit::review_receipted(&v,end));
+                assert!(v.execution_stop_key().is_some());
+                LEDGER.with(|l|assert_eq!(l.borrow().pins.len(),1));
+            }
+            assert_eq!(CLEAN_CALLS.with(|c|c.get()),1);
+            assert_eq!(v.execution.pending_mask(),0);
+            let ticket=jit_ticket(&mut v,123,end);
+            assert!(jit::review_receipted(&v,end));
+            assert!(v.jit_allows_entry(SPACE.actor));
+            assert!(v.execution_stop_key().is_none());
+            assert_eq!(v.jit(SPACE,123,end),Ok(jit::Outcome::Complete(ticket)));
+            LEDGER.with(|l|assert!(l.borrow().pins.is_empty()));
         }
 '''
 
@@ -518,7 +619,7 @@ class NativeJitOwnerTests(unittest.TestCase):
         result = execute(source(), "jit-owner", ("jit_native_",), ("v0303-native-owner-trial",),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("12 passed", result.stdout)
+        self.assertIn("17 passed", result.stdout)
 
 
 if __name__ == "__main__":

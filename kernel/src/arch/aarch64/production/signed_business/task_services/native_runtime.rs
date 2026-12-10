@@ -21,6 +21,16 @@ static REPORT: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
 #[used]
 #[unsafe(export_name = "V0303_NATIVE_RUNTIME_CONTINUATION_REPORT")]
 static CONTINUATION_REPORT: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+// Observations only: the last failed/deferred admission is not a completion
+// receipt. Fields are magic, request, actor, generation, stage, error domain,
+// raw Rust discriminant, custody bits and sample time. Success never clears it.
+// Stages: lock=1, submit=2, rejected=3, start=4, reserve=5, complete=6.
+// Domains: absent=0, control_plane::Error=1, scheduler Error=2. Discriminant 0
+// is a real error in both Rust enums; domain 0 alone means no original error.
+const ADMISSION_DIAGNOSTIC_MAGIC:u64=0x43595841444d3131;
+#[used]
+#[unsafe(export_name = "V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC")]
+static ADMISSION_DIAGNOSTIC:[AtomicU64;9]=[const{AtomicU64::new(0)};9];
 fn report(index: usize, value: u64) { REPORT[index].store(value, Ordering::Release); }
 fn count(index: usize, value: u64) {
     REPORT[index].fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(value))
@@ -133,6 +143,8 @@ struct Child {
     reaped: bool,
 }
 
+// Unknown with completed_ns == 0 owns the original Started ticket while the
+// scheduler has deferred reservation. It is never submitted as a completion.
 #[derive(Clone, Copy)]
 struct Admission { started: d02::Started, outcome: d02::Outcome, completed_ns: u64 }
 
@@ -270,7 +282,7 @@ impl State {
 // their only subsequent accessor. IRQ handlers never touch these resources.
 static mut STATE: State = State::empty();
 static mut OBJECTS: OpenDescriptions = OpenDescriptions::new();
-pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CONTINUATION_REPORT);
+pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CONTINUATION_REPORT) + core::mem::size_of_val(&ADMISSION_DIAGNOSTIC);
 
 pub(super) fn prepare(profile: VerifiedNativeOwnerRuntime, owner: Space) -> Result<&'static mut State, Error> {
     if !owner_context::staging() || profile.max_processes() > 2
@@ -688,6 +700,21 @@ impl Group {
         Ok(self.child.actor.id)
     }
 
+    fn runtime_admission_diagnostic(&self,request_id:u64,stage:u64,domain:u64,raw_error:u64){
+        let custody=u64::from(self.pending.is_some())
+            | (u64::from(self.runtime.admission.is_some())<<1)
+            | (u64::from(self.receipt.is_some())<<2)
+            | (u64::from(self.runtime.child.is_some())<<3)
+            | (u64::from(self.runtime.child.as_ref().is_some_and(|c|c.released))<<4);
+        let values=[request_id,self.owner.actor.id,self.owner.actor.generation,
+            stage,domain,raw_error,custody,now_ns()];
+        // The serialized Group owner is the only writer. A debugger snapshot
+        // taken during publication has no valid magic, never a success claim.
+        ADMISSION_DIAGNOSTIC[0].store(0,Ordering::Release);
+        for (slot,value) in ADMISSION_DIAGNOSTIC.iter().skip(1).zip(values){slot.store(value,Ordering::Relaxed);}
+        ADMISSION_DIAGNOSTIC[0].store(ADMISSION_DIAGNOSTIC_MAGIC,Ordering::Release);
+    }
+
     fn runtime_admit(&mut self, request_id: u64, digest: [u8;32]) -> Result<(), RuntimeError> {
         if self.receipt.is_some_and(|r|r.request_id==request_id && r.digest==digest) {return Ok(());}
         let epoch = self.owner.actor.generation;
@@ -696,38 +723,63 @@ impl Group {
         let req = d02::Request { caller:self.owner.actor, request_id,
             package:Identity{id:self.grant.package_id,generation:epoch},
             group:Identity{id:group.id,generation:epoch}, digest };
+        if self.pending.is_some_and(|old|old!=req)
+            || self.runtime.admission.is_some_and(|old|old.started.request!=req)
+            || self.receipt.is_some(){return Err(RuntimeError::Retained);}
         let budget_ns = self.grant.child_budget_ns;
         let result = try_scheduler(|scheduler| {
             let authorize = |_: &d02::Request| {
                 if !is_live_epoch(epoch) || recovery::audit_degraded() {Err(Error::Denied)} else {Ok(())}
             };
             let d02 = unsafe { &mut *addr_of_mut!(D02) };
-            let state=d02.submit(req, now_ns(), authorize).map_err(|_| {
-                if self.pending.is_some(){RuntimeError::Retained}else{RuntimeError::Rejected(-11)}
+            let state=d02.submit(req, now_ns(), authorize).map_err(|error| {
+                self.runtime_admission_diagnostic(request_id,2,1,error as u64);
+                if self.pending.is_some() || self.runtime.admission.is_some(){RuntimeError::Retained}else{RuntimeError::Rejected(-11)}
             })?;
             match state {
                 d02::State::Created(actor) if actor==self.child.actor && scheduler.thread_affinity(child)==Ok(1<<GROUP_CPU)=>{
                     self.pending=None;
+                    self.runtime.admission=None;
                     self.receipt=Some(ChildReceipt{request_id,digest,terminal:None});
                     return Ok(());
                 },
-                d02::State::Rejected=>{self.pending=None;return Err(RuntimeError::Rejected(-11));},
+                d02::State::Rejected=>{
+                    self.runtime_admission_diagnostic(request_id,3,0,0);
+                    self.pending=None;return Err(RuntimeError::Rejected(-11));
+                },
                 d02::State::Queued=>{
                     self.pending=Some(req);
-                    let started=d02.start_one(now_ns(),scheduler.thread_count(),authorize)
-                        .map_err(|_|RuntimeError::Retained)?.ok_or(RuntimeError::Retained)?;
+                    if self.runtime.admission.is_some(){return Err(RuntimeError::Retained);}
+                    let started=match d02.start_one(now_ns(),scheduler.thread_count(),authorize){
+                        Ok(Some(started))=>started,
+                        Ok(None)=>{self.runtime_admission_diagnostic(request_id,4,0,0);return Err(RuntimeError::Retained);},
+                        Err(error)=>{self.runtime_admission_diagnostic(request_id,4,1,error as u64);return Err(RuntimeError::Retained);},
+                    };
                     if started.request!=req{return Err(RuntimeError::Retained);}
-                    let created=scheduler.admit(ThreadSpec{key:child,group,cpu:GROUP_CPU as u16,
-                        allowed_mask:1<<GROUP_CPU,minimum_ns:0,budget_ns},layout(epoch),now_ns());
-                    if created.is_ok(){scheduler.set_runnable(child,false,now_ns()).unwrap_or_else(|_|fatal(BUSINESS_FAULT));}
                     self.runtime.admission=Some(Admission{started,
-                        outcome:if created.is_ok(){d02::Outcome::Created(self.child.actor)}else{d02::Outcome::NoEffect},completed_ns:now_ns()});
+                        outcome:d02::Outcome::Unknown,completed_ns:0});
                 },
                 d02::State::Unknown=>{},
                 _=>return Err(RuntimeError::Retained),
             }
-            let admitted=self.runtime.admission.ok_or(RuntimeError::Retained)?;
+            let mut admitted=self.runtime.admission.ok_or(RuntimeError::Retained)?;
             if admitted.started.request!=req{return Err(RuntimeError::Retained);}
+            if admitted.outcome==d02::Outcome::Unknown{
+                // Deferred owns no scheduler reservation. Keep the one D02
+                // Started obligation across physical windows; never create a
+                // replacement request or spend the retired thread's credit.
+                admitted.outcome=match scheduler.prepare_admission(ThreadSpec{key:child,group,cpu:GROUP_CPU as u16,
+                    allowed_mask:1<<GROUP_CPU,minimum_ns:0,budget_ns},layout(epoch),now_ns()){
+                    Ok(Some(_reservation))=>{
+                        scheduler.set_runnable(child,false,now_ns()).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+                        d02::Outcome::Created(self.child.actor)
+                    },
+                    Ok(None)=>{self.runtime_admission_diagnostic(request_id,5,0,0);return Err(RuntimeError::Retained);},
+                    Err(error)=>{self.runtime_admission_diagnostic(request_id,5,2,error as u64);d02::Outcome::NoEffect},
+                };
+                admitted.completed_ns=now_ns();
+                self.runtime.admission=Some(admitted);
+            }
             d02.complete_started(admitted.started,d02::Completion{outcome:admitted.outcome,completed_ns:admitted.completed_ns},now_ns(),|ticket,completion| {
                 if ticket.request != req {return Err(Error::Stale);}
                 match completion.outcome {
@@ -735,13 +787,16 @@ impl Group {
                     d02::Outcome::NoEffect if scheduler.thread_affinity(child).is_err()=>Ok(()),
                     _=>Err(Error::Stale),
                 }
-            }).map_err(|_| RuntimeError::Retained)?;
+            }).map_err(|error|{
+                self.runtime_admission_diagnostic(request_id,6,1,error as u64);RuntimeError::Retained
+            })?;
             self.pending = None;
             self.runtime.admission=None;
             if admitted.outcome!=d02::Outcome::Created(self.child.actor){return Err(RuntimeError::Rejected(-11));}
             self.receipt = Some(ChildReceipt{request_id,digest,terminal:None});
             Ok(())
         }).unwrap_or_else(|| {
+            self.runtime_admission_diagnostic(request_id,1,0,0);
             // No scheduler lock means this turn performed no new D02 work.
             // Earlier accepted/unknown effects still belong to their exact
             // request; only an entirely unaccepted construction is EAGAIN.
@@ -1568,8 +1623,16 @@ impl Group {
                 let d02=unsafe{&mut *addr_of_mut!(D02)};
                 let state=d02.query(req.caller,req.request_id).map_err(|_|())?;
                 let state=if state==d02::State::Unknown {
-                    let a=self.runtime.admission.ok_or(())?;
+                    let mut a=self.runtime.admission.ok_or(())?;
                     if a.started.request!=req{return Err(());}
+                    if a.outcome==d02::Outcome::Unknown{
+                        // A deferred reservation never installed this key.
+                        // Revocation proves that absence under the same gate
+                        // and closes the exact ticket without fresh admission.
+                        if scheduler.thread_affinity(self.child_key()).is_ok(){return Err(());}
+                        a.outcome=d02::Outcome::NoEffect;a.completed_ns=now_ns();
+                        self.runtime.admission=Some(a);
+                    }
                     d02.complete_started(a.started,d02::Completion{outcome:a.outcome,completed_ns:a.completed_ns},now_ns(),|ticket,completion|{
                         if ticket.request!=req{return Err(Error::Stale);}
                         match completion.outcome {

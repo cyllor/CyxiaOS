@@ -54,6 +54,20 @@
         "run.json": "ee4495de37e32e2af5d2b2da9a8a81ad8f3837ebca3301c745caf13e3b816e41",
         "serial.txt": "240de40d991ec9c8deb4ed3ca4ad74da47b837aeab2b42053c92922f9549d95d",
         "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+      },
+      "coordination_observation": {
+        "stage": "STARTUP_MEDIA_RECOVERY_BEFORE_LINUX",
+        "fault": "CPU0_COORDINATION_BUDGET_OVERRUN",
+        "interval_cpu_ns": 1954458,
+        "ended_wall_ns": 1006684688,
+        "crossed_window": true,
+        "kernel_coordination_window_budget_ns": 2000000,
+        "window_ns": 100000000,
+        "ended_wall_is_not_duration": true,
+        "single_interval_exceeds_kernel_budget": false,
+        "budget_trace_captured": false,
+        "host_jitter_cause_proven": false,
+        "interpretation": "The continuation interval itself exceeds the kernel coordination budget. The provider interval requires prior endpoint-window expenditure to identify the exceeded cumulative bound. Recovery deadline expiry is a different fault."
       }
     },
     {
@@ -74,6 +88,20 @@
         "run.json": "06e5e7de83fe7dfbfa7dac9c3edd00704fc494958799eebbdd1140a2ca184047",
         "serial.txt": "f96582f2d24b6aa3b5537e7cc89e7ff14c7080a4d64f491757116b9be0e9023c",
         "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+      },
+      "coordination_observation": {
+        "stage": "STARTUP_MEDIA_RECOVERY_BEFORE_LINUX",
+        "fault": "CPU0_COORDINATION_BUDGET_OVERRUN",
+        "interval_cpu_ns": 2454117,
+        "ended_wall_ns": 606592144,
+        "crossed_window": true,
+        "kernel_coordination_window_budget_ns": 2000000,
+        "window_ns": 100000000,
+        "ended_wall_is_not_duration": true,
+        "single_interval_exceeds_kernel_budget": true,
+        "budget_trace_captured": false,
+        "host_jitter_cause_proven": false,
+        "interpretation": "The continuation interval itself exceeds the kernel coordination budget. The provider interval requires prior endpoint-window expenditure to identify the exceeded cumulative bound. Recovery deadline expiry is a different fault."
       }
     }
   ]

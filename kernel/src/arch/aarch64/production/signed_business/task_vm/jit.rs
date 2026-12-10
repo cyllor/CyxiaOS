@@ -263,8 +263,9 @@ impl Vm {
                 self.jit.ticket = ticket;
                 self.jit.content_generation = generation;
                 self.jit.writer = Some(request.writer);
-                *stage = 10;
-                self.jit_advance(false)
+                // The break and its recorded request own this turn. Target
+                // acknowledgements and make work resume on a fresh dispatch.
+                Ok(Outcome::Pending)
             }
             Command::EndWrite => {
                 if !self.jit.writer_matches(request) { return Err(Errno::Auth); }
@@ -272,8 +273,7 @@ impl Vm {
                     return Ok(Outcome::Pending);
                 }
                 self.jit_start_stopped_transition(request, deadline_ns, false, stage)?;
-                *stage = 10;
-                self.jit_advance(false)
+                Ok(Outcome::Pending)
             }
             Command::RegisterObject => { *stage = 20; self.jit_register(request) }
             Command::RetireObject | Command::RetireRange => { *stage = 22; self.jit_retire(request) }
@@ -537,10 +537,18 @@ impl Vm {
                 phase: if publish { Phase::ReadyPublish } else { Phase::Commit },
                 refused: !allowed, ..pending
             });
+            // Cache maintenance and making the leaves consume this owner
+            // turn. Keep the original request, pins and closed entry gate;
+            // publication and reply delivery run in later scheduler turns.
+            return Ok(Outcome::Pending);
         }
         let pending = self.jit.pending.unwrap();
         if pending.phase == Phase::Commit {
-            return self.jit_finish(pending, pending.refused);
+            // Authorization can close between publication and commit. A
+            // completed architectural ACK is never a fresh permission grant.
+            let refused = pending.refused || retiring || self.retiring || !self.live()
+                || revalidate_vm_make(self.subject()).is_err();
+            return self.jit_finish(pending, refused);
         }
         if pending.phase == Phase::ReadyPublish {
             // A fresh key resets every actual CPU's receipt while the
@@ -551,6 +559,7 @@ impl Vm {
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             self.fence_sequence = next;
             self.jit.pending = Some(Pending { phase: Phase::Publish, fence: next, ..pending });
+            return Ok(Outcome::Pending);
         }
         let pending = self.jit.pending.unwrap();
         let generations = self.execution.generations();
@@ -565,7 +574,8 @@ impl Vm {
         if self.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
         observe(9, completed);
         let refused = retiring || self.retiring || !self.live() || revalidate_vm_make(self.subject()).is_err();
-        self.jit_finish(pending, refused)
+        self.jit.pending = Some(Pending { phase: Phase::Commit, refused, ..pending });
+        Ok(Outcome::Pending)
     }
 
     fn jit_finish(&mut self, pending: Pending, refused: bool) -> Result<Outcome, Errno> {

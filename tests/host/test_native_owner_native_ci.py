@@ -365,6 +365,171 @@ class NativeJitDiagnosticTests(unittest.TestCase):
         self.assertIn("decode_error", observation["jit_last_error"])
 
 
+class NativeAdmissionDiagnosticTests(unittest.TestCase):
+    def diagnostic(self, **changes):
+        row = {"magic": 0x43595841444D3131, "request_id": 9, "actor_id": 258,
+               "actor_generation": 1, "stage": 2, "error_domain": 1, "raw_error": 7,
+               "custody_mask": 9, "at_ns": 123456789}
+        row.update(changes)
+        return struct.pack("<9Q", *(row[name] for name in ci.ADMISSION_DIAGNOSTIC_FIELDS))
+
+    def test_exact_raw_domain_identity_and_custody_are_preserved(self):
+        result = ci.decode_admission_diagnostic(self.diagnostic())
+        self.assertTrue(result["recorded"])
+        self.assertFalse(result["authoritative"])
+        self.assertEqual(result["selection"], "LAST_RUNTIME_ADMISSION_ERROR")
+        self.assertEqual((result["request_id"], result["actor_id"], result["actor_generation"]),
+                         (9, 258, 1))
+        self.assertEqual((result["error_domain_name"], result["raw_error"]),
+                         ("CYXIA_CONTROL_PLANE_ERROR", 7))
+        self.assertEqual(result["stage_name"], "d02_submit")
+        self.assertEqual(result["at_ns"], 123456789)
+        self.assertEqual(result["custody"], dict(pending=True, admission=False, receipt=False,
+                                               private_child=True, released=False))
+        self.assertEqual(result["unknown_custody_bits"], 0)
+        self.assertNotIn("native_errno", result)
+
+    def test_zero_control_error_and_no_reservation_have_distinct_domains(self):
+        invalid = ci.decode_admission_diagnostic(self.diagnostic(raw_error=0))
+        absent = ci.decode_admission_diagnostic(self.diagnostic(stage=5, error_domain=0, raw_error=0))
+        scheduler = ci.decode_admission_diagnostic(self.diagnostic(stage=5, error_domain=2, raw_error=0))
+        self.assertTrue(invalid["recorded"])
+        self.assertEqual(invalid["error_domain_name"], "CYXIA_CONTROL_PLANE_ERROR")
+        self.assertEqual(absent["error_domain_name"], "NO_NATIVE_ERROR")
+        self.assertEqual(scheduler["error_domain_name"], "CYXIA_SCHEDULER_ERROR")
+        for result in (invalid, absent, scheduler):
+            self.assertEqual(result["raw_error"], 0)
+            self.assertFalse(result["authoritative"])
+
+    def test_all_stages_unknown_fields_and_large_unsigned_error_remain_observations(self):
+        for stage, expected in ((1, "scheduler_lock_unavailable"), (2, "d02_submit"),
+                                (3, "d02_rejected"), (4, "d02_start"),
+                                (5, "scheduler_admit"), (6, "d02_complete")):
+            with self.subTest(stage=stage):
+                result = ci.decode_admission_diagnostic(self.diagnostic(stage=stage))
+                self.assertEqual(result["stage_name"], expected)
+        result = ci.decode_admission_diagnostic(self.diagnostic(
+            stage=99, error_domain=99, raw_error=(1 << 64) - 1, custody_mask=63))
+        self.assertEqual(result["stage_name"], "unknown")
+        self.assertEqual(result["error_domain_name"], "unknown")
+        self.assertEqual(result["raw_error"], (1 << 64) - 1)
+        self.assertTrue(all(result["custody"].values()))
+        self.assertEqual(result["unknown_custody_bits"], 32)
+        self.assertFalse(result["authoritative"])
+
+    def test_empty_and_malformed_slots_do_not_imply_any_admission(self):
+        result = ci.decode_admission_diagnostic(bytes(72))
+        self.assertFalse(result["recorded"])
+        self.assertFalse(result["authoritative"])
+        self.assertNotIn("request_id", result)
+        for raw in (b"", bytes(71), bytes(73), self.diagnostic(magic=1)):
+            with self.subTest(length=len(raw)), self.assertRaises(ValueError):
+                ci.decode_admission_diagnostic(raw)
+
+    def test_all_native_workloads_capture_without_new_success_requirements(self):
+        for case in ci.CASES:
+            with self.subTest(case=case):
+                workload = ci.NativeWorkload(case)
+                self.assertEqual(workload.extra_reports["runtime-admission-diagnostic"],
+                                 ("V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC", 72))
+                self.assertIn("runtime-admission-diagnostic", workload.optional_observation_reports)
+                for raw in (bytes(72), self.diagnostic(), self.diagnostic(magic=1)):
+                    result = workload.observations({"runtime-admission-diagnostic": raw})
+                    self.assertFalse(result["runtime_admission_last_error"]["authoritative"])
+                self.assertIn("decode_error", workload.observations({})["runtime_admission_last_error"])
+
+    def test_observation_cannot_override_jit_or_provider_oracles(self):
+        provider = NativeProviderVerdictTests()
+        workload, protected, runtime = provider.data()
+        fixtures = ((ci.NativeWorkload("jit"), ci.NativeWorkload("jit").verify_report(report_bytes()),
+                     jit_captures()), (workload, protected, provider.captures(runtime)))
+        for workload, protected, valid in fixtures:
+            for raw in (None, bytes(72), self.diagnostic(), self.diagnostic(magic=1), b"bad"):
+                with self.subTest(case=workload.case, length=None if raw is None else len(raw)):
+                    captures = dict(valid)
+                    if raw is not None:
+                        captures["runtime-admission-diagnostic"] = raw
+                    self.assertEqual(workload.verify_extra(captures, protected)["jit"]["status"], "PASS")
+                    with self.assertRaises(ValueError):
+                        workload.verify_extra({**captures, "jit": jit_bytes(end_completed=0)}, protected)
+                    with self.assertRaisesRegex(ValueError, "75"):
+                        workload.verify_report(report_bytes(exit_code=75))
+                    with self.assertRaises(ValueError):
+                        workload.verify_extra(captures, {**protected, "status": "FAIL"})
+
+    def test_capture_reader_tolerates_only_missing_observation(self):
+        workload = ci.NativeWorkload("jit")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            for name, raw in jit_captures().items():
+                (path / ("native-" + name + ".bin")).write_bytes(raw)
+            captures = workload.read_extra_captures(path)
+            self.assertEqual(set(captures), {"jit", "jit-diagnostic"})
+            workload.verify_extra(captures, workload.verify_report(report_bytes()))
+            self.assertIn("decode_error", workload.observations(captures)["runtime_admission_last_error"])
+            (path / "native-runtime-admission-diagnostic.bin").write_bytes(self.diagnostic())
+            self.assertIn("runtime-admission-diagnostic", workload.read_extra_captures(path))
+            (path / "native-jit.bin").unlink()
+            with self.assertRaises(FileNotFoundError):
+                workload.read_extra_captures(path)
+
+
+class NativeAdmissionCaptureTests(unittest.TestCase):
+    def test_missing_or_missized_observation_export_is_recorded_without_weakening_reports(self):
+        workload = ci.NativeWorkload("runtime-thread")
+        parsed = {"segments": [{"type": 1}]}
+        for failure in (ValueError("missing diagnostic export"), {"size": 64, "pa": 3}):
+            def lookup(raw, name, loads):
+                self.assertEqual(loads, parsed["segments"])
+                if name == "V0303_NATIVE_RUNTIME_REPORT":
+                    return {"size": 128, "pa": 2}
+                if isinstance(failure, Exception):
+                    raise failure
+                return failure
+            with self.subTest(failure=str(failure)), patch.object(original, "symbol", side_effect=lookup):
+                locations, errors = original.extra_report_locations(b"", parsed, workload)
+                self.assertEqual(locations, {"runtime": {"size": 128, "pa": 2}})
+                self.assertEqual(set(errors), {"runtime-admission-diagnostic"})
+        with patch.object(original, "symbol", side_effect=ValueError("required report absent")), \
+                self.assertRaisesRegex(ValueError, "required report"):
+            original.extra_report_locations(b"", parsed, workload)
+
+    def test_read_failure_preserves_original_error_only_for_optional_observation(self):
+        workload = ci.NativeWorkload("runtime-thread")
+        locations = {"runtime": {"size": 128, "pa": 2},
+                     "runtime-admission-diagnostic": {"size": 72, "pa": 3}}
+        for error in (OSError("readback unavailable"), ValueError("partial read"),
+                      RuntimeError("QMP read failed"), TimeoutError("read timeout")):
+            def capture(name, location):
+                if name == "native-runtime.bin":
+                    return bytes(128)
+                raise error
+            with self.subTest(error=str(error)):
+                captured, errors = original.capture_extra_reports(
+                    locations, capture, workload.optional_observation_reports)
+                self.assertEqual(captured, {"runtime": bytes(128)})
+                self.assertEqual(errors, {"runtime-admission-diagnostic": str(error)})
+        with self.assertRaisesRegex(ValueError, "required read failure"):
+            original.capture_extra_reports(locations,
+                lambda name, location: (_ for _ in ()).throw(ValueError("required read failure")),
+                workload.optional_observation_reports)
+
+    def test_valid_observation_is_captured_exactly_and_original_fixture_has_no_extra_gate(self):
+        workload = ci.NativeWorkload("runtime-thread")
+        locations = {name: {"size": extent, "pa": index}
+                     for index, (name, (_, extent)) in enumerate(workload.extra_reports.items())}
+        captures, errors = original.capture_extra_reports(
+            locations, lambda name, location: bytes(location["size"]), workload.optional_observation_reports)
+        self.assertEqual(set(captures), set(workload.extra_reports))
+        self.assertEqual(captures["runtime-admission-diagnostic"], bytes(72))
+        self.assertEqual(errors, {})
+        self.assertEqual(original.extra_report_locations(b"", {}, None), ({}, {}))
+        with self.assertRaisesRegex(ValueError, "diagnostic absent"):
+            original.capture_extra_reports({"jit-diagnostic": {"size": 72}},
+                lambda name, location: (_ for _ in ()).throw(ValueError("diagnostic absent")),
+                workload.optional_observation_reports)
+
+
 class NativeInputBindingTests(unittest.TestCase):
     case = "jit"
 

@@ -55,7 +55,7 @@ exec 后 provider 请求号依次为 Query 1、ExpectedRuntimeIdentity 内部 Qu
 
 旧失败码 13 合并了 clone 非正返回和父 TID 不匹配，无法据此单独证明根因。后续 fixture 把负 errno 1..63 编成退出码 65..127（`EAGAIN` 为 75），意外零返回仍为 13，父 TID 不匹配为 18；成功条件与原生成功报告约束均未放宽，没有增加盲目重试。clone admission 的锁忙、明确无效果拒绝和已受理保管状态须分别核对。
 
-第二轮本地诊断在进入 Linux 进程前发生启动媒体恢复拒绝与 `COORD_OVERRUN`，进入 `SECURE_DEGRADED`，未产生新的 clone errno 证据。同轮 continuation 诊断也在启动阶段失败。这些启动失败与首轮的 clone 检查失败分别保留；没有据此修改 clone 语义、增加重试次数或放宽 Guest 成功门限，后续结果须由干净 runner 的本轮完整 case 产生。
+第二轮本地诊断在进入 Linux 进程前发生启动媒体恢复拒绝与 `COORD_OVERRUN`，进入 `SECURE_DEGRADED`，未产生新的 clone errno 证据。同轮 continuation 诊断也在启动阶段失败。独立复核确认实际触发的是 CPU0 协调预算检查，而非 Recovery 的 50 ms deadline；串口 b 是结束时刻，不是持续耗时。continuation 单段 CPU 差值 2,454,117 ns 已超过内核协调的每窗口 2 ms 额度；provider 单段 1,954,458 ns 需结合两个端点窗口的既有支出才能判断具体累计上界，现有记录没有保存该预算 trace，不能归因为主机抖动。这些启动失败与首轮的 clone 检查失败分别保留；没有据此修改 clone 语义、增加重试次数或放宽 Guest 成功门限，后续结果须由干净 runner 的本轮完整 case 产生。
 
 独立源码审查随后确认并修复了 admission 的另一个保管边界：已有 pending 请求、admission 完成责任或 receipt 时，再遇调度器锁忙必须继续保管同一责任；只有首次、明确无效果的锁忙才返回原 `EAGAIN`。6 个实际方法测试分别覆盖首次无效果拒绝、已有责任保管和后续推进。此修复不构成首轮失败根因的运行证明，也没有引入 fixture 重试。
 

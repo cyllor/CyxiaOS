@@ -34,6 +34,11 @@ JIT BeginWrite/EndWrite 遇到仍运行的上下文时保管完整原请求，�
 全部停止确认到齐后进入 BBM。停止 ACK、TLB ACK 和指令发布 ACK 使用独立代际；
 前一阶段的 ACK 不能替代后一阶段。缺少任何原目标的确认均保持进入关闭。
 
+初始预检和 break、确认后的 cache/make、发布 key 准备、发布 ACK、最终 commit
+分别占用调度轮次。每次返回 Pending 都保留原请求、页 pin 和关闭的进入门；最终
+commit 重新验证当前权限与退休状态。这样不会在一轮内级联全部架构维护并紧接
+回复复制；实际是否满足 2 ms 派发额度仍以新源码 Guest 记录为准。
+
 退出可在停止、BBM、发布中的任一阶段接管原责任。已接受的 JIT 请求继续保留；
 中间架构 fence 的结束不释放 native stop gate，最终 VM retirement fence 完成后
 才释放。联合审查补入了“BBM 已开始后退出”的回归，防止中间完成形成进入空窗。
@@ -66,6 +71,11 @@ boot-local TID；预留最多 32 个生命周期，耗尽后返回 EAGAIN，不�
 调度器锁忙时，首次尚未受理的创建仍可返回 EAGAIN；已经存在 pending、admission
 或 receipt 的请求继续返回 Retained，保留原 request/digest/actor 和票据。
 一次重试没有新增效果，不代表此前已经受理的效果已经终结。
+
+D02 已签发 Started 票据后，调度器 `prepare_admission` 的 Deferred 结果继续保留
+该票据并等待实际可用额度；只有明确永久拒绝才记录 NoEffect。旧线程本窗口已
+消费的 CPU 时间不因 remove/复用被清零。新窗口满足原预算后才建立不可运行的
+子任务、完成同一 D02 请求，最后按原顺序写回并放行。
 
 `PipeLease` 在真实 OpenDescriptions 中持有 in-flight OFD 引用。阻塞 syscall
 记录的是 OFD generation，原 FD 数字被关闭或复用也不会将操作重定向到新对象。
@@ -102,11 +112,32 @@ PipeLease/Signals 后端，验证 EFAULT、FD 复用、终止与精确释放的�
 原有三个目标 case 保留；新增 `runtime-continuation` 和 `provider` 独立 case。
 每个 case 绑定源码 SHA/tree、工具链、签名输入、kernel ELF、QEMU 和原始报告。
 
+### 首次完整 Actions：44970ef
+
+[运行 48478824555](https://github.com/cyllor/CyxiaOS/actions/runs/48478824555)
+绑定 `44970ef4159e777f669932355920d433a15cae1b`。Host 的 kernel-core 1263 PASS
+（1 个既有 ignored）、POSIX 554 PASS、86 个顶层方法测试 PASS；foundation 三项
+也通过。五组 Guest 为 runtime-thread PASS，其余四组 FAIL。完整摘要与失败原始
+报告归档见 [44970ef-ci.json](evidence/native-owner-continuations-ci/44970ef-ci.json)。
+
+JIT 的首次 EndWrite 请求 6 已完成，但随后该 dispatch 实际 CPU 2,159,376 ns
+超过预留 2,000,000 ns，进程以保守关闭码 125 退休。最后 JIT 诊断的 native RPC
+`-13` 是 Again，且该请求后来完成，不能把它当成最终失败或 Linux EACCES。
+
+provider 以 75 退出，证明 clone 返回 -11；fork 在发布子进程的 phase 6 失败，
+尚未开始 pipe 读写。两者均没有原始 D01/D02 拒绝原因。continuation 已证明一次
+真实槽复用、一次 pipe 等待/恢复和三次完整 pipe 操作，随后第二次 clone 在
+phase 7 失败；第二个 child 尚未运行。新增的 72 字节 admission 诊断仅用于保留
+原阶段、错误域、原始错误值和 custody，不进入成功 oracle，也不改变首次未受理
+的 EAGAIN 或任何预算门限。
+
 本地整合期间的三次 Guest 诊断均未通过：首次 provider 在 EL0 断言 13 结束，
-后一次 provider 与 continuation 在进入 Linux 前触发启动恢复时限拒绝。
+后一次 provider 与 continuation 在启动媒体恢复阶段、进入 Linux 前触发 CPU0
+协调预算超限并进入 SECURE_DEGRADED。`COORD_OVERRUN` 的 a 是该段 CPU 执行
+差值、b 是结束时刻、c 表示跨对齐窗口，不能把 b 当作恢复持续耗时。
 原始报告和 UART 保存在 [本地诊断记录](evidence/native-owner-continuations-local/summary.json)。
 这些运行使用前次 Actions 产物中的 QEMU，且对应整合中的源码，因此不能替代
-新提交的完整 CI。未调整启动时限或把失败记录改为通过；provider 的失败返回码
+新提交的完整 CI。未调整预算、启动时限或把失败记录改为通过；provider 的失败返回码
 仅细分 clone 的 errno、零返回和 parent_tid 不一致，成功判据保持不变。
 
 `native_ready=false`、`production_acceptance=false`、正常浏览器

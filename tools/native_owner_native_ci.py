@@ -41,6 +41,9 @@ JIT_FIELDS = ("magic", "version", "begin_completed", "end_completed", "registere
 JIT_DIAGNOSTIC_MAGIC = 0x4359584A44473131
 JIT_DIAGNOSTIC_FIELDS = ("magic", "request_id", "session_id", "wire_command", "stage",
                          "native_errno", "started_ns", "finished_ns", "deadline_ns")
+ADMISSION_DIAGNOSTIC_MAGIC = 0x43595841444D3131
+ADMISSION_DIAGNOSTIC_FIELDS = ("magic", "request_id", "actor_id", "actor_generation",
+                               "stage", "error_domain", "raw_error", "custody_mask", "at_ns")
 JIT_SVCS = (29, 29, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 93)
 FORK_SVCS = (29, 29, 59, 59, 25, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
 THREAD_SVCS = (59, 25, 220, 98, 98, 98, 132, 134, 221, 25, 25, 25, 64, 134, 132,
@@ -97,6 +100,39 @@ def decode_jit_diagnostic(raw):
     return result
 
 
+def decode_admission_diagnostic(raw):
+    """Read the last runtime admission observation without deriving a verdict.
+
+    Error values are the enum discriminants of this exact source revision,
+    not Linux errno. Zero is a valid ControlPlane::Error::Invalid value. The
+    no-native-error domain also covers an admission attempt that obtained no
+    reservation, without inventing the scheduler's internal deferral reason.
+    A later success intentionally does not erase this last-failure slot.
+    Custody bits describe retained control state, never physical retirement.
+    """
+    require(len(raw) == 72, "unexpected native runtime admission diagnostic extent")
+    values = struct.unpack("<9Q", raw)
+    result = {"recorded": any(values), "authoritative": False, "static_bytes": 72,
+              "selection": "LAST_RUNTIME_ADMISSION_ERROR"}
+    if not any(values):
+        return result
+    row = dict(zip(ADMISSION_DIAGNOSTIC_FIELDS, values, strict=True))
+    require(row["magic"] == ADMISSION_DIAGNOSTIC_MAGIC,
+            "unrecognized native runtime admission diagnostic header")
+    result.update(row)
+    result["stage_name"] = {
+        1: "scheduler_lock_unavailable", 2: "d02_submit", 3: "d02_rejected",
+        4: "d02_start", 5: "scheduler_admit", 6: "d02_complete",
+    }.get(row["stage"], "unknown")
+    result["error_domain_name"] = {
+        0: "NO_NATIVE_ERROR", 1: "CYXIA_CONTROL_PLANE_ERROR", 2: "CYXIA_SCHEDULER_ERROR",
+    }.get(row["error_domain"], "unknown")
+    result["custody"] = {name: bool(row["custody_mask"] & bit) for name, bit in (
+        ("pending", 1), ("admission", 2), ("receipt", 4), ("private_child", 8), ("released", 16))}
+    result["unknown_custody_bits"] = row["custody_mask"] & ~31
+    return result
+
+
 class NativeWorkload:
     """An explicit, finite in-process workload; receipts cannot select code."""
 
@@ -105,6 +141,7 @@ class NativeWorkload:
     run_kind = "NATIVE_QEMU_PROTECTED_OWNER_EXECUTOR"
     judge_file = DRIVER
     extra_sources = (DRIVER, ROOT / "tools/native_owner_runtime_fixture.py")
+    optional_observation_reports = frozenset(("runtime-admission-diagnostic",))
 
     def __init__(self, case, *, target_sdk=None, cxx_sources=None):
         require(case in CASES, "unsupported native owner trial case")
@@ -139,6 +176,8 @@ class NativeWorkload:
                                       **{"jit-diagnostic": ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)})
             self.profile["execution_model"] = 2
             self.base_syscalls, self.base_request, self.minimum_faults = 1, 2, 1
+        self.extra_reports["runtime-admission-diagnostic"] = (
+            "V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC", 72)
 
     def preparation_arguments(self):
         if self.case != "provider":
@@ -342,7 +381,9 @@ class NativeWorkload:
     def verify_extra(self, captures, protected):
         require(protected.get("status") == "PASS" and protected.get("state") == 4,
                 "native owner reports require the retired process snapshot")
-        require(set(captures) == set(self.extra_reports), "native owner report set changed")
+        require(set(captures) - self.optional_observation_reports
+                == set(self.extra_reports) - self.optional_observation_reports,
+                "native owner report set changed")
         result = {}
         if self.case != "jit":
             result.update(self.verify_runtime(captures["runtime"]))
@@ -370,15 +411,32 @@ class NativeWorkload:
         return {"jit": {"status": "PASS", **row}}
 
     def observations(self, captures):
-        if self.case not in ("jit", "provider"):
-            return {}
         try:
-            observation = decode_jit_diagnostic(captures.get("jit-diagnostic", b""))
+            admission = decode_admission_diagnostic(captures.get("runtime-admission-diagnostic", b""))
         except ValueError as error:
-            # Preserve diagnostic failures without letting optional observation
-            # bytes override either the protected success or failure oracle.
-            observation = {"authoritative": False, "decode_error": str(error)}
-        return {"jit_last_error": observation}
+            admission = {"authoritative": False, "decode_error": str(error)}
+        result = {"runtime_admission_last_error": admission}
+        if self.case in ("jit", "provider"):
+            try:
+                observation = decode_jit_diagnostic(captures.get("jit-diagnostic", b""))
+            except ValueError as error:
+                # Preserve diagnostic failures without letting observation
+                # bytes override either the protected success or failure oracle.
+                observation = {"authoritative": False, "decode_error": str(error)}
+            result["jit_last_error"] = observation
+        return result
+
+    def read_extra_captures(self, directory):
+        captures = {}
+        for name in self.extra_reports:
+            try:
+                captures[name] = (directory / ("native-" + name + ".bin")).read_bytes()
+            except OSError:
+                if name not in self.optional_observation_reports:
+                    raise
+                # A missing observation must neither reject valid native
+                # reports nor turn an invalid protected report into a pass.
+        return captures
 
     def verify_runtime(self, raw):
         require(len(raw) == 128, "incomplete native runtime report")
@@ -572,8 +630,9 @@ def run(args):
                 report["guest_execution"] = captured.get("guest_execution") is True
                 report["guest_result_status"] = captured.get("status", "INVALID")
                 report["run_sha256"] = build_ci.digest(receipt)
-                if "native_observations" in captured:
-                    report["native_observations"] = captured["native_observations"]
+                for observation in ("native_observations", "native_observation_capture_errors"):
+                    if observation in captured:
+                        report[observation] = captured[observation]
                 if "error" in captured:
                     report["guest_error"] = captured["error"]
             except (OSError, ValueError, TypeError):
@@ -616,8 +675,7 @@ def main():
                                          args.timeout, workload=workload)
         else:
             report = workload.verify_report((args.capture / "report.bin").read_bytes())
-            extra = {name: (args.capture / ("native-" + name + ".bin")).read_bytes()
-                     for name in workload.extra_reports}
+            extra = workload.read_extra_captures(args.capture)
             result = {"status": "PASS", "report": report,
                       "native_reports": workload.verify_extra(extra, report),
                       "native_observations": workload.observations(extra)}
