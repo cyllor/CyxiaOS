@@ -106,6 +106,24 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                    re.match(rb'USER pid=' + pid + rb' Exited code=0\b', lines[exits[0]]) and
                    starts[0] < positions[0] <= positions[-1] < exits[0],
                    'socket stage outside the matched process lifetime')
+    def validate_signal_stages(raw, checks, pid):
+        # The current signal producer emits START, the ordered check rows
+        # and a final PASS. Preserve the existing optional START contract
+        # while requiring exact check rows within the matched lifetime.
+        lines = bytes(raw).splitlines()
+        expected = [('SIGNAL_RESTART_PROBE ' + name + ' PASS').encode() for name in checks]
+        expected.append(b'SIGNAL_RESTART_PROBE PASS')
+        positions = [i for i, line in enumerate(lines) if b'SIGNAL_RESTART_PROBE ' in line]
+        actual = [lines[i] for i in positions]
+        if actual and actual[0] == b'SIGNAL_RESTART_PROBE START':
+            expected.insert(0, b'SIGNAL_RESTART_PROBE START')
+        pc.require(actual == expected,
+                   'signal stage identity, order or multiplicity mismatch')
+        starts = [i for i, line in enumerate(lines) if re.match(rb'ELF pid=' + pid + rb' started;', line)]
+        exits = [i for i, line in enumerate(lines) if re.match(rb'USER pid=' + pid + rb' Exited code=', line)]
+        pc.require(len(starts) == len(exits) == 1 and
+                   starts[0] < positions[0] <= positions[-1] < exits[0],
+                   'signal stage outside the matched process lifetime')
     output.mkdir(parents=True, exist_ok=False)
     manifest = pc.read_json(build / 'build-manifest.json')
     image = build / 'boot.bin'
@@ -152,12 +170,14 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                 console.until(rb'USER pid=' + pid + rb' Exited code=0\b', at, timeout=10)
                 if observe_exit is not None:
                     result['exit_receipts'] = observe_exit(console)
-                if marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE'):
+                if marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE', 'SIGNAL_RESTART_PROBE'):
                     validate_terminal_receipt(console.raw[at:], pid)
                 if marker == 'SCM_PROBE':
                     validate_scm_stages(console.raw[at:], checks, pid)
                 elif marker == 'SOCKET_RIGHTS_PROBE':
                     validate_socket_stages(console.raw[at:], checks, pid)
+                elif marker == 'SIGNAL_RESTART_PROBE':
+                    validate_signal_stages(console.raw[at:], checks, pid)
                 else:
                     for name in checks:
                         pc.require((marker + ' ' + name + ' PASS').encode() in console.raw[at:],
@@ -248,7 +268,7 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                         # At confirmed EOF a failure token cannot acquire a delimiter
                         # or become a longer non-failure token on a subsequent read.
                         terminal_errors.append('guest failure at serial EOF')
-                    if checks_passed and marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE'):
+                    if checks_passed and marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE', 'SIGNAL_RESTART_PROBE'):
                         try:
                             validate_terminal_receipt(console.raw[at:], pid)
                         except ValueError as error:
@@ -263,6 +283,11 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                             validate_socket_stages(console.raw[at:], checks, pid)
                         except ValueError as error:
                             terminal_errors.append('final socket stage identity: ' + str(error))
+                    if checks_passed and marker == 'SIGNAL_RESTART_PROBE':
+                        try:
+                            validate_signal_stages(console.raw[at:], checks, pid)
+                        except ValueError as error:
+                            terminal_errors.append('final signal stage identity: ' + str(error))
                     pc.write_json(output / 'commands.json', console.commands)
                     result['serial_sha256'] = pc.sha(output / 'serial.raw')
                 if terminal_errors:

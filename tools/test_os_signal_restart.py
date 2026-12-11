@@ -241,6 +241,9 @@ class TerminalTests(unittest.TestCase):
                 at = len(self.raw); self.commands.append({'command':command, 'serial_offset':at})
                 prefix = marker.encode()
                 start = prefix + b' START\n' if marker == 'SOCKET_RIGHTS_PROBE' else b''
+                if marker == 'SIGNAL_RESTART_PROBE' and scenario in ('signal_start', 'signal_duplicate_start'):
+                    start = prefix + b' START\n'
+                    if scenario == 'signal_duplicate_start': start += start
                 if scenario == 'missing_start': start = b''
                 launch = b'ELF pid=7 started;\n'
                 stages = start + prefix + b' SELF_CYCLE PASS\n' + prefix + b' PASS\n'
@@ -361,7 +364,7 @@ class TerminalTests(unittest.TestCase):
                  (b'USER pid=7 Exited code=0.5', 1),
                  (b'USER pid=7 Exited code=0-1', 1),
                  (b'USER pid=7 Exited code=0 code=7', 1))
-        for marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE'):
+        for marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE', 'SIGNAL_RESTART_PROBE'):
             for record, expected in cases:
                 with self.subTest(marker=marker, record=record):
                     rc, result, raw, _ = self.exercise('clean', marker=marker, terminal_record=record)
@@ -369,7 +372,7 @@ class TerminalTests(unittest.TestCase):
                     self.assertEqual(result['serial_sha256'], hashlib.sha256(raw).hexdigest())
 
     def test_strict_probe_late_duplicate_terminal_receipt(self):
-        for marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE'):
+        for marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE', 'SIGNAL_RESTART_PROBE'):
             with self.subTest(marker=marker):
                 rc, result, raw, _ = self.exercise('post_quit_duplicate_terminal', marker=marker)
                 self.assertEqual(rc, 1)
@@ -378,7 +381,7 @@ class TerminalTests(unittest.TestCase):
                 self.assertEqual(result['serial_sha256'], hashlib.sha256(raw).hexdigest())
 
     def test_strict_probe_process_lifetime(self):
-        for marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE'):
+        for marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE', 'SIGNAL_RESTART_PROBE'):
             for scenario, expected in (('clean', 0), ('other_pid_lifetime', 0),
                     ('stages_before_launch', 1), ('stages_after_exit', 1),
                     ('duplicate_launch', 1), ('prefixed_stage', 1),
@@ -393,6 +396,13 @@ class TerminalTests(unittest.TestCase):
                     self.assertEqual(result['serial_sha256'], hashlib.sha256(raw).hexdigest())
                     self.assertTrue(result['serial_eof'])
                     self.assertEqual(actual, 0)
+
+    def test_signal_start_receipt(self):
+        for scenario, expected in (('signal_start', 0), ('signal_duplicate_start', 1)):
+            with self.subTest(scenario=scenario):
+                rc, result, raw, _ = self.exercise(scenario, marker='SIGNAL_RESTART_PROBE')
+                self.assertEqual(rc, expected)
+                self.assertEqual(result['serial_sha256'], hashlib.sha256(raw).hexdigest())
 
     def test_timeout_invalid(self):
         for timeout in (0,121):
