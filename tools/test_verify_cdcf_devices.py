@@ -4,11 +4,48 @@ import tempfile
 import unittest
 import zlib
 
+from verify_v020_panic_stop import read_mmio32
+
 from verify_cdcf_devices import (EVENT_IDX, QUEUE_ADDRESSES, check_accepted_ring, check_rejected_ring,
                                  check_serial, rng_completions, rng_writes, zero_queue)
 
 
 class CdcfEvidence(unittest.TestCase):
+    def test_mmio_read_binds_response_to_requested_address(self):
+        class QmpStub:
+            def __init__(self, reply):
+                self.reply = reply
+                self.calls = []
+
+            def execute(self, name, args):
+                self.calls.append((name, args))
+                return self.reply
+
+        cases = [
+            (0x1234, "0000000000001234: 0x12345678", 0x12345678),
+            (0xabcd, "ABCD: 0XABCDEF01\n", 0xabcdef01),
+            (0, "0: 0x00000000", 0),
+            (0xffff_ffff_ffff_fffc, "fffffffffffffffc: 0xffffffff", 0xffffffff),
+            (0x1234, "0000000000001238: 0x12345678", None),
+            (0x1234, "0000000100001234: 0x12345678", None),
+            (0xabcd, "abcd0: 0xabcdef01", None),
+            (0, "1: 0x00000000", None),
+            (0x1234, "1234: 0x1234567", None),
+            (0x1234, "1234: 0x12345678\n1238: 0x12345678", None),
+            (0x1234, "no observation", None),
+        ]
+        for address, reply, expected in cases:
+            with self.subTest(address=address, reply=reply):
+                qmp = QmpStub(reply)
+                if expected is None:
+                    with self.assertRaises(ValueError):
+                        read_mmio32(qmp, address)
+                else:
+                    self.assertEqual(read_mmio32(qmp, address), expected)
+                self.assertEqual(qmp.calls, [
+                    ("human-monitor-command", {"command-line": f"xp /1wx {address:#x}"})
+                ])
+
     def test_failed_status_does_not_hide_an_earlier_queue_or_doorbell_write(self):
         rejected = [(0x70, 0), (0x70, 3), (0x14, 1), (0x14, 0), (0x70, 0x83)]
         check_rejected_ring(rejected)
