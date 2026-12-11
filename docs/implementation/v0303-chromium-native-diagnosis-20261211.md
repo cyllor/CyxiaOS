@@ -2,11 +2,66 @@
 
 ## 最新证据索引
 
-最新冻结并完整校验的本地组合为 `772eb34277b4cfa35d7580c8637bdcfcbcd5e949`，tree `9024b0077c3c0dc122647cf2298e9c2e114072bb`。**276 项 Native Python、119 项绑定／配置测试及 rustfmt 全部通过**，执行前后源码未变。它加入隔离后已计费 arena 清理、失败报告的并发发布保护、匿名缺页分阶段及超时后有界取证；正常 Chromium / `content_shell` 仍为 **NOT_RUN**。
+最新已冻结验证的本地组合为 `ff650d93dc5ad0252a00601ea5fc89890adaaf95`，tree `ea5d8ec5c2c5a9453a956e4de03feaccac02c380`。它补充显式块设备 drain 内部预算检查，并修正 Recovery 源码顺序回归的分支定位。**279 Native Python、130 Foundation preparation、168 driver Rust、22 CDCF、119 binding 及 rustfmt 均 PASS**；这些是各门禁的计数，不把交叉覆盖或内嵌 Rust 再次累加。
 
-该版本的单次本地 arena 尝试完成 unsigned build、PUBLIC 签名和 signed build，**3,345 项源码输入后验一致**。实际链接 KernelMetadata 为 **513,603 / 524,288 B**，新增 8 B，剩余 10,685 B。Guest 在启动媒体 Recovery 阶段 **FAIL**，尚未进入三进程业务。实际 CPU 计费 **9,309,296 ns > 8,000,000 ns**，墙钟 **36,723,984 ns < 50,000,000 ns**；此结果没有验证新缺页／清理路径的 Guest 效果。
+该精确版本完成一次完整 PUBLIC 签名构建与原生 arena 执行，**三进程固定用例 PASS**：三个角色实际进入并退休，两次 wait 成功，VM／预约／OFD／等待归零；3,345 项源码输入前后完全一致，独立审计确认实际 KernelMetadata 仍为 **513,603 / 524,288 B**。这是一次固定用例通过；正常 Chromium / `content_shell` 仍为 **NOT_RUN**，没有强制 quarantine 路径或稳定性的新原生证明。
 
-最新已结束的远端原生轮次仍按精确源码保留：**f5bcb953 为 19 Guest PASS、1 Guest FAIL、0 NOT_RUN**（Push 10/0，PR 9/1）。旧 e875、6632 本地启动失败以及更早记录也全部保留；新组合的远端矩阵待本次发布后独立执行，不能继承历史 PASS。
+最新已完成远端轮次是 **d300226f：17 Guest PASS、3 Guest FAIL、0 NOT_RUN**（Push 9/1，PR 8/2）。两轮均为首次执行；两份启动 Recovery 墙钟超额和一份业务 PANIC_STOP 分别保留。f5 的 19/1、772 本地启动 CPU 超额及更早失败继续保留，不以新单次通过覆盖。
+
+## ff650d93：显式 drain 检查点与单次原生通过
+
+完整源码、组件回归、CDCF 审阅与独立原生审计见 [本轮证据](evidence/v0303-metered-drain-20261211.json)。
+
+### 修改与检查点边界
+
+保留原 `drain` API，新增 `drain_with_checkpoint`，接入 scratch transfer 的显式 drain。正常路径在有效 status 之后、完整且可继续的容量快照之后，以及容量匹配后／原队列发布之前检查，共 3 次；前七次快照不确定、第八次匹配时最多 10 次。容量高低位与两次 generation 读取之间没有检查点；原 `queue.drain` 提交段未拆分。
+
+已确定的 Driver 错误先沿原路径处理，checkpoint 拒绝仅软件 fence。原 token、generation、operation、start、绝对 250 ms 设备期限与未完成 DMA 责任保留；拒绝后不执行新设备操作、reset、poison 或 ACK。回归覆盖空／一条／两条 private 请求、重复调用，以及完整 drain 返回后第一次外层检查点拒绝。容量快照只在采样点成立，不保证跨 grant 等待冻结配置，后续 poll 仍重新验证。
+
+`begin`／`poll` 中的自动 `flush_due` 及 begin 内 FLUSH 强制发布不属于新 API 的内部覆盖。单条 MMIO、屏障或原子发布段仍可能跨过预算；本次不承诺原生最坏时限，也不把原 5,651,397 ns 宽区间唯一归因于某一操作。
+
+复用原 256 B observer，追加 stage 29–31，保留 Drain phase 4/5。phase 5 仅说明返回，不能解读为发布或成功。首次拒绝仍冻结，下一外层操作清除旧阶段；实际静态增量 0 B。CDCF 仅更新已审阅 driver 的一个输入摘要，两个实际变更文件是 `block/batched.rs` 与 `lib.rs`；包、依赖、source path、保护域和 profile 未变。现有 Chromium 显式文件引用均未陈旧，无需修改其资格绑定。
+
+### 保留的源码顺序门禁失败
+
+在 d300 的 Foundation Push／PR 与 Development host 中，同一旧检查分别在 129、129、187 个 Python 测试里失败 1 项：它把 arena 分支提前完成并返回前的 settlement 位置用于后面的普通角色恢复断言。本地 `fafef207` 仅修改测试，把普通分支的 step／settle 比较限制到完整 arena 分支之后，并新增 arena 的预付、step、成功 settle、complete、return 顺序断言。原 Foundation 步骤 130 项通过；两个结构负控仍拒绝普通路径提前结算和 arena 提前发布完成。没有生产代码或成功判据放宽。
+
+### 单次完整签名原生证据
+
+签名 ELF SHA256 为 `e4cff1f5854ccdb3f58aa8672ba96358e4d86ac31a458559ed9fd7b13735445a`，3,345 项输入 manifest SHA256 为 `b0efea62cedddd66e6ae06aabb62fe714c4ea1a03857138fa31c0ec9186be213`。prepare、unsigned build、PUBLIC sign、signed build、Guest 与原始报告复核全部通过；driver 和 helper 均明确完成运行后输入检查，独立复算一致。整个 pipeline 113.237100 s，只有一次 Guest 尝试。
+
+实际 Browser／Zygote／Renderer PID 为 258／288／289，三个根地址不同；published、peak 和 retired_processes 均为 3，entered／retired role mask 均为 7，successful_waits 为 2，exit_error_or 为 0，VM 页、预约、OFD 引用、等待项均为 0。原 UART 56 帧，lost／corrupt 均为 0。链接元数据 513,603 B，仍留 10,685 B。
+
+## d300226f：最终远端原生矩阵与三个不同停点
+
+[Push 48676785186](https://github.com/cyllor/CyxiaOS/actions/runs/48676785186) 为 9 PASS／1 FAIL；[PR 48676795568](https://github.com/cyllor/CyxiaOS/actions/runs/48676795568) 为 8 PASS／2 FAIL。全部 20 项实际进入 Guest，构建与签名均成功。完整逐项身份、产物和其他 CI 结果见 [d300 最终证据](evidence/v0303-chromium-native-d300-final-20261211.json)。
+
+| Case | Push | PR |
+|---|---|---|
+| jit | PASS | FAIL：启动 Recovery 墙钟超额 |
+| jit-tombstone | PASS | PASS |
+| provider | PASS | PASS |
+| provider-dynamic | PASS | PASS |
+| runtime-thread | PASS | PASS |
+| runtime-fork | PASS | PASS |
+| runtime-fork-vm | PASS | PASS |
+| runtime-continuation | FAIL：启动 Recovery 墙钟超额 | PASS |
+| runtime-parallel | PASS | PASS |
+| runtime-arena | PASS | FAIL：业务 PANIC_STOP |
+
+20 份回执均匹配 d300 commit／tree／3,345 项输入，manifest SHA256 为 `5488a10dadad6c24cb8208bad29744f834d69f7d97a4464c9516c265d8674214`；10 组同用例 signed ELF 两两一致。17 份通过回执有明确的成功后 inputs_unchanged；3 份失败完成构建后／Guest 前校验，但没有成功路径专属后验检查。两个 Native host 各 276 Python 及 fmt 通过。其他五个 workflow 共 12 个 job，9 PASS／3 FAIL；三项失败均是上节的旧源码顺序断言。
+
+| 失败 | 实际边界与限制 |
+|---|---|
+| Push runtime-continuation | Recovery CPU 2,514,089 / 8,000,000 ns；wall 141,216,224 / 50,000,000 ns。READ 3384 的第二次 begin 返回后，第 3 次检查拒绝；外层 begin CPU 81,849 ns、wall 界 137,420,016–137,426,880 ns。尚未进入显式 drain 或业务。 |
+| PR jit | Recovery CPU 1,115,334 / 8,000,000 ns；wall 147,692,992 / 50,000,000 ns。READ 17896 的 queue-decode 检查点入口观察中，wall_before→wall_after bracket 宽 145,927,408 ns；不能把这一宽区间归给 queue decode 或原回调体。没有 JIT 业务进度。 |
+| PR runtime-arena | BUSINESS_READY 后有效 PANIC_STOP。published_processes=2，但实际 role peak=1、entered mask=1、retired=0；仅 Browser role PID 258 有进入记录。CPU1 主动 software-stop，reason 0x53420001；CPU2 未确认位不是它导致故障的证据。UART lost1／corrupt64，因此不声称完整串口历史。 |
+
+PR arena 的最后 D01 样本 stage0x100/result59、557,009 / 2,000,000 ns、settled=1 是历史观察，不能当作该 PANIC 的原因。CPU1 software-stop 的 ELR 是当时 ELR_EL1，不是 fatal 调用位置；共用 fatal 块仍需结合精确源码与可复现回归核对。
+
+Push arena 完成三个进程进入／退出、两次 wait 和资源清零；同 ELF 在 PR 中未完成。两轮 fork-VM 与 tombstone 均通过，tombstone execution／ACK 仍为 0x4、CPU2-only。没有新的同时多核 JIT 或 V8 不透明引用终结证明。
+
+三个失败均取得完整 QMP 命令／返回序列，停止后没有 cont，所需捕获返回。Push continuation 的 16 项捕获用时 15.165981 ms，PR jit 的 16 项为 18.319361 ms，PR arena 的 18 项为 12.045110 ms（含 CPU1 stack）。主机 QMP 与 Guest 仍没有共同时钟锚点，不能给出唯一宿主／QMP 因果结论。两个墙钟失败都不在新显式 drain 检查点路径内。
 
 ## 772eb342：隔离后清理、分步缺页与完整证据
 
