@@ -316,8 +316,9 @@ const RuntimeIdentity& ExpectedRuntimeIdentity() noexcept { return expected; }
 
 int main(int argc, char** argv) {
   if (argc == 2) {
-    Reset();
     const std::string fault = argv[1];
+    if (fault == "--compiler-trap") __builtin_trap();
+    Reset();
     if (fault == "--unknown-launch" || fault == "--bad-exec-zero" ||
         fault == "--bad-exec-negative" || fault == "--bad-exec-overflow") {
       if (fault == "--unknown-launch")
