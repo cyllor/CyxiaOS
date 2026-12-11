@@ -553,7 +553,9 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                     budget_trace=None, fail_budget_trace=False, short_budget_trace=False,
                     host_qmp_timing=None, timing_clock=None, fail_start=False,
                     fail_shutdown=False, fail_stop=False, short_terminal=False,
-                    stopped_read_delay=0.0, initial_qmp_deadline=None):
+                    stopped_read_delay=0.0, initial_qmp_deadline=None,
+                    inline_response=None, inline_error=None, live_report=None,
+                    stopped_report=None, inline_delay=0.0):
         if software_fault:
             parsed, symbols, stack_name = TerminalStackTests.layout()
         else:
@@ -595,6 +597,27 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                     self.running = command == "cont"
                 if command == "ringbuf-read":
                     return base64.b64encode(next(chunks, b"")).decode("ascii")
+                if command == "human-monitor-command":
+                    self_test.assertTrue(self.running,
+                        "inline read is restricted to the active small report")
+                    self_test.assertEqual(arguments, {
+                        "command-line": f"xp /96xb 0x{symbols[fixture.REPORT_SYMBOL]['pa']:016x}",
+                        "cpu-index": 0})
+                    ident = len(commands)
+                    self.transcript.append({"direction": "send", "message": {
+                        "execute": command, "arguments": arguments, "id": ident}})
+                    if inline_error is not None:
+                        self.transcript.append({"direction": "receive", "message": {
+                            "error": {"desc": str(inline_error)}, "id": ident}})
+                        raise inline_error
+                    now[0] += inline_delay
+                    raw = report if live_report is None else live_report
+                    text = self_test.inline_dump(raw, symbols[fixture.REPORT_SYMBOL]["pa"])
+                    if inline_response is not None:
+                        text = inline_response(text)
+                    self.transcript.append({"direction": "receive", "message": {
+                        "return": text, "id": ident}})
+                    return text
                 if command == "pmemsave":
                     if not self.running and stopped_read_delay:
                         remaining = (stopped_read_delay if self.deadline is None
@@ -614,7 +637,7 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                     if fail_report and name == "report.bin":
                         raise ValueError("protected report capture unavailable")
                     if arguments["val"] == symbols[fixture.REPORT_SYMBOL]["pa"]:
-                        raw = report
+                        raw = report if self.running or stopped_report is None else stopped_report
                     elif name == fixture.FAILURE_BUDGET_TRACE_FILE:
                         raw = budget_trace[:-8] if short_budget_trace else budget_trace
                     elif name.startswith("terminal-cpu-"):
@@ -699,7 +722,132 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                 self.last_host_timing = timing_path.read_bytes() if timing_path.exists() else None
                 transcript_path = root / "capture/qmp.jsonl"
                 self.last_qmp_transcript = transcript_path.read_bytes() if transcript_path.exists() else None
+                self.last_report_files = {name: (root / "capture" / name).read_bytes()
+                    for name in ("report-latest.bin", "report.bin")
+                    if (root / "capture" / name).exists()}
         return result, commands, now[0]
+
+    @staticmethod
+    def inline_dump(raw, address):
+        # Fixed QEMU 10.2.2 physical /96xb output: 12 eight-byte rows and CRLF.
+        return "".join(f"{address + offset:016x}:"
+                       + "".join(f" 0x{byte:02x}" for byte in raw[offset:offset + 8])
+                       + "\r\n" for offset in range(0, len(raw), 8))
+
+    def test_active_report_is_inline_but_stopped_oracle_keeps_exact_pmemsave(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, commands, _ = self.run_fixture([control], host_qmp_timing=True)
+        self.assertEqual(result["status"], "PASS")
+        inline = [args for command, args in commands if command == "human-monitor-command"]
+        self.assertEqual(len(inline), 1)
+        self.assertFalse(any(command == "pmemsave" and running
+                             for command, _, _, _, running in self.last_qmp_attempts))
+        self.assertEqual(self.last_report_files["report-latest.bin"],
+                         LinuxProcessEvidenceTests().wire())
+        self.assertEqual(self.last_report_files["report-latest.bin"],
+                         self.last_report_files["report.bin"])
+        stop = [command for command, _ in commands].index("stop")
+        self.assertTrue(all(command != "human-monitor-command" for command, _ in commands[stop:]))
+        stopped = [args for command, args in commands if command == "pmemsave"
+                   and Path(args["filename"]).name == "report.bin"]
+        self.assertEqual(len(stopped), 1)
+        self.assertEqual(stopped[0]["size"], 96)
+
+    def test_malformed_inline_response_fails_and_retains_raw_without_fallback(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        mutations = {
+            "empty": lambda text: "",
+            "short": lambda text: text[:-59],
+            "extra_line": lambda text: text + text[-59:],
+            "wrong_address": lambda text: "0000000040600108" + text[16:],
+            "duplicate_address": lambda text: text[:59] + text[:16] + text[75:],
+            "bad_byte": lambda text: text.replace("0x31", "0xgg", 1),
+            "extra_byte": lambda text: text.replace("\r\n", " 0x00\r\n", 1),
+            "no_final_crlf": lambda text: text[:-2],
+            "lf_only": lambda text: text.replace("\r\n", "\n"),
+            "trailer": lambda text: text + "Cannot access memory\r\n",
+            "same_length_garbage": lambda text: "!" + text[1:],
+            "non_ascii": lambda text: "Ｘ" + text[1:],
+            "not_text": lambda text: {"unexpected": text},
+            "null": lambda text: None,
+        }
+        for name, mutation in mutations.items():
+            with self.subTest(case=name):
+                result, commands, _ = self.run_fixture([control], inline_response=mutation)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn("inline protected report", result["error"])
+                self.assertNotIn("report-latest.bin", self.last_report_files)
+                self.assertEqual(self.last_report_files["report.bin"],
+                                 LinuxProcessEvidenceTests().wire())
+                self.assertEqual([command for command, _ in commands].count("stop"), 1)
+                self.assertNotIn("cont", [command for command, _ in commands])
+                self.assertFalse(any(command == "pmemsave" and running
+                                     for command, _, _, _, running in self.last_qmp_attempts))
+                transcript = [json.loads(row) for row in self.last_qmp_transcript.splitlines()]
+                returns = [row["message"]["return"] for row in transcript
+                           if row["direction"] == "receive" and "return" in row["message"]]
+                expected = mutation(self.inline_dump(LinuxProcessEvidenceTests().wire(), 0x40600100))
+                self.assertEqual(returns, [expected])
+
+    def test_inline_qmp_error_remains_primary_and_captures_stopped_diagnostics(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, commands, _ = self.run_fixture([control],
+            inline_error=RuntimeError("synthetic inline QMP error"), fail_report=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"], "synthetic inline QMP error")
+        self.assertEqual(result["terminal_failure_snapshot_error"],
+                         "protected report capture unavailable")
+        self.assertIn("terminal_observations", result)
+        self.assertNotIn("report-latest.bin", self.last_report_files)
+        self.assertEqual([name for name, _ in commands].count("stop"), 1)
+        self.assertNotIn("cont", [name for name, _ in commands])
+
+    def test_inline_retirement_cannot_override_stopped_identity_or_verdict(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        for changed, message in (({"task_id": 0x103}, "identity/state changed"),
+                                 ({"generation": 2}, "identity/state changed"),
+                                 ({"state": 3}, "identity/state changed"),
+                                 ({"exit_code": 125}, "kernel conservatively closed"),
+                                 ({"vm_live_pages": 1}, "retains VM obligations")):
+            with self.subTest(changed=changed):
+                result, commands, _ = self.run_fixture([control],
+                    stopped_report=LinuxProcessEvidenceTests().wire(**changed))
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn(message, result["error"])
+                self.assertIn("human-monitor-command", [name for name, _ in commands])
+                self.assertNotIn("cont", [name for name, _ in commands])
+
+    def test_inline_nonretired_report_keeps_original_deadline_and_no_early_stop(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, commands, elapsed = self.run_fixture([control],
+            live_report=LinuxProcessEvidenceTests().wire(state=3))
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"],
+            "protected Linux process did not retire before the capture deadline")
+        self.assertAlmostEqual(elapsed, 1.0)
+        names = [name for name, _ in commands]
+        self.assertEqual(names.count("human-monitor-command"), 20)
+        self.assertEqual(names.count("stop"), 1)
+        self.assertNotIn("cont", names)
+        self.assertFalse(any(command == "pmemsave" and running
+                             for command, _, _, _, running in self.last_qmp_attempts))
+        stopped = [attempt for attempt in self.last_qmp_attempts
+                   if attempt[0] == "pmemsave" and not attempt[4]]
+        self.assertEqual({attempt[2] for attempt in stopped}, {elapsed + 5.0})
+
+    def test_inline_read_finishing_after_deadline_cannot_become_success(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, commands, elapsed = self.run_fixture([control], inline_delay=1.25)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"],
+            "complete UART capture did not finish before the capture deadline")
+        self.assertEqual(elapsed, 1.25)
+        self.assertEqual([name for name, _ in commands].count("stop"), 1)
+        self.assertNotIn("cont", [name for name, _ in commands])
+        stopped = [attempt for attempt in self.last_qmp_attempts
+                   if attempt[0] == "pmemsave" and not attempt[4]]
+        self.assertEqual({attempt[2] for attempt in stopped}, {6.25})
+        self.assertIsNone(self.last_qmp_deadline)
 
     def test_timeout_captures_stopped_diagnostics_with_one_shared_allowance(self):
         for observed in (False, True):
@@ -938,6 +1086,52 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
         self.assertFalse(any(command == "pmemsave"
             and Path(args["filename"]).name == fixture.FAILURE_BUDGET_TRACE_FILE
             for command, args in commands))
+
+
+class InlinePhysicalReportTests(unittest.TestCase):
+    def test_invalid_address_or_extent_never_interpolates_or_sends_hmp(self):
+        def forbidden(*args):
+            self.fail("invalid report location reached QMP")
+        qmp = SimpleNamespace(execute=forbidden)
+        for pa in (-1, True, 1.5, "0x40600100; quit", None,
+                   (1 << 64) - 95, 1 << 64):
+            with self.subTest(pa=pa), self.assertRaisesRegex(
+                    ValueError, "inline protected report physical address"):
+                fixture.read_active_report(qmp, {"pa": pa, "size": 96})
+        for size in (0, 8, 95, 97, 4096, True, "96", 96.0, None):
+            with self.subTest(size=size), self.assertRaisesRegex(
+                    ValueError, "inline protected report extent"):
+                fixture.read_active_report(qmp, {"pa": 0x40600100, "size": size})
+
+    def test_actual_qmp_transport_retains_exact_reply_and_fixed_command(self):
+        from run_qemu import Qmp
+        for address in (0, 0x40600100, (1 << 64) - 96):
+            raw = bytes((index * 37 + 19) & 255 for index in range(96))
+            valid = LinuxProcessTerminalRunTests.inline_dump(raw, address)
+            for malformed in (False, True):
+                with self.subTest(address=address, malformed=malformed):
+                    response = valid[:-2] if malformed else valid
+                    wire = json.dumps({"return": response, "id": 1}).encode("ascii") + b"\n"
+                    reads = iter((wire[:17], wire[17:65], wire[65:]))
+                    writes = []
+                    sock = SimpleNamespace(settimeout=lambda seconds: None,
+                        sendall=writes.append, recv=lambda count: next(reads))
+                    qmp = Qmp(sock)
+                    if malformed:
+                        with self.assertRaisesRegex(ValueError, "inline protected report"):
+                            fixture.read_active_report(qmp, {"pa": address, "size": 96})
+                    else:
+                        self.assertEqual(fixture.read_active_report(qmp,
+                            {"pa": address, "size": 96}), raw)
+                    self.assertEqual([json.loads(wire) for wire in writes], [{
+                        "execute": "human-monitor-command", "id": 1,
+                        "arguments": {"command-line": f"xp /96xb 0x{address:016x}",
+                                      "cpu-index": 0}}])
+                    self.assertEqual(qmp.transcript[-1], {"direction": "receive",
+                        "message": {"return": response, "id": 1}})
+                    self.assertTrue(all(set(row) == {"direction", "message"}
+                                        for row in qmp.transcript))
+                    self.assertIsNone(qmp.deadline)
 
 
 class FailureBudgetTraceBoundsTests(unittest.TestCase):

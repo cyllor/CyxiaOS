@@ -780,6 +780,34 @@ def verify_report(raw):
     return {"status": "PASS", **values}
 
 
+def read_active_report(qmp, location):
+    """Read only the fixed 96-byte retirement hint, without QEMU-side file I/O.
+
+    QEMU 10.2.2 prints physical /96xb as twelve eight-byte rows with sixteen
+    lowercase address digits and CRLF. Reject any different extent, address,
+    format or trailing output. The QMP transcript retains the original reply,
+    including a rejected reply; stopped pmemsave and the oracle stay separate.
+    """
+    pa, size = location.get("pa"), location.get("size")
+    require(type(size) is int and size == REPORT_BYTES == 96,
+            "invalid inline protected report extent")
+    require(type(pa) is int and 0 <= pa <= (1 << 64) - size,
+            "invalid inline protected report physical address")
+    response = qmp.execute("human-monitor-command", {
+        "command-line": f"xp /96xb 0x{pa:016x}", "cpu-index": 0})
+    row_chars = 16 + 1 + 8 * 5 + 2
+    require(type(response) is str and len(response) == 12 * row_chars,
+            "incomplete or oversized inline protected report response")
+    raw = bytearray()
+    for row in range(12):
+        line = response[row * row_chars:(row + 1) * row_chars]
+        require(line[:17] == f"{pa + row * 8:016x}:"
+                and re.fullmatch(r"(?: 0x[0-9a-f]{2}){8}\r\n", line[17:]) is not None,
+                "malformed or noncontiguous inline protected report response")
+        raw.extend(bytes.fromhex(line[17:-2].replace(" 0x", "")))
+    return bytes(raw)
+
+
 def freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline):
     """Freeze this VM at a complete UART frame, within its original deadline.
 
@@ -1080,7 +1108,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                 marker = guest_failure_marker(serial, raw_serial)
                 if marker:
                     raise ValueError(failure_snapshot(marker, "before_linux_retirement"))
-                observed = capture("report-latest.bin")
+                observed = read_active_report(qmp, report_location)
+                (output / "report-latest.bin").write_bytes(observed)
                 if struct.unpack_from("<Q", observed, 16)[0] == 4:
                     control = rows(serial.decode("utf-8", errors="replace").splitlines(),
                                    "CYXIA_CONTROL_PLANE")
