@@ -3629,7 +3629,7 @@
       "dependencies": [
         "R53-F12-ROOT-VERSION-CUSTODY-01"
       ],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "PARKED_PENDING_R312_ROOT_ONLY_AND_SHARED_CONTRACT",
       "scope": "Narrow R59/R71 successor: independently reproduce current-tree exhaustion/retained-obligation defects before modifying. Derive bounded remaining-version headroom across admitted/nonterminal operations, including multiple obligations, root custody, failed and duplicate callbacks, cancellation/reconcile and unrelated changes. Preserve checked monotonic versions, single authority, recovery and completion progress, UNKNOWN custody, parent/child conservation and no reset/wrap. Admission and optional mutations must not consume required remaining headroom. Historical R71 whole patch remains HOLD: do not adopt CPU-index-encoded shard identity or snapshot composition changes. Do not alter version identity types, shared signatures, fixed CPU topology assumptions, native code, physical page ownership or enable a gated capability. If correctness needs shared contract/extra files or root semantics cannot be established within this scope, return a concrete HOLD and RED/proposed contract. Preserve historical source, patch and raw results separately. Full private candidate bytes, exact source/tree, commands, RED/GREEN, bounded saturation, failures, negative and regression evidence; main schedules runner and applicable tests. No public writes, duplicate runs or formal verdict. R258 rebind after #291/#292: first reproduce on exact current tree; absence of current RED means report no defect or concrete HOLD, not blind R71 migration. Preserve the single PageRequestLedger admission authority across shards, exact PageCompletion holder/target/request/token identity, one-time transfer of the request ledger and all admit_page_with_credit/reclaim_admission paired accounting. Exercise exhausted version reservation before admission, failed or duplicate request/completion, UNKNOWN and unrelated work while existing obligations finish. Run existing v0301_atomic_admission tests as read-only regression plus existing page transfer/candidate/quota tests; no public signature or request identity changes. If the headroom correction requires touching a shared authority, request-ledger lifecycle, or files outside the existing whitelist, stop with concrete evidence and request coordination. No #291 or historical FAIL is retired by this assignment.",
       "activation": "PROPOSED until this exact ledger merged via standard PR into V303, applicable CI and predecessor dependency verified, both post-merge production sources and listed file preimages rechecked, no competing file/authority owner, candidate-v3 private schema active. No new grant until all conditions met. Rebound proposal only, prior #290 failed run 48288473103 preserved. Require newly applicable CI, and review the still-open UART deadline failure separately; no dependency or formal-proof promotion.",
       "delivery": {
@@ -3925,6 +3925,58 @@
         "no_pass_inheritance": true
       },
       "historical_predecessor": "R271-CPU-V303-FUTEX-EXIT-CUSTODY-01"
+    },
+    {
+      "package_id": "R312-F12-V303-ROOT-HEADROOM-01",
+      "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
+      "role": "F12 额度信用",
+      "base_sha": "3b218a8882b4e72e540125db04c1d053147cf9fb",
+      "base_tree": "4f737788ee92ea4ccb279e6ee255e56180396f47",
+      "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+      "design_refs": "V0.30.3 browser-lac-candidate-integration-r2, manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402; F12 §7.5.2–7.5.6 and independent completion/recovery reserve; F03 retained custody; F15 proof boundary. F12/F03 direct R1/R2 Markdown identities unchanged.",
+      "authority_objects": [
+        "Existing isolated candidate Custody root semantic-version headroom for admitted transfer/receipt obligations only. No new native, page, quota, request, completion, FrameMeta or cross-CPU budget authority."
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/v0301_candidate/page_transfer.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/v0301_candidate/page_transfer.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/tests/v0301_page_transfer.rs",
+        "crates/kernel-core/src/v0301_candidate/versions.rs",
+        "crates/kernel-core/tests/v0301_candidate.rs",
+        "crates/kernel-core/tests/v0301_atomic_admission.rs",
+        "crates/kernel-core/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing feature-gated candidate-internal state and tests only; no shared signature, native activation, ABI, Schema or G1 change.",
+      "dependencies": [
+        "R53-F12-ROOT-VERSION-CUSTODY-01"
+      ],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Narrow root-only successor of R255, not approval of its shared recovery/quota/request-ledger contract. First reproduce actual near-exhaustion admission/optional mutation with existing live root obligations on the exact base; main schedules exact HOST RED/GREEN and regressions. Derive finite remaining semantic-version demand from actual Pending/Unknown/Imported/Cancelled transitions: include mark_unknown where applicable, reliable terminal finish/reconcile, and terminal ACK; check addition/overflow and all concurrently retained records. New export, root registration, group binding and shard grant must not consume versions needed by already admitted obligations. Reject before any effect, preserve one root authority, exact request/receipt identity, idempotent duplicate/failed verifier behavior, unchanged source/target custody, no wrap/reset. Existing artificially exhausted fixture must retain UNKNOWN and no early release; preserve its no-mutation and local-progress checks, distinguish unreachable test-only injection from reachable admission. Cover mixed multiple records, optional operations, valid terminal/ACK progression, denied admission, repeated/failed callbacks, local sequence independence and old valid regressions. Only page_transfer.rs internal code and inline tests; quota.rs, versions.rs, PageRequestLedger, PageCompletion, paired quota/credit/FrameMeta paths, all shared signatures and native owners are read-only. No fixed CPU-index expansion, no capacity increase, no production enablement. If direct safe progress requires local sequence/headroom or cross-ledger/native/shared contract beyond this file, stop with exact evidence and HOLD rather than widen scope. The wider R255, #250 actual execution billing and independent native recovery supply remain separately HOLD; no historical PASS or FAIL retirement.",
+      "activation": "PROPOSED until exact ledger PR is merged through standard PR into work/v0303-unified-integration, applicable pre/post-merge CI succeeds, main rechecks exact current compatible head/tree, eight listed read-only/writable preimages, ancestor R53, sole file/object owner and candidate-v4 schema blob 89cc8a9acad9a5d8a75c95b41e6387de2e602cc1. Before effective activation only read-only verification and existing private custody. No specialist public writes or duplicate CI. Schema structural match is not approval. Direct root-only slice must remain isolated; no shared contract freeze or formal verdict.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/v0301_candidate/page_transfer.rs": "e8e0b37b857409d3db89e4a6b68288ba8c105c8d"
+        },
+        "read_only_blobs": {
+          "crates/kernel-core/src/v0301_candidate/quota.rs": "2d5b8f095ec933055d9ae33380c8d8d668e5322d",
+          "crates/kernel-core/tests/v0301_page_transfer.rs": "48293dd225ecbe3fcd9aed6bb24035cc550bcbd6",
+          "crates/kernel-core/src/v0301_candidate/versions.rs": "70214628d5701b3b6fd200cb68470550eebb0bc4",
+          "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8",
+          "crates/kernel-core/tests/v0301_atomic_admission.rs": "fd505481b79390eeb1e957e6d212a95f0d1683f2",
+          "crates/kernel-core/Cargo.toml": "b019ce9c6f1c4c849170551862adb7dcfa2f7028",
+          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+        },
+        "private_ref": null
+      },
+      "historical_predecessor": "R255-F12-V303-RECOVERY-HEADROOM-01"
     }
   ],
   "dependency_dag": [
@@ -4292,6 +4344,11 @@
       "from": "R76-IPC-D05-ADMISSION-EFFECT-01",
       "to": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
       "condition": "Historical L1 prerequisite 481ad30006c926a557f94e89245ddc01238ef89b is ancestor of exact V303 base; recheck scope, preimages, current dependencies and applicable CI. No historical PASS inheritance."
+    },
+    {
+      "from": "R53-F12-ROOT-VERSION-CUSTODY-01",
+      "to": "R312-F12-V303-ROOT-HEADROOM-01",
+      "condition": "Actual historical PR138 merge b5f44e7c3ad27dc683a58734e2fcdb0290e47087 is ancestor of exact R312 base; recheck current compatible direct source, applicable CI, root-only contract, sole owner and private schema; no proof inheritance."
     }
   ],
   "previous_round": {
@@ -6555,5 +6612,85 @@
       "Review F12 R2 headroom, TCP shared completion identity and D05 effect contract separately; require owner contract closure and compatible current source before any additional activation."
     ],
     "note": "This scheduling proposal neither closes historic failures nor changes formal gates, shared interfaces, product source, feature enablement, L2/L3 or other package authorization. PR #305 is test coverage only; post-merge CI still required."
+  },
+  "r312_f12_root_only_rebind_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "source_head": "3b218a8882b4e72e540125db04c1d053147cf9fb",
+    "source_tree": "4f737788ee92ea4ccb279e6ee255e56180396f47",
+    "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+    "manifest_blob": "4af343225e6174daeebd22ea4327a6ec8458a402",
+    "previous_ledger_blob": "0248cd6c3abd9ef4d893574c497aec92378abda7",
+    "prior_package": {
+      "package_id": "R255-F12-V303-RECOVERY-HEADROOM-01",
+      "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
+      "role": "F12 额度信用",
+      "base_sha": "8baf0ff42aee59aa2594652dda023546937c295a",
+      "base_tree": "c66315afebe84436323cea5242f4bef5cd59d23f",
+      "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+      "design_refs": "V0.30.3 browser-port-integration-r1 F12 progress reserves, bounded obligations, sole resource authority and logical shard_id independent of CPU ID; F03 retained custody, F15 proof boundaries.",
+      "authority_objects": [
+        "existing gated candidate quota and root transfer remaining recovery-version obligations only; no new resource ledger or native authority"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/src/v0301_candidate/page_transfer.rs",
+        "crates/kernel-core/tests/v0301_page_transfer.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/src/v0301_candidate/page_transfer.rs",
+        "crates/kernel-core/tests/v0301_page_transfer.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/kernel-core/src/v0301_candidate/versions.rs",
+        "crates/kernel-core/tests/v0301_candidate.rs",
+        "crates/kernel-core/tests/v0301_atomic_admission.rs"
+      ],
+      "shared_interface_version": "Existing isolated candidate-internal representation only; no shared interface, ABI, Schema, G1 freeze or native activation",
+      "dependencies": [
+        "R53-F12-ROOT-VERSION-CUSTODY-01"
+      ],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Narrow R59/R71 successor: independently reproduce current-tree exhaustion/retained-obligation defects before modifying. Derive bounded remaining-version headroom across admitted/nonterminal operations, including multiple obligations, root custody, failed and duplicate callbacks, cancellation/reconcile and unrelated changes. Preserve checked monotonic versions, single authority, recovery and completion progress, UNKNOWN custody, parent/child conservation and no reset/wrap. Admission and optional mutations must not consume required remaining headroom. Historical R71 whole patch remains HOLD: do not adopt CPU-index-encoded shard identity or snapshot composition changes. Do not alter version identity types, shared signatures, fixed CPU topology assumptions, native code, physical page ownership or enable a gated capability. If correctness needs shared contract/extra files or root semantics cannot be established within this scope, return a concrete HOLD and RED/proposed contract. Preserve historical source, patch and raw results separately. Full private candidate bytes, exact source/tree, commands, RED/GREEN, bounded saturation, failures, negative and regression evidence; main schedules runner and applicable tests. No public writes, duplicate runs or formal verdict. R258 rebind after #291/#292: first reproduce on exact current tree; absence of current RED means report no defect or concrete HOLD, not blind R71 migration. Preserve the single PageRequestLedger admission authority across shards, exact PageCompletion holder/target/request/token identity, one-time transfer of the request ledger and all admit_page_with_credit/reclaim_admission paired accounting. Exercise exhausted version reservation before admission, failed or duplicate request/completion, UNKNOWN and unrelated work while existing obligations finish. Run existing v0301_atomic_admission tests as read-only regression plus existing page transfer/candidate/quota tests; no public signature or request identity changes. If the headroom correction requires touching a shared authority, request-ledger lifecycle, or files outside the existing whitelist, stop with concrete evidence and request coordination. No #291 or historical FAIL is retired by this assignment.",
+      "activation": "PROPOSED until this exact ledger merged via standard PR into V303, applicable CI and predecessor dependency verified, both post-merge production sources and listed file preimages rechecked, no competing file/authority owner, candidate-v3 private schema active. No new grant until all conditions met. Rebound proposal only, prior #290 failed run 48288473103 preserved. Require newly applicable CI, and review the still-open UART deadline failure separately; no dependency or formal-proof promotion.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/v0301_candidate/quota.rs": "2d5b8f095ec933055d9ae33380c8d8d668e5322d",
+          "crates/kernel-core/src/v0301_candidate/page_transfer.rs": "e8e0b37b857409d3db89e4a6b68288ba8c105c8d",
+          "crates/kernel-core/tests/v0301_page_transfer.rs": "48293dd225ecbe3fcd9aed6bb24035cc550bcbd6"
+        },
+        "read_only_blobs": {
+          "crates/kernel-core/src/v0301_candidate/versions.rs": "70214628d5701b3b6fd200cb68470550eebb0bc4",
+          "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8",
+          "crates/kernel-core/tests/v0301_atomic_admission.rs": "fd505481b79390eeb1e957e6d212a95f0d1683f2"
+        },
+        "private_ref": null
+      },
+      "historical_predecessor": "R59-F12-CREDIT-SNAPSHOT-VERSION-01"
+    },
+    "successor": "R312-F12-V303-ROOT-HEADROOM-01",
+    "prior_package_count": 99,
+    "prior_dependency_edges": 73,
+    "predecessor_ancestor": "b5f44e7c3ad27dc683a58734e2fcdb0290e47087",
+    "actual_review": "F12 and F03 direct R1/R2 blobs match; original R255 six preimages match and crate manifest/lock bound; PR138 merged and ancestor, no competing open V303 PR touching ledger or page_transfer.rs. Actual export/mark_unknown/finish/ack each independently advance root generation; root_version_exhaustion_keeps_unknown_and_local_progress_separate uses injected near-limit state. New slice isolates root-generation demand from larger recovery supply and paired request/credit contracts. Historical REDs and UNKNOWN remain. No new grant until merge and CI.",
+    "conditional_queue": [
+      {
+        "round_offset": 0,
+        "package": "R312-F12-V303-ROOT-HEADROOM-01",
+        "condition": "exact ledger merge, post-merge CI, current direct inputs, sole owner and schema; exact base RED before source change"
+      },
+      {
+        "round_offset": 1,
+        "package": "R255-F12-V303-RECOVERY-HEADROOM-01",
+        "condition": "only after root-only result and separate quota/request-ledger recovery contract review"
+      },
+      {
+        "round_offset": 2,
+        "package": "#250",
+        "condition": "separate native CPU budget/independent recovery supply contract and actual proofs; no inherited PASS"
+      }
+    ]
   }
 }
