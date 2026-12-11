@@ -305,6 +305,44 @@ def bounded(command, environment):
     return process.returncode, output
 
 
+def assert_exact_runtime_batch_result(output, expected):
+    """Require one complete libtest run with the exact requested case count."""
+    starts = re.findall(r"(?m)^running (\d+) tests?\r?$", output)
+    summaries = re.findall(r"(?m)^test result: ([^\r\n]+)\r?$", output)
+    if starts != [str(expected)] or len(summaries) != 1:
+        raise AssertionError("Unexpected Rust test run count or summary: " + output)
+    summary = re.fullmatch(
+        r"ok\. (\d+) passed; (\d+) failed; (\d+) ignored; "
+        r"(\d+) measured; (\d+) filtered out; finished in [0-9]+(?:\.[0-9]+)?s",
+        summaries[0],
+    )
+    if summary is None or tuple(map(int, summary.groups()[:4])) != (expected, 0, 0, 0):
+        raise AssertionError("Unexpected Rust test result: " + output)
+
+
+class RuntimeBatchResultTests(unittest.TestCase):
+    def test_exact_count_rejects_partial_extra_and_ambiguous_results(self):
+        good = ("running 72 tests\n"
+                "test result: ok. 72 passed; 0 failed; 0 ignored; "
+                "0 measured; 9 filtered out; finished in 0.00s\n")
+        assert_exact_runtime_batch_result(good, 72)
+        for bad in (
+            good.replace("72", "172"),
+            good.replace("running 72", "running 71"),
+            good.replace("72 passed", "71 passed"),
+            good.replace("0 ignored", "1 ignored"),
+            good.replace("0 failed", "1 failed"),
+            good.replace("0 measured", "1 measured"),
+            good.replace("ok.", "FAILED."),
+            good + good,
+            good.splitlines()[0],
+            good.splitlines()[1],
+        ):
+            with self.subTest(output=bad):
+                with self.assertRaises(AssertionError):
+                    assert_exact_runtime_batch_result(bad, 72)
+
+
 class PageMapBatchTransactions(unittest.TestCase):
     def test_actual_runtime_alias_batches_and_partial_failures(self):
         files, identity = production_files()
@@ -332,7 +370,7 @@ class PageMapBatchTransactions(unittest.TestCase):
                     # The helper's nine embedded tests are covered by its own suite.
                     ran, output = bounded([str(binary), "runtime_batch_", "--test-threads=1"], environment)
                     self.assertEqual(ran, 0, output)
-                    self.assertIn(f"{expected} passed; 0 failed", output)
+                    assert_exact_runtime_batch_result(output, expected)
 
 
 if __name__ == "__main__":
