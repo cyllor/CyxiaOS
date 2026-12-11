@@ -53,13 +53,20 @@ extern "C" std::int64_t cyxia_owner_test_ioctl(int fd, std::uint64_t command,
 
 int main() {
   auto& runtime = GetRuntimeOwner(); auto& jit = GetJitOwner();
+  for (std::size_t i = 0; i < identity.runtime.manifest_sha256.size(); ++i)
+    identity.runtime.manifest_sha256[i] = static_cast<std::uint8_t>(0x80 + i);
   OwnerSession session{};
   assert(runtime.CurrentProcessSession(&session));
   assert(session.session_id == identity.session_id);
+  assert(session.runtime.manifest_sha256 == identity.runtime.manifest_sha256);
   assert(SameRuntime(ExpectedRuntimeIdentity(), identity.runtime));
   assert(runtime.EnterProcess(identity.runtime, ProcessRole::kBrowser,
                               EntryKind::kInitial, &session) == Status::kOk);
+  assert(observed[9] == 0x8786858483828180ULL && observed[12] == 0x9f9e9d9c9b9a9998ULL);
   auto wrong = identity.runtime; ++wrong.generation;
+  assert(runtime.EnterProcess(wrong, ProcessRole::kBrowser,
+                              EntryKind::kInitial, &session) == Status::kDenied);
+  wrong = identity.runtime; wrong.manifest_sha256.back() ^= 1;
   assert(runtime.EnterProcess(wrong, ProcessRole::kBrowser,
                               EntryKind::kInitial, &session) == Status::kDenied);
   JitWriteTicket ticket{};
@@ -80,13 +87,22 @@ int main() {
   assert(calls == before && address == 0);
   LaunchSnapshot launch{}; launch.role = ProcessRole::kZygote;
   launch.arguments = {"content_shell", "--type=zygote"};
-  launch.descriptors = {{4, 7, DescriptorKind::kPosix, 0, 0, true}};
+  launch.descriptors = {{4, 7, DescriptorKind::kPosix, 0, 0, true},
+                        {8, 9, DescriptorKind::kGlobal, 0x0102030405060708LL, 4096, false}};
   assert(runtime.LaunchChild(identity, identity.runtime, launch).process_id == 19);
-  assert(observed[22] == 2 && observed[23] == 1 && observed[24] == 1);
-  assert(std::memcmp(reinterpret_cast<const char*>(observed.data()) + kPayload + 32,
+  assert(observed[22] == 2 && observed[23] == 2 && observed[24] == 1);
+  assert(observed[32] == 0x0000000700000004ULL && observed[33] == 0x0000000100000000ULL);
+  assert(observed[36] == 0x0000000900000008ULL && observed[37] == 1);
+  assert(observed[38] == 0x0102030405060708ULL && observed[39] == 4096);
+  assert(std::memcmp(reinterpret_cast<const char*>(observed.data()) + kPayload + 64,
                      "content_shell\0--type=zygote\0", 28) == 0);
-  launch.arguments = {std::string(4096, 'x')}; before = calls;
+  launch.arguments = {std::string(kBytes - kPayload - 64 - 1, static_cast<char>(0xe9))};
+  assert(runtime.LaunchChild(identity, identity.runtime, launch).process_id == 19);
+  assert(observed[15] == kBytes - kPayload && observed.back() == 0x00e9e9e9e9e9e9e9ULL);
+  launch.arguments[0].push_back('x'); before = calls;
   assert(runtime.LaunchChild(identity, identity.runtime, launch).status == Status::kCapacity);
+  launch.arguments = {std::string("a\0b", 3)};
+  assert(runtime.LaunchChild(identity, identity.runtime, launch).status == Status::kInvalid);
   assert(calls == before);
   for (int value : {1, 2, 3, 4, 5, 6, 7}) {
     failure = value;

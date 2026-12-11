@@ -91,7 +91,8 @@ class ContentShellAdapterTests(unittest.TestCase):
             raw = source.read_text()
             old = "(oracle_count != 1 || control_read_count != 1 || parent_write_count != 1)"
             self.assertEqual(raw.count(old), 1)
-            source.write_text(raw.replace(old, "(oracle_count != 1)"))
+            mutant = "(static_cast<void>(control_read_count), static_cast<void>(parent_write_count), oracle_count != 1)"
+            source.write_text(raw.replace(old, mutant))
             exe = work / "mutant"
             compiled = self.compile(work, [source,
                                           ROOT / "tests/host/chromium_content_shell_harness.cc"], exe)

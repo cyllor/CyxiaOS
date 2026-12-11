@@ -1,6 +1,7 @@
 import io
 import gzip
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -179,15 +180,30 @@ class ClosureTests(unittest.TestCase):
             elf.rooted_file(self.runtime, "/bad")
 
     def test_actual_host_compiler_dynamic_elf_is_parsed_without_execution(self):
-        compiler = shutil.which("cc")
+        compiler = shutil.which(os.environ.get("CC", "cc"))
         if not compiler:
             self.skipTest("Host C compiler unavailable")
+        command = [compiler]
+        triple = subprocess.check_output([compiler, "-dumpmachine"], text=True).strip()
+        if "darwin" in triple:
+            linker = shutil.which("ld.lld")
+            rustc = shutil.which(os.environ.get("RUSTC", "rustc"))
+            if not linker and rustc:
+                libdir = subprocess.check_output([rustc, "--print", "target-libdir"], text=True).strip()
+                linker = shutil.which(str(Path(libdir).parent / "bin/gcc-ld/ld.lld"))
+            if not linker:
+                self.skipTest("Cross-linking the ELF fixture on macOS requires an ELF linker")
+            triple = "aarch64-linux-gnu"
+            command += ["--target=" + triple, "-fuse-ld=" + linker]
+        machine = {"aarch64": 183, "x86_64": 62}.get(triple.split("-")[0])
+        if machine is None or "linux" not in triple:
+            self.skipTest("ELF fixture compiler target unavailable: " + triple)
         source = self.root / "actual.c"
         source.write_text("int exported(void) { return 7; }\n")
         output = self.root / "actual.so"
-        subprocess.run([compiler, "-shared", "-nostdlib", "-fPIC", str(source), "-Wl,-soname,libactual.so", "-o", str(output)],
+        subprocess.run([*command, "-shared", "-nostdlib", "-fPIC", str(source), "-Wl,-soname,libactual.so", "-o", str(output)],
                        check=True, capture_output=True)
-        result = elf.inspect_elf(output.read_bytes(), machine=62)
+        result = elf.inspect_elf(output.read_bytes(), machine=machine)
         self.assertEqual("libactual.so", result["soname"])
         self.assertEqual([], result["needed"])
 
@@ -195,7 +211,7 @@ class ClosureTests(unittest.TestCase):
 class ArchiveTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
 
     def tearDown(self):
         self.temporary.cleanup()
@@ -305,7 +321,7 @@ class CxxSourceTests(unittest.TestCase):
 
     def test_git_tree_binds_mode_content_and_symlink_target(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             path = root / "source"
             path.write_bytes(b"code")
             original = cxx.git_tree(root)
@@ -325,7 +341,7 @@ class CxxSourceTests(unittest.TestCase):
     def test_extra_cpp_header_cannot_override_pinned_headers_even_with_forged_receipt(self):
         lock = cxx.load_lock()
         with tempfile.TemporaryDirectory() as tmp:
-            config = Path(tmp)
+            config = Path(tmp).resolve()
             for name in ("__config_site", "__assertion_handler"):
                 row = next(x for x in lock["chromium_config"] if x["path"].endswith("/" + name))
                 (config / name).write_bytes(cxx.config_bytes(row))
@@ -339,7 +355,7 @@ class CxxSourceTests(unittest.TestCase):
     def test_changed_config_and_forged_receipt_still_fail_fixed_source_hash(self):
         lock = cxx.load_lock()
         with tempfile.TemporaryDirectory() as tmp:
-            config = Path(tmp)
+            config = Path(tmp).resolve()
             for name in ("__config_site", "__assertion_handler"):
                 row = next(x for x in lock["chromium_config"] if x["path"].endswith("/" + name))
                 (config / name).write_bytes(cxx.config_bytes(row))
@@ -354,7 +370,7 @@ class CxxSourceTests(unittest.TestCase):
         self.assertEqual(1200, len(original))
         self.assertIn(b"!defined(DCHECK_ALWAYS_ON) \n", original)
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             path = root / "cxx-upstream" / (row["path"] + ".b64")
             path.parent.mkdir(parents=True)
             import base64
@@ -369,7 +385,7 @@ class CxxTransportTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         source = self.root / "original"
         source.mkdir()
         (source / "header.h").write_bytes(b"fixed upstream source\n")

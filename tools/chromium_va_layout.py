@@ -1,4 +1,4 @@
-"""Bounded V8 range analysis, never a native VM or browser admission grant.
+"""Candidate V8 and process address geometry for the host layout checker.
 
 Dimensions are checked against compiled upstream-header measurements by the
 source tests. This module does integer range analysis only. The current native
@@ -8,6 +8,7 @@ runtime, accounting and security contracts remain unbound.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 
 REFERENCE_SOURCES = frozenset((
@@ -401,6 +402,75 @@ def evaluate_process_layout(candidate):
         "randomizable_purposes": sorted(RANDOMIZABLE_PURPOSES),
         "scope": "Per-class geometry candidate; permissions, growth bounds, reserve/commit/release and Chromium role binding remain UNBOUND. Not a BrowserProfile grant.",
     }
+
+
+def check_process_elf_mappings(class_name, mappings):
+    """Check caller-supplied AArch64 ELF load biases against candidate VA windows."""
+    if __package__:
+        from . import elf64
+        from .chromium_runtime_closure import MAX_ELF_BYTES
+    else:
+        import elf64
+        from chromium_runtime_closure import MAX_ELF_BYTES
+
+    candidate = process_layout_candidate(class_name)
+    layout = evaluate_process_layout(candidate)
+    windows = {r["purpose"]: r["range"] for r in layout["regions"]
+               if r["purpose"] in ("image-loader", "libc")}
+    page = candidate["page_bytes"]
+    objects = []
+    occupied = []
+    require(mappings, "At least one ELF mapping is required")
+    for purpose, bias_text, filename in mappings:
+        require(purpose in windows, "ELF purpose must be image-loader or libc")
+        try:
+            bias = int(bias_text, 16 if bias_text.lower().startswith("0x") else 10)
+        except ValueError as error:
+            raise LayoutError(f"Invalid ELF load bias: {bias_text}") from error
+        uint(bias, "ELF load bias")
+        require(bias % page == 0, f"{filename}: load bias must be page aligned")
+        path = Path(filename)
+        require(path.is_file(), f"Missing regular ELF: {path}")
+        with path.open("rb") as stream:
+            size = stream.seek(0, 2)
+            require(0 < size <= MAX_ELF_BYTES, f"{path}: ELF size is outside the bound")
+            stream.seek(0)
+            raw = stream.read(size + 1)
+        require(len(raw) == size, f"{path}: ELF size changed while reading")
+        image = elf64.decode(raw)
+        require(image["machine"] == 183 and image["kind"] in (2, 3),
+                f"{path}: expected AArch64 ET_EXEC or ET_DYN")
+        require(image["kind"] == 3 or bias == 0, f"{path}: ET_EXEC requires zero load bias")
+        low, high = windows[purpose]
+        loads = []
+        for segment in image["segments"]:
+            if segment["type"] != 1:
+                continue
+            va, offset, alignment = segment["va"], segment["offset"], segment["align"]
+            start = va + bias
+            require(segment["mem"] > 0 and va % page == offset % page,
+                    f"{path}: empty or page-incongruent PT_LOAD")
+            require(alignment <= 1 or (alignment & (alignment - 1) == 0
+                    and va % alignment == offset % alignment and bias % alignment == 0),
+                    f"{path}: invalid PT_LOAD alignment at bias {bias:#x}")
+            first = start - start % page
+            end = (start + segment["mem"] + page - 1) // page * page
+            require(low <= first < end <= high,
+                    f"{path}: PT_LOAD [{first:#x}, {end:#x}) exceeds {purpose} [{low:#x}, {high:#x})")
+            occupied.append((first, end, str(path)))
+            loads.append({"range": [first, end], "file_offset": offset,
+                          "file_bytes": segment["size"], "memory_bytes": segment["mem"],
+                          "alignment": alignment, "elf_flags": segment["flags"]})
+        require(loads, f"{path}: no PT_LOAD segments")
+        objects.append({"path": str(path), "bytes": size, "sha256": hashlib.sha256(raw).hexdigest(),
+                        "purpose": purpose, "bias": bias, "window": [low, high], "loads": loads,
+                        "load_pages": sum((row["range"][1] - row["range"][0]) // page for row in loads)})
+    occupied.sort()
+    for left, right in zip(occupied, occupied[1:]):
+        require(left[1] <= right[0], f"Overlapping PT_LOAD pages: {left[2]} and {right[2]}")
+    return {"status": "ELF_GEOMETRY_FITS", "class": class_name, "page_bytes": page,
+            "objects": objects, "native_ready": False, "runtime_execution": "NOT_RUN",
+            "scope": "Geometry at the supplied load biases. Image authority and backing remain unbound."}
 
 
 def check_random_candidate(candidate, purpose, base, length):

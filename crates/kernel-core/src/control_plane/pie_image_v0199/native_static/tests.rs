@@ -110,6 +110,66 @@ fn dynamic_model_consumes_stripped_program_headers_and_restores_exec_pages() {
 }
 
 #[test]
+fn owner_load_alignment_applies_to_staging_and_page_restoration() {
+    let base = 0x4000_0000u64;
+    for (model, mut bytes, header) in [(2, fixture(true), 64), (3, dynamic_fixture(), 64 + 56)] {
+        bytes[header + 48..header + 56].copy_from_slice(&65536u64.to_le_bytes());
+        let pie =
+            PieImage::parse_verified_native_owner(&bytes, Sha256::digest(&bytes).into(), model)
+                .unwrap();
+        let mut image = vec![0xa5; 0x3000];
+        let mut page = [0xa5; 4096];
+        let misaligned = base + PAGE_BYTES;
+        assert!(
+            pie.stage_native_owner_image(&mut image, misaligned, base, base + 0x10000)
+                .is_err()
+        );
+        assert!(
+            pie.restore_native_owner_page(0x2000, misaligned, &mut page)
+                .is_err()
+        );
+        assert!(
+            pie.stage_native_owner_image(&mut image, base, base, base + 0x2000)
+                .is_err()
+        );
+        assert!(image.iter().chain(&page).all(|&byte| byte == 0xa5));
+        pie.stage_native_owner_image(&mut image, base, base, base + 0x3000)
+            .unwrap();
+        pie.restore_native_owner_page(0x2000, base, &mut page)
+            .unwrap();
+        assert_eq!(page[..], image[0x2000..]);
+        assert_eq!(
+            u64::from_le_bytes(page[0x80..0x88].try_into().unwrap()),
+            base + 0x1000
+        );
+    }
+}
+
+#[test]
+fn owner_load_alignment_requires_full_congruence_and_keeps_page_permissions() {
+    let mut bytes = fixture(false);
+    // Remove TLS so alignment is the only difference from a model-1 image.
+    bytes[56..58].copy_from_slice(&2u16.to_le_bytes());
+    assert!(PieImage::parse_verified(&bytes, Sha256::digest(&bytes).into()).is_ok());
+    bytes[112..120].copy_from_slice(&65536u64.to_le_bytes());
+    assert!(parse(&bytes).is_ok());
+    let mut shifted = bytes.clone();
+    shifted[24..32].copy_from_slice(&0x11000u64.to_le_bytes());
+    shifted[80..88].copy_from_slice(&0x11000u64.to_le_bytes());
+    assert!(parse(&shifted).is_ok()); // p_offset remains 0x1000.
+    assert!(
+        PieImage::parse_verified_native_owner(&bytes, Sha256::digest(&bytes).into(), 1).is_err()
+    );
+    for (offset, value) in [(8, 0u64), (48, 0), (48, 8192), (48, 131072)] {
+        let mut invalid = bytes.clone();
+        invalid[64 + offset..64 + offset + 8].copy_from_slice(&value.to_le_bytes());
+        assert!(parse(&invalid).is_err());
+    }
+    bytes[68..72].copy_from_slice(&7u32.to_le_bytes());
+    assert!(parse(&bytes).is_err());
+}
+
+#[test]
 fn dynamic_model_rejects_unmapped_tables_external_resolution_and_ambiguous_tags() {
     for (offset, value) in [
         (0x2100, 1u64),        // DT_NEEDED is not a closed in-image runtime.

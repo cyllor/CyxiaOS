@@ -41,7 +41,8 @@ def build(profile, wm='openbox', app='x11'):
     if app == 'gtk': features = 'graphics,gtk'
     if app == 'files': features = 'graphics,pcmanfm,large-memory'
     if app == 'desktop': features = 'graphics,lxpanel,large-memory'
-    command = [str(RUST_BIN/'cargo'),'build','-p','cyxia-kernel','--target',TARGET,'--features',features]
+    command = [str(RUST_BIN/'cargo'), 'build', '-p', 'cyxia-kernel',
+               '--target', TARGET, '--no-default-features', '--features', features]
     if profile == 'release': command.append('--release')
     subprocess.run(command,cwd=ROOT,env=env(),check=True,timeout=180)
     elf = ROOT/'target'/TARGET/('release' if profile=='release' else 'debug')/'cyxia-kernel'

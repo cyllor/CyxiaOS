@@ -677,6 +677,83 @@ mod dynamic {
         bytes
     }
 
+    // The GNU ld.so puts the same 32 bytes in PT_NOTE and PT_GNU_PROPERTY.
+    fn interpreter_with_property(features: u32) -> Vec<u8> {
+        let mut bytes = interpreter();
+        put16(&mut bytes, 56, 5);
+        for (index, kind) in [(3, 4), (4, 0x6474_e553)] {
+            header(&mut bytes, index, kind, 4, 512, 512, 32, 32);
+            put64(&mut bytes, 64 + index * 56 + 48, 8);
+        }
+        put32(&mut bytes, 512, 4);
+        put32(&mut bytes, 516, 16);
+        put32(&mut bytes, 520, 5);
+        bytes[524..528].copy_from_slice(b"GNU\0");
+        put32(&mut bytes, 528, 0xc000_0000);
+        put32(&mut bytes, 532, 4);
+        put32(&mut bytes, 536, features);
+        bytes
+    }
+
+    #[test]
+    fn arm64_dynamic_loader_records_bti_and_pac_compatibility() {
+        for features in 0..=3 {
+            let bytes = interpreter_with_property(features);
+            let plan = parse_interpreter(&bytes, AARCH64, LEGACY, INTERP_BIAS).unwrap();
+            assert_eq!(plan.aarch64_feature_1_and, Some(features));
+            assert!(
+                plan.pages()
+                    .all(|page| !(page.permissions.write && page.permissions.execute))
+            );
+        }
+        let mut bytes = interpreter_with_property(3);
+        // A property header is sufficient when the optional NOTE alias is absent.
+        put32(&mut bytes, 64 + 3 * 56, 0);
+        assert!(parse_interpreter(&bytes, AARCH64, LEGACY, INTERP_BIAS).is_ok());
+    }
+
+    #[test]
+    fn arm64_dynamic_loader_rejects_unknown_and_unbound_properties() {
+        let regular = interpreter_with_property(3);
+        for (at, value) in [
+            (536, 4), // GCS
+            (536, u32::MAX),
+            (528, 0xc000_0001),         // a different PAuth ABI property
+            (532, 8),                   // wrong data width
+            (540, 1),                   // noncanonical padding
+            (64 + 4 * 56, 0),           // NOTE with no PT_GNU_PROPERTY
+            (64 + 3 * 56, 0x6474_e553), // duplicate property header
+            (64 + 4 * 56 + 4, 6),       // writable property header
+        ] {
+            let mut bytes = regular.clone();
+            put32(&mut bytes, at, value);
+            assert!(
+                parse_interpreter(&bytes, AARCH64, LEGACY, INTERP_BIAS).is_err(),
+                "{at}"
+            );
+        }
+        let mut bytes = regular.clone();
+        bytes.copy_within(512..544, 704);
+        put64(&mut bytes, 64 + 3 * 56 + 8, 704);
+        assert!(parse_interpreter(&bytes, AARCH64, LEGACY, INTERP_BIAS).is_err());
+        let mut bytes = regular.clone();
+        put64(&mut bytes, 64 + 4 * 56 + 16, 704);
+        assert!(parse_interpreter(&bytes, AARCH64, LEGACY, INTERP_BIAS).is_err());
+        let mut bytes = regular.clone();
+        bytes.copy_within(512..544, 4096);
+        for index in [3, 4] {
+            put64(&mut bytes, 64 + index * 56 + 8, 4096);
+            put64(&mut bytes, 64 + index * 56 + 16, 4096);
+        }
+        assert!(matches!(
+            parse_interpreter(&bytes, AARCH64, LEGACY, INTERP_BIAS),
+            Err(Error::Headers)
+        ));
+        let mut bytes = regular;
+        put16(&mut bytes, 18, 62);
+        assert!(parse_interpreter(&bytes, crate::ImageAbi::X86_64, LEGACY, INTERP_BIAS).is_err());
+    }
+
     fn with_interp(content: &[u8]) -> Vec<u8> {
         let mut bytes = dynamic_exec(2);
         bytes[2048..2112].fill(0);
@@ -716,6 +793,120 @@ mod dynamic {
         put16(&mut x86, 18, 62);
         assert!(parse_dynamic_executable(&x86, crate::ImageAbi::X86_64, LEGACY, 0).is_ok());
         assert!(parse_dynamic_executable(&x86, AARCH64, LEGACY, 0).is_err());
+    }
+
+    #[test]
+    fn explicit_image_window_plans_sparse_main_and_interpreter_in_va_order() {
+        const BASE: u64 = 4 << 30;
+        const GAP: u64 = 2 << 30;
+        let window = Region {
+            address: BASE,
+            size: 12 << 30,
+        };
+        let mut main = dynamic_exec(3);
+        // Data comes first in the header table, two GiB above the text mapping.
+        header(&mut main, 0, 1, 6, 4096, GAP, 64, 8192);
+        header(&mut main, 1, 1, 5, 0, 0, 2048, 2048);
+        header(&mut main, 3, 2, 6, 4128, GAP + 32, 32, 32);
+        let ld = interpreter_with_property(3);
+        let pair =
+            parse_dynamic_pair_at(&main, &ld, AARCH64, (window, BASE), (window, BASE * 2)).unwrap();
+        assert_eq!(pair.main.image.profile, window);
+        assert_eq!(pair.main.image.loads().next().unwrap().address, BASE + GAP);
+        let pages: Vec<_> = pair
+            .main
+            .image
+            .pages()
+            .map(|page| (page.address, page.permissions.execute))
+            .collect();
+        assert_eq!(
+            pages,
+            [
+                (BASE, true),
+                (BASE + GAP, false),
+                (BASE + GAP + PAGE_SIZE, false)
+            ]
+        );
+        assert_eq!(pair.main.image.phdr_address, BASE + 64);
+        assert_eq!(pair.interp.entry, BASE * 2 + 1024);
+        assert_eq!(pair.interp.aarch64_feature_1_and, Some(3));
+        assert!(matches!(
+            parse_dynamic_pair(&main, &ld, AARCH64, LEGACY, BASE, BASE * 2),
+            Err(Error::Bounds)
+        ));
+        assert!(matches!(
+            parse_dynamic_pair_at(&main, &ld, AARCH64, (window, BASE), (window, BASE + GAP)),
+            Err(Error::Overlap)
+        ));
+        put32(&mut main, 64 + 4, 7);
+        assert!(matches!(
+            parse_dynamic_executable(&main, AARCH64, window, BASE),
+            Err(Error::Permissions)
+        ));
+    }
+
+    #[test]
+    fn explicit_image_window_checks_alignment_and_exclusive_high_bound() {
+        let elf = interpreter();
+        let last_end = u64::MAX & !(PAGE_SIZE - 1);
+        let start = last_end - 3 * PAGE_SIZE;
+        let window = Region {
+            address: start,
+            size: 3 * PAGE_SIZE,
+        };
+        let plan = parse_interpreter(&elf, AARCH64, window, start).unwrap();
+        assert_eq!(
+            plan.pages().map(|p| p.address).collect::<Vec<_>>(),
+            [start, start + PAGE_SIZE, last_end - PAGE_SIZE]
+        );
+        for (region, error) in [
+            (
+                Region {
+                    address: start,
+                    size: 0,
+                },
+                Error::Bounds,
+            ),
+            (
+                Region {
+                    address: 0,
+                    size: PAGE_SIZE,
+                },
+                Error::Bounds,
+            ),
+            (
+                Region {
+                    address: start + 1,
+                    size: PAGE_SIZE,
+                },
+                Error::Alignment,
+            ),
+            (
+                Region {
+                    address: start,
+                    size: PAGE_SIZE + 1,
+                },
+                Error::Alignment,
+            ),
+            (
+                Region {
+                    address: start,
+                    size: PAGE_SIZE * 2,
+                },
+                Error::Bounds,
+            ),
+            (
+                Region {
+                    address: start,
+                    size: PAGE_SIZE * 4,
+                },
+                Error::Bounds,
+            ),
+        ] {
+            assert!(
+                matches!(parse_interpreter(&elf, AARCH64, region, start), Err(err) if err == error)
+            );
+        }
     }
 
     #[test]

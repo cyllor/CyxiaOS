@@ -6,7 +6,7 @@
   "v8_commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
   "patch": {
     "path": "patches/chromium/0001-cyxiaos-content-shell-native-runtime.patch",
-    "sha256": "83f4de85d0eddf7107e46f91a77d39f9d5afc16757c4697fafe93f491ecc4ac6"
+    "sha256": "bc8c3216bfd35ca19995b831bfc314de3a03fd5ce48070a1497d1d434d57d92c"
   },
   "inputs": [
     {
@@ -138,8 +138,8 @@
     {
       "repository": "chromium",
       "path": "content/browser/zygote_host/zygote_host_impl_linux.cc",
-      "sha256": "ad5868cc7f9656b52a72a73784563d85e38f8f65433ab25d28eb6d235ec7b3c9",
-      "bytes": 14991
+      "sha256": "719bca5a1ee2c572c404a52d2bdbf1eb1ee41ba4146ced92c6a7d32fcaa741b2",
+      "bytes": 15014
     },
     {
       "repository": "chromium",
@@ -180,8 +180,8 @@
     {
       "repository": "chromium",
       "path": "sandbox/policy/linux/sandbox_linux.cc",
-      "sha256": "6ad33b5ea72c3ff71c02b3f8c638a7c22d35ade967b707849778c3f1eec6760a",
-      "bytes": 24796
+      "sha256": "abb0c317fc0efa20defd9cd7e5c45af44d8064df07ba7b4c44fe869d8f620047",
+      "bytes": 24819
     }
   ],
   "overlays": [
@@ -218,8 +218,8 @@
     {
       "source": "native/native_owner.cc",
       "destination": "cyxia/native_owner.cc",
-      "bytes": 12753,
-      "sha256": "a70ae6b946955516e7d15e81918fff340542887f5805c8bd34bb1bf0bace0f59"
+      "bytes": 13844,
+      "sha256": "19152e361e654fe2309a375817c6cd3c1e7b08407a60cb30e83edd5a3096bad0"
     },
     {
       "source": "native/native_owner_protocol.h",

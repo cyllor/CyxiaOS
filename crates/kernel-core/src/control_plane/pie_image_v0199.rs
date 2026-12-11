@@ -73,6 +73,7 @@ const PT_GNU_RELRO: u32 = 0x6474_e552;
 const PF_X: u32 = 1;
 const PF_W: u32 = 2;
 const PF_R: u32 = 4;
+const NATIVE_OWNER_LARGE_LOAD_ALIGNMENT: u64 = 64 * 1024;
 
 fn le16(b: &[u8], at: usize) -> Result<u16, Error> {
     let s = b.get(at..at + 2).ok_or(Error::Invalid)?;
@@ -135,6 +136,7 @@ pub struct PieImage<'a> {
     pub load_count: usize,
     pub relro: Option<(u64, u64)>,
     pub has_executable_stack: bool,
+    needs_large_load_alignment: bool,
     #[cfg(feature = "v0303-native-owner-trial")]
     native_static: Option<native_static::Metadata>,
 }
@@ -213,6 +215,7 @@ impl<'a> PieImage<'a> {
         }
         let mut loads: [Option<LoadSegment>; MAX_HEADERS] = [None; MAX_HEADERS];
         let mut count = 0usize;
+        let mut needs_large_load_alignment = false;
         let mut relro = None;
         let mut phdr = None;
         let mut stack_seen = false;
@@ -228,14 +231,18 @@ impl<'a> PieImage<'a> {
             match kind {
                 PT_NULL => (),
                 PT_LOAD => {
+                    // A linker's larger p_align also constrains the eventual load bias.
+                    // Page overlap and final permissions use the hardware page size below.
+                    let valid_alignment = align == PAGE_BYTES
+                        || (native_static && align == NATIVE_OWNER_LARGE_LOAD_ALIGNMENT);
                     if count == MAX_HEADERS
                         || mem == 0
                         || file > mem
                         || flags & !(PF_R | PF_W | PF_X) != 0
                         || flags & PF_R == 0
                         || flags & (PF_W | PF_X) == (PF_W | PF_X)
-                        || align != PAGE_BYTES
-                        || va % PAGE_BYTES != off % PAGE_BYTES
+                        || !valid_alignment
+                        || va % align != off % align
                         || !within(off, file, 0, bytes.len() as u64)
                         || range_end(va, mem).is_err()
                     {
@@ -259,6 +266,7 @@ impl<'a> PieImage<'a> {
                         memory_bytes: mem,
                         flags,
                     });
+                    needs_large_load_alignment |= align == NATIVE_OWNER_LARGE_LOAD_ALIGNMENT;
                     count += 1;
                 }
                 PT_PHDR => {
@@ -342,6 +350,7 @@ impl<'a> PieImage<'a> {
             load_count: count,
             relro,
             has_executable_stack: false,
+            needs_large_load_alignment,
             #[cfg(feature = "v0303-native-owner-trial")]
             native_static: None,
         })
@@ -429,6 +438,15 @@ impl<'a> PieImage<'a> {
         Ok(())
     }
 
+    fn aligned_load_bias(&self, base: u64) -> bool {
+        let alignment = if self.needs_large_load_alignment {
+            NATIVE_OWNER_LARGE_LOAD_ALIGNMENT
+        } else {
+            PAGE_BYTES
+        };
+        base.is_multiple_of(alignment)
+    }
+
     pub fn validate_relative_sidecar(
         &self,
         entries: &[RelativeRelocation],
@@ -436,7 +454,7 @@ impl<'a> PieImage<'a> {
         el0_start: u64,
         el0_end: u64,
     ) -> Result<(), Error> {
-        if !randomized_base.is_multiple_of(PAGE_BYTES)
+        if !self.aligned_load_bias(randomized_base)
             || el0_start >= el0_end
             || entries.len() > MAX_RELOCATIONS
         {

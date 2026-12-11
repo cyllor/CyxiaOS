@@ -4,8 +4,10 @@ The Rust tests execute the production no_std modules with only Identity/Error
 type seams. They are not target PTE, hardware guard or browser runtime proof.
 """
 from copy import deepcopy
+import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -15,9 +17,52 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import chromium_va_layout as layout
 from doctor import RUST_BIN, env
+from tests.host.test_chromium_sdk import image
 
 
 class BrowserLayoutTests(unittest.TestCase):
+    def test_real_elf_mapping_geometry_keeps_default_layout_check_status(self):
+        command = [sys.executable, str(ROOT / "tools/chromium_port.py"), "layout-check"]
+        plain = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(plain.returncode, 2, plain.stderr)
+        self.assertNotIn("process_elf_geometry", json.loads(plain.stdout))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "arm64.so"
+            path.write_bytes(image())
+            for role in layout.PROCESS_CLASSES:
+                with self.subTest(role=role):
+                    result = subprocess.run(command + ["--process-class", role,
+                        "--elf-map", "image-loader", hex((16 << 30) - 4096), str(path),
+                        "--elf-map", "libc", hex(16 << 30), str(path)], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    report = json.loads(result.stdout)
+                    geometry = report.pop("process_elf_geometry")
+                    self.assertEqual(report, json.loads(plain.stdout))
+                    self.assertEqual(geometry["status"], "ELF_GEOMETRY_FITS")
+                    self.assertFalse(geometry["native_ready"])
+                    self.assertEqual([obj["load_pages"] for obj in geometry["objects"]], [1, 1])
+
+    def test_elf_mapping_rejects_wrong_window_alignment_and_overlapping_pages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "aarch64.elf"
+            raw = bytearray(image())
+            struct.pack_into("<Q", raw, 64 + 48, 65536)  # First PT_LOAD p_align.
+            path.write_bytes(raw)
+            valid = ("image-loader", hex(4 << 30), path)
+            for mappings, error in [
+                ([("libc", hex(4 << 30), path)], "exceeds libc"),
+                ([("image-loader", hex(16 << 30), path)], "exceeds image-loader"),
+                ([("image-loader", hex((4 << 30) + 1), path)], "page aligned"),
+                ([("image-loader", hex((4 << 30) + 4096), path)], "PT_LOAD alignment"),
+                ([valid, valid], "Overlapping PT_LOAD pages"),
+                ([("reserved", hex(4 << 30), path)], "ELF purpose"),
+            ]:
+                with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                    layout.check_process_elf_mappings("v8-host", mappings)
+            path.write_bytes(image(machine=62))
+            with self.assertRaisesRegex(ValueError, "AArch64"):
+                layout.check_process_elf_mappings("service", [valid])
+
     def test_complete_trial_partitions_user_space_and_preserves_v8_guards(self):
         report = layout.evaluate_trial_layout(layout.browser_trial_v1())
         self.assertEqual(report["status"], "BOUNDED_TRIAL_LAYOUT_VALID")

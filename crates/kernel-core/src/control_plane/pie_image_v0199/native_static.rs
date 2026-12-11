@@ -274,7 +274,7 @@ impl<'a> PieImage<'a> {
             || offset
                 .checked_add(page.len())
                 .is_none_or(|end| end > MAX_IMAGE_BYTES)
-            || !base.is_multiple_of(PAGE_BYTES)
+            || !self.aligned_load_bias(base)
             || base.checked_add(MAX_IMAGE_BYTES as u64).is_none()
         {
             return Err(Error::Invalid);

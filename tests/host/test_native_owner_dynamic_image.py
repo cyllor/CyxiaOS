@@ -29,6 +29,13 @@ def dynamic_image():
 
 
 class NativeOwnerDynamicImageTests(unittest.TestCase):
+    def test_dynamic_relative_image_accepts_64k_link_alignment(self):
+        raw = dynamic_image()
+        for index in (0, 1):
+            struct.pack_into('<Q', raw, 64 + index * 56 + 48, 65536)
+        metadata = dynamic.validate(raw, runtime.check_static_elf(raw, 3))
+        self.assertEqual(metadata['relocations'], [dict(offset=0x2080, info=1027, addend=0x1000)])
+
     def test_stripped_image_is_signed_without_rewriting_program_or_relocations(self):
         raw = bytes(dynamic_image())
         for model in (1, 2):

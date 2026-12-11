@@ -120,33 +120,37 @@ def verify_archive(path, entry):
             "Archive SHA256 mismatch")
 
 
+def fetch_archive(final, entry):
+    final = plain(final)
+    if final.exists():
+        verify_archive(final, entry)
+        return final
+    final.parent.mkdir(parents=True, exist_ok=True)
+    url = "https://storage.googleapis.com/" + entry["bucket"] + "/" + entry["object_name"]
+    handle, temporary = tempfile.mkstemp(prefix="download-", dir=final.parent)
+    try:
+        with os.fdopen(handle, "wb") as output, build_opener(FixedOrigin()).open(
+                Request(url, headers={"Accept-Encoding": "identity"}), timeout=60) as response:
+            require(response.status == 200, "SDK download did not return 200")
+            size = 0
+            while chunk := response.read(1024 * 1024):
+                size += len(chunk)
+                require(size <= entry["archive_bytes"], "SDK download exceeds locked size")
+                output.write(chunk)
+        verify_archive(temporary, entry)
+        os.replace(temporary, final)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return final
+
+
 def fetch(cache, lock_path=DEFAULT_LOCK):
     cache = plain(cache)
-    cache.mkdir(parents=True, exist_ok=True)
     inputs = lock_inputs(lock_path)
     paths = {}
     for name in ("clang", "sysroot"):
         entry = inputs[name]
-        final = cache / (entry["archive_sha256"] + ".tar.xz")
-        if final.exists():
-            verify_archive(final, entry)
-        else:
-            url = "https://storage.googleapis.com/" + entry["bucket"] + "/" + entry["object_name"]
-            handle, temporary = tempfile.mkstemp(prefix="download-", dir=cache)
-            try:
-                with os.fdopen(handle, "wb") as output, build_opener(FixedOrigin()).open(
-                        Request(url, headers={"Accept-Encoding": "identity"}), timeout=60) as response:
-                    require(response.status == 200, "SDK download did not return 200")
-                    size = 0
-                    while chunk := response.read(1024 * 1024):
-                        size += len(chunk)
-                        require(size <= entry["archive_bytes"], "SDK download exceeds locked size")
-                        output.write(chunk)
-                verify_archive(temporary, entry)
-                os.replace(temporary, final)
-            finally:
-                Path(temporary).unlink(missing_ok=True)
-        paths[name] = str(final)
+        paths[name] = str(fetch_archive(cache / (entry["archive_sha256"] + ".tar.xz"), entry))
     return {"status": "SDK_ARCHIVES_VERIFIED", "inputs": inputs, "archives": paths}
 
 
@@ -166,7 +170,7 @@ def unpack(archive, output):
     links = []
     seen = set()
     total = 0
-    with tarfile.open(archive, "r:*") as source:
+    with tarfile.open(archive, "r|*", bufsize=1024 * 1024) as source:
         for member in source:
             if member.name in (".", "./") and member.isdir():
                 continue

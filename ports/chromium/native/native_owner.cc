@@ -2,7 +2,6 @@
 #include "cyxia/jit_owner.h"
 #include "cyxia/native_owner_protocol.h"
 #include <atomic>
-#include <cstring>
 #include <limits>
 
 #if defined(CYXIAOS_OWNER_TEST_TRANSPORT) && defined(CYXIAOS_BROWSER_NATIVE)
@@ -49,18 +48,43 @@ bool Initialize(Message& message, Operation operation) noexcept {
   return true;
 }
 
+constexpr std::size_t kWordBytes = sizeof(Message::value_type);
+constexpr std::size_t kDigestOffset = 9 * kWordBytes;
+static_assert(kDigestOffset + sizeof(RuntimeIdentity::manifest_sha256) == 13 * kWordBytes);
+static_assert(kPayload % kWordBytes == 0);
+static_assert(kMaxDescriptors <= (kBytes - kPayload) / (4 * kWordBytes));
+
+// The native owner reads little-endian words. The digest has a fixed extent
+// and LaunchChild checks the space for each argument including its terminator.
+void StoreByte(Message& message, std::size_t offset, std::uint8_t byte) noexcept {
+  auto& word = message[offset / kWordBytes];
+  const auto shift = 8 * (offset % kWordBytes);
+  word = (word & ~(std::uint64_t{0xff} << shift)) | (std::uint64_t{byte} << shift);
+}
+
+std::uint64_t PackU32(std::uint32_t low, std::uint32_t high) noexcept {
+  return low | (std::uint64_t{high} << 32);
+}
+
 void StoreSession(Message& message, const OwnerSession& session) noexcept {
   message[4] = session.owner_id; message[5] = session.owner_generation;
   message[6] = session.session_id; message[7] = session.authority_generation;
   message[8] = session.runtime.generation;
-  std::memcpy(message.data() + 9, session.runtime.manifest_sha256.data(), 32);
+  const auto& digest = session.runtime.manifest_sha256;
+  for (std::size_t i = 0; i < digest.size(); ++i)
+    StoreByte(message, kDigestOffset + i, digest[i]);
 }
 OwnerSession ReadSession(const Message& message) noexcept {
   OwnerSession session{};
   session.owner_id = message[4]; session.owner_generation = message[5];
   session.session_id = message[6]; session.authority_generation = message[7];
   session.runtime.generation = message[8];
-  std::memcpy(session.runtime.manifest_sha256.data(), message.data() + 9, 32);
+  auto& digest = session.runtime.manifest_sha256;
+  for (std::size_t i = 0; i < digest.size(); ++i) {
+    const auto offset = kDigestOffset + i;
+    const auto word = message[offset / kWordBytes];
+    digest[i] = static_cast<std::uint8_t>(word >> (8 * (offset % kWordBytes)));
+  }
   return session;
 }
 bool Same(const OwnerSession& a, const OwnerSession& b) noexcept {
@@ -165,21 +189,19 @@ class NativeRuntimeOwner final : public RuntimeOwner {
     message[22] = request.arguments.size(); message[23] = request.descriptors.size();
     message[24] = static_cast<std::uint64_t>(request.role);
     message[25] = static_cast<std::uint64_t>(request.kind);
-    auto* bytes = reinterpret_cast<std::uint8_t*>(message.data());
-    std::size_t offset = kPayload;
+    std::size_t word = kPayload / kWordBytes;
     for (const auto& fd : request.descriptors) {
-      const std::uint32_t header[] = {static_cast<std::uint32_t>(fd.source), fd.destination,
-          static_cast<std::uint32_t>(fd.kind), fd.whole_file ? 1U : 0U};
-      std::memcpy(bytes + offset, header, 16);
-      std::memcpy(bytes + offset + 16, &fd.region_offset, 8);
-      std::memcpy(bytes + offset + 24, &fd.region_bytes, 8);
-      offset += 32;
+      message[word++] = PackU32(static_cast<std::uint32_t>(fd.source), fd.destination);
+      message[word++] = PackU32(static_cast<std::uint32_t>(fd.kind), fd.whole_file ? 1U : 0U);
+      message[word++] = static_cast<std::uint64_t>(fd.region_offset);
+      message[word++] = fd.region_bytes;
     }
+    std::size_t offset = word * kWordBytes;
     for (const auto& arg : request.arguments) {
       if (arg.find('\0') != std::string::npos) return {Status::kInvalid, -1};
       if (arg.size() >= kBytes - offset) return {Status::kCapacity, -1};
-      std::memcpy(bytes + offset, arg.c_str(), arg.size() + 1);
-      offset += arg.size() + 1;
+      for (char byte : arg) StoreByte(message, offset++, static_cast<std::uint8_t>(byte));
+      StoreByte(message, offset++, 0);
     }
     message[15] = offset - kPayload;
     const auto completion = Call(message, &parent, request.kind == LaunchKind::kZygoteFork);

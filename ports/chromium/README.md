@@ -8,7 +8,76 @@
 
 本轮增加固定 Clang/sysroot 的字节验证、经 Debian 签名元数据核验的真实 AArch64 loader/glibc、固定 Chromium libc++/libc++abi 源码构建及实际 ELF 依赖图。链接 sysroot 中的精简 `.so` 被明确排除为可执行运行时。JIT 与多进程 `content_shell` 的上游补丁通过 `chromium_runtime.py` 与原有 foundation 补丁组合，`chromium_port.py build-plan --target-sdk … --native-runtime` 消费相应输入。
 
-`cyxia_native_runtime` 默认关闭。真实 `RuntimeOwner` / `JitOwner` provider 仍待实现，缺 provider 的目标链接失败；交叉编译、宿主机制验证及静态依赖图不表示完整 V8 或浏览器已经运行。实施、复现入口和剩余目标依赖见 [SDK 与原生适配记录](../../docs/implementation/v0303-chromium-runtime-adapters.md)。
+`cyxia_native_runtime` 默认关闭。显式启用 `cyxia_native_owner_trial` 后，`//cyxia:native_owner` 为 AArch64 试验构建提供 `RuntimeOwner` 和 `JitOwner`。正式 `RuntimeBundle` 的受保护加载与运行准入仍待完成。实施、复现入口和剩余目标依赖见 [SDK 与原生适配记录](../../docs/implementation/v0303-chromium-runtime-adapters.md)。
+
+## 从官方完整源码构建 AArch64 content_shell
+
+从 CyxiaOS 仓库根目录执行。示例固定 Chromium 158.0.8127.107，在 Linux x86_64 上使用发行包中的 GN、锁定版本的 Ninja 和 `chromium_sdk.py assemble` 生成的 AArch64 SDK。`CYX_CHROMIUM_WORK` 可指向构建卷，首次准备使用新的 `build` 目录。`CYX_CHROMIUM_RUNTIME` 应指向含 AArch64 动态加载器和实际共享库的根目录。工具身份和 SDK 制备方法见 [SDK 实施记录](../../docs/implementation/v0303-chromium-target-runtime-sdk.md)。
+
+```sh
+set -eu
+cyx_work="${CYX_CHROMIUM_WORK:-$HOME/chromium-arm64}"
+cyx_build="$cyx_work/build"
+cyx_sdk="${CYX_CHROMIUM_SDK:-$cyx_work/sdk}"
+cyx_gn="${CYX_CHROMIUM_GN:-$cyx_build/src/buildtools/linux64/gn}"
+cyx_ninja="${CYX_CHROMIUM_NINJA:-$cyx_work/tools/ninja}"
+cyx_runtime="${CYX_CHROMIUM_RUNTIME:-$cyx_work/aarch64-runtime}"
+cyx_out="out/CyxiaOSArm64"
+cyx_release="chromium-158.0.8127.107.tar.xz"
+
+mkdir -p "$cyx_work"
+if [ ! -f "$cyx_work/$cyx_release" ]; then
+  curl -fL --retry 3 -C - -o "$cyx_work/$cyx_release.part" \
+    "https://commondatastorage.googleapis.com/chromium-browser-official/$cyx_release"
+  mv "$cyx_work/$cyx_release.part" "$cyx_work/$cyx_release"
+fi
+if [ ! -f "$cyx_build/source-receipt.json" ]; then
+  python3 -B tools/chromium_port.py build-content-shell --prepare-only \
+    --source-archive "$cyx_work/$cyx_release" --output "$cyx_build"
+fi
+
+python3 -B tools/chromium_content_shell_host.py fetch --group shell \
+  --deps "$cyx_build/src/DEPS" --cache "$cyx_work/shell-inputs"
+python3 -B tools/chromium_port.py build-content-shell --resume --output "$cyx_build" \
+  --target-sdk "$cyx_sdk" --gn "$cyx_gn" --ninja "$cyx_ninja" \
+  --shell-inputs "$cyx_work/shell-inputs" --sandbox-profile cyxiaos-arm64-small-va --jobs 1
+
+python3 -B tools/chromium_runtime_package.py --application "$cyx_build/src" \
+  --entrypoint "/app/$cyx_out/content_shell" --runtime-root "$cyx_runtime" \
+  --runtime-deps "$cyx_build/src/$cyx_out/content_shell.runtime_deps" \
+  --output "$cyx_work/content-shell-package" > "$cyx_work/package-receipt.json"
+```
+
+准备步骤核对整个官方归档的 SHA-256、DEPS 和补丁。编译启用实验 provider `//cyxia:native_owner`，GN 分别检查目标和宿主快照工具的 sysroot，并生成相对构建目录的 `content_shell.runtime_deps`。修复 GN 或 Ninja 报错后可重复上面的 `--resume` 命令，沿用源码和增量对象。续编会核对已登记文件，并用核验后的适配器和补丁摘要刷新 `source-receipt.json`。`build-receipt.json` 记录编译阶段与成功产物摘要，打包生成 `rootfs/` 和 `closure.json`。客体启动结果由独立的 CyxiaOS 运行记录给出。
+
+打包器在发布前回读落盘的 ELF 和数据文件。复制运行包后，可以用单独保存的打包回执核对接收端的文件清单、大小和 SHA-256。
+
+```sh
+cyx_closure_sha=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["closure_sha256"])' "$cyx_work/package-receipt.json")
+python3 -B tools/chromium_runtime_package.py verify "$cyx_work/content-shell-package" --closure-sha256 "$cyx_closure_sha"
+```
+
+158 的发行源码自带 x86_64 宿主 sysroot、Rust、Node、`node_modules` 和 GN。上面的 `--group shell` 命令从 DEPS 指定的官方归档补齐 `content_shell` 依赖的 83 个测试字体，包含 `Ahem.ttf`。构建器核对归档长度和 SHA-256，并在回执中记录数据包身份。如果源码树缺少宿主依赖，运行 `python3 -B tools/chromium_content_shell_host.py fetch --deps "$cyx_build/src/DEPS" --cache "$cyx_work/host-inputs"`，然后在 `--resume` 命令中加入 `--host-inputs "$cyx_work/host-inputs"`。
+
+打包后可用 CyxiaOS 的 ELF 解析器检查主程序和包内解释器。下面的两个地址是 `full-os-v3` 布局内的检查用基址。主程序超出映像窗口时，输出会分别给出主程序和解释器的结果。AArch64 解释器带有标准 BTI/PAC 兼容性标记时，成功输出会显示 `interpreter_aarch64_feature_1_and`。客体的签名装载和 EL0 启动记录用于验证实际执行。[Arm ELF 程序属性](https://github.com/ARM-software/abi-aa/blob/main/sysvabi64/sysvabi64.rst#98program-property)
+
+```sh
+cyx_rootfs="$cyx_work/content-shell-package/rootfs"
+cargo run --locked -p cyxia-posix --features linux-elf --example check_elf_layout -- \
+  full-os-v3 aarch64 "$cyx_rootfs/app/$cyx_out/content_shell" \
+  --dynamic-pair "$cyx_rootfs/lib/ld-linux-aarch64.so.1" 0x01000000 0x03000000
+```
+
+同一解析器支持检查 AArch64 候选进程类 `v8-host` 和 `service`。两者的主程序与解释器共享 4 至 16 GiB 的 `ImageLoader` 窗口，下面显式选择 4 GiB 和 8 GiB 两个基址。`--stage-stack` 在本地缓冲区构造带保护页布局的初始栈，使用包内执行路径、示例非特权身份和宿主熵源。输出含解释器启动 PC、从栈读回的 `AT_BASE`、`AT_ENTRY` 和 `AT_PHDR`，以及 TLS 和装载页数。`backing=UNBOUND` 表示仍需由受保护的运行时批准并提供页面。[进程类地址空间](../../crates/kernel-core/src/security/memory/browser_layout.rs)
+
+```sh
+cargo run --locked -p cyxia-posix --features linux-elf --example check_elf_layout -- \
+  v8-host aarch64 "$cyx_rootfs/app/$cyx_out/content_shell" \
+  --dynamic-pair "$cyx_rootfs/lib/ld-linux-aarch64.so.1" 0x100000000 0x200000000 \
+  --stage-stack "/app/$cyx_out/content_shell"
+```
+
+V0.30.3 的签名业务包入口只嵌入一个最大 128 KiB 的 `linux-process.elf`。独立的 Debian 156.0.8078.149 AArch64 对照包中，主程序占 196,348,912 字节，加载段跨越 199,209,848 字节，解释器占 201,344 字节。`full-os-v3` 的 64 MiB 映像窗口可以规划该解释器，主程序返回 `Bounds`。客体要运行同类程序，还需从受保护的运行包读取主程序、解释器与共享库，并将通过验证的页面映射进同一受授权进程。[签名业务包入口](../../kernel/build/business_package.rs) · [映像窗口](../../crates/contracts/src/user_layout.rs) · [受保护的文件读取](../../kernel/src/arch/aarch64/production/signed_business/file_owner/durable.rs)
 
 ## 来源与补丁
 
@@ -122,9 +191,9 @@ RUSTC="$(rustup which rustc)" python3 -B tools/chromium_retirement_native_ci.py 
 ## 下一个可执行增量
 
 1. 窗口/退休的**隔离诊断**目标证据已由 r8/r9 QEMU 矩阵取得（16+15 次运行，RUNTIME_QEMU）；尚未取得的是生产准入路径上的授权目标侧 RO 拒绝、开关窗、异常终止及 TLB／退休证据。下一步完成剩余控制角色与 bootstrap/RAM 表的写保护，把诊断结论接入真实业务调用链，再扩展完整浏览器 VA 布局及祖先预算。
-2. 冻结实际 AArch64 loader/libc/libc++/依赖闭包和 BrowserProfile，形成可链接的目标 SDK；落实全部 JIT 写入、发布、修改与退休接点。
+2. 使用锁定的 AArch64 SDK 完成 `content_shell` 最终链接，按该产物的 `runtime_deps` 生成并回读运行包，核对实际加载器、库和资料文件。
 3. 继续扩展已有受保护 Linux 包加载与有限 VM 入口，落实进程派生、继承净化及不可绕过的沙箱安装。
-4. 达到相应出口后才构建并运行多进程 `content_shell`，随后接入软件显示、网络、输入和资料工作流。
+4. 在 AArch64 CyxiaOS 中取得主程序与渲染器的受保护启动记录，验证 JIT 写入、发布、修改与退休，再接入软件显示、网络、输入和资料工作流。
 
 宿主行为测试、目标内核链接、原生运行及实体缓存验证分别记账。`--no-sandbox`、`--single-process`、宿主 Linux 启动或 `jitless` 演示不能代替设计要求的浏览器运行结果。
 

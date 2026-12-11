@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Prepare a pinned Chromium/V8 source slice; never execute its build scripts.
+"""Prepare the pinned Chromium/V8 source port and build its native content_shell.
 
-All commands are offline except the explicitly selected fetch-slice command.
-A prepared slice is neither a complete Chromium checkout nor a target build.
 build-plan emits reviewable GN/Ninja commands without executing them.
+build-content-shell consumes a full release archive or synchronized gclient
+checkout and runs the pinned build tools in a separate directory on Linux x64.
 jit-inventory host-checks the BA-02 candidate JIT junction inventory against
 the bound source slice; it claims no target build, JIT execution or gate result.
 """
@@ -636,6 +636,25 @@ def jit_inventory_report(contract, source_root=None):
     return report
 
 
+def target_gn_args(sysroot, profile_args):
+    return {
+        "target_os": "linux", "target_cpu": "arm64", "is_debug": False,
+        "is_component_build": False, "is_clang": True, "use_lld": True,
+        "use_sysroot": True, "target_sysroot": str(sysroot),
+        "use_custom_libcxx": True, "use_ozone": True, "ozone_auto_platforms": False,
+        "ozone_platform": "x11", "ozone_platform_x11": True, "ozone_platform_wayland": False,
+        "ozone_platform_headless": False,
+        "v8_enable_sandbox": True, "v8_cyxiaos_require_secure_sandbox": True,
+        **profile_args,
+    }
+
+
+def format_gn_args(args):
+    # A dollar in a filesystem path is literal, even inside a GN string.
+    return "".join(name + " = " + json.dumps(value, ensure_ascii=False).replace("$", "\\$") + "\n"
+                   for name, value in args.items())
+
+
 def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="ninja",
                out_dir="out/CyxiaOSArm64", sandbox_profile=None, target_sdk=None, native_runtime=False):
     """Emit real commands and explicit unmet prerequisites, without a build claim."""
@@ -693,16 +712,7 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
         missing.extend("VA/runtime: " + reason for reason in layout["blockers"])
     else:
         require(selected == "upstream-linux-arm64", "This source lock has no selected sandbox profile")
-    args = {
-        "target_os": "linux", "target_cpu": "arm64", "is_debug": False,
-        "is_component_build": False, "is_clang": True, "use_lld": True,
-        "use_sysroot": True, "target_sysroot": str(sdk) if sdk else "/REQUIRED/CYXIAOS_AARCH64_SYSROOT",
-        "use_custom_libcxx": True, "use_ozone": True, "ozone_auto_platforms": False,
-        "ozone_platform": "x11", "ozone_platform_x11": True, "ozone_platform_wayland": False,
-        "ozone_platform_headless": False,
-        "v8_enable_sandbox": True, "v8_cyxiaos_require_secure_sandbox": True,
-        **profile_args,
-    }
+    args = target_gn_args(sdk or "/REQUIRED/CYXIAOS_AARCH64_SYSROOT", profile_args)
     if sdk_receipt is not None:
         args["clang_base_path"] = str(Path(target_sdk).absolute() / "clang")
         args["use_remoteexec"] = False
@@ -733,7 +743,7 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
                 missing.append(str(error))
         else:
             missing.append("Runtime adapters must be installed in the full fixed Chromium checkout")
-    gn_args = "\n".join(name + " = " + json.dumps(value) for name, value in args.items()) + "\n"
+    gn_args = format_gn_args(args)
     return {**base_report(contract, "BUILD_PLAN_NOT_EXECUTED"),
             "cwd": str(source) if source else "/REQUIRED/FULL_CHROMIUM_CHECKOUT",
             "gn_args": gn_args, "commands": [[gn, "gen", out_dir, "--args=" + gn_args],
@@ -753,13 +763,23 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("inventory", "verify", "fetch-slice", "prepare", "build-plan",
-                                            "layout-check", "jit-inventory"))
+                                            "layout-check", "jit-inventory", "build-content-shell"))
     parser.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
     parser.add_argument("--source-root", type=Path)
-    parser.add_argument("--output", type=Path, help="Fresh output directory for fetch-slice/prepare")
+    parser.add_argument("--process-class", choices=va_layout.PROCESS_CLASSES,
+                        help="Candidate process class for layout-check ELF mappings")
+    parser.add_argument("--elf-map", nargs=3, action="append", metavar=("PURPOSE", "BIAS", "ELF"),
+                        help="Check an image-loader or libc mapping at a decimal or 0x-prefixed bias. Repeat for each ELF.")
+    parser.add_argument("--output", type=Path, help="Fresh output directory for preparation or a full build")
     parser.add_argument("--source", choices=("gitiles", "github-mirror"), default="gitiles",
                         help="Explicit origin for fetch-slice; no automatic mirror fallback")
-    parser.add_argument("--chromium-src", type=Path, help="Complete checkout for build-plan, not a source slice")
+    parser.add_argument("--chromium-src", type=Path, help="Complete gclient checkout at the locked Chromium commit")
+    parser.add_argument("--source-archive", type=Path, help="Official locked chromium-VERSION.tar.xz source release")
+    parser.add_argument("--prepare-only", action="store_true", help="Materialize and patch full sources without compiling")
+    parser.add_argument("--resume", action="store_true", help="Reuse this builder's prepared --output and incremental objects")
+    parser.add_argument("--jobs", type=int, help="Maximum concurrent Ninja jobs for a full build")
+    parser.add_argument("--host-inputs", type=Path, help="Cache of pinned build-host dependencies for full builds")
+    parser.add_argument("--shell-inputs", type=Path, help="Cache of DEPS-pinned data required by content_shell")
     parser.add_argument("--sysroot", type=Path, help="Target sysroot root containing usr/include and usr/lib")
     parser.add_argument("--target-sdk", type=Path, help="Materialized, byte-verified SDK; does not authorize native runtime")
     parser.add_argument("--native-runtime", action="store_true", help="Select the explicit native JIT/launcher source adapters")
@@ -769,6 +789,9 @@ def main(argv=None):
     parser.add_argument("--sandbox-profile", help="Explicit source configuration; defaults to the locked upstream layout")
     args = parser.parse_args(argv)
     try:
+        if args.elf_map or args.process_class:
+            require(args.command == "layout-check" and args.elf_map and args.process_class,
+                    "layout-check requires --process-class and --elf-map together for ELF mappings")
         contract = load_contract(args.lock)
         if args.command in ("verify", "prepare"):
             require(args.source_root is not None, "--source-root is required")
@@ -786,9 +809,21 @@ def main(argv=None):
             selected = args.sandbox_profile or contract.lock.get("sandbox_profiles", {}).get(
                 "default_build_plan_profile", "upstream-linux-arm64")
             report = va_layout.report(contract, selected)
+            if args.elf_map:
+                report["process_elf_geometry"] = va_layout.check_process_elf_mappings(args.process_class, args.elf_map)
             report = {**base_report(contract, report["status"]), **report, "network": False}
         elif args.command == "jit-inventory":
             report = jit_inventory_report(contract, args.source_root)
+        elif args.command == "build-content-shell":
+            if __package__:
+                from . import chromium_content_shell_build as shell_build
+            else:
+                import chromium_content_shell_build as shell_build
+            report = shell_build.build(
+                contract, source=args.chromium_src, archive=args.source_archive, target_sdk=args.target_sdk,
+                output=args.output, gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
+                sandbox_profile=args.sandbox_profile, prepare_only=args.prepare_only,
+                resume=args.resume, jobs=args.jobs, host_inputs=args.host_inputs, shell_inputs=args.shell_inputs)
         else:
             report = build_plan(contract, chromium_src=args.chromium_src, sysroot=args.sysroot,
                                 gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
@@ -798,7 +833,7 @@ def main(argv=None):
         if args.command == "layout-check" and not report["native_ready"]:
             return 2
         return 0
-    except (PortError, va_layout.LayoutError, OSError, subprocess.SubprocessError) as error:
+    except (ValueError, va_layout.LayoutError, OSError, subprocess.SubprocessError) as error:
         print("chromium-port: " + str(error), file=sys.stderr)
         return 1
 

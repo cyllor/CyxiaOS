@@ -62,6 +62,16 @@ pub struct Region {
     pub size: u64,
 }
 
+impl From<ImageProfile> for Region {
+    fn from(profile: ImageProfile) -> Self {
+        let layout = profile.layout();
+        Self {
+            address: layout.image_base,
+            size: layout.image_end - layout.image_base,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Page {
     pub address: u64,
@@ -69,20 +79,26 @@ pub struct Page {
 }
 
 #[derive(Debug)]
-pub struct Plan<'a> {
+pub struct Plan<'a, P = ImageProfile> {
     pub abi: crate::ImageAbi,
-    pub profile: ImageProfile,
+    pub profile: P,
     pub entry: u64,
     pub phdr_address: u64,
     pub phnum: u16,
     pub relro: Option<Region>,
     pub stack_size_hint: u64,
+    /// Compatibility bits declared by an AArch64 dynamic object. Hardware
+    /// capabilities and enabling guarded mappings remain the loader's decision.
+    #[cfg(feature = "linux-elf")]
+    pub aarch64_feature_1_and: Option<u32>,
+    #[cfg(feature = "linux-elf")]
+    pub(crate) load_bias: u64,
     segments: [Option<LoadSegment<'a>>; MAX_LOADS],
     tls: Option<TlsTemplate<'a>>,
     headers: &'a [u8],
 }
 
-impl<'a> Plan<'a> {
+impl<'a, P> Plan<'a, P> {
     pub fn loads(&self) -> impl Iterator<Item = &LoadSegment<'a>> {
         self.segments.iter().flatten()
     }
@@ -96,20 +112,19 @@ impl<'a> Plan<'a> {
     }
 
     pub fn pages(&self) -> impl Iterator<Item = Page> + '_ {
-        let layout = self.profile.layout();
-        (layout.image_base..layout.image_end)
-            .step_by(PAGE_SIZE as usize)
-            .filter_map(|address| {
-                self.loads()
-                    .find(|load| {
-                        address < load.address + load.memory_size
-                            && address + PAGE_SIZE > load.address
-                    })
-                    .map(|load| Page {
-                        address,
-                        permissions: load.permissions,
-                    })
-            })
+        // LOADs have disjoint pages. Visit them in VA order without scanning
+        // the holes or changing the program-header order returned by loads().
+        let mut ordered = self.segments.each_ref().map(Option::as_ref);
+        ordered.sort_unstable_by_key(|load| load.map_or(u64::MAX, |load| load.address));
+        ordered.into_iter().flatten().flat_map(|load| {
+            let first = load.address & !(PAGE_SIZE - 1);
+            (first..load.address + load.memory_size)
+                .step_by(PAGE_SIZE as usize)
+                .map(move |address| Page {
+                    address,
+                    permissions: load.permissions,
+                })
+        })
     }
 }
 
@@ -175,7 +190,11 @@ fn file_matches(load: &LoadSegment<'_>, header: Header) -> bool {
         && load.file_offset + (header.address - load.address) == header.offset
 }
 
-fn validate_notes(bytes: &[u8]) -> Result<(), Error> {
+fn validate_notes(
+    bytes: &[u8],
+    file_offset: u64,
+    property_offset: Option<u64>,
+) -> Result<(), Error> {
     let mut at = 0usize;
     while at < bytes.len() {
         let names = word(bytes, at)? as usize;
@@ -184,9 +203,12 @@ fn validate_notes(bytes: &[u8]) -> Result<(), Error> {
         let name_at = at.checked_add(12).ok_or(Error::Bounds)?;
         let name_end = name_at.checked_add(names).ok_or(Error::Bounds)?;
         let name = bytes.get(name_at..name_end).ok_or(Error::Bounds)?;
-        // GNU properties can require BTI/PAC or other loader work. Reject them
-        // until those semantics exist, even when carried only inside PT_NOTE.
-        if kind == 5 && name == b"GNU\0" {
+        // A property inside a NOTE must reference the exact record already
+        // validated through PT_GNU_PROPERTY. Static images have no such record.
+        if kind == 5
+            && name == b"GNU\0"
+            && Some(file_offset.checked_add(at as u64).ok_or(Error::Bounds)?) != property_offset
+        {
             return Err(Error::Unsupported);
         }
         let padded_name = name_end.checked_add(3).ok_or(Error::Bounds)? & !3;
@@ -257,6 +279,10 @@ pub fn parse_for_profile(
         phnum,
         relro: None,
         stack_size_hint: 0,
+        #[cfg(feature = "linux-elf")]
+        aarch64_feature_1_and: None,
+        #[cfg(feature = "linux-elf")]
+        load_bias: 0,
         segments: [None; MAX_LOADS],
         tls: None,
         headers,
@@ -290,11 +316,10 @@ pub fn parse_for_profile(
                     return Err(Error::Bounds);
                 }
                 let page_start = h.address & !(PAGE_SIZE - 1);
-                let page_end = (end + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
+                let page_end = end.next_multiple_of(PAGE_SIZE);
                 for load in plan.loads() {
                     let old_start = load.address & !(PAGE_SIZE - 1);
-                    let old_end =
-                        (load.address + load.memory_size + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
+                    let old_end = (load.address + load.memory_size).next_multiple_of(PAGE_SIZE);
                     if page_start < old_end && old_start < page_end {
                         return Err(Error::Overlap);
                     }
@@ -312,7 +337,7 @@ pub fn parse_for_profile(
                 });
                 count += 1;
             }
-            4 => validate_notes(file_range(elf, h.offset, h.files)?)?,
+            4 => validate_notes(file_range(elf, h.offset, h.files)?, h.offset, None)?,
             6 => {
                 if phdr.replace(h).is_some() {
                     return Err(Error::Headers);
@@ -359,7 +384,7 @@ pub fn parse_for_profile(
         .find_map(|load| {
             let delta = offset.checked_sub(load.file_offset)?;
             (delta.checked_add(headers.len() as u64)? <= load.data.len() as u64)
-                .then_some(load.address + delta)
+                .then(|| load.address + delta)
         })
         .ok_or(Error::Headers)?;
     plan.phdr_address = phdr_address;
@@ -543,7 +568,7 @@ pub fn build_stack_for_profile(
         config,
         execfn,
         abi,
-        profile,
+        profile.into(),
         &[],
         None,
     )
@@ -566,12 +591,21 @@ pub fn build_stack_with_auxv(
     config: &StackConfig,
     execfn: &[u8],
     abi: crate::ImageAbi,
-    profile: ImageProfile,
+    profile: impl Into<Region>,
     extra: &[(u64, u64)],
     platform: Option<&[u8]>,
 ) -> Result<InitialStack, Error> {
     build_stack_core(
-        stack, base, argv, envp, config, execfn, abi, profile, extra, platform,
+        stack,
+        base,
+        argv,
+        envp,
+        config,
+        execfn,
+        abi,
+        profile.into(),
+        extra,
+        platform,
     )
 }
 
@@ -587,11 +621,14 @@ fn build_stack_core(
     config: &StackConfig,
     execfn: &[u8],
     abi: crate::ImageAbi,
-    profile: ImageProfile,
+    image_window: Region,
     extra: &[(u64, u64)],
     platform: Option<&[u8]>,
 ) -> Result<InitialStack, Error> {
-    let layout = profile.layout();
+    let end = image_window
+        .address
+        .checked_add(image_window.size)
+        .ok_or(Error::Stack)?;
     if !base.is_multiple_of(16)
         || base == 0
         || base.checked_add(stack.len() as u64).is_none()
@@ -604,7 +641,10 @@ fn build_stack_core(
         || config.phdr == 0
         || config.phnum == 0
         || usize::from(config.phnum) > MAX_HEADERS
-        || !(layout.image_base..layout.image_end).contains(&config.entry)
+        || image_window.address == 0
+        || !image_window.address.is_multiple_of(PAGE_SIZE)
+        || !end.is_multiple_of(PAGE_SIZE)
+        || !(image_window.address..end).contains(&config.entry)
         || !config.entry.is_multiple_of(abi.entry_alignment())
         || extra.len() > MAX_EXTRA_AUXV
     {
@@ -754,17 +794,17 @@ pub const MAX_INTERP_PATH: usize = 256;
 /// path bytes (without the terminating NUL) for the caller's root-view lookup.
 #[cfg(feature = "linux-elf")]
 #[derive(Debug)]
-pub struct DynamicPlan<'a> {
-    pub image: Plan<'a>,
+pub struct DynamicPlan<'a, P = ImageProfile> {
+    pub image: Plan<'a, P>,
     pub interp_path: &'a [u8],
 }
 
 /// Validated main executable plus approved interpreter, checked page-disjoint.
 #[cfg(feature = "linux-elf")]
 #[derive(Debug)]
-pub struct DynamicPair<'a> {
-    pub main: DynamicPlan<'a>,
-    pub interp: Plan<'a>,
+pub struct DynamicPair<'a, P = ImageProfile> {
+    pub main: DynamicPlan<'a, P>,
+    pub interp: Plan<'a, P>,
     pub interp_bias: u64,
 }
 
@@ -776,15 +816,15 @@ enum DynamicRole {
 }
 
 /// Validate a dynamic main executable (ET_EXEC with bias 0, or biased ET_DYN
-/// PIE) against the same profile window used for backing capacity. The bias is
-/// the caller's actual mapping base; validation grants no memory.
+/// PIE) inside the supplied image window, at the caller's actual load bias.
+/// The plan retains the caller's placement type and grants no backing.
 #[cfg(feature = "linux-elf")]
-pub fn parse_dynamic_executable(
+pub fn parse_dynamic_executable<P: Copy + Into<Region>>(
     elf: &[u8],
     abi: crate::ImageAbi,
-    profile: ImageProfile,
+    profile: P,
     bias: u64,
-) -> Result<DynamicPlan<'_>, Error> {
+) -> Result<DynamicPlan<'_, P>, Error> {
     let (image, interp_path) =
         parse_dynamic_object(elf, abi, profile, bias, DynamicRole::Executable)?;
     Ok(DynamicPlan {
@@ -796,12 +836,12 @@ pub fn parse_dynamic_executable(
 /// Validate the approved dynamic linker object: a self-contained ET_DYN with
 /// `PT_DYNAMIC`, no `PT_INTERP` of its own, and a file-backed executable entry.
 #[cfg(feature = "linux-elf")]
-pub fn parse_interpreter(
+pub fn parse_interpreter<P: Copy + Into<Region>>(
     elf: &[u8],
     abi: crate::ImageAbi,
-    profile: ImageProfile,
+    profile: P,
     bias: u64,
-) -> Result<Plan<'_>, Error> {
+) -> Result<Plan<'_, P>, Error> {
     let (image, interp_path) =
         parse_dynamic_object(elf, abi, profile, bias, DynamicRole::Interpreter)?;
     if interp_path.is_some() {
@@ -822,8 +862,28 @@ pub fn parse_dynamic_pair<'a>(
     main_bias: u64,
     interp_bias: u64,
 ) -> Result<DynamicPair<'a>, Error> {
-    let main = parse_dynamic_executable(main_elf, abi, profile, main_bias)?;
-    let interp = parse_interpreter(interp_elf, abi, profile, interp_bias)?;
+    parse_dynamic_pair_at(
+        main_elf,
+        interp_elf,
+        abi,
+        (profile, main_bias),
+        (profile, interp_bias),
+    )
+}
+
+/// Plan a main and an interpreter at their supplied (window, load bias).
+/// Passing explicit regions yields a `DynamicPair<Region>`, distinct from
+/// the `ImageProfile` plans accepted by the existing desktop backing pool.
+#[cfg(feature = "linux-elf")]
+pub fn parse_dynamic_pair_at<'a, P: Copy + Into<Region>>(
+    main_elf: &'a [u8],
+    interp_elf: &'a [u8],
+    abi: crate::ImageAbi,
+    (main_window, main_bias): (P, u64),
+    (interp_window, interp_bias): (P, u64),
+) -> Result<DynamicPair<'a, P>, Error> {
+    let main = parse_dynamic_executable(main_elf, abi, main_window, main_bias)?;
+    let interp = parse_interpreter(interp_elf, abi, interp_window, interp_bias)?;
     if !plans_disjoint(&main.image, &interp) {
         return Err(Error::Overlap);
     }
@@ -837,13 +897,13 @@ pub fn parse_dynamic_pair<'a>(
 /// Page-granular disjointness of two validated plans (loads only; headers and
 /// TLS templates are file-backed inside LOADs or metadata).
 #[cfg(feature = "linux-elf")]
-pub fn plans_disjoint(a: &Plan<'_>, b: &Plan<'_>) -> bool {
+pub fn plans_disjoint<A, B>(a: &Plan<'_, A>, b: &Plan<'_, B>) -> bool {
     a.loads().all(|x| {
         b.loads().all(|y| {
             let xs = x.address & !(PAGE_SIZE - 1);
-            let xe = (x.address + x.memory_size + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
+            let xe = (x.address + x.memory_size).next_multiple_of(PAGE_SIZE);
             let ys = y.address & !(PAGE_SIZE - 1);
-            let ye = (y.address + y.memory_size + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
+            let ye = (y.address + y.memory_size).next_multiple_of(PAGE_SIZE);
             xe <= ys || ye <= xs
         })
     })
@@ -852,7 +912,7 @@ pub fn plans_disjoint(a: &Plan<'_>, b: &Plan<'_>) -> bool {
 /// Page-granular disjointness of an auxiliary region (e.g. the mapped vDSO)
 /// from a validated plan. Overflowing regions are never disjoint.
 #[cfg(feature = "linux-elf")]
-pub fn region_disjoint_from_plan(region: Region, plan: &Plan<'_>) -> bool {
+pub fn region_disjoint_from_plan<P>(region: Region, plan: &Plan<'_, P>) -> bool {
     let Some(re) = region
         .address
         .checked_add(region.size)
@@ -864,7 +924,7 @@ pub fn region_disjoint_from_plan(region: Region, plan: &Plan<'_>) -> bool {
     let re = re & !(PAGE_SIZE - 1);
     plan.loads().all(|load| {
         let ls = load.address & !(PAGE_SIZE - 1);
-        let le = (load.address + load.memory_size + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
+        let le = (load.address + load.memory_size).next_multiple_of(PAGE_SIZE);
         re <= ls || le <= rs
     })
 }
@@ -896,15 +956,74 @@ fn validate_interp_path(bytes: &[u8]) -> Result<&[u8], Error> {
     Ok(path)
 }
 
+/// Arm System V ABI §9.8 defines FEATURE_1_AND as compatibility metadata.
+/// Recognize the single BTI/PAC record emitted by the AArch64 glibc loader.
+/// Other properties can carry distinct loader obligations.
 #[cfg(feature = "linux-elf")]
-fn parse_dynamic_object(
+fn dynamic_property(
+    elf: &[u8],
+    headers: &[u8],
+    abi: crate::ImageAbi,
+) -> Result<Option<(Header, u32)>, Error> {
+    let mut property = None;
+    for raw in headers.chunks_exact(56) {
+        if word(raw, 0)? != 0x6474_e553 {
+            continue;
+        }
+        if abi != crate::ImageAbi::Aarch64 {
+            return Err(Error::Unsupported);
+        }
+        let h = Header::parse(raw)?;
+        if property.is_some()
+            || h.flags != 4
+            || h.alignment != 8
+            || !h.offset.is_multiple_of(8)
+            || !h.address.is_multiple_of(8)
+            || h.files != h.memory
+        {
+            return Err(Error::Headers);
+        }
+        let note = file_range(elf, h.offset, h.files)?;
+        if note.len() != 32
+            || word(note, 0)? != 4
+            || word(note, 4)? != 16
+            || word(note, 8)? != 5
+            || &note[12..16] != b"GNU\0"
+            || word(note, 16)? != 0xc000_0000
+            || word(note, 20)? != 4
+            || word(note, 28)? != 0
+        {
+            return Err(Error::Unsupported);
+        }
+        let features = word(note, 24)?;
+        if features & !3 != 0 {
+            return Err(Error::Unsupported);
+        }
+        property = Some((h, features));
+    }
+    Ok(property)
+}
+
+#[cfg(feature = "linux-elf")]
+fn parse_dynamic_object<P: Copy + Into<Region>>(
     elf: &[u8],
     abi: crate::ImageAbi,
-    profile: ImageProfile,
+    profile: P,
     bias: u64,
     role: DynamicRole,
-) -> Result<(Plan<'_>, Option<&[u8]>), Error> {
-    let layout = profile.layout();
+) -> Result<(Plan<'_, P>, Option<&[u8]>), Error> {
+    let window = profile.into();
+    let end = window
+        .address
+        .checked_add(window.size)
+        .ok_or(Error::Bounds)?;
+    if window.size == 0 || window.address == 0 {
+        return Err(Error::Bounds);
+    }
+    if !window.address.is_multiple_of(PAGE_SIZE) || !end.is_multiple_of(PAGE_SIZE) {
+        return Err(Error::Alignment);
+    }
+    let bounds = window.address..end;
     if elf.get(..7) != Some(b"\x7fELF\x02\x01\x01")
         || !matches!(elf.get(7), Some(0 | 3))
         || elf.get(8) != Some(&0)
@@ -937,6 +1056,7 @@ fn parse_dynamic_object(
         return Err(Error::Headers);
     }
     let headers = file_range(elf, offset, u64::from(phnum) * 56)?;
+    let property = dynamic_property(elf, headers, abi)?;
     let mut plan = Plan {
         abi,
         profile,
@@ -945,6 +1065,8 @@ fn parse_dynamic_object(
         phnum,
         relro: None,
         stack_size_hint: 0,
+        aarch64_feature_1_and: property.map(|(_, features)| features),
+        load_bias: bias,
         segments: [None; MAX_LOADS],
         tls: None,
         headers,
@@ -973,19 +1095,15 @@ fn parse_dynamic_object(
                 }
                 let address = h.address.checked_add(bias).ok_or(Error::Bounds)?;
                 let end = address.checked_add(h.memory).ok_or(Error::Bounds)?;
-                if h.memory == 0
-                    || h.files > h.memory
-                    || address < layout.image_base
-                    || end > layout.image_end
+                if h.memory == 0 || h.files > h.memory || address < bounds.start || end > bounds.end
                 {
                     return Err(Error::Bounds);
                 }
                 let page_start = address & !(PAGE_SIZE - 1);
-                let page_end = (end + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
+                let page_end = end.next_multiple_of(PAGE_SIZE);
                 for load in plan.loads() {
                     let old_start = load.address & !(PAGE_SIZE - 1);
-                    let old_end =
-                        (load.address + load.memory_size + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
+                    let old_end = (load.address + load.memory_size).next_multiple_of(PAGE_SIZE);
                     if page_start < old_end && old_start < page_end {
                         return Err(Error::Overlap);
                     }
@@ -1018,7 +1136,11 @@ fn parse_dynamic_object(
                 }
                 interp = Some(validate_interp_path(file_range(elf, h.offset, h.files)?)?);
             }
-            4 => validate_notes(file_range(elf, h.offset, h.files)?)?,
+            4 => validate_notes(
+                file_range(elf, h.offset, h.files)?,
+                h.offset,
+                property.map(|(record, _)| record.offset),
+            )?,
             6 => {
                 if phdr.replace(h).is_some() {
                     return Err(Error::Headers);
@@ -1046,7 +1168,20 @@ fn parse_dynamic_object(
                     return Err(Error::Invalid);
                 }
             }
+            0x6474_e553 => {} // Validated once, including PT_NOTE aliases, above.
             _ => return Err(Error::Unsupported),
+        }
+    }
+    if let Some((h, _)) = property {
+        let mapped = Header {
+            address: h.address.checked_add(bias).ok_or(Error::Bounds)?,
+            ..h
+        };
+        if !plan
+            .loads()
+            .any(|load| !load.permissions.write && file_matches(load, mapped))
+        {
+            return Err(Error::Headers);
         }
     }
     if !entry.is_multiple_of(abi.entry_alignment())
@@ -1065,7 +1200,7 @@ fn parse_dynamic_object(
         .find_map(|load| {
             let delta = offset.checked_sub(load.file_offset)?;
             (delta.checked_add(headers.len() as u64)? <= load.data.len() as u64)
-                .then_some(load.address + delta)
+                .then(|| load.address + delta)
         })
         .ok_or(Error::Headers)?;
     plan.phdr_address = phdr_address;
@@ -1104,12 +1239,12 @@ fn parse_dynamic_object(
         let address = h.address.checked_add(bias).ok_or(Error::Bounds)?;
         if !matches!(h.flags, 4 | 6)
             || h.files > h.memory
-            || h.memory > layout.image_end - layout.image_base
+            || h.memory > window.size
             || !biased_aligned(h, bias)
-            || !(layout.image_base..layout.image_end).contains(&address)
+            || !bounds.contains(&address)
             || address
                 .checked_add(h.memory)
-                .is_none_or(|end| end > layout.image_end)
+                .is_none_or(|end| end > bounds.end)
             || (h.files != 0
                 && !plan.loads().any(|load| {
                     file_matches(

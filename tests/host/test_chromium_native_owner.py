@@ -10,6 +10,20 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class NativeOwnerTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("clang++"), "Clang is required for Chromium buffer diagnostics")
+    def test_cxx17_provider_with_chromium_buffer_diagnostics(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            (base / "cyxia").symlink_to(ROOT / "ports/chromium/native", target_is_directory=True)
+            result = subprocess.run(
+                ["clang++", "-std=c++17", "-Werror", "-Wunsafe-buffer-usage", "-fsyntax-only",
+                 "-DCYXIAOS_OWNER_TEST_TRANSPORT=1", "-I", str(base),
+                 str(ROOT / "ports/chromium/native/native_owner.cc")],
+                capture_output=True, text=True)
+            if "unknown warning option '-Wunsafe-buffer-usage'" in result.stderr:
+                self.skipTest("This Clang predates the Chromium buffer diagnostic")
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_provider_protocol_and_failures(self):
         compiler = os.environ.get("CXX", shutil.which("g++"))
         self.assertIsNotNone(compiler, "a C++ compiler is required")

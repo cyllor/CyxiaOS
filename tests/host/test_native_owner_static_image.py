@@ -38,6 +38,25 @@ def image(relocations=True):
 
 
 class NativeOwnerStaticImageTests(unittest.TestCase):
+    def test_owner_link_alignment_checks_the_entire_congruence(self):
+        raw = bytearray(original.static_elf())
+        struct.pack_into("<Q", raw, 64 + 48, 65536)
+        runtime.check_static_elf(raw, 2)
+        shifted = raw.copy()
+        struct.pack_into("<Q", shifted, 64 + 16, 65536)
+        struct.pack_into("<Q", shifted, 24, 65536 + 120)
+        runtime.check_static_elf(shifted, 2)
+        with self.assertRaises(ValueError):
+            runtime.check_static_elf(raw, 1)
+        for offset, fmt, value in ((16, "Q", 4096), (4, "I", 7), (48, "Q", 0),
+                                   (48, "Q", 8192), (48, "Q", 131072)):
+            with self.subTest(offset=offset, value=value), self.assertRaises(ValueError):
+                invalid = raw.copy()
+                struct.pack_into("<" + fmt, invalid, 64 + offset, value)
+                if offset == 16:
+                    struct.pack_into("<Q", invalid, 24, value + 120)
+                runtime.check_static_elf(invalid, 2)
+
     def test_explicit_model_preserves_the_old_tls_denial(self):
         raw = image()
         for model in (1, 0, 3, True):

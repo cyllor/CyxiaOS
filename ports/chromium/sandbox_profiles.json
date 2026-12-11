@@ -106,8 +106,8 @@
       },
       {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
-        "sha256": "bbd80ee51a6181dbe53f38bb50b770dc1aa60b3788994c49fb47e7fd5fb44494",
-        "drift_reason": "2026-12-10 native-owner static TLS, exact stop receipts and continuation implementation: bind the current opt-in source bytes; no change to production capacity, BrowserProfile acceptance or gates. Previous digest c284f6d017c134843f4592760271b23d7971081e5a6c2cf695c6a4aa7282b04e. 2026-12-10 PR298 rebind (89ca652a/1bd64458): separately signed model 3 selects bounded in-image dynamic relocation; default image parsing retains its existing refusal policy. The default backend, bound revision-1 capacity and browser gates are unchanged. Previous digest 39097a6b7d76baa78e602f9192ff3719273b440583367e40d3f2d2b669a6d0be."
+        "sha256": "555f696160657b94dd4688764b6e3fc7bfafa818e4996acec9f8307592e695a9",
+        "drift_reason": "2026-12-10 native-owner static TLS, exact stop receipts and continuation implementation: bind the current opt-in source bytes; no change to production capacity, BrowserProfile acceptance or gates. Previous digest c284f6d017c134843f4592760271b23d7971081e5a6c2cf695c6a4aa7282b04e. 2026-12-10 PR298 rebind (89ca652a/1bd64458): separately signed model 3 selects bounded in-image dynamic relocation; default image parsing retains its existing refusal policy. The default backend, bound revision-1 capacity and browser gates are unchanged. Previous digest 39097a6b7d76baa78e602f9192ff3719273b440583367e40d3f2d2b669a6d0be. 2026-12-11: signed owner models 2 and 3 verify 64 KiB PT_LOAD file and virtual address congruence and enforce the strictest load bias during staging. Previous digest bbd80ee51a6181dbe53f38bb50b770dc1aa60b3788994c49fb47e7fd5fb44494."
       },
       {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199/native_dynamic.rs",
@@ -116,8 +116,8 @@
       },
       {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199/native_static.rs",
-        "sha256": "cfde44497a7666e7aa7f68a72822858506c47262fb29b478339d896ec351ca49",
-        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged. 2026-12-10 PR298 rebind (89ca652a/1bd64458): dispatch static/TLS versus model-3 dynamic relocation by the signed execution model, with existing finite relocation bounds. The default backend, bound revision-1 capacity and browser gates are unchanged. Previous digest c306b485c7db538984c7f3095dc1e884b662fa01081639b994dc300620385574."
+        "sha256": "d0638c9326686c5665b179d277ffce7e84250a1a6ce71e9dbfa17a1cd360acfc",
+        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged. 2026-12-10 PR298 rebind (89ca652a/1bd64458): dispatch static/TLS versus model-3 dynamic relocation by the signed execution model, with existing finite relocation bounds. The default backend, bound revision-1 capacity and browser gates are unchanged. Previous digest c306b485c7db538984c7f3095dc1e884b662fa01081639b994dc300620385574. 2026-12-11: exec and child page reconstruction validate the signed ELF load alignment before writing the destination. Previous digest cfde44497a7666e7aa7f68a72822858506c47262fb29b478339d896ec351ca49."
       },
       {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",

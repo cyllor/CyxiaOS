@@ -41,10 +41,12 @@ def check_static_elf(raw, execution_model=1):
     loads = [row for row in elf["segments"] if row["type"] == 1]
     require(loads and elf["entry"] != 0 and elf["entry"] % 4 == 0,
             "static trial has no loads or aligned entry")
+    load_alignments = (4096, 65536) if execution_model in (2, 3) else (4096,)
     for index, row in enumerate(loads):
+        alignment = row["align"]
         require(row["mem"] > 0 and row["flags"] & ~7 == 0 and row["flags"] & 4
-                and row["flags"] & 3 != 3 and row["align"] == 4096
-                and row["va"] % 4096 == row["offset"] % 4096,
+                and row["flags"] & 3 != 3 and alignment in load_alignments
+                and row["va"] % alignment == row["offset"] % alignment,
                 "invalid static load permissions or alignment")
         start, end = row["va"] // 4096, (row["va"] + row["mem"] + 4095) // 4096
         for old in loads[:index]:

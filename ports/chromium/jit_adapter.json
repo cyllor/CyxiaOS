@@ -7,7 +7,7 @@
   "status": "SOURCE_WIRING_NATIVE_PROVIDER_UNBOUND",
   "patch": {
     "path": "patches/chromium/0003-cyxiaos-native-jit.patch",
-    "sha256": "e481b7cf710a2090e8a12f2bf3e2ba98bab364877f7c805858b1793291c367cd"
+    "sha256": "324fe2b5f38eab4ab683079b9292dcbaec81048c80df5922987c5d91a42499d3"
   },
   "inputs": [
     {
@@ -149,8 +149,8 @@
     {
       "repository": "chromium",
       "path": "gin/v8_platform_page_allocator.cc",
-      "sha256": "ed79f31cfd2f9a955caebc8ef34ac0e9c60eed5f0aafa94ffe89c254565212f5",
-      "bytes": 9013
+      "sha256": "a3515b556e1403fa78a6e84e55005e35ca6869e144372e60702dc9367240ef4a",
+      "bytes": 9269
     },
     {
       "repository": "v8",
@@ -161,26 +161,26 @@
     {
       "repository": "v8",
       "path": "src/base/platform/platform-linux.cc",
-      "sha256": "7bc1fc9c2b3974f819361435772c978fafbf8bf46bd352e4aacbdb44138d44a3",
-      "bytes": 15846
+      "sha256": "7de1cd05de2b691c57cae67688f9b1e9b6462a4b3e9104d8798601d7b150e9db",
+      "bytes": 15829
     },
     {
       "repository": "v8",
       "path": "src/base/platform/platform-posix.cc",
-      "sha256": "b1366af26c9036713eb535239a234cd8a1a7aef2a2d4e508390f6d56d4189115",
-      "bytes": 52274
+      "sha256": "38ea362c69ab19fd6a7a24aec77b57a8f94784570df94f8a642a50f6720e9805",
+      "bytes": 52385
     },
     {
       "repository": "v8",
       "path": "src/codegen/arm64/cpu-arm64.cc",
-      "sha256": "916b6cf3ec391266858eed1801cfd52f95163da665a4076781db14ed804e7636",
-      "bytes": 5107
+      "sha256": "cd9b64176964255c6361a0194f2e5c632ebeba0576ede215a2d038ccbed38c5c",
+      "bytes": 5068
     },
     {
       "repository": "v8",
       "path": "src/codegen/flush-instruction-cache.cc",
-      "sha256": "efa42f44581bc9ebcd24b9709e71ee3de5e1b8e41f3b0a99e74e58014e31939a",
-      "bytes": 1033
+      "sha256": "79dd505fcc932bd72ba4c00d197f25f79bb0fee0111786046af05addd0639b25",
+      "bytes": 1055
     },
     {
       "repository": "v8",
