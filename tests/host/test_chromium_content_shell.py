@@ -6,6 +6,7 @@ from pathlib import Path
 import os
 import resource
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -71,14 +72,19 @@ class ContentShellAdapterTests(unittest.TestCase):
             compiled = self.compile(work, [staged / "runtime_bridge.cc",
                                           ROOT / "tests/host/chromium_content_shell_harness.cc"], exe)
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
+
+            def run_mode(mode):
+                return subprocess.run([str(exe), mode], text=True, capture_output=True, timeout=10,
+                                      preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))
+
+            trap = run_mode("--compiler-trap")
+            self.assertIn(-trap.returncode, (signal.SIGILL, signal.SIGTRAP), trap.stdout + trap.stderr)
             for mode in ("--bad-fork-owner", "--bad-fork-session", "--bad-fork-runtime",
                          "--unknown-launch", "--bad-exec-zero", "--bad-exec-negative",
                          "--bad-exec-overflow"):
                 with self.subTest(mode=mode):
-                    checked = subprocess.run(
-                        [str(exe), mode], text=True, capture_output=True, timeout=10,
-                        preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))
-                    self.assertEqual(checked.returncode, -4, checked.stdout + checked.stderr)
+                    checked = run_mode(mode)
+                    self.assertEqual(checked.returncode, trap.returncode, checked.stdout + checked.stderr)
                     if mode == "--unknown-launch":
                         self.assertEqual(checked.stderr.count("OWNER_UNKNOWN_CALL 1"), 1)
                         self.assertNotIn("OWNER_UNKNOWN_CALL 2", checked.stderr)

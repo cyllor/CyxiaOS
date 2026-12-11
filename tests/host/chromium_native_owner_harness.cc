@@ -104,6 +104,17 @@ int main() {
   launch.arguments = {std::string("a\0b", 3)};
   assert(runtime.LaunchChild(identity, identity.runtime, launch).status == Status::kInvalid);
   assert(calls == before);
+  auto full = launch;
+  full.descriptors.assign(kMaxDescriptors, launch.descriptors.front());
+  const auto argument_bytes = kBytes - kPayload - 4 * sizeof(Message::value_type) * kMaxDescriptors;
+  full.arguments = {std::string(argument_bytes - 2, 'z'), ""};
+  assert(runtime.LaunchChild(identity, identity.runtime, full).process_id == 19);
+  assert(observed[23] == kMaxDescriptors && observed[15] == kBytes - kPayload);
+  assert(observed.back() == 0x00007a7a7a7a7a7aULL);
+  before = calls;
+  full.descriptors.push_back(launch.descriptors.front());
+  assert(runtime.LaunchChild(identity, identity.runtime, full).status == Status::kCapacity);
+  assert(calls == before);
   for (int value : {1, 2, 3, 4, 5, 6, 7}) {
     failure = value;
     const auto result = jit.Flush(identity, &ticket, 0x40000, 16);
