@@ -146,6 +146,15 @@ pub(super) struct ApprovedPackage {
     grant: task_services::Grant,
     #[cfg(cyxia_file_owner_package)]
     file_owner: file_owner::ApprovedPackage,
+    #[cfg(cyxia_file_read_client)]
+    file_client: file_owner::client_read::ApprovedClient,
+}
+
+#[cfg(cyxia_file_read_client)]
+impl ApprovedPackage {
+    pub(super) fn install_file_client(&self) {
+        self.file_client.install();
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -245,17 +254,24 @@ pub(super) fn is_file_owner_identity(slot: usize, actor: Identity) -> bool {
         })
 }
 
-pub(super) fn authorize(config: &VerifiedOfflineConfig<'_>) -> Result<ApprovedPackage, Error> {
+pub(super) fn authorize(
+    config: &VerifiedOfflineConfig<'_>,
+    prepay: &mut impl FnMut() -> Result<(), Error>,
+) -> Result<ApprovedPackage, Error> {
+    prepay()?;
     let digest = Sha256::digest(PACKAGE).into();
     startup_catalog::qualify_business_package(config, digest, SIGNATURE)
         .map_err(|_| Error::Denied)?;
     #[cfg(feature = "v0303-linux-process-trial")]
-    let linux = startup_catalog::qualify_linux_package(
-        config,
-        Sha256::digest(LINUX_PACKAGE).into(),
-        LINUX_SIGNATURE,
-    )
-    .map_err(|_| Error::Denied)?;
+    let linux = {
+        prepay()?;
+        startup_catalog::qualify_linux_package(
+            config,
+            Sha256::digest(LINUX_PACKAGE).into(),
+            LINUX_SIGNATURE,
+        )
+        .map_err(|_| Error::Denied)?
+    };
     #[cfg(all(
         cyxia_business_task_services,
         not(feature = "v0303-linux-process-trial")
@@ -264,18 +280,31 @@ pub(super) fn authorize(config: &VerifiedOfflineConfig<'_>) -> Result<ApprovedPa
     #[cfg(feature = "v0303-linux-process-trial")]
     let group_digest = linux.digest();
     #[cfg(cyxia_file_owner_package)]
-    let file_owner = file_owner::qualify(config)?;
+    let file_owner = {
+        prepay()?;
+        file_owner::qualify(config)?
+    };
     #[cfg(cyxia_file_read_client)]
-    file_owner::client_read::qualify(config, digest, file_owner.image_digest())?;
+    let file_client = {
+        prepay()?;
+        file_owner::client_read::qualify(config, digest, file_owner.image_digest())?
+    };
+    #[cfg(cyxia_business_task_services)]
+    let grant = {
+        prepay()?;
+        task_services::qualify(config, group_digest)?
+    };
     Ok(ApprovedPackage {
         config: config.digest(),
         digest,
         #[cfg(feature = "v0303-linux-process-trial")]
         linux,
         #[cfg(cyxia_business_task_services)]
-        grant: task_services::qualify(config, group_digest)?,
+        grant,
         #[cfg(cyxia_file_owner_package)]
         file_owner,
+        #[cfg(cyxia_file_read_client)]
+        file_client,
     })
 }
 

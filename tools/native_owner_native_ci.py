@@ -328,8 +328,6 @@ class NativeWorkload:
             self.svcs = FORK_VM_SVCS
             self.base_syscalls, self.base_request, self.minimum_faults = 3, 2, 3
             self.extra_reports["parallel"] = ("V0303_NATIVE_PARALLEL_REPORT", 96)
-            self.extra_reports["child-failure-diagnostic"] = ("V0303_NATIVE_CHILD_FAILURE_DIAGNOSTIC", 256)
-            self.optional_observation_reports = self.optional_observation_reports | {"child-failure-diagnostic"}
         if case == "runtime-continuation":
             self.extra_reports["continuation"] = ("V0303_NATIVE_RUNTIME_CONTINUATION_REPORT", 64)
             self.svcs, self.phases = CONTINUATION_SVCS, 15
@@ -341,6 +339,12 @@ class NativeWorkload:
             self.extra_reports.update(jit=("V0303_NATIVE_JIT_REPORT", 128),
                                       parallel=("V0303_NATIVE_PARALLEL_REPORT", 96),
                                       **{"jit-diagnostic": ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)})
+        if case in ("runtime-fork-vm", "runtime-parallel"):
+            # Both kernels already charge and export the first-child snapshot.
+            # Preserve that earlier cause separately from the last JIT error;
+            # neither optional observation may change the protected verdict.
+            self.extra_reports["child-failure-diagnostic"] = ("V0303_NATIVE_CHILD_FAILURE_DIAGNOSTIC", 256)
+            self.optional_observation_reports = self.optional_observation_reports | {"child-failure-diagnostic"}
         if case in PROVIDER_CASES:
             self.source = ROOT / "tools/fixtures/v0303-native-provider.cc"
             self.extra_sources = tuple(dict.fromkeys((*self.extra_sources, *provider_input.INPUTS)))

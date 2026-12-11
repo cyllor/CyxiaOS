@@ -1881,6 +1881,37 @@ mod production {
         assert_eq!(budget.snapshot(account).unwrap().dynamic, 0); t.retire(ledger, budget).unwrap();
     }); }
     #[test]
+    fn live_prune_yields_after_each_canonical_table_and_retains_eager_paths() { fixture(|space, ledger, budget, account| {
+        let before = ledger.inventory().unwrap(); let mut t = empty(space, ledger, budget, account);
+        for page in [0, 512, 262_144] { grow(&mut t, ledger, budget, page, 1).unwrap(); }
+        assert_eq!(tables::observe_frames(&t).len(), 5);
+        // Retain a real eager claim in the first leaf while draining siblings.
+        let data = t.prepare_range(ledger, budget, 0, 1, 1, || Ok(())).unwrap()[0].unwrap();
+        for remaining in [4, 3, 2] {
+            let frames = tables::observe_frames(&t);
+            assert_eq!(t.prune_empty_step(ledger, budget, &[0]), Err(SvcError::Busy));
+            let after = tables::observe_frames(&t);
+            assert_eq!(after.len(), remaining, "one completed canonical reclaim per live turn");
+            assert_eq!(budget.snapshot(account).unwrap().dynamic, remaining as u16);
+            assert_eq!(frames.iter().filter(|frame| !after.iter().any(|live|
+                live.handle == frame.handle && live.address == frame.address)).count(), 1);
+            assert_eq!(t.fault_level(space, BASE), Ok(Some(7)), "eager table path remains owned");
+            assert_eq!(t.validate_leaves(|_| Ok(0)), Ok(()));
+        }
+        let held = ledger.inventory().unwrap();
+        assert_eq!(t.prune_empty_step(ledger, budget, &[0]), Ok(()));
+        assert_eq!(ledger.inventory().unwrap(), held);
+        free_data(ledger, data);
+        for remaining in [1, 0] {
+            assert_eq!(t.prune_empty_step(ledger, budget, &[]), Err(SvcError::Busy));
+            assert_eq!(tables::observe_frames(&t).len(), remaining);
+            assert_eq!(budget.snapshot(account).unwrap().dynamic, remaining as u16);
+        }
+        assert_eq!(t.prune_empty_step(ledger, budget, &[]), Ok(()));
+        assert_eq!(ledger.inventory().unwrap(), before);
+        t.retire(ledger, budget).unwrap();
+    }); }
+    #[test]
     fn actual_pin_is_held_inside_window_and_released_after_both_results() { fixture(|space, ledger, budget, account| {
         let mut t = empty(space, ledger, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
         let leaf = tables::observe_nodes(&t).into_iter().find(|n| n.0 == 3).unwrap().3;

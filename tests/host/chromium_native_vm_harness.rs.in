@@ -214,6 +214,17 @@ mod production {
                     || LEAVES.with(|leaves| leaves.borrow().iter().any(|(page, value)| **value != 0 && (self.region.page_address(*page).unwrap() >> 21) == *path)));
                 Ok(())
             }
+            // Physical table ownership is exercised by chromium_page_tables;
+            // this boundary seam supplies one settled path per live step.
+            pub(super) fn prune_empty_step(&mut self, _ledger: &mut Ledger<'_>, _budget: &mut TableBudget<2>, retained: &[u64]) -> Result<(), SvcError> {
+                EFFECTS.with(|effects| effects.borrow_mut().prunes += 1);
+                let empty = self.paths.iter().copied().find(|path|
+                    !retained.iter().any(|page| (self.region.page_address(*page).unwrap() >> 21) == *path)
+                    && !LEAVES.with(|leaves| leaves.borrow().iter().any(|(page, value)|
+                        **value != 0 && (self.region.page_address(*page).unwrap() >> 21) == *path)));
+                if let Some(path) = empty { self.paths.remove(&path); return Err(SvcError::Busy); }
+                Ok(())
+            }
             pub(super) fn retire(&mut self, ledger: &mut Ledger<'_>, budget: &mut TableBudget<2>) -> Result<(), SvcError> {
                 if LEAVES.with(|leaves| leaves.borrow().values().any(|value| **value != 0)) { return Err(SvcError::Busy); }
                 self.prune_empty(ledger, budget, &[])
@@ -1471,32 +1482,40 @@ mod production {
             value
         }
 
-        // Only drain the new data-progress boundary, never arbitrary Busy.
-        // Each Pending must remove exactly one row, retain the same owner/key,
-        // and leave the original VA reservation and fence unpublished.
+        // Drain only explicit data/table/phase progress, never arbitrary Busy.
+        // Every Pending retains the owner/key and original VA reservation.
         fn finish_unmap(v: &mut Vm, id: u64, call: linux_vm::Call) -> u64 {
+            finish_unmap_before(v, 123, id, call)
+        }
+        fn finish_unmap_before(v: &mut Vm, deadline: u64, id: u64, call: linux_vm::Call) -> u64 {
             assert!(matches!(call, linux_vm::Call::Munmap { .. }));
             let owner = v.owner_binding;
             let targets = v.execution.generations();
             let mut fence = None;
-            for _ in 0..=MAX_PAGES {
+            let turns = v.states.len() + v.tables.paths.len() + 2;
+            for _ in 0..turns {
                 let before = v.states.len();
+                let paths = v.tables.paths.len();
+                let retired = v.pending_unmap.is_some_and(|pending| pending.data_retired);
                 let active = v.active_pages();
                 let receipts = v.used;
-                match v.linux_vm(SPACE, 123, id, call).unwrap() {
+                match v.linux_vm(SPACE, deadline, id, call).unwrap() {
                     linux::Outcome::Complete(value) => return value,
                     linux::Outcome::Refused(error) => panic!("unmap refused: {error:?}"),
                     linux::Outcome::Pending => {
-                        assert_eq!(before - v.states.len(), 1,
-                            "unmap Pending must finish one data row, not spin or drain a batch");
                         let pending = v.pending_unmap.unwrap();
+                        let data_progress = before - v.states.len();
+                        let path_progress = paths - v.tables.paths.len();
+                        let phase_progress = !retired && pending.data_retired;
+                        assert!(matches!((data_progress, path_progress, phase_progress),
+                            (1, 0, false) | (0, 1, false) | (0, 0, true)),
+                            "Pending must finish one data row, one table path, or the prune phase");
                         assert_eq!(pending.receipt.id, id);
                         assert!(pending.receipt.operation == Operation::Linux(call));
                         assert_eq!(*fence.get_or_insert(pending.fence), pending.fence);
                         assert_eq!(v.execution.frozen_request(), Some(pending.fence));
                         assert_eq!(v.execution.generations(), targets);
                         assert_eq!(v.owner_binding, owner);
-                        assert!(!pending.data_retired);
                         assert_eq!(v.active_pages(), active, "Pending published the VA hole");
                         assert_eq!(v.used, receipts, "Pending published a completion receipt");
                         LEDGER.with(|ledger| assert!(ledger.try_borrow_mut().is_ok()));
@@ -1504,7 +1523,7 @@ mod production {
                     }
                 }
             }
-            panic!("unmap exceeded its finite sparse-row continuation bound");
+            panic!("unmap exceeded its finite data/table/phase continuation bound");
         }
 
         #[test]
@@ -1552,11 +1571,23 @@ mod production {
             assert_eq!(v.execution.frozen_request(), Some(pending.fence));
             assert_eq!((v.active_pages(), v.used), (2, 1));
             EFFECTS.with(|e| { let e = e.borrow(); assert_eq!(e.reclaimed.len(), 2); assert_eq!(e.prunes, 0); });
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "one settled table path must yield before the prune phase completes");
+            assert!(!v.pending_unmap.unwrap().data_retired);
+            assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+            assert_eq!((v.active_pages(), v.used), (2, 1));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "completed prune must yield before backing release and receipt publication");
+            assert!(v.pending_unmap.unwrap().data_retired);
+            assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+            assert_eq!((v.active_pages(), v.used), (2, 1));
+            LEDGER.with(|l| assert!(l.try_borrow_mut().is_ok()));
+            TRANSITIONS.with(|t| assert!(t.try_borrow_mut().is_ok()));
             assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
             assert!(v.pending_unmap.is_none());
             assert_eq!(v.execution.frozen_request(), None);
             assert_eq!((v.active_pages(), v.used), (0, 2));
-            EFFECTS.with(|e| { let e = e.borrow(); assert_eq!(e.reclaimed.len(), 2); assert_eq!(e.prunes, 1); });
+            EFFECTS.with(|e| { let e = e.borrow(); assert_eq!(e.reclaimed.len(), 2); assert_eq!(e.prunes, 2); });
             let effects = EFFECTS.with(|e| e.borrow().timeline.clone());
             assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
             assert_eq!(EFFECTS.with(|e| e.borrow().timeline.clone()), effects);
@@ -1594,7 +1625,7 @@ mod production {
             assert_eq!(EFFECTS.with(|e| e.borrow().timeline.clone()), effects);
             assert_eq!(v.linux_vm(SPACE, 200, 2, call), Ok(linux::Outcome::Pending));
             assert!(v.states.is_empty());
-            assert_eq!(complete(v.linux_vm(SPACE, 200, 2, call)), 0);
+            assert_eq!(finish_unmap_before(&mut v, 200, 2, call), 0);
             assert!(v.pending_unmap.is_none());
             assert_eq!(v.active_pages(), 0);
         }
@@ -1613,7 +1644,7 @@ mod production {
             EFFECTS.with(|e| { let e = e.borrow(); assert!(e.reclaimed.is_empty()); assert_eq!(e.prunes, 0); });
             assert_eq!(v.linux_vm(SPACE, 200, 2, call), Ok(linux::Outcome::Pending));
             assert!(v.states.is_empty());
-            assert_eq!(complete(v.linux_vm(SPACE, 200, 2, call)), 0);
+            assert_eq!(finish_unmap_before(&mut v, 200, 2, call), 0);
         }
 
         #[test]
@@ -1635,7 +1666,7 @@ mod production {
             with_business_ledger(|l| l.release_ref(frame, Reference::Share, |_| Ok(()))).unwrap();
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
             assert!(v.states.is_empty());
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert_eq!(finish_unmap(&mut v, 2, call), 0);
             EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed, [frame]));
         }
 

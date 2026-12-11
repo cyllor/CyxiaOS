@@ -7,6 +7,9 @@
 
 use cyxia_contracts::user_layout::ImageProfile;
 
+#[cfg(feature = "linux-elf")]
+pub mod paged;
+
 /// Compatibility constants for the legacy 16-MiB image window.
 pub const IMAGE_BASE: u64 = ImageProfile::Legacy.layout().image_base;
 pub const IMAGE_END: u64 = ImageProfile::Legacy.layout().image_end;
@@ -809,6 +812,87 @@ pub struct DynamicPair<'a, P = ImageProfile> {
 }
 
 #[cfg(feature = "linux-elf")]
+mod dynamic_image_sealed {
+    pub trait Sealed {}
+    impl<P> Sealed for super::Plan<'_, P> {}
+    impl<P> Sealed for super::paged::Plan<P> {}
+}
+
+/// Metadata shared by the borrowed and paged dynamic loaders. The sealed trait
+/// limits implementations to these plan types; it is not an authentication
+/// proof. Trusted callers must preserve the borrowed plan's validated public
+/// fields. No resource, mapping or execution rights are conveyed.
+#[cfg(feature = "linux-elf")]
+pub trait DynamicImage: dynamic_image_sealed::Sealed {
+    type Profile: Copy + Into<Region>;
+    fn abi(&self) -> crate::ImageAbi;
+    fn profile(&self) -> Self::Profile;
+    fn entry(&self) -> u64;
+    fn phdr_address(&self) -> u64;
+    fn phnum(&self) -> u16;
+    fn load_bias(&self) -> u64;
+    fn load_regions(&self) -> impl Iterator<Item = Region>;
+}
+
+#[cfg(feature = "linux-elf")]
+impl<P: Copy + Into<Region>> DynamicImage for Plan<'_, P> {
+    type Profile = P;
+    fn abi(&self) -> crate::ImageAbi {
+        self.abi
+    }
+    fn profile(&self) -> P {
+        self.profile
+    }
+    fn entry(&self) -> u64 {
+        self.entry
+    }
+    fn phdr_address(&self) -> u64 {
+        self.phdr_address
+    }
+    fn phnum(&self) -> u16 {
+        self.phnum
+    }
+    fn load_bias(&self) -> u64 {
+        self.load_bias
+    }
+    fn load_regions(&self) -> impl Iterator<Item = Region> {
+        self.loads().map(|load| Region {
+            address: load.address,
+            size: load.memory_size,
+        })
+    }
+}
+
+#[cfg(feature = "linux-elf")]
+impl<P: Copy + Into<Region>> DynamicImage for paged::Plan<P> {
+    type Profile = P;
+    fn abi(&self) -> crate::ImageAbi {
+        self.abi()
+    }
+    fn profile(&self) -> P {
+        self.profile()
+    }
+    fn entry(&self) -> u64 {
+        self.entry()
+    }
+    fn phdr_address(&self) -> u64 {
+        self.phdr_address()
+    }
+    fn phnum(&self) -> u16 {
+        self.phnum()
+    }
+    fn load_bias(&self) -> u64 {
+        self.load_bias()
+    }
+    fn load_regions(&self) -> impl Iterator<Item = Region> {
+        self.loads().map(|load| Region {
+            address: load.address,
+            size: load.memory_size,
+        })
+    }
+}
+
+#[cfg(feature = "linux-elf")]
 #[derive(Clone, Copy)]
 enum DynamicRole {
     Executable,
@@ -897,13 +981,13 @@ pub fn parse_dynamic_pair_at<'a, P: Copy + Into<Region>>(
 /// Page-granular disjointness of two validated plans (loads only; headers and
 /// TLS templates are file-backed inside LOADs or metadata).
 #[cfg(feature = "linux-elf")]
-pub fn plans_disjoint<A, B>(a: &Plan<'_, A>, b: &Plan<'_, B>) -> bool {
-    a.loads().all(|x| {
-        b.loads().all(|y| {
+pub fn plans_disjoint(a: &impl DynamicImage, b: &impl DynamicImage) -> bool {
+    a.load_regions().all(|x| {
+        b.load_regions().all(|y| {
             let xs = x.address & !(PAGE_SIZE - 1);
-            let xe = (x.address + x.memory_size).next_multiple_of(PAGE_SIZE);
+            let xe = (x.address + x.size).next_multiple_of(PAGE_SIZE);
             let ys = y.address & !(PAGE_SIZE - 1);
-            let ye = (y.address + y.memory_size).next_multiple_of(PAGE_SIZE);
+            let ye = (y.address + y.size).next_multiple_of(PAGE_SIZE);
             xe <= ys || ye <= xs
         })
     })
@@ -912,7 +996,7 @@ pub fn plans_disjoint<A, B>(a: &Plan<'_, A>, b: &Plan<'_, B>) -> bool {
 /// Page-granular disjointness of an auxiliary region (e.g. the mapped vDSO)
 /// from a validated plan. Overflowing regions are never disjoint.
 #[cfg(feature = "linux-elf")]
-pub fn region_disjoint_from_plan<P>(region: Region, plan: &Plan<'_, P>) -> bool {
+pub fn region_disjoint_from_plan(region: Region, plan: &impl DynamicImage) -> bool {
     let Some(re) = region
         .address
         .checked_add(region.size)
@@ -922,9 +1006,9 @@ pub fn region_disjoint_from_plan<P>(region: Region, plan: &Plan<'_, P>) -> bool 
     };
     let rs = region.address & !(PAGE_SIZE - 1);
     let re = re & !(PAGE_SIZE - 1);
-    plan.loads().all(|load| {
+    plan.load_regions().all(|load| {
         let ls = load.address & !(PAGE_SIZE - 1);
-        let le = (load.address + load.memory_size).next_multiple_of(PAGE_SIZE);
+        let le = (load.address + load.size).next_multiple_of(PAGE_SIZE);
         re <= ls || le <= rs
     })
 }

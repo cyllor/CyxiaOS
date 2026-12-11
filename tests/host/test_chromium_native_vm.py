@@ -371,6 +371,16 @@ class ChromiumNativeVmTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("partial data cleanup must not release Mapping/Pin twice", result.stdout + result.stderr)
 
+    def test_negative_control_unmap_prune_and_finalize_same_turn_is_detected(self):
+        source = harness_source()
+        original = "if bounded && pending.offsets.iter().any(Option::is_some) {"
+        self.assertEqual(source.count(original), 1)
+        result = execute(source.replace(original, "if false {"),
+                         "negative-unmap-prune-finalize-same-turn", ("--exact",
+                         "production::tests::linux_unmap_one_data_page_per_turn_keeps_fence_hole_and_exact_replay"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("completed prune must yield before backing release and receipt publication", result.stdout + result.stderr)
+
     def test_negative_control_unmap_expired_continuation_is_detected(self):
         source = harness_source()
         original = "let expired = || bounded && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);"

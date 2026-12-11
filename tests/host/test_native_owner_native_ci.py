@@ -725,6 +725,32 @@ class NativeChildFailureDiagnosticTests(unittest.TestCase):
         self.assertEqual(captured, {"runtime": bytes(128)})
         self.assertIn("child-failure-diagnostic", errors)
 
+    def test_parallel_collects_first_child_failure_without_changing_any_native_verdict(self):
+        workload = ci.NativeWorkload("runtime-parallel")
+        self.assertIn("child-failure-diagnostic", workload.optional_observation_reports)
+        self.assertEqual(workload.extra_reports["child-failure-diagnostic"],
+                         ("V0303_NATIVE_CHILD_FAILURE_DIAGNOSTIC", 256))
+        protected = workload.verify_report(report_bytes(syscalls=4, request_id=4))
+        runtime = dict(zip(ci.RUNTIME_FIELDS, (
+            ci.RUNTIME_MAGIC, 1, 4, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0), strict=True))
+        parallel = dict(zip(ci.PARALLEL_FIELDS, (
+            ci.PARALLEL_MAGIC, 1, 12, 2, 1, 12, 7, 0, 0, 0, 0, 0), strict=True))
+        def captures(runtime_row=runtime, parallel_row=parallel):
+            return {"runtime": struct.pack("<16Q", *(runtime_row[key] for key in ci.RUNTIME_FIELDS)),
+                    "parallel": struct.pack("<12Q", *(parallel_row[key] for key in ci.PARALLEL_FIELDS)),
+                    **jit_captures(execution_seen_mask=12, last_publication_ack_mask=12)}
+        baseline = workload.verify_extra(captures(), protected)
+        for raw in (None, bytes(256), self.diagnostic(), self.diagnostic(sequence_end=4), b"bad"):
+            extra = {} if raw is None else {"child-failure-diagnostic": raw}
+            self.assertEqual(workload.verify_extra({**captures(), **extra}, protected), baseline)
+            observation = workload.observations(extra)["child_failure"]
+            self.assertFalse(observation["authoritative"])
+            for invalid in (captures({**runtime, "retired_children": 0}),
+                            captures(parallel_row={**parallel, "overlaps": 0}),
+                            {**captures(), **jit_captures(execution_seen_mask=4, last_publication_ack_mask=4)}):
+                with self.subTest(raw=raw, invalid=invalid), self.assertRaises(ValueError):
+                    workload.verify_extra({**invalid, **extra}, protected)
+
 
 class NativeWaitDiagnosticTests(unittest.TestCase):
     def diagnostic(self, **changes):

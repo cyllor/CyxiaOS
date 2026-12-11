@@ -1722,11 +1722,25 @@ impl Vm<'_> {
                 // retired. Outstanding eager commitments elsewhere retain their
                 // actual page paths even when no data PTE is present yet.
                 let (retained, count) = self.retained_table_pages();
-                self.tables
-                    .prune_empty(ledger, &mut self.table_budget, &retained[..count])?;
+                if bounded {
+                    self.tables.prune_empty_step(
+                        ledger, &mut self.table_budget, &retained[..count],
+                    )?;
+                } else {
+                    self.tables
+                        .prune_empty(ledger, &mut self.table_budget, &retained[..count])?;
+                }
                 self.header.pending_unmap.as_mut().unwrap().data_retired = true;
                 #[cfg(feature = "v0303-linux-process-trial")]
                 diagnostic.pruned();
+                if bounded && pending.offsets.iter().any(Option::is_some) {
+                    // The checked no-work scan completes the data/table phase.
+                    // Drop both metadata borrows before backing/finalization;
+                    // the same request and closed fence remain in Pending.
+                    // A no-data reservation still completes without an extra
+                    // continuation because it has no physical cleanup offsets.
+                    return Err(SvcError::Busy);
+                }
             }
             if pending.remaining.active_pages() == 0 {
                 if let Some(lease) = (*self.regions.backing(index)) {
