@@ -50,16 +50,22 @@ bool Initialize(Message& message, Operation operation) noexcept {
 
 constexpr std::size_t kWordBytes = sizeof(Message::value_type);
 constexpr std::size_t kDigestOffset = 9 * kWordBytes;
+constexpr std::size_t kDescriptorWords = 4;
 static_assert(kDigestOffset + sizeof(RuntimeIdentity::manifest_sha256) == 13 * kWordBytes);
 static_assert(kPayload % kWordBytes == 0);
-static_assert(kMaxDescriptors <= (kBytes - kPayload) / (4 * kWordBytes));
+static_assert(kMaxDescriptors <= (kBytes - kPayload) / (kDescriptorWords * kWordBytes));
 
-// The native owner reads little-endian words. The digest has a fixed extent
-// and LaunchChild checks the space for each argument including its terminator.
-void StoreByte(Message& message, std::size_t offset, std::uint8_t byte) noexcept {
-  auto& word = message[offset / kWordBytes];
+// The native owner reads little-endian words.
+void StoreByte(std::uint64_t& word, std::size_t offset, std::uint8_t byte) noexcept {
   const auto shift = 8 * (offset % kWordBytes);
   word = (word & ~(std::uint64_t{0xff} << shift)) | (std::uint64_t{byte} << shift);
+}
+
+bool AppendByte(Message& message, std::size_t& offset, std::uint8_t byte) noexcept {
+  const auto index = offset / kWordBytes;
+  if (index >= message.size()) return false;
+  StoreByte(message[index], offset++, byte);
+  return true;
 }
 
 std::uint64_t PackU32(std::uint32_t low, std::uint32_t high) noexcept {
@@ -71,8 +77,10 @@ void StoreSession(Message& message, const OwnerSession& session) noexcept {
   message[6] = session.session_id; message[7] = session.authority_generation;
   message[8] = session.runtime.generation;
   const auto& digest = session.runtime.manifest_sha256;
-  for (std::size_t i = 0; i < digest.size(); ++i)
-    StoreByte(message, kDigestOffset + i, digest[i]);
+  for (std::size_t i = 0; i < digest.size(); ++i) {
+    const auto offset = kDigestOffset + i;
+    StoreByte(message[offset / kWordBytes], offset, digest[i]);
+  }
 }
 OwnerSession ReadSession(const Message& message) noexcept {
   OwnerSession session{};
@@ -191,6 +199,7 @@ class NativeRuntimeOwner final : public RuntimeOwner {
     message[25] = static_cast<std::uint64_t>(request.kind);
     std::size_t word = kPayload / kWordBytes;
     for (const auto& fd : request.descriptors) {
+      if (word > message.size() - kDescriptorWords) return {Status::kCapacity, -1};
       message[word++] = PackU32(static_cast<std::uint32_t>(fd.source), fd.destination);
       message[word++] = PackU32(static_cast<std::uint32_t>(fd.kind), fd.whole_file ? 1U : 0U);
       message[word++] = static_cast<std::uint64_t>(fd.region_offset);
@@ -200,8 +209,10 @@ class NativeRuntimeOwner final : public RuntimeOwner {
     for (const auto& arg : request.arguments) {
       if (arg.find('\0') != std::string::npos) return {Status::kInvalid, -1};
       if (arg.size() >= kBytes - offset) return {Status::kCapacity, -1};
-      for (char byte : arg) StoreByte(message, offset++, static_cast<std::uint8_t>(byte));
-      StoreByte(message, offset++, 0);
+      for (char byte : arg) {
+        if (!AppendByte(message, offset, static_cast<std::uint8_t>(byte))) return {Status::kCapacity, -1};
+      }
+      if (!AppendByte(message, offset, 0)) return {Status::kCapacity, -1};
     }
     message[15] = offset - kPayload;
     const auto completion = Call(message, &parent, request.kind == LaunchKind::kZygoteFork);
