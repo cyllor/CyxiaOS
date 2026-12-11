@@ -59,6 +59,8 @@ pub(super) fn vm_ledger_context() -> bool {
 }
 #[cfg(cyxia_business_task_services)]
 pub(in super::super) const VM_TLB_IRQ: u32 = task_services::tlb_requests::IRQ;
+#[cfg(all(cyxia_business_task_services, feature = "v0303-native-owner-trial"))]
+pub(in super::super) const VM_STOP_IRQ: u32 = task_services::stop_requests::IRQ;
 #[cfg(cyxia_business_task_services)]
 pub(in super::super) fn register_vm_tlb_cpu(gic: &cyxia_driver_gicv2::Gic, slot: usize) {
     // The bounded VM profile supports four execution targets. Other platform
@@ -67,6 +69,8 @@ pub(in super::super) fn register_vm_tlb_cpu(gic: &cyxia_driver_gicv2::Gic, slot:
         return;
     }
     task_services::tlb_requests::register_cpu(gic, slot).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    #[cfg(feature = "v0303-native-owner-trial")]
+    task_services::stop_requests::register_cpu(gic, slot).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
 }
 #[cfg(cyxia_business_task_services)]
 pub(in super::super) fn handle_vm_tlb_irq(slot: usize) {
@@ -74,6 +78,11 @@ pub(in super::super) fn handle_vm_tlb_irq(slot: usize) {
         fatal(BUSINESS_FAULT);
     }
     task_services::tlb_requests::service_current();
+}
+#[cfg(all(cyxia_business_task_services, feature = "v0303-native-owner-trial"))]
+pub(in super::super) fn handle_vm_stop_irq(slot: usize) {
+    if cpu::registered_slot() != Some(slot) { fatal(BUSINESS_FAULT); }
+    task_services::stop_requests::service_current();
 }
 #[cfg(cyxia_business_task_services)]
 fn vm_tlb_gic() -> &'static cyxia_driver_gicv2::Gic {
@@ -221,7 +230,8 @@ pub(super) fn is_staged_epoch(epoch: u64) -> bool {
 
 #[cfg(cyxia_business_task_services)]
 pub(super) fn is_group_child_identity(slot: usize, actor: Identity) -> bool {
-    slot == GROUP_CPU
+    (slot == GROUP_CPU
+        || (cfg!(feature = "v0303-group-parallel-trial") && slot == GROUP_CPU + 1))
         && PUBLISHED.load(Ordering::Acquire) == actor.generation
         && task_services::is_child(actor)
 }
@@ -453,7 +463,11 @@ fn stage_isolated_pie(
     args: &[u8],
     binding: fixed_tables::Binding,
 ) -> Result<(user::Context, fixed_tables::Root), Error> {
-    stage_pie_with_stack(storage, package, digest, layout, args, binding, false)
+    stage_pie_with_stack(
+        storage, package, digest, layout, args, binding, false,
+        #[cfg(feature = "v0303-native-owner-trial")]
+        None,
+    )
 }
 
 fn stage_pie_with_stack(
@@ -464,6 +478,8 @@ fn stage_pie_with_stack(
     args: &[u8],
     binding: fixed_tables::Binding,
     linux_stack: bool,
+    #[cfg(feature = "v0303-native-owner-trial")]
+    owner_profile: Option<cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime>,
 ) -> Result<(user::Context, fixed_tables::Root), Error> {
     if linux_stack && !cfg!(feature = "v0303-linux-process-trial") {
         return Err(Error::Denied);
@@ -483,12 +499,30 @@ fn stage_pie_with_stack(
     let input = scratch.get_mut(..package.len()).ok_or(Error::Invalid)?;
     input.copy_from_slice(package);
     let result = (|| {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        let pie = if let Some(profile) = owner_profile {
+            if !linux_stack || profile.package_digest() != digest {
+                return Err(Error::Denied);
+            }
+            PieImage::parse_verified_native_owner(input, digest, profile.execution_model())?
+        } else {
+            PieImage::parse_verified(input, digest)?
+        };
+        #[cfg(not(feature = "v0303-native-owner-trial"))]
         let pie = PieImage::parse_verified(input, digest)?;
         // This profile only accepts statically self-relative packages. No
         // unbound relocations, dynamic symbols or loaders are consumed.
         let mut flags = [0u32; IMAGE_BYTES / PAGE];
         // SAFETY: CPU0 has the only access to this unpublished record.
         let image = unsafe { &mut *addr_of_mut!((*storage).image) };
+        #[cfg(feature = "v0303-native-owner-trial")]
+        pie.stage_native_owner_image(
+            image,
+            layout.image,
+            layout.image,
+            layout.image + IMAGE_BYTES as u64,
+        )?;
+        #[cfg(not(feature = "v0303-native-owner-trial"))]
         pie.stage_private_image(
             image,
             layout.image,
@@ -514,6 +548,13 @@ fn stage_pie_with_stack(
             // or vDSO. Linux argc/argv/envp/auxv are on the aligned EL0 stack;
             // native capability bootstrap bytes are never exposed to it.
             stack.fill(0);
+            #[cfg(feature = "v0303-native-owner-trial")]
+            {
+                context.tpidr_el0 = pie.initialize_native_tls(
+                    stack,
+                    layout.stack_top - ROLE_STACK_BYTES as u64,
+                )?;
+            }
             let words = [0u64, 0, 0, 6, PAGE as u64, 9, context.pc, 0, 0, 0];
             let start = stack
                 .len()
@@ -638,6 +679,8 @@ pub(super) fn prepare(
             &[],
             binding,
             true,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            Some(package.grant.native_owner_profile()),
         )?
     } else {
         stage_package(storage, package, addresses, args, binding)?
@@ -693,8 +736,24 @@ pub(super) fn prepare(
         budget_ns
     };
     #[cfg(cyxia_business_task_services)]
-    let budget_ns = if slot == GROUP_CPU {
-        budget_ns - package.grant.child_budget_ns
+    let budget_ns = if slot == GROUP_CPU
+        || (cfg!(feature = "v0303-group-parallel-trial") && slot == GROUP_CPU + 1)
+    {
+        // Every non-root arena context is admitted on CPU3. Leave room for
+        // the signed finite context inventory before promising this worker's
+        // share; one child reserve would strand the next live descendant.
+        // CPU2 retains its original reserve for the independent-child path.
+        let child_slots = 1u64;
+        #[cfg(feature = "v0303-group-arena-trial")]
+        let child_slots = if slot == GROUP_CPU + 1 {
+            u64::from(package.grant.native_owner_profile().max_contexts()
+                .checked_sub(1).ok_or(Error::Invalid)?)
+        } else {
+            child_slots
+        };
+        let child_reserve = package.grant.child_budget_ns.checked_mul(child_slots)
+            .ok_or(Error::Exhausted)?;
+        budget_ns.checked_sub(child_reserve).ok_or(Error::Exhausted)?
     } else {
         budget_ns
     };
@@ -728,7 +787,17 @@ pub(super) fn prepare(
     })
     .ok_or(Error::Busy)?
     .map_err(|_| Error::Denied)?;
-    // SAFETY: CPU0 is the only writer before the epoch is opened.
+    publish_prepared_context(slot, bit, context, tables)
+}
+
+fn publish_prepared_context(
+    slot: usize,
+    bit: u64,
+    context: user::Context,
+    tables: fixed_tables::Root,
+) -> Result<(), Error> {
+    // SAFETY: CPU0 is the only writer before the epoch is opened. D01
+    // admission succeeded before this initialized context is transferred.
     unsafe {
         addr_of_mut!(CONTEXTS)
             .cast::<user::Context>()
@@ -739,6 +808,10 @@ pub(super) fn prepare(
             .add(slot - 1)
             .write(Some(tables));
     };
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if slot == GROUP_CPU {
+        task_services::install_prepared_root_context()?;
+    }
     PREPARED.fetch_or(bit, Ordering::Release);
     Ok(())
 }
@@ -887,6 +960,45 @@ pub(super) fn close() {
 
 pub(super) fn progress() -> [u64; BUSINESS_CORES] {
     core::array::from_fn(|i| TURNS[i].load(Ordering::Acquire))
+}
+
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn arena_recovery_pending() -> bool {
+    task_services::parallel::recovery_pending(PUBLISHED.load(Ordering::Acquire))
+}
+
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn arena_recovery_step(
+    deadline: u64, checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+) -> Result<bool, SvcError> {
+    if cpu::registered_slot() != Some(0) { return Err(SvcError::Unauthorized); }
+    let epoch = PUBLISHED.load(Ordering::Acquire);
+    if !task_services::parallel::recovery_pending(epoch) { return Ok(false); }
+    checkpoint()?;
+    let token = Token { generation: epoch, plane: Plane::Business };
+    // CPU0 remains the unique configuration writer. Closing a gate retains
+    // its active permit through the real architectural return and settlement.
+    for gate in &GATES[GROUP_CPU..=GROUP_CPU + 1] {
+        match gate.close(token) {
+            Ok(()) => (),
+            Err(Error::Busy) => return Ok(false),
+            Err(_) => return Err(SvcError::Stale),
+        }
+    }
+    task_services::parallel::recover_retirement(epoch, deadline, &mut || {
+        checkpoint()?;
+        if !GATES[GROUP_CPU..=GROUP_CPU + 1].iter().all(|gate| gate.quiescent()) {
+            return Ok(false);
+        }
+        Ok(try_scheduler(|scheduler| {
+            scheduler.active(GROUP_CPU).is_none() && scheduler.active(GROUP_CPU + 1).is_none()
+        }) == Some(true))
+    })
+}
+
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn arena_recovery_complete() {
+    task_services::parallel::complete_retirement(PUBLISHED.load(Ordering::Acquire));
 }
 
 pub(crate) fn verify_captured_root(slot: usize) {
@@ -1055,6 +1167,18 @@ fn invalidate_local_user_asid(asid: u16) {
     }
 }
 
+fn remove_retiring_worker(slot: usize, task: ObjectKey) -> Option<Result<(), cyxia_prototype::domains::Error>> {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if slot == GROUP_CPU && task_services::parallel::root_retirement_complete(task) {
+        // The arena already removed this exact actor after its real Dispatch
+        // settled. Its terminal proof, not a scheduler Stale error, discharges
+        // this worker's duplicate removal obligation.
+        return Some(Ok(()));
+    }
+    let _ = slot;
+    try_scheduler(|scheduler| scheduler.remove(task))
+}
+
 fn retire(
     slot: usize,
     task: ObjectKey,
@@ -1062,6 +1186,14 @@ fn retire(
     context: &mut user::Context,
     #[cfg(cyxia_business_task_services)] group: &mut Option<&mut task_services::Group>,
 ) -> ! {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if slot == GROUP_CPU + 1 {
+        // This executor also owns every admitted arena child. Publish the
+        // independent drain before clearing only its unrelated fixed worker.
+        task_services::parallel::request_retirement(task.generation);
+    }
+    #[cfg(feature = "v0303-group-parallel-trial")]
+    if slot == GROUP_CPU { task_services::parallel::retire(task.generation); }
     #[cfg(cyxia_file_owner_package)]
     file_owner::retire(slot, task.generation);
     #[cfg(cyxia_business_task_services)]
@@ -1089,15 +1221,27 @@ fn retire(
     ) {
         fatal(BUSINESS_FAULT);
     }
+    #[cfg(feature = "v0303-group-parallel-trial")]
+    if slot == GROUP_CPU {
+        task_services::parallel::clear_parent_root(
+            Identity { id: task.id, generation: task.generation },
+            tables,
+        );
+    } else {
+        clear_fixed_root(tables);
+    }
+    #[cfg(not(feature = "v0303-group-parallel-trial"))]
     clear_fixed_root(tables);
     *context = user::Context::empty();
     loop {
-        if let Some(result) = try_scheduler(|scheduler| scheduler.remove(task)) {
+        if let Some(result) = remove_retiring_worker(slot, task) {
             if result.is_ok() {
                 #[cfg(feature = "v0303-linux-process-trial")]
                 if let Some(group) = group {
                     group.finish_linux_retirement();
                 }
+                #[cfg(feature = "v0303-group-parallel-trial")]
+                if slot == GROUP_CPU { task_services::parallel::retirement_complete(task.generation); }
                 RETIRED.fetch_or(1 << slot, Ordering::Release);
             }
             break;
@@ -1163,12 +1307,18 @@ fn enter_tracked(
         fatal(BUSINESS_FAULT);
     }
     #[cfg(cyxia_business_task_services)]
-    if legacy
-        && task_services::owner_context::registered_root(tables.address(), u16::from(tables.asid()))
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT))
-            .is_some()
-    {
-        fatal(BUSINESS_FAULT);
+    if legacy {
+        match task_services::owner_context::registered_root(
+            tables.address(),
+            u16::from(tables.asid()),
+        ) {
+            Ok(None) => {}
+            // An unrelated runtime registration may hold its bounded writer
+            // gate. Nothing has entered EL0 or changed the entry mailboxes:
+            // settle this turn and repeat every check on a later dispatch.
+            Err(SvcError::Busy) => return None,
+            Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),
+        }
     }
     if !is_live_epoch(tables.epoch()) {
         return None;
@@ -1222,6 +1372,10 @@ fn enter_tracked(
     if let Some(group) = owner {
         group
             .observe_owner_stopped(context)
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        #[cfg(feature = "v0303-native-owner-trial")]
+        group
+            .acknowledge_stop_capture(context, root_asid)
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     }
     Some(Stopped {
@@ -1298,6 +1452,12 @@ pub(crate) fn worker(slot: usize) -> ! {
     let exec = signed_exec_trap::Execution::configure().unwrap_or_else(|| fatal(BUSINESS_FAULT));
     let mut sleeping_until = None;
     loop {
+        #[cfg(feature = "v0303-group-arena-trial")]
+        if (slot == GROUP_CPU || slot == GROUP_CPU + 1)
+            && task_services::parallel::retirement_requested(epoch)
+        {
+            retire(slot, thread, storage, context, &mut group);
+        }
         if EPOCH.load(Ordering::Acquire) != epoch {
             retire(
                 slot,
@@ -1312,6 +1472,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         if let Some(group) = group.as_mut() {
             group.wake();
         }
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        task_services::parallel::wake(epoch);
         #[cfg(cyxia_file_owner_package)]
         file_owner::wake(slot, epoch);
         let start_ns = now_ns();
@@ -1402,6 +1564,72 @@ pub(crate) fn worker(slot: usize) -> ! {
             poll_later();
             continue;
         };
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        if task_services::parallel::owns(dispatch.thread) {
+            let margin = TASK_SERVICE_EXIT_MARGIN_NS;
+            let remaining = dispatch.reserved_ns.saturating_sub(margin)
+                .saturating_sub(timer::cpu_elapsed_ns(started));
+            let now = now_ns();
+            let latest = (dispatch.started_ns - dispatch.started_ns % WINDOW_NS)
+                .saturating_add(WINDOW_NS).saturating_sub(margin);
+            let wall = remaining.min(latest.saturating_sub(now));
+            let deadline_ns = now.saturating_add(wall);
+            let deadline = u64::try_from(u128::from(deadline_ns) * u128::from(timer::frequency()) / 1_000_000_000)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            let turn = if wall != 0 && is_live_epoch(epoch) {
+                task_services::parallel::drive(slot, dispatch.thread, context, &mut sleeping_until,
+                    exec, deadline, deadline_ns)
+            } else {
+                task_services::parallel::Turn { state: RunState::Runnable, code: 0, entered: false, continued: false }
+            };
+            let (settled, cost, finished) = loop {
+                if let Some(result) = try_scheduler(|scheduler| {
+                    let cost = timer::cpu_elapsed_ns(started);
+                    let finished = now_ns();
+                    let settled = scheduler.settle_dispatch(dispatch, cost, turn.state, finished, turn.entered);
+                    #[cfg(feature = "v0303-group-arena-trial")]
+                    if settled.is_err() {
+                        // A peer may remove this last Context as soon as the
+                        // scheduler unlocks. Latch failure and close custody
+                        // first; this handoff performs scalar atomics only.
+                        task_services::parallel::request_retirement(epoch);
+                    }
+                    (settled, cost, finished)
+                }) { break result; }
+                poll_later();
+            };
+            drop(permit);
+            let parent = dispatch.thread == self::thread(GROUP_CPU, epoch);
+            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            task_services::parallel::observe_child_dispatch(dispatch.thread, slot,
+                dispatch.reserved_ns, cost, finished, settled, turn.continued, turn.entered,
+                dispatch.started_ns, dispatch.window);
+            task_services::parallel::observe(dispatch.thread, dispatch.reserved_ns, cost, finished, settled.is_ok(), turn.continued);
+            if settled.is_err() {
+                #[cfg(feature = "v0303-group-arena-trial")]
+                {
+                    // The failed settlement already published the independent
+                    // recovery request before releasing Scheduler ownership.
+                    continue;
+                }
+                #[cfg(not(feature = "v0303-group-arena-trial"))]
+                if !parent {
+                    task_services::parallel::retire_child(dispatch.thread, 125);
+                    continue;
+                }
+                #[cfg(not(feature = "v0303-group-arena-trial"))]
+                retire(slot, thread, storage, context, &mut group);
+            }
+            if parent && turn.entered {
+                let _ = TURNS[index].fetch_update(Ordering::Release, Ordering::Relaxed, |turns| turns.checked_add(1));
+            }
+            if turn.state == RunState::Exited {
+                #[cfg(not(feature = "v0303-group-arena-trial"))]
+                if parent { retire(slot, thread, storage, context, &mut group); }
+                task_services::parallel::retire_child(dispatch.thread, turn.code);
+            }
+            continue;
+        }
         #[cfg(cyxia_resident_net)]
         if dispatch.thread == network_worker::thread(epoch) {
             let state = network_worker::advance(dispatch, started);

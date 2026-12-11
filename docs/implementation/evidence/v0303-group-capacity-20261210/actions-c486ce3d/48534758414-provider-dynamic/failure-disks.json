@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "disks": [
+    {
+      "path": "trial/fixture/seed.raw",
+      "bytes": 536870912,
+      "sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "gzip_path": "trial/fixture/seed.raw.gz",
+      "gzip_bytes": 2346176
+    },
+    {
+      "path": "trial/guest/disposable.raw",
+      "bytes": 536870912,
+      "sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "gzip_path": "trial/guest/disposable.raw.gz",
+      "gzip_bytes": 2346176
+    }
+  ]
+}

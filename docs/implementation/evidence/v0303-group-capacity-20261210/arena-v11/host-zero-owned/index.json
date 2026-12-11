@@ -1,0 +1,190 @@
+{
+  "source_directory": "/tmp/cyx-zero-owned-evidence-v2",
+  "files": [
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/cargo-build.jsonl",
+      "relative_path": "cargo-build.jsonl",
+      "bytes": 25320,
+      "sha256": "8695badb8942b0be020a401b79c336d485ea8378cb76e174ac327e0ea286d8f0",
+      "stored": "host-zero-owned/cargo-build.jsonl.gz",
+      "stored_bytes": 2407,
+      "stored_sha256": "1a768f2e1ab046c9d814ef99b116592d4376e15465127e4538cb3b2cc1c61944",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/cargo-build.log",
+      "relative_path": "cargo-build.log",
+      "bytes": 70,
+      "sha256": "3df0ddd1eac663dce109060ba547acb49909a75f53d4b5a2b4b3042fe1c615ae",
+      "stored": "host-zero-owned/cargo-build.log.gz",
+      "stored_bytes": 89,
+      "stored_sha256": "e26e63a7cb3a71ab3114b026dde5d671b6c0904640190a6fb507187a9f341770",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/dependencies.json",
+      "relative_path": "dependencies.json",
+      "bytes": 1642,
+      "sha256": "107b44eb866ffec8bebc35ec5846a097cf4114a30eb842394733617b51cb6074",
+      "stored": "host-zero-owned/dependencies.json.gz",
+      "stored_bytes": 742,
+      "stored_sha256": "fb3962d28044c5f846e3529a2b8f053915d49bbf63a85e7e182b8aae41b4bc95",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned/actual_fixed_tables.rs",
+      "relative_path": "zero-owned/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "stored": "host-zero-owned/zero-owned/actual_fixed_tables.rs.gz",
+      "stored_bytes": 7805,
+      "stored_sha256": "c4f4f98b9cc555f29c0db0b38662498c993b25af826bbddc10a97878ee6cc9ba",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned/actual_tables.rs",
+      "relative_path": "zero-owned/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "stored": "host-zero-owned/zero-owned/actual_tables.rs.gz",
+      "stored_bytes": 10042,
+      "stored_sha256": "a992c86631d3611596b892af98a4233183b4ccbd750cf39c159ddd2952c0b9b5",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned/actual_window_path.rs",
+      "relative_path": "zero-owned/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "stored": "host-zero-owned/zero-owned/actual_window_path.rs.gz",
+      "stored_bytes": 2962,
+      "stored_sha256": "40e66f324db328e242083bf2230c6d5178a0577920f7db9c9d195404a849e260",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned/compile.log",
+      "relative_path": "zero-owned/compile.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored": "host-zero-owned/zero-owned/compile.log.gz",
+      "stored_bytes": 20,
+      "stored_sha256": "ac73670af3abed54ac6fb4695131f4099be9fbe39d6076c5d0264a6bbdae9d83",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned/harness",
+      "relative_path": "zero-owned/harness",
+      "bytes": 10602336,
+      "sha256": "b61ba60fd70a8422698a3560e612b637500b352a6920e61063b5958cb2371ba1",
+      "retention": "hash_only_reproducible_host_executable"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned/harness.rs",
+      "relative_path": "zero-owned/harness.rs",
+      "bytes": 142127,
+      "sha256": "88c194ee4aa1290002f20048c9b938c16d3410c5686354ae0d75c61e8c1495d8",
+      "stored": "host-zero-owned/zero-owned/harness.rs.gz",
+      "stored_bytes": 28810,
+      "stored_sha256": "97ec7c6303966760ec03eafac3f28ad4d298c8810c80f8f272dced15f9ca42f6",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned/receipt.json",
+      "relative_path": "zero-owned/receipt.json",
+      "bytes": 44019,
+      "sha256": "8ab1b9463bc76b2a3fd28de511e36ed5116c004ea91dd329afe7f35b2285a5b2",
+      "stored": "host-zero-owned/zero-owned/receipt.json.gz",
+      "stored_bytes": 17422,
+      "stored_sha256": "996e77f18a7f77d19cd83b48a5decd7eceee778bb951e240520f31af5e30a977",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned/run.log",
+      "relative_path": "zero-owned/run.log",
+      "bytes": 209,
+      "sha256": "c472f0907fa723e3a913d4512b538c233b18b966dc6cdba33764a45584a832e5",
+      "stored": "host-zero-owned/zero-owned/run.log.gz",
+      "stored_bytes": 166,
+      "stored_sha256": "73b2f64acdf9549461906fb5e959c2824654fad89d2c5977409185d9971ba17d",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned-old-allocation-control/actual_fixed_tables.rs",
+      "relative_path": "zero-owned-old-allocation-control/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "stored": "host-zero-owned/zero-owned-old-allocation-control/actual_fixed_tables.rs.gz",
+      "stored_bytes": 7805,
+      "stored_sha256": "c4f4f98b9cc555f29c0db0b38662498c993b25af826bbddc10a97878ee6cc9ba",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned-old-allocation-control/actual_tables.rs",
+      "relative_path": "zero-owned-old-allocation-control/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "stored": "host-zero-owned/zero-owned-old-allocation-control/actual_tables.rs.gz",
+      "stored_bytes": 10042,
+      "stored_sha256": "a992c86631d3611596b892af98a4233183b4ccbd750cf39c159ddd2952c0b9b5",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned-old-allocation-control/actual_window_path.rs",
+      "relative_path": "zero-owned-old-allocation-control/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "stored": "host-zero-owned/zero-owned-old-allocation-control/actual_window_path.rs.gz",
+      "stored_bytes": 2962,
+      "stored_sha256": "40e66f324db328e242083bf2230c6d5178a0577920f7db9c9d195404a849e260",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned-old-allocation-control/compile.log",
+      "relative_path": "zero-owned-old-allocation-control/compile.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored": "host-zero-owned/zero-owned-old-allocation-control/compile.log.gz",
+      "stored_bytes": 20,
+      "stored_sha256": "ac73670af3abed54ac6fb4695131f4099be9fbe39d6076c5d0264a6bbdae9d83",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned-old-allocation-control/harness",
+      "relative_path": "zero-owned-old-allocation-control/harness",
+      "bytes": 10606304,
+      "sha256": "dad6c611f6d97526dbac56361d1119bad328be3fd13cfde1b90ce90a7aab9850",
+      "retention": "hash_only_reproducible_host_executable"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned-old-allocation-control/harness.rs",
+      "relative_path": "zero-owned-old-allocation-control/harness.rs",
+      "bytes": 142185,
+      "sha256": "3a4426c389a87a0b4ff93bd17a60a0e5e9f4d9a07222e4fd05f1acb554620bdf",
+      "stored": "host-zero-owned/zero-owned-old-allocation-control/harness.rs.gz",
+      "stored_bytes": 28818,
+      "stored_sha256": "3cabd90232bab86c999cd31427cdca9ef6197565d9526358d90dd4e38af99df2",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned-old-allocation-control/receipt.json",
+      "relative_path": "zero-owned-old-allocation-control/receipt.json",
+      "bytes": 44125,
+      "sha256": "437143644322a4f040a54a875ef1b911b0f87870da80266d91b3e11125157dcb",
+      "stored": "host-zero-owned/zero-owned-old-allocation-control/receipt.json.gz",
+      "stored_bytes": 17462,
+      "stored_sha256": "db2a41a6288ffb3ac718e54920d82270b6381c0270189f83cc32777748af616d",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-evidence-v2/zero-owned-old-allocation-control/run.log",
+      "relative_path": "zero-owned-old-allocation-control/run.log",
+      "bytes": 758,
+      "sha256": "8fa80e51e080a69db423008b86018be7c8bfc2046ac268b5d2e2378d3c81ffa6",
+      "stored": "host-zero-owned/zero-owned-old-allocation-control/run.log.gz",
+      "stored_bytes": 378,
+      "stored_sha256": "931e8c602659a3d0f9f386f2b3a47793f7966ec4594d2c9bff6154af3342bdfa",
+      "compression": "gzip_lossless"
+    }
+  ],
+  "evidence_status": "historical_source_snapshot_not_latest_guest_qualification"
+}

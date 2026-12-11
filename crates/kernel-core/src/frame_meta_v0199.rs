@@ -59,6 +59,10 @@ const QUARANTINED: u32 = 3;
 const PERMANENT: u32 = 4;
 const DIRTY: u32 = 8;
 const SECRET: u32 = 16;
+// Internal custody bit, not an ABI permission. A live JIT frame has one native
+// mapping; final stopped teardown can drop it while remaining pins drain.
+// Neither state can acquire Mapping/Share/DMA aliases. FrameMeta stays 40 bytes.
+const JIT_EXCLUSIVE: u32 = 32;
 const RESERVATION_BATCH_MAX: usize = 32;
 
 // Distinct FrameMeta tables can describe equal-looking indices and owner
@@ -683,14 +687,19 @@ impl<'a> Ledger<'a> {
             checkpoint()?;
             for (index, r) in batch.iter().enumerate() {
                 let state = r.flags & STATE;
-                if r.flags & !(STATE | DIRTY | SECRET) != 0 || state > PERMANENT {
+                if r.flags & !(STATE | DIRTY | SECRET | JIT_EXCLUSIVE) != 0 || state > PERMANENT {
                     return Err(Error::Conflict);
                 }
                 // Reservations have no published references and have not
                 // supplied a zero proof yet. An exhausted FREE row is not
                 // allocatable: reject the inventory rather than inflating it
                 // or retiring a row behind the allocator's back.
-                if (state == RESERVED && (r.flags != RESERVED | DIRTY || !r.empty_refs()))
+                if (r.flags & JIT_EXCLUSIVE != 0
+                    && (state != ALLOCATED
+                        || r.refcnt > 1
+                        || r.dma_inflight != 0
+                        || r.share_count != 0))
+                    || (state == RESERVED && (r.flags != RESERVED | DIRTY || !r.empty_refs()))
                     || (state == FREE && r.frame_generation == u64::MAX)
                 {
                     return Err(Error::Conflict);
@@ -796,6 +805,33 @@ impl<'a> Ledger<'a> {
     /// independently check the table, owner and frame generation.
     pub fn address(&self, h: Handle) -> u64 {
         self.base + u64::from(h.index) * PAGE
+    }
+
+    /// Recover the current canonical handle for an already allocated page
+    /// belonging to this exact frame-owner incarnation. This is provenance,
+    /// not a mapping, pin, data capability or proof of page-table purpose.
+    /// Native callers must first authenticate the retained root/leaf purpose
+    /// and then retain the returned handle before accessing physical bytes.
+    pub fn owned_allocation(&self, owner: Owner, address: u64) -> Result<Handle, Error> {
+        if !owner.valid() || !address.is_multiple_of(PAGE) {
+            return Err(Error::Unauthorized);
+        }
+        let offset = address.checked_sub(self.base).ok_or(Error::Invalid)?;
+        let index = usize::try_from(offset / PAGE).map_err(|_| Error::Invalid)?;
+        let row = self.rows.get(index).ok_or(Error::Invalid)?;
+        if row.flags & STATE != ALLOCATED
+            || row.flags & DIRTY != 0
+            || row.owner_slot != owner.slot
+            || row.owner_generation != owner.generation
+        {
+            return Err(Error::Stale);
+        }
+        Ok(Handle {
+            table: self.table,
+            index: index as u32,
+            owner,
+            generation: row.frame_generation,
+        })
     }
 
     fn check_first_fit(&self, owner: Owner) -> Result<(), Error> {
@@ -1064,6 +1100,9 @@ impl<'a> Ledger<'a> {
         if r.flags & STATE != ALLOCATED {
             return Err(Error::Busy);
         }
+        if r.flags & JIT_EXCLUSIVE != 0 && kind != Reference::Pin {
+            return Err(Error::Busy);
+        }
         let c = Self::counter(r, kind);
         let n = c.checked_add(1).ok_or(Error::Capacity)?;
         let pa = base + u64::from(h.index) * PAGE;
@@ -1092,6 +1131,52 @@ impl<'a> Ledger<'a> {
         *c = n;
         Ok(())
     }
+    /// Claim an already mapped private frame under the canonical ledger
+    /// borrow. The native caller additionally proves its sole PTE, no direct
+    /// alias and the address-space execution fence before changing permissions.
+    pub fn can_claim_jit(&mut self, h: Handle) -> Result<(), Error> {
+        if self.pool_mode {
+            return Err(Error::Busy);
+        }
+        let r = self.row(h)?;
+        if r.flags & STATE != ALLOCATED || !r.only_mapping_refs(1) {
+            return Err(Error::Busy);
+        }
+        Ok(())
+    }
+    pub fn claim_jit(&mut self, h: Handle) -> Result<(), Error> {
+        self.can_claim_jit(h)?;
+        self.row(h)?.flags |= JIT_EXCLUSIVE;
+        Ok(())
+    }
+
+    /// Revalidate both exact frame generation and alias exclusion. Expected
+    /// pins are the owner's own actual transition holds, never caller proof.
+    pub fn check_jit(&mut self, h: Handle, pins: u32) -> Result<(), Error> {
+        if self.pool_mode {
+            return Err(Error::Busy);
+        }
+        let r = self.row(h)?;
+        if r.flags & STATE != ALLOCATED
+            || r.flags & JIT_EXCLUSIVE == 0
+            || r.refcnt != 1
+            || r.pin_count != pins
+            || r.dma_inflight != 0
+            || r.share_count != 0
+        {
+            return Err(Error::Busy);
+        }
+        Ok(())
+    }
+
+    /// Called only after native code retirement, NX publication and exact
+    /// target ACKs. This drops the alias guard, never a mapping or page charge.
+    pub fn release_jit(&mut self, h: Handle) -> Result<(), Error> {
+        self.check_jit(h, 0)?;
+        self.row(h)?.flags &= !JIT_EXCLUSIVE;
+        Ok(())
+    }
+
     /// Check exact-handle reference drain without changing allocation state.
     /// Shared-object owners use this while holding the same exclusive ledger
     /// borrow through quarantine/reclaim. A live borrower can still retain a
@@ -1442,6 +1527,71 @@ mod tests {
     }
 
     #[test]
+    fn jit_custody_excludes_foreign_mapping_dma_and_share_until_release() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let h = ledger
+            .reserve(Owner {
+                slot: 7,
+                generation: 2,
+            })
+            .unwrap();
+        ledger.commit(h, false, |_| Ok(())).unwrap();
+        assert_eq!(ledger.claim_jit(h), Err(Error::Busy));
+        ledger.retain(h, Reference::Mapping, |_| Ok(())).unwrap();
+        ledger.claim_jit(h).unwrap();
+        ledger.check_jit(h, 0).unwrap();
+        for kind in [Reference::Mapping, Reference::Dma, Reference::Share] {
+            assert_eq!(
+                ledger.retain(h, kind, |_| panic!("must not reach effect")),
+                Err(Error::Busy)
+            );
+        }
+        ledger.retain(h, Reference::Pin, |_| Ok(())).unwrap();
+        assert_eq!(ledger.release_jit(h), Err(Error::Busy));
+        ledger.check_jit(h, 1).unwrap();
+        ledger.release_ref(h, Reference::Pin, |_| Ok(())).unwrap();
+        ledger.release_jit(h).unwrap();
+        ledger.retain(h, Reference::Share, |_| Ok(())).unwrap();
+        assert_eq!(ledger.claim_jit(h), Err(Error::Busy));
+        ledger.inventory().unwrap();
+    }
+
+    #[test]
+    fn jit_retirement_keeps_alias_exclusion_until_the_last_native_pin_drains() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let h = ledger
+            .reserve(Owner {
+                slot: 7,
+                generation: 2,
+            })
+            .unwrap();
+        ledger.commit(h, false, |_| Ok(())).unwrap();
+        ledger.retain(h, Reference::Mapping, |_| Ok(())).unwrap();
+        ledger.claim_jit(h).unwrap();
+        ledger.retain(h, Reference::Pin, |_| Ok(())).unwrap();
+        // Native teardown reached this only after actual invalidation/ACK.
+        // Ledger inventory must still represent its independently live pin.
+        ledger
+            .release_ref(h, Reference::Mapping, |_| Ok(()))
+            .unwrap();
+        ledger.inventory().unwrap();
+        assert_eq!(ledger.check_unreferenced(h), Err(Error::Busy));
+        assert_eq!(ledger.release_jit(h), Err(Error::Busy));
+        assert_eq!(
+            ledger.retain(h, Reference::Mapping, |_| panic!()),
+            Err(Error::Busy)
+        );
+        ledger.release_ref(h, Reference::Pin, |_| Ok(())).unwrap();
+        ledger.check_unreferenced(h).unwrap();
+        ledger.quarantine(h).unwrap();
+        ledger.reclaim(h, |_| Ok(())).unwrap();
+        ledger.inventory().unwrap();
+        assert_eq!(ledger.check_jit(h, 0), Err(Error::Stale));
+    }
+
+    #[test]
     fn custody_inventory_rejects_reserved_references_and_noncanonical_flags() {
         let mut rows = std::vec![FrameMeta::ZERO; COUNT];
         let mut ledger = ordinary_ledger(&mut rows);
@@ -1588,6 +1738,74 @@ mod tests {
             ledger.retain(handle, Reference::Share, |_| Ok(())),
             Err(Error::Stale)
         );
+    }
+
+    #[test]
+    fn owned_allocation_requires_live_canonical_owner_and_exact_page() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 41,
+            generation: 73,
+        };
+        let handle = ledger.reserve(owner).unwrap();
+        let address = ledger.address(handle);
+        assert_eq!(ledger.owned_allocation(owner, address), Err(Error::Stale));
+        ledger.commit(handle, true, |_| Ok(())).unwrap();
+        let row = ledger.rows[handle.index() as usize];
+        assert_eq!(ledger.owned_allocation(owner, address), Ok(handle));
+        assert_eq!(ledger.rows[handle.index() as usize], row);
+        assert_eq!(
+            ledger.owned_allocation(
+                Owner {
+                    generation: 74,
+                    ..owner
+                },
+                address
+            ),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            ledger.owned_allocation(Owner { slot: 42, ..owner }, address),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            ledger.owned_allocation(owner, address + 1),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            ledger.owned_allocation(owner, ledger.base + RAM_BYTES),
+            Err(Error::Invalid)
+        );
+        ledger.quarantine(handle).unwrap();
+        assert_eq!(ledger.owned_allocation(owner, address), Err(Error::Stale));
+        ledger.reclaim(handle, |_| Ok(())).unwrap();
+        assert_eq!(ledger.owned_allocation(owner, address), Err(Error::Stale));
+    }
+
+    #[test]
+    fn owned_allocation_resolves_current_generation_without_reviving_old_handle() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 41,
+            generation: 73,
+        };
+        let old = ledger.reserve(owner).unwrap();
+        let address = ledger.address(old);
+        ledger.commit(old, true, |_| Ok(())).unwrap();
+        ledger.quarantine(old).unwrap();
+        ledger.reclaim(old, |_| Ok(())).unwrap();
+        let replacement = ledger.reserve(owner).unwrap();
+        assert_eq!(ledger.address(replacement), address);
+        ledger.commit(replacement, true, |_| Ok(())).unwrap();
+        assert_eq!(ledger.owned_allocation(owner, address), Ok(replacement));
+        assert_ne!(replacement.generation(), old.generation());
+        assert_eq!(
+            ledger.retain(old, Reference::Pin, |_| panic!()),
+            Err(Error::Stale)
+        );
+        assert_eq!(ledger.reclaim(old, |_| panic!()), Err(Error::Stale));
     }
 
     #[test]

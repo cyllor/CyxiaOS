@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "b0cb83f2ea012e63091e9c47ea8797d45d4b39af86f4fcf892a9892a55396864",
+          "sha256": "26334abe92506c7ee3a466b77b0c957f112737b767f5df6ee0d618765ec5ae9f",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "b0cb83f2ea012e63091e9c47ea8797d45d4b39af86f4fcf892a9892a55396864",
+          "sha256": "26334abe92506c7ee3a466b77b0c957f112737b767f5df6ee0d618765ec5ae9f",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "b0cb83f2ea012e63091e9c47ea8797d45d4b39af86f4fcf892a9892a55396864",
+          "sha256": "26334abe92506c7ee3a466b77b0c957f112737b767f5df6ee0d618765ec5ae9f",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2379eb73a037e49b0beea1e0fa516c5ce07b80bcbad88186a5c70b63d47eaac2",
+          "sha256": "73524a3e93d816e8ac73b3b7f77df6747b316817daa311d76bccf6d807e3dae8",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2379eb73a037e49b0beea1e0fa516c5ce07b80bcbad88186a5c70b63d47eaac2",
+          "sha256": "73524a3e93d816e8ac73b3b7f77df6747b316817daa311d76bccf6d807e3dae8",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2379eb73a037e49b0beea1e0fa516c5ce07b80bcbad88186a5c70b63d47eaac2",
+          "sha256": "73524a3e93d816e8ac73b3b7f77df6747b316817daa311d76bccf6d807e3dae8",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "b0cb83f2ea012e63091e9c47ea8797d45d4b39af86f4fcf892a9892a55396864",
+          "sha256": "26334abe92506c7ee3a466b77b0c957f112737b767f5df6ee0d618765ec5ae9f",
           "locator": "v8.small_va"
         },
         {
@@ -390,21 +390,21 @@
         "accounting": "虚拟区间/稀疏行/收据分别有界；null 不表示无限；大预留不隐含立即物理提交",
         "native_runtime_status": "NOT_RUN"
       },
-      "derivation": "task_vm.rs REGION_SLOTS/RECEIPTS/MAX_PAGES 与 grant.vm_pages + sandbox_profiles current_backend + placement BrowserTrial256GiBV1（256 GiB/4096）。",
+      "derivation": "task_vm.rs REGION_SLOTS/RECEIPTS/MAX_PAGES 与 grant.vm_pages + sandbox_profiles current_backend + placement BrowserTrial256GiBV1（256 GiB/4096）。 PR298 后经 task_vm.rs CAPACITY_PROFILE 的默认分支追踪到 vm_capacity.rs bounded_trial_v1；本候选继续绑定 revision 1，独立 opt-in revision 2 不被继承。",
       "evidence_refs": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "9cdf2742e7456edc55c55a555d2c49f34aeaa39cd41011a874a959adc75edd8d",
+          "sha256": "57036a16b0fcc54a992a26b76fb5de0339031c4fd84f85d45d8eb717afb56dee",
           "locator": "REGION_SLOTS/RECEIPTS/MAX_PAGES/VmLimits"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2379eb73a037e49b0beea1e0fa516c5ce07b80bcbad88186a5c70b63d47eaac2",
+          "sha256": "73524a3e93d816e8ac73b3b7f77df6747b316817daa311d76bccf6d807e3dae8",
           "locator": "current_backend"
         },
         {
           "path": "crates/kernel-core/src/security/memory/virtual_ranges.rs",
-          "sha256": "28f3599128346e5aa35a4899bd6bd3a34d4997b4b7e59bd32c31c537c8848ad2"
+          "sha256": "c43ad702d6d4632f0c89b372f32dd7a638862363993370516bd27f8f476890e5"
         },
         {
           "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
@@ -414,10 +414,16 @@
           "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.virtual_ranges_and_mappings"
+        },
+        {
+          "path": "crates/kernel-core/src/security/memory/vm_capacity.rs",
+          "sha256": "d961e011f16878fbb60f8ff0cf96c7a15cb9e6fd3e5bdf53ba5a68b34d856875",
+          "locator": "DeploymentProfile::bounded_trial_v1 (default revision 1)"
         }
       ],
       "caveats": [
-        "结构上限非实测占用；浏览器进程类完整 VMA/映射上限未定（WP-04/06）；trial 需 opt-in feature，默认闭包不变。"
+        "结构上限非实测占用；浏览器进程类完整 VMA/映射上限未定（WP-04/06）；trial 需 opt-in feature，默认闭包不变。",
+        "PR298 的扩容、并行 Group、eager fork 与 JIT tombstone 均为独立 opt-in；其构建或运行结果不扩展本候选的数值、分母或 NOT_RUN 状态。"
       ]
     },
     "budget.physical_commit_and_metadata": {
@@ -439,11 +445,11 @@
         "shared_page_rule": "共享物理页 FrameMeta 单次计账；引用与权限分账",
         "native_runtime_status": "NOT_RUN"
       },
-      "derivation": "task_vm.rs VmLimits/TableBudget 构造 + profile.rs PAGE_TABLE_PAGES_PER_GROUP=128（owner 123/child 5，fixed 5）+ PR285 已有 VM_METADATA_LIMIT_BYTES=64 KiB；本次集成仅同步候选记录，不扩大运行时上限。",
+      "derivation": "task_vm.rs VmLimits/TableBudget 构造 + profile.rs PAGE_TABLE_PAGES_PER_GROUP=128（owner 123/child 5，fixed 5）+ PR285 已有 VM_METADATA_LIMIT_BYTES=64 KiB；本次集成仅同步候选记录，不扩大运行时上限。 PR298 后经 task_vm.rs CAPACITY_PROFILE 的默认分支追踪到 vm_capacity.rs bounded_trial_v1；本候选继续绑定 revision 1，独立 opt-in revision 2 不被继承。",
       "evidence_refs": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "9cdf2742e7456edc55c55a555d2c49f34aeaa39cd41011a874a959adc75edd8d",
+          "sha256": "57036a16b0fcc54a992a26b76fb5de0339031c4fd84f85d45d8eb717afb56dee",
           "locator": "VmLimits/TableBudget"
         },
         {
@@ -453,7 +459,7 @@
         },
         {
           "path": "crates/kernel-core/src/security/memory/table_budget.rs",
-          "sha256": "54c9ac45c7971887af478ef86d96a0356502eacbd8a14374c5a803bc9283f0b6"
+          "sha256": "546f0ff8cb06ba0f8ebec509cf2399bfb7af999f43c1a8d252e1874af9c6abfa"
         },
         {
           "path": "crates/kernel-core/src/security/memory/vm_budget.rs",
@@ -461,17 +467,23 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2379eb73a037e49b0beea1e0fa516c5ce07b80bcbad88186a5c70b63d47eaac2",
+          "sha256": "73524a3e93d816e8ac73b3b7f77df6747b316817daa311d76bccf6d807e3dae8",
           "locator": "current_backend"
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.physical_commit_and_metadata"
+        },
+        {
+          "path": "crates/kernel-core/src/security/memory/vm_capacity.rs",
+          "sha256": "d961e011f16878fbb60f8ff0cf96c7a15cb9e6fd3e5bdf53ba5a68b34d856875",
+          "locator": "DeploymentProfile::bounded_trial_v1 (default revision 1)"
         }
       ],
       "caveats": [
-        "既有 signed-task owner（CPU2 固定）上限，非浏览器多进程预算；浏览器规模物理/页表/元数据实测待 WP-04/05/06。"
+        "既有 signed-task owner（CPU2 固定）上限，非浏览器多进程预算；浏览器规模物理/页表/元数据实测待 WP-04/05/06。",
+        "PR298 的扩容、并行 Group、eager fork 与 JIT tombstone 均为独立 opt-in；其构建或运行结果不扩展本候选的数值、分母或 NOT_RUN 状态。"
       ]
     },
     "verification.workflows_and_denominator": {
@@ -586,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "b0cb83f2ea012e63091e9c47ea8797d45d4b39af86f4fcf892a9892a55396864",
+          "sha256": "26334abe92506c7ee3a466b77b0c957f112737b767f5df6ee0d618765ec5ae9f",
           "locator": "dependencies"
         },
         {
@@ -613,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2379eb73a037e49b0beea1e0fa516c5ce07b80bcbad88186a5c70b63d47eaac2",
+          "sha256": "73524a3e93d816e8ac73b3b7f77df6747b316817daa311d76bccf6d807e3dae8",
           "locator": "reference_backend"
         },
         {
@@ -645,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2379eb73a037e49b0beea1e0fa516c5ce07b80bcbad88186a5c70b63d47eaac2",
+          "sha256": "73524a3e93d816e8ac73b3b7f77df6747b316817daa311d76bccf6d807e3dae8",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "b0cb83f2ea012e63091e9c47ea8797d45d4b39af86f4fcf892a9892a55396864",
+          "sha256": "26334abe92506c7ee3a466b77b0c957f112737b767f5df6ee0d618765ec5ae9f",
           "locator": "v8.small_va"
         }
       ]
@@ -728,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "b0cb83f2ea012e63091e9c47ea8797d45d4b39af86f4fcf892a9892a55396864",
+          "sha256": "26334abe92506c7ee3a466b77b0c957f112737b767f5df6ee0d618765ec5ae9f",
           "locator": "v8"
         },
         {
@@ -878,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "b0cb83f2ea012e63091e9c47ea8797d45d4b39af86f4fcf892a9892a55396864",
+          "sha256": "26334abe92506c7ee3a466b77b0c957f112737b767f5df6ee0d618765ec5ae9f",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1064,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2379eb73a037e49b0beea1e0fa516c5ce07b80bcbad88186a5c70b63d47eaac2",
+          "sha256": "73524a3e93d816e8ac73b3b7f77df6747b316817daa311d76bccf6d807e3dae8",
           "locator": "reference_backend.notes"
         },
         {
@@ -1201,7 +1213,7 @@
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "9cdf2742e7456edc55c55a555d2c49f34aeaa39cd41011a874a959adc75edd8d",
+          "sha256": "57036a16b0fcc54a992a26b76fb5de0339031c4fd84f85d45d8eb717afb56dee",
           "locator": "RECEIPTS"
         },
         {
@@ -1382,5 +1394,847 @@
     "total": 38,
     "candidate": 9,
     "still_unbound": 29
-  }
+  },
+  "source_rebindings": [
+    {
+      "date": "2026-12-10",
+      "source_commits": [
+        "89ca652af82ec68415cf8112ee94798c10013dfd",
+        "1bd644581ad910f63970d27b392cfc2fcab2fa71"
+      ],
+      "reason": "PR298 current-source rebinding after native Group/capacity integration. Preserve all previous source identities, nine candidate values, 29 UNBOUND entries, frozen design bytes and runtime/gate states. Read default capacity from the exact bounded_trial_v1 selector; expanded-trial and historical runtime evidence do not transfer to this candidate. The same repair includes the opt-in POSIX metadata source change: 32 stored open descriptions and eight global epoll instances, within existing native runtime admission; browser candidate values remain unchanged.",
+      "changed_sources": {
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "04097ba9c31fcea17108595439dc73baf5645f46ab34bb92f5d8cfaa32110c0d",
+          "sha256": "e41d1d70c74becef2b35b1e4b75b4c35ccef7c5245c974e1793df0a50b3db458"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "03c434366c628e8209fb0826739f922e89276c6d9d04ff4c10cd05da9da8a751",
+          "sha256": "c0adea3353188c160c8bcff227bae3cb816f6d308b1453e2eeb23ba47135a2c4"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "3a874a20650030b9c1259c4f84af9446072ac05726c2231dfe283cde895ee2f9",
+          "sha256": "30b8f9f0b6112010b480ad57708a0541ecbc16785afe4da8b0ef02b9646cddcb"
+        },
+        "crates/kernel-core/src/security/memory/virtual_ranges.rs": {
+          "previous_sha256": "28f3599128346e5aa35a4899bd6bd3a34d4997b4b7e59bd32c31c537c8848ad2",
+          "sha256": "ccb921c539fedde579477f08566df3fcd6969ae894c79e1ffea415df14835c98"
+        },
+        "crates/kernel-core/src/security/memory/table_budget.rs": {
+          "previous_sha256": "54c9ac45c7971887af478ef86d96a0356502eacbd8a14374c5a803bc9283f0b6",
+          "sha256": "23588da59b75e6bad041e7cca9cdfc32905da38b2f4a682014a803507973996f"
+        }
+      },
+      "added_source": {
+        "path": "crates/kernel-core/src/security/memory/vm_capacity.rs",
+        "sha256": "db0ce010e11752f99a23dfdced7d44bb5fe5596d6671672efb804110ec651ea8",
+        "locator": "DeploymentProfile::bounded_trial_v1 (default revision 1)"
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "7511932040d22558c906ca4cc7446cfe02ebabc2",
+      "reason": "PR298 final native CI follow-up source identities after in-place Group/VM preparation and first scheduler-lock custody retention. These are worktree bytes at the recorded base commit. Preserve earlier source identities and historical evidence, all nine CANDIDATE values, all 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+          "previous_sha256": "82643eff1d6821906b57167aec8a8a76ba6ec81d85e8ed729465b824dcc9aab3",
+          "sha256": "8ff9a321a7219244b0e57dee337d27bd7bba91172a2c43fb87ddc7eb95c09f6e"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "30b8f9f0b6112010b480ad57708a0541ecbc16785afe4da8b0ef02b9646cddcb",
+          "sha256": "4177e3d03b31148283979f5be84bf5412506b4349767fe8bc54a7484e34babd5"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "18180b0ed339dfb03e9ac33dfbb612327d5443308dc575176a2dc1ffd9ee5613",
+          "sha256": "01ca8a0d26121021aabc5440da6aa241716213587104c280eb1069c7e802c7bd"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "c0adea3353188c160c8bcff227bae3cb816f6d308b1453e2eeb23ba47135a2c4",
+          "sha256": "c7d874f3c3c1f764582afb4a50fa4eaae18b6325a669f886ff2163fd8e85d7fe"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "e41d1d70c74becef2b35b1e4b75b4c35ccef7c5245c974e1793df0a50b3db458",
+          "sha256": "9821fdf2674d5ba15be92d27b2eef5cdfe65217983df9277e92991bab9970603"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "7511932040d22558c906ca4cc7446cfe02ebabc2",
+      "reason": "PR298 final parallel shared-thread cleanup rebinding after exact Created admission, before release, preserving the saved thread context and existing fixed-root CPU authority. Source-only update: prior identities, nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states are preserved.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "01ca8a0d26121021aabc5440da6aa241716213587104c280eb1069c7e802c7bd",
+          "sha256": "42618b2b3bf7b7d639760b06df05fc65623c23dfec78690f1743c2a6b0f0a695"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "c7d874f3c3c1f764582afb4a50fa4eaae18b6325a669f886ff2163fd8e85d7fe",
+          "sha256": "3079d9c4d3613e8bc440c51e08d4b88979a7d6606ec8b566cb8339265d13d310"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "9821fdf2674d5ba15be92d27b2eef5cdfe65217983df9277e92991bab9970603",
+          "sha256": "807fd1fe77e40fe046606619de115c0f1079b8044281b4e01c1e18c33aa903a7"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "7511932040d22558c906ca4cc7446cfe02ebabc2",
+      "reason": "PR298 launch live/audit pause now retains existing private admission custody through the endpoint caller. This final worktree source identity also includes the earlier scheduler-lock and parallel shared-thread cleanup fixes. Prior source identities and measured evidence remain historical; nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity and all NOT_RUN/blocked runtime and gate states remain unchanged.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "42618b2b3bf7b7d639760b06df05fc65623c23dfec78690f1743c2a6b0f0a695",
+          "sha256": "59e97c6c9b7598dda54134a4225fa24cac575067bb950b1995d169aba4f34164"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "3079d9c4d3613e8bc440c51e08d4b88979a7d6606ec8b566cb8339265d13d310",
+          "sha256": "37474d321c00a77c9abe197d02c82b028bd31f79e4c748eef76f4f5162a1ba48"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "807fd1fe77e40fe046606619de115c0f1079b8044281b4e01c1e18c33aa903a7",
+          "sha256": "11ad0e4140b98b567a7c3c67b2615faf4774f81c4c9e24a530b49e05387b40a4"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "7511932040d22558c906ca4cc7446cfe02ebabc2",
+      "reason": "PR298 retained parallel wake source rebinding: existing intent survives scheduler Busy while the peer dispatch is active, and sleep/join state is consumed only after accepted wake. Other scheduler failures remain fatal. Preserve prior source identities and measured evidence, nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+          "previous_sha256": "8ff9a321a7219244b0e57dee337d27bd7bba91172a2c43fb87ddc7eb95c09f6e",
+          "sha256": "f93663bee9530eefb9f65c1dc74067aabfa93bac92382e1d46237ab031df6bbf"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "59e97c6c9b7598dda54134a4225fa24cac575067bb950b1995d169aba4f34164",
+          "sha256": "96e0a8580d63e2e62de7aa9b030c34550c56900b6a9ec59cffc27c5d5f8b3e3f"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "37474d321c00a77c9abe197d02c82b028bd31f79e4c748eef76f4f5162a1ba48",
+          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "11ad0e4140b98b567a7c3c67b2615faf4774f81c4c9e24a530b49e05387b40a4",
+          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "ca513c71326e7773820c66483eb68ac767901771",
+      "reason": "PR298 c486 native CI follow-up: bind bounded fork staging, parent-exit publication under existing metadata custody, and equivalent table-link validation with fewer sparse lookups. Exact requests, authority and budgets remain unchanged; metadata-gate Auth origin and native timing remain unverified. Preserve historical identities/evidence, nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": {
+          "previous_sha256": "72a5773e47a61ea1e65f0ee1d771d7765f3fba7375db9ca0962294b652ff01b9",
+          "sha256": "be03e50bc0da5282bfe779b7952463b0936bd768119e99aabf1a1a24c43e243a"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "96e0a8580d63e2e62de7aa9b030c34550c56900b6a9ec59cffc27c5d5f8b3e3f",
+          "sha256": "4984b59196bc97dcd5d7184bfaf0538845702ad52b095a87bb4ec9893eb4a147"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+          "previous_sha256": "c9e3c03c0cb49eab7f198136f3772d306a81286adafcaca420e644ea37bd2640",
+          "sha256": "1a5179fc4b54e3fd534e514996ce717c71de8f3bee76ee3af618dd1421a9f82d"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs": {
+          "previous_sha256": "6cdb8543968e338058956e1c9b96131cf639e0ea8f411382f5732f42c9316092",
+          "sha256": "5dd04ae3beac79161710d3fce8a443223ed45bf7c808d77989dffd8a217b4302"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
+          "sha256": "1da163e4a257f22621015cbaa0b26f55f1159f503cfb28f03f44f3d51bf7a20a"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+          "sha256": "45c876070d30398272a05b8fa11e46db1202dacff729b2e0ec7efe84fb4166ef"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "ca513c71326e7773820c66483eb68ac767901771",
+      "reason": "PR298 c486 native CI final source rebinding: after the separately recorded bounded fork staging, exit publication and table validation changes, preserve fork/exec image cursors when owner registration is temporarily unavailable; do not misclassify an unexecuted closure as a non-writable page. Exact requests, authority and budgets remain unchanged; metadata-gate Auth origin and native timing remain unverified. Preserve historical identities/evidence, nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "4984b59196bc97dcd5d7184bfaf0538845702ad52b095a87bb4ec9893eb4a147",
+          "sha256": "f96286b91fb56b71968672b5b115eefa2668b0312a743c16253806460f07c0b4"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "1da163e4a257f22621015cbaa0b26f55f1159f503cfb28f03f44f3d51bf7a20a",
+          "sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "45c876070d30398272a05b8fa11e46db1202dacff729b2e0ec7efe84fb4166ef",
+          "sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "caca78a745f4001e3400cab3665127333062ce84",
+      "reason": "PR298 d6f050d native CI follow-up: bind typed completed JIT-overlap refusal after exact execution-stop release. Preserve original Access permissions, accepted partial-operation custody and native error mapping. Separately the fixture supplies case-specific PUBLIC-signed grants and validates exact input signatures, while the source downloader retries only bounded transient opening failures; those tools have no existing source pins in these metadata files. No local Guest execution or browser qualification is claimed. Preserve historical identities/evidence, nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs": {
+          "previous_sha256": "4b4da23db4ca5ffef6cfa3270debddb549619c2f9c022dd9d636abbb47e7fe2f",
+          "sha256": "9b9a6448604f6e1dfcb8cb3039b77cb6662d6ad8d31ebf19e33a261c3ccbdf90"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": {
+          "previous_sha256": "3f3c366c2790a04ccd09df882ce7429d33177a15f21f1e27ac2300e65c62077f",
+          "sha256": "80dfc5b6df2d328b9d8daa4bf3abf3b969cf5b4331903700edd79ec4ae5730a2"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": {
+          "previous_sha256": "2a3f9b693376657cc336475403dd9ddf26c8addce1a99ba059684e555f6a14cc",
+          "sha256": "a9fe7af5ff6317a521b1043c73a8923d6d38a6dc4133d634e6df7972bf2abef0"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929",
+          "sha256": "424c7dd636ad0a156fec7241d65e8c5c5c551d7d017e1802453974975aadaa03"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f",
+          "sha256": "d109cd6f313fd6ed884ed003a2e1924af134d78105ebdccbe5d737ecad31171c"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "6af99ac4798a2a55e48800c0e9def44c710b5dcc",
+      "reason": "PR298 8690ce65 wait custody follow-up: bind the actual wait4 and futex retry custody repair and bounded non-authoritative wait diagnostics; preserve permanent errors, original child receipts and exact resume delivery. The 256-byte observation is included in KernelMetadata; historical fork-vm failure causality remains unproven until target diagnostics are collected. No local Guest execution or browser qualification is claimed. Preserve historical identities/evidence, nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+          "previous_sha256": "f93663bee9530eefb9f65c1dc74067aabfa93bac92382e1d46237ab031df6bbf",
+          "sha256": "850cfa0fdd608f7c2e368f70749f480751143fe4849e5131a607289803702e47"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "f96286b91fb56b71968672b5b115eefa2668b0312a743c16253806460f07c0b4",
+          "sha256": "5b6be682f134d864fa8b5bb9d1bdb79e76d8e0bb8be7d1e54989065ee74e26e8"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "424c7dd636ad0a156fec7241d65e8c5c5c551d7d017e1802453974975aadaa03",
+          "sha256": "11f25f4cefa665c0c2005a96670ba24c7e0c43172a39fea44b32f25d04ba4eb2"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "d109cd6f313fd6ed884ed003a2e1924af134d78105ebdccbe5d737ecad31171c",
+          "sha256": "83c9ff7907589c1675d1215fb6e50fc4d5b5249d19192a85699ede3db4799532"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "a3b3206b57a04bed0087578c49a93041e45faf5e",
+      "reason": "Bind the shared three-process arena implementation and independent profile input gate, preserving historical evidence, default revision-1 capacity, candidate values, UNBOUND entries and all normal Chromium/RuntimeBundle acceptance states. Source identity only; native trial results remain separate evidence.",
+      "changed_sources": {
+        "crates/kernel-core/Cargo.toml": {
+          "previous_sha256": "af19eee989a6534aa8a025b72885e689e8c6487f0627567933a20127877b7396",
+          "sha256": "a8f4c34dd73d5fea273473e2b9792f74e65ecd8fdd3e9c16fc67ed3ae2f4196a"
+        },
+        "crates/kernel-core/src/frame_meta_v0199.rs": {
+          "previous_sha256": "39febbc9bf46de091c0a1616e2dc7eeadd6a2019ff5c68cf0fad0d0c12c88679",
+          "sha256": "e5e9bc2696c11d2a6c2f88fd1e001f8a39c8435673df1d5a1f47549dbb1e9bff"
+        },
+        "crates/kernel-core/src/security/memory/table_budget.rs": {
+          "previous_sha256": "23588da59b75e6bad041e7cca9cdfc32905da38b2f4a682014a803507973996f",
+          "sha256": "546f0ff8cb06ba0f8ebec509cf2399bfb7af999f43c1a8d252e1874af9c6abfa"
+        },
+        "crates/kernel-core/src/security/memory/virtual_ranges.rs": {
+          "previous_sha256": "ccb921c539fedde579477f08566df3fcd6969ae894c79e1ffea415df14835c98",
+          "sha256": "bca70725da663bfce61599da6a6d56b0a025d03265cbea598e14ee39540af43e"
+        },
+        "crates/kernel-core/src/security/memory/vm_capacity.rs": {
+          "previous_sha256": "db0ce010e11752f99a23dfdced7d44bb5fe5596d6671672efb804110ec651ea8",
+          "sha256": "d961e011f16878fbb60f8ff0cf96c7a15cb9e6fd3e5bdf53ba5a68b34d856875"
+        },
+        "crates/kernel-core/src/security/startup_catalog_v0199/native_owner.rs": {
+          "previous_sha256": "5421e76d38193bc221474de8a0510cdfe63208ebf9d4f76c050e18f38662762d",
+          "sha256": "818ed9cf29fc142677063794d5dab3559f8be20f4bff95b3add245a2dc7d9268"
+        },
+        "crates/kernel-core/src/security/startup_catalog_v0199/native_owner/group_policy.rs": {
+          "previous_sha256": null,
+          "sha256": "4a0d9648cd4c4ca79a9fea98da3406a728eb9050d2636aebe7b1275af19fd578"
+        },
+        "kernel/Cargo.toml": {
+          "previous_sha256": "3399f9dd307be0f0a395848f544c001dfa40e4795b06a627de028d09e1514497",
+          "sha256": "58e9a75a3d329c4f3141cb1561ee427d7eb7abd82ee6a65f4042bcbf491503f6"
+        },
+        "kernel/build/business_package.rs": {
+          "previous_sha256": null,
+          "sha256": "74f9abeb87db88010c9042c62c49947a87ae0083eca8ec14d9428dec27c7d709"
+        },
+        "kernel/build/startup_catalog.rs": {
+          "previous_sha256": null,
+          "sha256": "0d3c743c33c8012610dc1600c2f845f8f3df503fb92356690478ea2cdb1e837b"
+        },
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "7353b4b0db957f4f1dbf4c5047197ea4c108fb389165564f4982126629620dae",
+          "sha256": "795605aea0602927b1e30ceb70f6a18b96257c00c59d0013c4140ffc767993c1"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+          "previous_sha256": "850cfa0fdd608f7c2e368f70749f480751143fe4849e5131a607289803702e47",
+          "sha256": "93be3f1e4a3a69bc279b294236bd7b0655426ca868ffb58f18e7bae3542b83cc"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": {
+          "previous_sha256": "80dfc5b6df2d328b9d8daa4bf3abf3b969cf5b4331903700edd79ec4ae5730a2",
+          "sha256": "b6ba3defaa5ef98ca3f1d59f9fc8bffd1123469f4d42279c8268147dd2a8d0fe"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs": {
+          "previous_sha256": null,
+          "sha256": "b3425df046b26ae4b5046aca348a543e966b8c442f0ff212748b2a7723ae3cec"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": {
+          "previous_sha256": "a9fe7af5ff6317a521b1043c73a8923d6d38a6dc4133d634e6df7972bf2abef0",
+          "sha256": "6defb1b2961c9f15ce20dce95b51d0e9089ec6a52be5b22a83f3f97dbd57bbd6"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "5b6be682f134d864fa8b5bb9d1bdb79e76d8e0bb8be7d1e54989065ee74e26e8",
+          "sha256": "96f0bef7011bef42f885dc81e4edc3a21a93df907d024e29b5635742e41a953b"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+          "previous_sha256": null,
+          "sha256": "7d6dfd271e0c78347e0ad4e2dd12c1fe8fbd90d7c28abf69ee8a5ac12f47f705"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs": {
+          "previous_sha256": "0015fe6526d9a186d3b9543a03dd5044f1c16684aa39b3c31341934526c06680",
+          "sha256": "264b6dd0c72103e59daaff074631d3f5586ab9e517cd804c1bb398837375095c"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+          "previous_sha256": "1a5179fc4b54e3fd534e514996ce717c71de8f3bee76ee3af618dd1421a9f82d",
+          "sha256": "2c82f920b132cfb70fa5b20b7b4ab2cea41c8feaaf7a584cb238c0fdf7d76063"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs": {
+          "previous_sha256": null,
+          "sha256": "aea2f6ee1ba64fdbb80dbfb2f3bbb16869dfffe0293e93253050c1bfd957b15d"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/root_provenance.rs": {
+          "previous_sha256": null,
+          "sha256": "cc324150825afa5221e506530cd07163a2713ff4e200ef156ffbf367f7d710ab"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/runtime_registry.rs": {
+          "previous_sha256": null,
+          "sha256": "5c1772b08ae729bc649f1db4c3270e99b2defbdae757fe42e32be3b3e3362741"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/stop_requests.rs": {
+          "previous_sha256": "b24d3ae60128a4bdf7bcb67228996d27952dcd80d082fef285f8f69c79758ff5",
+          "sha256": "ed33a4b5c0cabd3af364480c7e0015238e683f23c6bf1baf2495218b06295ab4"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/tlb_requests.rs": {
+          "previous_sha256": "1f9c6a6171929d3f9b80626417e054e9b26781c9e7378da4e828b64d0d45750b",
+          "sha256": "c9b78dd307baa4fafc95b6e0ff6bbbb566c7dfd8a18ee9fba609b96ea46d0fc7"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "4177e3d03b31148283979f5be84bf5412506b4349767fe8bc54a7484e34babd5",
+          "sha256": "74d9b05a4f2c9b9a00296b4ce94d931cdce1bfb671edad42a6d3b95bae2be51b"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/backing.rs": {
+          "previous_sha256": "ce61c5a15d2af9c59b91b533997201d96dd0d11cf77c48df47c43a3b606762e4",
+          "sha256": "622526c373bcc1c5d3536e040d86b206497ee75932bf97873398b969ceff0f00"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs": {
+          "previous_sha256": "5dd04ae3beac79161710d3fce8a443223ed45bf7c808d77989dffd8a217b4302",
+          "sha256": "e8c196adb2195ede4ea46384a1371fedfa6e331a57d526f48f9294095bd7473f"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs": {
+          "previous_sha256": "8b273b99e52f856625f2db736027facccfeff2c06722b8d8ff53ca2fa90693e1",
+          "sha256": "26c07ad4ab7840f7e6e6d56517306993c327f9ecb98eb6d7978003834807d371"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs": {
+          "previous_sha256": "9b9a6448604f6e1dfcb8cb3039b77cb6662d6ad8d31ebf19e33a261c3ccbdf90",
+          "sha256": "76e4029d4a3b3994ecfcdaa7d6035aa74a196ecfcc0cd15d7e9be739b9c94ac8"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": {
+          "previous_sha256": null,
+          "sha256": "613054df649ab2bcc5be12a2af3b2048f8875166e2781c7777909a3c6dd83ec8"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs": {
+          "previous_sha256": "1b19a93610c78069ee82ed5d672d90afd434058f9210c01ca20828c59bcb7589",
+          "sha256": "0ad8ab5c9f35af916d7661713fd7f8cc5073895f3a370aabd5df6e6d80fd4393"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": {
+          "previous_sha256": "be03e50bc0da5282bfe779b7952463b0936bd768119e99aabf1a1a24c43e243a",
+          "sha256": "e376ee6332d18104f1207d140d1aa0f48ac96f87caa34d30f61855affef3882b"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "11f25f4cefa665c0c2005a96670ba24c7e0c43172a39fea44b32f25d04ba4eb2",
+          "sha256": "d6477e9b071674d57e0c52a7e80fa5ffb120cd964e91a387b660265f682b88f7"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "83c9ff7907589c1675d1215fb6e50fc4d5b5249d19192a85699ede3db4799532",
+          "sha256": "38bc09ee5f02736cea74d24bf5178992fc070d0596158b826f23b5ce2fe9c1b1"
+        }
+      },
+      "added_source_paths": [
+        "crates/kernel-core/src/security/startup_catalog_v0199/native_owner/group_policy.rs",
+        "kernel/build/business_package.rs",
+        "kernel/build/startup_catalog.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/root_provenance.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/runtime_registry.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs"
+      ]
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "a3b3206b57a04bed0087578c49a93041e45faf5e",
+      "reason": "Bind the shared three-process arena implementation and independent profile input gate, preserving historical evidence, default revision-1 capacity, candidate values, UNBOUND entries and all normal Chromium/RuntimeBundle acceptance states. Source identity only; native trial results remain separate evidence.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "795605aea0602927b1e30ceb70f6a18b96257c00c59d0013c4140ffc767993c1",
+          "sha256": "61abb6a801bbd32372904205dec2ddabf40e4cbaa1e04d02c2e26281883db6bd"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+          "previous_sha256": "93be3f1e4a3a69bc279b294236bd7b0655426ca868ffb58f18e7bae3542b83cc",
+          "sha256": "0798eedc216a08747b8060febb921cac3f7584b5c7491b4fa128b2b699af4285"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs": {
+          "previous_sha256": "b3425df046b26ae4b5046aca348a543e966b8c442f0ff212748b2a7723ae3cec",
+          "sha256": "22fb9869083975c87b788f5423592c232f1cee0d555a499a0bcc8203535c512e"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+          "previous_sha256": "7d6dfd271e0c78347e0ad4e2dd12c1fe8fbd90d7c28abf69ee8a5ac12f47f705",
+          "sha256": "ebe385cb7369e5312d04cb66a1d01da984a9d559cd8126b66f20fddae3fddee6"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs": {
+          "previous_sha256": "264b6dd0c72103e59daaff074631d3f5586ab9e517cd804c1bb398837375095c",
+          "sha256": "4b296655ebab647cbc236b3ba3b90cd28918bd8e4aa1656673203f52f75c9909"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": {
+          "previous_sha256": "613054df649ab2bcc5be12a2af3b2048f8875166e2781c7777909a3c6dd83ec8",
+          "sha256": "66ef7b4ac59b874c7241d536e95780b45ff85b1f4e61f0e080c77f1853f68ec6"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "d6477e9b071674d57e0c52a7e80fa5ffb120cd964e91a387b660265f682b88f7",
+          "sha256": "6bde8a760ef75fd1213b1a8561a8b3270e524a1bc335a93335b501298fee6e2c"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "38bc09ee5f02736cea74d24bf5178992fc070d0596158b826f23b5ce2fe9c1b1",
+          "sha256": "e474947436fb77da00234a8666a4b5d232ee367529246c5340101b9913bacd64"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "a3b3206b57a04bed0087578c49a93041e45faf5e",
+      "reason": "Bind the shared three-process arena implementation and independent profile input gate, preserving historical evidence, default revision-1 capacity, candidate values, UNBOUND entries and all normal Chromium/RuntimeBundle acceptance states. Source identity only; native trial results remain separate evidence.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "61abb6a801bbd32372904205dec2ddabf40e4cbaa1e04d02c2e26281883db6bd",
+          "sha256": "d27dabce4ddecfb95d792dca0e0396418584fcdc025d004595e9cbe626c9d170"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs": {
+          "previous_sha256": "22fb9869083975c87b788f5423592c232f1cee0d555a499a0bcc8203535c512e",
+          "sha256": "b9b04c0d6131c5b810172f16cdad571662fa5b337860eae49cd2a5666add5e78"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+          "previous_sha256": "ebe385cb7369e5312d04cb66a1d01da984a9d559cd8126b66f20fddae3fddee6",
+          "sha256": "cf4b0aacc2dcaa886b879f45d813ed6bace78855bfb58c9aaa58d354cb8cde3b"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+          "previous_sha256": "2c82f920b132cfb70fa5b20b7b4ab2cea41c8feaaf7a584cb238c0fdf7d76063",
+          "sha256": "a56d44127302e9c18b775df5764e8f3f22d20d4235fe91b223d7ff6ceb58cdb2"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/root_provenance.rs": {
+          "previous_sha256": "cc324150825afa5221e506530cd07163a2713ff4e200ef156ffbf367f7d710ab",
+          "sha256": "f46acfbccc7292ae75641888947332f5a46bc17f54a5d3fad97e6f41075fd722"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": {
+          "previous_sha256": "66ef7b4ac59b874c7241d536e95780b45ff85b1f4e61f0e080c77f1853f68ec6",
+          "sha256": "6a73bffae0d5f052a7d2f5b3ac85276069d3f753ed8a3ca9c2e10e3e2c2f89a8"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "6bde8a760ef75fd1213b1a8561a8b3270e524a1bc335a93335b501298fee6e2c",
+          "sha256": "7b1da58ac7cde19a97107a724542132f1cf2396b58e3a40898543dd7e6cc62f6"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "e474947436fb77da00234a8666a4b5d232ee367529246c5340101b9913bacd64",
+          "sha256": "160297e5fa08efeac8f17446aa177f9a7b2f43015dfe751d45019e70132c6daf"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "a3b3206b57a04bed0087578c49a93041e45faf5e",
+      "reason": "Bind the shared three-process arena implementation and independent profile input gate, preserving historical evidence, default revision-1 capacity, candidate values, UNBOUND entries and all normal Chromium/RuntimeBundle acceptance states. Source identity only; native trial results remain separate evidence.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "d27dabce4ddecfb95d792dca0e0396418584fcdc025d004595e9cbe626c9d170",
+          "sha256": "f28aa1e4ef2d06b138d6d13ae3a303cc99d023ab006b01480fe834cb5bc12723"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "7b1da58ac7cde19a97107a724542132f1cf2396b58e3a40898543dd7e6cc62f6",
+          "sha256": "9227e65748e274c1308c4a63f41f06763f8e303907b4b6971c424ebb024cd876"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "160297e5fa08efeac8f17446aa177f9a7b2f43015dfe751d45019e70132c6daf",
+          "sha256": "7dd74ce83d11db8827455b23ed638a755f4fd9ed5db7e1ecc63aec87d99a822a"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "49521518d1da8d052a5e5d7f70f06ea6f7bb143d",
+      "reason": "Bind the arena continuation and legacy-profile compatibility fixes while preserving the first failed Actions evidence, default revision-1 capacity, candidate values, UNBOUND entries and all normal Chromium/RuntimeBundle acceptance states. Source identity only; native trial results remain separate evidence.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": {
+          "previous_sha256": "b6ba3defaa5ef98ca3f1d59f9fc8bffd1123469f4d42279c8268147dd2a8d0fe",
+          "sha256": "7ea5a318e4ee4ba9fa0d25afbfe51dfe02ac7c8e18d550f17f639d8673e72b15"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": {
+          "previous_sha256": "6defb1b2961c9f15ce20dce95b51d0e9089ec6a52be5b22a83f3f97dbd57bbd6",
+          "sha256": "439c6d8344710282892d25e2344b6c98bbfe711fca209fbaae8f0aaaaf0ac6e3"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "96f0bef7011bef42f885dc81e4edc3a21a93df907d024e29b5635742e41a953b",
+          "sha256": "932b6cf412f7d8b1aacc410e0aa85da06745037a00908f8e5e51c288c036ffc8"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+          "previous_sha256": "cf4b0aacc2dcaa886b879f45d813ed6bace78855bfb58c9aaa58d354cb8cde3b",
+          "sha256": "f987a3e6ab950766f4e020536cebb051b818921486759f148351f7fba49bfdb9"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "9227e65748e274c1308c4a63f41f06763f8e303907b4b6971c424ebb024cd876",
+          "sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "7dd74ce83d11db8827455b23ed638a755f4fd9ed5db7e1ecc63aec87d99a822a",
+          "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "72dbd17ada67c7ed289f6a6ef91527ecae1033b3",
+      "integrated_parent_commit": "474e9f83568b3282eb35ba51d0e1ec1b75082cdc",
+      "reason": "2026-12-11 CyxDiag: bind the reviewed sparse/PTE validation and retained-fork diagnostic changes together with the current integrated CowPromises source. Preserve default revision-1 capacity, candidate values, UNBOUND entries, runtime qualification and original budgets. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "crates/kernel-core/src/security/linux_vm.rs": {
+          "previous_sha256": "b7675730194f54384eb8e8483552b94a344bf06ecb2d9f68b05c3254faff0e1e",
+          "sha256": "dc3b428367c92862f7dcc528411e9ba2a1af106bc4932852efbf4e3096bf4646"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "932b6cf412f7d8b1aacc410e0aa85da06745037a00908f8e5e51c288c036ffc8",
+          "sha256": "cc5d3ef849335c70886f05af857c38435e6612912aa89acd073fbb83d17fbb57"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+          "previous_sha256": "f987a3e6ab950766f4e020536cebb051b818921486759f148351f7fba49bfdb9",
+          "sha256": "16f76e553747fa15ee53d57a1b0db21f877543e30646b2fbce8fa6905a769b26"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "74d9b05a4f2c9b9a00296b4ce94d931cdce1bfb671edad42a6d3b95bae2be51b",
+          "sha256": "13e74cc3024ff4e43a404a7dbacb3bfd4ae1848b38f1987ec6f764707a02a1c0"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": {
+          "previous_sha256": "e376ee6332d18104f1207d140d1aa0f48ac96f87caa34d30f61855affef3882b",
+          "sha256": "9694634d60204730a6595067d7543bc2a54ae6feccf32756a89e25fd763a59fd"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259",
+          "sha256": "7a372d3715775690f8d46f5a0aeb8ab8af8b05d00ed7424ba0027a6351312af8"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3",
+          "sha256": "5ddda6282d42e977b7bdcb66e604799ef264660825d20b8c6fd0fca330aa1364"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "ebe2a14358200bbecba546052234f48f2d2a0600",
+      "reason": "2026-12-11 CyxDiag: bind the shared table-node free-slot correction and fail-closed custody transfer after preflight. Foreign owner rows remain occupied; capacity, budgets, profile candidates and native success oracles are unchanged. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": {
+          "previous_sha256": "9694634d60204730a6595067d7543bc2a54ae6feccf32756a89e25fd763a59fd",
+          "sha256": "715f7be51a77a1945494608cdfdad028b86e429121d0a76600714249a890f4ac"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "7a372d3715775690f8d46f5a0aeb8ab8af8b05d00ed7424ba0027a6351312af8",
+          "sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "5ddda6282d42e977b7bdcb66e604799ef264660825d20b8c6fd0fca330aa1364",
+          "sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "41db31937dce56de3fc3f6afc83772704a96d099",
+      "reason": "2026-12-11 CyxDiag: bind zero-withheld sparse metadata fast paths and the quiescent startup timer wake with bounded startup/arena observations for c939 native failures. Preserve original resource hard limits, deadlines, success oracles, default profile and runtime qualification. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "crates/kernel-core/src/security/memory/virtual_ranges.rs": {
+          "previous_sha256": "bca70725da663bfce61599da6a6d56b0a025d03265cbea598e14ee39540af43e",
+          "sha256": "c43ad702d6d4632f0c89b372f32dd7a638862363993370516bd27f8f476890e5"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+          "previous_sha256": "16f76e553747fa15ee53d57a1b0db21f877543e30646b2fbce8fa6905a769b26",
+          "sha256": "4fe9b6268544a408e7980fd013003a767e6a87f390d28d9dbb7627fd44bf8565"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs": {
+          "previous_sha256": "aea2f6ee1ba64fdbb80dbfb2f3bbb16869dfffe0293e93253050c1bfd957b15d",
+          "sha256": "4645434ae069af0ad4b04615ceaf818f5af390c0bfd866ea33929467e2074496"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "13e74cc3024ff4e43a404a7dbacb3bfd4ae1848b38f1987ec6f764707a02a1c0",
+          "sha256": "a48aa3a3f3c538fa6b95c033b975c81a6e834b8a064860ee7ba6c2443c2e7376"
+        },
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "bd80566b0912e8a2d935ba7e5d13d74837412586fcabc78d89f92f7c3648e098",
+          "sha256": "2adf611c55b7fdd6aa4b7d6eee378d962f852a44d5f99cfe2853726c3d3c5324"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b",
+          "sha256": "c9f21a87688b0ff9bd1f4a779f5e7ce746e8a3efc37366d52f7f29e8808125ff"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244",
+          "sha256": "7578af10dc95f9f532b5b7ec25522fe9869abd3f166803b2ea0b8a728bc80829"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "8bab75de6cec094d10d0295b7bf51bb3d48f57ed",
+      "reason": "2026-12-11 CyxDiag: bind complete peer-context CPU reservations, prepaid startup diagnostic output and bounded actual-child failure observations. Retain all prior failures, original resource hard limits, deadlines, success oracles, default profile and normal-browser NOT_RUN qualification. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "f28aa1e4ef2d06b138d6d13ae3a303cc99d023ab006b01480fe834cb5bc12723",
+          "sha256": "dab0a08cf639a5303f02ede764b2af93e60a8fe5ae05b2d7187f0e11088e078b"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "cc5d3ef849335c70886f05af857c38435e6612912aa89acd073fbb83d17fbb57",
+          "sha256": "8bf8e1ef27aac3bea2a6671488627d7af4617ec68fd56155b3ea48c5a23aaa22"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+          "previous_sha256": "a56d44127302e9c18b775df5764e8f3f22d20d4235fe91b223d7ff6ceb58cdb2",
+          "sha256": "431c9f6991835234950ff9b7557ffaad28f4f17bd8bc830313d303089464a432"
+        },
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "2adf611c55b7fdd6aa4b7d6eee378d962f852a44d5f99cfe2853726c3d3c5324",
+          "sha256": "cfafec8a39e07d8ab4e75e803208b3a0a53df6af18298745a35a0a96c5131df6"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/child_failure.rs": {
+          "previous_sha256": null,
+          "sha256": "97e637208c2b98380e9e6807dd1b6a4c8f2e6bc06392b33c53e8225b01a791a9"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "c9f21a87688b0ff9bd1f4a779f5e7ce746e8a3efc37366d52f7f29e8808125ff",
+          "sha256": "dda3e159e9017732c1b22d1e7e15ea640663e75a4887e6e97007cf510f399648"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "7578af10dc95f9f532b5b7ec25522fe9869abd3f166803b2ea0b8a728bc80829",
+          "sha256": "4ae27b4fd48f7b6b82b273f0b82098d1d208763df7146b2c67416c40a4d65647"
+        }
+      },
+      "added_source_paths": [
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/child_failure.rs"
+      ]
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "0fd71c143fcb8acaabd67980cf7f9eb66776e538",
+      "reason": "2026-12-11 CyxDiag: bind the explicit child-failure module path required by the AArch64 production module layout. Preserve the failed target build as NOT_RUN Guest evidence and retain all resource limits, deadlines, acceptance oracles and browser qualification. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+          "previous_sha256": "431c9f6991835234950ff9b7557ffaad28f4f17bd8bc830313d303089464a432",
+          "sha256": "9f803093a2c925639b4cbdb4ac76f31be86d6e9bc4c39cdc5456f9adb4bb4743"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "dda3e159e9017732c1b22d1e7e15ea640663e75a4887e6e97007cf510f399648",
+          "sha256": "ecb37921844d13ab91ac931ff85d21204fdfa62111513f0e6081729da89b972d"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "4ae27b4fd48f7b6b82b273f0b82098d1d208763df7146b2c67416c40a4d65647",
+          "sha256": "9e23131ba606536b831d4b4bf58f8a0290d173be03dea0e9d3db771557e558f5"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "9669721c7030d8a850c7700e01cde31af7c91a1f",
+      "reason": "2026-12-11 CyxDiag: bind retained preaccept Context/message custody and the combined sparse usage/fault-state traversal. Keep complete quota, identity and permanent-error checks, all original resource limits and native acceptance oracles; preserve normal Chromium NOT_RUN. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": {
+          "previous_sha256": "439c6d8344710282892d25e2344b6c98bbfe711fca209fbaae8f0aaaaf0ac6e3",
+          "sha256": "4f024d8ecb4f5eec16368952a8e5dc687b4f626e9c9e9f62cc6b5437928c5116"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "a48aa3a3f3c538fa6b95c033b975c81a6e834b8a064860ee7ba6c2443c2e7376",
+          "sha256": "cacffc5cf1a15fb846f8552d037a4c434c91e173599e770f51b51eb3cc99a9c1"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "ecb37921844d13ab91ac931ff85d21204fdfa62111513f0e6081729da89b972d",
+          "sha256": "a277bdbe3f131ba2b35037a63448d7811d1f2ecbb9c3a4642de151edb79ae54e"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "9e23131ba606536b831d4b4bf58f8a0290d173be03dea0e9d3db771557e558f5",
+          "sha256": "bd8ff0ec87a163c3e5905b214b449853c1b5b0e483f3adf82f7b36148141d383"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "57f413b5e3218d549a57c55472d61d338c2bc26d",
+      "reason": "2026-12-11 CyxDiag: bind early Recovery0 diagnostic queueing only for the existing native-owner trial. Keep legacy signed output order, LOAD_EVIDENCE behavior, exact accounting, all limits and native/browser qualification unchanged. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "cfafec8a39e07d8ab4e75e803208b3a0a53df6af18298745a35a0a96c5131df6",
+          "sha256": "285d483d2e694dfce420db1bfebcd44018443374e08895b193e52843f8bc304e"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "a277bdbe3f131ba2b35037a63448d7811d1f2ecbb9c3a4642de151edb79ae54e",
+          "sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "bd8ff0ec87a163c3e5905b214b449853c1b5b0e483f3adf82f7b36148141d383",
+          "sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "61a23109af3e452ab310fc0299ec98cf159e4cae",
+      "reason": "2026-12-11 CyxDiag: bind finite arena exit phases with the original dispatch deadline and preserved closed-group supervisor progression, plus one physical fork-copy page per turn. The composed round also propagates existing Recovery checkpoints through block polling and adds opt-in bounded host QMP timing observations. Preserve original request custody, metadata limits, deadlines, success oracles, candidate values and normal-browser NOT_RUN qualification. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+          "previous_sha256": "4fe9b6268544a408e7980fd013003a767e6a87f390d28d9dbb7627fd44bf8565",
+          "sha256": "c65d5742fcbe9f3ce89e647fd957a5ef2350e8a204f2f4eb26a44cc640a494cd"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": {
+          "previous_sha256": "6a73bffae0d5f052a7d2f5b3ac85276069d3f753ed8a3ca9c2e10e3e2c2f89a8",
+          "sha256": "d66c26bb9a125b6fdb4d48946d554d7a2c10c90b9c97065a8aac8b224036f15b"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "874d8ac8c0ce12d67cfd41e9bca8f65b82317c223e3dedff4e7efb40e3142538",
+          "sha256": "e66ced690531709af4acdf9f965b17813ce10ddeb1e4a520a2f53986bed1b185"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "400514d915e365240917260ce0fbb5c1f24ea46d95a0c2a740a2ae6d63f6cc85",
+          "sha256": "78f859b2008c2cc9f2ff1173f986d327ff767adbe7f47ab7370389bb1ecedac6"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "2b6d9c733b2cec9d6780fd87de10aed964b8d6bd",
+      "reason": "2026-12-11 CyxDiag: bind reviewed native JIT dispatch deadline checks, retained cursor and one-page clean/make continuation, together with the optional 256-byte first-refusal ScratchBlock transfer/flush observation charged to KernelMetadata. Preserve original request custody, callback count/results, CPU/wall deadlines, success oracles, default profile, candidate classifications and normal-browser NOT_RUN qualification. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs": {
+          "previous_sha256": "26c07ad4ab7840f7e6e6d56517306993c327f9ecb98eb6d7978003834807d371",
+          "sha256": "ef1e4c3b04328bc1b2711ca02e8126d89207c0ef21f040e0daea86456cd8c90c"
+        },
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "285d483d2e694dfce420db1bfebcd44018443374e08895b193e52843f8bc304e",
+          "sha256": "72b8e79d900e49729b71c7337169902cdd549bf792a93d018be7f5e8a1e5e7b6"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "e66ced690531709af4acdf9f965b17813ce10ddeb1e4a520a2f53986bed1b185",
+          "sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "78f859b2008c2cc9f2ff1173f986d327ff767adbe7f47ab7370389bb1ecedac6",
+          "sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "13134da7b4a713bd37ab3a1d4b9c172c1a0c4e00",
+      "reason": "2026-12-11 CyxDiag: bind reviewed closed-arena retirement handoff to existing CPU0 Recovery grants, sticky aggregate failure, gate/dispatch/loan drain and worker release only after settlement; bind the browser anonymous-frame reservation yield with renewed admission and owner validation before commit and leaf publication. Preserve exact custody, failed-CPU quarantine, original metadata/CPU/wall/Guest budgets, success oracles, default profile, candidate classifications and normal-browser NOT_RUN qualification. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "dab0a08cf639a5303f02ede764b2af93e60a8fe5ae05b2d7187f0e11088e078b",
+          "sha256": "f3ad7b2cb245944dd93efa1f5c2f9956898cf1da57c0907171cec759989fd45f"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": {
+          "previous_sha256": "7ea5a318e4ee4ba9fa0d25afbfe51dfe02ac7c8e18d550f17f639d8673e72b15",
+          "sha256": "2596b23dde2a52d8b2fd58faf5ecdc1811e925b4e58d21a0e039811e1be3ff24"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+          "previous_sha256": "c65d5742fcbe9f3ce89e647fd957a5ef2350e8a204f2f4eb26a44cc640a494cd",
+          "sha256": "9eb47293294df0a2cc5af4e7b63c442d18cbbd7d934d78bdeca350173a9ac2c2"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+          "previous_sha256": "9f803093a2c925639b4cbdb4ac76f31be86d6e9bc4c39cdc5456f9adb4bb4743",
+          "sha256": "1d649111751b0a1920de318257fe3019e8cbb9d87261a39956c7c8f3175b42dd"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs": {
+          "previous_sha256": "4645434ae069af0ad4b04615ceaf818f5af390c0bfd866ea33929467e2074496",
+          "sha256": "3fefbf27a634035d3c94d00a0a950eb2800c59228348005021eff59006199f79"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "cacffc5cf1a15fb846f8552d037a4c434c91e173599e770f51b51eb3cc99a9c1",
+          "sha256": "57036a16b0fcc54a992a26b76fb5de0339031c4fd84f85d45d8eb717afb56dee"
+        },
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "72b8e79d900e49729b71c7337169902cdd549bf792a93d018be7f5e8a1e5e7b6",
+          "sha256": "29d1dcf71a00996ee328ceefa5cc04fdfe65de2f302f8ca45063e7a97aae474c"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "61bd4195ca255d19c5d30e42f15310931ca9da6bd77914184dee7575efebb553",
+          "sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd",
+          "sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "cf743714a132bee36ea18d98be00f46c5db312e0",
+      "reason": "2026-12-11 CyxDiag: bind reviewed legacy entry refusal semantics: a transient runtime-registry Busy yields the unentered turn for ordinary paid settlement and fresh next-dispatch checks, while registered roots and all other errors retain their fatal rejection. The composed host runner reads only a fixed-size active retirement hint inline; stopped capture, identity comparisons, authoritative oracles and original deadlines remain unchanged. Preserve metadata/CPU/wall/Guest budgets, default profile, candidate values and normal-browser NOT_RUN qualification. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "f3ad7b2cb245944dd93efa1f5c2f9956898cf1da57c0907171cec759989fd45f",
+          "sha256": "995f2504ccf8b3633b48873bcf8760bce423b8ccee5a9e8c8a6a16d17426e8d3"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+          "sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca",
+          "sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "bea9e53ff10206bb24bca59901b217c48590b3f7",
+      "reason": "Bind signed native-owner ELF alignment validation and per-page restoration for the 64 KiB linker alignment used by AArch64 Linux binaries. Verification covers models 2 and 3, 4 KiB page permissions, invalid alignment and a linked public test input. Browser execution and external dynamic loading retain separate qualifications.",
+      "changed_sources": {
+        "crates/kernel-core/src/control_plane/pie_image_v0199.rs": {
+          "previous_sha256": "bbd80ee51a6181dbe53f38bb50b770dc1aa60b3788994c49fb47e7fd5fb44494",
+          "sha256": "555f696160657b94dd4688764b6e3fc7bfafa818e4996acec9f8307592e695a9"
+        },
+        "crates/kernel-core/src/control_plane/pie_image_v0199/native_static.rs": {
+          "previous_sha256": "cfde44497a7666e7aa7f68a72822858506c47262fb29b478339d896ec351ca49",
+          "sha256": "d0638c9326686c5665b179d277ffce7e84250a1a6ce71e9dbfa17a1cd360acfc"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754",
+          "sha256": "73524a3e93d816e8ac73b3b7f77df6747b316817daa311d76bccf6d807e3dae8"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7",
+          "sha256": "26334abe92506c7ee3a466b77b0c957f112737b767f5df6ee0d618765ec5ae9f"
+        }
+      },
+      "added_source_paths": []
+    }
+  ]
 }

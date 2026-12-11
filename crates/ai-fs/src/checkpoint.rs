@@ -281,6 +281,8 @@ impl FileSystem {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "full-os")]
+    extern crate std;
     use super::*;
     fn path(s: &str) -> Path {
         Path::resolve(Path::ROOT, s).unwrap()
@@ -478,36 +480,103 @@ mod tests {
         assert_invalid_snapshot_is_atomic(&unknown[..size]);
     }
 
+    // Explicit historical wire constants; these tests must not silently
+    // derive the expected image length from the implementation's MAX_BYTES.
     #[cfg(feature = "full-os")]
-    #[test]
-    fn snapshot_aggregate_bound_fits_existing_slot_and_rejects_oversized_payload() {
-        assert_eq!(MAX_BYTES, 276512);
-        assert!(MAX_BYTES <= 392704);
-        // Every record and file is individually valid. The sum alone is too
-        // large, while the wire image still fits MAX_BYTES and the disk slot.
-        let count = RETAINED_BYTES / FILE_BYTES + 1;
-        let size = HEADER + count * (RECORD + FILE_BYTES);
-        assert!(size < MAX_BYTES);
-        let mut bytes = [0; MAX_BYTES];
-        bytes[..8].copy_from_slice(MAGIC);
-        bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
-        bytes[12..16].copy_from_slice(&(count as u32).to_le_bytes());
-        bytes[16..24].copy_from_slice(&(count as u64).to_le_bytes());
+    fn boundary_image(version: u32, oversized: bool) -> std::vec::Vec<u8> {
+        let (header, record) = if version == 3 { (48, 120) } else { (32, 112) };
+        let count = if oversized { 33usize } else { 128usize };
+        let mut image = std::vec![0u8; header];
+        image[..8].copy_from_slice(b"CYXRAM01");
+        image[8..12].copy_from_slice(&version.to_le_bytes());
+        image[12..16].copy_from_slice(&(count as u32).to_le_bytes());
+        image[16..24].copy_from_slice(&(count as u64).to_le_bytes());
+        if version == 3 {
+            image[24..28].copy_from_slice(&3u32.to_le_bytes());
+            image[28..32].copy_from_slice(&4u32.to_le_bytes());
+            image[32..34].copy_from_slice(&0o750u16.to_le_bytes());
+        }
         for i in 0..count {
-            let at = HEADER + i * (RECORD + FILE_BYTES);
-            bytes[at] = 1;
-            bytes[at + 1] = 3;
-            bytes[at + 2..at + 4].copy_from_slice(&0o600u16.to_le_bytes());
-            bytes[at + 4..at + 12].copy_from_slice(&(i as u64 + 1).to_le_bytes());
-            bytes[at + 12..at + 16].copy_from_slice(&(FILE_BYTES as u32).to_le_bytes());
-            bytes[at + 16..at + 19].copy_from_slice(&[
+            let at = image.len();
+            let link = !oversized && version == 2 && i == 0;
+            let len = if oversized {
+                8192
+            } else if link {
+                2
+            } else if version == 2 && i == 1 {
+                4094
+            } else {
+                2048
+            };
+            image.resize(at + record + len, 0);
+            image[at] = if link { 3 } else { 1 };
+            image[at + 1] = 3;
+            let mode = if link { 0o777u16 } else { 0o600u16 };
+            image[at + 2..at + 4].copy_from_slice(&mode.to_le_bytes());
+            image[at + 4..at + 12].copy_from_slice(&(i as u64 + 1).to_le_bytes());
+            image[at + 12..at + 16].copy_from_slice(&(len as u32).to_le_bytes());
+            image[at + 16..at + 19].copy_from_slice(&[
                 b'/',
                 b'a' + (i / 26) as u8,
                 b'a' + (i % 26) as u8,
             ]);
+            if version == 3 {
+                image[at + 112..at + 116].copy_from_slice(&3u32.to_le_bytes());
+                image[at + 116..at + 120].copy_from_slice(&4u32.to_le_bytes());
+            }
+            if link {
+                image[at + record..].copy_from_slice(b"/x");
+            } else {
+                image[at + record..].fill(0x5a);
+            }
         }
-        assert_invalid_snapshot_is_atomic(&bytes[..size]);
-        bytes[8..12].copy_from_slice(&2u32.to_le_bytes());
-        assert_invalid_snapshot_is_atomic(&bytes[..size]);
+        image
+    }
+
+    #[cfg(feature = "full-os")]
+    #[test]
+    fn snapshot_aggregate_bound_fits_existing_slot_and_rejects_oversized_payload() {
+        assert_eq!((NODES, FILE_BYTES, RETAINED_BYTES), (128, 8192, 262144));
+        assert_eq!(
+            (HEADER, RECORD, OWNED_HEADER, OWNED_RECORD),
+            (32, 112, 48, 120)
+        );
+        assert_eq!(HEADER + NODES * RECORD + RETAINED_BYTES, 276512);
+        assert_eq!(MAX_BYTES, 277552);
+        assert!(MAX_BYTES <= 392704);
+        // Each individual file is valid and the image fits the slot, but its
+        // aggregate payload is too large. All three wire versions must reject.
+        for version in [1, 2, 3] {
+            let image = boundary_image(version, true);
+            assert!(image.len() < MAX_BYTES);
+            let mut fs = FileSystem::new();
+            assert_eq!(fs.restore_snapshot(&image), Err(Error::InvalidPath));
+            assert_eq!(fs.status().nodes, 0);
+            assert_eq!(fs.status().bytes, 0);
+            assert_eq!(fs.status().revision, 1);
+            assert_eq!(fs.change_sequence(), 0);
+            assert_eq!(fs.snapshot_generation(), None);
+            assert_eq!((fs.root_uid, fs.root_gid, fs.root_mode), (0, 0, 0o755));
+        }
+    }
+
+    #[cfg(feature = "full-os")]
+    #[test]
+    fn snapshot_versioned_maxima_roundtrip_without_partial_write() {
+        for (version, expected) in [(1, 276512), (2, 276512), (3, 277552)] {
+            let image = boundary_image(version, false);
+            assert_eq!(image.len(), expected);
+            let mut fs = FileSystem::new();
+            fs.restore_snapshot(&image).unwrap();
+            assert_eq!(fs.status().nodes, 128);
+            assert_eq!(fs.status().bytes, 262144);
+            let mut short = std::vec![0xa5; expected - 1];
+            assert_eq!(fs.write_snapshot(&mut short), Err(Error::TooLarge));
+            assert!(short.iter().all(|b| *b == 0xa5));
+            let mut out = std::vec![0xa5; expected + 1];
+            assert_eq!(fs.write_snapshot(&mut out), Ok(expected));
+            assert_eq!(&out[..expected], image.as_slice());
+            assert_eq!(out[expected], 0xa5);
+        }
     }
 }

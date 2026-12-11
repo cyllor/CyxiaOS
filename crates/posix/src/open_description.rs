@@ -276,6 +276,18 @@ impl OpenDescriptions {
         table.entries[handle.slot].references = references;
         Ok(())
     }
+    /// A native blocked operation owns an in-flight reference independently
+    /// of the integer FD that selected this exact OFD generation.
+    #[cfg(feature = "native-owner-trial")]
+    pub(crate) fn retain_operation(&self, handle: Handle) -> Result<(), Errno> {
+        let mut table = self.inner.borrow_mut();
+        let entry = table.entry(handle)?;
+        let references = entry.references.checked_add(1).ok_or(Errno::Overflow)?;
+        let inflight = entry.inflight.checked_add(1).ok_or(Errno::Overflow)?;
+        table.entries[handle.slot].references = references;
+        table.entries[handle.slot].inflight = inflight;
+        Ok(())
+    }
     /// Acquire one ordinary FD reference per entry, including duplicate aliases.
     /// The serialized supervisor must not publish the new table before this
     /// succeeds. Validation and all increments share one borrow: a stale handle
@@ -315,6 +327,33 @@ impl OpenDescriptions {
         handle: Handle,
         kind: u8,
     ) -> Result<Option<Released>, Errno> {
+        self.release_with_filesystem(Some(fs), handle, kind)
+    }
+
+    /// Native runtime pipe/IPC teardown does not instantiate a second file
+    /// service. A file-backed entry must use its actual filesystem owner.
+    #[cfg(feature = "native-owner-trial")]
+    pub(crate) fn release_without_filesystem(
+        &self,
+        handle: Handle,
+    ) -> Result<Option<Released>, Errno> {
+        self.release_with_filesystem(None, handle, 0)
+    }
+
+    #[cfg(feature = "native-owner-trial")]
+    pub(crate) fn release_operation_without_filesystem(
+        &self,
+        handle: Handle,
+    ) -> Result<Option<Released>, Errno> {
+        self.release_with_filesystem(None, handle, 2)
+    }
+
+    fn release_with_filesystem(
+        &self,
+        mut fs: Option<&mut FileSystem>,
+        handle: Handle,
+        kind: u8,
+    ) -> Result<Option<Released>, Errno> {
         let mut table = self.inner.borrow_mut();
         let entry = *table.entry(handle)?;
         let class_refs = match kind {
@@ -326,13 +365,25 @@ impl OpenDescriptions {
         if class_refs == 0 {
             return Err(Errno::Badf);
         }
+        if fs.is_none()
+            && matches!(
+                entry.value.ok_or(Errno::Badf)?.object,
+                Object::File(_) | Object::Directory { .. }
+            )
+        {
+            return Err(Errno::Access);
+        }
         if entry.references == 1 {
             let description = entry.value.ok_or(Errno::Badf)?;
             match description.object {
-                Object::File(inode) => {
-                    fs.notify_close(Some(inode), description.flags & 3 != super::O_RDONLY)?
-                }
-                Object::Directory { inode, .. } => fs.notify_close(inode, false)?,
+                Object::File(inode) => fs
+                    .as_mut()
+                    .ok_or(Errno::Access)?
+                    .notify_close(Some(inode), description.flags & 3 != super::O_RDONLY)?,
+                Object::Directory { inode, .. } => fs
+                    .as_mut()
+                    .ok_or(Errno::Access)?
+                    .notify_close(inode, false)?,
                 _ => {}
             }
         }
@@ -342,7 +393,7 @@ impl OpenDescriptions {
                 inode: Some(inode), ..
             } = entry.value.ok_or(Errno::Badf)?.object
         {
-            fs.unpin(inode)?;
+            fs.as_mut().ok_or(Errno::Access)?.unpin(inode)?;
         }
         if kind == 1 {
             table.entries[handle.slot].staged -= 1;

@@ -13,6 +13,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -33,6 +34,7 @@ FEATURE = "v0303-linux-process-trial"
 PUBLIC_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 UUID = bytes.fromhex("d15669e6dc8c470a9c047b10ebcbd37e")
 LINUX_LABEL = b"CYX/STARTUP-LINUX-PROCESS-TRIAL/v1"
+TASK_SERVICES_LABEL = b"CYX/STARTUP-BUSINESS-TASK-SERVICES/v1"
 REPORT_MAGIC = 0x4359584C50524331
 REPORT_SYMBOL = "V0303_LINUX_PROCESS_REPORT"
 REPORT_FIELDS = ("magic", "version", "state", "task_id", "generation", "syscalls",
@@ -54,6 +56,36 @@ UNMAP_DIAGNOSTIC_FIELDS = (
 )
 UNMAP_DIAGNOSTIC_BYTES = 8 * len(UNMAP_DIAGNOSTIC_FIELDS)
 UNMAP_DIAGNOSTIC_SELECTION = "FIRST_LINUX_MUNMAP_MAX_CPU_RETURNED_TURN"
+# Existing vectors.S scratch records and panic_stop.rs StopRecord; these are
+# observations only, never a second workload or terminal-ACK success oracle.
+TERMINAL_CPUS = 4
+TERMINAL_PAGE_BYTES = 4096
+TERMINAL_SCRATCH_OFFSET = 400
+TERMINAL_FAULT_FIELDS = ("state", "kind", "sp", "elr", "esr", "far", "reason")
+TERMINAL_FAULT_BYTES = 8 * len(TERMINAL_FAULT_FIELDS)
+TERMINAL_STACK_BYTES = 128
+TERMINAL_SOFTWARE_KIND = 16
+TERMINAL_STOP_MAGIC = 0x43595853544F5001
+TERMINAL_STOP_FIELDS = ("magic", "ready", "owner_token", "expected_mask", "confirmed_mask",
+                        "unknown_mask", "result", "began", "ended", "frequency", "sent_targets")
+TERMINAL_STOP_CPU_FIELDS = ("affinity", "target", "ack_token", "ack_affinity", "ack_ticks", "irq_token")
+TERMINAL_STOP_UART_FIELDS = ("began", "ended", "sequence", "written", "status")
+FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
+FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
+FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
+BLOCK_BUDGET_OBSERVATION_SYMBOL = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION"
+BLOCK_BUDGET_OBSERVATION_FILE = "failure-block-budget-observation.bin"
+BLOCK_BUDGET_OBSERVATION_MAGIC = 0x4359584242473031
+BLOCK_BUDGET_OBSERVATION_FIELDS = (
+    "magic", "version", "sequence_begin", "active", "frozen", "operation_kind",
+    "first_sector", "part_ordinal", "outer_phase", "driver_stage", "checkpoint_ordinal",
+    "poll_checkpoint_ordinal", "previous_return_wall_before", "previous_return_cpu",
+    "previous_return_wall_after", "callback_entry_wall_before", "callback_entry_cpu",
+    "callback_entry_wall_after", "callback_exit_wall_before", "callback_exit_cpu",
+    "callback_exit_wall_after", "work_entry_wall_before", "work_entry_cpu",
+    "work_entry_wall_after", "work_exit_wall_before", "work_exit_cpu", "work_exit_wall_after",
+    "error_domain", "raw_error", "wall_frequency", "validity_flags", "sequence_end",
+)
 ASSERTION_PHASES = 38
 # Independent expectation for the signed success path, excluding the failure
 # handler's exit. Parser refusals are mmap phases 5/6 and mprotect phase 13.
@@ -92,6 +124,351 @@ def decode_unmap_diagnostic(raw):
     result["return_state_name"] = ("no_returned_turn", "returned_before_completion",
                                    "completed")[row["return_state"]]
     return result
+
+
+def guest_failure_marker(serial, raw_serial=b""):
+    # A truncated emergency frame can contain a complete panic marker before
+    # its CRC arrives. Raw bytes are a failure hint only; they never satisfy a
+    # success marker or repair the independent UART integrity checks.
+    if b"PANIC_STOP" in serial or b"PANIC_STOP" in raw_serial:
+        return "PANIC_STOP"
+    for marker in (b"SECURE_DEGRADED", b"FAIL"):
+        if marker in serial:
+            return marker.decode("ascii")
+    return None
+
+
+def terminal_mapped_range(loads, location, extent, name, flags=4):
+    va, pa = location["va"], location["pa"]
+    require(type(va) is int and type(pa) is int
+            and 0 <= va < va + extent <= 1 << 64 and 0 <= pa < pa + extent <= 1 << 64,
+            "invalid terminal observation address: " + name)
+    matches = [load for load in loads if load["flags"] & flags == flags
+               and load["va"] <= va and va + extent <= load["va"] + load["mem"]
+               and pa == load["pa"] + va - load["va"]
+               and load["pa"] <= pa and pa + extent <= load["pa"] + load["mem"]]
+    require(len(matches) == 1, "terminal observation escapes one PT_LOAD: " + name)
+    return {"va": va, "pa": pa, "size": extent}
+
+
+def capture_failure_budget_trace(elf, parsed, capture):
+    """Retain an optional stopped-failure trace, including an unsealed prefix.
+
+    Resolve the exact linked extent; do not decode, require a seal, or pass
+    these diagnostic bytes to any workload or budget success verifier.
+    """
+    evidence = {}
+    try:
+        loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+        location = symbol(elf, FAILURE_BUDGET_TRACE_SYMBOL, loads)
+        extent = location["size"]
+        require(type(extent) is int and 0 < extent <= FAILURE_BUDGET_TRACE_MAX_BYTES
+                and extent % TERMINAL_PAGE_BYTES == 0
+                and location["va"] % TERMINAL_PAGE_BYTES == 0
+                and location["pa"] % TERMINAL_PAGE_BYTES == 0,
+                "unexpected optional CPU0 budget trace extent")
+        location = terminal_mapped_range(loads, location, extent, FAILURE_BUDGET_TRACE_SYMBOL)
+        evidence = {"authoritative": False, "symbol": FAILURE_BUDGET_TRACE_SYMBOL,
+                    "location": location,
+                    "interpretation": "RAW_CPU0_BUDGET_TRACE_MAY_BE_UNSEALED"}
+        raw = capture(FAILURE_BUDGET_TRACE_FILE, location)
+        evidence.update(file=FAILURE_BUDGET_TRACE_FILE, bytes=len(raw),
+                        sha256=sha256(raw).hexdigest(), complete=len(raw) == extent)
+        require(evidence["complete"], "partial optional CPU0 budget trace readback")
+    except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
+        return evidence, {"cpu0-budget-trace": str(error)}
+    return evidence, {}
+
+
+def capture_failure_startup_observations(elf, parsed, capture):
+    """Optional exact-ELF observations; never inputs to a PASS verifier."""
+    observations, errors = {}, {}
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    for name, filename in (("V020_SIGNED_STARTUP_WAIT_TRACE", "failure-startup-wait-trace.bin"),
+                           ("V020_IRQ_TIMING", "failure-irq-timing.bin"),
+                           (BLOCK_BUDGET_OBSERVATION_SYMBOL, BLOCK_BUDGET_OBSERVATION_FILE)):
+        try:
+            try:
+                location = symbol(elf, name, loads)
+            except ValueError as error:
+                if name == BLOCK_BUDGET_OBSERVATION_SYMBOL and str(error) == "missing symbol " + name:
+                    # The observer is absent from default/non-AArch64 builds.
+                    continue
+                raise
+            extent = location["size"]
+            require(type(extent) is int and 0 < extent <= 4096 and extent % 8 == 0,
+                    "unexpected optional startup observation extent")
+            if name == BLOCK_BUDGET_OBSERVATION_SYMBOL:
+                require(extent == 256, "unexpected optional block observation extent")
+            location = terminal_mapped_range(loads, location, extent, name)
+            raw = capture(filename, location)
+            observations[name] = {"authoritative": False, "location": location,
+                                  "file": filename, "bytes": len(raw),
+                                  "sha256": sha256(raw).hexdigest(), "complete": len(raw) == extent}
+            require(len(raw) == extent, "partial optional startup observation")
+            if name == BLOCK_BUDGET_OBSERVATION_SYMBOL:
+                observations[name]["observation"] = decode_block_budget_observation(raw)
+        except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
+            errors[name] = str(error)
+    return observations, errors
+
+
+def decode_block_budget_observation(raw):
+    """Read the optional first-refusal slot; never a budget/success verifier.
+
+    CPU samples use the pinned per-vCPU execution counter. Wall samples are
+    raw architectural ticks with the captured frequency. Neither interval
+    attributes cost exclusively to MMIO, QMP, the host, or a driver operation.
+    A callback-exit sample after refusal is diagnostic terminal-path work,
+    not an extension of the original settled grant. The slot covers only
+    drive_metered transfer/flush work; attach and finish_io recovery callbacks
+    are outside its scope, so an unfrozen slot cannot exclude those refusals.
+    """
+    require(len(raw) == 256, "unexpected block budget observation extent")
+    words = struct.unpack("<32Q", raw)
+    result = {"authoritative": False, "recorded": any(words), "static_bytes": 256,
+              "selection": "FIRST_TRANSFER_FLUSH_METER_REFUSAL_OR_LATEST_IO",
+              "scope": "drive_metered transfer/flush work; excludes attach and finish_io recovery",
+              "ordinals_are_request_identities": False,
+              "clock_scope": "per-vCPU CPU counter and bracketed architectural wall ticks"}
+    if not any(words):
+        return result
+    row = dict(zip(BLOCK_BUDGET_OBSERVATION_FIELDS, words, strict=True))
+    require(row["magic"] == BLOCK_BUDGET_OBSERVATION_MAGIC and row["version"] == 1,
+            "unsupported block budget observation header")
+    require(row["sequence_begin"] == row["sequence_end"] and row["sequence_begin"] % 2 == 0,
+            "incomplete block budget observation")
+    require(row["active"] in (0, 1) and row["frozen"] in (0, 1)
+            and not (row["active"] and row["frozen"]), "invalid block observation state")
+    require(row["operation_kind"] in (0, 1, 2, 3)
+            and row["part_ordinal"] in (0, 1, (1 << 64) - 1)
+            and row["outer_phase"] in (0, *range(2, 12))
+            and row["driver_stage"] in (0, *range(11, 21), 29, 30, 31)
+            and row["poll_checkpoint_ordinal"] <= min(13, row["checkpoint_ordinal"])
+            and row["validity_flags"] & ~127 == 0, "invalid block observation fields")
+    require((row["driver_stage"] not in (29, 30, 31)
+             or (row["outer_phase"] in (4, 5) and row["poll_checkpoint_ordinal"] == 0))
+            and (row["driver_stage"] not in range(11, 21) or row["outer_phase"] == 6)
+            and (row["poll_checkpoint_ordinal"] == 0 or row["outer_phase"] == 6),
+            "inconsistent block observation boundary")
+    flags = row["validity_flags"]
+    if row["frozen"]:
+        require(row["error_domain"] == 1 and row["raw_error"] <= 7
+                and flags & 6 == 6, "invalid block observation refusal")
+    else:
+        require(row["error_domain"] == row["raw_error"] == 0,
+                "unfrozen block observation has an error")
+    result.update(row)
+    result["error_domain_name"] = "SecurityError" if row["error_domain"] == 1 else None
+    result["outer_phase_name"] = ({0: "io_entry"} | {
+        2 * number + after: name + ("_after" if after else "_before")
+        for number, name in enumerate(("begin", "drain", "poll", "copy", "acknowledge"), 1)
+        for after in (0, 1)})[row["outer_phase"]]
+    result["driver_stage_name"] = ({0: "none"} | dict(enumerate((
+        "queue_status", "queue_flush", "queue_used_sync", "queue_idle_ack", "queue_element_sync",
+        "queue_decode", "queue_validate", "queue_payload_sync", "queue_copy_publish",
+        "queue_completion_ack"), 11)) | {
+            29: "block_drain_status_checked", 30: "block_drain_capacity_snapshot",
+            31: "block_drain_capacity_matched"})[row["driver_stage"]]
+    result["clock_uncertain"] = bool(flags & 32) or row["wall_frequency"] == 0
+    result["observation_uncertain"] = bool(flags & 64)
+    result["callback_exit_follows_refusal"] = bool(row["frozen"])
+    boundaries = {1: "block_entry_before_capacity", 2: "block_capacity_checked",
+                  3: "queue_status_checked", 4: "queue_flush_done", 5: "used_index_acquired",
+                  6: "empty_irq_ack_done" if row["driver_stage"] == 14 else "used_element_acquired",
+                  7: "used_element_decoded", 8: "used_element_validated",
+                  9: "payload_acquired" if row["driver_stage"] == 18 else "zero_length_payload_sync_skipped",
+                  10: "queue_completion_published", 11: "completion_irq_ack_done",
+                  12: "block_capacity_rechecked", 13: "block_response_validated"}
+    result["poll_checkpoint_boundary"] = boundaries.get(row["poll_checkpoint_ordinal"])
+    # A last Drain marker survives after() even for a real driver error. The
+    # phase5 observation means only that the call returned, never published,
+    # completed, or returned Ok. before() of any next outer work clears it.
+    result["drain_checkpoint_boundary"] = "explicit_drain_returned" if row["outer_phase"] == 5 else {
+        29: "status_checked_before_capacity", 30: "complete_capacity_snapshot_before_retry_or_publish",
+        31: "capacity_matched_before_atomic_queue_drain",
+    }.get(row["driver_stage"])
+
+    def interval(start, end, valid):
+        if flags & valid != valid:
+            return {"observed": False}
+        a = [row[start + suffix] for suffix in ("_wall_before", "_cpu", "_wall_after")]
+        b = [row[end + suffix] for suffix in ("_wall_before", "_cpu", "_wall_after")]
+        uncertain = (bool(flags & 32) or a[0] > a[2] or b[0] > b[2] or b[0] < a[2] or b[1] < a[1]
+                     or row["wall_frequency"] == 0)
+        if uncertain:
+            result["clock_uncertain"] = True
+            return {"observed": True, "clock_uncertain": True}
+        frequency = row["wall_frequency"]
+        return {"observed": True, "clock_uncertain": False, "cpu_ns": b[1] - a[1],
+                "wall_lower_ns": (b[0] - a[2]) * 1_000_000_000 // frequency,
+                "wall_upper_ns": ((b[2] - a[0]) * 1_000_000_000 + frequency - 1) // frequency}
+
+    result["intervals"] = {
+        # Successful returns replace PREVIOUS for the next callback. Only a
+        # refused/in-progress callback retains its preceding return sample.
+        "work_since_previous_checkpoint": (
+            interval("previous_return", "callback_entry", 1 | 2)
+            if row["frozen"] or not flags & 4 else {"observed": False}),
+        "checkpoint_callback": interval("callback_entry", "callback_exit", 2 | 4),
+        "last_outer_operation": interval("work_entry", "work_exit", 8 | 16),
+    }
+    return result
+
+
+def terminal_report_locations(elf, parsed):
+    """Resolve optional observations inside exact mapped PT_LOAD extents."""
+    locations, errors = {}, {}
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+
+    try:
+        start = symbol(elf, "__exception_scratch", loads)
+        end = symbol(elf, "__exception_scratch_end", loads)
+        extent = TERMINAL_CPUS * TERMINAL_PAGE_BYTES
+        require(start["va"] % TERMINAL_PAGE_BYTES == start["pa"] % TERMINAL_PAGE_BYTES == 0
+                and end["va"] - start["va"] == end["pa"] - start["pa"] == extent,
+                "unexpected per-CPU exception scratch extent")
+        terminal_mapped_range(loads, start, extent, "exception_scratch")
+        for cpu in range(TERMINAL_CPUS):
+            offset = cpu * TERMINAL_PAGE_BYTES + TERMINAL_SCRATCH_OFFSET
+            locations["cpu_" + str(cpu)] = {"va": start["va"] + offset,
+                "pa": start["pa"] + offset, "size": TERMINAL_FAULT_BYTES, "cpu": cpu}
+    except (ValueError, KeyError, TypeError) as error:
+        errors["exception_scratch"] = str(error)
+    try:
+        stop = symbol(elf, "CYXIA_STOP_EVIDENCE", loads)
+        require(stop["size"] == TERMINAL_PAGE_BYTES
+                and stop["va"] % TERMINAL_PAGE_BYTES == stop["pa"] % TERMINAL_PAGE_BYTES == 0,
+                "unexpected terminal stop evidence extent")
+        locations["stop"] = terminal_mapped_range(loads, stop, TERMINAL_PAGE_BYTES, "stop")
+    except (ValueError, KeyError, TypeError) as error:
+        errors["stop"] = str(error)
+    return locations, errors
+
+
+def decode_terminal_fault(raw, cpu):
+    require(len(raw) == TERMINAL_FAULT_BYTES, "incomplete terminal exception record")
+    require(type(cpu) is int and 0 <= cpu < TERMINAL_CPUS, "invalid exception CPU slot")
+    values = struct.unpack("<7Q", raw)
+    row = dict(zip(TERMINAL_FAULT_FIELDS, values, strict=True))
+    return {"authoritative": False, "recorded": any(values), "cpu": cpu, **row,
+            "state_name": {0: "unrecorded", 1: "writing", 2: "sealed",
+                           3: "nested_incomplete"}.get(row["state"], "unknown"),
+            "registers_hex": {name: hex(row[name]) for name in ("sp", "elr", "esr", "far")}}
+
+
+def decode_terminal_stop(raw):
+    require(len(raw) == TERMINAL_PAGE_BYTES, "incomplete terminal stop evidence")
+    values = struct.unpack_from("<40Q", raw)
+    result = {"authoritative": False, "recorded": any(values)}
+    if not any(values):
+        return result
+    require(values[0] == TERMINAL_STOP_MAGIC, "unrecognized terminal stop evidence")
+    result.update(zip(TERMINAL_STOP_FIELDS, values[:11], strict=True))
+    result["cpus"] = [{"cpu": cpu, **dict(zip(TERMINAL_STOP_CPU_FIELDS,
+        values[11 + cpu * 6:17 + cpu * 6], strict=True))} for cpu in range(TERMINAL_CPUS)]
+    result["uart"] = dict(zip(TERMINAL_STOP_UART_FIELDS, values[35:40], strict=True))
+    return result
+
+
+def capture_terminal_reports(locations, capture):
+    """Retain each bounded observation/error without replacing the verdict."""
+    observations, errors, evidence = {}, {}, {}
+    for name, location in locations.items():
+        filename = "terminal-" + name.replace("_", "-") + ".bin"
+        try:
+            raw = capture(filename, location)
+            evidence[name] = {"file": filename, "bytes": len(raw), "sha256": sha256(raw).hexdigest()}
+            observations[name] = (decode_terminal_fault(raw, location["cpu"])
+                                  if "cpu" in location else decode_terminal_stop(raw))
+        except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+            errors[name] = str(error)
+    return observations, errors, evidence
+
+
+def terminal_stack_bounds(elf, parsed):
+    """Resolve normal EL1 stacks from this ELF, including non-KASLR STACKS.
+
+    The secondary linker boundary is not the non-KASLR arena. Discover only
+    the existing Rust static's name; symbol() validates its actual SYMTAB
+    address/extent. SMP_STACK_TOPS' declared length determines the slot count.
+    No pointer stored in guest memory supplies an observation address.
+    """
+    bounds, errors = {}, {}
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    try:
+        start = symbol(elf, "__stack_base", loads)
+        end = symbol(elf, "__stack_top", loads)
+        extent = end["va"] - start["va"]
+        require(extent in (16384, 262144) and end["pa"] - start["pa"] == extent
+                and start["va"] % 4096 == start["pa"] % 4096 == 0,
+                "unexpected primary normal EL1 stack extent")
+        bounds["cpu_0"] = {**terminal_mapped_range(loads, start, extent, "cpu_0_stack", flags=6),
+            "cpu": 0, "source_symbols": ["__stack_base", "__stack_top"]}
+    except (ValueError, KeyError, TypeError) as error:
+        errors["cpu_0_bounds"] = str(error)
+    try:
+        names = set(name.decode("ascii") for name in re.findall(
+            rb"\x00(_ZN12cyxia_kernel3smp6STACKS17h[0-9a-f]{16}E)(?=\x00)", elf))
+        require(len(names) == 1, "missing or ambiguous normal secondary STACKS symbol")
+        arena_name = names.pop()
+        arena = symbol(elf, arena_name, loads)
+        tops = symbol(elf, "SMP_STACK_TOPS", loads)
+        require(tops["size"] >= TERMINAL_CPUS * 8 and tops["size"] % 8 == 0,
+                "unexpected secondary stack slot count")
+        terminal_mapped_range(loads, tops, tops["size"], "SMP_STACK_TOPS")
+        slots = tops["size"] // 8
+        require(arena["size"] % slots == 0, "partial secondary stack slot")
+        stride = arena["size"] // slots
+        require(stride - 4096 in (16384, 65536)
+                and arena["va"] % 4096 == arena["pa"] % 4096 == 0,
+                "unexpected secondary normal EL1 stack extent")
+        terminal_mapped_range(loads, arena, arena["size"], "STACKS", flags=6)
+        secondary = {}
+        for cpu in range(1, TERMINAL_CPUS):
+            offset = cpu * stride + 4096  # the preceding page is this slot's guard
+            row = {"va": arena["va"] + offset, "pa": arena["pa"] + offset,
+                   "size": stride - 4096, "cpu": cpu, "slot_stride_bytes": stride,
+                   "arena_slots": slots, "source_symbols": [arena_name, "SMP_STACK_TOPS"]}
+            for other in bounds.values():
+                require(all(row[field] + row["size"] <= other[field]
+                            or other[field] + other["size"] <= row[field] for field in ("va", "pa")),
+                        "overlapping normal EL1 stack ownership")
+            secondary["cpu_" + str(cpu)] = row
+        bounds.update(secondary)
+    except (ValueError, KeyError, TypeError) as error:
+        errors["secondary_bounds"] = str(error)
+    return bounds, errors
+
+
+def capture_terminal_stacks(observations, bounds, capture):
+    """Read a small sealed software-stop stack sample; never decode a backtrace."""
+    samples, errors = {}, {}
+    for cpu in range(TERMINAL_CPUS):
+        name = "cpu_" + str(cpu)
+        fault = observations.get(name, {})
+        if fault.get("state") != 2 or fault.get("kind") != TERMINAL_SOFTWARE_KIND:
+            continue
+        try:
+            stack = bounds.get(name)
+            require(stack is not None and stack["cpu"] == fault.get("cpu") == cpu,
+                    "normal EL1 stack bounds unavailable for " + name)
+            sp = fault["sp"]
+            require(type(sp) is int and sp % 16 == 0, "unaligned normal EL1 stack pointer")
+            require(stack["va"] <= sp < stack["va"] + stack["size"],
+                    "software stop SP outside this CPU's normal EL1 stack")
+            location = {"va": sp, "pa": stack["pa"] + sp - stack["va"],
+                        "size": min(TERMINAL_STACK_BYTES, stack["va"] + stack["size"] - sp)}
+            filename = "terminal-stack-cpu-" + str(cpu) + ".bin"
+            raw = capture(filename, location)
+            samples[name] = {"cpu": cpu, "authoritative": False,
+                "interpretation": "RAW_STACK_BYTES_NOT_A_BACKTRACE", "stack_bounds": stack,
+                "location": location, "file": filename, "bytes": len(raw),
+                "sha256": sha256(raw).hexdigest(), "complete": len(raw) == location["size"]}
+            require(len(raw) == location["size"], "partial terminal normal stack readback")
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, TimeoutError) as error:
+            errors[name] = str(error)
+    return samples, errors
 
 
 def validate_svc_sequence(code):
@@ -225,7 +602,43 @@ def compile_linux(clang, linker, output):
     return parsed, commands, workload_contract(raw, parsed)
 
 
-def prepare(output, clang, rustc):
+def task_service_supply(case, grant, binding, signature):
+    """Describe signed limits, not allocated frames or successful execution."""
+    require(len(grant) == 32 and len(binding) == 64 and len(signature) == 64,
+            "invalid signed task-service supply extent")
+    owned_pages, vm_pages = struct.unpack_from("<HI", grant, 26)
+    return {
+        "schema_version": 1, "case": case,
+        "owned_pages": owned_pages, "vm_pages": vm_pages,
+        "committed_page_limit": owned_pages + vm_pages,
+        "grant_bytes": len(grant), "grant_sha256": sha256(grant).hexdigest(),
+        "signature_sha256": sha256(signature).hexdigest(),
+        "signed_message_sha256": sha256(TASK_SERVICES_LABEL + binding + grant).hexdigest(),
+    }
+
+
+def prepare_task_services(catalog, binding, sign, *, workload=None):
+    # The alternate selector is trusted in-process code with a finite case
+    # table. Neither command-line quantities nor receipts select the grant.
+    grant = native_fixture.TASK_GRANT if workload is None else workload.task_grant()
+    message = TASK_SERVICES_LABEL + binding + grant
+    signature = sign("linux-task-services", message)
+    verify_signature(PUBLIC_KEY, message, signature)
+    supply = task_service_supply("linux-process" if workload is None else workload.case,
+                                 grant, binding, signature)
+    (catalog / "business-task-services.bin").write_bytes(grant)
+    (catalog / "business-task-services.sig").write_bytes(signature)
+    return supply
+
+
+def prepare(output, clang, rustc, *, workload=None):
+    """Prepare this fixture, or an explicitly supplied native trial workload.
+
+    Alternate workloads are in-process trusted code supplied by a separate
+    driver, never loaded from a receipt, path, or user-controlled module name.
+    The default program, counters and verifier remain this module's original
+    Linux VM workload. Each alternate program owns its separate contract.
+    """
     output, clang, rustc = output.absolute(), clang.absolute(), rustc.absolute()
     require(clang.is_file() and os.access(clang, os.X_OK), "clang is not executable")
     require(rustc.is_file() and os.access(rustc, os.X_OK), "rustc is not executable")
@@ -271,15 +684,15 @@ def prepare(output, clang, rustc):
             (catalog / "business-package.elf").write_bytes(native_bytes)
             message = b"CYX/STARTUP-BUSINESS-PACKAGE/v1" + sha256(config).digest() + sha256(native_bytes).digest()
             (catalog / "business-package.sig").write_bytes(sign("native-business", message))
-            linux_elf, commands, workload = compile_linux(clang, linker, catalog / "linux-process.elf")
+            compiler = compile_linux if workload is None else workload.compile
+            linux_elf, commands, workload_contract_value = compiler(
+                clang, linker, catalog / "linux-process.elf")
             linux_bytes = (catalog / "linux-process.elf").read_bytes()
             binding = sha256(config).digest() + sha256(linux_bytes).digest()
             (catalog / "linux-process-to-sign.bin").write_bytes(LINUX_LABEL + binding)
             (catalog / "linux-process.sig").write_bytes(sign("linux-process", LINUX_LABEL + binding))
-            grant = native_fixture.TASK_GRANT
-            (catalog / "business-task-services.bin").write_bytes(grant)
-            message = b"CYX/STARTUP-BUSINESS-TASK-SERVICES/v1" + binding + grant
-            (catalog / "business-task-services.sig").write_bytes(sign("linux-task-services", message))
+            task_supply = prepare_task_services(catalog, binding, sign, workload=workload)
+            extra_inputs = {} if workload is None else workload.prepare_catalog(catalog)
         genesis_report = genesis.generate_image(output / "seed.raw", catalog=catalog,
                                                 public_key=output / "bootstrap-public.bin")
     finally:
@@ -289,24 +702,32 @@ def prepare(output, clang, rustc):
             else:
                 os.environ[name] = value
     receipt = {
-        "schema_version": 1, "kind": "ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT",
-        "feature": FEATURE, "guest_execution": False, "production_authority": False,
+        "schema_version": 1,
+        "kind": "ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT" if workload is None else workload.input_kind,
+        "feature": FEATURE if workload is None else workload.feature,
+        "guest_execution": False, "production_authority": False,
         "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
         "public_key_hex": PUBLIC_KEY.hex(), "lifecycle_signature": "NOT_CREATED",
         "catalog": str(catalog), "linux_elf": linux_elf, "elf_commands": commands,
-        "workload_contract": workload,
+        "workload_contract": workload_contract_value,
+        "task_service_supply": task_supply,
         "signature_checks": proofs, "genesis": genesis_report,
         "tools": {"clang": {"path": str(clang), **identity(clang)},
                   "rustc": {"path": str(rustc), **identity(rustc)},
                   "linker": {"path": str(linker), **identity(linker)}},
         "source_sha256": {str(path.relative_to(ROOT)): identity(path)["sha256"] for path in (
-            Path(__file__).resolve(), ROOT / "tools/fixtures/v0303-linux-process.S",
+            Path(__file__).resolve(),
+            ROOT / "tools/fixtures/v0303-linux-process.S" if workload is None else workload.source,
             ROOT / "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
             ROOT / "crates/kernel-core/src/security/network/tls_deadline.rs",
             ROOT / "tools/v020_task_vm_fixture.py", ROOT / "tools/fixtures/v020-task-vm.S")},
         "outputs": {str(path.relative_to(output)): identity(path)
                     for path in sorted(catalog.iterdir()) if path.is_file()},
     }
+    if workload is not None:
+        receipt["native_inputs"] = extra_inputs
+        receipt["source_sha256"].update({str(path.relative_to(ROOT)): identity(path)["sha256"]
+                                         for path in workload.extra_sources})
     (output / "prepare.json").write_text(json.dumps(receipt, indent=2) + "\n")
     return receipt
 
@@ -359,6 +780,34 @@ def verify_report(raw):
     return {"status": "PASS", **values}
 
 
+def read_active_report(qmp, location):
+    """Read only the fixed 96-byte retirement hint, without QEMU-side file I/O.
+
+    QEMU 10.2.2 prints physical /96xb as twelve eight-byte rows with sixteen
+    lowercase address digits and CRLF. Reject any different extent, address,
+    format or trailing output. The QMP transcript retains the original reply,
+    including a rejected reply; stopped pmemsave and the oracle stay separate.
+    """
+    pa, size = location.get("pa"), location.get("size")
+    require(type(size) is int and size == REPORT_BYTES == 96,
+            "invalid inline protected report extent")
+    require(type(pa) is int and 0 <= pa <= (1 << 64) - size,
+            "invalid inline protected report physical address")
+    response = qmp.execute("human-monitor-command", {
+        "command-line": f"xp /96xb 0x{pa:016x}", "cpu-index": 0})
+    row_chars = 16 + 1 + 8 * 5 + 2
+    require(type(response) is str and len(response) == 12 * row_chars,
+            "incomplete or oversized inline protected report response")
+    raw = bytearray()
+    for row in range(12):
+        line = response[row * row_chars:(row + 1) * row_chars]
+        require(line[:17] == f"{pa + row * 8:016x}:"
+                and re.fullmatch(r"(?: 0x[0-9a-f]{2}){8}\r\n", line[17:]) is not None,
+                "malformed or noncontiguous inline protected report response")
+        raw.extend(bytes.fromhex(line[17:-2].replace(" 0x", "")))
+    return bytes(raw)
+
+
 def freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline):
     """Freeze this VM at a complete UART frame, within its original deadline.
 
@@ -391,7 +840,40 @@ def freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline):
         qmp.deadline = previous
 
 
-def run(qemu_binary, kernel, fixture, output, timeout=30):
+def extra_report_locations(elf, parsed, workload):
+    """Resolve report exports, keeping explicitly optional observations separate."""
+    locations, errors = {}, {}
+    if workload is None:
+        return locations, errors
+    optional = getattr(workload, "optional_observation_reports", frozenset())
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    for name, (export, extent) in workload.extra_reports.items():
+        try:
+            location = symbol(elf, export, loads)
+            require(location["size"] == extent, "unexpected native owner report extent: " + name)
+            locations[name] = location
+        except ValueError as error:
+            if name not in optional:
+                raise
+            errors[name] = str(error)
+    return locations, errors
+
+
+def capture_extra_reports(locations, capture, optional=frozenset()):
+    """A diagnostic read failure cannot replace a protected report verdict."""
+    captures, errors = {}, {}
+    for name, location in locations.items():
+        try:
+            captures[name] = capture("native-" + name + ".bin", location)
+        except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+            if name not in optional:
+                raise
+            errors[name] = str(error)
+    return captures, errors
+
+
+def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
+        host_qmp_timing=False):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
     from transport import FrameDecoder
@@ -404,9 +886,10 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     output.mkdir()
     catalog = fixture / "catalog"
     prepared = json.loads((fixture / "prepare.json").read_text())
-    require(prepared["kind"] == "ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT",
+    require(prepared["kind"] == ("ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT"
+                                  if workload is None else workload.input_kind),
             "expected a separate native process test fixture")
-    source = ROOT / "tools/fixtures/v0303-linux-process.S"
+    source = ROOT / "tools/fixtures/v0303-linux-process.S" if workload is None else workload.source
     require(prepared["source_sha256"][str(source.relative_to(ROOT))] == identity(source)["sha256"],
             "workload source changed after fixture preparation")
     for name in ("linux-process.elf", "linux-process.sig", "offline-config.bin"):
@@ -417,7 +900,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     require(parsed["kind"] == 2 and parsed["machine"] == 183,
             "this fixed-address evidence reader requires a non-KASLR AArch64 kernel")
     linux_bytes = (catalog / "linux-process.elf").read_bytes()
-    expected_workload = workload_contract(linux_bytes, decode(linux_bytes))
+    contract_reader = workload_contract if workload is None else workload.contract
+    expected_workload = contract_reader(linux_bytes, decode(linux_bytes))
     # JSON keys are strings after loading; normalize the independently derived
     # contract before comparing it with the signed fixture's preparation log.
     require(prepared.get("workload_contract") == json.loads(json.dumps(expected_workload)),
@@ -427,6 +911,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     require(config in elf, "kernel does not embed the exact signed fixture configuration")
     verify_signature(PUBLIC_KEY, LINUX_LABEL + sha256(config).digest() + sha256(linux_bytes).digest(),
                      (catalog / "linux-process.sig").read_bytes())
+    if workload is not None:
+        workload.validate_inputs(catalog, prepared, elf)
     report_location = symbol(elf, REPORT_SYMBOL, [segment for segment in parsed["segments"]
                                                 if segment["type"] == 1])
     require(report_location["size"] == REPORT_BYTES, "unexpected protected report extent")
@@ -437,6 +923,9 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
         segment for segment in parsed["segments"] if segment["type"] == 1])
     require(unmap_diagnostic_location["size"] == UNMAP_DIAGNOSTIC_BYTES,
             "unexpected unmap diagnostic symbol extent")
+    extra_locations, extra_location_errors = extra_report_locations(elf, parsed, workload)
+    terminal_locations, terminal_location_errors = terminal_report_locations(elf, parsed)
+    stack_bounds, stack_bound_errors = terminal_stack_bounds(elf, parsed)
     seed_report = genesis.verify_image(fixture / "seed.raw", catalog=catalog,
                                        public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -444,10 +933,11 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--no-clobber",
                     str(fixture / "seed.raw"), str(disk)], check=True)
     result = {
-        "schema_version": 1, "kind": "NATIVE_QEMU_PROTECTED_LINUX_PROCESS",
+        "schema_version": 1, "kind": ("NATIVE_QEMU_PROTECTED_LINUX_PROCESS"
+                                        if workload is None else workload.run_kind),
         "status": "FAIL", "guest_execution": False, "production_acceptance": False,
         "qemu_started": False, "qmp_transport": "owned_stdio_pipes",
-        "control_plane": "UNVERIFIED", "feature": FEATURE,
+        "control_plane": "UNVERIFIED", "feature": FEATURE if workload is None else workload.feature,
         "kernel": {"path": str(kernel), **identity(kernel)},
         "qemu": {"path": str(qemu_binary), **identity(qemu_binary),
                  "version": subprocess.check_output([str(qemu_binary), "--version"],
@@ -458,11 +948,26 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
         "seed": seed_report, "report_location": report_location,
         "diagnostic_location": diagnostic_location,
         "unmap_diagnostic_location": unmap_diagnostic_location,
-        "timeout_seconds": timeout, "judge_sha256": identity(Path(__file__).resolve())["sha256"],
+        "terminal_report_locations": terminal_locations,
+        "terminal_observation_capture_errors": terminal_location_errors,
+        "terminal_stack_bounds": stack_bounds,
+        "terminal_stack_capture_errors": stack_bound_errors,
+        "timeout_seconds": timeout,
+        "judge_sha256": identity(Path(__file__).resolve() if workload is None else workload.judge_file)["sha256"],
     }
+    if workload is not None:
+        result["native_inputs"] = prepared["native_inputs"]
+        result["task_service_supply"] = prepared["task_service_supply"]
+        result["extra_report_locations"] = extra_locations
+    extra_captures = {}
     raw_serial, serial = bytearray(), bytearray()
     decoder = FrameDecoder()
     proc = sock = qmp = None
+    timing = None
+    if host_qmp_timing:
+        from qmp_host_timing import HostQmpTiming
+        timing = HostQmpTiming()
+    terminal_snapshot_attempted = False
     with (output / "qemu-stderr.log").open("wb") as stderr:
         command = qemu_args(str(qemu_binary), "", kernel, 0, scratch=disk,
                             nic=False, rng=True, qmp_stdio=True)
@@ -496,11 +1001,29 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
                 "actual_ns", "finished_ns", "settled", "setup_ns", "before_settle_ns",
                 "continued"), values, strict=True))
 
+        def capture_stack(name, location):
+            # Optional stopped diagnostics retain short raw reads and hashes.
+            # Mandatory protected readback remains exact above.
+            path = output / name
+            qmp.execute("pmemsave", {"val": location["pa"], "size": location["size"],
+                                    "filename": str(path)})
+            return path.read_bytes()
+
         def snapshot():
             raw = capture("report.bin")
             diagnostic_read()
             result["last_report"] = dict(zip(REPORT_FIELDS,
                                              struct.unpack("<12Q", raw), strict=True))
+            captured, capture_errors = capture_extra_reports(extra_locations, capture,
+                getattr(workload, "optional_observation_reports", frozenset()))
+            extra_captures.clear()
+            extra_captures.update(captured)
+            if workload is not None:
+                # Read observations at the stopped snapshot itself: an EL0
+                # assertion may reject the protected report before the
+                # workload's success oracle is called.
+                result["native_observations"] = workload.observations(extra_captures)
+                result["native_observation_capture_errors"] = {**extra_location_errors, **capture_errors}
             # snapshot is called only after QMP stop. This independent bounded
             # observation never replaces the report/72-byte D01 diagnostic or
             # changes any success counter, budget or conservative-close test.
@@ -519,8 +1042,54 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
             return raw
 
         def stop_snapshot():
+            nonlocal terminal_snapshot_attempted
+            terminal_snapshot_attempted = True
             qmp.execute("stop")
-            return snapshot()
+            previous = qmp.deadline
+            # The Guest has stopped and this path is already failing. Give
+            # all diagnostic QMP reads one shared, finite allowance, separate
+            # from the original Guest deadline. No read renews this allowance
+            # and no diagnostic path resumes the Guest or changes its verdict.
+            qmp.deadline = time.monotonic() + 5.0
+            try:
+                try:
+                    return snapshot()
+                finally:
+                    # Optional raw evidence survives a short read; its own
+                    # decoder records the error without accepting the record.
+                    observations, errors, evidence = capture_terminal_reports(terminal_locations, capture_stack)
+                    samples, stack_errors = capture_terminal_stacks(observations, stack_bounds, capture_stack)
+                    budget_trace, budget_errors = capture_failure_budget_trace(elf, parsed, capture_stack)
+                    startup_observations, startup_errors = capture_failure_startup_observations(elf, parsed, capture_stack)
+                    result["terminal_observations"] = observations
+                    result["terminal_observation_capture_errors"] = {**terminal_location_errors, **errors}
+                    result["terminal_raw_evidence"] = evidence
+                    result["terminal_stack_samples"] = samples
+                    result["terminal_stack_capture_errors"] = {**stack_bound_errors, **stack_errors}
+                    result["failure_budget_trace"] = budget_trace
+                    result["failure_budget_trace_capture_errors"] = budget_errors
+                    result["failure_startup_observations"] = startup_observations
+                    result["failure_startup_observation_errors"] = startup_errors
+            finally:
+                qmp.deadline = previous
+
+        def failure_snapshot(marker, phase):
+            result.setdefault("terminal_failure", {"marker": marker, "phase": phase,
+                "validated_uart_frame": marker.encode("ascii") in serial})
+            if not terminal_snapshot_attempted:
+                try:
+                    stop_snapshot()
+                except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+                    result["terminal_failure_snapshot_error"] = str(error)
+            return "guest reported " + marker + " during " + phase
+
+        def stopped_serial_read():
+            serial_read()
+            marker = guest_failure_marker(serial, raw_serial)
+            if marker:
+                # A partial panic frame cannot send a terminal VM through
+                # the ordinary CRC-completion resume loop until timeout.
+                raise ValueError(failure_snapshot(marker, "stopped_uart_capture"))
 
         try:
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -529,15 +1098,18 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
             deadline = time.monotonic() + timeout
             sock = PipeTransport(proc)
             qmp = Qmp(sock)
+            if timing is not None:
+                qmp = timing.wrap(qmp)
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
             result["guest_execution"] = True
             qmp.execute("qmp_capabilities")
             while time.monotonic() < deadline:
                 serial_read()
-                if b"SECURE_DEGRADED" in serial or b"FAIL" in serial:
-                    stop_snapshot()
-                    raise ValueError("guest reported a startup failure before Linux retirement")
-                observed = capture("report-latest.bin")
+                marker = guest_failure_marker(serial, raw_serial)
+                if marker:
+                    raise ValueError(failure_snapshot(marker, "before_linux_retirement"))
+                observed = read_active_report(qmp, report_location)
+                (output / "report-latest.bin").write_bytes(observed)
                 if struct.unpack_from("<Q", observed, 16)[0] == 4:
                     control = rows(serial.decode("utf-8", errors="replace").splitlines(),
                                    "CYXIA_CONTROL_PLANE")
@@ -547,41 +1119,62 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
                         # state, rather than infer OFF from the host environment.
                         time.sleep(0.05)
                         continue
-                    stable = freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+                    stable = freeze_complete_capture(qmp, stopped_serial_read, decoder, snapshot, deadline)
                     require(struct.unpack_from("<5Q", stable) == struct.unpack_from("<5Q", observed),
                             "protected process identity/state changed during UART capture")
-                    result["report"] = verify_report(stable)
+                    report_reader = verify_report if workload is None else workload.verify_report
+                    result["report"] = report_reader(stable)
+                    if workload is not None:
+                        result["native_reports"] = workload.verify_extra(extra_captures, result["report"])
                     control = rows(serial.decode("utf-8", errors="replace").splitlines(),
                                    "CYXIA_CONTROL_PLANE")
                     require(control == [(0, 0, result["report"]["generation"])],
                             "trial did not establish control-plane OFF at this boot epoch")
                     result["control_plane"] = "off"
                     serial_read()
-                    require(b"SECURE_DEGRADED" not in serial and b"FAIL" not in serial,
-                            "guest reported a startup failure")
+                    marker = guest_failure_marker(serial, raw_serial)
+                    if marker:
+                        raise ValueError(failure_snapshot(marker, "before_success"))
                     result["status"] = "PASS"
                     break
                 require(proc.poll() is None, "QEMU exited before Linux retirement")
                 time.sleep(0.05)
             else:
-                stop_snapshot()
                 raise TimeoutError("protected Linux process did not retire before the capture deadline")
         except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             result["error"] = str(error)
+            if qmp and not terminal_snapshot_attempted:
+                try:
+                    stop_snapshot()
+                except (OSError, ValueError, RuntimeError, TimeoutError) as diagnostic_error:
+                    result["terminal_failure_snapshot_error"] = str(diagnostic_error)
         finally:
             if qmp:
                 try:
                     serial_read()
                 except (OSError, ValueError, RuntimeError, TimeoutError):
                     pass
-            if proc:
-                shutdown(proc, qmp)
-                result["qemu_exit"] = proc.returncode
-            if sock:
-                sock.close()
-            if qmp:
-                (output / "qmp.jsonl").write_text("".join(json.dumps(row) + "\n"
-                                                          for row in qmp.transcript))
+                marker = guest_failure_marker(serial, raw_serial)
+                if marker:
+                    message = failure_snapshot(marker, "final_capture")
+                    if result["status"] == "PASS" or "error" not in result:
+                        result["error"] = message
+                    result["status"] = "FAIL"
+            try:
+                if proc:
+                    shutdown(proc, qmp)
+                    result["qemu_exit"] = proc.returncode
+                if sock:
+                    sock.close()
+                if qmp:
+                    (output / "qmp.jsonl").write_text("".join(json.dumps(row) + "\n"
+                                                              for row in qmp.transcript))
+            finally:
+                # Independent diagnostic data, never an acceptance input.
+                # Flush after cleanup attempt, including a failed shutdown;
+                # no observation file I/O occurs in the command path.
+                if timing is not None:
+                    result["host_qmp_timing_observation"] = timing.save(output)
     (output / "serial.bin").write_bytes(raw_serial)
     (output / "serial.txt").write_bytes(serial)
     result["transport"] = {"frames": decoder.frames, "lost": decoder.loss,
@@ -593,7 +1186,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
             result.update(status="FAIL", error="native UART evidence is incomplete or corrupt")
         elif control != [(0, 0, result["report"]["generation"])]:
             result.update(status="FAIL", error="conflicting final control-plane evidence")
-        elif b"SECURE_DEGRADED" in serial or b"FAIL" in serial:
+        elif guest_failure_marker(serial, raw_serial):
             result.update(status="FAIL", error="guest reported a failure in final capture")
     result["serial_sha256"] = sha256(raw_serial).hexdigest()
     (output / "run.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -616,6 +1209,8 @@ def main():
     for name in ("qemu", "kernel", "fixture", "output"):
         guest.add_argument("--" + name, type=Path, required=True)
     guest.add_argument("--timeout", type=float, default=30)
+    guest.add_argument("--host-qmp-timing", action="store_true",
+                       help="record bounded diagnostic host command intervals separately from QMP")
     args = parser.parse_args()
     try:
         if args.command == "prepare":
@@ -625,7 +1220,8 @@ def main():
         elif args.command == "sign-lifecycle":
             result = sign_lifecycle(args.fixture, args.message)
         elif args.command == "run":
-            result = run(args.qemu, args.kernel, args.fixture, args.output, args.timeout)
+            result = run(args.qemu, args.kernel, args.fixture, args.output, args.timeout,
+                         host_qmp_timing=args.host_qmp_timing)
         else:
             result = verify_report(args.report.read_bytes())
     except (OSError, ValueError, subprocess.SubprocessError) as error:

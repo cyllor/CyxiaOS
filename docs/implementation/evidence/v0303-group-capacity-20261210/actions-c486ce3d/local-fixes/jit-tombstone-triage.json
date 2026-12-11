@@ -1,0 +1,131 @@
+{
+  "kind": "READ_ONLY_NATIVE_JIT_FAILURE_TRIAGE",
+  "source_commit": "c486ce3de453685d12f02146403ecee9e8440733",
+  "run_id": 48534758414,
+  "job_id": 149111062927,
+  "artifact_id": 16399329349,
+  "kernel": {
+    "path": "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/kernel.elf",
+    "bytes": 2536408,
+    "sha256": "b6b678965d9442728b294d4ad5a785b1135a0a0d79c3990e193f2d3ff924253d"
+  },
+  "protected_report": {
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 4,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 1,
+    "faults": 4,
+    "pending_resumes": 1,
+    "exit_code": 125,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 1
+  },
+  "jit_last_error": {
+    "recorded": true,
+    "authoritative": false,
+    "static_bytes": 72,
+    "selection": "LAST_VM_JIT_ERROR",
+    "errno_domain": "CYXIA_NATIVE_RPC",
+    "magic": 4853007149464760625,
+    "request_id": 3,
+    "session_id": 1,
+    "wire_command": 4,
+    "stage": 4,
+    "native_errno": -13,
+    "started_ns": 15683522928,
+    "finished_ns": 15685708832,
+    "deadline_ns": 15684618819,
+    "elapsed_ns": 2185904,
+    "counter_regressed": false,
+    "stage_name": "metadata_gate"
+  },
+  "last_dispatch_diagnostic": {
+    "vm_stage": 2,
+    "vm_result": 1,
+    "reserved_ns": 2000000,
+    "actual_ns": 172881,
+    "finished_ns": 15726792656,
+    "settled": 1,
+    "setup_ns": 14050,
+    "before_settle_ns": 170127,
+    "continued": 0
+  },
+  "derived_timing": {
+    "jit_call_elapsed_ns": 2185904,
+    "deadline_remaining_at_jit_entry_ns": 1095891,
+    "jit_finish_past_deadline_ns": 1090013,
+    "last_dispatch_finish_after_jit_finish_ns": 41083824
+  },
+  "facts": [
+    "The protected owner report is terminal exit 125 with zero live VM pages and reservations.",
+    "The first BeginWrite is request 3, before fixture mmap and page touches.",
+    "Stage 4 is written immediately before with_metadata; the closure writes stage 5, so it was not entered.",
+    "No PANIC_STOP was observed; all four fatal scratch records are unrecorded.",
+    "The retained last D01 diagnostic describes a later 172881 ns settled turn, not the JIT failing turn."
+  ],
+  "source_analysis": {
+    "sparse_slots": 2048,
+    "node_slots": 118,
+    "root_slots": 256,
+    "empty_middle_lookup_node_slot_probes": 60416,
+    "additional_sparse_scans_before_gate": 2,
+    "additional_sparse_slot_probes": 4096,
+    "bounds_kind": "Source-level loop bounds; not measured per-phase CPU cost",
+    "auth_caveat": "with_metadata deadline checks return Again. Stage-4 Auth originates from initial owner authorization/live epoch or lost active context, so deadline overrun alone is not a proved Auth root cause.",
+    "proposed_optimization": "Authenticate each unique registered node against its exact parent and actual PTE once, then scan the actual root and each registered middle once and compare nonzero child counts. Keep duplicate/orphan/unregistered/mismatched-node rejection and readonly checks; no persistent state or authority/budget changes."
+  },
+  "evidence": [
+    {
+      "path": "trial/guest/run.json",
+      "sha256": "654732bf0d855132347e6c56a5fa425187c923e90907dfe6214b7036667e1f0a"
+    },
+    {
+      "path": "trial/guest/report.bin",
+      "sha256": "fce5d1ec37ffb67c4b4bc6cc77ff153c680c24da0461f8fe24db4b202a554497"
+    },
+    {
+      "path": "trial/guest/native-jit-diagnostic.bin",
+      "sha256": "ea07ec3c6b5e870e5e359b25a6d91edf6b03d23b3b24ee4c7fec141f8e60e754"
+    },
+    {
+      "path": "trial/guest/diagnostic.bin",
+      "sha256": "cfc1b22607c0b94c8b4e49b953ed96fd8632adac6e6d600cd9eaaa67bd72a64e"
+    },
+    {
+      "path": "trial/guest/serial.txt",
+      "sha256": "9d197bf427b274f3091a212b283ec3701f82f58577e527163ae684a349d23d24"
+    },
+    {
+      "path": "range-extraction.json",
+      "sha256": "0a7e02476bd79b7c9561f550fed25819f920bc69d4ad7668e5135a2470ad4317"
+    }
+  ],
+  "limitations": [
+    "No per-substage timing was captured; the relative cost of sparse/tree scans is not measured.",
+    "A host regression can verify structural validation and work bounds; native CI remains necessary for actual timing and success."
+  ],
+  "implemented_followup": {
+    "scope": "Only task_vm/tables.rs::validate_tree; JIT/owner-context authority and budgets unchanged",
+    "source_sha256": "be03e50bc0da5282bfe779b7952463b0936bd768119e99aabf1a1a24c43e243a",
+    "tests_sha256": "707b6ccbd799e26df04d7297d4703fa26022fd508ec3ef65bc2d36978dd6a750",
+    "host_test_summary": "3 Python tests PASS: 69 existing actual-table Rust cases, one expanded-capacity Rust case and three new differential/bound Rust cases; old algorithm fails both bound tests as expected",
+    "evidence_directory": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486-final",
+    "lookup_call_counts": {
+      "empty_browser_tree": {
+        "before": 256,
+        "after": 0
+      },
+      "three_middles_four_leaves": {
+        "before": 1792,
+        "after": 11
+      }
+    },
+    "acceptance_scope": "Structural rejection and source work bounds only; multi-corruption first-errno order is not claimed equivalent",
+    "context_review": "The validate_leaves/read_leaf/validate_tree/read_table/readonly chain uses existing owner-context lookup and RO pointer reads; no registration activation/swap or writable table window occurs in that chain. No cause of lost context or epoch closure was proved.",
+    "native_timing_verified": false,
+    "guest_executed": false
+  }
+}

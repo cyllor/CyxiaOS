@@ -1,6 +1,7 @@
 import io
 import gzip
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -9,6 +10,7 @@ import tarfile
 import tempfile
 import unittest
 from unittest import mock
+from urllib.error import HTTPError, URLError
 
 from tools import chromium_runtime_closure as elf
 from tools import chromium_sdk as sdk
@@ -178,15 +180,30 @@ class ClosureTests(unittest.TestCase):
             elf.rooted_file(self.runtime, "/bad")
 
     def test_actual_host_compiler_dynamic_elf_is_parsed_without_execution(self):
-        compiler = shutil.which("cc")
+        compiler = shutil.which(os.environ.get("CC", "cc"))
         if not compiler:
             self.skipTest("Host C compiler unavailable")
+        command = [compiler]
+        triple = subprocess.check_output([compiler, "-dumpmachine"], text=True).strip()
+        if "darwin" in triple:
+            linker = shutil.which("ld.lld")
+            rustc = shutil.which(os.environ.get("RUSTC", "rustc"))
+            if not linker and rustc:
+                libdir = subprocess.check_output([rustc, "--print", "target-libdir"], text=True).strip()
+                linker = shutil.which(str(Path(libdir).parent / "bin/gcc-ld/ld.lld"))
+            if not linker:
+                self.skipTest("Cross-linking the ELF fixture on macOS requires an ELF linker")
+            triple = "aarch64-linux-gnu"
+            command += ["--target=" + triple, "-fuse-ld=" + linker]
+        machine = {"aarch64": 183, "x86_64": 62}.get(triple.split("-")[0])
+        if machine is None or "linux" not in triple:
+            self.skipTest("ELF fixture compiler target unavailable: " + triple)
         source = self.root / "actual.c"
         source.write_text("int exported(void) { return 7; }\n")
         output = self.root / "actual.so"
-        subprocess.run([compiler, "-shared", "-nostdlib", "-fPIC", str(source), "-Wl,-soname,libactual.so", "-o", str(output)],
+        subprocess.run([*command, "-shared", "-nostdlib", "-fPIC", str(source), "-Wl,-soname,libactual.so", "-o", str(output)],
                        check=True, capture_output=True)
-        result = elf.inspect_elf(output.read_bytes(), machine=62)
+        result = elf.inspect_elf(output.read_bytes(), machine=machine)
         self.assertEqual("libactual.so", result["soname"])
         self.assertEqual([], result["needed"])
 
@@ -194,7 +211,7 @@ class ClosureTests(unittest.TestCase):
 class ArchiveTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
 
     def tearDown(self):
         self.temporary.cleanup()
@@ -304,7 +321,7 @@ class CxxSourceTests(unittest.TestCase):
 
     def test_git_tree_binds_mode_content_and_symlink_target(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             path = root / "source"
             path.write_bytes(b"code")
             original = cxx.git_tree(root)
@@ -324,7 +341,7 @@ class CxxSourceTests(unittest.TestCase):
     def test_extra_cpp_header_cannot_override_pinned_headers_even_with_forged_receipt(self):
         lock = cxx.load_lock()
         with tempfile.TemporaryDirectory() as tmp:
-            config = Path(tmp)
+            config = Path(tmp).resolve()
             for name in ("__config_site", "__assertion_handler"):
                 row = next(x for x in lock["chromium_config"] if x["path"].endswith("/" + name))
                 (config / name).write_bytes(cxx.config_bytes(row))
@@ -338,7 +355,7 @@ class CxxSourceTests(unittest.TestCase):
     def test_changed_config_and_forged_receipt_still_fail_fixed_source_hash(self):
         lock = cxx.load_lock()
         with tempfile.TemporaryDirectory() as tmp:
-            config = Path(tmp)
+            config = Path(tmp).resolve()
             for name in ("__config_site", "__assertion_handler"):
                 row = next(x for x in lock["chromium_config"] if x["path"].endswith("/" + name))
                 (config / name).write_bytes(cxx.config_bytes(row))
@@ -353,7 +370,7 @@ class CxxSourceTests(unittest.TestCase):
         self.assertEqual(1200, len(original))
         self.assertIn(b"!defined(DCHECK_ALWAYS_ON) \n", original)
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             path = root / "cxx-upstream" / (row["path"] + ".b64")
             path.parent.mkdir(parents=True)
             import base64
@@ -368,7 +385,7 @@ class CxxTransportTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         source = self.root / "original"
         source.mkdir()
         (source / "header.h").write_bytes(b"fixed upstream source\n")
@@ -443,6 +460,100 @@ class CxxTransportTests(unittest.TestCase):
         (cache / "libcxx.tar.gz").write_bytes(self.archive("changed.tar.gz", content=b"changed").read_bytes())
         with self.assertRaisesRegex(sdk.SdkError, "Git tree"):
             self.download(cache, archive)
+
+    def fetch_from_opener(self, cache, opener):
+        with mock.patch.object(cxx, "load_lock", return_value={"sources": [self.row]}), \
+                mock.patch.object(cxx, "build_opener", return_value=opener):
+            return cxx.fetch(cache, self.lock_path)
+
+    def http_error(self, code):
+        return HTTPError(self.row["url"], code, "source unavailable", {}, io.BytesIO(b"unavailable"))
+
+    def test_transient_origin_errors_retry_same_url_then_authenticate_source(self):
+        archive = self.archive("transport.tar.gz")
+        response = io.BytesIO(archive.read_bytes())
+        response.status = 200
+        errors = [self.http_error(503), self.http_error(502)]
+        opener = mock.Mock()
+        opener.open.side_effect = [*errors, response]
+        cache = self.root / "cache"
+        with mock.patch.object(cxx, "sleep") as sleep:
+            receipt = self.fetch_from_opener(cache, opener)
+        self.assertEqual([mock.call(self.row["url"], timeout=60)] * 3, opener.open.call_args_list)
+        self.assertEqual([mock.call(1), mock.call(2)], sleep.call_args_list)
+        self.assertTrue(all(error.fp.closed for error in errors))
+        self.assertEqual(3, receipt["archives"]["libcxx"]["transport_attempts"])
+        self.assertEqual(archive.read_bytes(), (cache / "libcxx.tar.gz").read_bytes())
+        self.assertEqual(self.row["git_tree"], receipt["archives"]["libcxx"]["git_tree"])
+        self.assertEqual(self.row["materialized"], receipt["archives"]["libcxx"]["materialized"])
+        cached = self.fetch_from_opener(cache, opener)
+        self.assertEqual(0, cached["archives"]["libcxx"]["transport_attempts"])
+        self.assertEqual(3, opener.open.call_count)
+
+    def test_transient_origin_retry_exhaustion_keeps_cache_empty(self):
+        errors = [self.http_error(code) for code in (503, 504, 503)]
+        opener = mock.Mock()
+        opener.open.side_effect = errors
+        cache = self.root / "cache"
+        with mock.patch.object(cxx, "sleep") as sleep:
+            with self.assertRaises(HTTPError) as raised:
+                self.fetch_from_opener(cache, opener)
+        self.assertIs(errors[-1], raised.exception)
+        self.assertEqual(3, opener.open.call_count)
+        self.assertEqual([mock.call(1), mock.call(2)], sleep.call_args_list)
+        self.assertTrue(all(error.fp.closed for error in errors))
+        self.assertEqual([], list(cache.iterdir()))
+
+    def test_nontransient_http_origin_and_transport_errors_are_not_retried(self):
+        errors = [self.http_error(code) for code in (403, 404, 429)]
+        errors.extend((URLError("transport refused"), sdk.SdkError("origin rejected")))
+        for index, error in enumerate(errors):
+            with self.subTest(error=type(error).__name__, index=index):
+                opener = mock.Mock()
+                opener.open.side_effect = error
+                cache = self.root / ("cache-" + str(index))
+                with mock.patch.object(cxx, "sleep") as sleep:
+                    with self.assertRaises(type(error)) as raised:
+                        self.fetch_from_opener(cache, opener)
+                self.assertIs(error, raised.exception)
+                self.assertEqual(1, opener.open.call_count)
+                sleep.assert_not_called()
+                self.assertEqual([], list(cache.iterdir()))
+
+    def test_changed_source_after_transient_retry_is_not_published_or_retried(self):
+        archive = self.archive("changed.tar.gz", content=b"changed source")
+        response = io.BytesIO(archive.read_bytes())
+        response.status = 200
+        opener = mock.Mock()
+        opener.open.side_effect = [self.http_error(503), response]
+        cache = self.root / "cache"
+        with mock.patch.object(cxx, "sleep") as sleep:
+            with self.assertRaisesRegex(sdk.SdkError, "Git tree"):
+                self.fetch_from_opener(cache, opener)
+        self.assertEqual(2, opener.open.call_count)
+        sleep.assert_called_once_with(1)
+        self.assertEqual([], list(cache.iterdir()))
+
+    def test_response_read_failure_is_not_retried_and_partial_bytes_are_removed(self):
+        class InterruptedResponse(io.BytesIO):
+            status = 200
+
+            def read(self, size=-1):
+                if self.tell():
+                    raise OSError("response interrupted")
+                return super().read(size)
+
+        response = InterruptedResponse(b"partial archive")
+        opener = mock.Mock()
+        opener.open.return_value = response
+        cache = self.root / "cache"
+        with mock.patch.object(cxx, "sleep") as sleep:
+            with self.assertRaisesRegex(OSError, "response interrupted"):
+                self.fetch_from_opener(cache, opener)
+        self.assertTrue(response.closed)
+        self.assertEqual(1, opener.open.call_count)
+        sleep.assert_not_called()
+        self.assertEqual([], list(cache.iterdir()))
 
     def test_changed_source_download_cannot_be_cached_even_with_forged_observation(self):
         archive = self.archive("changed.tar.gz", content=b"changed")

@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "kind": "AARCH64_LINKED_METADATA_LAYOUT",
+  "guest_execution": false,
+  "host_tests_executed": false,
+  "root": "/workspace/scratch/a1c55827eee0/CyxiaOS",
+  "target": "aarch64-unknown-none-softfloat",
+  "profile": "release",
+  "features": [
+    "v0303-browser-capacity-trial",
+    "v0303-group-parallel-trial",
+    "v0303-jit-tombstone-trial",
+    "v0303-native-fork-vm-trial"
+  ],
+  "environment": {
+    "CARGO_INCREMENTAL": "0",
+    "RUSTC": "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+    "CARGO_TARGET_DIR": "/workspace/scratch/a1c55827eee0/capacity-validation/target",
+    "CYXIA_CC": "/workspace/scratch/9091a09814a8/native-sdk/sdk/clang/bin/clang",
+    "CYXIA_CONTROL_PLANE": "off",
+    "CYXIA_STARTUP_CATALOG_DIR": "/workspace/scratch/a1c55827eee0/group-thread-fixture/catalog"
+  },
+  "build_command": [
+    "/workspace/scratch/9091a09814a8/toolchain/bin/cargo",
+    "build",
+    "--offline",
+    "--locked",
+    "-p",
+    "cyxia-kernel",
+    "--release",
+    "--target",
+    "aarch64-unknown-none-softfloat",
+    "--features",
+    "v0303-browser-capacity-trial,v0303-group-parallel-trial,v0303-jit-tombstone-trial,v0303-native-fork-vm-trial"
+  ],
+  "head_before": "7511932040d22558c906ca4cc7446cfe02ebabc2",
+  "git_status_before": "M crates/posix/src/limits.rs\n D docs/implementation/evidence/native-owner-continuations-local/continuation-guest-diag-r1/serial.txt\n D docs/implementation/evidence/native-owner-continuations-local/provider-guest-diag-r1/serial.txt\n D docs/implementation/evidence/native-owner-continuations-local/provider-guest-diag-r2/serial.txt\n M docs/implementation/evidence/native-owner-continuations-local/summary.json\n M docs/implementation/v0303-group-concurrency-capacity.md\n M docs/implementation/v0303-native-fork-dynamic-pie.md\n M docs/implementation/v0303-native-owner-continuations.md\n M docs/implementation/v0303-vm-capacity.md\n M kernel/src/arch/aarch64/production/signed_business/task_services.rs\n M kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs\n M kernel/src/arch/aarch64/production/signed_business/task_vm.rs\n M ports/chromium/profile_binding_candidates.json\n M ports/chromium/sandbox_profiles.json\n M ports/chromium/upstream.lock.json\n M tests/host/test_chromium_binding_freshness.py\n M tests/host/test_chromium_profile_bindings.py\n M tests/host/test_linux_process_fixture.py\n M tests/host/test_native_owner_admission.py\n M tests/host/test_native_owner_admission_state.py\n M tests/host/test_native_owner_native_ci.py\n M tools/chromium_profile_bindings.py\n M tools/chromium_va_layout.py\n M tools/native_owner_native_ci.py\n M tools/v0303_linux_process_fixture.py\n?? docs/implementation/evidence/native-owner-continuations-local/continuation-guest-diag-r1/serial.txt.gz\n?? docs/implementation/evidence/native-owner-continuations-local/provider-guest-diag-r1/serial.txt.gz\n?? docs/implementation/evidence/native-owner-continuations-local/provider-guest-diag-r2/serial.txt.gz\n?? docs/implementation/evidence/v0303-group-capacity-20261210/actions-062611dd/\n?? tests/host/native_owner_clone_harness.rs.in",
+  "inherited_rustflags": null,
+  "inherited_encoded_rustflags": null,
+  "rustc_vV": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2\n",
+  "cargo_version": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)\n",
+  "clang_version": "clang version 24.0.0git (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /workspace/scratch/9091a09814a8/native-sdk/sdk/clang/bin\n",
+  "catalog_input_sha256": {
+    "business-package.elf": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12",
+    "business-package.sig": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4",
+    "business-task-services.bin": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8",
+    "business-task-services.sig": "1661fbb2e467540bdc5f40735395bd82c09a7cba90244e13fe540ec915de32af",
+    "file-volume.bin": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef",
+    "file-volume.sig": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d",
+    "key-generation.txt": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+    "key-manifest.bin": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6",
+    "lifecycle-packages.sig": "21e0cc03ffe7fb6c60d03eeb96e3ffd88bca2de3cc139ec25cd5729ec0c56b00",
+    "linux-process-to-sign.bin": "ddf9ca4039392412c6f9ef91bae231474d827b381c0190e70fdeedf01b44e240",
+    "linux-process.elf": "4c9359e90bad5718bc927c78fba867c981267bb9e49d8d258893cbcb08edaecc",
+    "linux-process.sig": "df13fa384cebcca6d091b994f85db8b430642a7fdca92f9d8fdc50b2e107915c",
+    "native-owner-runtime.bin": "ced00999975be66f2d7160b77bfb9af30b9db88e92ce84feb62628da3f94707a",
+    "native-owner-runtime.sig": "83e7be2d0947e9d775faa6990be1cd7f8a7b4284645938658d19705873c64b45",
+    "offline-config.bin": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "offline-ed25519-pubkey.bin": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "rule-profile.bin": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c",
+    "security-profile.bin": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+  },
+  "source_input_sha256": {
+    "Cargo.toml": "2c7f4099a4425aee081fb49ffe79c4f100235c835f7a0bd93b14114eccfc674a",
+    "Cargo.lock": "5c518a467c0f29772f152b5fde489407591181af71ae6aa53c198e3825d06af8",
+    "kernel/Cargo.toml": "3399f9dd307be0f0a395848f544c001dfa40e4795b06a627de028d09e1514497",
+    "rust-toolchain.toml": "2e1127f012533c789851133a83e45b057b124f963797d21889b4be2e88a7aabf",
+    "kernel/src/arch/aarch64/production/signed_resident.rs": "bd80566b0912e8a2d935ba7e5d13d74837412586fcabc78d89f92f7c3648e098",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "7353b4b0db957f4f1dbf4c5047197ea4c108fb389165564f4982126629620dae",
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "8ff9a321a7219244b0e57dee337d27bd7bba91172a2c43fb87ddc7eb95c09f6e",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "4177e3d03b31148283979f5be84bf5412506b4349767fe8bc54a7484e34babd5",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs": "6cdb8543968e338058956e1c9b96131cf639e0ea8f411382f5732f42c9316092",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs": "8b273b99e52f856625f2db736027facccfeff2c06722b8d8ff53ca2fa90693e1",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "42618b2b3bf7b7d639760b06df05fc65623c23dfec78690f1743c2a6b0f0a695",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": "c9e3c03c0cb49eab7f198136f3772d306a81286adafcaca420e644ea37bd2640",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs": "0015fe6526d9a186d3b9543a03dd5044f1c16684aa39b3c31341934526c06680",
+    "crates/posix/src/limits.rs": "4b0e4b4e88ce59d8e114c07916d7d78c123c259bc4e26b59982c2c6e50c771ba",
+    "crates/kernel-core/src/security/memory/vm_capacity.rs": "db0ce010e11752f99a23dfdced7d44bb5fe5596d6671672efb804110ec651ea8"
+  },
+  "source_diff_from_v4": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+      "previous_sha256": "82643eff1d6821906b57167aec8a8a76ba6ec81d85e8ed729465b824dcc9aab3",
+      "sha256": "8ff9a321a7219244b0e57dee337d27bd7bba91172a2c43fb87ddc7eb95c09f6e"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+      "previous_sha256": "30b8f9f0b6112010b480ad57708a0541ecbc16785afe4da8b0ef02b9646cddcb",
+      "sha256": "4177e3d03b31148283979f5be84bf5412506b4349767fe8bc54a7484e34babd5"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+      "previous_sha256": "18180b0ed339dfb03e9ac33dfbb612327d5443308dc575176a2dc1ffd9ee5613",
+      "sha256": "42618b2b3bf7b7d639760b06df05fc65623c23dfec78690f1743c2a6b0f0a695"
+    }
+  },
+  "comparison_input": "/workspace/scratch/a1c55827eee0/capacity-validation/final-layout-v4-inputs.json",
+  "comparison_input_sha256": "d6f62d6150ce61d7ca07a942052d50209c6c14be47b0556f02544b4e6a146b4c",
+  "recorded_at_utc": "2026-12-10T10:58:32.884317+00:00",
+  "measurement_script": "/workspace/scratch/a1c55827eee0/capacity-validation/measure-final-v5.py",
+  "measurement_script_sha256": "ab4735b135c82123664978879bc0e5ef725c936677503dd892db24db22fb6805",
+  "filesystem_free_bytes_at_start": 183009280
+}

@@ -1,0 +1,115 @@
+{
+  "kind": "actual-source host state/work-bound verification",
+  "limits": "Owner registration entry, policy, hardware copy windows, dynamic snapshot copy, retirement internals and D02 admission use explicit seams. No Guest duration or 2 ms compliance claim.",
+  "python_cases": 2,
+  "passing_rust_cases": 17,
+  "negative_controls": 6,
+  "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "source_inputs": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "f96286b91fb56b71968672b5b115eefa2668b0312a743c16253806460f07c0b4",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs": "5dd04ae3beac79161710d3fce8a443223ed45bf7c808d77989dffd8a217b4302",
+    "tests/host/native_owner_fork_staging_harness.rs.in": "784088d269386122a36b4c8953de87e70b0a9d7ed6fd4dbeb29aff49569d3243",
+    "tests/host/test_native_owner_fork_staging.py": "5fad456127138ca6b1fb87cf26da0b6361614fdc2360bac3494ea3c15caa6b03",
+    "tests/host/test_native_owner_launch_custody.py": "ef69616f59d8921917f815f1c94e32cec17caf058e45a16adcf15aca3c2084d5",
+    "tests/host/test_chromium_native_vm.py": "ca3440d1dc8a0bd5f8264821ad9df4ff25122dc6d2a937272aa5a16107cb2c81",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": "2a3f9b693376657cc336475403dd9ddf26c8addce1a99ba059684e555f6a14cc",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "7353b4b0db957f4f1dbf4c5047197ea4c108fb389165564f4982126629620dae",
+    "crates/arch-aarch64/src/user.rs": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef",
+    "crates/kernel-core/src/control_plane/pie_image_v0199.rs": "bbd80ee51a6181dbe53f38bb50b770dc1aa60b3788994c49fb47e7fd5fb44494"
+  },
+  "runs": [
+    {
+      "name": "fork-vm actual methods: 9 Rust tests",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "source_sha256": "d38dae4cc4711e03945a75bcbc908046f69242b0f76004be9a911d2b8db6c91d",
+      "cfg": [
+        "--cfg",
+        "feature=\"v0303-native-fork-vm-trial\""
+      ],
+      "test_filter": null
+    },
+    {
+      "name": "legacy actual methods: 3 Rust tests",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "source_sha256": "d38dae4cc4711e03945a75bcbc908046f69242b0f76004be9a911d2b8db6c91d",
+      "cfg": [],
+      "test_filter": null
+    },
+    {
+      "name": "launch custody actual caller: 5 Rust tests",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "source_sha256": "c46d4939237ae81c0463fba9cf3cd70b8737500cf09d906851b4715aa7f1d34c",
+      "cfg": [],
+      "test_filter": null
+    },
+    {
+      "name": "negative: remove private-construction yield",
+      "exit_code": 101,
+      "expected_exit_code": 101,
+      "source_sha256": "c88fbb29277caa04778fe7a69fea2e268966559cbfedff776e9211c962316c88",
+      "cfg": [
+        "--cfg",
+        "feature=\"v0303-native-fork-vm-trial\""
+      ],
+      "test_filter": "construction_snapshot_and_page_batches_have_distinct_unadmitted_turns"
+    },
+    {
+      "name": "negative: remove first-Copying yield",
+      "exit_code": 101,
+      "expected_exit_code": 101,
+      "source_sha256": "a8edc21c3fb72307cdd0761d744d0881834ae5a9a8cbd17895be7cb79880f4db",
+      "cfg": [
+        "--cfg",
+        "feature=\"v0303-native-fork-vm-trial\""
+      ],
+      "test_filter": "construction_snapshot_and_page_batches_have_distinct_unadmitted_turns"
+    },
+    {
+      "name": "negative: skipped slots do not consume scan budget",
+      "exit_code": 101,
+      "expected_exit_code": 101,
+      "source_sha256": "0b4f090c281b061766620ff83e7b32d20ab3eed8510c58bd39425a741c7aa07f",
+      "cfg": [
+        "--cfg",
+        "feature=\"v0303-native-fork-vm-trial\""
+      ],
+      "test_filter": "immutable_pages_count_toward_the_same_scan_bound"
+    },
+    {
+      "name": "negative: registration pause is mistaken for an immutable page",
+      "exit_code": 101,
+      "expected_exit_code": 101,
+      "source_sha256": "8a167500e41e0521edfd31b23b2ef9d47409b1a30987c082af7d3d4684a7ad27",
+      "cfg": [
+        "--cfg",
+        "feature=\"v0303-native-fork-vm-trial\""
+      ],
+      "test_filter": "registration_pause_keeps_copy_cursor_until_the_same_request_can_resume"
+    },
+    {
+      "name": "negative: exec skipped slots do not consume scan budget",
+      "exit_code": 101,
+      "expected_exit_code": 101,
+      "source_sha256": "202fdbf2c445ee130e971753d00db6e908456ca8c58c26d204168a2203b9b893",
+      "cfg": [
+        "--cfg",
+        "feature=\"v0303-native-fork-vm-trial\""
+      ],
+      "test_filter": "exec_immutable_slots_are_bounded_before_advancing_to_arguments"
+    },
+    {
+      "name": "negative: exec registration pause is mistaken for an immutable page",
+      "exit_code": 101,
+      "expected_exit_code": 101,
+      "source_sha256": "8a05b1981734c28a7961044692a2eda158201b3ff46b4f7da3948966c3ee9a9d",
+      "cfg": [
+        "--cfg",
+        "feature=\"v0303-native-fork-vm-trial\""
+      ],
+      "test_filter": "exec_registration_pause_keeps_memory_phase_and_exact_preparation"
+    }
+  ]
+}

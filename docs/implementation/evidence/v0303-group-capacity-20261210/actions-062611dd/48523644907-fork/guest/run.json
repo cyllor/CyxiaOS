@@ -1,0 +1,283 @@
+{
+  "schema_version": 1,
+  "kind": "NATIVE_QEMU_PROTECTED_OWNER_EXECUTOR",
+  "status": "FAIL",
+  "guest_execution": true,
+  "production_acceptance": false,
+  "qemu_started": true,
+  "qmp_transport": "owned_stdio_pipes",
+  "control_plane": "UNVERIFIED",
+  "feature": "v0303-native-owner-trial",
+  "kernel": {
+    "path": "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/kernel.elf",
+    "bytes": 2612808,
+    "sha256": "1aeab6e0640bac18dbb2d7b1717d95320927a81b94c1341d3d960635ce367fd2"
+  },
+  "qemu": {
+    "path": "/home/runner/work/_temp/native-owner-qemu/build/qemu-system-aarch64",
+    "bytes": 116714824,
+    "sha256": "37b871977bfe6d28fca50b5efd62df6f226478eda88870c2e8def7914915c14c",
+    "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+  },
+  "linux_package": {
+    "bytes": 12992,
+    "sha256": "a566b6f80eb87f275475037c01f2857ebb5ded744a059ecfeb3a96617d359aa6"
+  },
+  "workload_contract": {
+    "case": "runtime-fork",
+    "compiled_success_svc_numbers": [
+      29,
+      29,
+      59,
+      59,
+      25,
+      29,
+      64,
+      260,
+      25,
+      94,
+      29,
+      25,
+      25,
+      25,
+      25,
+      63,
+      93
+    ],
+    "compiled_success_sha256": "21d9f3570b3cbf2fd1406d71892e132d453cca6d7f93c8af7886d3b49470c1d4",
+    "assertion_phases": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "linux_process_syscalls": 1,
+    "protected_request_id": 0,
+    "necessary_mapping_faults": 0,
+    "compiled_call_semantics": "static success graph including parent/child branches; not a dynamic call count",
+    "vm_requests": 0,
+    "dynamic_first_touch_faults": 0,
+    "protected_request_counter_semantics": "clone shares the existing protected request allocator",
+    "child_entries_minimum": 1,
+    "max_live_children": 1,
+    "initial_role": "zygote",
+    "execution_model": "STATIC_SELF_CONTAINED",
+    "expected_launches": 1,
+    "expected_clones": 0,
+    "expected_execs": 0,
+    "pipe_bytes_read": 1,
+    "pipe_bytes_written": 1,
+    "checks": [
+      "protected child session",
+      "Renderer sandbox before entry",
+      "explicit FD whitelist",
+      "shared OFD flags",
+      "private writable child pages"
+    ],
+    "file_bytes": 12992
+  },
+  "offline_config": {
+    "bytes": 588,
+    "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+  },
+  "seed": {
+    "candidate": "g1-v1-independent-signed-genesis",
+    "legacy_continuity": "NOT_RUN",
+    "fs_uuid": "d15669e6dc8c470a9c047b10ebcbd37e",
+    "boot_epoch": 0,
+    "security_state_generation": 1,
+    "root_principal": {
+      "id": 2,
+      "generation": 1
+    },
+    "writes_open": false,
+    "signed_config_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "file_volume_sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef",
+    "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "image_bytes": 536870912,
+    "image_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+    "nonzero_blocks": 31
+  },
+  "report_location": {
+    "va": 18446743799914418248,
+    "pa": 1082773576,
+    "size": 96
+  },
+  "diagnostic_location": {
+    "va": 18446743799914418176,
+    "pa": 1082773504,
+    "size": 72
+  },
+  "unmap_diagnostic_location": {
+    "va": 18446743799914418344,
+    "pa": 1082773672,
+    "size": 320
+  },
+  "timeout_seconds": 60,
+  "judge_sha256": "9e9d0cbdd67850787a858703c58e0b5f1f8d13e10f6cf982d74c9d1d7b032696",
+  "native_inputs": {
+    "schema_version": 1,
+    "kind": "ISOLATED_NATIVE_OWNER_RUNTIME_INPUT",
+    "feature": "v0303-native-owner-trial",
+    "execution_model": "STATIC_SELF_CONTAINED",
+    "guest_execution": false,
+    "production_authority": false,
+    "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
+    "policy_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "elf_sha256": "a566b6f80eb87f275475037c01f2857ebb5ded744a059ecfeb3a96617d359aa6",
+    "manifest_sha256": "66915be7ed94f360525c34fa8e65c299e8b5d8da6c0f9c852e080bb1e330c4de",
+    "manifest_bytes": 128,
+    "signature_sha256": "5ec052bbb672c328fc82718d6305dda303ad379da4eea21a32510be90c4744f5",
+    "signed_message_sha256": "b3e57baae9b361bb0f9cc8efe4aaab1557d9251f1892a1a57402e823a6681c7b",
+    "generation": 1,
+    "initial_role": "zygote",
+    "allowed_child_roles": 4,
+    "template_generation": 1,
+    "limits": {
+      "processes": 2,
+      "threads_per_process": 1,
+      "fds": 16,
+      "ipc_endpoints": 8,
+      "contexts": 2
+    },
+    "closure": [
+      {
+        "path": "linux-process.elf",
+        "sha256": "a566b6f80eb87f275475037c01f2857ebb5ded744a059ecfeb3a96617d359aa6",
+        "bytes": 12992,
+        "interpreter": null,
+        "dynamic_dependencies": []
+      }
+    ]
+  },
+  "extra_report_locations": {
+    "runtime": {
+      "va": 18446743799914419000,
+      "pa": 1082774328,
+      "size": 128
+    },
+    "runtime-admission-diagnostic": {
+      "va": 18446743799914418864,
+      "pa": 1082774192,
+      "size": 72
+    }
+  },
+  "command": [
+    "/home/runner/work/_temp/native-owner-qemu/build/qemu-system-aarch64",
+    "-machine",
+    "virt-10.2,gic-version=2,secure=off,virtualization=off",
+    "-cpu",
+    "cortex-a53",
+    "-smp",
+    "4",
+    "-m",
+    "1024M",
+    "-accel",
+    "tcg,thread=multi",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-nic",
+    "none",
+    "-global",
+    "virtio-mmio.force-legacy=false",
+    "-object",
+    "rng-random,id=rng0,filename=/dev/urandom",
+    "-device",
+    "virtio-rng-device,rng=rng0",
+    "-drive",
+    "file=/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/guest/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+    "-device",
+    "virtio-blk-device,drive=scratch",
+    "-chardev",
+    "ringbuf,id=cyxlog,size=1048576",
+    "-serial",
+    "chardev:cyxlog",
+    "-qmp",
+    "stdio",
+    "-kernel",
+    "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/kernel.elf",
+    "-no-reboot",
+    "-L",
+    "/home/runner/work/_temp/native-owner-qemu/pc-bios"
+  ],
+  "diagnostic": {
+    "vm_stage": 256,
+    "vm_result": 94,
+    "reserved_ns": 2000000,
+    "actual_ns": 118254,
+    "finished_ns": 9276793200,
+    "settled": 1,
+    "setup_ns": 9547,
+    "before_settle_ns": 117460,
+    "continued": 0
+  },
+  "last_report": {
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 4,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 1,
+    "faults": 0,
+    "pending_resumes": 0,
+    "exit_code": 6,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 0
+  },
+  "native_observations": {
+    "runtime_admission_last_error": {
+      "recorded": true,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_RUNTIME_ADMISSION_ERROR",
+      "magic": 4853007110810448177,
+      "request_id": 3,
+      "actor_id": 258,
+      "actor_generation": 1,
+      "stage": 1,
+      "error_domain": 0,
+      "raw_error": 0,
+      "custody_mask": 8,
+      "at_ns": 9273511840,
+      "stage_name": "scheduler_lock_unavailable",
+      "error_domain_name": "NO_NATIVE_ERROR",
+      "custody": {
+        "pending": false,
+        "admission": false,
+        "receipt": false,
+        "private_child": true,
+        "released": false
+      },
+      "unknown_custody_bits": 0
+    }
+  },
+  "native_observation_capture_errors": {},
+  "unmap_diagnostic": {
+    "recorded": false,
+    "authoritative": false,
+    "selection": "FIRST_LINUX_MUNMAP_MAX_CPU_RETURNED_TURN",
+    "static_bytes": 320
+  },
+  "error": "native EL0 assertion or conservative close: 6",
+  "qemu_exit": 0,
+  "transport": {
+    "frames": 54,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  },
+  "serial_sha256": "22f9ef1f9a4120b56b9bc860fb7b7a00a17a650a142436e80543614d86d9aeab"
+}

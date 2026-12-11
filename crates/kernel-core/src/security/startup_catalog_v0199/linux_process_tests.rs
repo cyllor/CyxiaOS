@@ -18,7 +18,7 @@ const SVC: u64 = 0x5600_0000;
 
 // Actual offline-policy and package signatures, using only public admission
 // APIs. The test fixture does not fabricate a verification token or binding.
-fn with_catalog(
+pub(super) fn with_catalog(
     run: impl FnOnce(&PinnedStartupCatalog<'_>, &VerifiedOfflineConfig<'_>, &SigningKey),
 ) {
     let mut rules = [0; 80];

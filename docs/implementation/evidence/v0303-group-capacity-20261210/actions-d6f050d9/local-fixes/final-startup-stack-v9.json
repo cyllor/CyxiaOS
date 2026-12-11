@@ -1,0 +1,146 @@
+{
+  "elf": "/workspace/scratch/a1c55827eee0/capacity-validation/target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+  "elf_sha256": "8c2be567a3e047e2b0f29cd1ac2bee067475dbace2b3e373f30759f6ee06c6ba",
+  "stack_bytes": 262144,
+  "stack_symbols": {
+    "__stack_base": {
+      "va": 18446743799915884544,
+      "pa": 1084239872,
+      "size": 0
+    },
+    "__stack_top": {
+      "va": 18446743799916146688,
+      "pa": 1084502016,
+      "size": 0
+    }
+  },
+  "functions": {
+    "prepare_native_runtime": {
+      "address": "0xffffffc0404789b0",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::native_runtime::prepare::h8be94a0d1a187dca",
+      "frame_bytes": 1888,
+      "direct_calls": []
+    },
+    "prepare_vm_in_place": {
+      "address": "0xffffffc040488e58",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::Vm::prepare_in_place::h3237c01f85741e36",
+      "frame_bytes": 64384,
+      "direct_calls": []
+    },
+    "prepare_tables": {
+      "address": "0xffffffc0404a3ca4",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::prepare::hc7393681fcb3cc67",
+      "frame_bytes": 416,
+      "direct_calls": []
+    },
+    "prepare_group": {
+      "address": "0xffffffc0404ab198",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::prepare::hf3ecd345fcc54d36",
+      "frame_bytes": 5664,
+      "direct_calls": [
+        {
+          "at": "0xffffffc0404ab874",
+          "target": "prepare_vm_in_place",
+          "opcode": "bl"
+        },
+        {
+          "at": "0xffffffc0404ab8fc",
+          "target": "prepare_native_runtime",
+          "opcode": "bl"
+        }
+      ]
+    },
+    "prepare_business": {
+      "address": "0xffffffc0404b91a4",
+      "symbol": "cyxia_kernel::smp::production::signed_resident::prepare_business::h8b07375c63f6c7fc",
+      "frame_bytes": 2896,
+      "direct_calls": [
+        {
+          "at": "0xffffffc0404b9848",
+          "target": "prepare_group",
+          "opcode": "bl"
+        }
+      ]
+    },
+    "resident_run": {
+      "address": "0xffffffc0404bc134",
+      "symbol": "cyxia_kernel::smp::production::signed_resident::run::h023368ce5d95a6e8",
+      "frame_bytes": 59984,
+      "direct_calls": [
+        {
+          "at": "0xffffffc0404bf6b4",
+          "target": "prepare_business",
+          "opcode": "bl"
+        }
+      ]
+    }
+  },
+  "paths": [
+    {
+      "path": [
+        "resident_run"
+      ],
+      "bytes": 59984
+    },
+    {
+      "path": [
+        "resident_run",
+        "prepare_business"
+      ],
+      "bytes": 62880
+    },
+    {
+      "path": [
+        "resident_run",
+        "prepare_business",
+        "prepare_group"
+      ],
+      "bytes": 68544
+    },
+    {
+      "path": [
+        "resident_run",
+        "prepare_business",
+        "prepare_group",
+        "prepare_native_runtime"
+      ],
+      "bytes": 70432
+    },
+    {
+      "path": [
+        "resident_run",
+        "prepare_business",
+        "prepare_group",
+        "prepare_vm_in_place"
+      ],
+      "bytes": 132928
+    }
+  ],
+  "largest_selected_path": {
+    "path": [
+      "resident_run",
+      "prepare_business",
+      "prepare_group",
+      "prepare_vm_in_place"
+    ],
+    "bytes": 132928
+  },
+  "selected_path_within_stack": true,
+  "remaining_bytes_before_unmodeled_calls": 129216,
+  "scope": "selected actual linked direct calls; tail branches retain their frame conservatively; not a complete interrupt/callback or caller stack proof",
+  "objdump": {
+    "path": "/workspace/scratch/9091a09814a8/toolchain/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-objdump",
+    "sha256": "704eeba54610e956505b9b57275457c72b1700485616d27ef1ca4ab7df54c316",
+    "version": "LLVM (http://llvm.org/):\n  LLVM version 22.1.2-rust-1.95.0-stable\n  Optimized build.\n\n\n  Registered Targets:\n    aarch64     - AArch64 (little endian)\n    aarch64_32  - AArch64 (little endian ILP32)\n    aarch64_be  - AArch64 (big endian)\n    amdgcn      - AMD GCN GPUs\n    arm         - ARM\n    arm64       - ARM64 (little endian)\n    arm64_32    - ARM64 (little endian ILP32)\n    armeb       - ARM (big endian)\n    avr         - Atmel AVR Microcontroller\n    bpf         - BPF (host endian)\n    bpfeb       - BPF (big endian)\n    bpfel       - BPF (little endian)\n    csky        - C-SKY\n    hexagon     - Hexagon\n    loongarch32 - 32-bit LoongArch\n    loongarch64 - 64-bit LoongArch\n    m68k        - Motorola 68000 family\n    mips        - MIPS (32-bit big endian)\n    mips64      - MIPS (64-bit big endian)\n    mips64el    - MIPS (64-bit little endian)\n    mipsel      - MIPS (32-bit little endian)\n    msp430      - MSP430 [experimental]\n    nvptx       - NVIDIA PTX 32-bit\n    nvptx64     - NVIDIA PTX 64-bit\n    ppc32       - PowerPC 32\n    ppc32le     - PowerPC 32 LE\n    ppc64       - PowerPC 64\n    ppc64le     - PowerPC 64 LE\n    r600        - AMD GPUs HD2XXX-HD6XXX\n    riscv32     - 32-bit RISC-V\n    riscv32be   - 32-bit big endian RISC-V\n    riscv64     - 64-bit RISC-V\n    riscv64be   - 64-bit big endian RISC-V\n    sparc       - Sparc\n    sparcel     - Sparc LE\n    sparcv9     - Sparc V9\n    systemz     - SystemZ\n    thumb       - Thumb\n    thumbeb     - Thumb (big endian)\n    wasm32      - WebAssembly 32-bit\n    wasm64      - WebAssembly 64-bit\n    x86         - 32-bit X86: Pentium-Pro and above\n    x86-64      - 64-bit X86: EM64T and AMD64\n    xtensa      - Xtensa 32",
+    "source": "explicit"
+  },
+  "objdump_command": [
+    "/workspace/scratch/9091a09814a8/toolchain/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-objdump",
+    "--demangle",
+    "--no-show-raw-insn",
+    "-d",
+    "/workspace/scratch/a1c55827eee0/capacity-validation/target/aarch64-unknown-none-softfloat/release/cyxia-kernel"
+  ],
+  "decoder_sha256": "ea8203f29ad272c8841743a787d898395e24aab349f8dbbc6fce420c422a9362",
+  "guest_execution": false
+}

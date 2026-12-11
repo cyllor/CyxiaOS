@@ -12,11 +12,11 @@ use cyxia_kernel_core::security::memory::table_budget::{Account, Charge, TableBu
 
 const ENTRIES: usize = PAGE / core::mem::size_of::<u64>();
 const TABLE_RO_FLAGS: u64 = DIRECT_FLAGS | (1 << 7);
-const NODES: usize = 2 * MAX_PAGES;
+pub(super) const NODES: usize = TABLE_PATH_SLOTS;
 // At most eight consecutive pages can cross one 2 MiB and one 1 GiB boundary.
 const PATH_BATCH: usize = 4;
 const FRAME_BATCH: usize = MAX_PAGES + PATH_BATCH;
-const _: () = assert!(ENTRIES == 512 && MAX_PAGES <= ENTRIES && NODES == 16);
+const _: () = assert!(ENTRIES == 512 && MAX_PAGES <= ENTRIES && NODES <= 118);
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum State {
@@ -77,17 +77,126 @@ impl Plan {
 /// Retain this non-copyable owner until every parent and physical obligation
 /// has been retired. A charge is refunded only after actual canonical reclaim.
 #[must_use = "retain the table owner until checked native retirement"]
-pub(super) struct Tables {
+pub(super) struct Header {
     space: Space,
     binding: OwnerBinding,
     owner: Owner,
     root: u64,
-    fixed: fixed_tables::Root,
+    provenance: RootProvenance,
     region: placement::AnonymousRegion,
     group: Identity,
     account: Account,
-    nodes: [Option<Node>; NODES],
     state: State,
+}
+
+struct NodeRow {
+    owner: Option<pool::AddressSpaceKey>,
+    node: Option<Node>,
+}
+pub(super) struct Nodes {
+    rows: [NodeRow; NODES],
+}
+struct NodeView<'a> {
+    rows: &'a mut [NodeRow; NODES],
+    key: pool::AddressSpaceKey,
+    empty: Option<Node>,
+}
+impl Nodes {
+    /// Caller owns the final aligned, uninitialized pool field exclusively.
+    pub(super) unsafe fn initialize(destination: *mut Self) {
+        for i in 0..NODES {
+            unsafe {
+                addr_of_mut!((*destination).rows)
+                    .cast::<NodeRow>()
+                    .add(i)
+                    .write(NodeRow {
+                        owner: None,
+                        node: None,
+                    });
+            }
+        }
+    }
+    pub(super) fn empty_for(&self, key: pool::AddressSpaceKey) -> bool {
+        // A leftover older generation is still an obligation of this raw
+        // slot. Looking only for the prospective key would hide it on reuse.
+        self.rows
+            .iter()
+            .all(|r| r.owner.is_none_or(|owner| owner.slot() != key.slot()))
+    }
+}
+impl NodeView<'_> {
+    fn iter(&self) -> impl Iterator<Item = &Option<Node>> {
+        let key = self.key;
+        let empty = &self.empty;
+        self.rows
+            .iter()
+            .map(move |r| if r.owner == Some(key) { &r.node } else { empty })
+    }
+    fn free_capacity(&self) -> usize {
+        self.rows.iter().filter(|r| r.owner.is_none()).count()
+    }
+    fn free_slot(&self) -> Option<usize> {
+        self.rows.iter().position(|r| r.owner.is_none())
+    }
+    fn insert(&mut self, slot: usize, node: Node) -> Result<(), SvcError> {
+        let row = self.rows.get_mut(slot).ok_or(SvcError::Invalid)?;
+        if row.owner.is_some() || row.node.is_some() {
+            return Err(SvcError::Conflict);
+        }
+        row.owner = Some(self.key);
+        row.node = Some(node);
+        Ok(())
+    }
+    fn remove(&mut self, slot: usize) {
+        let row = &mut self.rows[slot];
+        assert_eq!(row.owner, Some(self.key));
+        row.node = None;
+        row.owner = None;
+    }
+}
+impl core::ops::Index<usize> for NodeView<'_> {
+    type Output = Option<Node>;
+    fn index(&self, slot: usize) -> &Self::Output {
+        let row = &self.rows[slot];
+        if row.owner == Some(self.key) {
+            &row.node
+        } else {
+            &self.empty
+        }
+    }
+}
+impl core::ops::IndexMut<usize> for NodeView<'_> {
+    fn index_mut(&mut self, slot: usize) -> &mut Self::Output {
+        let row = &mut self.rows[slot];
+        assert_eq!(row.owner, Some(self.key));
+        &mut row.node
+    }
+}
+pub(super) struct Tables<'a> {
+    header: &'a mut Header,
+    nodes: NodeView<'a>,
+    promised: [u16; pool::TABLE_ACCOUNTS],
+}
+impl<'a> Tables<'a> {
+    pub(super) fn view(
+        header: &'a mut Header,
+        nodes: &'a mut Nodes,
+        key: pool::AddressSpaceKey,
+        promised: [u16; pool::TABLE_ACCOUNTS],
+    ) -> Self {
+        Self {
+            header,
+            nodes: NodeView {
+                rows: &mut nodes.rows,
+                key,
+                empty: None,
+            },
+            promised,
+        }
+    }
+    pub(super) fn space(&self) -> Space {
+        self.header.space
+    }
 }
 
 fn same_frame(left: Frame, right: Frame) -> bool {
@@ -225,7 +334,7 @@ fn link_managed(
 /// No root/existing-parent publication is allowed before this rollback phase.
 fn rollback(
     ledger: &mut Ledger<'_>,
-    budget: &mut TableBudget<2>,
+    budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
     staged: &mut [Option<Node>; PATH_BATCH],
     linked: &[bool; PATH_BATCH],
     data: &[Option<Frame>; MAX_PAGES],
@@ -267,19 +376,92 @@ fn rollback(
     }
 }
 
-impl Tables {
+impl Header {
+    /// Read through immutable pool storage. This deliberately never creates
+    /// an exclusive table view from a shared Group borrow.
+    pub(super) fn read_shared(
+        &self,
+        nodes: &Nodes,
+        key: pool::AddressSpaceKey,
+        space: Space,
+        address: u64,
+    ) -> Result<u64, SvcError> {
+        if self.state != State::Published
+            || owner_context::binding(space)? != self.binding
+            || !self
+                .binding
+                .matches(space.actor, space.root(), u16::from(space.asid))
+            || space.layout.anonymous != Some(self.region)
+            || !self.region.contains(address)
+        {
+            return Err(SvcError::Unauthorized);
+        }
+        self.provenance.validate_binding(space, self.binding)?;
+        let root = (address >> 30) as u16;
+        let middle = ((address >> 21) & 511) as u16;
+        let find = |wanted: Key| -> Result<Option<&Node>, SvcError> {
+            let mut matches = nodes
+                .rows
+                .iter()
+                .filter(|row| row.owner == Some(key))
+                .filter_map(|row| row.node.as_ref())
+                .filter(|node| node.key == wanted);
+            let result = matches.next();
+            if matches.next().is_some() {
+                return Err(SvcError::Conflict);
+            }
+            Ok(result)
+        };
+        let actual = self
+            .provenance
+            .read_entry(self.binding, usize::from(root))?;
+        let Some(parent) = find(Key::Middle { root })? else {
+            if actual != 0
+                || nodes
+                    .rows
+                    .iter()
+                    .filter(|row| row.owner == Some(key))
+                    .filter_map(|row| row.node.as_ref())
+                    .any(|node| matches!(node.key, Key::Leaf { root: child, .. } if child == root))
+            {
+                return Err(SvcError::Conflict);
+            }
+            return Ok(0);
+        };
+        if !matches!(parent.parent, Parent::Root { root: pa, index } if pa == self.root && index == root)
+            || actual != parent.frame.address | 3
+        {
+            return Err(SvcError::Conflict);
+        }
+        readonly(parent.frame.address)?;
+        let actual = read_table(parent.frame.address, usize::from(middle))?;
+        let Some(leaf) = find(Key::Leaf { root, middle })? else {
+            return if actual == 0 {
+                Ok(0)
+            } else {
+                Err(SvcError::Conflict)
+            };
+        };
+        if !matches!(leaf.parent, Parent::Managed { frame, index }
+            if same_frame(frame, parent.frame) && index == middle)
+            || leaf.frame.address == parent.frame.address
+            || actual != leaf.frame.address | 3
+        {
+            return Err(SvcError::Conflict);
+        }
+        readonly(leaf.frame.address)?;
+        read_table(leaf.frame.address, ((address >> 12) & 511) as usize)
+    }
+
     pub(super) fn prepare(
         space: Space,
         binding: OwnerBinding,
         region: placement::AnonymousRegion,
-        budget: &TableBudget<2>,
+        budget: &TableBudget<{ pool::TABLE_ACCOUNTS }>,
         account: Account,
         ledger: &Ledger<'_>,
     ) -> Result<Self, SvcError> {
-        if cpu::registered_slot() != Some(0)
-            || EPOCH.load(Ordering::Acquire) != 0
-            || PUBLISHED.load(Ordering::Acquire) != 0
-            || !binding.matches(space.actor, space.root(), u16::from(space.asid))
+        if !binding.matches(space.actor, space.root(), u16::from(space.asid))
             || space.layout.anonymous != Some(region)
             || budget.account(space.actor)? != account
             || budget.group().generation != space.actor.generation
@@ -294,53 +476,62 @@ impl Tables {
         if root == 0 || root >= 1 << 48 || !root.is_multiple_of(PAGE as u64) {
             return Err(SvcError::Invalid);
         }
-        let fixed = space.tables.ok_or(SvcError::Unauthorized)?;
-        if !fixed.bound_to(space.backing, space.actor, fixed.slot(), space.asid)
-            || fixed.address() != root
+        let provenance = space.tables.ok_or(SvcError::Unauthorized)?;
+        if provenance.fixed().is_some()
+            && (cpu::registered_slot() != Some(0)
+                || EPOCH.load(Ordering::Acquire) != 0
+                || PUBLISHED.load(Ordering::Acquire) != 0)
         {
-            return Err(SvcError::Stale);
+            return Err(SvcError::Unauthorized);
         }
-        fixed.validate_ready(ledger)?;
+        provenance.validate_binding(space, binding)?;
+        provenance.validate_ready(ledger, binding)?;
         let result = Self {
             space,
             binding,
             owner: binding.frames(),
             root,
-            fixed,
+            provenance,
             region,
             group: budget.group(),
             account,
-            nodes: core::array::from_fn(|_| None),
             state: State::Published,
         };
-        for index in result.root_slots() {
-            if unsafe { result.root_entry(index)?.read_volatile() } != 0 {
+        let first = (region.base() >> 30) as usize;
+        let last = ((region.end() - 1) >> 30) as usize;
+        if first > last || last >= ENTRIES {
+            return Err(SvcError::Invalid);
+        }
+        for index in first..=last {
+            if result.provenance.read_entry(binding, index)? != 0 {
                 return Err(SvcError::Conflict);
             }
         }
         Ok(result)
     }
+}
 
+impl Tables<'_> {
     fn context(&self) -> Result<(), SvcError> {
         // Binding lookup authenticates both unpublished preparation/abort
         // and the actual runtime activation, including CPU0 and migration.
         // Public construction of an OwnerBinding is not owner registration.
-        if owner_context::binding(self.space)? != self.binding {
+        if owner_context::binding(self.header.space)? != self.header.binding {
             return Err(SvcError::Stale);
         }
-        if self.space.root() != self.root
-            || !self
-                .binding
-                .matches(self.space.actor, self.root, u16::from(self.space.asid))
-            || self.binding.frames() != self.owner
-            || !self.fixed.bound_to(
-                self.space.backing,
-                self.space.actor,
-                self.fixed.slot(),
-                self.space.asid,
+        if self.header.space.root() != self.header.root
+            || !self.header.binding.matches(
+                self.header.space.actor,
+                self.header.root,
+                u16::from(self.header.space.asid),
             )
-            || self.fixed.address() != self.root
-            || self.space.layout.anonymous != Some(self.region)
+            || self.header.binding.frames() != self.header.owner
+            || self
+                .header
+                .provenance
+                .validate_binding(self.header.space, self.header.binding)
+                .is_err()
+            || self.header.space.layout.anonymous != Some(self.header.region)
         {
             return Err(SvcError::Stale);
         }
@@ -349,34 +540,32 @@ impl Tables {
 
     fn active(&self) -> Result<(), SvcError> {
         self.context()?;
-        if self.state != State::Published {
+        if self.header.state != State::Published {
             return Err(SvcError::Stale);
         }
         Ok(())
     }
 
-    fn check_budget(&self, budget: &TableBudget<2>) -> Result<(), SvcError> {
-        if budget.group() != self.group || budget.account(self.space.actor)? != self.account {
+    fn check_budget(&self, budget: &TableBudget<{ pool::TABLE_ACCOUNTS }>) -> Result<(), SvcError> {
+        if budget.group() != self.header.group
+            || budget.account(self.header.space.actor)? != self.header.account
+        {
             return Err(SvcError::Stale);
         }
-        budget.preflight(self.account, 0)
+        budget.preflight(self.header.account, 0)
     }
 
     fn root_slots(&self) -> core::ops::RangeInclusive<u16> {
-        (self.region.base() >> 30) as u16..=((self.region.end() - 1) >> 30) as u16
+        (self.header.region.base() >> 30) as u16..=((self.header.region.end() - 1) >> 30) as u16
     }
 
-    fn root_entry(&self, index: u16) -> Result<*const u64, SvcError> {
+    fn root_read(&self, index: u16) -> Result<u64, SvcError> {
         if index as usize >= ENTRIES || !self.root_slots().contains(&index) {
             return Err(SvcError::Invalid);
         }
-        // SAFETY: the authenticated owner retains this pinned static root;
-        // checked versioned geometry bounds every selected root slot.
-        Ok(unsafe {
-            addr_of!((*self.space.backing).root.0)
-                .cast::<u64>()
-                .add(index as usize)
-        })
+        self.header
+            .provenance
+            .read_entry(self.header.binding, index as usize)
     }
 
     fn key_valid(&self, key: Key) -> bool {
@@ -386,8 +575,8 @@ impl Tables {
                 let base = (u64::from(root) << 30) | (u64::from(middle) << 21);
                 root < 512
                     && middle < 512
-                    && base < self.region.end()
-                    && self.region.base() < base + (1 << 21)
+                    && base < self.header.region.end()
+                    && self.header.region.base() < base + (1 << 21)
             }
         }
     }
@@ -404,7 +593,7 @@ impl Tables {
     }
 
     fn middle(&self, root: u16) -> Result<Option<Frame>, SvcError> {
-        let actual = unsafe { self.root_entry(root)?.read_volatile() };
+        let actual = self.root_read(root)?;
         let Some(node) = self.find(Key::Middle { root })? else {
             if actual != 0
                 || self
@@ -417,7 +606,7 @@ impl Tables {
             }
             return Ok(None);
         };
-        if !matches!(node.parent, Parent::Root { root: pa, index } if pa == self.root && index == root)
+        if !matches!(node.parent, Parent::Root { root: pa, index } if pa == self.header.root && index == root)
             || actual != node.frame.address | 3
         {
             return Err(SvcError::Conflict);
@@ -447,7 +636,11 @@ impl Tables {
 
     fn walk(&self, page: u64) -> Result<Walk, SvcError> {
         self.active()?;
-        let address = self.region.page_address(page).ok_or(SvcError::Invalid)?;
+        let address = self
+            .header
+            .region
+            .page_address(page)
+            .ok_or(SvcError::Invalid)?;
         let root = (address >> 30) as u16;
         let middle = ((address >> 21) & 511) as u16;
         let Some(parent) = self.middle(root)? else {
@@ -465,17 +658,17 @@ impl Tables {
     }
 
     fn same_space(&self, space: Space, address: u64) -> bool {
-        space.backing == self.space.backing
-            && space.root() == self.root
+        space.backing == self.header.space.backing
+            && space.root() == self.header.root
             && self
+                .header
                 .binding
                 .matches(space.actor, space.root(), u16::from(space.asid))
-            && space.tables.is_some_and(|fixed| {
-                fixed.bound_to(space.backing, space.actor, self.fixed.slot(), space.asid)
-                    && fixed.address() == self.root
-            })
-            && space.layout.anonymous == Some(self.region)
-            && self.region.contains(address)
+            && space
+                .tables
+                .is_some_and(|root| root.validate_binding(space, self.header.binding).is_ok())
+            && space.layout.anonymous == Some(self.header.region)
+            && self.header.region.contains(address)
     }
 
     pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {
@@ -489,7 +682,7 @@ impl Tables {
         if !self.same_space(space, address) {
             return Err(Errno::Fault);
         }
-        self.read_leaf((address - self.region.base()) / PAGE as u64)
+        self.read_leaf((address - self.header.region.base()) / PAGE as u64)
             .map_err(|_| Errno::Fault)
     }
 
@@ -497,7 +690,7 @@ impl Tables {
         if !self.same_space(space, address) {
             return Err(SvcError::Unauthorized);
         }
-        match self.walk((address - self.region.base()) / PAGE as u64)? {
+        match self.walk((address - self.header.region.base()) / PAGE as u64)? {
             Walk::Missing(level) => Ok(Some(level)),
             Walk::Leaf { value: 0, .. } => Ok(Some(7)),
             Walk::Leaf { .. } => Ok(None),
@@ -518,7 +711,7 @@ impl Tables {
 
     fn plan(&self, first: u64, pages: u64) -> Result<Plan, SvcError> {
         let end = first.checked_add(pages).ok_or(SvcError::Invalid)?;
-        if pages == 0 || pages > MAX_PAGES as u64 || end > self.region.pages() {
+        if pages == 0 || pages > MAX_PAGES as u64 || end > self.header.region.pages() {
             return Err(SvcError::Invalid);
         }
         let mut result = Plan {
@@ -526,7 +719,11 @@ impl Tables {
             count: 0,
         };
         for page in first..end {
-            let address = self.region.page_address(page).ok_or(SvcError::Invalid)?;
+            let address = self
+                .header
+                .region
+                .page_address(page)
+                .ok_or(SvcError::Invalid)?;
             let root = (address >> 30) as u16;
             let middle = ((address >> 21) & 511) as u16;
             match self.walk(page)? {
@@ -540,22 +737,29 @@ impl Tables {
                 Walk::Leaf { .. } => {}
             }
         }
-        if self.nodes.iter().filter(|node| node.is_none()).count() < result.count {
+        if self.nodes.free_capacity() < result.count {
             return Err(SvcError::Capacity);
         }
         Ok(result)
+    }
+
+    #[cfg(feature = "v0303-native-fork-vm-trial")]
+    pub(super) fn required_tables(&self, first: u64, pages: u64) -> Result<usize, SvcError> {
+        self.plan(first, pages).map(|plan| plan.count)
     }
 
     fn publish(&self, ledger: &mut Ledger<'_>, slot: usize) -> Result<(), SvcError> {
         let node = self.nodes[slot].as_ref().ok_or(SvcError::Conflict)?;
         match node.parent {
             Parent::Root { root, index } => {
-                if root != self.root {
+                if root != self.header.root {
                     return Err(SvcError::Stale);
                 }
-                let parent = self.root_entry(index)?;
-                self.fixed.validate(ledger)?;
-                if unsafe { parent.read_volatile() } != 0 {
+                self.root_read(index)?;
+                self.header
+                    .provenance
+                    .validate(ledger, self.header.binding)?;
+                if self.root_read(index)? != 0 {
                     return Err(SvcError::Conflict);
                 }
                 // Retain the child's Mapping before publishing reachability.
@@ -567,20 +771,23 @@ impl Tables {
                     }
                     readonly(address).map(|_| ())
                 })?;
-                let result = self.fixed.with_entry(ledger, index as usize, |entry| {
-                    entry.compare_replace(0, node.frame.address | 3)?;
-                    invalidate_user_asid(self.space.asid);
-                    Ok(())
-                });
+                let result = self.header.provenance.with_entry(
+                    ledger,
+                    self.header.binding,
+                    index as usize,
+                    |entry| {
+                        entry.compare_replace(0, node.frame.address | 3)?;
+                        invalidate_user_asid(self.header.space.asid);
+                        Ok(())
+                    },
+                );
                 if result.is_err() {
                     // A returning failure has not published the root link.
                     // Release only this temporary reference, preserving the
                     // staged node/frame/charge in existing fail-stop custody.
                     ledger
                         .release_ref(node.frame.handle, Reference::Mapping, |address| {
-                            if address != node.frame.address
-                                || unsafe { parent.read_volatile() } != 0
-                            {
+                            if address != node.frame.address || self.root_read(index)? != 0 {
                                 return Err(SvcError::Conflict);
                             }
                             Ok(())
@@ -595,7 +802,7 @@ impl Tables {
                 index as usize,
                 node.frame,
                 true,
-                self.space.asid,
+                self.header.space.asid,
             ),
         }
     }
@@ -605,7 +812,7 @@ impl Tables {
     pub(super) fn prepare_range(
         &mut self,
         ledger: &mut Ledger<'_>,
-        budget: &mut TableBudget<2>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
         first: u64,
         pages: u64,
         reserve_data: usize,
@@ -617,7 +824,13 @@ impl Tables {
             return Err(SvcError::Invalid);
         }
         let plan = self.plan(first, pages)?;
-        budget.preflight(self.account, plan.count)?;
+        #[cfg(feature = "v0303-group-arena-trial")]
+        budget.ensure_available(
+            self.header.account,
+            u16::try_from(plan.count).map_err(|_| SvcError::Capacity)?,
+            self.promised,
+        )?;
+        budget.preflight(self.header.account, plan.count)?;
         let total = plan.count + reserve_data;
         let frames: [Option<Frame>; FRAME_BATCH] = if total == 0 {
             // Reusing complete paths must still pass the caller's live
@@ -626,10 +839,10 @@ impl Tables {
             [None; FRAME_BATCH]
         } else {
             ledger
-                .reserve_batch_after::<FRAME_BATCH>(total, self.owner, admit)?
+                .reserve_batch_after::<FRAME_BATCH>(total, self.header.owner, admit)?
                 .map(|handle| handle.map(|handle| frame_for(ledger, handle)))
         };
-        let mut charges = match budget.reserve::<PATH_BATCH>(self.account, plan.count) {
+        let mut charges = match budget.reserve::<PATH_BATCH>(self.header.account, plan.count) {
             Ok(charges) => charges,
             Err(error) => {
                 for frame in frames.iter().flatten() {
@@ -650,7 +863,7 @@ impl Tables {
             let key = plan.keys[index].unwrap_or_else(|| fatal(BUSINESS_FAULT));
             let parent = match key {
                 Key::Middle { root } => Parent::Root {
-                    root: self.root,
+                    root: self.header.root,
                     index: root,
                 },
                 Key::Leaf { root, middle } => {
@@ -703,7 +916,7 @@ impl Tables {
                         slot as usize,
                         node.frame,
                         false,
-                        self.space.asid,
+                        self.header.space.asid,
                     )?;
                     linked[index] = true;
                 }
@@ -722,10 +935,16 @@ impl Tables {
         for index in 0..plan.count {
             let slot = self
                 .nodes
-                .iter()
-                .position(|node| node.is_none())
+                .free_slot()
                 .unwrap_or_else(|| fatal(BUSINESS_FAULT));
-            self.nodes[slot] = staged[index].take();
+            // A scoped iterator masks foreign rows as None; only the raw
+            // shared store can identify a free destination. Capacity was
+            // preflighted under this exclusive view before any allocation.
+            // A broken invariant after staging must not return a retry that
+            // drops already committed frames or their logical charges.
+            self.nodes
+                .insert(slot, staged[index].take().unwrap())
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             slots[index] = Some(slot);
         }
         for index in 0..plan.count {
@@ -750,26 +969,47 @@ impl Tables {
         {
             return Err(SvcError::Conflict);
         }
-        let mut reached = 0;
-        for root in self.root_slots() {
-            let Some(parent) = self.middle(root)? else {
-                continue;
-            };
-            reached += 1;
-            for middle in 0..ENTRIES as u16 {
-                let key = Key::Leaf { root, middle };
-                if !self.key_valid(key) {
-                    if read_table(parent.address, middle as usize)? != 0
-                        || self.find(key)?.is_some()
-                    {
+        // Authenticate registered nodes before counting links. The existing
+        // lookups reject duplicate keys and check each exact parent, frame,
+        // descriptor and RO alias. Empty architectural slots need no lookup
+        // through the entire sparse node array.
+        let mut middle_count = 0;
+        for node in self.nodes.iter().flatten() {
+            match node.key {
+                Key::Middle { root } => {
+                    let parent = self.middle(root)?.ok_or(SvcError::Conflict)?;
+                    middle_count += 1;
+                    let expected = self.nodes.iter().flatten().filter(|child| {
+                        matches!(child.key, Key::Leaf { root: child_root, .. } if child_root == root)
+                    }).count();
+                    let table = readonly(parent.address)?;
+                    let mut linked = 0;
+                    for index in 0..ENTRIES {
+                        // SAFETY: middle authenticated this retained table;
+                        // readonly checked its full aligned RO/NX alias.
+                        linked += usize::from(unsafe { table.add(index).read_volatile() } != 0);
+                    }
+                    if linked != expected {
                         return Err(SvcError::Conflict);
                     }
-                } else if self.leaf_frame(root, middle, parent)?.is_some() {
-                    reached += 1;
+                }
+                Key::Leaf { root, middle } => {
+                    let parent = self.middle(root)?.ok_or(SvcError::Conflict)?;
+                    self.leaf_frame(root, middle, parent)?
+                        .ok_or(SvcError::Conflict)?;
                 }
             }
         }
-        if reached != self.nodes.iter().flatten().count() {
+        let mut linked = 0;
+        for root in self.root_slots() {
+            // SAFETY: root_entry bounds the retained authenticated root.
+            linked += usize::from(self.root_read(root)? != 0);
+        }
+        // Each unique registered key proved its exact nonzero slot above.
+        // Equality at the root and separately at each middle therefore also
+        // rejects every unregistered nonzero link, including out-of-range
+        // middle slots. A total across different parents would not suffice.
+        if linked != middle_count {
             return Err(SvcError::Conflict);
         }
         Ok(())
@@ -797,8 +1037,8 @@ impl Tables {
                 // SAFETY: validate_tree authenticated the exact retained L3
                 // and readonly verified the full aligned RO/NX alias.
                 let actual = unsafe { table.add(index).read_volatile() };
-                let wanted = if self.region.contains(address) {
-                    expected((address - self.region.base()) / PAGE as u64)?
+                let wanted = if self.header.region.contains(address) {
+                    expected((address - self.header.region.base()) / PAGE as u64)?
                 } else {
                     0
                 };
@@ -810,36 +1050,77 @@ impl Tables {
         Ok(())
     }
 
+    /// Reverse half of the sparse/PTE correspondence check. The caller first
+    /// checks every sparse responsibility with read_leaf; this walk then
+    /// rejects physical mappings that have no matching sparse responsibility.
+    /// Every physical word and parent link is still checked. Only zero PTEs
+    /// omit the sparse lookup: the forward check detects missing mappings.
+    pub(super) fn validate_present_leaves(
+        &self,
+        mut expected: impl FnMut(u64) -> Result<u64, SvcError>,
+    ) -> Result<(), SvcError> {
+        self.validate_tree()?;
+        for node in self.nodes.iter().flatten() {
+            let Key::Leaf { root, middle } = node.key else {
+                continue;
+            };
+            let base = (u64::from(root) << 30) | (u64::from(middle) << 21);
+            let table = readonly(node.frame.address)?;
+            for index in 0..ENTRIES {
+                // SAFETY: validate_tree authenticated the exact retained L3
+                // and readonly verified the full aligned RO/NX alias.
+                let actual = unsafe { table.add(index).read_volatile() };
+                if actual == 0 {
+                    continue;
+                }
+                let address = base + index as u64 * PAGE as u64;
+                if !self.header.region.contains(address)
+                    || actual
+                        != expected((address - self.header.region.base()) / PAGE as u64)?
+                {
+                    return Err(SvcError::Conflict);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn parent_word(&self, parent: Parent) -> Result<u64, SvcError> {
         match parent {
             Parent::Root { root, index } => {
-                if root != self.root {
+                if root != self.header.root {
                     return Err(SvcError::Stale);
                 }
-                Ok(unsafe { self.root_entry(index)?.read_volatile() })
+                Ok(self.root_read(index)?)
             }
             Parent::Managed { frame, index } => read_table(frame.address, index as usize),
         }
     }
 
-    fn remove(&mut self, ledger: &mut Ledger<'_>, budget: &mut TableBudget<2>, slot: usize) {
+    fn remove(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+        slot: usize,
+    ) {
         let node = self.nodes[slot]
             .as_ref()
             .unwrap_or_else(|| fatal(BUSINESS_FAULT));
         let (frame, parent) = (node.frame, node.parent);
         match parent {
             Parent::Root { root, index } => {
-                if root != self.root {
+                if root != self.header.root {
                     fatal(BUSINESS_FAULT);
                 }
-                self.root_entry(index)
+                self.root_read(index)
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                self.fixed
-                    .with_entry(ledger, index as usize, |entry| {
+                self.header
+                    .provenance
+                    .with_entry(ledger, self.header.binding, index as usize, |entry| {
                         // Disconnect the checked empty subtree before releasing
                         // the child's Mapping or reclaiming its physical frame.
                         entry.compare_replace(frame.address | 3, 0)?;
-                        invalidate_user_asid(self.space.asid);
+                        invalidate_user_asid(self.header.space.asid);
                         Ok(())
                     })
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -850,7 +1131,7 @@ impl Tables {
             } => {
                 edit(ledger, parent, index as usize, |_, entry| {
                     entry.compare_replace(frame.address | 3, 0)?;
-                    invalidate_user_asid(self.space.asid);
+                    invalidate_user_asid(self.header.space.asid);
                     Ok(())
                 })
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -874,7 +1155,7 @@ impl Tables {
                     .charge,
             )
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        self.nodes[slot] = None;
+        self.nodes.remove(slot);
     }
 
     /// Caller supplies region-relative indices with real eager data-frame
@@ -883,12 +1164,12 @@ impl Tables {
     pub(super) fn prune_empty(
         &mut self,
         ledger: &mut Ledger<'_>,
-        budget: &mut TableBudget<2>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
         retained_pages: &[u64],
     ) -> Result<(), SvcError> {
         self.active()?;
         self.check_budget(budget)?;
-        if retained_pages.len() > MAX_PAGES {
+        if retained_pages.len() > NODES {
             return Err(SvcError::Invalid);
         }
         self.validate_tree()?;
@@ -897,6 +1178,7 @@ impl Tables {
                 return Err(SvcError::Conflict);
             }
         }
+        let mut removed = 0usize;
         for slot in 0..NODES {
             let Some(node) = &self.nodes[slot] else {
                 continue;
@@ -906,6 +1188,7 @@ impl Tables {
             };
             let retained = retained_pages.iter().any(|page| {
                 let address = self
+                    .header
                     .region
                     .page_address(*page)
                     .unwrap_or_else(|| fatal(BUSINESS_FAULT));
@@ -914,7 +1197,11 @@ impl Tables {
             if !retained
                 && empty_table(node.frame.address).unwrap_or_else(|_| fatal(BUSINESS_FAULT))
             {
+                if removed == MAX_PAGES {
+                    return Err(SvcError::Busy);
+                }
                 self.remove(ledger, budget, slot);
+                removed += 1;
             }
         }
         for slot in 0..NODES {
@@ -924,7 +1211,11 @@ impl Tables {
             if matches!(node.key, Key::Middle { .. })
                 && empty_table(node.frame.address).unwrap_or_else(|_| fatal(BUSINESS_FAULT))
             {
+                if removed == MAX_PAGES {
+                    return Err(SvcError::Busy);
+                }
                 self.remove(ledger, budget, slot);
+                removed += 1;
             }
         }
         Ok(())
@@ -933,11 +1224,11 @@ impl Tables {
     pub(super) fn retire(
         &mut self,
         ledger: &mut Ledger<'_>,
-        budget: &mut TableBudget<2>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
     ) -> Result<(), SvcError> {
         self.context()?;
         self.check_budget(budget)?;
-        if self.state == State::Retired {
+        if self.header.state == State::Retired {
             return Ok(());
         }
         self.validate_tree()?;
@@ -950,7 +1241,7 @@ impl Tables {
         if self.nodes.iter().any(Option::is_some) {
             fatal(BUSINESS_FAULT);
         }
-        self.state = State::Retired;
+        self.header.state = State::Retired;
         Ok(())
     }
 }

@@ -1,3 +1,5 @@
+include = [{ path = "cache.local.toml", optional = true }]
+
 [target.aarch64-unknown-none-softfloat]
 rustflags = ["-C", "relocation-model=static", "-C", "code-model=large"]
 

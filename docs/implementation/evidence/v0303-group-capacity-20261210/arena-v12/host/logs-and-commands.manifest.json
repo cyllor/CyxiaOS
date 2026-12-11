@@ -1,0 +1,175 @@
+{
+  "archive": "logs-and-commands.tar.gz",
+  "bytes": 45968,
+  "sha256": "a1c0d200097844ad185381c07d7bdcf0cfeb67178885d781837f2d87a3445ccd",
+  "files": [
+    {
+      "path": "cyx-arena-linux-wake-after.log",
+      "source": "/tmp/cyx-arena-linux-wake-after.log",
+      "bytes": 1637,
+      "sha256": "4d324b16d426d9d55c41552c52af783ff7e999e1f3aed194f62532935dd33786",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-linux-wake-before.log",
+      "source": "/tmp/cyx-arena-linux-wake-before.log",
+      "bytes": 54801,
+      "sha256": "3ae19abd7e69ce9445e500d6e7885c14969bf7d237bc78106f0e4d9d1f2a167e",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-bindings-before-endpoint.log",
+      "source": "/tmp/cyx-arena-v12-bindings-before-endpoint.log",
+      "bytes": 20214,
+      "sha256": "845f1a01ac39d385e9f30518109d9d183d614165465f253c2caeeb95e4c5441b",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-bindings-before-peer-guard.log",
+      "source": "/tmp/cyx-arena-v12-bindings-before-peer-guard.log",
+      "bytes": 20214,
+      "sha256": "216b78a4c640ed596d1aa08fa4635d8a5810534078f30787d7314c5821b59e8c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-bindings-command.json",
+      "source": "/tmp/cyx-arena-v12-bindings-command.json",
+      "bytes": 544,
+      "sha256": "b09f09a14c4a0bbd7c363179eef4cdaee2b4ecb13780df55a2b78ad212fba307",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-bindings-final.log",
+      "source": "/tmp/cyx-arena-v12-bindings-final.log",
+      "bytes": 20214,
+      "sha256": "7f123d0b6af7196ea2fcc0914675549080a3c016b1113468918075e58fe96d64",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-bindings-result.json",
+      "source": "/tmp/cyx-arena-v12-bindings-result.json",
+      "bytes": 38,
+      "sha256": "45b471bc566c26e43010545d80e35474827f0599cc52482974eecb03a814bbc1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-endpoint-regression-final.log",
+      "source": "/tmp/cyx-arena-v12-endpoint-regression-final.log",
+      "bytes": 6079,
+      "sha256": "40c29a123564f8c7cdd6afa66f9c372dfc96327606845fd34fcd3f80ff8e6305",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-endpoint-regression.log",
+      "source": "/tmp/cyx-arena-v12-endpoint-regression.log",
+      "bytes": 8675,
+      "sha256": "b872933ec4bab5529197c7c445f3896101ee4ec7a251ddc1cbd7bbfc94138893",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-final-regressions.log",
+      "source": "/tmp/cyx-arena-v12-final-regressions.log",
+      "bytes": 5056,
+      "sha256": "8a1e9dd715389fe3ecedd9367f253570c2dadd4601eb70ed534038bbf185cf67",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-host-before-endpoint.log",
+      "source": "/tmp/cyx-arena-v12-host-before-endpoint.log",
+      "bytes": 63699,
+      "sha256": "32f032c3ea37038e93d6db589478d695505110ead727b3d87233c2daa19209de",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-host-before-peer-guard.log",
+      "source": "/tmp/cyx-arena-v12-host-before-peer-guard.log",
+      "bytes": 63482,
+      "sha256": "4140d034a043df5af19cb6007f3298c0e5d2925049e823f2a03c7e20e975f965",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-host-command.json",
+      "source": "/tmp/cyx-arena-v12-host-command.json",
+      "bytes": 4316,
+      "sha256": "76311558e899dd4cb3c2171836e4bedfff507408335d10bdd404c8266795923d",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-host-final-result.json",
+      "source": "/tmp/cyx-arena-v12-host-final-result.json",
+      "bytes": 39,
+      "sha256": "6a705bd143b2d161544229aa962d9eefce7d08d25ba50622e340fd52e8fd40fb",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-arena-v12-host-final.log",
+      "source": "/tmp/cyx-arena-v12-host-final.log",
+      "bytes": 65524,
+      "sha256": "4b8da6741bfe921c8dadb8b912783339571079cddf5f7e9c03edba60ae232cdd",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-memory-scope-1.log",
+      "source": "/tmp/cyx-memory-scope-1.log",
+      "bytes": 8146,
+      "sha256": "47531c6f3302cbeea51fbf13f55fedcfe44bd5ffe621c1554dd0d14f32e7ba33",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-memory-scope-2.log",
+      "source": "/tmp/cyx-memory-scope-2.log",
+      "bytes": 2685,
+      "sha256": "f29cc9b6de5f3faee3e178005ad1ee98f0c6df592a29d0c85a187e24a7db8cde",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-memory-scope-endpoint-final.log",
+      "source": "/tmp/cyx-memory-scope-endpoint-final.log",
+      "bytes": 4104,
+      "sha256": "30018116a03628be10f3522ee4842e7f4513fee0d537a629822316ea7f5448da",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-memory-scope-final.log",
+      "source": "/tmp/cyx-memory-scope-final.log",
+      "bytes": 3099,
+      "sha256": "35921b8974c3d68521b201ca0827fa815b05ab76ab4a74f90520b4ff826a1f51",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-memory-scope-peer-final.log",
+      "source": "/tmp/cyx-memory-scope-peer-final.log",
+      "bytes": 3316,
+      "sha256": "57e93c03f8857268821960324e86977fd2b1a5d541a2168cfd5abf8cd33e3a65",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-native-child-profile-test-final.log",
+      "source": "/tmp/cyx-native-child-profile-test-final.log",
+      "bytes": 1016,
+      "sha256": "fe246cf2b62d3f24e0bfdf8ad1038cd557b68e9af5899106b36a2ba7443276fb",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-native-child-profile-test-v2.log",
+      "source": "/tmp/cyx-native-child-profile-test-v2.log",
+      "bytes": 1016,
+      "sha256": "2e9d529180a3cc34140568478790705d1bdbef4fb5580bba5189e68c632a89cb",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-native-child-profile-test.log",
+      "source": "/tmp/cyx-native-child-profile-test.log",
+      "bytes": 13175,
+      "sha256": "a594e529a6fb9537a1eaa5c41ecf520c15de6fc20555171adfa8a00d257752a0",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cyx-wp05-ci-fix.log",
+      "source": "/tmp/cyx-wp05-ci-fix.log",
+      "bytes": 3813,
+      "sha256": "6a4ea50790ed721e39ce921e22bb026d35bbf252517dcf68a66adc6d9485afb0",
+      "retention": "LOSSLESS_ARCHIVE"
+    }
+  ]
+}

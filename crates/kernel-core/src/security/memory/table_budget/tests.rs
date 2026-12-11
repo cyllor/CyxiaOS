@@ -1,4 +1,100 @@
 use super::*;
+
+#[test]
+fn root_slots_stay_charged_and_stale_accounts_cannot_cross_rebind() {
+    let group = Identity {
+        id: 900,
+        generation: 7,
+    };
+    let process = Identity {
+        id: 901,
+        generation: 7,
+    };
+    let child = Identity {
+        id: 902,
+        generation: 7,
+    };
+    let mut budget = TableBudget::with_slots(
+        group,
+        128,
+        [
+            SlotLimit {
+                limit: 118,
+                fixed: 5,
+            },
+            SlotLimit { limit: 5, fixed: 5 },
+            SlotLimit { limit: 5, fixed: 5 },
+        ],
+    )
+    .unwrap();
+    assert_eq!(budget.group_pages(), 15);
+    let parent = budget.bind(0, process).unwrap();
+    let child_account = budget.bind(1, child).unwrap();
+    assert_eq!(budget.bind(2, process), Err(Error::Conflict));
+    budget.transfer_available(parent, child_account, 2).unwrap();
+    let mut charges = budget.reserve::<2>(child_account, 2).unwrap();
+    assert_eq!(budget.unbind(child_account), Err(Error::Busy));
+    for charge in charges.iter_mut().flatten() {
+        budget.release(charge).unwrap();
+    }
+    budget.unbind(child_account).unwrap();
+    assert_eq!(budget.group_pages(), 15);
+    let replacement = budget.bind(1, child).unwrap();
+    assert_ne!(replacement, child_account);
+    assert_eq!(budget.preflight(child_account, 0), Err(Error::Stale));
+    assert_eq!(budget.snapshot(replacement).unwrap().limit, 5);
+    budget.delegate_available(replacement, 2).unwrap();
+    assert_eq!(budget.snapshot(replacement).unwrap().limit, 7);
+    assert_eq!(
+        budget.delegate_available(replacement, 1),
+        Err(Error::Capacity)
+    );
+}
+
+#[test]
+fn three_roots_leave_exactly_one_shared_113_page_dynamic_allowance() {
+    let group = Identity {
+        id: 900,
+        generation: 7,
+    };
+    let mut budget =
+        TableBudget::with_slots(group, 128, [SlotLimit { limit: 5, fixed: 5 }; 3]).unwrap();
+    let a = budget
+        .bind(
+            0,
+            Identity {
+                id: 901,
+                generation: 7,
+            },
+        )
+        .unwrap();
+    let b = budget
+        .bind(
+            1,
+            Identity {
+                id: 902,
+                generation: 7,
+            },
+        )
+        .unwrap();
+    budget.delegate_available(a, 112).unwrap();
+    budget.delegate_available(b, 1).unwrap();
+    let _a = budget.reserve::<112>(a, 112).unwrap();
+    let _b = budget.reserve::<1>(b, 1).unwrap();
+    assert_eq!(budget.group_pages(), 128);
+    assert_eq!(budget.preflight(a, 1), Err(Error::Capacity));
+    assert_eq!(budget.preflight(b, 1), Err(Error::Capacity));
+    assert_eq!(
+        budget.bind(
+            2,
+            Identity {
+                id: 903,
+                generation: 8
+            }
+        ),
+        Err(Error::Invalid)
+    );
+}
 use crate::control_plane::Identity;
 use crate::security::Error;
 use crate::security::startup_catalog_v0199::PAGE_TABLE_PAGES_PER_GROUP;
@@ -84,6 +180,50 @@ fn table_budget_delegation_is_not_duplicated_as_parent_free_capacity() {
     assert_eq!(budget.preflight(owner, 1), Err(Error::Capacity));
     assert_eq!(budget.preflight(budget.account(CHILD).unwrap(), 4), Ok(()));
     assert_eq!(budget.snapshot(owner).unwrap().delegated, 10);
+}
+
+#[test]
+fn table_allowance_transfer_keeps_one_aggregate_and_never_revokes_charged_tables() {
+    let mut budget = TableBudget::new(GROUP, 128, limits(123, 5, 5)).unwrap();
+    let parent = budget.account(OWNER).unwrap();
+    let child = budget.account(CHILD).unwrap();
+    let mut parent_pages = budget.reserve::<2>(parent, 2).unwrap();
+    budget.transfer_available(parent, child, 3).unwrap();
+    let mut child_pages = budget.reserve::<3>(child, 3).unwrap();
+    let before = budget.snapshot(parent).unwrap();
+    assert_eq!(
+        (before.limit, before.group_dynamic, before.delegated),
+        (120, 5, 128)
+    );
+    assert_eq!(budget.snapshot(child).unwrap().limit, 8);
+    assert_eq!(
+        budget.transfer_available(child, parent, 1),
+        Err(Error::Capacity)
+    );
+    assert_eq!(
+        budget.transfer_available(parent, child, 114),
+        Err(Error::Capacity)
+    );
+    assert_eq!(budget.snapshot(parent).unwrap(), before);
+    assert_eq!(
+        budget.transfer_available(parent, parent, 1),
+        Err(Error::Invalid)
+    );
+    let other = TableBudget::new(GROUP, 128, limits(123, 5, 5)).unwrap();
+    assert_eq!(
+        budget.transfer_available(other.account(OWNER).unwrap(), child, 0),
+        Err(Error::Stale)
+    );
+    for charge in child_pages.iter_mut().flatten() {
+        budget.release(charge).unwrap();
+    }
+    budget.transfer_available(child, parent, 3).unwrap();
+    assert_eq!(budget.snapshot(parent).unwrap().limit, 123);
+    assert_eq!(budget.snapshot(child).unwrap().limit, 5);
+    for charge in parent_pages.iter_mut().flatten() {
+        budget.release(charge).unwrap();
+    }
+    assert_eq!(budget.snapshot(parent).unwrap().group_dynamic, 0);
 }
 
 #[test]
@@ -274,4 +414,47 @@ fn table_budget_maximum_counter_values_do_not_wrap() {
     assert_eq!(budget.preflight(a, 1), Err(Error::Capacity));
     assert_eq!(budget.preflight(a, usize::MAX), Err(Error::Capacity));
     assert_eq!(budget.snapshot(a).unwrap().group_fixed, u16::MAX);
+}
+
+#[test]
+fn shared_allowance_cannot_steal_a_fork_job_promise_or_live_charge() {
+    let mut budget = TableBudget::new(GROUP, 16, limits(12, 4, 2)).unwrap();
+    let a = budget.account(OWNER).unwrap();
+    let b = budget.account(CHILD).unwrap();
+    let _live = budget.reserve::<2>(a, 2).unwrap();
+    // Owner has eight free, but six belong to an accepted copy job.
+    let before = (budget.snapshot(a).unwrap(), budget.snapshot(b).unwrap());
+    assert_eq!(budget.ensure_available(b, 5, [6, 0]), Err(Error::Capacity));
+    assert_eq!(
+        (budget.snapshot(a).unwrap(), budget.snapshot(b).unwrap()),
+        before
+    );
+    budget.ensure_available(b, 4, [6, 0]).unwrap();
+    assert_eq!(budget.snapshot(a).unwrap().limit, 10);
+    assert_eq!(budget.snapshot(a).unwrap().dynamic, 2);
+    assert_eq!(budget.snapshot(b).unwrap().limit, 6);
+    assert_eq!(budget.snapshot(b).unwrap().delegated, 16);
+    let before = budget.snapshot(a).unwrap();
+    assert_eq!(budget.ensure_available(b, 5, [7, 0]), Err(Error::Conflict));
+    assert_eq!(budget.snapshot(a).unwrap(), before);
+}
+
+#[test]
+fn shared_allowance_uses_undelegated_supply_once_and_rejects_stale_account() {
+    let mut budget =
+        TableBudget::with_slots(GROUP, 128, [SlotLimit { limit: 5, fixed: 5 }; 3]).unwrap();
+    let a = budget.bind(0, OWNER).unwrap();
+    let b = budget.bind(1, CHILD).unwrap();
+    budget.ensure_available(b, 113, [0; 3]).unwrap();
+    assert_eq!(budget.snapshot(b).unwrap().delegated, 128);
+    assert_eq!(budget.snapshot(b).unwrap().limit, 118);
+    assert_eq!(
+        budget.ensure_available(a, 1, [0, 113, 0]),
+        Err(Error::Capacity)
+    );
+    budget.unbind(b).unwrap();
+    let newer = budget.bind(1, CHILD).unwrap();
+    assert_eq!(budget.ensure_available(b, 1, [0; 3]), Err(Error::Stale));
+    budget.ensure_available(newer, 113, [0; 3]).unwrap();
+    assert_eq!(budget.snapshot(newer).unwrap().group_fixed, 15);
 }

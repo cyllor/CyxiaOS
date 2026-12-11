@@ -8,6 +8,8 @@ snapshot-history-candidate = []
 v0301-candidate = []
 v0302-candidate = []
 v0303-linux-process-trial = []
+v0303-native-owner-trial = ["v0303-linux-process-trial"]
+v0303-group-arena-trial = ["v0303-native-owner-trial"]
 
 [dependencies]
 cyxia-contracts = { path = "../contracts" }

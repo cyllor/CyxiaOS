@@ -1,7 +1,10 @@
 """Run the real native backing helper with explicit FrameMeta/copy seams.
 
-The seams track mapping/share/pin references and byte storage. They cannot
-prove hardware PTE/TLB, cross-CPU ordering or real file-service authorization.
+The seams track mapping/share/pin references and byte storage. The minimal VM
+view borrows its staging header and exposes counted receipt state, matching the
+production helper's inputs without replacing its import gate or operations.
+These seams cannot prove hardware PTE/TLB, cross-CPU ordering or real
+file-service authorization.
 """
 import os
 from pathlib import Path
@@ -124,17 +127,25 @@ mod native {
         fn running_mask(&self)->u64 { self.running }
         fn frozen_request(&self)->Option<u64> { self.frozen }
     }
-    struct Vm {
+    struct VmState {
         backings:NativeBackings, mapping_authority:u64, execution:Execution,
         retiring:bool, pending_unmap:Option<()>, pending_protect:Option<()>,
-        used:usize, regions:[Option<()>;4],
     }
-    impl Vm {
+    struct Receipts { allocated:usize }
+    impl Receipts { fn allocated(&self)->usize { self.allocated } }
+    struct Vm<'a> {
+        header:&'a mut VmState, receipts:Receipts, regions:[Option<()>;4],
+    }
+    impl Vm<'static> {
         fn staged()->Self {
-            Self { backings:NativeBackings::new(),mapping_authority:31,
+            Self { header:Box::leak(Box::new(VmState {
+                   backings:NativeBackings::new(),mapping_authority:31,
                    execution:Execution::default(),retiring:false,pending_unmap:None,
-                   pending_protect:None,used:0,regions:[None;4] }
+                   pending_protect:None })),
+                   receipts:Receipts { allocated:0 },regions:[None;4] }
         }
+    }
+    impl Vm<'_> {
         fn subject(&self)->Identity { HOLDER }
     }
     const HOLDER:Identity = Identity { id:258,generation:12 };
@@ -284,19 +295,20 @@ mod native {
         let mut vm=Vm::staged();
         vm.import_trial_snapshot(3,OBJECT,SOURCE_OWNER,&SNAPSHOT,true).unwrap();
         vm.import_trial_shared(4,Identity { id:502,..OBJECT },2,true).unwrap();
-        assert_eq!(vm.backings.custody_count(),2);
-        for reason in 0..7 {
+        assert_eq!(vm.header.backings.custody_count(),2);
+        for reason in 0..9 {
             let mut vm=Vm::staged();
             match reason {
-                0=>vm.execution.seen=1, 1=>vm.execution.running=1,
-                2=>vm.execution.frozen=Some(7), 3=>vm.pending_unmap=Some(()),
-                4=>vm.pending_protect=Some(()), 5=>vm.retiring=true,
-                _=>vm.regions[0]=Some(()),
+                0=>vm.header.execution.seen=1, 1=>vm.header.execution.running=1,
+                2=>vm.header.execution.frozen=Some(7), 3=>vm.header.pending_unmap=Some(()),
+                4=>vm.header.pending_protect=Some(()), 5=>vm.header.retiring=true,
+                6=>vm.regions[0]=Some(()), 7=>vm.receipts.allocated=1,
+                _=>vm.header.mapping_authority=0,
             }
             assert_eq!(vm.import_trial_snapshot(3,OBJECT,SOURCE_OWNER,&SNAPSHOT,true),
                        Err(linux_vm::Error::Access));
             assert_eq!(vm.import_trial_shared(4,OBJECT,2,true),Err(linux_vm::Error::Access));
-            assert_eq!(vm.backings.custody_count(),0);
+            assert_eq!(vm.header.backings.custody_count(),0);
         }
     }
     #[test]
@@ -341,11 +353,11 @@ mod native {
                                              &[frame.handle]),Err(SvcError::Unauthorized));
         STAGING_LEDGER.with(|l|assert_eq!(l.borrow().rows[0].counts,[0;3]));
         vm.import_existing_shared(8,binding,source,&[frame.handle]).unwrap();
-        assert_eq!(vm.backings.committed_pages(),0); assert_eq!(vm.backings.custody_count(),2);
+        assert_eq!(vm.header.backings.committed_pages(),0); assert_eq!(vm.header.backings.custody_count(),2);
         STAGING_LEDGER.with(|l|assert_eq!(l.borrow().rows[0].counts,[0,0,1]));
-        vm.execution.seen=1;
+        vm.header.execution.seen=1;
         assert_eq!(vm.import_existing_shared(9,binding,source,&[frame.handle]),Err(SvcError::Unauthorized));
-        with_business_ledger(|l|vm.backings.retire_all(l,HOLDER)).unwrap();
+        with_business_ledger(|l|vm.header.backings.retire_all(l,HOLDER)).unwrap();
         STAGING_LEDGER.with(|l| {
             let l=l.borrow(); assert_eq!(l.rows[0].counts,[0;3]);
             assert!(l.rows[0].live); assert!(!l.rows[0].quarantined);

@@ -1,0 +1,589 @@
+#![allow(dead_code)]
+// Accounting and continuation test only. Hardware authorization, physical
+// frame installation and target-owned completion are explicit seams below.
+mod control_plane {
+    // ACTUAL_IDENTITY
+    pub mod rpc {
+        // ACTUAL_RPC_ERROR
+    }
+}
+mod security {
+    // ACTUAL_ERROR
+    pub mod startup_catalog_v0199 {
+        // ACTUAL_TABLE_LIMIT
+    }
+    pub mod memory {
+        pub const PAGE_SIZE: u64 = 4096;
+        // ACTUAL_LIBRARIES
+    }
+}
+use control_plane::{Identity, rpc::Error as Errno};
+use security::Error as SvcError;
+use security::memory::table_budget::{Charge, SlotLimit, TableBudget};
+use security::memory::virtual_ranges::{SparsePages, ScopedSparsePages, SparsePageScope, VirtualReservation};
+use security::memory::vm_budget::{Limits as VmLimits, Usage as VmUsage, VmBudget};
+use security::memory::vm_capacity::{BoundVmCapacity, DeploymentProfile, HardwareCapabilities, ImplementationLimits};
+use core::ops::{Index, IndexMut};
+// ACTUAL_LINUX_VM
+use linux_vm::Permissions;
+type MappingLease = u64;
+const PAGE: usize = 4096;
+// Measured native target layout has a different, independent gate. This
+// input is deliberately fixed so these tests measure admission arithmetic.
+const METADATA_BYTES: usize = 4096;
+// ACTUAL_CONSTANTS
+const VM_METADATA_LIMIT_BYTES: u64 = CAPACITY_PROFILE.vm.metadata_bytes;
+// ACTUAL_GRANTS
+// ACTUAL_FRAME_RECORDS
+type FrameOwner = Owner;
+type Error = SvcError;
+const PAGE_SIZE: u64 = PAGE as u64;
+// ACTUAL_OWNER_BINDING
+// ACTUAL_PAGE_RECORDS
+// ACTUAL_KEY
+type Region = VirtualReservation<MAX_PAGES>;
+type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
+// ACTUAL_REGIONS
+// ACTUAL_MEMORY_RECEIPTS
+mod jit {
+    use super::*;
+    // ACTUAL_JIT_RECORDS
+}
+// ACTUAL_JIT_RECEIPTS
+mod pool { pub use super::AddressSpaceKey; }
+mod tables {
+    use super::*;
+    const NODES: usize = TABLE_PATH_SLOTS;
+    // ACTUAL_NODE_RECORDS
+    impl Nodes {
+        // ACTUAL_EMPTY_NODES
+        pub fn fixture() -> Self {
+            Self { rows: core::array::from_fn(|_| NodeRow { owner: None, node: None }) }
+        }
+        pub fn orphan(&mut self, key: Option<AddressSpaceKey>) { self.rows[0].owner = key; }
+    }
+}
+mod fork {
+    use super::*;
+    // ACTUAL_FORK_JOB
+}
+mod placement {
+    #[derive(Clone, Copy, Eq, PartialEq)]
+    pub enum AnonymousGeometry { BrowserTrial256GiBV1, Bounded }
+}
+#[derive(Clone, Copy)]
+struct Geometry(placement::AnonymousGeometry);
+impl Geometry { fn geometry(self) -> placement::AnonymousGeometry { self.0 } }
+#[derive(Clone, Copy)]
+struct Layout { image: u64, stack_top: u64, child: Option<(u64, u64)>, anonymous: Option<u64> }
+// Protected token construction is a seam. Actual OwnerBinding and pool
+// lookup compare full incarnations without consulting activation below.
+#[derive(Clone, Copy)]
+struct MetadataRoot { key: AddressSpaceKey, binding: OwnerBinding, epoch: u64 }
+impl MetadataRoot {
+    fn matches_metadata(self, space: Space, key: AddressSpaceKey, binding: OwnerBinding, epoch: u64) -> bool {
+        self.key == key && self.binding == binding && self.epoch == epoch
+            && space.actor.generation == epoch
+            && binding.matches(space.actor, space.root(), u16::from(space.asid))
+    }
+}
+#[derive(Clone, Copy)]
+struct Space { actor: Identity, backing: usize, layout: Layout, asid: u8, tables: Option<MetadataRoot> }
+impl Space { fn root(self) -> u64 { self.tables.map_or(0, |root| root.binding.root_pa()) } }
+struct NativeBackings { committed: u64 }
+impl NativeBackings { fn committed_pages(&self) -> u64 { self.committed } }
+struct VmState {
+    space: Space,
+    owner_binding: OwnerBinding,
+    boot_epoch: u64,
+    region: Geometry,
+    owned: [Option<Frame>; MAX_PAGES],
+    backings: NativeBackings,
+    // The following are injected protected-selection / physical-installation
+    // boundaries. They do not replace the real pool continuation under test.
+    stop: Option<u64>, auth_failure: bool, install_failure: u8,
+    installs: usize, resumes: usize,
+}
+struct VmHeader { state: VmState }
+mod owner_context {
+    use super::*;
+    pub struct PreparedRegistration(pub bool);
+    pub fn binding(_: Space) -> Result<OwnerBinding, SvcError> { Err(SvcError::Unauthorized) }
+    pub fn with_prepared<T>(prepared: &PreparedRegistration, call: impl FnOnce() -> T) -> Result<T, SvcError> {
+        if !prepared.0 { return Err(SvcError::Unauthorized); }
+        Ok(call())
+    }
+}
+// ACTUAL_ROOT_CHARGE
+// ACTUAL_POOL
+// ACTUAL_MANAGED
+impl VmPool {
+    // ACTUAL_POOL_METHODS
+    fn with_space<T>(&mut self, key: AddressSpaceKey,
+        call: impl FnOnce(&mut Vm<'_>) -> Result<T, Errno>) -> Result<T, Errno> {
+        let index = self.index(key, true)?;
+        let withheld = self.withheld_pages(key)?;
+        let header = unsafe { self.headers[index].assume_init_mut() };
+        if header.state.auth_failure { return Err(Errno::Auth); }
+        let mut view = Vm {
+            state: &mut header.state,
+            pages: managed(self.pages.scoped_reserving(key.scope()?, withheld))?,
+        };
+        call(&mut view)
+    }
+}
+struct Vm<'a> { state: &'a mut VmState, pages: ScopedSparsePages<'a, PageState, SPARSE_PAGE_SLOTS> }
+impl Vm<'_> {
+    fn execution_stop_key(&self) -> Option<u64> { self.state.stop }
+    fn poll_execution_stop(&self, key: u64) -> Result<bool, SvcError> {
+        if self.state.stop != Some(key) { return Err(SvcError::Stale); }
+        Ok(true)
+    }
+    fn fork_source_page(&self, cursor: usize, bytes: &mut [u8; PAGE]) -> Result<Option<fork::ForkPage>, Errno> {
+        bytes.fill(0);
+        Ok(managed(self.pages.slot_window(cursor, 1))?.next().map(|(region, offset, state)|
+            fork::ForkPage { region, offset, state: *state }))
+    }
+    fn install_fork_page(&mut self, slot: usize, offset: u64, source: PageState,
+        _: &[u8; PAGE]) -> Result<(), SvcError> {
+        self.state.installs += 1;
+        let failure = self.state.install_failure;
+        self.state.install_failure = 0;
+        if failure == 1 { return Err(SvcError::Busy); }
+        if self.pages.get(slot, offset).is_none() { self.pages.insert(slot, offset, source)?; }
+        if failure == 2 { return Err(SvcError::Busy); }
+        Ok(())
+    }
+    fn mutation_resume(&mut self) -> Result<(), Errno> {
+        self.state.stop = None;
+        self.state.resumes += 1;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod native_pool_tests {
+    use super::*;
+    const GROUP: Identity = Identity { id: 0x100, generation: 7 };
+    const ACTORS: [Identity; 3] = [
+        Identity { id: 0x101, generation: 7 },
+        Identity { id: 0x102, generation: 7 },
+        Identity { id: 0x103, generation: 7 },
+    ];
+    fn key(slot: usize, generation: u64) -> AddressSpaceKey { AddressSpaceKey { slot: slot as u16, generation } }
+    fn space_for(key: AddressSpaceKey) -> Space {
+        let actor = ACTORS[key.slot()];
+        let asid = key.slot() as u8 + 1;
+        let binding = OwnerBinding::new(actor, Owner { slot: key.slot() as u32, generation: 7 },
+            (key.slot() as u64 + 1) * PAGE as u64, u16::from(asid), key.generation()).unwrap();
+        Space { actor, backing: key.slot() + 1, asid,
+            layout: Layout { image: 0x1000, stack_top: 0x200000, child: None, anonymous: Some(0x400000) },
+            tables: Some(MetadataRoot { key, binding, epoch: 7 }) }
+    }
+    fn fixture(physical_limit: u64, page_slots: u16) -> VmPool {
+        let p = CAPACITY_PROFILE;
+        let mut profile = p;
+        profile.vm.committed_pages = physical_limit;
+        profile.sparse_pages = page_slots;
+        let capacity = BoundVmCapacity::bind_for_spaces(
+            HardwareCapabilities { user_va_bits: 39, page_bytes: PAGE as u64, pool_pages: 4096 },
+            ImplementationLimits { vm: p.vm, region_slots: p.region_slots, sparse_pages: p.sparse_pages,
+                receipt_slots: p.receipt_slots, transition_pages: p.transition_pages,
+                backing_objects: p.backing_objects, mapping_references: p.mapping_references },
+            profile, METADATA_BYTES as u64, ADDRESS_SPACES as u16).unwrap();
+        let mut table_budget = TableBudget::with_slots(GROUP, 128,
+            [SlotLimit { limit: 5, fixed: 5 }; TABLE_ACCOUNTS]).unwrap();
+        let account = table_budget.bind(0, ACTORS[0]).unwrap();
+        table_budget.delegate_available(account, 128 - 5 * TABLE_ACCOUNTS as u16).unwrap();
+        let space = space_for(key(0, 1));
+        let state = VmState { space, owner_binding: space.tables.unwrap().binding, boot_epoch: 7,
+            region: Geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1),
+            owned: [None; MAX_PAGES], backings: NativeBackings { committed: 0 },
+            stop: Some(9), auth_failure: false, install_failure: 0, installs: 0, resumes: 0 };
+        let mut headers = [const { core::mem::MaybeUninit::uninit() }; ADDRESS_SPACES];
+        headers[0].write(VmHeader { state });
+        VmPool { headers, keys: core::array::from_fn(|i| (i == 0).then_some(key(0, 1))),
+            serials: core::array::from_fn(|i| u64::from(i == 0)),
+            initialized: core::array::from_fn(|i| i == 0), root_data: [0; ADDRESS_SPACES], root: key(0, 1),
+            pages: SparsePages::new(), regions: Regions { rows: core::array::from_fn(|_| RegionRow::empty()) },
+            receipts: MemoryReceipts { rows: [None; RECEIPTS] },
+            jit_receipts: JitReceipts { rows: [None; jit::JIT_RECEIPTS] },
+            nodes: tables::Nodes::fixture(), table_budget,
+            budget: VmBudget::new(GROUP, capacity.vm_limits()).unwrap(), budget_subject: GROUP,
+            capacity, boot_epoch: 7, jit_limit: jit::JIT_RECEIPTS,
+            #[cfg(feature = "v0303-group-arena-trial")] policy_bound: true,
+            jobs: core::array::from_fn(|_| None) }
+    }
+    fn add_space(pool: &mut VmPool) -> AddressSpaceKey {
+        let key = pool.reserve_key().unwrap();
+        pool.table_budget.bind(key.slot(), ACTORS[key.slot()]).unwrap();
+        let space = space_for(key);
+        pool.headers[key.slot()].write(VmHeader { state: VmState {
+            space, owner_binding: space.tables.unwrap().binding, boot_epoch: 7,
+            region: Geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1),
+            owned: [None; MAX_PAGES], backings: NativeBackings { committed: 0 },
+            stop: None, auth_failure: false, install_failure: 0, installs: 0, resumes: 0 } });
+        pool.initialized[key.slot()] = true;
+        key
+    }
+    fn state(pool: &mut VmPool, key: AddressSpaceKey) -> &mut VmState {
+        &mut unsafe { pool.headers[key.slot()].assume_init_mut() }.state
+    }
+    fn frame(id: u32, slot: usize) -> Frame {
+        Frame { address: (u64::from(id) + 1) * PAGE as u64,
+            handle: Handle { index: id, table: 1, generation: 1,
+                owner: Owner { slot: slot as u32, generation: 7 } } }
+    }
+    fn mapped(id: u32, slot: usize) -> PageState {
+        PageState { mapping: Some(Mapping { frame: frame(id, slot), owned: false,
+            shared: false, write: true, execute: false, present: true }), ..PageState::default() }
+    }
+    fn region(pool: &mut VmPool, key: AddressSpaceKey, row: usize, pages: u64) {
+        pool.regions.rows[row] = RegionRow { owner: Some(key), region: Some(Region::new(0, pages).unwrap()),
+            permissions: None, backing: None, source: None };
+    }
+    fn job(source: AddressSpaceKey, destination: AddressSpaceKey, pages: u64) -> fork::ForkJob {
+        fork::ForkJob { source, destination, request: 41, digest: [0x55; 32], stop: Some(9),
+            phase: fork::Phase::Pages, region_cursor: REGION_SLOTS, page_cursor: 0,
+            planned_pages: pages, copied_pages: 0, virtual_pages: 3, completion_runs: 1, table_pages: 2 }
+    }
+    fn op(length: u64) -> Operation { Operation::Unmap { region: 0x410, offset: 0, length } }
+    struct Grant { owned_pages: u16, vm_pages: u32 }
+    fn limits_from_grant(bytes: [u8; 32]) -> Result<VmLimits, Errno> {
+        let grant = Grant { owned_pages: u16::from_le_bytes(bytes[26..28].try_into().unwrap()),
+            vm_pages: u32::from_le_bytes(bytes[28..32].try_into().unwrap()) };
+        let trial = true;
+        let region = Region::new(0, (256 << 30) / PAGE as u64).unwrap();
+        // ACTUAL_GRANT_LIMITS
+        Ok(limits)
+    }
+
+    #[test]
+    fn canonical_lookup_precedes_activation_and_rejects_stale_root_incarnations() {
+        let mut pool = fixture(16, 8);
+        let child_key = add_space(&mut pool);
+        let child = pool.space(child_key).unwrap();
+        assert_eq!(owner_context::binding(child), Err(SvcError::Unauthorized));
+        assert_eq!(pool.key_for_space(child), Ok(child_key));
+        state(&mut pool, child_key).auth_failure = true;
+        assert_eq!(pool.key_for_space(child), Ok(child_key));
+        assert_eq!(pool.with_space(child_key, |_| Ok(())), Err(Errno::Auth));
+        let mut candidates = Vec::new();
+        let mut bad = child; bad.actor.id += 1; candidates.push(bad);
+        let mut bad = child; bad.actor.generation += 1; candidates.push(bad);
+        let mut bad = child; bad.asid += 1; candidates.push(bad);
+        let mut bad = child; bad.backing += 1; candidates.push(bad);
+        let mut bad = child; bad.layout.image += PAGE as u64; candidates.push(bad);
+        let mut bad = child; bad.layout.stack_top += PAGE as u64; candidates.push(bad);
+        let mut bad = child; bad.layout.child = Some((1, 2)); candidates.push(bad);
+        let mut bad = child; bad.layout.anonymous = None; candidates.push(bad);
+        let mut bad = child; bad.tables = None; candidates.push(bad);
+        let mut bad = child; bad.tables.as_mut().unwrap().key = key(child_key.slot(), 99); candidates.push(bad);
+        let mut bad = child; bad.tables.as_mut().unwrap().epoch += 1; candidates.push(bad);
+        for (root_pa, incarnation) in [(child.root() + PAGE as u64, child_key.generation()), (child.root(), 99)] {
+            let mut bad = child;
+            bad.tables.as_mut().unwrap().binding = OwnerBinding::new(child.actor,
+                child.tables.unwrap().binding.frames(), root_pa, u16::from(child.asid), incarnation).unwrap();
+            candidates.push(bad);
+        }
+        for stale in candidates { assert_eq!(pool.key_for_space(stale), Err(Errno::Stale)); }
+        state(&mut pool, child_key).boot_epoch += 1;
+        assert_eq!(pool.key_for_space(child), Err(Errno::Stale));
+        state(&mut pool, child_key).boot_epoch = 7;
+        let next = key(child_key.slot(), child_key.generation() + 1);
+        let replacement = space_for(next);
+        pool.keys[next.slot()] = Some(next); pool.serials[next.slot()] = next.generation();
+        state(&mut pool, next).space = replacement;
+        state(&mut pool, next).owner_binding = replacement.tables.unwrap().binding;
+        assert_eq!(pool.key_for_space(child), Err(Errno::Stale));
+        assert_eq!(pool.key_for_space(replacement), Ok(next));
+        pool.initialized[next.slot()] = false;
+        assert_eq!(pool.key_for_space(replacement), Err(Errno::Stale));
+    }
+
+    #[test]
+    #[cfg(feature = "v0303-group-arena-trial")]
+    fn slots_require_policy_and_never_wrap_or_accept_previous_generation() {
+        let mut pool = fixture(16, 8);
+        pool.policy_bound = false;
+        assert_eq!(pool.reserve_key(), Err(Errno::Auth));
+        assert_eq!(pool.serials[1], 0);
+        pool.policy_bound = true;
+        let old = pool.reserve_key().unwrap();
+        pool.cancel_key(old).unwrap();
+        let new = pool.reserve_key().unwrap();
+        assert_eq!(old.slot(), new.slot()); assert_eq!(new.generation(), old.generation() + 1);
+        assert_eq!(pool.cancel_key(old), Err(Errno::Stale));
+        assert_eq!(pool.keys[1], Some(new));
+        pool.cancel_key(new).unwrap();
+        pool.serials[1] = u64::MAX;
+        assert_eq!(pool.reserve_key(), Err(Errno::Capacity));
+        assert_eq!(pool.keys[1], None);
+    }
+    #[test]
+    fn raw_namespace_orphans_block_reuse_independent_of_new_generation() {
+        let mut pool = fixture(16, 8);
+        let old = key(1, 77);
+        pool.nodes.orphan(Some(old));
+        assert_eq!(pool.reserve_key(), Err(Errno::Conflict));
+        pool.nodes.orphan(None);
+        pool.receipts.rows[0] = Some((old, MemoryState::Prepared { id: 1, operation: op(1) }));
+        assert_eq!(pool.reserve_key(), Err(Errno::Conflict));
+        pool.receipts.rows[0] = None;
+        region(&mut pool, old, 0, 1);
+        assert_eq!(pool.reserve_key(), Err(Errno::Conflict));
+        pool.regions.rows[0] = RegionRow::empty();
+        pool.pages.insert(REGION_SLOTS, 0, PageState::default()).unwrap();
+        assert_eq!(pool.reserve_key(), Err(Errno::Conflict));
+        pool.pages.remove(REGION_SLOTS, 0);
+        assert_eq!(pool.reserve_key(), Ok(key(1, 1)));
+    }
+    #[test]
+    fn accepted_receipt_keeps_its_row_at_capacity_and_full_key_operation() {
+        let mut rows = [None; RECEIPTS];
+        let a = key(0, 1); let b = key(1, 1);
+        ReceiptView { rows: &mut rows, key: a, limit: 2 }.prepare(7, op(1)).unwrap();
+        ReceiptView { rows: &mut rows, key: b, limit: 2 }.prepare(7, op(1)).unwrap();
+        let mut view = ReceiptView { rows: &mut rows, key: a, limit: 2 };
+        assert_eq!(view.prepare(8, op(1)), Err(Errno::Capacity));
+        assert_eq!(view.prepare(7, op(2)), Err(Errno::Conflict));
+        view.complete(Receipt { id: 7, operation: op(1), region: 0, error: None }).unwrap();
+        assert_eq!(view.allocated(), 2);
+        view.cancel_unaccepted(7, op(1));
+        assert_eq!(view.completed().count(), 1);
+        let mut view = ReceiptView { rows: &mut rows, key: key(0, 2), limit: 2 };
+        assert_eq!(view.prepare(7, op(1)), Err(Errno::Capacity));
+        assert_eq!(view.completed().count(), 0);
+    }
+    #[test]
+    fn signed_receipt_and_region_prefixes_are_enforced() {
+        let mut pool = fixture(16, 8);
+        let a = pool.root;
+        let mut regions = pool.regions.view(a, 1);
+        assert_eq!(regions.free_slot(), Some(0));
+        regions[0] = Some(Region::new(0, 1).unwrap());
+        assert_eq!(regions.free_slot(), None);
+        assert!(regions.rows[1].owner.is_none());
+        let mut view = ReceiptView { rows: &mut pool.receipts.rows, key: a, limit: 1 };
+        view.prepare(1, op(1)).unwrap();
+        assert_eq!(view.prepare(2, op(1)), Err(Errno::Capacity));
+        view.cancel_unaccepted(1, op(2)); assert_eq!(view.allocated(), 1);
+        view.cancel_unaccepted(1, op(1)); assert_eq!(view.allocated(), 0);
+    }
+    #[test]
+    fn jit_receipt_isolated_by_key_session_full_request_and_signed_limit() {
+        let mut rows = [None; jit::JIT_RECEIPTS];
+        let a = key(0, 1);
+        let request = jit::Request { request_id: 9, session_id: 2, writer: ACTORS[0],
+            command: jit::Command::Flush, address: 4096, length: 4096, ticket: jit::Ticket::default() };
+        let mut view = JitReceiptView { rows: &mut rows, key: a, limit: 1 };
+        view.prepare(request).unwrap();
+        assert_eq!(view.prepare(jit::Request { length: 8192, ..request }), Err(Errno::Conflict));
+        assert_eq!(view.prepare(jit::Request { session_id: 3, ..request }), Err(Errno::Capacity));
+        view.complete(jit::Receipt { request, ticket: jit::Ticket::default() }).unwrap();
+        view.cancel_unaccepted(request);
+        assert_eq!(view.completed().count(), 1);
+        let mut wrong = JitReceiptView { rows: &mut rows, key: key(0, 2), limit: 1 };
+        assert_eq!(wrong.delivered(2, 9), Err(Errno::Stale));
+        JitReceiptView { rows: &mut rows, key: a, limit: 1 }.delivered(2, 9).unwrap();
+        assert!(rows.iter().all(Option::is_none));
+    }
+    #[test]
+    fn planned_child_data_and_partial_reservations_count_once_with_real_grant_boundary() {
+        let limits = limits_from_grant(OLD_GRANT).unwrap();
+        assert_eq!(limits.committed_pages, 5);
+        let mut pool = fixture(limits.committed_pages, 8);
+        let a = pool.root; let b = add_space(&mut pool);
+        state(&mut pool, a).owned[0] = Some(frame(7, 0));
+        region(&mut pool, a, 0, 3);
+        for offset in [0, 2] { pool.pages.insert(0, offset, mapped(offset as u32, 0)).unwrap(); }
+        pool.jobs[0] = Some(job(a, b, 2));
+        let before = pool.usage().unwrap();
+        assert_eq!((before.committed_pages, before.virtual_pages, before.page_table_pages), (5, 6, 5 * TABLE_ACCOUNTS as u64));
+        assert!(pool.budget.check(GROUP, before).is_ok());
+        let extra = VmUsage { committed_pages: 1, ..VmUsage::ZERO };
+        assert_eq!(pool.budget.preflight(GROUP, before, extra), Err(SvcError::Capacity));
+        pool.pages.insert(REGION_SLOTS + 1, 0, PageState { reserved: Some(frame(9, 1)), ..PageState::default() }).unwrap();
+        assert_eq!(pool.usage().unwrap(), before);
+        *pool.pages.get_mut(REGION_SLOTS + 1, 0).unwrap() = mapped(9, 1);
+        assert_eq!(pool.usage().unwrap(), before);
+        region(&mut pool, b, 1, 3);
+        assert_eq!(pool.usage().unwrap(), before);
+        assert_eq!(pool.stored_usage(Some(b)).unwrap().committed_pages, 4);
+    }
+    #[test]
+    #[cfg(feature = "v0303-group-arena-trial")]
+    fn promised_rows_protect_copy_and_signed_capacity_from_other_spaces() {
+        let mut pool = fixture(16, 8);
+        let a = pool.root; let b = add_space(&mut pool); let c = add_space(&mut pool);
+        pool.jobs[0] = Some(job(a, b, 3));
+        for offset in 0..2 { pool.pages.insert(0, offset, mapped(offset as u32, 0)).unwrap(); }
+        let withheld = pool.withheld_pages(c).unwrap();
+        assert_eq!(withheld, SPARSE_PAGE_SLOTS - 8 + 3);
+        let mut view = pool.pages.scoped_reserving(c.scope().unwrap(), withheld).unwrap();
+        for page in 0..3 { view.insert(2, page, mapped(page as u32, 2)).unwrap(); }
+        assert!(matches!(view.insert(2, 3, PageState::default()), Err(SvcError::Capacity)));
+        let own = pool.withheld_pages(b).unwrap();
+        assert_eq!(own, SPARSE_PAGE_SLOTS - 8);
+        let mut view = pool.pages.scoped_reserving(b.scope().unwrap(), own).unwrap();
+        for page in 0..3 { view.insert(1, page, mapped(page as u32, 1)).unwrap(); }
+        assert_eq!(pool.withheld_pages(c).unwrap(), SPARSE_PAGE_SLOTS - 8);
+        assert_eq!(pool.pages.len(), 8);
+    }
+    #[test]
+    #[cfg(feature = "v0303-group-arena-trial")]
+    fn fixed_fifteen_and_dynamic_one_hundred_thirteen_have_one_shared_account() {
+        let mut pool = fixture(16, 8);
+        let a = pool.root; let b = add_space(&mut pool); let c = add_space(&mut pool);
+        let child = pool.table_budget.account(ACTORS[1]).unwrap();
+        let third = pool.table_budget.account(ACTORS[2]).unwrap();
+        pool.table_budget.ensure_available(child, 2, [0; 3]).unwrap();
+        pool.jobs[0] = Some(job(a, b, 2));
+        let promised = pool.table_promises().unwrap();
+        assert_eq!(promised, [0, 2, 0]);
+        assert_eq!(pool.table_budget.ensure_available(third, 112, promised), Err(SvcError::Capacity));
+        let charges = pool.table_budget.reserve::<2>(child, 1).unwrap();
+        assert_eq!(pool.table_promises().unwrap(), [0, 1, 0]);
+        assert_eq!(pool.table_budget.group_pages(), 16);
+        pool.table_budget.ensure_available(third, 111, pool.table_promises().unwrap()).unwrap();
+        assert_eq!(pool.table_budget.group_pages(), 16);
+        assert_eq!(charges.iter().flatten().count(), 1);
+        assert_eq!(c.slot(), 2);
+    }
+    #[test]
+    fn current_fork_grant_allows_third_child_page_but_refuses_another() {
+        let limits = limits_from_grant(FORK_GRANT).unwrap();
+        assert_eq!(limits.committed_pages, 6);
+        let mut pool = fixture(limits.committed_pages, 8);
+        let a = pool.root; let b = add_space(&mut pool);
+        state(&mut pool, a).owned[0] = Some(frame(7, 0));
+        region(&mut pool, a, 0, 3); region(&mut pool, b, 1, 3);
+        for offset in [0, 2] {
+            pool.pages.insert(0, offset, mapped(offset as u32, 0)).unwrap();
+            pool.pages.insert(REGION_SLOTS + 1, offset, mapped(offset as u32, 1)).unwrap();
+        }
+        let before = pool.usage().unwrap();
+        assert_eq!(before.committed_pages, 5);
+        let extra = VmUsage { committed_pages: 1, ..VmUsage::ZERO };
+        let next = pool.budget.preflight(GROUP, before, extra).unwrap();
+        pool.pages.insert(REGION_SLOTS + 1, 1, PageState { reserved: Some(frame(9, 1)), ..PageState::default() }).unwrap();
+        assert_eq!(pool.usage().unwrap(), next);
+        assert_eq!(pool.budget.preflight(GROUP, next, extra), Err(SvcError::Capacity));
+        *pool.pages.get_mut(REGION_SLOTS + 1, 1).unwrap() = mapped(9, 1);
+        assert_eq!(pool.usage().unwrap(), next);
+    }
+
+    #[test]
+    fn planned_fork_copies_remain_charged_before_each_page_is_present() {
+        let mut pool = fixture(limits_from_grant(OLD_GRANT).unwrap().committed_pages, 8);
+        let a = pool.root; let b = add_space(&mut pool);
+        state(&mut pool, a).owned[0] = Some(frame(7, 0));
+        region(&mut pool, a, 0, 3);
+        for offset in [0, 2] { pool.pages.insert(0, offset, mapped(offset as u32, 0)).unwrap(); }
+        pool.jobs[0] = Some(job(a, b, 2));
+        let before = pool.usage().unwrap();
+        for copied in 0..=2 {
+            assert_eq!(pool.usage().unwrap(), before);
+            assert_eq!(before.committed_pages, 5);
+            assert_eq!(pool.budget.preflight(GROUP, before, VmUsage { committed_pages: 1, ..VmUsage::ZERO }), Err(SvcError::Capacity));
+            if let Some(offset) = [0, 2].get(copied) {
+                pool.pages.insert(REGION_SLOTS + 1, *offset, mapped(*offset as u32, 1)).unwrap();
+            }
+        }
+        assert_eq!(pool.pages.len(), 4);
+    }
+    #[test]
+    fn root_data_charge_needs_exact_live_key_and_cannot_cancel_charged_slot() {
+        let mut pool = fixture(5, 8);
+        let key = pool.reserve_key().unwrap();
+        let mut charge = pool.reserve_root_data(key, 5).unwrap();
+        assert!(charge.matches(key, 5));
+        assert_eq!(pool.usage().unwrap().committed_pages, 5);
+        assert_eq!(pool.cancel_key(key), Err(Errno::Busy));
+        assert_eq!(pool.reserve_root_data(key, 1).err(), Some(Errno::Conflict));
+        pool.release_root_data(&mut charge).unwrap();
+        assert_eq!(pool.usage().unwrap().committed_pages, 0);
+        assert_eq!(pool.release_root_data(&mut charge), Err(Errno::Stale));
+        pool.cancel_key(key).unwrap();
+    }
+    #[test]
+    fn fork_copy_yields_with_parent_stop_and_remaining_child_credit_retained() {
+        let mut pool = fixture(16, 8);
+        let a = pool.root; let b = add_space(&mut pool);
+        region(&mut pool, a, 0, 3); region(&mut pool, b, 1, 3);
+        pool.regions.rows[1].source = Some((a, 0));
+        for offset in [0, 2] { pool.pages.insert(0, offset, mapped(offset as u32, 0)).unwrap(); }
+        pool.jobs[0] = Some(job(a, b, 2));
+        let original_usage = pool.usage().unwrap();
+
+        // One complete physical page is the yield boundary. This observes the
+        // actual pool loop; installation itself remains the documented seam.
+        // It is a work bound, not a host-time claim about the native 2 ms gate.
+        let mut ready = false;
+        for turn in 0..8 {
+            let before = state(&mut pool, b).installs;
+            ready = pool.fork_copy_step(a, b, 41, [0x55; 32]).unwrap();
+            let copies = state(&mut pool, b).installs - before;
+            println!("fork_copy_turn={turn} physical_install_calls={copies}");
+            assert!(copies <= 1, "a second physical page used the same charged continuation turn");
+            assert_eq!(pool.usage().unwrap(), original_usage, "yield lost the remaining child reservation");
+            assert!(pool.fork_pending(a, b, 41, [0x55; 32]));
+            if ready { break; }
+            assert_eq!(state(&mut pool, a).stop, Some(9), "parent resumed before copy completion");
+            assert_eq!(state(&mut pool, a).resumes, 0);
+            let cursor = pool.jobs[0].as_ref().unwrap().page_cursor;
+            let copied = pool.jobs[0].as_ref().unwrap().copied_pages;
+            assert_eq!(pool.fork_copy_step(a, b, 41, [0x54; 32]), Err(Errno::Stale));
+            assert_eq!(pool.jobs[0].as_ref().unwrap().page_cursor, cursor);
+            assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, copied);
+        }
+        assert!(ready, "bounded copy did not reach the retained resume phase");
+        assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, 2);
+        assert_eq!(state(&mut pool, b).installs, 2);
+        assert_eq!(state(&mut pool, a).resumes, 1);
+        assert_eq!(state(&mut pool, a).stop, None);
+        assert_eq!(pool.pages.iter().filter(|(r, _, _)| *r / REGION_SLOTS == b.slot()).count(), 2);
+    }
+
+    #[test]
+    #[cfg(feature = "v0303-group-arena-trial")]
+    fn fork_cursor_retains_same_slot_after_authorization_and_partial_install_failure() {
+        let mut pool = fixture(16, 8);
+        let a = pool.root; let b = add_space(&mut pool); let c = add_space(&mut pool);
+        region(&mut pool, a, 0, 3); region(&mut pool, b, 1, 3);
+        pool.regions.rows[1].source = Some((a, 0));
+        // Foreign and empty physical slots count toward the bounded scan.
+        pool.pages.insert(2 * REGION_SLOTS + 2, 0, mapped(9, 2)).unwrap();
+        pool.pages.insert(0, 0, mapped(1, 0)).unwrap();
+        pool.pages.insert(0, 2, mapped(2, 0)).unwrap();
+        pool.pages.remove(2 * REGION_SLOTS + 2, 0);
+        pool.jobs[0] = Some(job(a, b, 2));
+        state(&mut pool, b).auth_failure = true;
+        assert_eq!(pool.fork_copy_step(a, b, 41, [0x55; 32]), Err(Errno::Auth));
+        assert_eq!(pool.jobs[0].as_ref().unwrap().page_cursor, 1);
+        assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, 0);
+        state(&mut pool, b).auth_failure = false;
+        assert_eq!(pool.fork_copy_step_prepared(a, b, 41, [0x55; 32], &owner_context::PreparedRegistration(false)), Err(Errno::Auth));
+        assert_eq!(pool.jobs[0].as_ref().unwrap().page_cursor, 1);
+        assert_eq!(state(&mut pool, b).installs, 0);
+        state(&mut pool, b).install_failure = 2;
+        assert_eq!(pool.fork_copy_step(a, b, 41, [0x55; 32]), Err(Errno::Again));
+        assert_eq!(pool.jobs[0].as_ref().unwrap().page_cursor, 1);
+        assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, 0);
+        assert_eq!(pool.pages.iter().filter(|(r, _, _)| *r / REGION_SLOTS == b.slot()).count(), 1);
+        assert_eq!(pool.fork_copy_step(a, b, 41, [0x54; 32]), Err(Errno::Stale));
+        assert_eq!(pool.fork_copy_step(a, b, 41, [0x55; 32]), Ok(false));
+        assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, 1);
+        assert_eq!(pool.jobs[0].as_ref().unwrap().page_cursor, 2);
+        assert_eq!(state(&mut pool, a).stop, Some(9));
+        assert_eq!(pool.fork_copy_step(a, b, 41, [0x55; 32]), Ok(false));
+        assert_eq!(pool.jobs[0].as_ref().unwrap().copied_pages, 2);
+        assert_eq!(pool.pages.iter().filter(|(r, _, _)| *r / REGION_SLOTS == b.slot()).count(), 2);
+        assert_eq!(pool.fork_copy_step(a, b, 41, [0x55; 32]), Ok(false));
+        assert_eq!(pool.fork_copy_step(a, b, 41, [0x55; 32]), Ok(true));
+        assert_eq!(state(&mut pool, a).resumes, 1);
+        assert!(pool.fork_pending(a, b, 41, [0x55; 32]));
+        assert!(!pool.fork_pending(a, key(b.slot(), b.generation() + 1), 41, [0x55; 32]));
+        assert_eq!(c.slot(), 2);
+    }
+}

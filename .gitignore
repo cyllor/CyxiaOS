@@ -1,5 +1,6 @@
-/target/
+/target
 target/
+/.cargo/cache.local.toml
 /artifacts/
 /.superpowers/
 /.qwen/

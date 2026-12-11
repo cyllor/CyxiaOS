@@ -1,4 +1,4 @@
-"""Bounded V8 range analysis, never a native VM or browser admission grant.
+"""Candidate V8 and process address geometry for the host layout checker.
 
 Dimensions are checked against compiled upstream-header measurements by the
 source tests. This module does integer range analysis only. The current native
@@ -8,9 +8,59 @@ runtime, accounting and security contracts remain unbound.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 
 REFERENCE_SOURCES = frozenset((
+    # Include the concrete owner state and its embedded metadata types. A
+    # changed child module must invalidate the binding even when its parent's
+    # module declaration and size_of expression remain byte-identical.
+    "crates/arch-aarch64/src/user.S",
+    "crates/kernel-core/Cargo.toml",
+    "crates/posix/Cargo.toml",
+    "crates/kernel-core/src/control_plane/pie_image_v0199/native_dynamic.rs",
+    "crates/kernel-core/src/control_plane/pie_image_v0199/native_static.rs",
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner.rs",
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner/group_policy.rs",
+    "crates/kernel-core/src/security/startup_catalog_v0199/linux_process.rs",
+    "crates/kernel-core/src/security/linux_process.rs",
+    "crates/kernel-core/src/security/syscall_binding.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/runtime_registry.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/root_provenance.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/stop_requests.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/child_failure.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs",
+    "crates/driver-gicv2/src/lib.rs",
+    "crates/posix/src/lib.rs",
+    "crates/posix/src/limits.rs",
+    "crates/posix/src/native_process.rs",
+    "crates/posix/src/open_description.rs",
+    "crates/posix/src/pipe.rs",
+    "crates/posix/src/signal.rs",
+    "crates/posix/src/usermem.rs",
+    "crates/posix/src/epoll.rs",
+    "crates/posix/src/epoll/nesting.rs",
+    "crates/posix/src/ancillary.rs",
+    "crates/posix/src/timerfd.rs",
+    "crates/posix/src/timerfd/deadlines.rs",
+    "crates/posix/src/flock.rs",
+    "crates/posix/src/inotify.rs",
+    "crates/posix/src/inotify/queue.rs",
+    "crates/posix/src/fs_security.rs",
+    "crates/posix/src/credentials.rs",
+    "crates/posix/src/resource_limits.rs",
+    "crates/posix/src/seccomp.rs",
+    "crates/ai-fs/src/lib.rs",
     "crates/arch-aarch64/src/entry.S",
     "crates/arch-aarch64/src/vectors.S",
     "crates/arch-aarch64/src/user.rs",
@@ -34,6 +84,8 @@ REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/frame_meta_v0199/runtime_pool.rs",
     "crates/kernel-core/src/frame_meta_v0199/dma.rs",
     "kernel/Cargo.toml",
+    "kernel/build/business_package.rs",
+    "kernel/build/startup_catalog.rs",
     "kernel/src/arch/aarch64/production/signed_business.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
@@ -352,6 +404,75 @@ def evaluate_process_layout(candidate):
     }
 
 
+def check_process_elf_mappings(class_name, mappings):
+    """Check caller-supplied AArch64 ELF load biases against candidate VA windows."""
+    if __package__:
+        from . import elf64
+        from .chromium_runtime_closure import MAX_ELF_BYTES
+    else:
+        import elf64
+        from chromium_runtime_closure import MAX_ELF_BYTES
+
+    candidate = process_layout_candidate(class_name)
+    layout = evaluate_process_layout(candidate)
+    windows = {r["purpose"]: r["range"] for r in layout["regions"]
+               if r["purpose"] in ("image-loader", "libc")}
+    page = candidate["page_bytes"]
+    objects = []
+    occupied = []
+    require(mappings, "At least one ELF mapping is required")
+    for purpose, bias_text, filename in mappings:
+        require(purpose in windows, "ELF purpose must be image-loader or libc")
+        try:
+            bias = int(bias_text, 16 if bias_text.lower().startswith("0x") else 10)
+        except ValueError as error:
+            raise LayoutError(f"Invalid ELF load bias: {bias_text}") from error
+        uint(bias, "ELF load bias")
+        require(bias % page == 0, f"{filename}: load bias must be page aligned")
+        path = Path(filename)
+        require(path.is_file(), f"Missing regular ELF: {path}")
+        with path.open("rb") as stream:
+            size = stream.seek(0, 2)
+            require(0 < size <= MAX_ELF_BYTES, f"{path}: ELF size is outside the bound")
+            stream.seek(0)
+            raw = stream.read(size + 1)
+        require(len(raw) == size, f"{path}: ELF size changed while reading")
+        image = elf64.decode(raw)
+        require(image["machine"] == 183 and image["kind"] in (2, 3),
+                f"{path}: expected AArch64 ET_EXEC or ET_DYN")
+        require(image["kind"] == 3 or bias == 0, f"{path}: ET_EXEC requires zero load bias")
+        low, high = windows[purpose]
+        loads = []
+        for segment in image["segments"]:
+            if segment["type"] != 1:
+                continue
+            va, offset, alignment = segment["va"], segment["offset"], segment["align"]
+            start = va + bias
+            require(segment["mem"] > 0 and va % page == offset % page,
+                    f"{path}: empty or page-incongruent PT_LOAD")
+            require(alignment <= 1 or (alignment & (alignment - 1) == 0
+                    and va % alignment == offset % alignment and bias % alignment == 0),
+                    f"{path}: invalid PT_LOAD alignment at bias {bias:#x}")
+            first = start - start % page
+            end = (start + segment["mem"] + page - 1) // page * page
+            require(low <= first < end <= high,
+                    f"{path}: PT_LOAD [{first:#x}, {end:#x}) exceeds {purpose} [{low:#x}, {high:#x})")
+            occupied.append((first, end, str(path)))
+            loads.append({"range": [first, end], "file_offset": offset,
+                          "file_bytes": segment["size"], "memory_bytes": segment["mem"],
+                          "alignment": alignment, "elf_flags": segment["flags"]})
+        require(loads, f"{path}: no PT_LOAD segments")
+        objects.append({"path": str(path), "bytes": size, "sha256": hashlib.sha256(raw).hexdigest(),
+                        "purpose": purpose, "bias": bias, "window": [low, high], "loads": loads,
+                        "load_pages": sum((row["range"][1] - row["range"][0]) // page for row in loads)})
+    occupied.sort()
+    for left, right in zip(occupied, occupied[1:]):
+        require(left[1] <= right[0], f"Overlapping PT_LOAD pages: {left[2]} and {right[2]}")
+    return {"status": "ELF_GEOMETRY_FITS", "class": class_name, "page_bytes": page,
+            "objects": objects, "native_ready": False, "runtime_execution": "NOT_RUN",
+            "scope": "Geometry at the supplied load biases. Image authority and backing remain unbound."}
+
+
 def check_random_candidate(candidate, purpose, base, length):
     """Check a randomized extent against its class ASLR window (geometry only)."""
     report = evaluate_process_layout(candidate)
@@ -516,12 +637,12 @@ def load_profiles(contract):
     reference = document.get("reference_backend")
     require(isinstance(reference, dict), "Reference backend is missing")
     evidence = reference.get("source_evidence")
-    require(isinstance(evidence, list) and 1 <= len(evidence) <= 64, "Reference source evidence is missing")
+    require(isinstance(evidence, list) and 1 <= len(evidence) <= 128, "Reference source evidence is missing")
     require(all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in evidence),
             "Invalid reference source entry")
     require(len(evidence) == len(REFERENCE_SOURCES)
             and {item["path"] for item in evidence} == REFERENCE_SOURCES,
-            "Reference evidence must cover the exact native VA, placement, grants, budgets, trial feature, VM metadata, table owners and entry/window integration")
+            "Reference evidence must cover the exact native VA, placement, grants, budgets, trial feature, VM/fork metadata, TLS/dynamic qualification, Group custody, runtime/stop/JIT owners, POSIX metadata and entry/window integration")
     for item in evidence:
         port.digest_value(item.get("sha256"))
         source = port.checked_file(port.ROOT, item.get("path"))

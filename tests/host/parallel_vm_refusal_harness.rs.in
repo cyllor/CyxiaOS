@@ -1,0 +1,144 @@
+// Actual Linux VM wrapper + mutation_resume are inserted below. The inner
+// operation, stop delivery/cancellation, tables and execution observations are
+// explicit seams. test_parallel_vm_stop separately executes the real VM/JIT
+// producer, including its unchanged PTE and frame under a JIT refusal.
+mod vm {
+    use super::{Space, is_live_epoch};
+    use crate::security::{Error as SvcError, linux_vm};
+    use linux_vm::{Call, Error as LinuxError};
+    use std::collections::VecDeque;
+
+    mod rpc {
+        // ACTUAL_RPC_ERROR
+    }
+    use rpc::Error as Errno;
+
+    // ACTUAL_MANAGED
+
+    #[derive(Clone, Copy)]
+    enum Operation { Linux(Call) }
+
+    #[derive(Default)]
+    pub struct Execution {
+        pub stopping: Option<u64>,
+        pub frozen: Option<u64>,
+    }
+    impl Execution {
+        fn stopping_request(&self) -> Option<u64> { self.stopping }
+        fn frozen_request(&self) -> Option<u64> { self.frozen }
+    }
+
+    struct Tables;
+    impl Tables {
+        fn leaf(&self, space: Space, _: u64) -> Result<(), SvcError> {
+            if space == super::SPACE { Ok(()) } else { Err(SvcError::Unauthorized) }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct Invocation {
+        pub space: Space,
+        pub deadline: u64,
+        pub key: u64,
+        pub call: Call,
+    }
+
+    pub struct Header {
+        pub pending_vm_stop: Option<(u64, Call)>,
+        pub pending_unmap: Option<()>,
+        pub pending_protect: Option<()>,
+        pub execution_stop: Option<u64>,
+        pub execution: Execution,
+        retiring: bool,
+        base: u64,
+    }
+    // Receipt storage is an explicit seam here; actual pool receipts are
+    // exercised by the native VM pool and refusal-producer suites.
+    struct Receipts;
+    impl Receipts {
+        fn prepare(&mut self, _: u64, _: Operation) -> Result<(), Errno> { Ok(()) }
+        fn cancel_unaccepted(&mut self, _: u64, _: Operation) {}
+    }
+    pub struct Vm {
+        pub header: Header,
+        receipts: Receipts,
+        pub outcomes: VecDeque<Result<linux::Outcome, LinuxError>>,
+        pub calls: Vec<Invocation>,
+        pub stop_ready: bool,
+        pub cleanup_error: Option<SvcError>,
+        pub cleanup_calls: usize,
+        pub leave_stopping: bool,
+        pub leave_frozen: bool,
+        pub clear_partial_protect: bool,
+        pub physical: u64,
+        pub reservations: u64,
+        pub retire_calls: usize,
+        tables: Tables,
+    }
+    impl Vm {
+        pub fn scripted(outcomes: impl IntoIterator<Item = Result<linux::Outcome, LinuxError>>) -> Self {
+            Self {
+                outcomes: outcomes.into_iter().collect(), calls: Vec::new(),
+                header: Header { pending_vm_stop: None, pending_unmap: None, pending_protect: None,
+                    execution_stop: None, execution: Execution::default(), retiring: false, base: 0x1000_0000 },
+                receipts: Receipts,
+                stop_ready: false, cleanup_error: None, cleanup_calls: 0,
+                leave_stopping: false, leave_frozen: false, clear_partial_protect: false,
+                physical: 0, reservations: 0, retire_calls: 0,
+                tables: Tables,
+            }
+        }
+        fn live(&self) -> bool { is_live_epoch(super::SPACE.actor.generation) }
+        fn retry(&self, _: u64, _: Operation) -> Result<Option<usize>, Errno> { Ok(None) }
+        fn jit_requires_retirement(&self) -> bool { false }
+        fn begin_execution_stop(&mut self) -> Result<(u64, bool), SvcError> {
+            let key = *self.header.execution_stop.get_or_insert(41);
+            self.header.execution.stopping = Some(key);
+            Ok((key, self.stop_ready))
+        }
+        fn cancel_execution_stop(&mut self, key: u64) -> Result<(), SvcError> {
+            self.cleanup_calls += 1;
+            if let Some(error) = self.cleanup_error { return Err(error); }
+            if self.header.execution_stop != Some(key) { return Err(SvcError::Stale); }
+            if !self.stop_ready { return Err(SvcError::Busy); }
+            self.header.execution_stop = None;
+            if !self.leave_stopping { self.header.execution.stopping = None; }
+            if self.leave_frozen { self.header.execution.frozen = Some(key + 1); }
+            Ok(())
+        }
+        pub fn linux_retirement_usage(&self) -> (u64, u64) {
+            (self.physical, self.reservations)
+        }
+        pub fn retire(&mut self) {
+            self.retire_calls += 1;
+            self.physical = 0;
+            self.reservations = 0;
+        }
+
+        // ACTUAL_MUTATION_RESUME
+    }
+
+    pub mod linux {
+        use super::*;
+
+        // ACTUAL_OUTCOME
+
+        // ACTUAL_ERRNO
+
+        impl Vm {
+            // ACTUAL_LINUX_VM
+
+            fn linux_vm_inner(&mut self, space: Space, deadline: u64, key: u64, call: Call)
+                -> Result<Outcome, LinuxError>
+            {
+                self.calls.push(Invocation { space, deadline, key, call });
+                if self.clear_partial_protect {
+                    // Advance-protect seam: a previous batch changed pages,
+                    // the later batch failed, and its fence/continuation ended.
+                    self.header.pending_protect = None;
+                }
+                self.outcomes.pop_front().expect("unexpected inner VM invocation")
+            }
+        }
+    }
+}

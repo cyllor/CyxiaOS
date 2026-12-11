@@ -1,0 +1,54 @@
+{
+  "exit_code": 0,
+  "seconds": 27.412,
+  "source_inputs_unchanged": true,
+  "catalog_inputs_unchanged": true,
+  "build_inputs_sha256": "1bb87dcdf6daded8277b6f03898e9d398d1ceb3c32a25f89461e49ff8c3c2c36",
+  "build_log_sha256": "356bd0e55a3be3921661c31e27568571098575ac1476c412b7d00eed524392fd",
+  "guest_execution": false,
+  "elf": "/tmp/cyxiaos-v10/target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+  "elf_bytes": 2629344,
+  "elf_sha256": "67b1179b0856f9dcb7fc8a2a1a8b22bb956292ab00b545abf8b7866ebae16e10",
+  "symbols": {
+    "V0303_KERNEL_METADATA_REPORT": {
+      "va": 18446743799911110096,
+      "pa": 1079465424,
+      "size": 32,
+      "values": [
+        4853007162367295793,
+        1,
+        522803,
+        524288
+      ]
+    },
+    "V0303_VM_CAPACITY_REPORT": {
+      "va": 18446743799911110128,
+      "pa": 1079465456,
+      "size": 104,
+      "values": [
+        4853007201155105104,
+        2,
+        8,
+        2048,
+        64,
+        128,
+        32,
+        76160,
+        245760,
+        1408,
+        458752,
+        118,
+        73673
+      ]
+    },
+    "V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC": {
+      "va": 18446743799914738712,
+      "pa": 1083094040,
+      "size": 256
+    }
+  },
+  "metadata_bytes": 522803,
+  "metadata_limit": 524288,
+  "metadata_headroom": 1485,
+  "wait_diagnostic_bytes": 256
+}

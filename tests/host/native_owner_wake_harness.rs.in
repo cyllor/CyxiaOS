@@ -1,0 +1,277 @@
+// Deterministic interleavings of actual Group wake bodies and actual Scheduler.
+// There is no host simulation of EL0 or assertion of simultaneous CPU execution.
+#![allow(dead_code)]
+extern crate self as cyxia_contracts;
+extern crate self as cyxia_prototype;
+// ACTUAL_WINDOW
+mod domains {
+    // ACTUAL_DOMAIN_TYPES
+    pub mod tasks {
+        use super::{Error,ObjectKey,PolicyStamp};
+        // ACTUAL_SCHEDULER_SUPPORT
+        mod scheduler {
+            // ACTUAL_SCHEDULER
+        }
+        pub use scheduler::*;
+    }
+}
+use domains::{Error,ObjectKey,tasks::{CpuLayout,Dispatch,RunState,Scheduler,ThreadSpec}};
+use std::cell::{Cell,RefCell};
+const GROUP_CPU:usize=2;
+const BUSINESS_FAULT:u32=1;
+// ACTUAL_THREAD
+thread_local! {
+    static SCHEDULER:RefCell<Scheduler>=const{RefCell::new(Scheduler::new())};
+    static NOW:Cell<u64>=const{Cell::new(1)};
+    static LOCK:Cell<bool>=const{Cell::new(true)};
+    static CALLS:Cell<usize>=const{Cell::new(0)};
+}
+fn now_ns()->u64{NOW.get()}
+fn fatal(_:u32)->!{panic!("unexpected non-retryable wake error")}
+fn with_scheduler<T>(f:impl FnOnce(&mut Scheduler)->T)->T{
+    SCHEDULER.with(|scheduler|f(&mut scheduler.borrow_mut()))
+}
+fn try_scheduler<T>(f:impl FnOnce(&mut Scheduler)->T)->Option<T>{
+    CALLS.set(CALLS.get()+1);
+    LOCK.get().then(||with_scheduler(f))
+}
+mod user {
+    // ACTUAL_CONTEXT
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct Identity{id:u64,generation:u64}
+#[derive(Clone,Copy)]
+struct Space{actor:Identity}
+mod vm {
+    // ACTUAL_AS_KEY
+    // Explicit fixture enrollment seam; production minting stays in VmPool.
+    pub fn enrolled_key()->AddressSpaceKey{AddressSpaceKey{slot:0,generation:7}}
+}
+mod native_owner {
+    use super::*;
+    const WORDS:usize=512;
+    type Message=[u64;WORDS];
+    // ACTUAL_NATIVE_PENDING
+    impl State {
+        fn queue(&mut self,actor:Identity){
+            let mut context=user::Context::empty();
+            context.regs=std::array::from_fn(|i|0x1000+i as u64);
+            context.simd=std::array::from_fn(|i|[i as u64,!(i as u64)]);
+            context.pc=0x4000;context.sp=0x8000;context.tpidr_el0=0x9000;
+            self.pending=Some(Pending{message:std::array::from_fn(|i|i as u64^0xa5a5),
+                context,actor,root:0x10_0000,vm_key:0x77,space:Some(vm::enrolled_key()),session:19,
+                accepted:true,input_copied:true,completed:false});
+        }
+        fn snapshot(&self)->Vec<u64>{
+            let Some(p)=&self.pending else{return Vec::new()};
+            let mut words=p.message.to_vec();
+            words.extend([p.actor.id,p.actor.generation,p.root,p.vm_key]);
+            words.push(u64::from(p.space.is_some()));
+            words.extend(p.space.map_or([0,0],|key|[key.slot() as u64,key.generation()]));
+            words.extend([p.session,u64::from(p.accepted),u64::from(p.input_copied),u64::from(p.completed)]);
+            words.extend(p.context.regs);
+            words.extend([p.context.pc,p.context.status,p.context.sp,p.context.esr,p.context.far,
+                p.context.kind,p.context.tpidr_el0,p.context.fpcr,p.context.fpsr]);
+            for q in p.context.simd{words.extend(q);}
+            words
+        }
+    }
+    pub fn queued(actor:Identity)->State{let mut state=State::new();state.queue(actor);state}
+    pub fn unaccepted(actor:Identity,copied:bool)->State{
+        let mut state=queued(actor);let pending=state.pending.as_mut().unwrap();
+        pending.accepted=false;pending.input_copied=copied;pending.vm_key=0;pending.space=None;state
+    }
+    pub fn snapshot(state:&State)->Vec<u64>{state.snapshot()}
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct VmRequest{request:u64,reply:[u64;4]}
+struct Linux{pending:Option<VmRequest>}
+impl Linux {
+    // ACTUAL_LINUX_PENDING
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct FutexKey{root:u64}
+// ACTUAL_RECORDS
+struct Child{mode:Mode,released:bool,reaped:bool}
+struct Signals{ready:bool}
+impl Signals{fn ready(&self)->bool{self.ready}}
+struct Exec{caller:usize}
+struct Lease{ready:bool}
+impl Lease{fn ready(&self,_:&Pipes)->Result<bool,i32>{Ok(self.ready)}}
+struct Operation{lease:Lease}
+struct Pipes;
+struct ContextRuntime{
+    wait:Option<Wait>,wake_result:Option<i64>,pipe_operation:Option<Operation>,signal_resume:bool,
+    signals:Signals,signal_stopped:bool,exit_pending:bool,
+}
+struct Runtime{
+    contexts:[ContextRuntime;2],child:Option<Child>,pipes:Pipes,parent_exited:bool,exec:Option<Exec>,
+}
+struct Group{
+    owner:Space,child:Space,native_owner:native_owner::State,linux:Linux,runtime:Runtime,
+    receipt:Option<ChildReceipt>,child_sleep:Option<u64>,join:Option<Join>,
+}
+impl Group{
+    // Memory, POSIX resource readiness and clock/lock access are explicit seams.
+    fn runtime_space_for(&self,index:usize)->Space{if index==0{self.owner}else{self.child}}
+    fn runtime_futex_key(&self,_:Space,_:u64,_:bool)->Result<FutexKey,RuntimeError>{Ok(FutexKey{root:1})}
+    fn runtime_user_write(&self,_:Space,_:u64,_:&[u8])->Result<(),RuntimeError>{Ok(())}
+    fn runtime_cancel_wait(&mut self,index:usize,result:i64){
+        self.runtime.contexts[index].wait=None;self.runtime.contexts[index].wake_result=Some(result);
+    }
+    // ACTUAL_METHODS
+}
+fn key(id:u64)->ObjectKey{ObjectKey{id,generation:7}}
+fn layout()->CpuLayout{CpuLayout{business_mask:12,healthy_mask:15,generation:7}}
+fn setup()->Group{
+    NOW.set(1);LOCK.set(true);CALLS.set(0);
+    with_scheduler(|s|{
+        *s=Scheduler::new();s.register_group(key(0x2000)).unwrap();
+        for (key,cpu) in [(thread(2,7),2),(key(0x120),3)]{
+            s.admit(ThreadSpec{key,group:self::key(0x2000),cpu,allowed_mask:1u64<<cpu,
+                minimum_ns:0,budget_ns:20_000_000},layout(),1).unwrap();
+            s.set_runnable(key,false,1).unwrap();
+        }
+    });
+    Group{
+        owner:Space{actor:Identity{id:thread(2,7).id,generation:7}},
+        child:Space{actor:Identity{id:0x120,generation:7}},native_owner:native_owner::State::new(),
+        linux:Linux{pending:None},receipt:Some(ChildReceipt{request_id:9,digest:[0x42;32],terminal:None}),
+        child_sleep:None,join:None,
+        runtime:Runtime{contexts:std::array::from_fn(|_|ContextRuntime{wait:None,wake_result:None,
+            pipe_operation:None,signal_resume:false,signals:Signals{ready:false},signal_stopped:false,exit_pending:false}),
+            child:Some(Child{mode:Mode::Thread,released:true,reaped:false}),pipes:Pipes,parent_exited:false,exec:None},
+    }
+}
+fn actor_key(index:usize)->ObjectKey{if index==0{thread(2,7)}else{key(0x120)}}
+fn start(index:usize)->Dispatch{
+    NOW.set(now_ns()+10);
+    with_scheduler(|s|{
+        s.set_runnable(actor_key(index),true,now_ns()).unwrap();
+        s.dispatch(2+index,layout(),now_ns(),1_000).unwrap().unwrap()
+    })
+}
+fn settle(dispatch:Dispatch,state:RunState){
+    NOW.set(now_ns()+10);
+    with_scheduler(|s|s.settle_dispatch(dispatch,5,state,now_ns(),true).unwrap());
+}
+fn assert_active(dispatch:Dispatch){
+    assert_eq!(with_scheduler(|s|s.active(dispatch.cpu as usize)),Some(dispatch));
+}
+fn dispatch(index:usize)->Option<Dispatch>{
+    with_scheduler(|s|s.dispatch(2+index,layout(),now_ns(),1_000).unwrap())
+}
+fn pending_vm()->VmRequest{VmRequest{request:17,reply:[8,4,2,1]}}
+fn join()->Join{Join{cap:3,generation:7,deadline_ns:1,reply:0x5000,capacity:128,ready:false}}
+fn join_words(join:Join)->[u64;6]{
+    [join.cap,join.generation,join.deadline_ns,join.reply,join.capacity,join.ready as u64]
+}
+
+#[test]
+fn peer_wake_preserves_active_parent_dispatch_and_linux_request(){
+    let mut g=setup();let parent=start(0);let child=start(1);
+    g.linux.pending=Some(pending_vm());
+    // CPU3's worker may reach wake while CPU2 has not settled its exact grant.
+    assert_eq!(with_scheduler(|s|s.set_runnable(parent.thread,true,now_ns())),Err(Error::Busy));
+    g.wake();assert_active(parent);assert_active(child);
+    assert_eq!(g.linux.pending,Some(pending_vm()));
+    settle(parent,RunState::Blocked);assert!(dispatch(0).is_none());
+    g.wake();assert_eq!(g.linux.pending,Some(pending_vm()));assert_active(child);
+    assert_eq!(dispatch(0).unwrap().thread,parent.thread);
+}
+
+#[test]
+fn endpoint_pending_keeps_complete_request_and_context_for_each_actor(){
+    for index in 0..2{
+      for copied in [None,Some(false),Some(true)]{
+        let mut g=setup();let active=start(index);
+        let actor=if index==0{g.owner.actor}else{g.child.actor};
+        g.native_owner=match copied{None=>native_owner::queued(actor),Some(copied)=>native_owner::unaccepted(actor,copied)};
+        let before=native_owner::snapshot(&g.native_owner);
+        g.wake();assert_active(active);assert_eq!(native_owner::snapshot(&g.native_owner),before);
+        settle(active,RunState::Blocked);assert!(dispatch(index).is_none());
+        g.wake();assert_eq!(native_owner::snapshot(&g.native_owner),before);
+        assert!(dispatch(1-index).is_none());
+        assert_eq!(dispatch(index).unwrap().thread,active.thread);
+      }
+    }
+}
+
+#[test]
+fn completed_wait_replies_survive_busy_until_both_exact_grants_settle(){
+    let mut g=setup();let parent=start(0);let child=start(1);
+    for index in 0..2{
+        g.runtime.contexts[index].wait=Some(Wait::Futex{address:0x1000,key:FutexKey{root:1},bitset:1,deadline:Some(1)});
+    }
+    g.wake();assert_active(parent);assert_active(child);
+    assert!(g.runtime.contexts.iter().all(|row|row.wait.is_none()));
+    assert_eq!([g.runtime.contexts[0].wake_result,g.runtime.contexts[1].wake_result],[Some(-110);2]);
+    settle(parent,RunState::Blocked);settle(child,RunState::Blocked);
+    assert!(dispatch(0).is_none()&&dispatch(1).is_none());
+    g.wake();assert_eq!([g.runtime.contexts[0].wake_result,g.runtime.contexts[1].wake_result],[Some(-110);2]);
+    assert_eq!(dispatch(0).unwrap().thread,parent.thread);
+    assert_eq!(dispatch(1).unwrap().thread,child.thread);
+}
+
+#[test]
+fn lock_miss_retains_every_persistent_pending_record(){
+    for index in 0..2{
+        let mut g=setup();let actor=if index==0{g.owner.actor}else{g.child.actor};
+        g.native_owner=native_owner::queued(actor);g.linux.pending=Some(pending_vm());
+        g.runtime.contexts[index].wake_result=Some(1234);
+        let before=native_owner::snapshot(&g.native_owner);
+        LOCK.set(false);g.wake();
+        assert_eq!(native_owner::snapshot(&g.native_owner),before);
+        assert_eq!(g.linux.pending,Some(pending_vm()));assert_eq!(g.runtime.contexts[index].wake_result,Some(1234));
+        assert!(dispatch(0).is_none()&&dispatch(1).is_none());
+        LOCK.set(true);g.wake();
+        assert_eq!(native_owner::snapshot(&g.native_owner),before);
+        assert_eq!(g.runtime.contexts[index].wake_result,Some(1234));
+        assert_eq!(dispatch(index).unwrap().thread,actor_key(index));
+    }
+}
+
+#[test]
+fn child_sleep_consumes_deadline_only_after_real_readiness_transition(){
+    let mut g=setup();let child=start(1);g.child_sleep=Some(1);
+    g.wake();assert_active(child);assert_eq!(g.child_sleep,Some(1));
+    settle(child,RunState::Blocked);assert!(dispatch(1).is_none());
+    LOCK.set(false);g.wake();assert_eq!(g.child_sleep,Some(1));assert!(dispatch(1).is_none());
+    LOCK.set(true);g.wake();assert!(g.child_sleep.is_none());assert!(dispatch(0).is_none());
+    assert_eq!(dispatch(1).unwrap().thread,child.thread);
+    let calls=CALLS.get();g.wake();assert_eq!(CALLS.get(),calls);
+}
+
+#[test]
+fn join_keeps_original_reply_and_unready_state_until_parent_wakes(){
+    let mut g=setup();let parent=start(0);g.join=Some(join());let before=join_words(join());
+    g.wake();assert_active(parent);assert_eq!(join_words(g.join.unwrap()),before);
+    settle(parent,RunState::Blocked);assert!(dispatch(0).is_none());
+    LOCK.set(false);g.wake();assert_eq!(join_words(g.join.unwrap()),before);
+    assert!(dispatch(0).is_none());
+    LOCK.set(true);g.wake();let mut expected=before;expected[5]=1;
+    assert_eq!(join_words(g.join.unwrap()),expected);assert!(dispatch(1).is_none());
+    assert_eq!(dispatch(0).unwrap().thread,parent.thread);
+    let calls=CALLS.get();g.wake();assert_eq!(CALLS.get(),calls);
+}
+
+#[test]
+fn missing_exited_and_stale_clock_objects_are_still_fatal(){
+    for case in 0..3{
+        let mut g=setup();g.runtime.contexts[1].wake_result=Some(66);
+        match case{
+            0=>{with_scheduler(|s|s.remove(g.child_key()).unwrap());g.runtime.child=None;g.receipt=None;},
+            1=>{let child=start(1);settle(child,RunState::Exited);},
+            2=>NOW.set(0),_=>unreachable!(),
+        }
+        let failed=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.wake()));
+        assert!(failed.is_err(),"case {case}");assert_eq!(g.runtime.contexts[1].wake_result,Some(66));
+    }
+}
+
+#[test]
+fn no_intent_or_unexpired_wait_cannot_make_a_thread_runnable(){
+    let mut g=setup();g.child_sleep=Some(100);let mut wait=join();wait.deadline_ns=100;g.join=Some(wait);
+    g.wake();assert_eq!(CALLS.get(),0);assert_eq!(g.child_sleep,Some(100));
+    assert!(!g.join.unwrap().ready);assert!(dispatch(0).is_none()&&dispatch(1).is_none());
+}

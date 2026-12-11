@@ -1,0 +1,249 @@
+#![allow(dead_code)]
+mod native {
+    mod arena {
+        use std::cell::{Cell, RefCell};
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)] struct Identity { id:u64, generation:u64 }
+        impl Identity { fn valid(self)->bool { self.id!=0 && self.generation!=0 } }
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)] struct Layout { image:u64, stack_top:u64 }
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)] struct RootToken(u64);
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)] enum RootProvenance { Managed(RootToken) }
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        struct Space { actor:Identity, backing:*mut u8, layout:Layout, asid:u8, tables:Option<RootProvenance> }
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)] enum SvcError { Busy, Stale }
+        impl From<SvcError> for RuntimeError { fn from(_:SvcError)->Self { Self::Retained } }
+        const BUSINESS_FAULT:u32=1;
+        fn fatal(_:u32)->! { panic!("unexpected invariant fault") }
+        struct Ledger;
+        fn with_business_ledger<T>(f:impl FnOnce(&mut Ledger)->Result<T,SvcError>)->Result<T,SvcError> { f(&mut Ledger) }
+        #[derive(Clone, Copy, Eq, PartialEq)] enum Gate { None, Prepared, Install, Cancel, Retire, Finish, Release, Rollback }
+        thread_local! {
+            static GATE:Cell<Gate>=const{Cell::new(Gate::None)};
+            static SCOPE:Cell<u8>=const{Cell::new(0)};
+            static EVENTS:RefCell<Vec<&'static str>>=const{RefCell::new(Vec::new())};
+        }
+        fn event(name:&'static str) { EVENTS.with(|v|v.borrow_mut().push(name)); }
+        fn count(name:&str)->usize { EVENTS.with(|v|v.borrow().iter().filter(|s|**s==name).count()) }
+        struct Scope(u8);
+        impl Scope { fn enter(value:u8)->Self { let old=SCOPE.replace(value); Self(old) } }
+        impl Drop for Scope { fn drop(&mut self) { SCOPE.set(self.0); } }
+        mod vm {
+            use super::*;
+            pub(super) struct RootDataCharge { pub(super) key:AddressSpaceKey, pub(super) live:bool }
+        }
+        mod owner_context {
+            use super::*;
+            pub(super) struct RuntimeReservation { pub(super) binding:u64 }
+            pub(super) struct PreparedRegistration { pub(super) binding:u64 }
+            #[derive(Clone, Copy)] pub(super) struct Registration { pub(super) binding:u64 }
+            pub(super) struct FinalizerToken { pub(super) binding:u64, pub(super) finished:bool }
+            impl FinalizerToken { pub(super) fn finished_for(&self,binding:u64)->bool { self.finished && self.binding==binding } }
+            pub(super) fn with_prepared<T>(token:&PreparedRegistration,f:impl FnOnce()->T)->Result<T,SvcError> {
+                assert_eq!(token.binding,0x9000); event("prepared");
+                if GATE.get()==Gate::Prepared { return Err(SvcError::Busy); }
+                let _scope=Scope::enter(1); Ok(f())
+            }
+            pub(super) fn cancel_prepared(token:PreparedRegistration)->Result<FinalizerToken,(PreparedRegistration,SvcError)> {
+                event("cancel"); assert_eq!(SCOPE.get(),0);
+                if GATE.get()==Gate::Cancel { return Err((token,SvcError::Busy)); }
+                Ok(FinalizerToken { binding:token.binding,finished:false })
+            }
+            pub(super) fn begin_close(token:Registration)->Result<FinalizerToken,SvcError> {
+                Ok(FinalizerToken { binding:token.binding,finished:false })
+            }
+            pub(super) fn with_finalizer<T>(token:&FinalizerToken,f:impl FnOnce()->T)->Result<T,SvcError> {
+                assert!(!token.finished,"finished token cannot authorize another root access");
+                event("finalizer"); let _scope=Scope::enter(2); Ok(f())
+            }
+            pub(super) fn finish_retirement(token:&mut FinalizerToken,proof:&RootRetired)->Result<(),SvcError> {
+                assert_eq!(SCOPE.get(),0); assert_eq!(token.binding,proof.binding); event("finish");
+                if GATE.get()==Gate::Finish { return Err(SvcError::Busy); }
+                token.finished=true; Ok(())
+            }
+            pub(super) fn cancel_unused(token:RuntimeReservation)->Result<(),(RuntimeReservation,SvcError)> {
+                assert_eq!(token.binding,0x9000); event("cancel_unused"); Ok(())
+            }
+        }
+        struct RootRetired { binding:u64 }
+        mod managed {
+            use super::*;
+            pub(super) struct RootLease { actor:Identity, layout:Layout, asid:u8, token:Option<RootToken>,
+                phase:Phase, charge:Option<vm::RootDataCharge> }
+            // ACTUAL_ROOT_ITEMS
+            impl RootLease {
+                pub(super) fn fixture(actor:Identity,key:AddressSpaceKey)->Self {
+                    Self { actor,layout:Layout { image:0x400000,stack_top:0x80000000 },asid:13,
+                        token:Some(RootToken(0x9000)),phase:Phase::Sealed,charge:Some(vm::RootDataCharge { key,live:true }) }
+                }
+                pub(super) fn rollback_step(&mut self,_:&mut Ledger,reservation:&owner_context::RuntimeReservation)->Result<bool,SvcError> {
+                    assert_eq!(reservation.binding,0x9000); event("rollback");
+                    if GATE.get()==Gate::Rollback { return Ok(false); }
+                    self.phase=Phase::Reclaimed; Ok(true)
+                }
+                pub(super) fn take_charge(&mut self)->Result<Option<vm::RootDataCharge>,SvcError> {
+                    if self.phase!=Phase::Reclaimed { return Err(SvcError::Busy); } Ok(self.charge.take())
+                }
+                pub(super) fn physical_reclaim_seam(&mut self) { self.phase=Phase::Reclaimed; self.charge=None; }
+                pub(super) fn reclaimed(&self)->bool { self.phase==Phase::Reclaimed }
+                pub(super) fn force_unsealed(&mut self) { self.phase=Phase::Preparing; }
+                pub(super) fn charge_live(&self)->bool { self.charge.as_ref().is_some_and(|c|c.live) }
+            }
+        }
+        use managed::RootLease;
+        mod d02 { pub(super) struct Request; }
+        struct Admission;
+        struct ChildReceipt;
+        struct Descriptors;
+        impl Descriptors { fn close_all(&mut self,_:&mut ())->Result<(),RuntimeError> { event("close_fd"); Ok(()) } }
+        struct ProcessRuntime { record:ProcessRecord, descriptors:Option<Descriptors>,
+            finalizer:Option<owner_context::FinalizerToken>,linux:Option<()>,sandbox:Option<()>,
+            scheduler_removed:bool,d02_exited:bool }
+        struct ContextRuntime { record:ContextRecord,saved:Option<()>,birth:Option<()>,forced_exit:Option<i32> }
+        struct Runtime { processes:[ProcessRuntime;3],contexts:[ContextRuntime;3],pipes:() }
+        struct Pool { key:Option<AddressSpaceKey>,header:Option<(Space,RootLease)>,root_data:bool }
+        impl Pool {
+            fn install_space(&mut self,key:AddressSpaceKey,space:Space,_:Option<owner_context::Registration>,lease:&mut Option<RootLease>,owned:u16)->Result<(),RuntimeError> {
+                event("install"); assert_eq!(SCOPE.get(),1); assert_eq!(owned,0,"abort must not allocate ordinary pages");
+                assert_eq!(self.key,Some(key)); assert!(self.header.is_none());
+                if GATE.get()==Gate::Install { return Err(RuntimeError::Rejected(-11)); }
+                assert_eq!(lease.as_ref().unwrap().space().unwrap(),space);
+                self.header=Some((space,lease.take().unwrap())); Ok(())
+            }
+            fn drain_fork_jobs(&mut self,key:AddressSpaceKey)->Result<(),RuntimeError> {
+                assert_eq!(self.key,Some(key)); assert_eq!(SCOPE.get(),0); event("drain"); Ok(())
+            }
+            fn binding(&self,key:AddressSpaceKey)->Result<u64,RuntimeError> {
+                assert_eq!(self.key,Some(key)); assert!(self.header.is_some()); Ok(0x9000)
+            }
+            fn retire_space(&mut self,key:AddressSpaceKey)->Result<(),RuntimeError> {
+                assert_eq!(self.key,Some(key)); assert_eq!(SCOPE.get(),2); event("retire");
+                if GATE.get()==Gate::Retire { return Err(RuntimeError::Retained); }
+                self.header.as_mut().unwrap().1.physical_reclaim_seam(); self.root_data=false; Ok(())
+            }
+            fn root_retired(&self,key:AddressSpaceKey)->Result<RootRetired,RuntimeError> {
+                assert_eq!(self.key,Some(key)); assert!(!self.root_data); assert!(self.header.as_ref().unwrap().1.reclaimed());
+                Ok(RootRetired { binding:0x9000 })
+            }
+            fn release_retired_space(&mut self,key:AddressSpaceKey,token:&owner_context::FinalizerToken)->Result<(),RuntimeError> {
+                assert_eq!(self.key,Some(key)); assert!(token.finished_for(0x9000)); assert!(!self.root_data); event("release");
+                if GATE.get()==Gate::Release { return Err(RuntimeError::Retained); }
+                self.header=None; self.key=None; Ok(())
+            }
+            fn release_root_data(&mut self,charge:&mut vm::RootDataCharge)->Result<(),RuntimeError> {
+                assert_eq!(self.key,Some(charge.key)); assert!(charge.live&&self.root_data);
+                charge.live=false; self.root_data=false; event("refund"); Ok(())
+            }
+            fn cancel_key(&mut self,key:AddressSpaceKey)->Result<(),RuntimeError> {
+                assert_eq!(self.key,Some(key)); assert!(self.header.is_none()&&!self.root_data); self.key=None; Ok(())
+            }
+        }
+        struct Group { runtime:Runtime,vm:Pool }
+        // ACTUAL_ITEMS
+        #[cfg(test)] mod tests {
+            use super::*;
+            fn fixture()->(Group,Construction) {
+                GATE.set(Gate::None); SCOPE.set(0); EVENTS.with(|v|v.borrow_mut().clear());
+                let mut group=Group { runtime:Runtime {
+                    processes:std::array::from_fn(|_|ProcessRuntime { record:ProcessRecord::empty(),descriptors:None,
+                        finalizer:None,linux:None,sandbox:None,scheduler_removed:false,d02_exited:false }),
+                    contexts:std::array::from_fn(|_|ContextRuntime { record:ContextRecord::empty(),saved:None,birth:None,forced_exit:None }),pipes:() },
+                    vm:Pool { key:None,header:None,root_data:true } };
+                let parent=group.runtime.processes[0].record.reserve(0,Identity { id:100,generation:7 },None,0).unwrap();
+                let caller=group.runtime.contexts[0].record.reserve(0,Identity { id:100,generation:7 },parent).unwrap();
+                let actor=Identity { id:101,generation:7 };
+                let process=group.runtime.processes[1].record.reserve(1,actor,Some(parent),1).unwrap();
+                let context=group.runtime.contexts[1].record.reserve(1,actor,process).unwrap();
+                let destination=AddressSpaceKey { slot:1,generation:5 }; group.vm.key=Some(destination);
+                group.runtime.contexts[1].saved=Some(()); group.runtime.processes[1].descriptors=Some(Descriptors);
+                let txn=Construction { caller,parent,source:AddressSpaceKey { slot:0,generation:4 },process,context,destination,actor,
+                    request:0x345,digest:[0x5a;32],role:1,fork:true,reservation:None,
+                    lease:Some(RootLease::fixture(actor,destination)),prepared:Some(owner_context::PreparedRegistration { binding:0x9000 }),
+                    registration:None,charge:None,phase:ConstructionPhase::Abort,page:9,pending:None,admission:None,receipt:None,failure:-116 };
+                (group,txn)
+            }
+            fn identity_words(txn:&Construction)->(ContextKey,ProcessKey,AddressSpaceKey,Identity,u64,[u8;32],usize) {
+                (txn.caller,txn.parent,txn.destination,txn.actor,txn.request,txn.digest,txn.page)
+            }
+            #[test] fn prepared_scope_and_pool_busy_keep_original_noncopy_custody() {
+                for gate in [Gate::Prepared,Gate::Install] {
+                    let (mut group,mut txn)=fixture(); let before=identity_words(&txn); GATE.set(gate);
+                    assert_eq!(group.runtime_construction_abort(&mut txn),Err(RuntimeError::Retained));
+                    assert_eq!(identity_words(&txn),before); assert!(txn.reservation.is_none());
+                    assert!(txn.prepared.is_some()&&txn.lease.as_ref().unwrap().charge_live());
+                    assert!(group.vm.header.is_none()&&group.vm.root_data&&group.vm.key==Some(txn.destination));
+                    assert!(group.runtime.processes[1].record.space().is_none()); assert_eq!(count("rollback"),0);
+                    assert_eq!(count("cancel"),0); assert_eq!(count("refund"),0);
+                }
+            }
+            #[test] fn cancel_busy_after_adoption_keeps_header_and_does_not_install_twice() {
+                let (mut group,mut txn)=fixture(); GATE.set(Gate::Cancel);
+                assert_eq!(group.runtime_construction_abort(&mut txn),Err(RuntimeError::Retained));
+                assert!(txn.lease.is_none()&&txn.prepared.is_some()); assert!(group.vm.header.is_some());
+                assert_eq!(group.runtime.processes[1].record.space(),Some(txn.destination));
+                assert!(group.runtime.processes[1].finalizer.is_none());
+                GATE.set(Gate::None); assert_eq!(group.runtime_construction_abort(&mut txn),Err(RuntimeError::Rejected(-116)));
+                assert_eq!(count("install"),1); assert_eq!(count("rollback"),0); assert!(group.vm.key.is_none());
+                assert_eq!(group.runtime.processes[1].record.phase(),Phase::Vacant);
+                assert_eq!(group.runtime.contexts[1].record.phase(),Phase::Vacant);
+            }
+            #[test] fn abort_keeps_finalizer_across_retire_finish_and_release_busy() {
+                let (mut group,mut txn)=fixture(); let before=identity_words(&txn);
+                GATE.set(Gate::Retire); assert_eq!(group.runtime_construction_abort(&mut txn),Err(RuntimeError::Retained));
+                assert!(txn.prepared.is_none()&&txn.lease.is_none()); assert!(group.vm.root_data);
+                assert!(!group.runtime.processes[1].finalizer.as_ref().unwrap().finished_for(0x9000));
+                GATE.set(Gate::Finish); assert_eq!(group.runtime_construction_abort(&mut txn),Err(RuntimeError::Retained));
+                assert!(!group.vm.root_data); assert!(group.vm.header.as_ref().unwrap().1.reclaimed());
+                assert!(group.runtime.processes[1].finalizer.is_some());
+                GATE.set(Gate::Release); assert_eq!(group.runtime_construction_abort(&mut txn),Err(RuntimeError::Retained));
+                assert!(group.runtime.processes[1].finalizer.as_ref().unwrap().finished_for(0x9000));
+                let accesses=count("finalizer"); let finishes=count("finish");
+                GATE.set(Gate::None); assert_eq!(group.runtime_construction_abort(&mut txn),Err(RuntimeError::Rejected(-116)));
+                assert_eq!(count("finalizer"),accesses); assert_eq!(count("finish"),finishes);
+                assert_eq!(count("install"),1); assert_eq!(identity_words(&txn),before);
+                assert!(group.vm.header.is_none()&&group.vm.key.is_none()); assert_eq!(count("rollback"),0);
+            }
+            #[test] fn stale_or_loaned_records_cannot_transfer_a_sealed_lease() {
+                for variant in 0..5 {
+                    let (mut group,mut txn)=fixture();
+                    match variant {
+                        0=>txn.process.generation+=1,
+                        1=>txn.context.generation+=1,
+                        2=>group.runtime.contexts[1].record.loaned=true,
+                        3=>txn.reservation=Some(owner_context::RuntimeReservation { binding:0x9000 }),
+                        _=>txn.actor.generation+=1,
+                    }
+                    assert_eq!(group.runtime_construction_adopt_for_abort(&mut txn),Err(RuntimeError::Retained));
+                    assert!(txn.lease.is_some()&&txn.prepared.is_some()&&group.vm.header.is_none());
+                    assert_eq!(count("install"),0); assert_eq!(count("cancel"),0);
+                }
+            }
+            #[test] fn reserved_rollback_keeps_its_original_nonprepared_path() {
+                let (mut group,mut txn)=fixture(); txn.prepared=None;
+                txn.reservation=Some(owner_context::RuntimeReservation { binding:0x9000 });
+                GATE.set(Gate::Rollback); assert_eq!(group.runtime_construction_abort(&mut txn),Err(RuntimeError::Retained));
+                assert!(txn.reservation.is_some()&&txn.lease.is_some()&&group.vm.root_data);
+                GATE.set(Gate::None); assert_eq!(group.runtime_construction_abort(&mut txn),Err(RuntimeError::Rejected(-116)));
+                assert_eq!(count("install"),0); assert_eq!(count("cancel_unused"),1); assert_eq!(count("refund"),1);
+                assert!(txn.reservation.is_none()&&txn.lease.is_none()&&group.vm.key.is_none());
+            }
+            #[test] fn construction_response_retains_original_request_until_abort_is_reclaimed() {
+                let (_,mut txn)=fixture(); txn.phase=ConstructionPhase::Memory; let before=identity_words(&txn);
+                for error in [RuntimeError::Retained,RuntimeError::Rejected(-11)] {
+                    assert_eq!(construction_response(&mut txn,Err(error),false),Err(RuntimeError::Retained));
+                    assert!(txn.phase==ConstructionPhase::Memory); assert_eq!(txn.failure,-116); assert_eq!(identity_words(&txn),before);
+                }
+                assert_eq!(construction_response(&mut txn,Err(RuntimeError::Rejected(-14)),false),Err(RuntimeError::Retained));
+                assert!(txn.phase==ConstructionPhase::Abort); assert_eq!(txn.failure,-14);
+                assert_eq!(construction_response(&mut txn,Err(RuntimeError::Rejected(-11)),false),Err(RuntimeError::Retained));
+                assert_eq!(txn.failure,-14); assert_eq!(identity_words(&txn),before);
+                assert_eq!(construction_response(&mut txn,Err(RuntimeError::Rejected(-14)),true),Err(RuntimeError::Rejected(-14)));
+            }
+            #[test] fn sealed_space_comes_from_lease_placement_without_source_lookup() {
+                let (_,mut txn)=fixture(); let root=txn.lease.as_mut().unwrap(); let space=root.space().unwrap();
+                assert_eq!(space.actor,txn.actor); assert_eq!(space.asid,13); assert!(space.backing.is_null());
+                assert_eq!(space.layout,Layout { image:0x400000,stack_top:0x80000000 });
+                assert_eq!(space.tables,Some(RootProvenance::Managed(RootToken(0x9000))));
+                root.force_unsealed(); assert_eq!(root.space(),Err(SvcError::Busy));
+            }
+        }
+    }
+}

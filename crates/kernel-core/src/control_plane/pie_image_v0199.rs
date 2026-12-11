@@ -10,6 +10,10 @@ use super::Error;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "v0303-native-owner-trial")]
+pub mod native_dynamic;
+#[cfg(feature = "v0303-native-owner-trial")]
+pub mod native_static;
 pub mod placement;
 
 pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
@@ -69,6 +73,7 @@ const PT_GNU_RELRO: u32 = 0x6474_e552;
 const PF_X: u32 = 1;
 const PF_W: u32 = 2;
 const PF_R: u32 = 4;
+const NATIVE_OWNER_LARGE_LOAD_ALIGNMENT: u64 = 64 * 1024;
 
 fn le16(b: &[u8], at: usize) -> Result<u16, Error> {
     let s = b.get(at..at + 2).ok_or(Error::Invalid)?;
@@ -131,6 +136,9 @@ pub struct PieImage<'a> {
     pub load_count: usize,
     pub relro: Option<(u64, u64)>,
     pub has_executable_stack: bool,
+    needs_large_load_alignment: bool,
+    #[cfg(feature = "v0303-native-owner-trial")]
+    native_static: Option<native_static::Metadata>,
 }
 
 /// A build-controlled sidecar entry; the type and symbol index are checked,
@@ -155,7 +163,17 @@ impl<'a> PieImage<'a> {
     pub fn parse_verified_checkpointed(
         bytes: &'a [u8],
         expected_manifest_sha256: [u8; 32],
+        checkpoint: impl FnMut(),
+    ) -> Result<Self, Error> {
+        Self::parse_verified_policy(bytes, expected_manifest_sha256, checkpoint, false, false)
+    }
+
+    fn parse_verified_policy(
+        bytes: &'a [u8],
+        expected_manifest_sha256: [u8; 32],
         mut checkpoint: impl FnMut(),
+        native_static: bool,
+        native_dynamic: bool,
     ) -> Result<Self, Error> {
         if bytes.len() < 64
             || bytes.len() > MAX_IMAGE_BYTES
@@ -197,6 +215,7 @@ impl<'a> PieImage<'a> {
         }
         let mut loads: [Option<LoadSegment>; MAX_HEADERS] = [None; MAX_HEADERS];
         let mut count = 0usize;
+        let mut needs_large_load_alignment = false;
         let mut relro = None;
         let mut phdr = None;
         let mut stack_seen = false;
@@ -212,14 +231,18 @@ impl<'a> PieImage<'a> {
             match kind {
                 PT_NULL => (),
                 PT_LOAD => {
+                    // A linker's larger p_align also constrains the eventual load bias.
+                    // Page overlap and final permissions use the hardware page size below.
+                    let valid_alignment = align == PAGE_BYTES
+                        || (native_static && align == NATIVE_OWNER_LARGE_LOAD_ALIGNMENT);
                     if count == MAX_HEADERS
                         || mem == 0
                         || file > mem
                         || flags & !(PF_R | PF_W | PF_X) != 0
                         || flags & PF_R == 0
                         || flags & (PF_W | PF_X) == (PF_W | PF_X)
-                        || align != PAGE_BYTES
-                        || va % PAGE_BYTES != off % PAGE_BYTES
+                        || !valid_alignment
+                        || va % align != off % align
                         || !within(off, file, 0, bytes.len() as u64)
                         || range_end(va, mem).is_err()
                     {
@@ -243,6 +266,7 @@ impl<'a> PieImage<'a> {
                         memory_bytes: mem,
                         flags,
                     });
+                    needs_large_load_alignment |= align == NATIVE_OWNER_LARGE_LOAD_ALIGNMENT;
                     count += 1;
                 }
                 PT_PHDR => {
@@ -277,7 +301,14 @@ impl<'a> PieImage<'a> {
                         return Err(Error::Invalid);
                     }
                 }
-                // PT_DYNAMIC, PT_INTERP and unknown loaders are not supported.
+                // Only the separate signed native-owner execution model may
+                // consume a TLS template. It validates this header against
+                // all LOADs before returning the parsed object.
+                7 if native_static && cfg!(feature = "v0303-native-owner-trial") => (),
+                // PT_DYNAMIC is interpreted only by the separately signed
+                // in-image dynamic model, after every LOAD is validated.
+                2 if native_dynamic && cfg!(feature = "v0303-native-owner-trial") => (),
+                // PT_INTERP and unknown loaders are not supported here.
                 _ => return Err(Error::Denied),
             }
         }
@@ -319,6 +350,9 @@ impl<'a> PieImage<'a> {
             load_count: count,
             relro,
             has_executable_stack: false,
+            needs_large_load_alignment,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            native_static: None,
         })
     }
 
@@ -404,6 +438,15 @@ impl<'a> PieImage<'a> {
         Ok(())
     }
 
+    fn aligned_load_bias(&self, base: u64) -> bool {
+        let alignment = if self.needs_large_load_alignment {
+            NATIVE_OWNER_LARGE_LOAD_ALIGNMENT
+        } else {
+            PAGE_BYTES
+        };
+        base.is_multiple_of(alignment)
+    }
+
     pub fn validate_relative_sidecar(
         &self,
         entries: &[RelativeRelocation],
@@ -411,7 +454,7 @@ impl<'a> PieImage<'a> {
         el0_start: u64,
         el0_end: u64,
     ) -> Result<(), Error> {
-        if !randomized_base.is_multiple_of(PAGE_BYTES)
+        if !self.aligned_load_bias(randomized_base)
             || el0_start >= el0_end
             || entries.len() > MAX_RELOCATIONS
         {

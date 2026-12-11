@@ -86,6 +86,21 @@ v0303-linux-vm-trial = ["v0303-browser-vm-trial"]
 # Signed, single-threaded AArch64 Linux process slice on the existing VM owner.
 # Separate package signature domain; absent from every default configuration.
 v0303-linux-process-trial = ["v0303-linux-vm-trial", "v020-production", "cyxia-kernel-core/v0303-linux-process-trial"]
+# Separate signed source-port owner endpoint and native execution mechanisms.
+# This bounded trial assigns no native syscall or production BrowserProfile.
+v0303-native-owner-trial = ["v0303-linux-process-trial", "cyxia-kernel-core/v0303-native-owner-trial", "cyxia-posix/native-owner-trial"]
+# Independent context loans allow real same-address-space SMP execution.
+v0303-group-parallel-trial = ["v0303-native-owner-trial"]
+# Independent aggregate VM capacity; signed grants still control admission.
+v0303-browser-capacity-trial = ["v0303-native-owner-trial", "cyxia-posix/native-owner-metadata-v1"]
+# Independent-root eager anonymous fork; inherits the bounded aggregate supply.
+v0303-native-fork-vm-trial = ["v0303-browser-capacity-trial", "v0303-group-parallel-trial"]
+# Three independently retired address spaces under a separately signed group
+# policy. This does not change the legacy two-context manifest's authority.
+v0303-group-arena-trial = ["v0303-native-fork-vm-trial", "cyxia-kernel-core/v0303-group-arena-trial"]
+# Whole private JIT pages retire into non-reusable VA guards. This bounded
+# policy does not certify V8's opaque references or support subpage reuse.
+v0303-jit-tombstone-trial = ["v0303-browser-capacity-trial"]
 # Opt-in write-protection migration candidate for the remaining static control
 # tables: bootstrap identity/device/RAM-L2 seal, the role_loader fixed-table
 # geometry/protected-edit path, and the RAM-mapping (direct-map ram_l3) L3

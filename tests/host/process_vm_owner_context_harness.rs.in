@@ -34,6 +34,19 @@ mod native {
         use super::*;
         // ACTUAL_NATIVE_OWNER
         // ACTUAL_NATIVE_ADMISSION
+        mod fixed_tables {
+            #[derive(Clone, Copy)]
+            pub struct Root(pub super::Identity);
+        }
+        fn clear_fixed_root(root: fixed_tables::Root) {
+            // The native PTE/ASID instructions require the Guest. This seam
+            // checks only their actual owner authorization precondition.
+            assert_eq!(owner_context::authorize(root.0).unwrap().0.subject(), root.0);
+        }
+        mod parallel {
+            use super::*;
+            // ACTUAL_PARENT_ROOT_CLEANUP
+        }
         #[test]
         fn actual_registration_activates_cpu0_and_migrates_without_cpu_authority() {
             use owner_context::*;
@@ -42,6 +55,12 @@ mod native {
             let second = Space { actor: Identity { id: 900, generation: 11 }, root: 0x8000, asid: 20 };
             let first_token = register(first, Owner { slot: 27, generation: 3 }, 17).unwrap();
             let second_token = register(second, Owner { slot: 28, generation: 4 }, 17).unwrap();
+            let child = Space { actor: Identity { id: 901, generation: 9 }, root: 0x10000, asid: 41 };
+            let child_token = register_child(first_token, child).unwrap();
+            assert_eq!(binding(child).unwrap().frames().slot, 0x8000_0002);
+            assert_ne!(binding(child).unwrap().frames(), binding(first).unwrap().frames());
+            assert!(register_child(first_token, Space { actor: Identity { generation: 10, ..child.actor },
+                root: 0x14000, asid: 42 }).is_err(), "child provenance must retain the admitted parent epoch");
             assert_eq!(binding(first).unwrap().frames().slot, 27);
             assert_eq!(binding(first).unwrap().subject().id, first.actor.id);
             assert_eq!(registered_root(first.root, u16::from(first.asid)).unwrap(), Some(binding(first).unwrap()));
@@ -50,9 +69,26 @@ mod native {
             assert_eq!(registered_binding(Identity { generation: 10, ..first.actor }), Err(SvcError::Stale));
             assert_eq!(binding(Space { root: 0xc000, ..first }), Err(SvcError::Stale));
             assert_eq!(current(), Err(SvcError::Unauthorized));
+            assert_eq!(staged_binding(first_token, first), binding(first),
+                       "bootstrap verifies the typed token without an active foreground");
+            assert_eq!(staged_binding(second_token, first), Err(SvcError::Stale));
+            assert_eq!(staged_binding(Registration { epoch: 18, ..first_token }, first), Err(SvcError::Stale));
+            assert_eq!(staged_binding(Registration { slot: second_token.slot, ..first_token }, first), Err(SvcError::Stale));
+            assert_eq!(staged_binding(Registration { slot: OWNER_SLOTS, ..first_token }, first), Err(SvcError::Unauthorized));
+            for changed in [Space { root: 0xc000, ..first }, Space { asid: 24, ..first },
+                Space { actor: Identity { generation: 10, ..first.actor }, ..first }] {
+                assert_eq!(staged_binding(first_token, changed), Err(SvcError::Stale));
+            }
+            cpu::SLOT.store(2, Ordering::Relaxed);
+            assert_eq!(staged_binding(first_token, first), Err(SvcError::Unauthorized));
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            assert_eq!(current(), Err(SvcError::Unauthorized), "staged binding must not activate a CPU");
             PUBLISHED.store(17, Ordering::Release);
             EPOCH.store(17, Ordering::Release);
             assert!(!staging());
+            assert_eq!(staged_binding(first_token, first), Err(SvcError::Unauthorized),
+                       "publication closes the provenance-only bootstrap path");
+            assert!(register_child(first_token, child).is_err(), "publication seals the owner registry");
             assert!(!ledger_context());
             let first_guard = activate(first_token).unwrap();
             let (owner, cpu, generation) = authorize(first.actor).unwrap();
@@ -62,6 +98,19 @@ mod native {
             assert_eq!(revalidate_vm_make(first.actor), Ok(()));
             assert_eq!(revalidate_vm_make(second.actor), Err(SvcError::Unauthorized));
             assert!(activate(second_token).is_err());
+            assert_eq!(authorize(second.actor), Err(SvcError::Unauthorized));
+            assert_eq!(with_registration(child_token, || binding(child).unwrap().subject()), Ok(child.actor));
+            assert_eq!(with_registration(second_token, || {
+                assert_eq!(authorize(first.actor), Err(SvcError::Unauthorized));
+                assert_eq!(authorize(second.actor).unwrap().1, 0);
+                assert_eq!(binding(second).unwrap().root_pa(), second.root);
+                assert_eq!(with_registration(second_token, || 27), Ok(27),
+                           "same-owner nesting creates no second activation");
+                assert_eq!(with_registration(first_token, || ()), Err(SvcError::Busy));
+                Err::<(), _>(SvcError::Conflict)
+            }), Ok(Err(SvcError::Conflict)));
+            assert_eq!(authorize(first.actor).unwrap().0, owner,
+                       "error return restores the original native owner");
             assert_eq!(authorize(second.actor), Err(SvcError::Unauthorized));
             assert_eq!(with_metadata(first.actor, 5, || {
                 assert_eq!(with_metadata(first.actor, 5, || Ok(())), Err(Errno::Again));
@@ -73,8 +122,15 @@ mod native {
             assert_eq!(with_transitions(|| Ok(())), Ok(()));
             cpu::SLOT.store(3, Ordering::Relaxed);
             assert_eq!(current(), Err(SvcError::Unauthorized));
-            assert!(activate(first_token).is_err(), "same owner already has a foreground on CPU0");
+            let peer = activate(first_token).expect("same address space needs independent CPU-local custody");
+            assert_eq!(authorize(first.actor).unwrap().1, 3);
+            assert!(activate(first_token).is_err(), "one CPU cannot acquire duplicate foreground custody");
             cpu::SLOT.store(0, Ordering::Relaxed);
+            assert_eq!(authorize(first.actor).unwrap().1, 0);
+            cpu::SLOT.store(3, Ordering::Relaxed);
+            drop(peer);
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            assert_eq!(authorize(first.actor).unwrap().1, 0, "peer release preserves our custody");
             drop(first_guard);
             let second_guard = activate(second_token).unwrap();
             assert_eq!(current().unwrap().0.subject(), second.actor);
@@ -89,6 +145,8 @@ mod native {
             assert_eq!(with_metadata(second.actor, 5, || Ok(())), Err(Errno::Auth));
             drop(second_guard);
             assert_eq!(current(), Err(SvcError::Unauthorized));
+            assert_eq!(with_registration(first_token, || ()), Err(SvcError::Unauthorized),
+                       "a registry token alone does not create a foreground");
             EPOCH.store(17, Ordering::Release);
             cpu::SLOT.store(3, Ordering::Relaxed);
             let migrated = activate(first_token).unwrap();
@@ -100,6 +158,9 @@ mod native {
             cpu::SLOT.store(2, Ordering::Relaxed);
             assert!(!ledger_context(), "CPU2 is not implicit owner authority");
             assert_eq!(with_metadata(first.actor, 5, || Ok(())), Err(Errno::Auth));
+            parallel::clear_parent_root(first.actor, fixed_tables::Root(first.actor));
+            assert_eq!(current(), Err(SvcError::Unauthorized),
+                       "parent root cleanup releases its short foreground before scheduler removal");
         }
     }
 }

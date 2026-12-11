@@ -1,0 +1,361 @@
+{
+  "schema_version": 1,
+  "source_commit": "7aec86a5794fa1e9c80a0307c3f6811c91ac48fb",
+  "source_tree": "1a8177981db246d79bfffde505d6690ead79464a",
+  "run_id": 48464188053,
+  "run_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48464188053",
+  "final_run_conclusion": "success",
+  "final_run_attempt": 2,
+  "evidence_status": "BOUNDED_NATIVE_CASES_PASS_WITH_RETAINED_BOOT_FAILURE",
+  "production_acceptance": false,
+  "native_ready": false,
+  "browser_execution": "NOT_RUN",
+  "formal_gate_status_changed": false,
+  "host_job": 148871861473,
+  "host_job_run_attempt": 1,
+  "host_job_conclusion": "success",
+  "host_artifact": {
+    "id": 16362123600,
+    "path": "7aec86a5-host.zip",
+    "sha256": "002904db1b0827eca2f9a78cda0b53704d4fd786ad7448419faf677a7f291406"
+  },
+  "suites": {
+    "kernel-core.log": {
+      "passed": 1253,
+      "failed": 0,
+      "ignored": 1,
+      "sha256": "bdea1a579ae184abf20bda69dfd7e1f7fcb233d127a1b869a2643ddaf3a5ac4a"
+    },
+    "posix.log": {
+      "passed": 551,
+      "failed": 0,
+      "ignored": 0,
+      "sha256": "df5768d94f6da6bbb92faf2d43c9885c41b0f701ac02d4c67e282315e7ca35d6"
+    },
+    "native-methods.log": {
+      "python_top_level_tests": 61,
+      "result": "PASS",
+      "sha256": "8ff29899f07544719106c08decb0ddd4e93aabf4169f3569b8a541e67db7b264",
+      "note": "Includes actual 9-case native JIT Rust harness; not added again to the top-level count."
+    }
+  },
+  "rustfmt_patch_bytes": 0,
+  "jit_attempt1": {
+    "job_id": 148871862043,
+    "run_attempt": 1,
+    "artifact_id": 16361938988,
+    "artifact_sha256": "47b614e7d5026cc45862f1a35aa7cee8ab531f11d189d8f5d0bbc6ddd95cba25",
+    "artifact_bytes": 42716642,
+    "result": "FAIL",
+    "report_path": "7aec86a5-jit-attempt1-summary.json",
+    "actual_kernel_build": "PASS",
+    "guest_execution": true,
+    "owner_workload_entered": false,
+    "raw_reports": {
+      "path": "7aec86a5-jit-attempt1-reports.zip",
+      "bytes": 166125,
+      "sha256": "b3cc51fe7fc2d3e9b0ee816a47dcf79ff83a2d8f9b32ab024ff2131d7c2bbc2a"
+    },
+    "scope": "bounded static fixture; not full Chromium runtime",
+    "failure": "guest reported a startup failure before Linux retirement",
+    "failure_stage": "SIGNED_RESIDENT_BOOT_RECONCILE_BEFORE_OWNER_ENTRY",
+    "boot_observation": {
+      "finished_ns": 3261807024,
+      "deadline_ns": 3250179760,
+      "overrun_ns": 11627264,
+      "linux_report_all_zero": true,
+      "jit_report_all_zero": true,
+      "jit_error_recorded": false
+    },
+    "independent_observation_review": "CONFIRMED_BOOT_FAILURE_BEFORE_OWNER_ENTRY",
+    "interpretation": "Preserved failure. The successful same-source rerun is not proof of boot stability or a reason to erase this attempt."
+  },
+  "jit_attempt2": {
+    "job_id": 148875143235,
+    "run_attempt": 2,
+    "artifact_id": 16363632323,
+    "artifact_sha256": "15cd183a5c6c2838d587501f5b881b2dd0b89a0f6ce2c2f18361ebc4d1e89535",
+    "artifact_bytes": 42706253,
+    "result": "PASS",
+    "report_path": "7aec86a5-jit-attempt2-summary.json",
+    "actual_kernel_build": "PASS",
+    "guest_execution": true,
+    "owner_workload_entered": true,
+    "raw_reports": {
+      "path": "7aec86a5-jit-attempt2-reports.zip",
+      "bytes": 170861,
+      "sha256": "4c5d94b2b8eb49e34516a7301054d0de65c1c79d110a0512df92e91b91254224"
+    },
+    "scope": "bounded static fixture; not full Chromium runtime",
+    "exit_code": 0,
+    "independent_report_recheck": "PASS",
+    "protected_report": {
+      "status": "PASS",
+      "magic": 4853007158256747313,
+      "version": 1,
+      "state": 4,
+      "task_id": 258,
+      "generation": 1,
+      "syscalls": 4,
+      "faults": 1,
+      "pending_resumes": 2,
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "request_id": 3
+    },
+    "native_reports": {
+      "jit": {
+        "status": "PASS",
+        "magic": 4853007149549498673,
+        "version": 1,
+        "begin_completed": 2,
+        "end_completed": 2,
+        "registered": 1,
+        "retire_complete": 0,
+        "cache_clean_pages": 2,
+        "pte_breaks": 3,
+        "execution_seen_mask": 4,
+        "last_publication_ack_mask": 4,
+        "content_generation": 2,
+        "pending_request": 0,
+        "last_completed_request": 9,
+        "retained_retire_request": 0,
+        "live_explicit_refs": 0,
+        "vm_physically_retired": 1
+      }
+    },
+    "native_observations": {
+      "jit_last_error": {
+        "recorded": true,
+        "authoritative": false,
+        "static_bytes": 72,
+        "selection": "LAST_VM_JIT_ERROR",
+        "errno_domain": "CYXIA_NATIVE_RPC",
+        "magic": 4853007149464760625,
+        "request_id": 7,
+        "session_id": 1,
+        "wire_command": 4,
+        "stage": 10,
+        "native_errno": -13,
+        "started_ns": 9383603184,
+        "finished_ns": 9384404864,
+        "deadline_ns": 9384748839,
+        "elapsed_ns": 801680,
+        "counter_regressed": false,
+        "stage_name": "advance"
+      }
+    }
+  },
+  "runtime_fork": {
+    "job_id": 148871861871,
+    "run_attempt": 1,
+    "artifact_id": 16363381346,
+    "artifact_sha256": "79bc9371e9ef875654f172641973e4c5da6e17a3b6f808e8705f56ac6507ead4",
+    "artifact_bytes": 42700600,
+    "result": "PASS",
+    "report_path": "7aec86a5-runtime-fork-summary.json",
+    "actual_kernel_build": "PASS",
+    "guest_execution": true,
+    "owner_workload_entered": true,
+    "raw_reports": {
+      "path": "7aec86a5-runtime-fork-reports.zip",
+      "bytes": 171422,
+      "sha256": "5d1ec062cecbd4ddeeffa2fde2e2797d1e3e779877315224f3fa13b87c48b7e5"
+    },
+    "scope": "bounded static fixture; not full Chromium runtime",
+    "exit_code": 0,
+    "independent_report_recheck": "PASS",
+    "protected_report": {
+      "status": "PASS",
+      "magic": 4853007158256747313,
+      "version": 1,
+      "state": 4,
+      "task_id": 258,
+      "generation": 1,
+      "syscalls": 1,
+      "faults": 0,
+      "pending_resumes": 0,
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "request_id": 0
+    },
+    "native_reports": {
+      "runtime": {
+        "status": "PASS",
+        "magic": 4853007184110179377,
+        "version": 1,
+        "state": 4,
+        "launches": 1,
+        "clones": 0,
+        "execs": 0,
+        "child_entries": 7,
+        "futex_waits": 0,
+        "futex_woken": 0,
+        "bytes_read": 1,
+        "bytes_written": 1,
+        "retired_children": 1,
+        "live_ofd_refs": 0,
+        "pending_waits": 0,
+        "clear_tid_stores": 0,
+        "identity_rejects": 0
+      }
+    },
+    "native_observations": {}
+  },
+  "runtime_thread": {
+    "job_id": 148871861902,
+    "run_attempt": 1,
+    "artifact_id": 16363620642,
+    "artifact_sha256": "841b861aab943afe4d8a20ea0387aee9c88023f46c3c1f53d18a93520052a79a",
+    "artifact_bytes": 42705579,
+    "result": "PASS",
+    "report_path": "7aec86a5-runtime-thread-summary.json",
+    "actual_kernel_build": "PASS",
+    "guest_execution": true,
+    "owner_workload_entered": true,
+    "raw_reports": {
+      "path": "7aec86a5-runtime-thread-reports.zip",
+      "bytes": 170154,
+      "sha256": "57f85304cbf5811f271e6743c05dca99d7556fb9e39bd397548ddd821f3a9527"
+    },
+    "scope": "bounded static fixture; not full Chromium runtime",
+    "exit_code": 0,
+    "independent_report_recheck": "PASS",
+    "protected_report": {
+      "status": "PASS",
+      "magic": 4853007158256747313,
+      "version": 1,
+      "state": 4,
+      "task_id": 258,
+      "generation": 1,
+      "syscalls": 1,
+      "faults": 0,
+      "pending_resumes": 0,
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "request_id": 1
+    },
+    "native_reports": {
+      "runtime": {
+        "status": "PASS",
+        "magic": 4853007184110179377,
+        "version": 1,
+        "state": 4,
+        "launches": 0,
+        "clones": 1,
+        "execs": 1,
+        "child_entries": 5,
+        "futex_waits": 1,
+        "futex_woken": 1,
+        "bytes_read": 0,
+        "bytes_written": 0,
+        "retired_children": 1,
+        "live_ofd_refs": 0,
+        "pending_waits": 0,
+        "clear_tid_stores": 1,
+        "identity_rejects": 0
+      }
+    },
+    "native_observations": {}
+  },
+  "first_attempt_jobs": [
+    {
+      "id": 148871861473,
+      "name": "host-contracts",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "started_at": "2026-12-10T03:25:05Z",
+      "completed_at": "2026-12-10T03:27:05Z"
+    },
+    {
+      "id": 148871861871,
+      "name": "native-executors (runtime-fork)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "started_at": "2026-12-10T03:25:05Z",
+      "completed_at": "2026-12-10T03:30:33Z"
+    },
+    {
+      "id": 148871861902,
+      "name": "native-executors (runtime-thread)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "started_at": "2026-12-10T03:25:05Z",
+      "completed_at": "2026-12-10T03:30:27Z"
+    },
+    {
+      "id": 148871862043,
+      "name": "native-executors (jit)",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "started_at": "2026-12-10T03:25:05Z",
+      "completed_at": "2026-12-10T03:29:10Z"
+    }
+  ],
+  "latest_job_listing": [
+    {
+      "id": 148875143235,
+      "name": "native-executors (jit)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 148875144274,
+      "name": "native-executors (runtime-thread)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 148875145161,
+      "name": "host-contracts",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 148875150825,
+      "name": "native-executors (runtime-fork)",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "retry_scope": "Only the failed JIT job was rerun. Host, fork and thread retain their attempt-1 artifacts; success rows copied by GitHub into the latest job listing are not new executions.",
+  "foundation": {
+    "run_id": 48464188026,
+    "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48464188026",
+    "jobs": [
+      {
+        "id": 148871861239,
+        "name": "native-window",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 148871861619,
+        "name": "source-and-host",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 148871861771,
+        "name": "native-build",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "limitations": [
+    "Static self-contained signed ELF only; no PT_INTERP, PT_DYNAMIC or PT_TLS runtime closure.",
+    "Two actual native contexts, one non-reusable child slot, current serialized same-address-space execution.",
+    "JIT observed execution and publication ACK mask 4 (CPU2 only), not simultaneous multi-target stop/ACK proof.",
+    "Published V8 opaque stack/callback reference retirement remains retained; complete process physical retirement is verified.",
+    "Dynamic fork/COW, arbitrary executable bundles, generic file/socket inheritance and real content_shell/V8 were not executed.",
+    "One startup reconciliation deadline failure is retained; the retry does not establish startup or end-to-end performance stability."
+  ]
+}

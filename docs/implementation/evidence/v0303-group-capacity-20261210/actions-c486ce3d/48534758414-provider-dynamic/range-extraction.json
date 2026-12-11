@@ -1,0 +1,178 @@
+{
+  "archive_bytes": 43586546,
+  "root": "/workspace/scratch/a1c55827eee0/ci-triage-48534758414-provider-dynamic",
+  "full_archive_downloaded": false,
+  "files": [
+    {
+      "path": "failure-disks.json",
+      "compressed_bytes": 208,
+      "bytes": 529,
+      "offset": 0,
+      "method": 8,
+      "crc32": 3799189092,
+      "sha256": "f06f8127339d04007a718270188e0d260a522ac8e5ff2c83e9318926f8faa91b"
+    },
+    {
+      "path": "tools/driver.log",
+      "compressed_bytes": 3664,
+      "bytes": 15153,
+      "offset": 272,
+      "method": 8,
+      "crc32": 3501331801,
+      "sha256": "78d2999a523c93dd87b7a0206cf0bff5ac254ae7bf44032f3da4220625feafe3"
+    },
+    {
+      "path": "tools/source.txt",
+      "compressed_bytes": 62,
+      "bytes": 82,
+      "offset": 42576355,
+      "method": 8,
+      "crc32": 572935285,
+      "sha256": "f5608efd97f030392018124943177a76f5077dc9dd3ebaff5b6d55f6ebbf3a94"
+    },
+    {
+      "path": "trial/fixture/prepare.json",
+      "compressed_bytes": 5840,
+      "bytes": 22927,
+      "offset": 42588804,
+      "method": 8,
+      "crc32": 1421598531,
+      "sha256": "0fca0b7571f123535e99067f95fe3cd506dd3a8dc3739c6d19d2ff696cf2b5dd"
+    },
+    {
+      "path": "trial/guest/diagnostic.bin",
+      "compressed_bytes": 6,
+      "bytes": 72,
+      "offset": 42605474,
+      "method": 8,
+      "crc32": 264420178,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "trial/guest/native-jit-diagnostic.bin",
+      "compressed_bytes": 6,
+      "bytes": 72,
+      "offset": 42616314,
+      "method": 8,
+      "crc32": 264420178,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "trial/guest/native-jit.bin",
+      "compressed_bytes": 6,
+      "bytes": 128,
+      "offset": 42616403,
+      "method": 8,
+      "crc32": 3265854109,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "trial/guest/native-runtime-admission-diagnostic.bin",
+      "compressed_bytes": 6,
+      "bytes": 72,
+      "offset": 42616481,
+      "method": 8,
+      "crc32": 264420178,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "trial/guest/native-runtime.bin",
+      "compressed_bytes": 6,
+      "bytes": 128,
+      "offset": 42616584,
+      "method": 8,
+      "crc32": 3265854109,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "trial/guest/report-latest.bin",
+      "compressed_bytes": 6,
+      "bytes": 96,
+      "offset": 42616741,
+      "method": 8,
+      "crc32": 3136578990,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "trial/guest/qmp.jsonl",
+      "compressed_bytes": 4456,
+      "bytes": 97218,
+      "offset": 42616822,
+      "method": 8,
+      "crc32": 370768339,
+      "sha256": "cb16d84b575ac43e48161684f493f5d87e8c526e1f2824c8862b5f46b2065cb5"
+    },
+    {
+      "path": "trial/guest/report.bin",
+      "compressed_bytes": 6,
+      "bytes": 96,
+      "offset": 42621345,
+      "method": 8,
+      "crc32": 3136578990,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "trial/guest/run.json",
+      "compressed_bytes": 5550,
+      "bytes": 17133,
+      "offset": 42621419,
+      "method": 8,
+      "crc32": 3436580719,
+      "sha256": "e3580f1f8838f1d59e36d9358d71f334a58e792d85aa58ecbe919d486e36bff1"
+    },
+    {
+      "path": "trial/guest/serial.bin",
+      "compressed_bytes": 767,
+      "bytes": 1576,
+      "offset": 42627035,
+      "method": 8,
+      "crc32": 2348395140,
+      "sha256": "ff025d9efc692c46b5d801fda3c12b5785b7911e8244b50dfe2c4c6794dbed09"
+    },
+    {
+      "path": "trial/guest/serial.txt",
+      "compressed_bytes": 483,
+      "bytes": 982,
+      "offset": 42627870,
+      "method": 8,
+      "crc32": 1040562990,
+      "sha256": "65328a1d4311c556d8d8308369644d4797a65297b6970ada3f6cb80fcf342bda"
+    },
+    {
+      "path": "trial/guest/unmap-diagnostic.bin",
+      "compressed_bytes": 7,
+      "bytes": 320,
+      "offset": 42628884,
+      "method": 8,
+      "crc32": 2915522381,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "trial/guest.log",
+      "compressed_bytes": 82,
+      "bytes": 96,
+      "offset": 42634582,
+      "method": 8,
+      "crc32": 2528182264,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "trial/source-inputs.json",
+      "compressed_bytes": 148812,
+      "bytes": 379572,
+      "offset": 43422185,
+      "method": 8,
+      "crc32": 4203009198,
+      "sha256": "d20a1675cdd66a654504242f60e09cb30f6350815e18c6834429d6443d16e3a1"
+    },
+    {
+      "path": "trial/summary.json",
+      "compressed_bytes": 3664,
+      "bytes": 15153,
+      "offset": 43571067,
+      "method": 8,
+      "crc32": 3501331801,
+      "sha256": "78d2999a523c93dd87b7a0206cf0bff5ac254ae7bf44032f3da4220625feafe3"
+    }
+  ]
+}

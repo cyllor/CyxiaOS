@@ -74,6 +74,193 @@ fn observe_path(root: u64, middle: u64, leaf: u64) -> Path {
 }
 """
 
+# Frozen c486ce3 validator: differential checks below run this and the current
+# production validator over the same real Tables/Ledger state. The only added
+# instrumentation counts calls; no descriptor read or validation is replaced.
+LEGACY_TREE_VALIDATOR = r'''
+impl Tables<'_> {
+    fn review_legacy_validate_tree(&self) -> Result<(), SvcError> {
+        self.active()?;
+        if self.nodes.iter().flatten().any(|node| !self.key_valid(node.key)) {
+            return Err(SvcError::Conflict);
+        }
+        let mut reached = 0;
+        for root in self.root_slots() {
+            let Some(parent) = self.middle(root)? else { continue; };
+            reached += 1;
+            for middle in 0..ENTRIES as u16 {
+                let key = Key::Leaf { root, middle };
+                if !self.key_valid(key) {
+                    if read_table(parent.address, middle as usize)? != 0 || self.find(key)?.is_some() {
+                        return Err(SvcError::Conflict);
+                    }
+                } else if self.leaf_frame(root, middle, parent)?.is_some() {
+                    reached += 1;
+                }
+            }
+        }
+        if reached != self.nodes.iter().flatten().count() { return Err(SvcError::Conflict); }
+        Ok(())
+    }
+}
+static REVIEW_FIND_CALLS: AtomicUsize = AtomicUsize::new(0);
+static REVIEW_ROOT_READS: AtomicUsize = AtomicUsize::new(0);
+'''
+
+TREE_VALIDATION_CASES = r'''
+#[cfg(test)]
+mod tree_validation_regression {
+    use super::*;
+
+    fn measured(t: &Tables, legacy: bool) -> (usize, usize) {
+        REVIEW_FIND_CALLS.store(0, Ordering::Relaxed);
+        REVIEW_ROOT_READS.store(0, Ordering::Relaxed);
+        if legacy { t.review_legacy_validate_tree() } else { t.validate_tree() }.unwrap();
+        (REVIEW_FIND_CALLS.load(Ordering::Relaxed), REVIEW_ROOT_READS.load(Ordering::Relaxed))
+    }
+    fn rejected_by_both(t: &Tables, case: &str) {
+        let old = t.review_legacy_validate_tree();
+        let current = t.validate_tree();
+        assert!(old.is_err(), "legacy validator must actually reject {case}");
+        assert_eq!(current, old, "same exact refusal for {case}");
+    }
+    fn middle_slot(t: &Tables, root: u16) -> usize {
+        t.nodes.iter().position(|n| n.as_ref().is_some_and(|n| n.key == Key::Middle { root })).unwrap()
+    }
+    fn leaf_slot(t: &Tables, root: u16, middle: u16) -> usize {
+        t.nodes.iter().position(|n| n.as_ref().is_some_and(|n| n.key == Key::Leaf { root, middle })).unwrap()
+    }
+
+    #[test]
+    fn empty_browser_tree_bounds_node_lookups() {
+        fixture_at(BASE, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+            let inventory = ledger.inventory().unwrap();
+            let mut t = empty(space, ledger, budget, account);
+            let old = measured(&t, true);
+            let current = measured(&t, false);
+            assert_eq!(old, (256, 256));
+            assert_eq!(current, (0, 256), "empty roots must not each search sparse nodes");
+            assert_eq!(ledger.inventory().unwrap(), inventory);
+            t.retire(ledger, budget).unwrap();
+        });
+    }
+
+    #[test]
+    fn sparse_browser_tree_bounds_lookups_by_registered_nodes() {
+        fixture_at(BASE, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+            let inventory = ledger.inventory().unwrap();
+            let mut t = empty(space, ledger, budget, account);
+            let last = space.layout.anonymous.unwrap().pages() - 1;
+            for page in [0, 512, 1 << 18, last] { grow(&mut t, ledger, budget, page, 1).unwrap(); }
+            let old = measured(&t, true);
+            let current = measured(&t, false);
+            assert_eq!(old, (256 + 3 * 512, 256));
+            assert_eq!(current, (3 + 2 * 4, 256 + 3 + 4),
+                "lookup count depends on the three middles/four leaves, not empty slots");
+            assert_eq!(t.validate_leaves(|_| Ok(0)), Ok(()));
+            t.retire(ledger, budget).unwrap();
+            assert_eq!(ledger.inventory().unwrap(), inventory);
+        });
+    }
+
+    #[test]
+    fn old_and_new_reject_exact_invalid_tree_states() {
+        fixture_at(BASE, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+            let inventory = ledger.inventory().unwrap();
+            let mut t = empty(space, ledger, budget, account);
+            for page in [0, 512, 1 << 18] { grow(&mut t, ledger, budget, page, 1).unwrap(); }
+            let root = (BASE >> 30) as u16;
+            let m0 = middle_slot(&t, root); let m1 = middle_slot(&t, root + 1);
+            let l0 = leaf_slot(&t, root, 0); let l1 = leaf_slot(&t, root, 1);
+            let parent = t.nodes[m0].as_ref().unwrap().frame;
+            let other_parent = t.nodes[m1].as_ref().unwrap().frame;
+            let leaf = t.nodes[l0].as_ref().unwrap().frame;
+            assert_eq!(t.review_legacy_validate_tree(), Ok(()));
+            assert_eq!(t.validate_tree(), Ok(()));
+
+            set_word(t.root, root as usize + 2, 0x123003);
+            rejected_by_both(&t, "unregistered root link");
+            set_word(t.root, root as usize + 2, 0);
+            let root_word = word(t.root, root as usize);
+            for bad in [0, root_word ^ 1, root_word | (1 << 53)] {
+                set_word(t.root, root as usize, bad);
+                rejected_by_both(&t, "missing or malformed registered root descriptor");
+            }
+            set_word(t.root, root as usize, root_word);
+
+            set_word(parent.address, 2, leaf.address | 3);
+            rejected_by_both(&t, "unregistered nonzero middle link");
+            set_word(parent.address, 2, 0);
+            let leaf_word = word(parent.address, 0);
+            for bad in [0, leaf_word ^ 1, leaf_word | (1 << 53)] {
+                set_word(parent.address, 0, bad);
+                rejected_by_both(&t, "missing or malformed registered leaf descriptor");
+            }
+            set_word(parent.address, 0, leaf_word);
+
+            // Preserve the global number of links while moving one across
+            // parents. Per-parent coverage and exact link checks must reject.
+            set_word(parent.address, 0, 0);
+            set_word(other_parent.address, 2, leaf_word);
+            rejected_by_both(&t, "same total but wrong parent");
+            set_word(other_parent.address, 2, 0);
+            set_word(parent.address, 0, leaf_word);
+
+            let middle_key = t.nodes[m1].as_ref().unwrap().key;
+            t.nodes[m1].as_mut().unwrap().key = Key::Middle { root };
+            rejected_by_both(&t, "duplicate middle key");
+            t.nodes[m1].as_mut().unwrap().key = Key::Middle { root: 512 };
+            rejected_by_both(&t, "out-of-range middle key");
+            t.nodes[m1].as_mut().unwrap().key = middle_key;
+            let leaf_key = t.nodes[l1].as_ref().unwrap().key;
+            t.nodes[l1].as_mut().unwrap().key = Key::Leaf { root, middle: 0 };
+            rejected_by_both(&t, "duplicate leaf key");
+            t.nodes[l1].as_mut().unwrap().key = Key::Leaf { root, middle: 512 };
+            rejected_by_both(&t, "out-of-range leaf key");
+            t.nodes[l1].as_mut().unwrap().key = leaf_key;
+
+            let detached = t.nodes[m0].take();
+            rejected_by_both(&t, "orphan leaf without its registered middle");
+            t.nodes[m0] = detached;
+            let middle_parent = t.nodes[m0].as_ref().unwrap().parent;
+            t.nodes[m0].as_mut().unwrap().parent = Parent::Root { root: t.root + PAGE as u64, index: root };
+            rejected_by_both(&t, "wrong root parent");
+            t.nodes[m0].as_mut().unwrap().parent = middle_parent;
+            let leaf_parent = t.nodes[l0].as_ref().unwrap().parent;
+            t.nodes[l0].as_mut().unwrap().parent = Parent::Managed { frame: parent, index: 1 };
+            rejected_by_both(&t, "wrong parent index");
+            t.nodes[l0].as_mut().unwrap().parent = Parent::Root { root: t.root, index: root };
+            rejected_by_both(&t, "wrong parent level");
+            t.nodes[l0].as_mut().unwrap().parent = Parent::Managed {
+                frame: Frame { handle: other_parent.handle, address: parent.address }, index: 0 };
+            rejected_by_both(&t, "same parent address with a different canonical handle");
+            t.nodes[l0].as_mut().unwrap().parent = leaf_parent;
+
+            t.nodes[l0].as_mut().unwrap().frame = parent;
+            set_word(parent.address, 0, parent.address | 3);
+            rejected_by_both(&t, "leaf reuses its parent frame");
+            t.nodes[l0].as_mut().unwrap().frame = leaf;
+            set_word(parent.address, 0, leaf_word);
+            for frame in [parent, leaf] {
+                set_alias(frame.address, frame.address | DIRECT_FLAGS);
+                rejected_by_both(&t, "writable table alias");
+                set_alias(frame.address, frame.address | TABLE_RO_FLAGS);
+            }
+            t.state = State::Retired;
+            rejected_by_both(&t, "retired owner");
+            t.state = State::Published;
+            let binding = t.binding;
+            t.binding = OwnerBinding::new(space.actor, OWNER, space.root(), u16::from(space.asid), 56).unwrap();
+            rejected_by_both(&t, "owner ASID generation mismatch");
+            t.binding = binding;
+            assert_eq!(t.validate_leaves(|_| Ok(0)), Ok(()));
+            t.retire(ledger, budget).unwrap();
+            assert_eq!(ledger.inventory().unwrap(), inventory);
+        });
+    }
+}
+'''
+
 
 def digest(value):
     return hashlib.sha256(value).hexdigest()
@@ -82,7 +269,8 @@ def digest(value):
 def input_hashes():
     files = [TABLES, WINDOW, WINDOW_PATH, MAINTENANCE, MAINTENANCE_ARCH, MAINTENANCE_ASM,
              COPY_WINDOW, ALIASES, SMP, FIXED, FILE_OWNER, TRAP, RESIDENT,
-             NATIVE, SERVICES, BUSINESS, TEMPLATE, Path(__file__),
+             NATIVE, TABLES.parent / "pool.rs", NATIVE.parent / "task_services/root_provenance.rs",
+             SERVICES, BUSINESS, TEMPLATE, Path(__file__),
              Path(__file__).with_name("test_chromium_native_vm.py"), ROOT / "Cargo.toml",
              ROOT / "Cargo.lock", ROOT / "rust-toolchain.toml",
              ROOT / "crates/arch-aarch64/src/entry.S", ROOT / "crates/arch-aarch64/src/vectors.S"]
@@ -114,6 +302,8 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
             *(declaration(services, name).replace("pub(in super::super) ", "")
               for name in ("GROUP_CPU", "OWNER_ASID")),
             *(declaration(native, name) for name in ("DIRECT_FLAGS", "MAX_PAGES")),
+            declaration(native, "TABLE_PATH_SLOTS"),
+            declaration(native, "CAPACITY_PROFILE"), declaration(native, "REGION_SLOTS"),
         ]),
         "// ACTUAL_PARENT_LAYOUTS": "\n".join([
             page, block(smp, "impl Page {"),
@@ -167,6 +357,16 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
         "// ACTUAL_EXECUTION_RETURN_HANDLER": block(trap, "pub(super) fn handle_return("),
         "// ACTUAL_FRAME": block(native, "struct Frame {", True),
         "// ACTUAL_FRAME_FOR": block(native, "fn frame_for("),
+        "// ACTUAL_MANAGED": block(native, "fn managed<"),
+        "// ACTUAL_POOL_KEYS": "\n".join([
+            declaration((TABLES.parent / "pool.rs").read_text(), "TABLE_ACCOUNTS"),
+            block((TABLES.parent / "pool.rs").read_text(), "pub(in super::super) struct AddressSpaceKey", True),
+            block((TABLES.parent / "pool.rs").read_text(), "impl AddressSpaceKey"),
+            # Slot minting is a host fixture seam; the key type stays exact.
+            "pub(super) fn fixture_key_at(slot: u16) -> AddressSpaceKey { AddressSpaceKey { slot, generation: 1 } }",
+        ]).replace("pub(in super::super)", "pub(super)"),
+        "// ACTUAL_ROOT_PROVENANCE": '#[path = ' + json.dumps(str(NATIVE.parent / "task_services/root_provenance.rs")) + ']\nmod root_provenance;\nuse root_provenance::RootProvenance;',
+        "// ACTUAL_VM_SERVICE_ERROR": block(services, "fn vm_service_error("),
         "// ACTUAL_WINDOW_CONSTANTS": "\n".join(
             declaration(window, name) for name in ("PAGE_MASK", "ENTRIES", "NON_GLOBAL", "DAIF_MASK", "TCR_A1")),
         "// ACTUAL_WINDOW_HELPERS_AND_ENTRY": "\n".join([
@@ -179,7 +379,9 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
         "// ACTUAL_WINDOW_STATIC_FUNCTION_SIGNATURE": block(
             window, "pub(crate) unsafe fn with_static_entry<R>(").split("{", 1)[0].rstrip(),
     }
-    source = TEMPLATE.read_text()
+    source = TEMPLATE.read_text().replace("tables::Tables::prepare(", "prepare_tables(")
+    source = source.replace("Some(stage_fixed(", "Some(stage_provenance(")
+    source = source.replace("space.tables.unwrap()", "space.tables.unwrap().fixed().unwrap()")
     for marker, body in replacements.items():
         if source.count(marker + "\n") != 1:
             raise AssertionError(f"expected unique marker {marker}")
@@ -233,7 +435,7 @@ def build_dependencies(directory):
 
 def execute(directory, dependencies, table_source, filters=(), variant="actual", *,
             extra_source="", compile_only=False, fixed_source=None, alias_source=None,
-            window_path_source=None, production_extra_source="", business_source=None):
+            window_path_source=None, production_extra_source="", business_source=None, features=()):
     directory.mkdir(parents=True, exist_ok=True)
     rustc, environment, libraries, metadata = dependencies
     module = directory / "actual_tables.rs"
@@ -258,6 +460,8 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
                "--cfg", "cyxia_business_package", "--cfg", "cyxia_business_task_services",
                "--cfg", "cyxia_file_owner_package", "--cfg", 'feature="smp-selftest"',
                "--cfg", 'feature="v020-el1-kaslr"', "--cfg", 'feature="v0303-control-table-trial"']
+    for feature in features:
+        command += ["--cfg", f'feature="{feature}"']
     for dependency in sorted({p.parent for p in libraries.values()}):
         command += ["-L", "dependency=" + str(dependency)]
     for name, library in sorted(libraries.items()):
@@ -273,6 +477,18 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     all_scopes = {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs",
                   "window_predicates", "window_path", "fixed_retry_enter", "aliases", "control"}
     scoped_tests = {
+        "production::actual_legacy_registry_":
+            {"fixed_tables", "static_proofs", "fixed_retry_enter", "aliases"},
+        "production::header_zero_owned_uses_no_allocator_capacity_and_nonzero_still_reserves": {"ledger"},
+        "production::tables::shared_node_regression::":
+            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
+        **{"production::tables::tree_validation_regression::" + name:
+           {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"}
+           for name in ("empty_browser_tree_bounds_node_lookups",
+                        "sparse_browser_tree_bounds_lookups_by_registered_nodes",
+                        "old_and_new_reject_exact_invalid_tree_states")},
+        "production::expanded_tables_keep_real_group_limit_and_bounded_reclamation":
+            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
         "production::retire_records_parent_unlink_and_asid_before_each_physical_reclaim":
             all_scopes - {"window_path", "fixed_retry_enter"},
         "production::actual_pin_is_held_inside_window_and_released_after_both_results":
@@ -371,6 +587,242 @@ class ChromiumPageTableTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temporary.cleanup()
 
+    def test_actual_legacy_entry_registry_busy_is_unentered_and_retryable(self):
+        result = execute(self.folder / "legacy-registry-busy", self.dependencies, TABLES.read_text(),
+                         ("production::actual_legacy_registry_",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("3 passed; 0 failed", result.stdout)
+
+    def test_negative_control_legacy_registry_refusal_is_not_entry_authority(self):
+        source = BUSINESS.read_text()
+        entry = block(source, "fn enter_tracked(")
+        legacy = entry[entry.index("    if legacy {"):entry.index("    if !is_live_epoch(tables.epoch())")]
+        for name, original, replacement in (
+            ("busy-authorizes", "Err(SvcError::Busy) => return None,", "Err(SvcError::Busy) => {},"),
+            ("all-errors-retry", "Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),",
+             "Ok(Some(_)) => fatal(BUSINESS_FAULT), Err(_) => return None,"),
+            ("registered-fallback", "Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),",
+             "Ok(Some(_)) => {}, Err(_) => fatal(BUSINESS_FAULT),"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(legacy.count(original), 1)
+                mutant = source.replace(legacy, legacy.replace(original, replacement), 1)
+                result = execute(self.folder / ("negative-legacy-registry-" + name), self.dependencies,
+                    TABLES.read_text(), ("production::actual_legacy_registry_",),
+                    "negative-legacy-registry-" + name, business_source=mutant)
+                self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+                self.assertIn("FAILED", result.stdout)
+
+    def test_shared_owner_nodes_preserve_foreign_rows_and_staged_custody(self):
+        cases = r'''
+#[cfg(test)]
+mod shared_node_regression {
+    use super::*;
+    #[derive(Clone, Copy)] enum Failure { None, Capacity, Zero(usize), Window }
+    fn rows(nodes: &Nodes, owner: pool::AddressSpaceKey) -> Vec<(usize, Handle)> {
+        nodes.rows.iter().enumerate().filter_map(|(slot, row)| {
+            (row.owner == Some(owner)).then(|| (slot, row.node.as_ref().unwrap().frame.handle))
+        }).collect()
+    }
+    fn exercise(failure: Failure) { fixture(|space, ledger, _, _| {
+        let initial = ledger.inventory().unwrap(); let region = space.layout.anonymous.unwrap();
+        let child_actor = Identity { id: BUSINESS_THREAD_ID_BASE + 3, generation: 7 };
+        let mut shared_budget = TableBudget::new(GROUP, 128, [
+            SubjectLimit { subject: SUBJECT, limit: 123, fixed: 5 },
+            SubjectLimit { subject: child_actor, limit: 5, fixed: 5 },
+        ]).unwrap();
+        let budget = &mut shared_budget; let account = budget.account(SUBJECT).unwrap();
+        let parent_binding = vm_binding(space, OWNER); let parent_key = pool::fixture_key(space);
+        let mut parent_header = Header::prepare(space, parent_binding, region, budget, account, ledger).unwrap();
+        // Both fixed roots use the real HIGH+PA backing seam so production
+        // RootProvenance reads exactly the bytes written through the window.
+        let mut child_space = Space { actor: child_actor, backing: backing(2), asid: 0xB3, tables: None, ..space };
+        let child_fixed = fixed_tables::Binding { actor: child_actor, epoch: 7, slot: 3, asid: 0xB3 };
+        child_space.tables = Some(stage_provenance(child_space.backing, child_fixed, ledger));
+        let child_owner = Owner { slot: child_actor.id as u32, generation: child_actor.generation };
+        let child_binding = vm_binding(child_space, child_owner);
+        owner_context::install(child_binding, GROUP_CPU);
+        let child_account = budget.account(child_actor).unwrap(); let child_key = pool::fixture_key_at(1);
+        let mut child_header = Header::prepare(child_space, child_binding, region, budget, child_account, ledger).unwrap();
+        // Move the existing unused allowance exactly as fork_start does.
+        budget.ensure_available(child_account, 2, [0; 2]).unwrap();
+        let mut storage = Box::<Nodes>::new_uninit();
+        unsafe { Nodes::initialize(storage.as_mut_ptr()); }
+        let mut nodes = unsafe { storage.assume_init() };
+        EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+        SLOT.store(GROUP_CPU, Ordering::Relaxed); owner_context::activate(parent_binding, GROUP_CPU);
+        {
+            let mut parent = Tables::view(&mut parent_header, &mut nodes, parent_key, [0; 2]);
+            let leaves = if matches!(failure, Failure::Capacity) { NODES - 1 } else { 1 };
+            for leaf in 0..leaves { grow(&mut parent, ledger, budget, leaf as u64 * 512, 1).unwrap(); }
+        }
+        let parent_rows = rows(&nodes, parent_key); assert_eq!(parent_rows[0].0, 0);
+        let parent_root = root(space, BASE); let before = ledger.inventory().unwrap();
+        let parent_usage = budget.snapshot(account).unwrap(); let child_usage = budget.snapshot(child_account).unwrap();
+        owner_context::activate(child_binding, GROUP_CPU);
+        effects(|e| { e.events.clear(); match failure {
+            Failure::Zero(offset) => e.fail_zero = Some(e.zero_calls + offset),
+            Failure::Window => e.fail_window = Some(e.window_calls + 1), _ => (),
+        }});
+        let data = {
+            let mut child = Tables::view(&mut child_header, &mut nodes, child_key, [0; 2]);
+            let mut admitted = false;
+            let first = child.prepare_range(ledger, budget, 0, 1, 1, || { admitted = true; Ok(()) });
+            let expected = match failure { Failure::Capacity => Some(SvcError::Capacity),
+                Failure::Zero(_) => Some(SvcError::Invalid), Failure::Window => Some(SvcError::Unauthorized),
+                Failure::None => None };
+            if let Some(error) = expected {
+                assert!(matches!(first, Err(actual) if actual == error));
+                assert_eq!(ledger.inventory().unwrap(), before, "failed staging must return every data/table frame");
+                assert_eq!(budget.snapshot(account).unwrap(), parent_usage);
+                assert_eq!(budget.snapshot(child_account).unwrap(), child_usage, "all staged charges must return");
+                assert!(child.nodes.iter().all(Option::is_none)); assert_eq!(root(child_space, BASE), 0);
+                if matches!(failure, Failure::Capacity) {
+                    assert!(!admitted); assert!(events().is_empty()); None
+                } else {
+                    effects(|e| { e.fail_zero = None; e.fail_window = None; });
+                    let retry = child.prepare_range(ledger, budget, 0, 1, 1, || Ok(()));
+                    assert!(retry.is_ok(), "shared child retry error={:?}, inventory={:?}, charge={:?}",
+                        retry.as_ref().err(), ledger.inventory().unwrap(), budget.snapshot(child_account).unwrap());
+                    Some(retry.unwrap()[0].unwrap())
+                }
+            } else {
+                assert!(first.is_ok(), "masked foreign row selected: error={:?}, inventory={:?}, charge={:?}",
+                    first.as_ref().err(), ledger.inventory().unwrap(), budget.snapshot(child_account).unwrap());
+                Some(first.unwrap()[0].unwrap())
+            }
+        };
+        assert_eq!(rows(&nodes, parent_key), parent_rows); assert_eq!(root(space, BASE), parent_root);
+        if let Some(data) = data {
+            let child_rows = rows(&nodes, child_key);
+            assert_eq!(child_rows.iter().map(|row| row.0).collect::<Vec<_>>(), [2, 3]);
+            assert!(child_rows.iter().all(|row| row.1.owner() == child_owner));
+            assert_eq!(budget.snapshot(account).unwrap().dynamic, 2);
+            assert_eq!(budget.snapshot(child_account).unwrap().dynamic, 2);
+            assert_eq!(budget.snapshot(child_account).unwrap().group_dynamic, 4);
+            free_data(ledger, data);
+        }
+        assert_eq!(budget.snapshot(child_account).unwrap().group_limit, 128);
+        assert_eq!(budget.snapshot(child_account).unwrap().delegated, 128);
+        {
+            let mut child = Tables::view(&mut child_header, &mut nodes, child_key, [0; 2]);
+            child.retire(ledger, budget).unwrap();
+        }
+        assert_eq!(rows(&nodes, parent_key), parent_rows, "child retirement must preserve the parent");
+        owner_context::activate(parent_binding, GROUP_CPU);
+        {
+            let mut parent = Tables::view(&mut parent_header, &mut nodes, parent_key, [0; 2]);
+            let mut retired = false;
+            for _ in 0..=NODES / MAX_PAGES { match parent.retire(ledger, budget) {
+                Ok(()) => { retired = true; break; }, Err(SvcError::Busy) => (),
+                Err(error) => panic!("unexpected retirement error: {error:?}"),
+            }}
+            assert!(retired);
+        }
+        assert!(nodes.rows.iter().all(|row| row.owner.is_none() && row.node.is_none()));
+        assert_eq!(ledger.inventory().unwrap(), initial);
+        assert_eq!(budget.snapshot(account).unwrap().group_dynamic, 0);
+    }); }
+    #[test] fn child_preserves_foreign_row_zero_and_uses_global_free_slots() { exercise(Failure::None); }
+    #[test] fn full_shared_nodes_refuse_without_allocating_or_charging() { exercise(Failure::Capacity); }
+    #[test] fn shared_child_staging_failure_returns_all_frames_and_charges_before_retry() {
+        for failure in [Failure::Zero(1), Failure::Zero(2), Failure::Window] { exercise(failure); }
+    }
+}
+'''
+        result = execute(self.folder / "shared-nodes", self.dependencies, TABLES.read_text() + cases,
+                         filters=("production::tables::shared_node_regression::",), variant="actual-shared-owner-nodes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("3 passed; 0 failed", result.stdout)
+
+    def test_header_zero_owned_pages_preserves_real_allocator_and_nonzero_reservations(self):
+        pool = (TABLES.parent / "pool.rs").read_text()
+        start = pool.index("let owned = ", pool.index("fn initialize_header("))
+        end = pool.index("for frame in owned.iter()", start)
+        statement = pool[start:end].strip()
+        probe = r'''
+    struct OwnedPageBinding(Owner);
+    impl OwnedPageBinding { fn frames(&self) -> Owner { self.0 } }
+    fn header_owned_probe(ledger: &mut Ledger<'_>, owned_pages: u16)
+        -> Result<[Option<Frame>; MAX_PAGES], SvcError>
+    {
+        let binding = OwnedPageBinding(OWNER);
+        // The complete production reservation expression is inserted here.
+        ACTUAL_OWNED_STATEMENT
+        Ok(owned)
+    }
+    #[test]
+    fn header_zero_owned_uses_no_allocator_capacity_and_nonzero_still_reserves() {
+        let mut rows = vec![FrameMeta::ZERO; frame_meta_v0199::COUNT];
+        let mut exhausted = ledger(&mut rows, Some(0));
+        let before = exhausted.inventory().unwrap();
+        assert_eq!(exhausted.reserve_batch::<MAX_PAGES>(0, OWNER), Err(SvcError::Invalid));
+        assert!(header_owned_probe(&mut exhausted, 0).unwrap().iter().all(Option::is_none));
+        assert_eq!(exhausted.inventory().unwrap(), before);
+        assert!(matches!(header_owned_probe(&mut exhausted, 1), Err(SvcError::Capacity)));
+        assert_eq!(exhausted.inventory().unwrap(), before);
+        drop(exhausted);
+        rows.fill(FrameMeta::ZERO);
+        let mut available = ledger(&mut rows, Some(2));
+        let first = header_owned_probe(&mut available, 1).unwrap();
+        assert_eq!(first.iter().flatten().count(), 1);
+        let before = available.inventory().unwrap();
+        assert_eq!(before.reserved, 1);
+        assert!(header_owned_probe(&mut available, 0).unwrap().iter().all(Option::is_none));
+        assert_eq!(available.inventory().unwrap(), before);
+        let second = header_owned_probe(&mut available, 1).unwrap();
+        assert_eq!(second.iter().flatten().count(), 1);
+        assert_ne!(first[0].unwrap().handle, second[0].unwrap().handle);
+        assert_eq!(available.inventory().unwrap().reserved, 2);
+    }
+'''.replace("ACTUAL_OWNED_STATEMENT", statement)
+        filters = ("production::header_zero_owned_uses_no_allocator_capacity_and_nonzero_still_reserves",)
+        result = execute(self.folder / "zero-owned", self.dependencies, TABLES.read_text(),
+                         filters=filters, production_extra_source=probe)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed; 0 failed", result.stdout)
+        # Restoring the old unconditional allocator call must expose its real
+        # Invalid result. This negative control changes no production module.
+        negative = probe.replace("if owned_pages == 0", "if false", 1)
+        self.assertNotEqual(negative, probe)
+        result = execute(self.folder / "zero-owned-old-allocation-control", self.dependencies,
+                         TABLES.read_text(), filters=filters, production_extra_source=negative,
+                         variant="negative-control-unconditional-zero-batch")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
+    def test_tree_validation_keeps_exact_rejections_and_bounds_sparse_lookups(self):
+        source = TABLES.read_text()
+        for signature, counter in (
+                ("fn find(&self, key: Key) -> Result<Option<&Node>, SvcError> {", "REVIEW_FIND_CALLS"),
+                ("fn root_read(&self, index: u16) -> Result<u64, SvcError> {", "REVIEW_ROOT_READS")):
+            self.assertEqual(source.count(signature), 1)
+            source = source.replace(signature,
+                signature + f"\n        {counter}.fetch_add(1, Ordering::Relaxed);", 1)
+        cases = re.sub(r"\bt\.(root|state|binding)\b", r"t.header.\1", TREE_VALIDATION_CASES)
+        source += LEGACY_TREE_VALIDATOR + cases
+        filters = tuple("production::tables::tree_validation_regression::" + name for name in (
+            "empty_browser_tree_bounds_node_lookups",
+            "sparse_browser_tree_bounds_lookups_by_registered_nodes",
+            "old_and_new_reject_exact_invalid_tree_states"))
+        result = execute(self.folder / "tree-validation", self.dependencies, source,
+                         filters=filters, variant="actual-validator-with-call-counters",
+                         features=("v0303-browser-capacity-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("3 passed; 0 failed", result.stdout)
+        # The previous algorithm still rejects all the same corrupt states,
+        # but must fail both lookup bounds. This is a regression control,
+        # not a timing claim about native execution.
+        old = block(LEGACY_TREE_VALIDATOR, "fn review_legacy_validate_tree(")
+        legacy = source.replace(block(source, "fn validate_tree("),
+                                old.replace("review_legacy_validate_tree", "validate_tree"), 1)
+        result = execute(self.folder / "tree-validation-legacy-control", self.dependencies, legacy,
+                         filters=filters, variant="negative-control-previous-tree-walk",
+                         features=("v0303-browser-capacity-trial",))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed; 2 failed", result.stdout)
+        self.assertIn("old_and_new_reject_exact_invalid_tree_states ... ok", result.stdout)
+
     def test_actual_native_table_owner_and_real_ledger(self):
         result = execute(self.folder / "actual", self.dependencies, TABLES.read_text())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -427,6 +879,49 @@ class ChromiumPageTableTests(unittest.TestCase):
                      "control_ram_mapping_entry_edit_uses_protected_static_window"):
             self.assertIn("::" + name + " ... ok", result.stdout)
         self.assertRegex(result.stdout, r"test result: ok\. [1-9][0-9]* passed; 0 failed")
+
+    def test_expanded_table_storage_keeps_group_budget_and_small_cleanup(self):
+        probe = r'''
+#[test]
+fn expanded_tables_keep_real_group_limit_and_bounded_reclamation() {
+    fixture_at(BASE, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+        let before = ledger.inventory().unwrap();
+        let mut tables = empty(space, ledger, budget, account);
+        let retained: Vec<u64> = (0..117).map(|index| index * 512).collect();
+        for (index, page) in retained.iter().copied().enumerate() {
+            grow(&mut tables, ledger, budget, page, 1).unwrap();
+            assert_eq!(budget.snapshot(account).unwrap().dynamic, index as u16 + 2);
+        }
+        assert_eq!(budget.snapshot(account).unwrap().group_dynamic, 118);
+        let full = ledger.inventory().unwrap();
+        assert_eq!(grow(&mut tables, ledger, budget, 117 * 512, 1), Err(SvcError::Capacity));
+        assert_eq!(ledger.inventory().unwrap(), full);
+        tables.prune_empty(ledger, budget, &retained).unwrap();
+        assert_eq!(ledger.inventory().unwrap(), full);
+        for _ in 0..20 {
+            let previous = budget.snapshot(account).unwrap().dynamic;
+            let result = tables.retire(ledger, budget);
+            let remaining = budget.snapshot(account).unwrap().dynamic;
+            assert!(previous - remaining <= MAX_PAGES as u16,
+                "aggregate table capacity must not widen one physical cleanup batch");
+            match result {
+                Ok(()) => {
+                    assert_eq!(remaining, 0);
+                    assert_eq!(ledger.inventory().unwrap(), before);
+                    return;
+                }
+                Err(SvcError::Busy) => assert!(remaining > 0),
+                other => panic!("unexpected table retirement {other:?}"),
+            }
+        }
+        panic!("table cleanup must make finite progress");
+    });
+}
+'''
+        result = execute(self.folder / "expanded-tables", self.dependencies, TABLES.read_text(),
+                         filters=("production::expanded_tables_keep_real_group_limit_and_bounded_reclamation",),
+                         production_extra_source=probe, features=("v0303-browser-capacity-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_control_table_geometry_predicates(self):
         # Pure identity/geometry predicates need no sparse backing, so they run
@@ -506,7 +1001,7 @@ class ChromiumPageTableTests(unittest.TestCase):
 
     def test_negative_control_missing_asid_retirement_is_detected(self):
         source = TABLES.read_text()
-        original = "invalidate_user_asid(self.space.asid);"
+        original = "invalidate_user_asid(self.header.space.asid);"
         self.assertGreater(source.count(original), 0)
         mutant = source.replace(original, "// negative: missing completed ASID invalidation")
         result = execute(self.folder / "negative-missing-asid", self.dependencies, mutant,

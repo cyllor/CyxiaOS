@@ -1,0 +1,801 @@
+{
+  "boundary": "Three configurations passed against the pre-endpoint-fix source. The parent requested a source revision; arena was cancelled before preparation with exit 75, not a compiler failure.",
+  "excluded": [
+    {
+      "bytes": 536870912,
+      "path": "runtime-fork-vm/fixture/seed.raw",
+      "reason": "regenerable prepared disk; not used by compile-only evidence"
+    },
+    {
+      "bytes": 2711040,
+      "path": "runtime-fork-vm/kernel.elf",
+      "reason": "regenerable kernel binary; compiler identity is retained",
+      "sha256": "412a5ba3ac5bad7e9f14956c7ba00faa8beeedac5c956e81b4b403f7e9db6ac4"
+    },
+    {
+      "bytes": 216016,
+      "path": "runtime-fork-vm/unsigned-kernel.elf",
+      "reason": "regenerable kernel binary; compiler identity is retained",
+      "sha256": "434718378347f1864398c24d5bc1d084464ec104a321f6b3bead3ab078b8b884"
+    },
+    {
+      "bytes": 536870912,
+      "path": "runtime-fork/fixture/seed.raw",
+      "reason": "regenerable prepared disk; not used by compile-only evidence"
+    },
+    {
+      "bytes": 2713744,
+      "path": "runtime-fork/kernel.elf",
+      "reason": "regenerable kernel binary; compiler identity is retained",
+      "sha256": "b63d80c2bb8b1a5f673e0eba40103bc1cebac542d1d9e7be8c35a79077de236c"
+    },
+    {
+      "bytes": 211080,
+      "path": "runtime-fork/unsigned-kernel.elf",
+      "reason": "regenerable kernel binary; compiler identity is retained",
+      "sha256": "ac39870a465e3a078af50f7e94e44b247b47567ea6f24e4ddbe04386907024a7"
+    },
+    {
+      "bytes": 536870912,
+      "path": "runtime-parallel/fixture/seed.raw",
+      "reason": "regenerable prepared disk; not used by compile-only evidence"
+    },
+    {
+      "bytes": 2737112,
+      "path": "runtime-parallel/kernel.elf",
+      "reason": "regenerable kernel binary; compiler identity is retained",
+      "sha256": "d03f7654a78ec59edf7e63409d4559d827052f24db17a1ed03063d961552008c"
+    },
+    {
+      "bytes": 211240,
+      "path": "runtime-parallel/unsigned-kernel.elf",
+      "reason": "regenerable kernel binary; compiler identity is retained",
+      "sha256": "41e3ea783639ba7cf8091ea351cff530232b61f037e953e4c6dcafc02abad067"
+    }
+  ],
+  "files": [
+    {
+      "bytes": 155,
+      "path": "STOP_BEFORE_NEXT_PROFILE",
+      "sha256": "46c6117bea468788a02e9a2e74208ca9372162672f31409fd24e56eec1e5cb5d"
+    },
+    {
+      "bytes": 3,
+      "path": "matrix-paused.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    {
+      "bytes": 1000,
+      "path": "matrix-progress.json",
+      "sha256": "a6838423e39cc4a424116b8b46b24ab4d9c9ff10a344ee44a7f816af18deb722"
+    },
+    {
+      "bytes": 886,
+      "path": "matrix-runner.py",
+      "sha256": "3957e961b12037c061f0947cacf74b532386bccef3f78707aa8a4834a02f0e73"
+    },
+    {
+      "bytes": 873,
+      "path": "runtime-fork-vm/build-environment.json",
+      "sha256": "a39d5de0a93f2ad82f24ce11228dc0c2ea7f296102752234fdeb2370ba54dba2"
+    },
+    {
+      "bytes": 1204,
+      "path": "runtime-fork-vm/build-identity.json",
+      "sha256": "85a862ae7ab7db4c079d5cbf4da7abb3b229f534c7b8e1ea20c7762d14b279dd"
+    },
+    {
+      "bytes": 1700,
+      "path": "runtime-fork-vm/catalog-inputs-after-lifecycle.json",
+      "sha256": "8090594a0c0a6e1f83978c2a5427b41d24686725861f11c10830f0c0083d5e47"
+    },
+    {
+      "bytes": 1700,
+      "path": "runtime-fork-vm/catalog-inputs-after.json",
+      "sha256": "8090594a0c0a6e1f83978c2a5427b41d24686725861f11c10830f0c0083d5e47"
+    },
+    {
+      "bytes": 1604,
+      "path": "runtime-fork-vm/catalog-inputs-before.json",
+      "sha256": "32c8f94634d0e96c07ff80e73a022e35a01a653d9893cc0df81f4b4ded5d1ef0"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-fork-vm/fixture/bootstrap-public.bin",
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "bytes": 7152,
+      "path": "runtime-fork-vm/fixture/catalog/business-package.elf",
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork-vm/fixture/catalog/business-package.sig",
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-fork-vm/fixture/catalog/business-task-services.bin",
+      "sha256": "d23c5947ef81e012fc5de92088e9f78b11ee0447ed9fd8b3fd26b4e25997adc5"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork-vm/fixture/catalog/business-task-services.sig",
+      "sha256": "05648687753ec491fcd926403f25bce8a661f010b7a823c574df1374a39587ed"
+    },
+    {
+      "bytes": 168,
+      "path": "runtime-fork-vm/fixture/catalog/file-volume.bin",
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork-vm/fixture/catalog/file-volume.sig",
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "bytes": 2,
+      "path": "runtime-fork-vm/fixture/catalog/key-generation.txt",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "bytes": 29,
+      "path": "runtime-fork-vm/fixture/catalog/key-manifest.bin",
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork-vm/fixture/catalog/lifecycle-packages.sig",
+      "sha256": "5a3d219b102b99782d26d81e19ca4baf5c947fb097551a3b2e3812245d4d5fae"
+    },
+    {
+      "bytes": 98,
+      "path": "runtime-fork-vm/fixture/catalog/linux-process-to-sign.bin",
+      "sha256": "4db1380f4a464cedcec6f5a74e1620f8e809c6eab2848bf4706e9afcce0b220c"
+    },
+    {
+      "bytes": 12992,
+      "path": "runtime-fork-vm/fixture/catalog/linux-process.elf",
+      "sha256": "0061ec475f831de86761f9aa85ad8813dfbbe2ee68417aba45a6e92a1bf5bbcb"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork-vm/fixture/catalog/linux-process.sig",
+      "sha256": "bb0b254ffb7ee67b10179b4515916dacbc86c7a63edcbe8c61a0fd37a9a8af21"
+    },
+    {
+      "bytes": 128,
+      "path": "runtime-fork-vm/fixture/catalog/native-owner-runtime.bin",
+      "sha256": "ec5a014184cd4f4eff14474c2b776ab73e5695c11beddf99d7b9bcb3ba8f970c"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork-vm/fixture/catalog/native-owner-runtime.sig",
+      "sha256": "057697f2dc7f3eceffa3a75deb9c579bb8c932ded49f1e353a5d337347fc51f9"
+    },
+    {
+      "bytes": 588,
+      "path": "runtime-fork-vm/fixture/catalog/offline-config.bin",
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-fork-vm/fixture/catalog/offline-ed25519-pubkey.bin",
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "bytes": 80,
+      "path": "runtime-fork-vm/fixture/catalog/rule-profile.bin",
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "bytes": 256,
+      "path": "runtime-fork-vm/fixture/catalog/security-profile.bin",
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "bytes": 450,
+      "path": "runtime-fork-vm/fixture/lifecycle.json",
+      "sha256": "6765ca67f15bf0f1d13492439d47a60f84164c799cff5feee4d5eaeea59ef14e"
+    },
+    {
+      "bytes": 95,
+      "path": "runtime-fork-vm/fixture/native/business-package-to-sign.bin",
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "bytes": 7152,
+      "path": "runtime-fork-vm/fixture/native/business-package.elf",
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "bytes": 133,
+      "path": "runtime-fork-vm/fixture/native/business-task-services-to-sign.bin",
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-fork-vm/fixture/native/business-task-services.bin",
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "bytes": 11389,
+      "path": "runtime-fork-vm/fixture/prepare.json",
+      "sha256": "8196826a418010f645f3b3b8521475f64c1d2f721e0bb3c6b95ded7034355609"
+    },
+    {
+      "bytes": 25793,
+      "path": "runtime-fork-vm/git-status-before.txt",
+      "sha256": "8179d8811f3471e6b2ad763187a7ef15d743c6701060625c2753283960a6226f"
+    },
+    {
+      "bytes": 593,
+      "path": "runtime-fork-vm/lifecycle-message.bin",
+      "sha256": "f08929219187fa49387ff2b1305e954ca6000aeda7e336d7bfe5c01d0d06113a"
+    },
+    {
+      "bytes": 824,
+      "path": "runtime-fork-vm/linked-layout.json",
+      "sha256": "02bb947197c44ad3799b2a6b6532d0f0de37825b8f56177a110f50a9d87d72ef"
+    },
+    {
+      "bytes": 12350,
+      "path": "runtime-fork-vm/manual-runner.py",
+      "sha256": "a9c574189a83b5cb5fada098d6065782bfd50003ff69a623f8f4f43ec8559376"
+    },
+    {
+      "bytes": 11389,
+      "path": "runtime-fork-vm/prepare.jsonl",
+      "sha256": "8196826a418010f645f3b3b8521475f64c1d2f721e0bb3c6b95ded7034355609"
+    },
+    {
+      "bytes": 0,
+      "path": "runtime-fork-vm/prepare.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 450,
+      "path": "runtime-fork-vm/sign-lifecycle.jsonl",
+      "sha256": "6765ca67f15bf0f1d13492439d47a60f84164c799cff5feee4d5eaeea59ef14e"
+    },
+    {
+      "bytes": 0,
+      "path": "runtime-fork-vm/sign-lifecycle.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 30947,
+      "path": "runtime-fork-vm/signed-build.jsonl",
+      "sha256": "24cf27dbb5d0aca8f8f7fe69b87b30b431b0910538f5c63f548941f059f6a3ff"
+    },
+    {
+      "bytes": 21588,
+      "path": "runtime-fork-vm/signed-build.log",
+      "sha256": "5c215786595f4a16f9aa229db64fc0b8fd7099bd39dde5b63c09116925394937"
+    },
+    {
+      "bytes": 69931,
+      "path": "runtime-fork-vm/source-before.patch",
+      "sha256": "49953e8a49bfbc9ccf74fff14f64b8c297ae204a8726c2ef2315d213c43e610a"
+    },
+    {
+      "bytes": 3,
+      "path": "runtime-fork-vm/source-differences.json",
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+    },
+    {
+      "bytes": 893740,
+      "path": "runtime-fork-vm/source-inputs-after.json",
+      "sha256": "29427cb3676b9d029d48272e18bfd58b4cb25dd75073c965a63f86cbb07c03d0"
+    },
+    {
+      "bytes": 893740,
+      "path": "runtime-fork-vm/source-inputs-before.json",
+      "sha256": "29427cb3676b9d029d48272e18bfd58b4cb25dd75073c965a63f86cbb07c03d0"
+    },
+    {
+      "bytes": 7133,
+      "path": "runtime-fork-vm/summary.json",
+      "sha256": "d8e4d2fd495bc7efd14f0fa2fc77e7603913b434dda5d540c3250ccb143b5847"
+    },
+    {
+      "bytes": 1163,
+      "path": "runtime-fork-vm/unsigned-build-identity.json",
+      "sha256": "116fccbd6820eee3c45622e0a03e58da1d5d0b339336d9821ec2b796a12d4330"
+    },
+    {
+      "bytes": 30913,
+      "path": "runtime-fork-vm/unsigned-build.jsonl",
+      "sha256": "3d4f944642d9a08196555be8ac560bb8073bafcd9f41423799717017185f3307"
+    },
+    {
+      "bytes": 21680,
+      "path": "runtime-fork-vm/unsigned-build.log",
+      "sha256": "9d630db1ddb28a46dc8aff1042447d2d41d6cedccfc9702af4556f0fba8856ea"
+    },
+    {
+      "bytes": 870,
+      "path": "runtime-fork/build-environment.json",
+      "sha256": "8af18d23d9e33cde64304d21c658386895ddb8e2366ed438fde490758926af7e"
+    },
+    {
+      "bytes": 1100,
+      "path": "runtime-fork/build-identity.json",
+      "sha256": "8d35fc7391e8bea8a414832c7819fda2ae962332ee0e7338bebf1e02b81e5511"
+    },
+    {
+      "bytes": 1700,
+      "path": "runtime-fork/catalog-inputs-after-lifecycle.json",
+      "sha256": "c59cc1ea84f5bfb17754ec85719186c4b41c1ecc074ee0900dbb1fc00e939079"
+    },
+    {
+      "bytes": 1700,
+      "path": "runtime-fork/catalog-inputs-after.json",
+      "sha256": "c59cc1ea84f5bfb17754ec85719186c4b41c1ecc074ee0900dbb1fc00e939079"
+    },
+    {
+      "bytes": 1604,
+      "path": "runtime-fork/catalog-inputs-before.json",
+      "sha256": "abf6141503a8ea6e9059d95df255803d112180c3304b338cda0f84b765f4e1c0"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-fork/fixture/bootstrap-public.bin",
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "bytes": 7152,
+      "path": "runtime-fork/fixture/catalog/business-package.elf",
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork/fixture/catalog/business-package.sig",
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-fork/fixture/catalog/business-task-services.bin",
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork/fixture/catalog/business-task-services.sig",
+      "sha256": "bc330eafd86d74340b7861e0d1331aa4a4bac68ff76d58d9c46fa0802a17786a"
+    },
+    {
+      "bytes": 168,
+      "path": "runtime-fork/fixture/catalog/file-volume.bin",
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork/fixture/catalog/file-volume.sig",
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "bytes": 2,
+      "path": "runtime-fork/fixture/catalog/key-generation.txt",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "bytes": 29,
+      "path": "runtime-fork/fixture/catalog/key-manifest.bin",
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork/fixture/catalog/lifecycle-packages.sig",
+      "sha256": "5a3d219b102b99782d26d81e19ca4baf5c947fb097551a3b2e3812245d4d5fae"
+    },
+    {
+      "bytes": 98,
+      "path": "runtime-fork/fixture/catalog/linux-process-to-sign.bin",
+      "sha256": "fc07cc2b2aa8e3537e70ea2550f16d5af3eccd1cbf2a4690f8f841fef51da291"
+    },
+    {
+      "bytes": 12992,
+      "path": "runtime-fork/fixture/catalog/linux-process.elf",
+      "sha256": "a566b6f80eb87f275475037c01f2857ebb5ded744a059ecfeb3a96617d359aa6"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork/fixture/catalog/linux-process.sig",
+      "sha256": "393c593c4dac34e5ff7134ee9ca061268cf12c3b1a26eaee6704f20be38c15ca"
+    },
+    {
+      "bytes": 128,
+      "path": "runtime-fork/fixture/catalog/native-owner-runtime.bin",
+      "sha256": "66915be7ed94f360525c34fa8e65c299e8b5d8da6c0f9c852e080bb1e330c4de"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-fork/fixture/catalog/native-owner-runtime.sig",
+      "sha256": "5ec052bbb672c328fc82718d6305dda303ad379da4eea21a32510be90c4744f5"
+    },
+    {
+      "bytes": 588,
+      "path": "runtime-fork/fixture/catalog/offline-config.bin",
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-fork/fixture/catalog/offline-ed25519-pubkey.bin",
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "bytes": 80,
+      "path": "runtime-fork/fixture/catalog/rule-profile.bin",
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "bytes": 256,
+      "path": "runtime-fork/fixture/catalog/security-profile.bin",
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "bytes": 450,
+      "path": "runtime-fork/fixture/lifecycle.json",
+      "sha256": "d7842d94cc0a9181f33016665a8fc0b3dec1b78e955f735f8c31c7d6528aa62b"
+    },
+    {
+      "bytes": 95,
+      "path": "runtime-fork/fixture/native/business-package-to-sign.bin",
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "bytes": 7152,
+      "path": "runtime-fork/fixture/native/business-package.elf",
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "bytes": 133,
+      "path": "runtime-fork/fixture/native/business-task-services-to-sign.bin",
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-fork/fixture/native/business-task-services.bin",
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "bytes": 11015,
+      "path": "runtime-fork/fixture/prepare.json",
+      "sha256": "3db9c2d8a52f00524ebddbdd3a4ff874a712e7b4d2d918f4c3bc6f47d3afbd5c"
+    },
+    {
+      "bytes": 25793,
+      "path": "runtime-fork/git-status-before.txt",
+      "sha256": "8179d8811f3471e6b2ad763187a7ef15d743c6701060625c2753283960a6226f"
+    },
+    {
+      "bytes": 593,
+      "path": "runtime-fork/lifecycle-message.bin",
+      "sha256": "f08929219187fa49387ff2b1305e954ca6000aeda7e336d7bfe5c01d0d06113a"
+    },
+    {
+      "bytes": 519,
+      "path": "runtime-fork/linked-layout.json",
+      "sha256": "efcadb5416d31f4fda4aa5f574e9d7b203bfa2556e904037eb4d05d00e252ac4"
+    },
+    {
+      "bytes": 12350,
+      "path": "runtime-fork/manual-runner.py",
+      "sha256": "a9c574189a83b5cb5fada098d6065782bfd50003ff69a623f8f4f43ec8559376"
+    },
+    {
+      "bytes": 11015,
+      "path": "runtime-fork/prepare.jsonl",
+      "sha256": "3db9c2d8a52f00524ebddbdd3a4ff874a712e7b4d2d918f4c3bc6f47d3afbd5c"
+    },
+    {
+      "bytes": 0,
+      "path": "runtime-fork/prepare.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 450,
+      "path": "runtime-fork/sign-lifecycle.jsonl",
+      "sha256": "d7842d94cc0a9181f33016665a8fc0b3dec1b78e955f735f8c31c7d6528aa62b"
+    },
+    {
+      "bytes": 0,
+      "path": "runtime-fork/sign-lifecycle.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 30742,
+      "path": "runtime-fork/signed-build.jsonl",
+      "sha256": "698944f3b0b34bcf36cf25f296106759bc3f5bbb8f0b87d6123cbc7fe2470a85"
+    },
+    {
+      "bytes": 24169,
+      "path": "runtime-fork/signed-build.log",
+      "sha256": "19d327aec50a31cd8e91f83b04d34cdba59c2721b32e6fc0435fd84383653a74"
+    },
+    {
+      "bytes": 69931,
+      "path": "runtime-fork/source-before.patch",
+      "sha256": "49953e8a49bfbc9ccf74fff14f64b8c297ae204a8726c2ef2315d213c43e610a"
+    },
+    {
+      "bytes": 3,
+      "path": "runtime-fork/source-differences.json",
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+    },
+    {
+      "bytes": 893740,
+      "path": "runtime-fork/source-inputs-after.json",
+      "sha256": "29427cb3676b9d029d48272e18bfd58b4cb25dd75073c965a63f86cbb07c03d0"
+    },
+    {
+      "bytes": 893740,
+      "path": "runtime-fork/source-inputs-before.json",
+      "sha256": "29427cb3676b9d029d48272e18bfd58b4cb25dd75073c965a63f86cbb07c03d0"
+    },
+    {
+      "bytes": 6961,
+      "path": "runtime-fork/summary.json",
+      "sha256": "f2770319878bc1751ac2ec6cc33247ae2755a3bd87fb63d3cba7f79f52135bce"
+    },
+    {
+      "bytes": 1059,
+      "path": "runtime-fork/unsigned-build-identity.json",
+      "sha256": "427640ef6c9b9f567a9277587edce5a700a277fadf0be7cdebe0745704a95eab"
+    },
+    {
+      "bytes": 30706,
+      "path": "runtime-fork/unsigned-build.jsonl",
+      "sha256": "4899d04f3ed139754194059fdd172e0c75a3f2c6a03e6dd0e1e9aaa67bf8adfc"
+    },
+    {
+      "bytes": 24168,
+      "path": "runtime-fork/unsigned-build.log",
+      "sha256": "072e53659019dce7bf9f241e93e2bebba4e7a706b3f3404b05b0d4aa4d0c1ba1"
+    },
+    {
+      "bytes": 874,
+      "path": "runtime-parallel/build-environment.json",
+      "sha256": "e70ccfb3fb885ac8f820e39879972b4174b46949ff7bab00279222a469088646"
+    },
+    {
+      "bytes": 1134,
+      "path": "runtime-parallel/build-identity.json",
+      "sha256": "4609357302fe1319290bcdda8893e661d38ae38f6615a833e81110fd483944d5"
+    },
+    {
+      "bytes": 1700,
+      "path": "runtime-parallel/catalog-inputs-after-lifecycle.json",
+      "sha256": "6fcbb5904c5e0f93bb9598b0fd5909ff435e4be34a1b21b762aad382253e7976"
+    },
+    {
+      "bytes": 1700,
+      "path": "runtime-parallel/catalog-inputs-after.json",
+      "sha256": "6fcbb5904c5e0f93bb9598b0fd5909ff435e4be34a1b21b762aad382253e7976"
+    },
+    {
+      "bytes": 1604,
+      "path": "runtime-parallel/catalog-inputs-before.json",
+      "sha256": "a42abfb5d7979bfde9a16a1a3d148dd7960eea563cad7b28922e62c8b9edb30d"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-parallel/fixture/bootstrap-public.bin",
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "bytes": 7152,
+      "path": "runtime-parallel/fixture/catalog/business-package.elf",
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-parallel/fixture/catalog/business-package.sig",
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-parallel/fixture/catalog/business-task-services.bin",
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-parallel/fixture/catalog/business-task-services.sig",
+      "sha256": "f6c29dedf2c6369fcd50ad47d626b923be20d7eaa3035f19fa3c52f73ca264a5"
+    },
+    {
+      "bytes": 168,
+      "path": "runtime-parallel/fixture/catalog/file-volume.bin",
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-parallel/fixture/catalog/file-volume.sig",
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "bytes": 2,
+      "path": "runtime-parallel/fixture/catalog/key-generation.txt",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "bytes": 29,
+      "path": "runtime-parallel/fixture/catalog/key-manifest.bin",
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-parallel/fixture/catalog/lifecycle-packages.sig",
+      "sha256": "5a3d219b102b99782d26d81e19ca4baf5c947fb097551a3b2e3812245d4d5fae"
+    },
+    {
+      "bytes": 98,
+      "path": "runtime-parallel/fixture/catalog/linux-process-to-sign.bin",
+      "sha256": "c24227555b9344bb84c4a89fe64f16a472a0c69b1c0c02d52a14c6d4f5e2a2fa"
+    },
+    {
+      "bytes": 17096,
+      "path": "runtime-parallel/fixture/catalog/linux-process.elf",
+      "sha256": "54161d5b2226a57b3b3a89af03d639116fa0546af5316d58b10d327d075f8d9b"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-parallel/fixture/catalog/linux-process.sig",
+      "sha256": "3087c77e39bd2d2c5b88ad991be7e05c22bb3e397f9c89b6fa21f55b83bee6ef"
+    },
+    {
+      "bytes": 128,
+      "path": "runtime-parallel/fixture/catalog/native-owner-runtime.bin",
+      "sha256": "3821e3eab62ef9920b3a03a94a5e30654f282d288345c62580e90befa444ad3a"
+    },
+    {
+      "bytes": 64,
+      "path": "runtime-parallel/fixture/catalog/native-owner-runtime.sig",
+      "sha256": "2f306df6f78267b1dd88dc5460e6965cc0caecc40143b00517661a5f45e7fd51"
+    },
+    {
+      "bytes": 588,
+      "path": "runtime-parallel/fixture/catalog/offline-config.bin",
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-parallel/fixture/catalog/offline-ed25519-pubkey.bin",
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "bytes": 80,
+      "path": "runtime-parallel/fixture/catalog/rule-profile.bin",
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "bytes": 256,
+      "path": "runtime-parallel/fixture/catalog/security-profile.bin",
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "bytes": 450,
+      "path": "runtime-parallel/fixture/lifecycle.json",
+      "sha256": "8a29ab02435e245c7feacad8a3b72f5884e64a75fd3d5fbd702b2c007fa90809"
+    },
+    {
+      "bytes": 95,
+      "path": "runtime-parallel/fixture/native/business-package-to-sign.bin",
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "bytes": 7152,
+      "path": "runtime-parallel/fixture/native/business-package.elf",
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "bytes": 133,
+      "path": "runtime-parallel/fixture/native/business-task-services-to-sign.bin",
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "bytes": 32,
+      "path": "runtime-parallel/fixture/native/business-task-services.bin",
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "bytes": 11186,
+      "path": "runtime-parallel/fixture/prepare.json",
+      "sha256": "d8d7a2c062c6939c45d005685ce233a173a23ac297b7bb27d84d8b7187ee018e"
+    },
+    {
+      "bytes": 25793,
+      "path": "runtime-parallel/git-status-before.txt",
+      "sha256": "8179d8811f3471e6b2ad763187a7ef15d743c6701060625c2753283960a6226f"
+    },
+    {
+      "bytes": 593,
+      "path": "runtime-parallel/lifecycle-message.bin",
+      "sha256": "f08929219187fa49387ff2b1305e954ca6000aeda7e336d7bfe5c01d0d06113a"
+    },
+    {
+      "bytes": 812,
+      "path": "runtime-parallel/linked-layout.json",
+      "sha256": "bca649bd5681544047173f1be4ff0502e7bbb15f1f146355e3381306ecbc1270"
+    },
+    {
+      "bytes": 12350,
+      "path": "runtime-parallel/manual-runner.py",
+      "sha256": "a9c574189a83b5cb5fada098d6065782bfd50003ff69a623f8f4f43ec8559376"
+    },
+    {
+      "bytes": 11186,
+      "path": "runtime-parallel/prepare.jsonl",
+      "sha256": "d8d7a2c062c6939c45d005685ce233a173a23ac297b7bb27d84d8b7187ee018e"
+    },
+    {
+      "bytes": 0,
+      "path": "runtime-parallel/prepare.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 450,
+      "path": "runtime-parallel/sign-lifecycle.jsonl",
+      "sha256": "8a29ab02435e245c7feacad8a3b72f5884e64a75fd3d5fbd702b2c007fa90809"
+    },
+    {
+      "bytes": 0,
+      "path": "runtime-parallel/sign-lifecycle.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 30800,
+      "path": "runtime-parallel/signed-build.jsonl",
+      "sha256": "8f579cf2cbd3ef0cabb1d1fa1aa264af9cf3b44ebdb0fd6d66e9af2501156315"
+    },
+    {
+      "bytes": 24305,
+      "path": "runtime-parallel/signed-build.log",
+      "sha256": "3c5419d5a7d54a98da3e6990f00faaacca2b2f6dfde0817e6c5d71ab092a3f8f"
+    },
+    {
+      "bytes": 69931,
+      "path": "runtime-parallel/source-before.patch",
+      "sha256": "49953e8a49bfbc9ccf74fff14f64b8c297ae204a8726c2ef2315d213c43e610a"
+    },
+    {
+      "bytes": 3,
+      "path": "runtime-parallel/source-differences.json",
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+    },
+    {
+      "bytes": 893740,
+      "path": "runtime-parallel/source-inputs-after.json",
+      "sha256": "29427cb3676b9d029d48272e18bfd58b4cb25dd75073c965a63f86cbb07c03d0"
+    },
+    {
+      "bytes": 893740,
+      "path": "runtime-parallel/source-inputs-before.json",
+      "sha256": "29427cb3676b9d029d48272e18bfd58b4cb25dd75073c965a63f86cbb07c03d0"
+    },
+    {
+      "bytes": 7063,
+      "path": "runtime-parallel/summary.json",
+      "sha256": "a299772172857690836b630c4cac85d94d6862792ebbb7406669499c15b5170f"
+    },
+    {
+      "bytes": 1093,
+      "path": "runtime-parallel/unsigned-build-identity.json",
+      "sha256": "47ab448a0aadb3edd05a56289e39ddfa5257f4e73e2a4eecec19de2550a36d6e"
+    },
+    {
+      "bytes": 30764,
+      "path": "runtime-parallel/unsigned-build.jsonl",
+      "sha256": "2692f0a88240c25398515eeea1cb7cf8e71791f7d51a36b0fb286e1903c64772"
+    },
+    {
+      "bytes": 24304,
+      "path": "runtime-parallel/unsigned-build.log",
+      "sha256": "3568605e9cf75913b801a3fbd2a09a6d1649c054421fd192563a16e7bdd97a6b"
+    }
+  ],
+  "round": "v4-before-endpoint-fix",
+  "schema_version": 1,
+  "source_directory": "/tmp/cyx-native-child-feature-fix-v4"
+}

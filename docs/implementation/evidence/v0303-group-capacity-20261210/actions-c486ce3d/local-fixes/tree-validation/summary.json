@@ -1,0 +1,21 @@
+{
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_tree_validation_keeps_exact_rejections_and_bounds_sparse_lookups",
+    "tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_actual_native_table_owner_and_real_ledger",
+    "tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_expanded_table_storage_keeps_group_budget_and_small_cleanup"
+  ],
+  "exit_code": 0,
+  "source_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": "be03e50bc0da5282bfe779b7952463b0936bd768119e99aabf1a1a24c43e243a",
+    "tests/host/test_chromium_page_tables.py": "707b6ccbd799e26df04d7297d4703fa26022fd508ec3ef65bc2d36978dd6a750"
+  },
+  "guest_execution": false,
+  "performance_claim": "Source lookup bounds only; actual native timing remains unverified",
+  "state_rejections": "Current and frozen c486 validator return the same errors for all tested corrupt states; no new global frame uniqueness assumption",
+  "artifact_root": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486-final"
+}

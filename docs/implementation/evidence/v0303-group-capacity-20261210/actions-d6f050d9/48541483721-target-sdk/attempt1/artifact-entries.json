@@ -1,0 +1,154 @@
+[
+  {
+    "path": "artifacts/chromium-sdk/source.txt",
+    "compressed_bytes": 63,
+    "bytes": 82,
+    "offset": 0,
+    "method": 8,
+    "crc32": 2291281644
+  },
+  {
+    "path": "artifacts/chromium-sdk/python.txt",
+    "compressed_bytes": 16,
+    "bytes": 14,
+    "offset": 142,
+    "method": 8,
+    "crc32": 261288716
+  },
+  {
+    "path": "artifacts/chromium-sdk/unit-tests.log",
+    "compressed_bytes": 3017,
+    "bytes": 18008,
+    "offset": 237,
+    "method": 8,
+    "crc32": 3828395474
+  },
+  {
+    "path": "artifacts/chromium-sdk/inputs/0b76afc1a29b0583f7723e966b9b65a22b15d8fdcd38e7c567ae32343c68944d.tar.xz",
+    "compressed_bytes": 58410666,
+    "bytes": 58394648,
+    "offset": 3337,
+    "method": 8,
+    "crc32": 2401493434
+  },
+  {
+    "path": "artifacts/chromium-sdk/inputs/278c36fe3a785d7f89fbe3f46956899a3bd49fe665f68dc667d6f626a951fcd6.tar.xz",
+    "compressed_bytes": 18021420,
+    "bytes": 18015920,
+    "offset": 58414150,
+    "method": 8,
+    "crc32": 1245162902
+  },
+  {
+    "path": "artifacts/chromium-sdk/inputs/Packages-arm64.xz",
+    "compressed_bytes": 9617751,
+    "bytes": 9614816,
+    "offset": 76435717,
+    "method": 8,
+    "crc32": 709045714
+  },
+  {
+    "path": "artifacts/chromium-sdk/inputs/gcc-14-base_14.2.0-19_arm64.deb",
+    "compressed_bytes": 49328,
+    "bytes": 49444,
+    "offset": 86053561,
+    "method": 8,
+    "crc32": 1014772301
+  },
+  {
+    "path": "artifacts/chromium-sdk/inputs/libc6_2.41-12+deb13u5_arm64.deb",
+    "compressed_bytes": 2489618,
+    "bytes": 2488872,
+    "offset": 86102996,
+    "method": 8,
+    "crc32": 3827633244
+  },
+  {
+    "path": "artifacts/chromium-sdk/inputs/libcrypt1_4.4.38-1_arm64.deb",
+    "compressed_bytes": 91661,
+    "bytes": 91760,
+    "offset": 88592721,
+    "method": 8,
+    "crc32": 1329460074
+  },
+  {
+    "path": "artifacts/chromium-sdk/inputs/libcxx.tar.gz",
+    "compressed_bytes": 9001974,
+    "bytes": 9088395,
+    "offset": 88684486,
+    "method": 8,
+    "crc32": 2179047910
+  },
+  {
+    "path": "artifacts/chromium-sdk/inputs/libcxxabi.tar.gz",
+    "compressed_bytes": 805601,
+    "bytes": 807408,
+    "offset": 97686549,
+    "method": 8,
+    "crc32": 4192095973
+  },
+  {
+    "path": "artifacts/chromium-sdk/inputs/libgcc-s1_14.2.0-19_arm64.deb",
+    "compressed_bytes": 53995,
+    "bytes": 54104,
+    "offset": 98492242,
+    "method": 8,
+    "crc32": 1865666110
+  },
+  {
+    "path": "ports/chromium/cxx_sources.lock.json",
+    "compressed_bytes": 1882,
+    "bytes": 4906,
+    "offset": 98546342,
+    "method": 8,
+    "crc32": 3186304054
+  },
+  {
+    "path": "ports/chromium/runtime-provenance/InRelease",
+    "compressed_bytes": 44854,
+    "bytes": 140420,
+    "offset": 98548306,
+    "method": 8,
+    "crc32": 2948030443
+  },
+  {
+    "path": "ports/chromium/runtime-provenance/archive-key-12.asc",
+    "compressed_bytes": 8751,
+    "bytes": 11861,
+    "offset": 98593249,
+    "method": 8,
+    "crc32": 4245533707
+  },
+  {
+    "path": "ports/chromium/runtime-provenance/archive-key-13.asc",
+    "compressed_bytes": 8755,
+    "bytes": 11861,
+    "offset": 98602098,
+    "method": 8,
+    "crc32": 2809938827
+  },
+  {
+    "path": "ports/chromium/runtime-provenance/release-13.asc",
+    "compressed_bytes": 1042,
+    "bytes": 1384,
+    "offset": 98610951,
+    "method": 8,
+    "crc32": 3498016611
+  },
+  {
+    "path": "ports/chromium/runtime_sources.lock.json",
+    "compressed_bytes": 1405,
+    "bytes": 3517,
+    "offset": 98612087,
+    "method": 8,
+    "crc32": 652184782
+  },
+  {
+    "path": "ports/chromium/sdk_materialization.lock.json",
+    "compressed_bytes": 290,
+    "bytes": 488,
+    "offset": 98613578,
+    "method": 8,
+    "crc32": 1365175043
+  }
+]

@@ -1,0 +1,113 @@
+{
+  "commit": "d6f050d9fe6673b893daa13d5f2d0d2976c0ef24",
+  "tree": "c3c5d95a7df3e8c757b595d85128260b53d3ec10",
+  "runs": [
+    {
+      "run_id": 48541468735,
+      "job_id": 149134404221,
+      "error": "native EL0 assertion or conservative close: 8",
+      "last_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 3,
+        "faults": 2,
+        "pending_resumes": 3,
+        "exit_code": 8,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 2
+      },
+      "diagnostic": {
+        "vm_stage": 256,
+        "vm_result": 94,
+        "reserved_ns": 2000000,
+        "actual_ns": 2344779,
+        "finished_ns": 17635880192,
+        "settled": 2,
+        "setup_ns": 0,
+        "before_settle_ns": 2344779,
+        "continued": 0
+      },
+      "kernel": {
+        "path": "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/kernel.elf",
+        "bytes": 2597912,
+        "sha256": "8b08f81f9bf5032c4c1eaffb370dad7875fd5354d49294c7ecb921b1d39fe56b"
+      }
+    },
+    {
+      "run_id": 48541483737,
+      "job_id": 149134456298,
+      "error": "native EL0 assertion or conservative close: 8",
+      "last_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 3,
+        "faults": 2,
+        "pending_resumes": 2,
+        "exit_code": 8,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 2
+      },
+      "diagnostic": {
+        "vm_stage": 256,
+        "vm_result": 94,
+        "reserved_ns": 2000000,
+        "actual_ns": 1094161,
+        "finished_ns": 9051856784,
+        "settled": 1,
+        "setup_ns": 0,
+        "before_settle_ns": 1094161,
+        "continued": 0
+      },
+      "kernel": {
+        "path": "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/kernel.elf",
+        "bytes": 2597912,
+        "sha256": "8b08f81f9bf5032c4c1eaffb370dad7875fd5354d49294c7ecb921b1d39fe56b"
+      }
+    }
+  ],
+  "signed_grant": {
+    "bytes": 32,
+    "hex": "00200000000000000700000000000000002d3101000000000200010004000000",
+    "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8",
+    "fields_le": [
+      8192,
+      0,
+      7,
+      20000000,
+      2,
+      1,
+      4
+    ],
+    "owned_pages_bytes_26_28": 1,
+    "vm_pages_bytes_28_32": 4,
+    "signature_verified": true,
+    "signed_message_sha256": "1ef97d19e5f0d726bd77fffb0e3140f51d8fb235df4fd95e629a57696ef2067b",
+    "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "derived_committed_limit": 5
+  },
+  "workload_supply": {
+    "owned_pages": 1,
+    "parent_populated": 2,
+    "fork_child_copied": 2,
+    "before_lazy_fault_committed": 5,
+    "child_lazy_new_page": 1,
+    "required_peak": 6,
+    "actual_signed_limit": 5,
+    "minimum_fixture_vm_pages": 5
+  },
+  "conclusion": "The signed fixture data supply cannot satisfy its required independent child lazy-zero-page success path. The captured parent failure is phase8 wait4; child exit code was not recorded, so another earlier child failure is not independently excluded.",
+  "unchanged_gates": [
+    "D01 2ms reservation",
+    "kernel committed-page accounting",
+    "wait4 nonzero status rejection"
+  ],
+  "scope": "read-only triage; no rerun, source edits, full ZIP or Guest image download"
+}

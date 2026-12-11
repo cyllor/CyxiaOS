@@ -21,9 +21,9 @@
 //! of the frozen Linux ABI, not a new kernel syscall registration.
 
 use crate::executable::{
-    Error, InitialStack, PAGE_SIZE, Plan, Region, StackConfig, region_disjoint_from_plan,
+    Error, InitialStack, PAGE_SIZE, Plan, Region, StackConfig, plans_disjoint,
+    region_disjoint_from_plan,
 };
-use cyxia_contracts::user_layout::ImageProfile;
 
 /// Auxiliary-vector tags used by this candidate (Linux UAPI values).
 pub const AT_NULL: u64 = 0;
@@ -85,7 +85,7 @@ pub struct DynamicAuxv<'a> {
 /// Layout, 16-byte SP alignment, array termination and failure atomicity are
 /// shared with the static builder in `executable`.
 #[allow(clippy::too_many_arguments)] // Explicit plan-bound dynamic stack interface.
-pub fn build_dynamic_stack(
+pub fn build_dynamic_stack<P: Copy + Into<Region>>(
     stack: &mut [u8],
     base: u64,
     argv: &[&[u8]],
@@ -93,22 +93,38 @@ pub fn build_dynamic_stack(
     config: &StackConfig,
     execfn: &[u8],
     abi: crate::ImageAbi,
-    profile: ImageProfile,
-    main: &Plan<'_>,
-    interp: &Plan<'_>,
+    profile: P,
+    main: &Plan<'_, P>,
+    interp: &Plan<'_, P>,
     dynamic: &DynamicAuxv<'_>,
 ) -> Result<InitialStack, Error> {
-    if config.phdr != main.phdr_address || config.phnum != main.phnum || config.entry != main.entry
+    if abi != main.abi
+        || abi != interp.abi
+        || profile.into() != main.profile.into()
+        || config.phdr != main.phdr_address
+        || config.phnum != main.phnum
+        || config.entry != main.entry
     {
         return Err(Error::Stack);
     }
     if dynamic.interp_bias == 0
+        || dynamic.interp_bias != interp.load_bias
         || !dynamic.interp_bias.is_multiple_of(PAGE_SIZE)
         || interp
             .loads()
             .any(|load| load.address < dynamic.interp_bias)
     {
         return Err(Error::Alignment);
+    }
+    let stack_region = Region {
+        address: base,
+        size: stack.len() as u64,
+    };
+    if !plans_disjoint(main, interp)
+        || !region_disjoint_from_plan(stack_region, main)
+        || !region_disjoint_from_plan(stack_region, interp)
+    {
+        return Err(Error::Overlap);
     }
     validate_hwcap(dynamic.hwcap)?;
     if dynamic.clktck == 0 || dynamic.clktck > 1000 {
@@ -343,6 +359,7 @@ pub fn write_vdso(buf: &mut [u8]) -> Result<VdsoImage, Error> {
 
 #[cfg(test)]
 mod tests {
+    use cyxia_contracts::user_layout::ImageProfile;
     extern crate std;
     use super::*;
     use crate::executable::{parse_dynamic_executable, parse_interpreter};
@@ -527,7 +544,7 @@ mod tests {
         (main_elf(), interp_elf())
     }
 
-    fn stack_config(main: &Plan<'_>) -> StackConfig {
+    fn stack_config<P>(main: &Plan<'_, P>) -> StackConfig {
         StackConfig {
             phdr: main.phdr_address,
             phnum: main.phnum,
@@ -673,6 +690,76 @@ mod tests {
     }
 
     #[test]
+    fn browser_pair_uses_exact_interpreter_base_and_disjoint_stack() {
+        let (main, interp) = plans();
+        let window = Region {
+            address: 4 << 30,
+            size: 12 << 30,
+        };
+        let pair = crate::executable::parse_dynamic_pair_at(
+            &main,
+            &interp,
+            crate::ImageAbi::Aarch64,
+            (window, 4 << 30),
+            (window, 8 << 30),
+        )
+        .unwrap();
+        let config = stack_config(&pair.main.image);
+        let dynamic = DynamicAuxv {
+            interp_bias: pair.interp_bias,
+            sysinfo_ehdr: 0,
+            ..auxv()
+        };
+        let mut memory = [0x5a; PAGE_SIZE as usize];
+        let top = 448 << 30;
+        let base = top - PAGE_SIZE;
+        let build = |memory: &mut [u8], stack_base, abi| {
+            build_dynamic_stack(
+                memory,
+                stack_base,
+                &[b"/app/content_shell"],
+                &[],
+                &config,
+                b"/app/content_shell",
+                abi,
+                window,
+                &pair.main.image,
+                &pair.interp,
+                &dynamic,
+            )
+        };
+        let original = memory;
+        assert!(matches!(
+            build(&mut memory, 4 << 30, crate::ImageAbi::Aarch64),
+            Err(Error::Overlap)
+        ));
+        assert!(matches!(
+            build(&mut memory, 8 << 30, crate::ImageAbi::Aarch64),
+            Err(Error::Overlap)
+        ));
+        assert!(matches!(
+            build(&mut memory, base, crate::ImageAbi::X86_64),
+            Err(Error::Stack)
+        ));
+        assert_eq!(memory, original);
+        let stack = build(&mut memory, base, crate::ImageAbi::Aarch64).unwrap();
+        assert!(stack.sp >= base && stack.sp < top && stack.sp.is_multiple_of(16));
+        let pairs: Vec<_> = memory[(stack.auxiliary - base) as usize..]
+            .chunks_exact(16)
+            .map(|p| {
+                (
+                    u64::from_le_bytes(p[..8].try_into().unwrap()),
+                    u64::from_le_bytes(p[8..].try_into().unwrap()),
+                )
+            })
+            .take_while(|p| p.0 != AT_NULL)
+            .collect();
+        assert!(pairs.contains(&(AT_BASE, 8 << 30)));
+        assert!(pairs.contains(&(AT_ENTRY, (4 << 30) + 1024)));
+        assert!(pairs.contains(&(AT_PHDR, (4 << 30) + 64)));
+    }
+
+    #[test]
     fn dynamic_stack_failures_are_atomic_and_fail_closed() {
         let (main_bytes, interp_bytes) = plans();
         let main = parse_dynamic_executable(
@@ -698,7 +785,7 @@ mod tests {
         bad.hwcap = 1 << 22; // SVE is not claimable in this slice.
         let mut cases: Vec<(StackConfig, DynamicAuxv<'static>)> =
             vec![(forged, auxv()), (stack_config(&main.image), bad)];
-        for bias in [0u64, INTERP_BIAS + 1] {
+        for bias in [0u64, INTERP_BIAS + 1, INTERP_BIAS - PAGE_SIZE] {
             let mut d = auxv();
             d.interp_bias = bias;
             cases.push((stack_config(&main.image), d));

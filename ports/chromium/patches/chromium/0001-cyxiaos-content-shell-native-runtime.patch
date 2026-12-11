@@ -100,20 +100,21 @@ diff --git a/content/browser/child_process_launcher_helper_linux.cc b/content/br
 
  base::File OpenFileToShare(const base::FilePath& path,
 diff --git a/content/browser/zygote_host/zygote_host_impl_linux.cc b/content/browser/zygote_host/zygote_host_impl_linux.cc
+index 32e6d8b..4ed98a9 100644
 --- a/content/browser/zygote_host/zygote_host_impl_linux.cc
 +++ b/content/browser/zygote_host/zygote_host_impl_linux.cc
-@@ -3,6 +3,10 @@
- // found in the LICENSE file.
+@@ -4,6 +4,10 @@
 
  #include "content/browser/zygote_host/zygote_host_impl_linux.h"
-+
+
 +#if defined(CYXIAOS_BROWSER_NATIVE)
 +#include "cyxia/runtime_bridge.h"
 +#endif
-
++
  #include <stdlib.h>
  #include <sys/socket.h>
-@@ -100,6 +104,13 @@
+ #include <sys/types.h>
+@@ -100,6 +104,12 @@ ZygoteHostImpl* ZygoteHostImpl::GetInstance() {
  }
 
  void ZygoteHostImpl::Init(const base::CommandLine& command_line) {
@@ -122,12 +123,19 @@ diff --git a/content/browser/zygote_host/zygote_host_impl_linux.cc b/content/bro
 +  // bits are fabricated. The provider must already have installed the template.
 +  CHECK(cyxia::EnterContentProcess(command_line.argv(), cyxia::EntryKind::kInitial) ==
 +        cyxia::Status::kOk);
-+  return;
-+#endif
++#else
    if (command_line.HasSwitch(sandbox::policy::switches::kNoSandbox)) {
      return;
    }
-@@ -201,10 +212,25 @@
+@@ -154,6 +164,7 @@ void ZygoteHostImpl::Init(const base::CommandLine& command_line) {
+            "you can try using --"
+         << sandbox::policy::switches::kNoSandbox << ".";
+   }
++#endif  // CYXIAOS_BROWSER_NATIVE
+ }
+
+ void ZygoteHostImpl::AddZygotePid(pid_t pid) {
+@@ -201,10 +212,25 @@ ZygoteLaunchCompletionCallback ZygoteHostImpl::LaunchZygote(
      sandbox_host->SetupLaunchEnvironment();
    }
 
@@ -392,20 +400,21 @@ diff --git a/sandbox/policy/BUILD.gn b/sandbox/policy/BUILD.gn
 
  buildflag_header("chromecast_sandbox_allowlist_buildflags") {
 diff --git a/sandbox/policy/linux/sandbox_linux.cc b/sandbox/policy/linux/sandbox_linux.cc
+index 7e1dfcd..499c3f1 100644
 --- a/sandbox/policy/linux/sandbox_linux.cc
 +++ b/sandbox/policy/linux/sandbox_linux.cc
-@@ -3,6 +3,10 @@
- // found in the LICENSE file.
+@@ -4,6 +4,10 @@
 
  #include "sandbox/policy/linux/sandbox_linux.h"
-+
+
 +#if defined(CYXIAOS_BROWSER_NATIVE)
 +#include "cyxia/runtime_bridge.h"
 +#endif
-
++
  #include <dirent.h>
  #include <fcntl.h>
-@@ -78,6 +82,7 @@
+ #include <stdint.h>
+@@ -78,6 +82,7 @@ void LogSandboxStarted(const std::string& sandbox_name) {
    VLOG(1) << activated_sandbox;
  }
 
@@ -413,16 +422,16 @@ diff --git a/sandbox/policy/linux/sandbox_linux.cc b/sandbox/policy/linux/sandbo
  bool IsRunningTSAN() {
  #if defined(THREAD_SANITIZER)
    return true;
-@@ -101,6 +106,8 @@
-
+@@ -102,6 +107,8 @@ bool ShouldAllowThreadsDuringSandboxInit(const std::string& process_type,
    return false;
  }
-+
-+#endif  // !defined(CYXIAOS_BROWSER_NATIVE)
 
++#endif  // !defined(CYXIAOS_BROWSER_NATIVE)
++
  // Get a file descriptor to /proc. Either duplicate |proc_fd| or try to open
  // it by using the filesystem directly.
-@@ -189,6 +196,15 @@
+ // TODO(jln): get rid of this ugly interface.
+@@ -189,6 +196,14 @@ SandboxLinux* SandboxLinux::GetInstance() {
 
  void SandboxLinux::PreinitializeSandbox() {
    CHECK(!pre_initialized_);
@@ -433,12 +442,19 @@ diff --git a/sandbox/policy/linux/sandbox_linux.cc b/sandbox/policy/linux/sandbo
 +  // Do not report Linux mechanisms that the native provider did not install.
 +  sandbox_status_flags_ = 0;
 +  pre_initialized_ = true;
-+  return;
-+#endif
++#else
    seccomp_bpf_supported_ = false;
  #if BUILDFLAG(USING_SANITIZER)
    // Sanitizers need to open some resources before the sandbox is enabled.
-@@ -348,6 +364,21 @@
+@@ -222,6 +237,7 @@ void SandboxLinux::PreinitializeSandbox() {
+   yama_is_enforcing_ = (yama_status & Yama::STATUS_PRESENT) &&
+                        (yama_status & Yama::STATUS_ENFORCING);
+   pre_initialized_ = true;
++#endif  // CYXIAOS_BROWSER_NATIVE
+ }
+
+ void SandboxLinux::EngageNamespaceSandbox(bool from_zygote) {
+@@ -348,6 +364,21 @@ bool SandboxLinux::InitializeSandbox(sandbox::mojom::Sandbox sandbox_type,
    DCHECK(!initialize_sandbox_ran_);
    initialize_sandbox_ran_ = true;
 
@@ -460,7 +476,7 @@ diff --git a/sandbox/policy/linux/sandbox_linux.cc b/sandbox/policy/linux/sandbo
    base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
    const std::string process_type =
        command_line->GetSwitchValueASCII(switches::kProcessType);
-@@ -456,6 +487,7 @@
+@@ -456,6 +487,7 @@ bool SandboxLinux::InitializeSandbox(sandbox::mojom::Sandbox sandbox_type,
    }
 
    return StartSeccompBPF(sandbox_type, std::move(hook), options);

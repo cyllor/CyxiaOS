@@ -1,0 +1,280 @@
+#![allow(dead_code)]
+// Actual clone/disconnect bodies with explicit admission, root-editor,
+// ABI/hash and user-copy seams. This is lifecycle ordering, not native proof.
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+const GROUP_CPU: usize = 2;
+const CHILD_ASID: u8 = 0xb4;
+const BUSINESS_FAULT: u64 = 1;
+static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(0);
+static CPU: AtomicUsize = AtomicUsize::new(GROUP_CPU);
+static CHILD_REGISTRATION: AtomicBool = AtomicBool::new(false);
+thread_local! { static EVENTS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) }; }
+fn event(value: &'static str) { EVENTS.with(|events| events.borrow_mut().push(value)); }
+fn events() -> Vec<&'static str> { EVENTS.with(|events| events.borrow().clone()) }
+fn fatal(_: u64) -> ! { panic!("fixed root cleanup authority failed") }
+fn poll_later() { panic!("unexpected pending fork cleanup") }
+fn count(index: usize, _: u64) { assert_eq!(index, 4); event("construct"); }
+// ACTUAL_CLONE_CONSTANTS
+mod user {
+    // ACTUAL_USER_CONTEXT
+}
+// ACTUAL_CLONE_CONTEXT
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Identity { id: u64, generation: u64 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RuntimeError { Rejected(i64), Retained }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Mode { Thread, Fork }
+#[derive(Clone, Copy)]
+struct Profile { processes: u8 }
+impl Profile {
+    fn max_threads_per_process(self) -> u8 { 2 }
+    fn max_contexts(self) -> u8 { 2 }
+    fn max_processes(self) -> u8 { self.processes }
+    fn role(self) -> u8 { 0 }
+}
+#[derive(Clone, Copy)]
+struct Registration;
+impl Registration {
+    fn new(_: u8, actor: Identity, root: u64) -> Result<Self, ()> {
+        assert_eq!(actor.generation, 7); assert_eq!(root, 0xb2u64 << 48 | 0x1000); Ok(Self)
+    }
+}
+#[derive(Clone, Copy)]
+struct StaticSandbox;
+impl StaticSandbox {
+    fn install(_: Profile, _: Identity, root: u64, _: u8, shared: bool, parent: bool)
+        -> Result<Self, RuntimeError> {
+        assert_eq!(root, 0xb2u64 << 48 | 0x1000); assert!(shared && !parent); Ok(Self)
+    }
+}
+// Digest identity is a seam; these tests do not verify cryptography.
+struct Sha256([u8; 32], usize);
+impl Sha256 {
+    fn new() -> Self { Self([0; 32], 0) }
+    fn update(&mut self, bytes: impl AsRef<[u8]>) {
+        for byte in bytes.as_ref() {
+            let at = self.1 % 32;
+            self.0[at] = self.0[at].wrapping_mul(31).wrapping_add(*byte);
+            self.1 += 1;
+        }
+    }
+    fn finalize(self) -> [u8; 32] { self.0 }
+}
+#[derive(Clone, Copy)]
+struct Root { backing: u64, actor: Identity, slot: usize, asid: u8 }
+impl Root {
+    fn fixed(self) -> Option<Self> { Some(self) }
+    fn bound_to(self, backing: u64, actor: Identity, slot: usize, asid: u8) -> bool {
+        self.backing == backing && self.actor == actor && self.slot == slot && self.asid == asid
+    }
+}
+fn clear_fixed_root(root: Root) {
+    assert!(CPU.load(Ordering::Acquire) == root.slot || CHILD_REGISTRATION.load(Ordering::Acquire),
+        "an unregistered fixed root must not be cleared by CPU3");
+    event("clear-and-asid");
+}
+mod owner_context {
+    use super::*;
+    pub fn staging() -> bool { CPU.load(Ordering::Acquire) == 0 }
+    pub fn with_registration<T>(_: u8, work: impl FnOnce() -> T) -> Result<T, ()> {
+        let previous = CHILD_REGISTRATION.swap(true, Ordering::AcqRel);
+        let result = work(); CHILD_REGISTRATION.store(previous, Ordering::Release); Ok(result)
+    }
+}
+#[derive(Clone, Copy)]
+struct Space { actor: Identity, backing: u64, asid: u8, tables: Option<Root> }
+impl Space { fn root(self) -> u64 { self.backing } }
+struct Vm;
+impl Vm {
+    fn legacy_child_key(&self) -> Option<u8> { Some(1) }
+    fn retire_space(&mut self, key: u8) -> Result<(), Errno> {
+        assert_eq!(key, 1); event("fork-retire"); Ok(())
+    }
+    fn registration(&self, key: u8) -> Result<u8, Errno> { assert_eq!(key, 1); Ok(1) }
+}
+enum Errno { Again }
+#[derive(Clone, Copy)]
+struct Signals(u64);
+impl Signals { fn for_fork(self) -> Self { self } }
+#[derive(Clone, Copy)]
+struct AltStack;
+impl AltStack { const DISABLED: Self = Self; }
+struct Child {
+    mode: Mode, role: u8, registration: Registration, request: u64, digest: [u8; 32],
+    sandbox: StaticSandbox, released: bool, reaped: bool,
+}
+struct ContextRuntime { signals: Signals, altstack: AltStack, clear_tid: u64 }
+struct Runtime {
+    current: usize, child: Option<Child>, launch: Option<u8>,
+    contexts: [ContextRuntime; 2],
+}
+#[derive(Clone, Copy)]
+struct Receipt { request_id: u64, digest: [u8; 32], terminal: Option<(i32, u64)> }
+struct Linux { allocated: u64 }
+impl Linux {
+    fn allocate_vm_request_id(&mut self) -> Result<u64, ()> { self.allocated += 1; Ok(self.allocated) }
+    fn qualified_package(&self) -> u8 { 1 }
+}
+#[derive(Clone, Copy)]
+enum Admission { Accept, Retain, Reject }
+struct Group {
+    owner: Space, child: Space, child_context: user::Context, child_sleep: Option<u64>,
+    runtime: Runtime, linux: Linux, vm: Vm, pending: Option<u8>, receipt: Option<Receipt>,
+    admission: Admission, release_pending: bool, child_blocked: bool, profile: Profile,
+}
+impl Group {
+    fn runtime_profile(&self) -> Profile { self.profile }
+    fn runtime_validate_write(&self, _: Space, address: u64, _: usize) -> Result<(), RuntimeError> {
+        if address == 0 { Err(RuntimeError::Rejected(-14)) } else { Ok(()) }
+    }
+    fn runtime_user_read(&self, _: Space, _: u64, _: &mut [u8]) -> Result<(), RuntimeError> { Ok(()) }
+    fn runtime_user_write(&self, _: Space, _: u64, _: &[u8]) -> Result<(), RuntimeError> {
+        event("write-tid"); Ok(())
+    }
+    fn runtime_recycle_thread_slot(&mut self) -> Result<(), RuntimeError> {
+        // Full retirement and identity reuse have separate actual-method tests.
+        Err(RuntimeError::Rejected(-11))
+    }
+    fn runtime_admit(&mut self, request: u64, digest: [u8; 32]) -> Result<(), RuntimeError> {
+        let child = self.runtime.child.as_ref().unwrap();
+        assert_eq!((child.request, child.digest), (request, digest));
+        match self.admission {
+            Admission::Retain => { event("retained"); Err(RuntimeError::Retained) }
+            Admission::Reject => {
+                event("rejected"); self.runtime.child = None; Err(RuntimeError::Rejected(-11))
+            }
+            Admission::Accept => {
+                event("created-blocked");
+                self.receipt = Some(Receipt { request_id: request, digest, terminal: None });
+                self.child_blocked = true; Ok(())
+            }
+        }
+    }
+    fn runtime_release_child(&mut self, request: u64) -> Result<(), RuntimeError> {
+        assert!(self.receipt.is_some() && self.child_blocked);
+        assert_eq!(self.runtime.child.as_ref().unwrap().request, request);
+        #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-native-fork-vm-trial")))]
+        assert!(self.child.tables.is_none(), "CPU3 publication must not retain a CPU2-only fixed root");
+        event("release");
+        if self.release_pending { return Err(RuntimeError::Retained); }
+        self.runtime.child.as_mut().unwrap().released = true;
+        self.child_blocked = false; Ok(())
+    }
+    // ACTUAL_CLONE_METHOD
+    // ACTUAL_DISCONNECT
+}
+fn setup() -> (Group, user::Context) {
+    CPU.store(GROUP_CPU, Ordering::Release); CHILD_REGISTRATION.store(false, Ordering::Release);
+    EVENTS.with(|events| events.borrow_mut().clear());
+    let parent = Identity { id: 0x102, generation: 7 };
+    let child = Identity { id: 0x120, generation: 7 };
+    let mut context = user::Context::empty();
+    for (index, reg) in context.regs.iter_mut().enumerate() { *reg = index as u64 + 0x1110; }
+    context.regs[0] = THREAD_REQUIRED | THREAD_OPTIONAL;
+    context.regs[1] = 0x9000; context.regs[2] = 0xa000;
+    context.regs[3] = 0xb000; context.regs[4] = 0xc000;
+    context.pc = 0x4000; context.status = 0x20000000; context.sp = 0x8000;
+    context.esr = 0x15; context.far = 0x4440; context.kind = 8; context.tpidr_el0 = 0xd000;
+    context.simd = std::array::from_fn(|at| [at as u64 + 0x100, at as u64 + 0x200]);
+    context.fpcr = 0x1000000; context.fpsr = 0x10;
+    (Group {
+        owner: Space { actor: parent, backing: 0x1000, asid: 0xb2, tables: None },
+        child: Space { actor: child, backing: 0x2000, asid: CHILD_ASID,
+            tables: Some(Root { backing: 0x2000, actor: child, slot: GROUP_CPU, asid: CHILD_ASID }) },
+        child_context: user::Context::empty(), child_sleep: None,
+        runtime: Runtime { current: 0, child: None, launch: None,
+            contexts: std::array::from_fn(|_| ContextRuntime { signals: Signals(7), altstack: AltStack, clear_tid: 0 }) },
+        linux: Linux { allocated: 0 }, vm: Vm, pending: None, receipt: None,
+        admission: Admission::Accept, release_pending: false, child_blocked: false,
+        profile: Profile { processes: 2 },
+    }, context)
+}
+fn assert_cloned(actual: &user::Context, parent: &user::Context) {
+    let mut expected = clone_context(parent);
+    expected.regs[0] = 0; expected.sp = parent.regs[1]; expected.tpidr_el0 = parent.regs[3];
+    assert_eq!(actual.regs, expected.regs); assert_eq!(actual.pc, expected.pc);
+    assert_eq!(actual.status, expected.status); assert_eq!(actual.sp, expected.sp);
+    assert_eq!(actual.esr, expected.esr); assert_eq!(actual.far, expected.far);
+    assert_eq!(actual.kind, expected.kind); assert_eq!(actual.tpidr_el0, expected.tpidr_el0);
+    assert_eq!(actual.simd, expected.simd); assert_eq!(actual.fpcr, expected.fpcr);
+    assert_eq!(actual.fpsr, expected.fpsr);
+}
+#[test]
+fn rejection_keeps_independent_root_available_for_the_same_signed_profile() {
+    let (mut group, context) = setup(); group.admission = Admission::Reject;
+    assert_eq!(group.profile.max_processes(), 2);
+    assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Rejected(-11)));
+    assert!(group.child.tables.is_some(), "NoEffect must preserve the staged independent-process root");
+    assert!(group.runtime.child.is_none() && group.receipt.is_none());
+    assert_eq!(events(), ["construct", "rejected"]);
+}
+#[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-native-fork-vm-trial")))]
+mod parallel {
+    use super::*;
+    #[test]
+    fn accepted_root_is_cleared_before_release_and_context_survives_cpu3_cleanup() {
+        let (mut group, context) = setup();
+        assert_eq!(group.runtime_clone(&context), Ok(0x120));
+        assert_eq!(events(), ["construct", "created-blocked", "clear-and-asid", "write-tid", "write-tid", "release"]);
+        assert_cloned(&group.child_context, &context);
+        assert_eq!(group.runtime.contexts[1].clear_tid, context.regs[4]); assert!(group.child.tables.is_none());
+        CPU.store(3, Ordering::Release);
+        let before = events(); group.disconnect_child();
+        assert_eq!(events(), before, "CPU3 has no remaining legacy fixed-root debt");
+    }
+    #[test]
+    fn retained_admission_keeps_one_context_request_and_root_until_created() {
+        let (mut group, context) = setup(); group.admission = Admission::Retain;
+        assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Retained));
+        let request = group.runtime.child.as_ref().unwrap().request;
+        assert!(group.child.tables.is_some()); assert_cloned(&group.child_context, &context);
+        assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Retained));
+        assert_eq!(events(), ["construct", "retained", "retained"]);
+        group.admission = Admission::Accept;
+        assert_eq!(group.runtime_clone(&context), Ok(0x120));
+        assert_eq!(group.runtime.child.as_ref().unwrap().request, request);
+        assert_eq!(group.linux.allocated, 1); assert_cloned(&group.child_context, &context);
+        assert_eq!(events().iter().filter(|&&event| event == "clear-and-asid").count(), 1);
+    }
+    #[test]
+    fn release_retry_never_repeats_clear_or_erases_saved_fp_tls_registers() {
+        let (mut group, context) = setup(); group.release_pending = true;
+        assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Retained));
+        assert!(group.child.tables.is_none() && group.child_blocked);
+        assert_cloned(&group.child_context, &context);
+        group.release_pending = false;
+        assert_eq!(group.runtime_clone(&context), Ok(0x120));
+        assert_cloned(&group.child_context, &context); assert_eq!(group.linux.allocated, 1);
+        assert_eq!(events().iter().filter(|&&event| event == "clear-and-asid").count(), 1);
+    }
+    #[test]
+    fn invalid_or_conflicting_clone_keeps_the_staged_root() {
+        let (mut group, mut context) = setup(); context.regs[1] = 1;
+        assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Rejected(-38)));
+        assert!(group.child.tables.is_some()); assert!(events().is_empty());
+        let (mut group, context) = setup(); group.runtime.launch = Some(1);
+        assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Rejected(-11)));
+        assert!(group.child.tables.is_some()); assert!(events().is_empty());
+        let (mut group, mut context) = setup(); group.admission = Admission::Retain;
+        assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Retained));
+        context.regs[1] += 16;
+        assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Retained));
+        assert!(group.child.tables.is_some()); assert_eq!(events(), ["construct", "retained"]);
+    }
+    #[test]
+    fn reused_storage_without_a_staged_root_does_not_invent_cleanup() {
+        let (mut group, context) = setup(); group.child.tables = None;
+        assert_eq!(group.runtime_clone(&context), Ok(0x120)); assert_cloned(&group.child_context, &context);
+        assert_eq!(events(), ["construct", "created-blocked", "write-tid", "write-tid", "release"]);
+    }
+}
+#[cfg(not(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-native-fork-vm-trial"))))]
+#[test]
+fn legacy_and_fork_vm_profiles_keep_their_existing_retirement_path() {
+    let (mut group, context) = setup();
+    assert_eq!(group.runtime_clone(&context), Ok(0x120));
+    assert!(group.child.tables.is_some()); assert_cloned(&group.child_context, &context);
+    assert_eq!(events(), ["construct", "created-blocked", "write-tid", "write-tid", "release"]);
+}

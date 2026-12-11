@@ -1,0 +1,2204 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-11",
+  "scope": "Frozen f5 native fixture evidence; not normal browser acceptance",
+  "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+  "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+  "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+  "source_input_count": 3343,
+  "guest_counts": {
+    "PASS": 19,
+    "FAIL": 1,
+    "NOT_RUN": 0,
+    "PENDING": 0,
+    "UNKNOWN": 0
+  },
+  "all20_receipt_identities_match": true,
+  "all10_signed_elf_pairs_match": true,
+  "explicit_postexecution_inputs_unchanged": 19,
+  "failed_case_input_stability_scope": "Post-build/prelaunch input comparison passed; the failure path does not emit the success-only postexecution comparison",
+  "native_cases": [
+    {
+      "event": "push",
+      "case": "jit-tombstone",
+      "run_id": 48665908326,
+      "job_id": 149578856593,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578856593",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578856593.log",
+      "log_sha256": "c7235d84971e1d1a30e82fd6f2816cdc3156b2c2c25e52d0349784f02312f231",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578856593-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "800be3e2cefe442f3337083ebdd2ecda2cdf223208005120f0d8a1dc49dc36f0",
+      "run_sha256": "01d5cb62a042d1f36be72c523c2ab0d01bce9c4b078a7ebfb6b72a3ededdae05",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16464947276,
+      "artifact_digest": "sha256:a4c23b162874921d7b65941758257b20a13bf91dd9ad2041de8b259da6a8556f",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16464947276"
+    },
+    {
+      "event": "push",
+      "case": "runtime-thread",
+      "run_id": 48665908326,
+      "job_id": 149578856919,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578856919",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578856919.log",
+      "log_sha256": "171f01e8b903b3425beaf3b5eacd869755fcaadd994bd3ee6af07b02a7303d75",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578856919-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "a9102a67106330b5353b021999842848047d6e565ecc50d35198d056306efee0",
+      "run_sha256": "85904a7d456a4df0a527c16529ee5075b1f1cd30dafbf217834797fe94e910bc",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16464732870,
+      "artifact_digest": "sha256:23e4a3424b38895d02a00b2538e0771cb96cb8550a10c881dd02c5d7ac24048f",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16464732870"
+    },
+    {
+      "event": "push",
+      "case": "runtime-fork",
+      "run_id": 48665908326,
+      "job_id": 149578856978,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578856978",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578856978.log",
+      "log_sha256": "18cc4486ad02d1a445894b943265736f774396e4c889ee87114220577a5570e1",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578856978-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "fda238dbc186ba7475c57c89c13328359a02f354ceb96e9e901959c014413667",
+      "run_sha256": "7a4fc3438cbbe600883772aa8785a133bf9d46c2fd529f54b2a4177d17e98f0c",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465212819,
+      "artifact_digest": "sha256:3e3e4b19b9975fb5d048539ee0920e94b48ee9410fc14117d3635b5c83235bae",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16465212819"
+    },
+    {
+      "event": "push",
+      "case": "jit",
+      "run_id": 48665908326,
+      "job_id": 149578856987,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578856987",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578856987.log",
+      "log_sha256": "ab78273d39df097a0f037dc6fe6a32c8451a9a475a183c8f8466b0bf7fd52205",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578856987-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "c868385a926c325a2c03b10021b26d061735ccd65f28b9f8eba22b11156f2549",
+      "run_sha256": "d775df94786c6a9d183af4fa389f8392b33328991e88360bde19ffb1cfc9b6da",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16464718232,
+      "artifact_digest": "sha256:01ee90fd4eb802880fd8f3750e4fe7559e040cf972549206712fca9689faa52d",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16464718232"
+    },
+    {
+      "event": "push",
+      "case": "runtime-parallel",
+      "run_id": 48665908326,
+      "job_id": 149578856988,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578856988",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578856988.log",
+      "log_sha256": "dd2f229ab9fcf088453f0ae0ef9fcf48d8eafca7f3d10a24915b0f70754e392b",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578856988-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "274685206b851cd3574f893db473ca11f20536db43d9ad0159f7bece1ad82851",
+      "run_sha256": "012fcc2e9f315a71df2afcbd536fdd233d57dfdc569cd79f4355f2dff17a2ed2",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465016993,
+      "artifact_digest": "sha256:584eacc99dcf633f9c585e5607c2502cc8387695253597bb69a3d07d5e667c7e",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16465016993"
+    },
+    {
+      "event": "push",
+      "case": "runtime-fork-vm",
+      "run_id": 48665908326,
+      "job_id": 149578856989,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578856989",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578856989.log",
+      "log_sha256": "040013321b24cf90b728fcc93fb91bc6bfa19e2f14189676954c85b4a38d3f71",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578856989-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "aad092b540b4839d9322058e8f4917a032e30934c0e61c5bd72cfae81de856f9",
+      "run_sha256": "8b5110222496cc4b5c917396b40f367a327d1c1b38b71649dc7958d74c12428d",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465042007,
+      "artifact_digest": "sha256:e2c92b48c492bfd4037929e163f6d963725128cd5545092722adf42a67e2d2fb",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16465042007"
+    },
+    {
+      "event": "push",
+      "case": "provider",
+      "run_id": 48665908326,
+      "job_id": 149578856991,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578856991",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578856991.log",
+      "log_sha256": "4bd19474ab08a18587c8a509a370f2b02e5a9dce817eeba00b525eba89b54329",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578856991-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "b5d6964d5751d5b5d76de42e818b0948fcb288a04b3ab53346dcb42b0b612013",
+      "run_sha256": "e8cfdb8c81831f1b230bafbae56d2d7b15434768a91f773222cb0d90eed28d89",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465610689,
+      "artifact_digest": "sha256:746fde2e2a1364f2413c36d5e7e4b2fdf080bcb6f7d9f4bc13322d569f908581",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16465610689"
+    },
+    {
+      "event": "push",
+      "case": "runtime-arena",
+      "run_id": 48665908326,
+      "job_id": 149578857018,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578857018",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578857018.log",
+      "log_sha256": "1123e642f7363927431fee600346c8181770b895cf8603535b1c88216c920f6c",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578857018-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "3bb31639ecb8bd8125645cf9085941ec217eb042ab8e8bb853a25a93210a8c10",
+      "run_sha256": "205d6bbda3a37d28cb25bffba6a1d041e1d949ac3cbb49f528e0d12ce5c4b416",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465417436,
+      "artifact_digest": "sha256:c98e1b868847e3f640393c53f150fefccea8f0f25f00829847a38db1070361b4",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16465417436"
+    },
+    {
+      "event": "push",
+      "case": "provider-dynamic",
+      "run_id": 48665908326,
+      "job_id": 149578857123,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578857123",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578857123.log",
+      "log_sha256": "053f5d6f6f96bf490ffb1f0091df3e1436885840f4ad295ddcb40cb31e2eb7b4",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578857123-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "ca9cfd55f2b06dc1244637dfccd83f54b6855ccf3d2fecba60f7414837a26f41",
+      "run_sha256": "2b73291417a43cef2fd9ef6eb4b24ce6e6371f3f1a41136d80410f0e60640b99",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16464099532,
+      "artifact_digest": "sha256:fcbdaaa74d5b2a4ece8ce8592ed8b0ba33fd880c4c5f143550c595f9980e3b2d",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16464099532"
+    },
+    {
+      "event": "push",
+      "case": "runtime-continuation",
+      "run_id": 48665908326,
+      "job_id": 149578857156,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578857156",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578857156.log",
+      "log_sha256": "33571612d07f273eaf3402d2b530a164b2331b9d58241ebe068acf9d7b4e6199",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578857156-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "f300b11674fd08c07d662babbfdb877e053744d242f79bf4e15828c31f0ef1fc",
+      "run_sha256": "90eaad25f7b2016cb94fd1d3be2abf4a597f2adfcc228819c230ab9d78d13e13",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465547101,
+      "artifact_digest": "sha256:61909e849a5a3a0f614658ffc53be474f3d85b39ea7d272f9d3ae864e800fd99",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16465547101"
+    },
+    {
+      "event": "pr",
+      "case": "runtime-thread",
+      "run_id": 48665915494,
+      "job_id": 149578881846,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578881846",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578881846.log",
+      "log_sha256": "aa86731e9f43b838231fe4389d4293f8ad81579f94fa7e3fecafa398951f1f4b",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578881846-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "a9102a67106330b5353b021999842848047d6e565ecc50d35198d056306efee0",
+      "run_sha256": "2bc6b0fe9e9f83fd7f1b116b67ba9ab9a19e6fb30f18ae554d7e5ce4ccc5de38",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465232558,
+      "artifact_digest": "sha256:fcaf6f282c768e1ab68894003d04502def6272e9e26bbaacb1fd8e2f3b0ac1db",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16465232558"
+    },
+    {
+      "event": "pr",
+      "case": "jit-tombstone",
+      "run_id": 48665915494,
+      "job_id": 149578881872,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578881872",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578881872.log",
+      "log_sha256": "d7d2772407de6c5833ae96c0e3b7be879267a87da2cf2ec1469cff2954500281",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578881872-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "800be3e2cefe442f3337083ebdd2ecda2cdf223208005120f0d8a1dc49dc36f0",
+      "run_sha256": "82b4b810ab646994c09c78709fb71916c0b7cc801e99a6bdef969844bb81dad7",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465257961,
+      "artifact_digest": "sha256:3d8971771b3e7817d1e82ce1e0a344243917865bd7828974d573e513fe065c10",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16465257961"
+    },
+    {
+      "event": "pr",
+      "case": "jit",
+      "run_id": 48665915494,
+      "job_id": 149578881954,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578881954",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578881954.log",
+      "log_sha256": "d1a8b5132383272dd117adfb60c27549a8cf624009dfec885774823e2af8fcbd",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578881954-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "c868385a926c325a2c03b10021b26d061735ccd65f28b9f8eba22b11156f2549",
+      "run_sha256": "185c75141c2abfacf04c871ef7ced58a58f6982d90463620eb8aa606a57364b4",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16464004713,
+      "artifact_digest": "sha256:4f385de636a23dbb3326ee1f777bd99fa757ad2197408305de04dee2c27d67f4",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16464004713"
+    },
+    {
+      "event": "pr",
+      "case": "runtime-fork-vm",
+      "run_id": 48665915494,
+      "job_id": 149578882058,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578882058",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578882058.log",
+      "log_sha256": "619df39b683b6d43cc0f7aa5d1f8b0afc3284d583420d9de68b2ccd73897b615",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578882058-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "aad092b540b4839d9322058e8f4917a032e30934c0e61c5bd72cfae81de856f9",
+      "run_sha256": "62fbb9a2157ccf4bd138e036efce0d994f20fda6e8954876324555d289b74700",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465134066,
+      "artifact_digest": "sha256:e6c25980ac4f08fff4adfcb0246e84993c356726d35668599840ad67b5f03dde",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16465134066"
+    },
+    {
+      "event": "pr",
+      "case": "provider",
+      "run_id": 48665915494,
+      "job_id": 149578882065,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578882065",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578882065.log",
+      "log_sha256": "ac832c7edb4fc8ca3a0e9112a76600414ad31840a54f28e3963bc9f5f4d2fba7",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578882065-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "b5d6964d5751d5b5d76de42e818b0948fcb288a04b3ab53346dcb42b0b612013",
+      "run_sha256": "f0d6b3a1b62ecb441f5a5236bad6f66cd625d66461c744c5effb763b56feb7ff",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16464688317,
+      "artifact_digest": "sha256:2be10dae0bfb253f96890474a3835da6ef0a604b67d537a7e366e156d1b3fe09",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16464688317"
+    },
+    {
+      "event": "pr",
+      "case": "runtime-parallel",
+      "run_id": 48665915494,
+      "job_id": 149578882078,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578882078",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578882078.log",
+      "log_sha256": "c8eacf200d8d927f662d6b9c3d1dd2c078413366d97301a3d08d1b334d46a584",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578882078-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "274685206b851cd3574f893db473ca11f20536db43d9ad0159f7bece1ad82851",
+      "run_sha256": "3f40b69d326e519458ec0de1e7e94127e8f8ce6998333a87b061c3f6af0702ce",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16466635312,
+      "artifact_digest": "sha256:27791b82a2c8f927505b7b5e6d4e91486e2957dd924623f91068470ee0e9c218",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16466635312"
+    },
+    {
+      "event": "pr",
+      "case": "runtime-fork",
+      "run_id": 48665915494,
+      "job_id": 149578882123,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578882123",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578882123.log",
+      "log_sha256": "4b2084863bb462e6c8a6c32bea6c70b37306ec1061a561759a2929cdd6438a14",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578882123-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "fda238dbc186ba7475c57c89c13328359a02f354ceb96e9e901959c014413667",
+      "run_sha256": "ce5fd730a9e801765ed35c1f6d290e320cc7ad4403ddf422e8b56e56f6d042fa",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465483654,
+      "artifact_digest": "sha256:538fc341ecbd63b99e4ba2ba458ffa474d6777a7d80ce69156cf67aead25c2d2",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16465483654"
+    },
+    {
+      "event": "pr",
+      "case": "runtime-continuation",
+      "run_id": 48665915494,
+      "job_id": 149578882296,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578882296",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578882296.log",
+      "log_sha256": "9cce1bc5a0eb0321e7d4a8fa541f1231b9c1f144d4896686fbe21ec48388ac3a",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578882296-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "f300b11674fd08c07d662babbfdb877e053744d242f79bf4e15828c31f0ef1fc",
+      "run_sha256": "2d48a71519d91d96af5d3c4704757bc8c3d3628845881aa0ae6c9d444f25d717",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465483505,
+      "artifact_digest": "sha256:1aa8e37071dc79ebdc19afa4e7001316088f2abdeb7155fb84f9e5434fe3a83b",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16465483505"
+    },
+    {
+      "event": "pr",
+      "case": "provider-dynamic",
+      "run_id": 48665915494,
+      "job_id": 149578882308,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578882308",
+      "guest_status": "PASS",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578882308.log",
+      "log_sha256": "88c0c5a1183273d751518d630a1fca764ba607cb406709184ace060e17940665",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578882308-driver.json",
+      "guest_execution": true,
+      "driver_status": "PASS",
+      "guest_result_status": "PASS",
+      "driver_error": null,
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": true,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "ca9cfd55f2b06dc1244637dfccd83f54b6855ccf3d2fecba60f7414837a26f41",
+      "run_sha256": "68170cf884ee070bea3ccadd4d8fef75e44855bcbd38e11e78a2c138352a5040",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "recheck-report",
+          "status": "COMPLETED",
+          "returncode": 0
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Driver explicitly rechecked source and emulator after successful execution",
+      "artifact_id": 16465368948,
+      "artifact_digest": "sha256:545c3bf7462656cf4897a1e5be8c5b45bfffff6c4db3c58cd771fb642c4a2f45",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16465368948"
+    },
+    {
+      "event": "pr",
+      "case": "runtime-arena",
+      "run_id": 48665915494,
+      "job_id": 149578882570,
+      "actions_status": "completed",
+      "actions_conclusion": "failure",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578882570",
+      "guest_status": "FAIL",
+      "receipt_available": true,
+      "log": "diag-evidence/remote-f5bcb953/ci/149578882570.log",
+      "log_sha256": "a52b7ff3ea60152025c4795e82aed0add666881f6e0dab22000eb61808617801",
+      "receipt": "diag-evidence/remote-f5bcb953/ci/149578882570-driver.json",
+      "guest_execution": true,
+      "driver_status": "FAIL",
+      "guest_result_status": "FAIL",
+      "driver_error": "guest failed; see retained command logs",
+      "browser_execution": "NOT_RUN",
+      "inputs_unchanged": null,
+      "source_verification": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true
+      },
+      "exact_source": true,
+      "signed_elf_sha256": "3bb31639ecb8bd8125645cf9085941ec217eb042ab8e8bb853a25a93210a8c10",
+      "run_sha256": "c191cd30cc0f9afd1c9337869f2d0624c49dbc68c46078cd0e7919f1458b1454",
+      "commands": [
+        {
+          "label": "prepare",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "status": "COMPLETED",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "status": "COMPLETED",
+          "returncode": 1
+        }
+      ],
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+      "expected_manifest_input_count": 3343,
+      "input_stability_scope": "Guest invocation follows the mandatory source comparison after signed builds; failure skips the final success-only post-execution comparison",
+      "artifact_id": 16466231025,
+      "artifact_digest": "sha256:fe82b52c7462da5b6484bd56deccd3993bcf12dc87b7fd02c1ee23a7e834f6b9",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16466231025"
+    }
+  ],
+  "host_gates": [
+    {
+      "event": "push",
+      "run_id": 48665908326,
+      "job_id": 149578856168,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/job/149578856168",
+      "artifact_available": true,
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "exact_source": true,
+      "formatting_patch_bytes": 0,
+      "source_manifest_scope": "Host gate pins checkout commit/tree; no native driver input-manifest is emitted for this gate",
+      "suites": {
+        "admission-budget.log": {
+          "sha256": "298498fab7d757a24c487ce3b1978aac397011985d5e0153d6f5cd05fe539d35",
+          "rust_result_blocks": 1,
+          "rust_passed": 3,
+          "rust_failed": 0,
+          "rust_ignored": 0,
+          "python_test_counts": []
+        },
+        "kernel-core.log": {
+          "sha256": "022329f095c7669454354d87b14796cd37eb54a5705f7b5e6d58c5a0031d294e",
+          "rust_result_blocks": 45,
+          "rust_passed": 1283,
+          "rust_failed": 0,
+          "rust_ignored": 1,
+          "python_test_counts": []
+        },
+        "native-methods.log": {
+          "sha256": "d680fc32704631717f267e180d5b9fb7fdbd8348efb7cc3bc46115b79c2357c5",
+          "rust_result_blocks": 27,
+          "rust_passed": 261,
+          "rust_failed": 0,
+          "rust_ignored": 0,
+          "python_test_counts": [
+            264
+          ]
+        },
+        "native-posix-metadata.log": {
+          "sha256": "df0bdfb94ee8e57b887ba61501f172e24081b69295f4f5693960ada400454e1d",
+          "rust_result_blocks": 28,
+          "rust_passed": 556,
+          "rust_failed": 0,
+          "rust_ignored": 0,
+          "python_test_counts": []
+        },
+        "posix.log": {
+          "sha256": "0b4c3e59782dbfb9497aea437e4f48793f16fa8f943c52780d145dc31e973c41",
+          "rust_result_blocks": 28,
+          "rust_passed": 554,
+          "rust_failed": 0,
+          "rust_ignored": 0,
+          "python_test_counts": []
+        }
+      },
+      "artifact_id": 16464862102,
+      "artifact_digest": "sha256:c718a4bf3a29419719ee2ccc56321d22467c7b825b382a6f98c71b568db70a48",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665908326/artifacts/16464862102"
+    },
+    {
+      "event": "pr",
+      "run_id": 48665915494,
+      "job_id": 149578881193,
+      "actions_status": "completed",
+      "actions_conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/job/149578881193",
+      "artifact_available": true,
+      "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+      "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+      "exact_source": true,
+      "formatting_patch_bytes": 0,
+      "source_manifest_scope": "Host gate pins checkout commit/tree; no native driver input-manifest is emitted for this gate",
+      "suites": {
+        "admission-budget.log": {
+          "sha256": "91a29a99f7cffe5789fc2ff2eea20cc42df0c44871da4621ae85cef4d8f40028",
+          "rust_result_blocks": 1,
+          "rust_passed": 3,
+          "rust_failed": 0,
+          "rust_ignored": 0,
+          "python_test_counts": []
+        },
+        "kernel-core.log": {
+          "sha256": "7bb99fa723e89ffc4ecae35ff3fbb772286c73f2a4aede6843328815b8152b10",
+          "rust_result_blocks": 45,
+          "rust_passed": 1283,
+          "rust_failed": 0,
+          "rust_ignored": 1,
+          "python_test_counts": []
+        },
+        "native-methods.log": {
+          "sha256": "ec742fe506840c14f1ca69a723c42f7c0253f86cbf8189ad817b32b837e672dc",
+          "rust_result_blocks": 27,
+          "rust_passed": 261,
+          "rust_failed": 0,
+          "rust_ignored": 0,
+          "python_test_counts": [
+            264
+          ]
+        },
+        "native-posix-metadata.log": {
+          "sha256": "e4be6fcd9ff9f5a2fab2efcf5cba2e44cc8a9c9b4137161faa0b90942c723adf",
+          "rust_result_blocks": 28,
+          "rust_passed": 556,
+          "rust_failed": 0,
+          "rust_ignored": 0,
+          "python_test_counts": []
+        },
+        "posix.log": {
+          "sha256": "57e71dbfc44e47a1a646dc0a4dc21e2f944f30149b0c25ce30cc7be518173421",
+          "rust_result_blocks": 28,
+          "rust_passed": 554,
+          "rust_failed": 0,
+          "rust_ignored": 0,
+          "python_test_counts": []
+        }
+      },
+      "artifact_id": 16465391940,
+      "artifact_digest": "sha256:6dbc38c3d5af30944724771b2cf0c0b9c60ad07c2d925e6f38c04e520061b87d",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48665915494/artifacts/16465391940"
+    }
+  ],
+  "other_workflows": {
+    "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+    "workflows": [
+      {
+        "run_id": 48665908344,
+        "jobs": [
+          {
+            "id": 149578855227,
+            "name": "native-build",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 149578855860,
+            "name": "source-and-host",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 149578855979,
+            "name": "native-window",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "run_id": 48665915453,
+        "jobs": [
+          {
+            "id": 149578880653,
+            "name": "native-build",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 149578881126,
+            "name": "native-window",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 149578881273,
+            "name": "source-and-host",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "run_id": 48665915529,
+        "jobs": [
+          {
+            "id": 149578880996,
+            "name": "app-net-optin",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 149578881682,
+            "name": "native-builds",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 149578881744,
+            "name": "host",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 149583092832,
+            "name": "reference-registers",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "run_id": 48665915445,
+        "jobs": [
+          {
+            "id": 149578878765,
+            "name": "target-sdk",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "run_id": 48665915464,
+        "jobs": [
+          {
+            "id": 149578880212,
+            "name": "linux-process-native",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ],
+    "all_completed_success": true
+  },
+  "key_artifact_checks": [
+    {
+      "case": "pr-jit-tombstone",
+      "job_id": 149578881872,
+      "checks": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true,
+        "zip_sha_matches": true,
+        "summary_equals_logged_receipt": true,
+        "manifest_sha_matches": true,
+        "manifest_inputs_equal": true,
+        "kernel_sha_matches": true,
+        "run_sha_matches": true,
+        "serial_binary_sha_matches": true,
+        "qemu_sha_matches": true,
+        "raw_protected_report_reverified": true,
+        "raw_native_reports_reverified": true,
+        "raw_observations_redecoded": true
+      },
+      "all_checks": true,
+      "source_input_count": 3343,
+      "kernel_sha256": "800be3e2cefe442f3337083ebdd2ecda2cdf223208005120f0d8a1dc49dc36f0",
+      "run_sha256": "82b4b810ab646994c09c78709fb71916c0b7cc801e99a6bdef969844bb81dad7",
+      "status": "PASS",
+      "guest_execution": true
+    },
+    {
+      "case": "pr-runtime-arena",
+      "job_id": 149578882570,
+      "checks": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true,
+        "zip_sha_matches": true,
+        "summary_equals_logged_receipt": true,
+        "manifest_sha_matches": true,
+        "manifest_inputs_equal": true,
+        "kernel_sha_matches": true,
+        "run_sha_matches": true,
+        "serial_binary_sha_matches": true,
+        "qemu_sha_matches": true
+      },
+      "all_checks": true,
+      "source_input_count": 3343,
+      "kernel_sha256": "3bb31639ecb8bd8125645cf9085941ec217eb042ab8e8bb853a25a93210a8c10",
+      "run_sha256": "c191cd30cc0f9afd1c9337869f2d0624c49dbc68c46078cd0e7919f1458b1454",
+      "status": "FAIL",
+      "guest_execution": true
+    },
+    {
+      "case": "pr-runtime-fork-vm",
+      "job_id": 149578882058,
+      "checks": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true,
+        "zip_sha_matches": true,
+        "summary_equals_logged_receipt": true,
+        "manifest_sha_matches": true,
+        "manifest_inputs_equal": true,
+        "kernel_sha_matches": true,
+        "run_sha_matches": true,
+        "serial_binary_sha_matches": true,
+        "qemu_sha_matches": true,
+        "raw_protected_report_reverified": true,
+        "raw_native_reports_reverified": true,
+        "raw_observations_redecoded": true
+      },
+      "all_checks": true,
+      "source_input_count": 3343,
+      "kernel_sha256": "aad092b540b4839d9322058e8f4917a032e30934c0e61c5bd72cfae81de856f9",
+      "run_sha256": "62fbb9a2157ccf4bd138e036efce0d994f20fda6e8954876324555d289b74700",
+      "status": "PASS",
+      "guest_execution": true
+    },
+    {
+      "case": "push-jit-tombstone",
+      "job_id": 149578856593,
+      "checks": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true,
+        "summary_equals_logged_receipt": true,
+        "manifest_sha_matches": true,
+        "manifest_inputs_equal": true,
+        "kernel_sha_matches": true,
+        "run_sha_matches": true,
+        "qemu_sha_matches": true,
+        "serial_binary_sha_matches": true,
+        "raw_protected_report_reverified": true,
+        "raw_native_reports_reverified": true,
+        "raw_observations_redecoded": true
+      },
+      "all_checks": true,
+      "source_input_count": 3343,
+      "kernel_sha256": "800be3e2cefe442f3337083ebdd2ecda2cdf223208005120f0d8a1dc49dc36f0",
+      "run_sha256": "01d5cb62a042d1f36be72c523c2ab0d01bce9c4b078a7ebfb6b72a3ededdae05",
+      "status": "PASS",
+      "guest_execution": true
+    },
+    {
+      "case": "push-runtime-arena",
+      "job_id": 149578857018,
+      "checks": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true,
+        "summary_equals_logged_receipt": true,
+        "manifest_sha_matches": true,
+        "manifest_inputs_equal": true,
+        "kernel_sha_matches": true,
+        "run_sha_matches": true,
+        "qemu_sha_matches": true,
+        "serial_binary_sha_matches": true,
+        "raw_protected_report_reverified": true,
+        "raw_native_reports_reverified": true,
+        "raw_observations_redecoded": true
+      },
+      "all_checks": true,
+      "source_input_count": 3343,
+      "kernel_sha256": "3bb31639ecb8bd8125645cf9085941ec217eb042ab8e8bb853a25a93210a8c10",
+      "run_sha256": "205d6bbda3a37d28cb25bffba6a1d041e1d949ac3cbb49f528e0d12ce5c4b416",
+      "status": "PASS",
+      "guest_execution": true
+    },
+    {
+      "case": "push-runtime-fork-vm",
+      "job_id": 149578856989,
+      "checks": {
+        "source_commit": true,
+        "source_tree": true,
+        "source_manifest_sha256": true,
+        "summary_equals_logged_receipt": true,
+        "manifest_sha_matches": true,
+        "manifest_inputs_equal": true,
+        "kernel_sha_matches": true,
+        "run_sha_matches": true,
+        "qemu_sha_matches": true,
+        "serial_binary_sha_matches": true,
+        "raw_protected_report_reverified": true,
+        "raw_native_reports_reverified": true,
+        "raw_observations_redecoded": true
+      },
+      "all_checks": true,
+      "source_input_count": 3343,
+      "kernel_sha256": "aad092b540b4839d9322058e8f4917a032e30934c0e61c5bd72cfae81de856f9",
+      "run_sha256": "8b5110222496cc4b5c917396b40f367a327d1c1b38b71649dc7958d74c12428d",
+      "status": "PASS",
+      "guest_execution": true
+    }
+  ],
+  "arena_compiled_metadata": [
+    {
+      "case": "push-runtime-arena",
+      "kernel": "diag-evidence/remote-f5bcb953/push-runtime-arena/trial/kernel.elf",
+      "kernel_sha256": "3bb31639ecb8bd8125645cf9085941ec217eb042ab8e8bb853a25a93210a8c10",
+      "symbol": "V0303_KERNEL_METADATA_REPORT",
+      "location": {
+        "va": 18446743799911290456,
+        "pa": 1079645784,
+        "size": 32
+      },
+      "file_offset": 1578584,
+      "report_sha256": "6ba327657d31198eb236ec152c5e7fb076cad9c59446d4a5ae5ace34037a1089",
+      "magic_hex": "0x4359584d45544131",
+      "version": 1,
+      "compiled_charge_bytes": 513595,
+      "limit_bytes": 524288,
+      "headroom_bytes": 10693,
+      "within_limit": true,
+      "scope": "Immutable compiled admission-size observation; not runtime cleanup or success evidence."
+    },
+    {
+      "case": "pr-runtime-arena",
+      "kernel": "diag-evidence/remote-f5bcb953/pr-runtime-arena/trial/kernel.elf",
+      "kernel_sha256": "3bb31639ecb8bd8125645cf9085941ec217eb042ab8e8bb853a25a93210a8c10",
+      "symbol": "V0303_KERNEL_METADATA_REPORT",
+      "location": {
+        "va": 18446743799911290456,
+        "pa": 1079645784,
+        "size": 32
+      },
+      "file_offset": 1578584,
+      "report_sha256": "6ba327657d31198eb236ec152c5e7fb076cad9c59446d4a5ae5ace34037a1089",
+      "magic_hex": "0x4359584d45544131",
+      "version": 1,
+      "compiled_charge_bytes": 513595,
+      "limit_bytes": 524288,
+      "headroom_bytes": 10693,
+      "within_limit": true,
+      "scope": "Immutable compiled admission-size observation; not runtime cleanup or success evidence."
+    }
+  ],
+  "failed_arena": {
+    "case": "pr-runtime-arena",
+    "run_id": 48665915494,
+    "job_id": 149578882570,
+    "artifact_id": 16466231025,
+    "source_commit": "f5bcb953cf839be670e2fd1212312876209a1231",
+    "source_tree": "fafff579b3be4117c1891f51f6df4f85977654cd",
+    "source_manifest_sha256": "93b59a3176ed8e5df1e84370fd3ac1f46bf4a7fb69fb21deb15c1d7dd61a276a",
+    "guest_status": "FAIL",
+    "guest_execution": true,
+    "guest_error": "protected Linux process did not retire before the capture deadline",
+    "signed_elf_sha256": "3bb31639ecb8bd8125645cf9085941ec217eb042ab8e8bb853a25a93210a8c10",
+    "same_signed_elf_as_successful_push": true,
+    "diagnostic": {
+      "vm_stage": 2,
+      "vm_result": 1,
+      "reserved_ns": 2000000,
+      "actual_ns": 2508827,
+      "finished_ns": 32590507328,
+      "settled": 2,
+      "setup_ns": 0,
+      "before_settle_ns": 2508827,
+      "continued": 0
+    },
+    "raw_protected": {
+      "file": "diag-evidence/remote-f5bcb953/pr-runtime-arena/trial/guest/report.bin",
+      "sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "raw_fields": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 1,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "scope": "Raw captured fields; no PASS verdict or completed cleanup inferred."
+    },
+    "raw_arena": {
+      "file": "diag-evidence/remote-f5bcb953/pr-runtime-arena/trial/guest/native-arena.bin",
+      "sha256": "93cd4ea5129e320a292ad1e7c1e06e15617218340bbbfc9ea1c7eee9bca6602c",
+      "raw_fields": {
+        "magic": 4853007111044812337,
+        "version": 1,
+        "published_processes": 2,
+        "peak_live_at_actual_role_entry": 2,
+        "entered_roles": 3,
+        "retired_roles": 0,
+        "browser_pid": 258,
+        "zygote_pid": 288,
+        "renderer_pid": 0,
+        "browser_root": 1081573376,
+        "zygote_root": 1168117760,
+        "renderer_root": 0,
+        "successful_waits": 0,
+        "exit_error_or": 0,
+        "retired_processes": 0,
+        "epoch": 1
+      },
+      "scope": "Raw captured fields; no PASS verdict or completed cleanup inferred."
+    },
+    "raw_runtime": {
+      "file": "diag-evidence/remote-f5bcb953/pr-runtime-arena/trial/guest/native-runtime.bin",
+      "sha256": "d7f1b496e134e58aaad31350a8ee85df649cc710a4e03704f2abb003233452c2",
+      "raw_fields": {
+        "magic": 4853007184110179377,
+        "version": 1,
+        "state": 1,
+        "launches": 1,
+        "clones": 0,
+        "execs": 0,
+        "child_entries": 0,
+        "futex_waits": 0,
+        "futex_woken": 0,
+        "bytes_read": 0,
+        "bytes_written": 0,
+        "retired_children": 0,
+        "live_ofd_refs": 0,
+        "pending_waits": 0,
+        "clear_tid_stores": 0,
+        "identity_rejects": 0
+      },
+      "scope": "Raw captured fields; no PASS verdict or completed cleanup inferred."
+    },
+    "native_observations": {
+      "runtime_admission_last_error": {
+        "recorded": true,
+        "authoritative": false,
+        "static_bytes": 72,
+        "selection": "LAST_RUNTIME_ADMISSION_ERROR",
+        "magic": 4853007110810448177,
+        "request_id": 3,
+        "actor_id": 258,
+        "actor_generation": 1,
+        "stage": 512,
+        "error_domain": 4,
+        "raw_error": 5,
+        "custody_mask": 0,
+        "at_ns": 32473017504,
+        "stage_name": "arena_root_prepare",
+        "error_domain_name": "CYXIA_SECURITY_MEMORY_ERROR",
+        "custody": {
+          "pending": false,
+          "admission": false,
+          "receipt": false,
+          "private_child": false,
+          "released": false
+        },
+        "unknown_custody_bits": 0
+      },
+      "runtime_wait": {
+        "recorded": false,
+        "authoritative": false,
+        "static_bytes": 256,
+        "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+        "atomic_snapshot": false
+      },
+      "arena_progress": {
+        "recorded": true,
+        "authoritative": false,
+        "atomic_snapshot": false,
+        "static_bytes": 584,
+        "selection": "LAST_OBSERVED_ARENA_CONTEXT_AND_CONSTRUCTOR",
+        "sequence": 136,
+        "last_context_slot": 1,
+        "last_context_generation": 1,
+        "at_ns": 32590488624,
+        "constructor_present": false,
+        "reserved_header": 0,
+        "contexts": [
+          {
+            "context_generation": 1,
+            "actor_id": 258,
+            "actor_generation": 1,
+            "process_slot": 0,
+            "process_generation": 1,
+            "context_phase": 3,
+            "process_phase": 3,
+            "flags": 129,
+            "wait_kind": 2,
+            "last_x8": 63,
+            "last_x19": 4,
+            "last_pc": 29085405604,
+            "last_esr": 1442840576,
+            "last_far": 0,
+            "fault_root": 0,
+            "at_ns": 32507596544,
+            "slot": 0,
+            "recorded": true,
+            "context_phase_name": "live",
+            "process_phase_name": "live",
+            "wait_name": "pipe",
+            "pending": {
+              "loaned": true,
+              "linux": false,
+              "exit": false,
+              "forced_exit": false,
+              "signal_resume": false,
+              "signal_stopped": false,
+              "native_owner": false,
+              "pipe_operation": true,
+              "wake_result": false
+            },
+            "unknown_flags": 0,
+            "fault_retained": false
+          },
+          {
+            "context_generation": 1,
+            "actor_id": 288,
+            "actor_generation": 1,
+            "process_slot": 1,
+            "process_generation": 1,
+            "context_phase": 3,
+            "process_phase": 3,
+            "flags": 1,
+            "wait_kind": 0,
+            "last_x8": 222,
+            "last_x19": 6,
+            "last_pc": 29085405832,
+            "last_esr": 2449473605,
+            "last_far": 137438953472,
+            "fault_root": 0,
+            "at_ns": 32590488624,
+            "slot": 1,
+            "recorded": true,
+            "context_phase_name": "live",
+            "process_phase_name": "live",
+            "wait_name": "none",
+            "pending": {
+              "loaned": true,
+              "linux": false,
+              "exit": false,
+              "forced_exit": false,
+              "signal_resume": false,
+              "signal_stopped": false,
+              "native_owner": false,
+              "pipe_operation": false,
+              "wake_result": false
+            },
+            "unknown_flags": 0,
+            "fault_retained": false
+          },
+          {
+            "context_generation": 0,
+            "actor_id": 0,
+            "actor_generation": 0,
+            "process_slot": 0,
+            "process_generation": 0,
+            "context_phase": 0,
+            "process_phase": 0,
+            "flags": 0,
+            "wait_kind": 0,
+            "last_x8": 0,
+            "last_x19": 0,
+            "last_pc": 0,
+            "last_esr": 0,
+            "last_far": 0,
+            "fault_root": 0,
+            "at_ns": 0,
+            "slot": 2,
+            "recorded": false
+          }
+        ]
+      }
+    },
+    "raw_observations_redecoded": true,
+    "terminal_observation_capture_errors": {
+      "cpu_0": "QMP capture deadline",
+      "cpu_1": "QMP capture deadline",
+      "cpu_2": "QMP capture deadline",
+      "cpu_3": "QMP capture deadline",
+      "stop": "QMP capture deadline"
+    },
+    "failure_budget_trace_capture_errors": {
+      "cpu0-budget-trace": "QMP capture deadline"
+    },
+    "failure_startup_observation_errors": {
+      "V020_SIGNED_STARTUP_WAIT_TRACE": "QMP capture deadline",
+      "V020_IRQ_TIMING": "QMP capture deadline",
+      "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION": "QMP capture deadline"
+    },
+    "qmp": {
+      "summary": {
+        "authoritative": false,
+        "file": "qmp-host-timing.jsonl",
+        "kind": "summary",
+        "calls": 2345,
+        "recorded": 2345,
+        "dropped": 0,
+        "limit_reached": false,
+        "observer_error": null,
+        "bytes": 330198,
+        "sha256": "666ce0fef08001a368000e7608e467039ccbe6d6b1fe09ec7455cc138089bb5a"
+      },
+      "jsonl_lines": 2347,
+      "command_records": 2345,
+      "wire_sends": 2336,
+      "returned_records": 2336,
+      "raised_records": [
+        {
+          "kind": "command",
+          "call": 2335,
+          "command": "pmemsave",
+          "start_ns": 816398706299,
+          "end_ns": 816398712715,
+          "elapsed_ns": 6416,
+          "outcome": "raised",
+          "exception_type": "TimeoutError"
+        },
+        {
+          "kind": "command",
+          "call": 2336,
+          "command": "pmemsave",
+          "start_ns": 816398738044,
+          "end_ns": 816398741181,
+          "elapsed_ns": 3137,
+          "outcome": "raised",
+          "exception_type": "TimeoutError"
+        },
+        {
+          "kind": "command",
+          "call": 2337,
+          "command": "pmemsave",
+          "start_ns": 816398760340,
+          "end_ns": 816398762015,
+          "elapsed_ns": 1675,
+          "outcome": "raised",
+          "exception_type": "TimeoutError"
+        },
+        {
+          "kind": "command",
+          "call": 2338,
+          "command": "pmemsave",
+          "start_ns": 816398778915,
+          "end_ns": 816398780101,
+          "elapsed_ns": 1186,
+          "outcome": "raised",
+          "exception_type": "TimeoutError"
+        },
+        {
+          "kind": "command",
+          "call": 2339,
+          "command": "pmemsave",
+          "start_ns": 816398795981,
+          "end_ns": 816398797393,
+          "elapsed_ns": 1412,
+          "outcome": "raised",
+          "exception_type": "TimeoutError"
+        },
+        {
+          "kind": "command",
+          "call": 2340,
+          "command": "pmemsave",
+          "start_ns": 816400581402,
+          "end_ns": 816400584298,
+          "elapsed_ns": 2896,
+          "outcome": "raised",
+          "exception_type": "TimeoutError"
+        },
+        {
+          "kind": "command",
+          "call": 2341,
+          "command": "pmemsave",
+          "start_ns": 816402296153,
+          "end_ns": 816402298441,
+          "elapsed_ns": 2288,
+          "outcome": "raised",
+          "exception_type": "TimeoutError"
+        },
+        {
+          "kind": "command",
+          "call": 2342,
+          "command": "pmemsave",
+          "start_ns": 816403979891,
+          "end_ns": 816403982016,
+          "elapsed_ns": 2125,
+          "outcome": "raised",
+          "exception_type": "TimeoutError"
+        },
+        {
+          "kind": "command",
+          "call": 2343,
+          "command": "pmemsave",
+          "start_ns": 816405669204,
+          "end_ns": 816405671379,
+          "elapsed_ns": 2175,
+          "outcome": "raised",
+          "exception_type": "TimeoutError"
+        }
+      ],
+      "checks": {
+        "sha256": true,
+        "bytes": true,
+        "consecutive_calls": true,
+        "nonnegative_intervals": true,
+        "chronological": true,
+        "returned_command_order_equals_wire_sends": true
+      },
+      "scope": "Host command-call durations include transport and waiting; not guest CPU time, QEMU pause proof, or unique cost attribution."
+    },
+    "limits": [
+      "Capture timed out before protected state4; no completed arena cleanup verdict.",
+      "Last diagnostic and last admission error do not establish a unique terminal call or cost source.",
+      "CPU terminal slots, stop slot, CPU0 budget trace and startup/block observation were not captured because the QMP capture deadline was exhausted.",
+      "Startup completed and two arena roles entered; this run is not the earlier local startup failure.",
+      "Compiled metadata size is a static admission measurement and cannot substitute for runtime completion."
+    ]
+  },
+  "source_inference": {
+    "scheduler": "settle_dispatch clears active credit and quarantines the CPU after this over-budget charge",
+    "cleanup": "retire_child queues exit_pending, but its owner is pinned to quarantined CPU3; future dispatch cannot progress it",
+    "supervisor_gap": "The previous GROUP_CPU parallel::retire synchronously loops shutdown_step; it does not own a separate CPU0 Recovery grant. A paid handoff is required.",
+    "limits": [
+      "D01 observation has no actor/CPU key; child-turn association is source/time correlation",
+      "Sticky vm_stage=2/result=1 is not an active fault-stage tag",
+      "Last arena_root_prepare Error5 predates the fault; not a demonstrated terminal cause",
+      "loaned=true is sampled before loan return and does not prove a lost loan",
+      "No final CPU3 PC, quarantine mask or stop ACK captured in this failed instance"
+    ]
+  },
+  "budgets_unchanged": {
+    "kernel_metadata_bytes": 524288,
+    "coordination_ns": 2000000,
+    "recovery_cpu_ns": 8000000,
+    "recovery_wall_ns": 50000000,
+    "guest_seconds": 60
+  },
+  "qualification": {
+    "candidate": 9,
+    "still_unbound": 29,
+    "native_ready": false,
+    "production_acceptance": false,
+    "normal_chromium": "NOT_RUN"
+  },
+  "audit_input_hashes": {
+    "audit-summary.json": "f0fbfb9a0b42e91d378b2a7a937119eaf1e35f7aba70d91e0d6557803501f826",
+    "final-audit-receipt.json": "06fa33b0cab7520b587a84f0a62618518f13042b54ffcbcd83ebb98f68d79cec",
+    "failure-triage.json": "f5dce6934ceb14a963729112d2b1bae16fa082836e00b96762e4c4b74bd5480b",
+    "key-case-verification.json": "296cbfa86147411d6360680d1b4685fcd98dd90d56430ff1574560f9935c005a",
+    "other-ci-final.json": "d38d51ec1f3c105a8292642ef7f238de916ff98b2742187228a3b71dbc085169"
+  }
+}

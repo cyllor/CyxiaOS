@@ -1,0 +1,50 @@
+{
+  "kind": "SOURCE_REBINDING_ONLY",
+  "source_count": 93,
+  "source_bytes_unchanged_during_rebinding": true,
+  "changed_sources": {
+    "kernel/src/arch/aarch64/production/signed_business.rs": {
+      "previous_sha256": "d27dabce4ddecfb95d792dca0e0396418584fcdc025d004595e9cbe626c9d170",
+      "sha256": "f28aa1e4ef2d06b138d6d13ae3a303cc99d023ab006b01480fe834cb5bc12723"
+    },
+    "ports/chromium/sandbox_profiles.json": {
+      "previous_sha256": "7b1da58ac7cde19a97107a724542132f1cf2396b58e3a40898543dd7e6cc62f6",
+      "sha256": "9227e65748e274c1308c4a63f41f06763f8e303907b4b6971c424ebb024cd876"
+    },
+    "ports/chromium/upstream.lock.json": {
+      "previous_sha256": "160297e5fa08efeac8f17446aa177f9a7b2f43015dfe751d45019e70132c6daf",
+      "sha256": "7dd74ce83d11db8827455b23ed638a755f4fd9ed5db7e1ecc63aec87d99a822a"
+    }
+  },
+  "added_sources": [],
+  "candidate_reference_updates": [
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json"
+  ],
+  "candidate_values_and_gate_states_unchanged": true,
+  "summary": {
+    "total": 38,
+    "candidate": 9,
+    "still_unbound": 29
+  },
+  "written_files": {
+    "ports/chromium/sandbox_profiles.json": "9227e65748e274c1308c4a63f41f06763f8e303907b4b6971c424ebb024cd876",
+    "ports/chromium/upstream.lock.json": "7dd74ce83d11db8827455b23ed638a755f4fd9ed5db7e1ecc63aec87d99a822a",
+    "ports/chromium/profile_binding_candidates.json": "951e8cd77b3c8c73f0e60d377a5922446d6743645378cde6908a76ba12d9a427"
+  },
+  "normal_chromium": "NOT_RUN"
+}

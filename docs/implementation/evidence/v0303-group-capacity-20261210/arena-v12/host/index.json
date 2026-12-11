@@ -1,0 +1,139 @@
+{
+  "status": "PASS_HOST_ONLY",
+  "base_local_commit": "49521518d1da8d052a5e5d7f70f06ea6f7bb143d",
+  "source_identity_scope": "CHANGED_PRODUCTION_WORKFLOW_TEST_AND_BINDING_FILES_AT_COLLECTION; build freeze manifests are separate",
+  "source_files": {
+    ".github/workflows/native-owner-executors.yml": {
+      "bytes": 18892,
+      "sha256": "444c4be7a6d9b78ae44063bdbd9e8c40ff3580fb472990e1f572f36ea1177688"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": {
+      "bytes": 12397,
+      "sha256": "7ea5a318e4ee4ba9fa0d25afbfe51dfe02ac7c8e18d550f17f639d8673e72b15"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": {
+      "bytes": 21714,
+      "sha256": "439c6d8344710282892d25e2344b6c98bbfe711fca209fbaae8f0aaaaf0ac6e3"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+      "bytes": 137294,
+      "sha256": "932b6cf412f7d8b1aacc410e0aa85da06745037a00908f8e5e51c288c036ffc8"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+      "bytes": 76719,
+      "sha256": "f987a3e6ab950766f4e020536cebb051b818921486759f148351f7fba49bfdb9"
+    },
+    "ports/chromium/profile_binding_candidates.json": {
+      "bytes": 104321,
+      "sha256": "c791ae90d79419b96fbc787645f1035675d39759f6da928081c8c7bacd38195b"
+    },
+    "ports/chromium/sandbox_profiles.json": {
+      "bytes": 88507,
+      "sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259"
+    },
+    "ports/chromium/upstream.lock.json": {
+      "bytes": 7206,
+      "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3"
+    },
+    "tests/host/chromium_page_tables_harness.rs.in": {
+      "bytes": 119676,
+      "sha256": "68ca4e26caeb0bf9e8066a57523b0943e94f110f38766f256f435e1eb60f327a"
+    },
+    "tests/host/native_arena_lifecycle_harness.rs.in": {
+      "bytes": 21379,
+      "sha256": "452b0792cf5057ee62b3171840670a5b5642a961add65aebe8034f68e9bd882a"
+    },
+    "tests/host/native_owner_endpoint_identity_harness.rs.in": {
+      "bytes": 8898,
+      "sha256": "b3e684410f655878225a290cc4b51e8b05159cbcf47b6601ed0408845642ab1d"
+    },
+    "tests/host/native_owner_fork_staging_harness.rs.in": {
+      "bytes": 24709,
+      "sha256": "01073f2b165186492ef3ecbd19e211189d38fe47737e90f14e23680eb8b12f38"
+    },
+    "tests/host/native_owner_memory_scope_harness.rs.in": {
+      "bytes": 24296,
+      "sha256": "96356bd5bddae19a7c56f9762b6b360dd5caedec1050e718723cb1bc66096695"
+    },
+    "tests/host/native_owner_wake_harness.rs.in": {
+      "bytes": 12528,
+      "sha256": "acda4eefad3ac25ce8a021d519fc76a94d0b256216a71d83eb582e624712d953"
+    },
+    "tests/host/test_native_arena_lifecycle.py": {
+      "bytes": 6167,
+      "sha256": "130d1b08699b36903b50fc9f13ffc849f11e846f7b3166aee1be7263d06e618e"
+    },
+    "tests/host/test_native_owner_endpoint_identity.py": {
+      "bytes": 4065,
+      "sha256": "3c48caa4de55daef0bbe029716e8a2dbcb07beb575df88d3f0a3b8170e3cd505"
+    },
+    "tests/host/test_native_owner_launch_custody.py": {
+      "bytes": 18259,
+      "sha256": "1075ef45d7f08755ef2dc022e9397587a97c1ab94342c635cabdaf24f82fe8e5"
+    },
+    "tests/host/test_native_owner_memory_scope.py": {
+      "bytes": 6127,
+      "sha256": "c4244f54148c60e539fa4e0d88923a8095e40243e133b85fab56da2e38fc9af0"
+    },
+    "tests/host/test_native_owner_runtime_lifecycle.py": {
+      "bytes": 22177,
+      "sha256": "a43055924bb8f4601b6f5ff6c3c00f4156db696156baed67fb6cc88074e59881"
+    }
+  },
+  "suites": [
+    {
+      "log": "cyx-arena-v12-host-final.log",
+      "status": "PASS",
+      "python_tests": 220,
+      "modules": 43,
+      "sha256": "4b8da6741bfe921c8dadb8b912783339571079cddf5f7e9c03edba60ae232cdd"
+    },
+    {
+      "log": "cyx-arena-v12-bindings-final.log",
+      "status": "PASS",
+      "python_tests": 127,
+      "modules": 5,
+      "sha256": "7f123d0b6af7196ea2fcc0914675549080a3c016b1113468918075e58fe96d64"
+    },
+    {
+      "log": "cyx-wp05-ci-fix.log",
+      "status": "PASS",
+      "python_tests": 19,
+      "modules": 1,
+      "sha256": "6a4ea50790ed721e39ce921e22bb026d35bbf252517dcf68a66adc6d9485afb0"
+    }
+  ],
+  "archives": [
+    {
+      "manifest": "logs-and-commands.manifest.json",
+      "archive": "logs-and-commands.tar.gz",
+      "sha256": "a1c0d200097844ad185381c07d7bdcf0cfeb67178885d781837f2d87a3445ccd",
+      "files": 24,
+      "bytes": 45968
+    },
+    {
+      "manifest": "wp05-actual-source.manifest.json",
+      "archive": "wp05-actual-source.tar.xz",
+      "sha256": "2aa45f8b3723004e7f1c575bbea685c45acbe8417aea03072916272eabeda51b",
+      "files": 182,
+      "bytes": 69692
+    }
+  ],
+  "red_green": {
+    "linux_wake_red": "cyx-arena-linux-wake-before.log",
+    "linux_wake_green": "cyx-arena-linux-wake-after.log",
+    "failed_endpoint_harness": "cyx-arena-v12-endpoint-regression.log",
+    "final_endpoint": "cyx-arena-v12-endpoint-regression-final.log"
+  },
+  "negative_controls": "Actual source mutations must fail; nested Rust cases are not added across repeated harness executions.",
+  "historical_logs": "Before-endpoint, before-peer-guard, earlier memory/profile and failed extraction logs are preserved, not final-source acceptance.",
+  "guest_execution": false,
+  "normal_chromium": "NOT_RUN",
+  "limits": {
+    "kernel_metadata_bytes": 524288,
+    "default_profile_revision": 1,
+    "candidate": 9,
+    "unbound": 29
+  },
+  "test_seams": "Source harnesses declare hardware, ledger, pool, scheduler or payload seams. Host PASS is not EL0/TLB/retirement evidence."
+}

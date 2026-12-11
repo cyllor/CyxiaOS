@@ -13,6 +13,9 @@ type LinuxError = linux_vm::Error;
 pub(in super::super) enum Outcome {
     Complete(u64),
     Pending,
+    // An explicit pre-mutation refusal. The parallel wrapper delivers this
+    // only after the original execution-stop responsibility has ended.
+    Refused(LinuxError),
 }
 
 fn errno(error: Errno) -> LinuxError {
@@ -44,7 +47,26 @@ fn backing_errno(error: LinuxError) -> Errno {
 }
 
 #[allow(dead_code)]
-impl Vm {
+impl Vm<'_> {
+    #[cfg(feature = "v0303-native-owner-trial")]
+    pub(in super::super) fn linux_request_retained(&self, request_id: u64) -> bool {
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        if self
+            .header
+            .pending_vm_stop
+            .is_some_and(|(id, _)| id == request_id)
+        {
+            return true;
+        }
+        self.header
+            .pending_unmap
+            .is_some_and(|p| p.receipt.id == request_id)
+            || self
+                .header
+                .pending_protect
+                .is_some_and(|p| p.receipt.id == request_id)
+    }
+
     /// All arguments come from a stopped, authenticated Linux registration.
     /// Call decoding alone is insufficient; this checks the exact native space
     /// and current epoch before touching request IDs or allocating resources.
@@ -55,19 +77,126 @@ impl Vm {
         request_id: u64,
         call: linux_vm::Call,
     ) -> Result<Outcome, LinuxError> {
-        if self.retiring || !self.live() || self.tables.leaf(space, self.base).is_err() {
+        #[cfg(not(feature = "v0303-group-parallel-trial"))]
+        {
+            self.linux_vm_inner(space, deadline_ns, request_id, call)
+        }
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        {
+            if let Some((id, original)) = self.header.pending_vm_stop {
+                if id != request_id {
+                    return Err(LinuxError::Again);
+                }
+                if original != call {
+                    return Err(LinuxError::Invalid);
+                }
+            } else {
+                if self.header.retiring
+                    || !self.live()
+                    || self.tables.leaf(space, self.header.base).is_err()
+                {
+                    return Err(LinuxError::Access);
+                }
+                // Replays and an already accepted architectural continuation
+                // retain their existing authority. A new request cannot take a
+                // JIT/fault stop, or replace another VM request's saved call.
+                if self.header.pending_unmap.is_some()
+                    || self.header.pending_protect.is_some()
+                    || self
+                        .retry(request_id, Operation::Linux(call))
+                        .map_err(errno)?
+                        .is_some()
+                {
+                    return self.linux_vm_inner(space, deadline_ns, request_id, call);
+                }
+                if self.header.execution_stop.is_some() || self.jit_requires_retirement() {
+                    return Err(LinuxError::Again);
+                }
+                self.receipts
+                    .prepare(request_id, Operation::Linux(call))
+                    .map_err(errno)?;
+                self.header.pending_vm_stop = Some((request_id, call));
+            }
+            if self.header.pending_unmap.is_none() && self.header.pending_protect.is_none() {
+                match managed(self.begin_execution_stop()) {
+                    Ok((_, true)) => (),
+                    Ok((_, false)) => return Ok(Outcome::Pending),
+                    Err(error) => {
+                        if self.header.execution_stop.is_none() {
+                            self.header.pending_vm_stop = None;
+                            self.receipts
+                                .cancel_unaccepted(request_id, Operation::Linux(call));
+                            return Err(errno(error));
+                        }
+                        // Even a failed notification leaves the exact accepted
+                        // stop in custody; it cannot become a new user errno.
+                        return Ok(Outcome::Pending);
+                    }
+                }
+            }
+            let result = self.linux_vm_inner(space, deadline_ns, request_id, call);
+            if matches!(result, Ok(Outcome::Pending) | Err(LinuxError::Again)) {
+                return Ok(Outcome::Pending);
+            }
+            if self.header.pending_unmap.is_some() || self.header.pending_protect.is_some() {
+                return if matches!(result, Ok(Outcome::Refused(_))) {
+                    Ok(Outcome::Pending)
+                } else {
+                    result
+                };
+            }
+            // Release the exact stop before delivering a no-effects refusal.
+            // Other errors keep their original accepted/partial-failure meaning.
+            // Deferred release still uses the same saved call and request key.
+            self.mutation_resume().map_err(errno)?;
+            if matches!(result, Ok(Outcome::Refused(_)))
+                && (self.header.execution_stop.is_some()
+                    || self.header.execution.stopping_request().is_some()
+                    || self.header.execution.frozen_request().is_some())
+            {
+                return Ok(Outcome::Pending);
+            }
+            self.header.pending_vm_stop = None;
+            if matches!(result, Ok(Outcome::Refused(_))) {
+                self.receipts
+                    .cancel_unaccepted(request_id, Operation::Linux(call));
+            }
+            result
+        }
+    }
+
+    fn linux_vm_inner(
+        &mut self,
+        space: Space,
+        deadline_ns: u64,
+        request_id: u64,
+        call: linux_vm::Call,
+    ) -> Result<Outcome, LinuxError> {
+        if self.header.retiring
+            || !self.live()
+            || self.tables.leaf(space, self.header.base).is_err()
+        {
             return Err(LinuxError::Access);
         }
         let operation = Operation::Linux(call);
+        // Accepted continuations retain Linux's exact-call contract. Their
+        // prepaid receipt must not turn a changed pending call into EEXIST.
+        if self.header.pending_unmap.is_some_and(|pending| {
+            pending.receipt.id == request_id && pending.receipt.operation != operation
+        }) || self.header.pending_protect.is_some_and(|pending| {
+            pending.receipt.id == request_id && pending.receipt.operation != operation
+        }) {
+            return Err(LinuxError::Invalid);
+        }
         if let Some(slot) = self.retry(request_id, operation).map_err(errno)? {
             return Ok(Outcome::Complete(match call {
                 linux_vm::Call::Mmap { .. } => {
-                    self.base + self.regions[slot].unwrap().start() * PAGE as u64
+                    self.header.base + self.regions[slot].unwrap().start() * PAGE as u64
                 }
                 _ => 0,
             }));
         }
-        if let Some(pending) = self.pending_unmap {
+        if let Some(pending) = self.header.pending_unmap {
             if pending.receipt.id != request_id {
                 return Err(LinuxError::Again);
             }
@@ -80,7 +209,7 @@ impl Vm {
                 Err(error) => Err(errno(error)),
             };
         }
-        if let Some(pending) = self.pending_protect {
+        if let Some(pending) = self.header.pending_protect {
             if pending.receipt.id != request_id {
                 return Err(LinuxError::Again);
             }
@@ -92,6 +221,28 @@ impl Vm {
                 Err(Errno::Again) => Ok(Outcome::Pending),
                 Err(error) => Err(errno(error)),
             };
+        }
+        // Completed receipts and accepted continuations keep their original
+        // meaning. The JIT exclusion gate applies only to a new VM mutation.
+        #[cfg(feature = "v0303-jit-tombstone-trial")]
+        if let linux_vm::Call::Munmap { address, length } = call {
+            if self.jit_tombstone_covers(address, length) {
+                self.linux_empty_completion(space.actor, deadline_ns, request_id, operation)?;
+                return Ok(Outcome::Complete(0));
+            }
+        }
+        if self.header.execution.running_mask() != 0 {
+            return Err(LinuxError::Again);
+        }
+        #[cfg(feature = "v0303-native-owner-trial")]
+        match call {
+            linux_vm::Call::Munmap { address, length }
+            | linux_vm::Call::Mprotect {
+                address, length, ..
+            } if self.jit_overlaps(address, length) => {
+                return Ok(Outcome::Refused(LinuxError::Access));
+            }
+            _ => {}
         }
         match call {
             linux_vm::Call::Mmap {
@@ -108,14 +259,15 @@ impl Vm {
                 let address = self.linux_choose(hint, pages, protection, fixed_noreplace)?;
                 let permissions = Permissions::new(pages, protection)?;
                 let slot = try_metadata(space.actor, deadline_ns, || {
-                    if !self.live() || self.retiring {
+                    if !self.live() || self.header.retiring {
                         return Err(Errno::Auth);
                     }
                     let subject = self.subject();
                     let lease = match backing {
                         linux_vm::Backing::Anonymous => None,
                         linux_vm::Backing::File { fd, offset, shared } => Some(
-                            self.backings
+                            self.header
+                                .backings
                                 .acquire(
                                     subject,
                                     fd,
@@ -123,7 +275,7 @@ impl Vm {
                                     length,
                                     protection,
                                     shared,
-                                    self.mapping_authority,
+                                    self.header.mapping_authority,
                                 )
                                 .map_err(backing_errno)?,
                         ),
@@ -133,20 +285,20 @@ impl Vm {
                             // identities without wrapping the generation.
                             let mut acquired = None;
                             for _ in 0..=backing::MAX_BACKINGS {
-                                let id = self.next_backing_object;
+                                let id = self.header.next_backing_object;
                                 if id == 0 {
                                     return Err(Errno::NoMemory);
                                 }
-                                self.next_backing_object = id.checked_add(1).unwrap_or(0);
+                                self.header.next_backing_object = id.checked_add(1).unwrap_or(0);
                                 let object = Identity {
                                     id,
-                                    generation: self.mapping_authority,
+                                    generation: self.header.mapping_authority,
                                 };
-                                match self.backings.anonymous_shared(
+                                match self.header.backings.anonymous_shared(
                                     object,
                                     subject,
                                     subject,
-                                    self.mapping_authority,
+                                    self.header.mapping_authority,
                                     length,
                                     protection,
                                 ) {
@@ -175,20 +327,22 @@ impl Vm {
                     );
                     match result {
                         Ok(slot) => {
-                            if self.backing_leases[slot].is_some() {
+                            if (*self.regions.backing(slot)).is_some() {
                                 fatal(BUSINESS_FAULT);
                             }
-                            self.backing_leases[slot] = lease;
+                            *self.regions.backing_mut(slot) = lease;
                             Ok(slot)
                         }
                         Err(error) => {
                             if let Some(lease) = lease {
                                 let object = self
+                                    .header
                                     .backings
                                     .release(lease)
                                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                                 if backing == linux_vm::Backing::AnonymousShared {
-                                    self.backings
+                                    self.header
+                                        .backings
                                         .discard_unpublished(object)
                                         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                                 }
@@ -199,7 +353,7 @@ impl Vm {
                 })
                 .map_err(errno)?;
                 Ok(Outcome::Complete(
-                    self.base + self.regions[slot].unwrap().start() * PAGE as u64,
+                    self.header.base + self.regions[slot].unwrap().start() * PAGE as u64,
                 ))
             }
             linux_vm::Call::Munmap { address, length } => {
@@ -219,7 +373,7 @@ impl Vm {
                 match result {
                     Ok(()) => Ok(Outcome::Complete(0)),
                     Err(Errno::Again)
-                        if self.pending_unmap.is_some_and(|pending| {
+                        if self.header.pending_unmap.is_some_and(|pending| {
                             pending.receipt.id == request_id
                                 && pending.receipt.operation == operation
                         }) =>
@@ -248,16 +402,18 @@ impl Vm {
                 let end = first + length / PAGE as u64;
                 if protection.readable() {
                     self.check_mapping_range(address, length).map_err(errno)?;
-                    if let Some(lease) = self.backing_leases[slot] {
-                        self.backings.check_protection(
+                    if let Some(lease) = (*self.regions.backing(slot)) {
+                        self.header.backings.check_protection(
                             lease,
                             self.subject(),
-                            self.mapping_authority,
+                            self.header.mapping_authority,
                             protection,
                         )?;
                     }
                 }
-                let permissions = self.permissions[slot].as_ref().ok_or(LinuxError::Access)?;
+                let permissions = (*self.regions.permissions(slot))
+                    .as_ref()
+                    .ok_or(LinuxError::Access)?;
                 let next = permissions.changed(first..end, protection)?;
                 match self.protect_owned(
                     space.actor,
@@ -271,7 +427,9 @@ impl Vm {
                     next,
                 ) {
                     Ok(()) => Ok(Outcome::Complete(0)),
-                    Err(Errno::Again) if self.pending_protect.is_some() => Ok(Outcome::Pending),
+                    Err(Errno::Again) if self.header.pending_protect.is_some() => {
+                        Ok(Outcome::Pending)
+                    }
                     Err(error) => Err(errno(error)),
                 }
             }
@@ -309,7 +467,7 @@ impl Vm {
                 return Err(LinuxError::Invalid);
             }
             let start = self.choose(hint, pages).map_err(errno)?;
-            let address = self.base + start * PAGE as u64;
+            let address = self.header.base + start * PAGE as u64;
             if protection.readable() {
                 self.check_mapping_range(address, length).map_err(errno)?;
             }
@@ -318,23 +476,30 @@ impl Vm {
         if hint != 0
             && let Ok(start) = self.choose(hint, pages)
         {
-            let address = self.base + start * PAGE as u64;
+            let address = self.header.base + start * PAGE as u64;
             if !protection.readable() || self.check_mapping_range(address, length).is_ok() {
                 return Ok(address);
             }
         }
-        let mut occupied = [None; REGION_SLOTS + 2];
-        occupied[..REGION_SLOTS].copy_from_slice(&self.regions);
+        let mut occupied = [None; 2];
         if self.browser_trial() && protection.readable() {
             let sandbox = BrowserLayout::trial_v1().v8().sandbox;
-            let first = (sandbox.start - self.base) / PAGE as u64;
-            let end = (sandbox.end - self.base) / PAGE as u64;
-            occupied[REGION_SLOTS] = Some(managed(Region::new(0, first)).map_err(errno)?);
-            occupied[REGION_SLOTS + 1] =
-                Some(managed(Region::new(end, self.region.pages() - end)).map_err(errno)?);
+            let first = (sandbox.start - self.header.base) / PAGE as u64;
+            let end = (sandbox.end - self.header.base) / PAGE as u64;
+            occupied[0] = Some(managed(Region::new(0, first)).map_err(errno)?);
+            occupied[1] =
+                Some(managed(Region::new(end, self.header.region.pages() - end)).map_err(errno)?);
         }
-        let start = managed(first_fit(self.region.pages(), pages, &occupied)).map_err(errno)?;
-        Ok(self.base + start * PAGE as u64)
+        let start = managed(first_fit_regions(
+            self.header.region.pages(),
+            pages,
+            self.regions
+                .iter()
+                .flatten()
+                .chain(occupied.iter().flatten()),
+        ))
+        .map_err(errno)?;
+        Ok(self.header.base + start * PAGE as u64)
     }
 
     // Current slice: one fully live extent, or entirely unmapped space. Cross
@@ -347,14 +512,14 @@ impl Vm {
         if length == 0
             || !length.is_multiple_of(PAGE as u64)
             || !address.is_multiple_of(PAGE as u64)
-            || address < self.base
+            || address < self.header.base
             || address
                 .checked_add(length)
-                .is_none_or(|end| end > self.region.end())
+                .is_none_or(|end| end > self.header.region.end())
         {
             return Err(LinuxError::Invalid);
         }
-        let start = (address - self.base) / PAGE as u64;
+        let start = (address - self.header.base) / PAGE as u64;
         let pages = length / PAGE as u64;
         let mut found = None;
         for (slot, region) in self
@@ -369,7 +534,7 @@ impl Vm {
             {
                 continue;
             }
-            if self.permissions[slot].is_none() {
+            if (*self.regions.permissions(slot)).is_none() {
                 return Err(LinuxError::Access);
             }
             if found.is_some() {

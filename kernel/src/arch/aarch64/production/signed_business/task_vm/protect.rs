@@ -1,7 +1,7 @@
 //! Permission changes retain backing and original request identity across BBM.
 use super::*;
 
-impl Vm {
+impl Vm<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn protect_owned(
         &mut self,
@@ -15,23 +15,73 @@ impl Vm {
         protection: Protection,
         permissions: Permissions<MAX_PAGES>,
     ) -> Result<(), Errno> {
-        if self.pending_unmap.is_some() || self.pending_protect.is_some() {
+        if self.header.pending_unmap.is_some() || self.header.pending_protect.is_some() {
             return Err(Errno::Again);
         }
         self.reserve_completion(self.active_pages(), self.completion_runs())?;
         self.preflight_budget(VmUsage::ZERO)?;
         managed(self.validate_leaves())?;
         let region = self.regions[slot].ok_or(Errno::Stale)?;
-        if let Some(lease) = self.backing_leases[slot].filter(|_| protection.readable()) {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        if self.jit_overlaps(
+            self.header.base + (region.start() + first) * PAGE as u64,
+            (end - first) * PAGE as u64,
+        ) {
+            return Err(Errno::Auth);
+        }
+        if let Some(lease) = (*self.regions.backing(slot)).filter(|_| protection.readable()) {
             managed(
-                self.backings
-                    .check_protection(lease, holder, self.mapping_authority, protection)
+                self.header
+                    .backings
+                    .check_protection(lease, holder, self.header.mapping_authority, protection)
                     .map_err(backing::native),
             )?;
         }
+        self.receipts.prepare(id, operation)?;
+        if let Err(error) = self.begin_protect_batch(
+            holder,
+            deadline_ns,
+            id,
+            operation,
+            slot,
+            first,
+            end,
+            protection,
+            permissions,
+            0,
+        ) {
+            self.cancel_memory_without_custody(id, operation);
+            return Err(error);
+        }
+        if self.header.pending_protect.is_some() {
+            self.advance_protect()
+        } else {
+            Ok(())
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn begin_protect_batch(
+        &mut self,
+        holder: Identity,
+        deadline_ns: u64,
+        id: u64,
+        operation: Operation,
+        slot: usize,
+        first: u64,
+        end: u64,
+        protection: Protection,
+        permissions: Permissions<MAX_PAGES>,
+        previous_fence: u64,
+    ) -> Result<(), Errno> {
+        let region = self.regions[slot].ok_or(Errno::Stale)?;
         let mut offsets = [None; MAX_PAGES];
         let mut requests = [None; MAX_PAGES];
-        let mut count = 0;
+        let mut count = 0usize;
+        let mut changes = 0usize;
+        // Select the first bounded prefix in VA order, independently of sparse
+        // insertion order. The completed prefix's permissions are published as
+        // truth while the original operation/fence still closes user entry.
         for (_, offset, state) in self
             .states
             .iter()
@@ -43,38 +93,74 @@ impl Vm {
             if mapping.present == protection.readable() && mapping.write == protection.writable() {
                 continue;
             }
-            let next = Mapping {
-                present: protection.readable(),
-                write: protection.writable(),
-                ..mapping
-            };
-            offsets[count] = Some(offset);
+            changes += 1;
+            let position = offsets[..count]
+                .iter()
+                .position(|p| p.unwrap() > offset)
+                .unwrap_or(count);
+            if position < MAX_PAGES {
+                for i in (position + 1..(count + 1).min(MAX_PAGES)).rev() {
+                    offsets[i] = offsets[i - 1];
+                }
+                offsets[position] = Some(offset);
+                count = (count + 1).min(MAX_PAGES);
+            }
+        }
+        let next_first = if changes > MAX_PAGES {
+            offsets[count - 1].unwrap() + 1
+        } else {
+            end
+        };
+        let permissions = if next_first < end {
+            (*self.regions.permissions(slot))
+                .ok_or(Errno::Auth)?
+                .changed(first..next_first, protection)
+                .map_err(|_| Errno::NoMemory)?
+        } else {
+            permissions
+        };
+        for (n, offset) in offsets
+            .iter()
+            .enumerate()
+            .filter_map(|(n, p)| p.map(|p| (n, p)))
+        {
+            let mapping = self.states.get(slot, offset).unwrap().mapping.unwrap();
             if mapping.present {
-                requests[count] = Some(TransitionRequest {
+                let next = Mapping {
+                    present: protection.readable(),
+                    write: protection.writable(),
+                    ..mapping
+                };
+                requests[n] = Some(TransitionRequest {
                     address_space_id: self.subject().id,
-                    address_space_generation: self.owner_binding.asid_generation(),
-                    va: self.base + (region.start() + offset) * PAGE as u64,
+                    address_space_generation: self.header.owner_binding.asid_generation(),
+                    va: self.header.base + (region.start() + offset) * PAGE as u64,
                     old_pte: managed(mapping.descriptor())?,
                     proposed_pte: managed(next.descriptor())?,
                 });
             }
-            count += 1;
         }
         if count == 0 {
             return try_metadata(holder, deadline_ns, || {
                 managed(with_business_ledger(|_| {
                     admit_vm(self.subject(), Some(deadline_ns))?;
-                    if let Some(lease) = self.backing_leases[slot] {
+                    if let Some(lease) = (*self.regions.backing(slot)) {
                         let aggregate = permissions.aggregate_in(|range| {
                             region
                                 .overlaps(region.start() + range.start, range.end - range.start)
                                 .unwrap_or(false)
                         });
-                        self.backings
-                            .publish_protection(lease, holder, self.mapping_authority, aggregate)
+                        self.header
+                            .backings
+                            .publish_protection(
+                                lease,
+                                holder,
+                                self.header.mapping_authority,
+                                aggregate,
+                            )
                             .map_err(backing::native)?;
                     }
-                    self.permissions[slot] = Some(permissions);
+                    *self.regions.permissions_mut(slot) = Some(permissions);
                     self.record(id, operation, slot);
                     Ok(())
                 }))
@@ -84,7 +170,7 @@ impl Vm {
         // leaves actually broken by this operation become inaccessible on
         // failed revalidation; untouched RW aliases must keep their true
         // metadata and the source's writable-mapping responsibility.
-        let mut refused_permissions = self.permissions[slot].ok_or(Errno::Auth)?;
+        let mut refused_permissions = (*self.regions.permissions(slot)).ok_or(Errno::Auth)?;
         for offset in offsets.into_iter().flatten() {
             refused_permissions = refused_permissions
                 .changed(offset..offset + 1, Protection::None)
@@ -95,23 +181,43 @@ impl Vm {
                 admit_vm(self.subject(), Some(deadline_ns))?;
                 with_transitions(|transitions| {
                     let (_, cpu, _) = owner_context::authorize(self.subject())?;
-                    let (fence, targets) = self.begin_execution_fence()?;
+                    let (fence, targets) = if previous_fence == 0 {
+                        self.begin_execution_fence()?
+                    } else {
+                        (
+                            self.header
+                                .fence_sequence
+                                .checked_add(1)
+                                .ok_or(SvcError::Capacity)?,
+                            self.header.execution.generations(),
+                        )
+                    };
                     let mut sequence = V020_TASK_VM_TRANSITION_GENERATION.load(Ordering::Relaxed);
                     let tickets =
                         match transitions.begin_for_targets(cpu, &mut sequence, &requests, targets)
                         {
                             Ok(tickets) => tickets,
                             Err(error) => {
-                                self.execution
-                                    .cancel_unpublished(fence)
-                                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                                if previous_fence == 0 {
+                                    self.cancel_unpublished_execution_fence(fence)
+                                        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                                }
                                 return Err(error);
                             }
                         };
                     V020_TASK_VM_TRANSITION_GENERATION.store(sequence, Ordering::Release);
+                    if previous_fence != 0 {
+                        tlb_requests::finish(self.header.owner_binding, previous_fence)
+                            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        self.header
+                            .execution
+                            .next_phase(previous_fence, fence)
+                            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        self.header.fence_sequence = fence;
+                    }
                     // Publish custody before the first pin or descriptor write.
                     // Subsequent invariant failures fail stopped with this record.
-                    self.pending_protect = Some(PendingProtect {
+                    self.header.pending_protect = Some(PendingProtect {
                         receipt: Receipt {
                             id,
                             operation,
@@ -121,6 +227,8 @@ impl Vm {
                         fence,
                         first,
                         end,
+                        next_first,
+                        batch_complete: false,
                         permissions,
                         refused_permissions,
                         protection,
@@ -152,7 +260,8 @@ impl Vm {
                             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     }
                     publish_breaks();
-                    self.execution
+                    self.header
+                        .execution
                         .mark_invalidated(fence)
                         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     for ticket in tickets.into_iter().flatten() {
@@ -164,18 +273,54 @@ impl Vm {
                 })
             }))
         })?;
-        // No ordinary metadata ticket or FrameMeta borrow crosses this barrier.
-        let tickets = self.pending_protect.unwrap().tickets;
-        self.acknowledge_targets(self.pending_protect.unwrap().fence, &tickets)?;
-        self.advance_protect()
+        Ok(())
     }
 
     pub(super) fn advance_protect(&mut self) -> Result<(), Errno> {
-        let Some(pending) = self.pending_protect else {
+        let Some(pending) = self.header.pending_protect else {
             return Ok(());
         };
+        if pending.batch_complete {
+            let slot = pending.receipt.region;
+            let next = (*self.regions.permissions(slot))
+                .ok_or(Errno::Auth)
+                .and_then(|current| {
+                    current
+                        .changed(pending.next_first..pending.end, pending.protection)
+                        .map_err(|_| Errno::NoMemory)
+                });
+            let result = next.and_then(|next| {
+                self.begin_protect_batch(
+                    self.subject(),
+                    u64::MAX,
+                    pending.receipt.id,
+                    pending.receipt.operation,
+                    slot,
+                    pending.next_first,
+                    pending.end,
+                    pending.protection,
+                    next,
+                    pending.fence,
+                )
+            });
+            match result {
+                Ok(()) | Err(Errno::Again) => return Err(Errno::Again),
+                Err(error) => {
+                    // Earlier batches are committed, and their true permissions
+                    // remain installed. A failed later preflight creates no new
+                    // effects and records this exact partial failure once.
+                    managed(self.finish_execution_fence(pending.fence))?;
+                    self.header.pending_protect = None;
+                    self.record(pending.receipt.id, pending.receipt.operation, slot);
+                    self.receipts
+                        .set_error(pending.receipt.id, error)
+                        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    return Err(error);
+                }
+            }
+        }
         self.acknowledge_targets(pending.fence, &pending.tickets)?;
-        if self.execution.pending_mask() != 0 {
+        if self.header.execution.pending_mask() != 0 {
             return Err(Errno::Again);
         }
         let slot = pending.receipt.region;
@@ -204,15 +349,16 @@ impl Vm {
                 // The admission fence may close while acknowledgements are
                 // pending. Revalidate at this publication boundary, after
                 // checking the whole batch and before the first make.
-                let may_make = !self.retiring
+                let may_make = !self.header.retiring
                     && revalidate_vm_make(self.subject()).is_ok()
                     && (!pending.protection.readable()
-                        || self.backing_leases[slot].is_none_or(|lease| {
-                            self.backings
+                        || (*self.regions.backing(slot)).is_none_or(|lease| {
+                            self.header
+                                .backings
                                 .check_protection(
                                     lease,
                                     self.subject(),
-                                    self.mapping_authority,
+                                    self.header.mapping_authority,
                                     pending.protection,
                                 )
                                 .is_ok()
@@ -272,12 +418,13 @@ impl Vm {
                         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     self.states.get_mut(slot, offset).unwrap().mapping = Some(mapping);
                 }
-                if let Some(lease) = self.backing_leases[slot] {
-                    self.backings
+                if let Some(lease) = (*self.regions.backing(slot)) {
+                    self.header
+                        .backings
                         .publish_protection(
                             lease,
                             self.subject(),
-                            self.mapping_authority,
+                            self.header.mapping_authority,
                             aggregate,
                         )
                         .map_err(backing::native)
@@ -286,18 +433,24 @@ impl Vm {
                 Ok(may_make)
             })
         }))?;
-        self.permissions[slot] = Some(if may_make {
+        *self.regions.permissions_mut(slot) = Some(if may_make {
             pending.permissions
         } else {
             pending.refused_permissions
         });
+        if may_make && pending.next_first < pending.end {
+            self.header.pending_protect.as_mut().unwrap().batch_complete = true;
+            return Err(Errno::Again);
+        }
         managed(self.finish_execution_fence(pending.fence))?;
-        self.pending_protect = None;
+        self.header.pending_protect = None;
         self.record(pending.receipt.id, pending.receipt.operation, slot);
         if may_make {
             Ok(())
         } else {
-            self.receipts[self.used - 1].as_mut().unwrap().error = Some(Errno::Auth);
+            self.receipts
+                .set_error(pending.receipt.id, Errno::Auth)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             Err(Errno::Auth)
         }
     }

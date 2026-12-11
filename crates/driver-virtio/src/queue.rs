@@ -114,6 +114,29 @@ pub struct Completion {
     pub latency_ns: u64,
 }
 
+/// Keep a refused execution grant distinct from a transport/response fault.
+/// A checkpoint error never authorizes MMIO recovery or releases DMA custody.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PollError<E> {
+    Driver(Error),
+    Checkpoint(E),
+}
+
+impl<E> From<Error> for PollError<E> {
+    fn from(error: Error) -> Self {
+        Self::Driver(error)
+    }
+}
+
+impl PollError<core::convert::Infallible> {
+    pub(crate) fn into_driver(self) -> Error {
+        match self {
+            Self::Driver(error) => error,
+            Self::Checkpoint(never) => match never {},
+        }
+    }
+}
+
 pub struct BatchQueue {
     instance: InstanceId,
     memory: &'static mut BatchMemory,
@@ -677,7 +700,11 @@ impl BatchQueue {
         p: &impl Platform,
         checkpoint: &mut dyn FnMut(),
     ) -> Result<Option<Completion>, Error> {
-        self.poll_completion(t, Some(out), p, checkpoint)
+        self.poll_completion(t, Some(out), p, &mut || {
+            checkpoint();
+            Ok::<(), core::convert::Infallible>(())
+        })
+        .map_err(PollError::into_driver)
     }
     /// Acquire and publish the completion while leaving its response in the
     /// pinned page. The caller holds the token until it finishes reading.
@@ -687,28 +714,45 @@ impl BatchQueue {
         p: &impl Platform,
         checkpoint: &mut dyn FnMut(),
     ) -> Result<Option<Completion>, Error> {
+        self.poll_completion(t, None, p, &mut || {
+            checkpoint();
+            Ok::<(), core::convert::Infallible>(())
+        })
+        .map_err(PollError::into_driver)
+    }
+
+    /// A refusal stops before the next bounded device step. The caller must
+    /// fence its owner and retain the original request; it may not retry a
+    /// consumed used record or infer a block result from queue completion.
+    pub(crate) fn poll_in_place_metered<E>(
+        &mut self,
+        t: &mut Transport,
+        p: &impl Platform,
+        checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+    ) -> Result<Option<Completion>, PollError<E>> {
         self.poll_completion(t, None, p, checkpoint)
     }
-    fn poll_completion(
+
+    fn poll_completion<E>(
         &mut self,
         t: &mut Transport,
         out: Option<&mut [u8]>,
         p: &impl Platform,
-        checkpoint: &mut dyn FnMut(),
-    ) -> Result<Option<Completion>, Error> {
+        checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+    ) -> Result<Option<Completion>, PollError<E>> {
         t.check_queue(self.notification)?;
         p.diagnostic_stage(Stage::QueueStatus as u64);
         if self.poisoned {
-            return Err(Error::Device);
+            return Err(Error::Device.into());
         }
         if t.status() != 15 {
             self.poison(t, p);
-            return Err(Error::Device);
+            return Err(Error::Device.into());
         }
-        checkpoint();
+        checkpoint().map_err(PollError::Checkpoint)?;
         p.diagnostic_stage(Stage::QueueFlush as u64);
         self.flush_due(t, p)?;
-        checkpoint();
+        checkpoint().map_err(PollError::Checkpoint)?;
         p.diagnostic_stage(Stage::QueueUsedSync as u64);
         unsafe {
             self.dma
@@ -716,7 +760,7 @@ impl BatchQueue {
         };
         p.barrier();
         let end = self.memory.used.get16(2);
-        checkpoint();
+        checkpoint().map_err(PollError::Checkpoint)?;
         if end == self.used {
             p.diagnostic_stage(Stage::QueueIdleAck as u64);
             t.acknowledge_interrupt();
@@ -731,12 +775,12 @@ impl BatchQueue {
         };
         // Cache acquisition and field decoding are independent bounded pieces.
         // No DMA slice escapes and the queue remains exclusively borrowed.
-        checkpoint();
+        checkpoint().map_err(PollError::Checkpoint)?;
         p.diagnostic_stage(Stage::QueueDecode as u64);
         p.barrier();
         let id = self.memory.used.get32(at);
         let len = self.memory.used.get32(at + 4);
-        checkpoint();
+        checkpoint().map_err(PollError::Checkpoint)?;
         p.diagnostic_stage(Stage::QueueValidate as u64);
         let owned = self
             .slots
@@ -748,18 +792,18 @@ impl BatchQueue {
             || id >= u32::from(self.size)
         {
             self.poison(t, p);
-            return Err(Error::Queue);
+            return Err(Error::Queue.into());
         }
         let index = id as usize / usize::from(self.stride);
         let s = self.slots[index];
         if s.state != State::Published || len > u32::from(s.writable) {
             self.poison(t, p);
-            return Err(Error::Queue);
+            return Err(Error::Queue.into());
         }
         if out.as_ref().is_some_and(|out| out.len() < len as usize) {
-            return Err(Error::Address);
+            return Err(Error::Address.into());
         }
-        checkpoint();
+        checkpoint().map_err(PollError::Checkpoint)?;
         if len != 0 {
             p.diagnostic_stage(Stage::QueuePayloadSync as u64);
             unsafe {
@@ -774,7 +818,7 @@ impl BatchQueue {
         }
         // DMA cache acquisition can be the cold part of a native QEMU turn.
         // Settle it before publishing completion, while the chain is owned.
-        checkpoint();
+        checkpoint().map_err(PollError::Checkpoint)?;
         p.diagnostic_stage(Stage::QueueCopyPublish as u64);
         if let Some(out) = out {
             self.memory.response[index].copy_prefix_to(out, len as usize);
@@ -788,7 +832,7 @@ impl BatchQueue {
         self.stats.completed = self.stats.completed.saturating_add(1);
         self.stats.last_completed_version = self.stats.last_completed_version.max(s.version);
         // Publish a complete, queryable token before paying for MMIO IRQ ACK.
-        checkpoint();
+        checkpoint().map_err(PollError::Checkpoint)?;
         p.diagnostic_stage(Stage::QueueCompletionAck as u64);
         t.acknowledge_interrupt();
         p.barrier();

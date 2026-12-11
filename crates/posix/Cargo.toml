@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 
 [features]
+native-owner-trial = []
+# Separate bounded metadata storage for the expanded native owner candidate.
+# Existing native-owner/default/full-os/COSMIC selections keep their limits.
+native-owner-metadata-v1 = ["native-owner-trial"]
 large-memory = []
 full-os = ["large-memory", "cyxia-ai-fs/full-os"]
 # Full-OS COSMIC session profile: widens the process layout to the session slot

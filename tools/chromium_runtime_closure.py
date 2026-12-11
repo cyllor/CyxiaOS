@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import deque
+from functools import cache
 from pathlib import Path, PurePosixPath
 import posixpath
 import struct
@@ -31,6 +33,11 @@ def require(condition, message):
 
 def identity(raw):
     return {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+
+
+def closure_digest(fields):
+    """Hash the closure fields before attaching the digest to the manifest."""
+    return hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def target_path(value):
@@ -73,7 +80,7 @@ def rooted_file(root, virtual):
     return path
 
 
-def inspect_elf(raw, machine=183):
+def inspect_elf(raw, machine=183, *, allow_rpath=False):
     require(64 <= len(raw) <= MAX_ELF_BYTES, "ELF size is outside the bound")
     h = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
     ident, kind, actual, version, entry, phoff, _, flags, ehsize, phsize, phnum, _, _, _ = h
@@ -138,10 +145,10 @@ def inspect_elf(raw, machine=183):
             tags.setdefault(tag, []).append(value)
         require(terminated, "Unterminated dynamic table")
     for row in tls:
-        va, size, mem = row["virtual_address"], row["file_bytes"], row["memory_bytes"]
+        # Only the initialization image occupies the DSO's file mapping. The
+        # loader allocates and zeroes the remainder of each thread's TLS block.
+        va, size = row["virtual_address"], row["file_bytes"]
         require(not size or at(va, size) == row["file_offset"], "TLS initialization bytes differ from mapped bytes")
-        require(not mem or any(perm & 4 and start <= va and va + mem <= start + length
-                               for _, start, _, length, perm in segments), "TLS exceeds readable load memory")
     for tag, values in tags.items():
         require(tag == 1 or len(values) == 1, "Repeated singleton dynamic tag")
     require(22 not in tags and not (tags.get(30, [0])[0] & 4), "Text relocations are not allowed")
@@ -165,7 +172,7 @@ def inspect_elf(raw, machine=183):
     needed = [string(x) for x in tags.get(1, [])]
     require(len(needed) == len(set(needed)) and all(x and "/" not in x for x in needed),
             "DT_NEEDED must contain distinct plain sonames")
-    require(15 not in tags, "Legacy DT_RPATH inheritance is unsupported; use a fixed RUNPATH")
+    require(15 not in tags or allow_rpath, "Legacy DT_RPATH inheritance is unsupported; use a fixed RUNPATH")
     runpath = string(tags[29][0]).split(":") if 29 in tags else []
     required_versions = {}
     defined_versions = []
@@ -210,17 +217,28 @@ def inspect_elf(raw, machine=183):
     return {"machine": actual, "kind": kind, "entry": entry, "flags": flags,
             "interpreter": interp, "needed": needed,
             "soname": string(tags[14][0]) if 14 in tags else None,
-            "runpath": runpath, "required_versions": required_versions,
+            "runpath": runpath, **({"rpath": string(tags[15][0]).split(":")} if 15 in tags else {}),
+            "required_versions": required_versions,
             "defined_versions": defined_versions, "tls": tls,
             "initializers": any(t in tags for t in (12, 25, 32)),
             "relocations": any(t in tags for t in (7, 17, 23, 36)),
             "relocation_and_symbol_resolution": "NOT_RUN"}
 
 
-def closure(sysroot, application, entrypoints, *, extra_libraries=(), assets=(), machine=183):
-    """Build a deterministic virtual /app + sysroot graph from real ELF bytes."""
+def closure(sysroot, application, entrypoints, *, extra_libraries=(), assets=(), machine=183,
+            allow_rpath=False, max_package_files=None, max_package_bytes=None):
+    """Build a deterministic virtual /app + sysroot graph from real ELF bytes.
+
+    Distribution packages can opt into inherited DT_RPATH and search directories
+    below the target's /lib or /usr/lib.
+    """
     require(0 < len(entrypoints) <= MAX_FILES, "Missing or excessive entrypoints")
-    require(len(extra_libraries) + len(assets) <= MAX_FILES, "Too many explicit runtime inputs")
+    if max_package_files is None:
+        require(len(extra_libraries) + len(assets) <= MAX_FILES, "Too many explicit runtime inputs")
+    else:
+        require(len(extra_libraries) <= MAX_FILES, "Too many explicit ELF inputs")
+        require(len(extra_libraries) + len(assets) <= max_package_files, "Package exceeds file bound")
+    total_bytes = 0
 
     def locate(virtual):
         target_path(virtual)
@@ -228,15 +246,24 @@ def closure(sysroot, application, entrypoints, *, extra_libraries=(), assets=(),
             return rooted_file(application, virtual[4:])
         return rooted_file(sysroot, virtual)
 
+    def count_input_bytes(path):
+        nonlocal total_bytes
+        size = path.stat().st_size
+        require(size <= MAX_ELF_BYTES, "Target file is too large")
+        total_bytes += size
+        require(max_package_bytes is None or total_bytes <= max_package_bytes, "Package exceeds byte bound")
+        return size
+
+    @cache
     def available(virtual):
         try:
             return locate(virtual)
         except (ClosureError, OSError):
             return None
 
-    def library(name, requester, parsed):
+    def directories(entries, requester):
         paths = []
-        for part in parsed["runpath"]:
+        for part in entries:
             require(part and not part.startswith("//"), "Empty/relative RUNPATH entry")
             part = part.replace("${ORIGIN}", "$ORIGIN")
             if part.startswith("$ORIGIN"):
@@ -244,32 +271,63 @@ def closure(sysroot, application, entrypoints, *, extra_libraries=(), assets=(),
                 part = posixpath.dirname(requester) + part[len("$ORIGIN"):]
             require("$" not in part and part.startswith("/"), "Unsupported RUNPATH expansion")
             normalized = posixpath.normpath(part)
-            require(normalized == "/app" or normalized.startswith("/app/") or normalized in DEFAULT_DIRS,
+            require(normalized == "/app" or normalized.startswith("/app/") or normalized in DEFAULT_DIRS
+                    or (allow_rpath and normalized.startswith(("/usr/lib/", "/lib/"))),
                     "RUNPATH is outside immutable runtime directories")
             paths.append(normalized)
-        paths.extend(DEFAULT_DIRS)
-        for directory in paths:
+        return tuple(dict.fromkeys(paths))
+
+    def library(name, requester, paths):
+        for directory in (*paths, *DEFAULT_DIRS):
             candidate = directory + "/" + name
             if available(candidate):
                 return candidate
         raise ClosureError("Missing DT_NEEDED " + name + " required by " + requester)
 
-    queue = list(dict.fromkeys([target_path(x) for x in (*entrypoints, *extra_libraries)]))
+    roots = tuple(dict.fromkeys(target_path(x) for x in entrypoints))
+    queue = deque((path, ()) for path in roots)
+    queue.extend((target_path(path), None) for path in extra_libraries)
     objects = {}
+    inherited_by_root = {}
+    seen = set()
     while queue:
-        virtual = queue.pop(0)
-        if virtual in objects:
+        virtual, inherited = queue.popleft()
+        if virtual not in objects:
+            require(len(objects) < MAX_FILES, "ELF closure exceeds file bound")
+            require(max_package_files is None or len(objects) + len(assets) < max_package_files,
+                    "Package exceeds file bound")
+            path = locate(virtual)
+            size = count_input_bytes(path)
+            with path.open("rb") as stream:
+                raw = stream.read(size + 1)
+            require(len(raw) == size, "ELF changed size while reading: " + virtual)
+            objects[virtual] = {**identity(raw), "elf": inspect_elf(raw, machine, allow_rpath=allow_rpath)}
+        row = objects[virtual]
+        parsed = row["elf"]
+        if inherited is None:
+            # An explicitly loaded DSO can see the startup executable's RPATH.
+            # A separate executable starts a new loader chain.
+            contexts = ((),) if parsed["interpreter"] else set(inherited_by_root.values())
+            queue.extend((virtual, context) for context in contexts)
             continue
-        require(len(objects) < MAX_FILES, "ELF closure exceeds file bound")
-        path = locate(virtual)
-        raw = path.read_bytes()
-        parsed = inspect_elf(raw, machine)
-        chosen = {name: library(name, virtual, parsed) for name in parsed["needed"]}
-        edges = list(chosen.values())
+        if (virtual, inherited) in seen:
+            continue
+        seen.add((virtual, inherited))
+        require(len(seen) <= MAX_FILES * 8, "ELF search contexts exceed the closure bound")
+        # glibc searches the requester's RPATH, then its loaders' RPATHs.
+        # A requester's RUNPATH suppresses that search for its direct lookups.
+        own = () if parsed["runpath"] else directories(parsed.get("rpath", ()), virtual)
+        chain = tuple(dict.fromkeys((*own, *inherited)))
+        if virtual in roots and not inherited:
+            inherited_by_root[virtual] = chain
+        search = directories(parsed["runpath"], virtual) if parsed["runpath"] else chain
+        chosen = {name: library(name, virtual, search) for name in parsed["needed"]}
+        require("resolved_needed" not in row or row["resolved_needed"] == chosen,
+                "Conflicting inherited ELF search paths for " + virtual)
+        row["resolved_needed"] = chosen
+        queue.extend((edge, chain) for edge in chosen.values())
         if parsed["interpreter"]:
-            edges.append(parsed["interpreter"])
-        objects[virtual] = {**identity(raw), "elf": parsed, "resolved_needed": chosen}
-        queue.extend(edges)
+            queue.append((parsed["interpreter"], chain))
     for virtual, row in objects.items():
         for name, required in row["elf"]["required_versions"].items():
             provider = objects[row["resolved_needed"][name]]["elf"]
@@ -279,7 +337,17 @@ def closure(sysroot, application, entrypoints, *, extra_libraries=(), assets=(),
     for virtual in assets:
         virtual = target_path(virtual)
         require(virtual not in objects and virtual not in data, "Repeated runtime asset")
-        data[virtual] = identity(locate(virtual).read_bytes())
+        path = locate(virtual)
+        expected = count_input_bytes(path)
+        digest = hashlib.sha256()
+        size = 0
+        with path.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                size += len(chunk)
+                require(size <= expected, "Runtime asset grew while reading: " + virtual)
+                digest.update(chunk)
+        require(size == expected, "Runtime asset changed size while reading: " + virtual)
+        data[virtual] = {"bytes": size, "sha256": digest.hexdigest()}
     result = {"schema_version": 1, "kind": "chromium.static_runtime_closure",
               "status": "STATIC_CLOSURE_VERIFIED_NOT_RUN", "source_classification": "SOURCE_PORT",
               "machine": machine, "entrypoints": list(entrypoints),
@@ -297,5 +365,4 @@ def closure(sysroot, application, entrypoints, *, extra_libraries=(), assets=(),
                   "native_jit_sandbox_and_multiprocess_execution": "NOT_RUN"},
               "dynamic_loading_scope": "Only explicitly supplied extra libraries/assets are inventoried; runtime discovery is not proven",
               "relocation_validation": "Version-name availability only; undefined symbols, IFUNC and relocation execution still require the actual loader"}
-    payload = json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
-    return {**result, "closure_sha256": hashlib.sha256(payload).hexdigest()}
+    return {**result, "closure_sha256": closure_digest(result)}

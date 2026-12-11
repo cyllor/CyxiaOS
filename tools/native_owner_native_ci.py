@@ -1,0 +1,959 @@
+#!/usr/bin/env python3
+"""Build and run independently signed static native-owner trials.
+
+Each case owns its program, bounded runtime manifest and report oracle. The
+Linux VM fixture supplies its existing signed boot/catalog and QMP transport;
+its workload counters are neither replaced nor reused. PUBLIC test signatures,
+QEMU execution and production/browser qualification remain separate claims.
+"""
+from __future__ import annotations
+
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+import linux_process_native_ci as build_ci
+import native_owner_provider_fixture as provider_input
+import native_owner_runtime_fixture as runtime_input
+import v0303_linux_process_fixture as process_fixture
+from elf64 import decode, require, symbol
+from verify_ed25519 import signature as verify_signature
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DRIVER = Path(__file__).resolve()
+FEATURE = "v0303-native-owner-trial"
+TARGET = build_ci.TARGET
+LEGACY_CASES = ("jit", "jit-tombstone", "runtime-fork", "runtime-fork-vm", "runtime-thread", "runtime-continuation", "runtime-parallel", "provider", "provider-dynamic")
+CASES = (*LEGACY_CASES, "runtime-arena")
+JIT_CASES = ("jit", "jit-tombstone")
+FORK_CASES = ("runtime-fork", "runtime-fork-vm")
+PROVIDER_CASES = ("provider", "provider-dynamic")
+# These are signed physical VM supplies, separate from sparse metadata
+# capacity. Tombstone populates ten pages at once; fork-vm peaks at two parent
+# pages plus three private child pages. The separately owned page stays one.
+TASK_VM_PAGES = {
+    "jit": 4, "jit-tombstone": 10,
+    "runtime-fork": 4, "runtime-fork-vm": 5,
+    "runtime-arena": 56,
+    "runtime-thread": 4, "runtime-continuation": 4, "runtime-parallel": 4,
+    "provider": 4, "provider-dynamic": 4,
+}
+JIT_MAGIC = 0x4359584A49543131
+JIT_FIELDS = ("magic", "version", "begin_completed", "end_completed", "registered",
+              "retire_complete", "cache_clean_pages", "pte_breaks", "execution_seen_mask",
+              "last_publication_ack_mask", "content_generation", "pending_request",
+              "last_completed_request", "retained_retire_request", "live_explicit_refs",
+              "vm_physically_retired")
+JIT_DIAGNOSTIC_MAGIC = 0x4359584A44473131
+JIT_DIAGNOSTIC_FIELDS = ("magic", "request_id", "session_id", "wire_command", "stage",
+                         "native_errno", "started_ns", "finished_ns", "deadline_ns")
+ADMISSION_DIAGNOSTIC_MAGIC = 0x43595841444D3131
+ADMISSION_DIAGNOSTIC_FIELDS = ("magic", "request_id", "actor_id", "actor_generation",
+                               "stage", "error_domain", "raw_error", "custody_mask", "at_ns")
+WAIT_DIAGNOSTIC_MAGIC = 0x4359585741495431
+WAIT_DIAGNOSTIC_FIELDS = (
+    "magic", "version", "sequence_begin", "valid_mask", "stage", "wait_serial",
+    "terminal_actor", "terminal_generation", "terminal_code", "terminal_at_ns",
+    "wait_actor", "wait_generation", "expected_child", "expected_child_generation",
+    "requested_pid", "status_pointer", "options", "immediate_kind", "immediate_value",
+    "probe_stage", "probe_kind", "probe_errno", "wake_value", "delivered_value",
+    "delivered_actor", "delivered_generation", "delivered_status_pointer",
+    "copies_completed", "copy_retry_errno", "copy_retained", "copy_permanent_errno", "sequence_end",
+)
+CHILD_FAILURE_MAGIC = 0x4359584346414931
+CHILD_FAILURE_FIELDS = (
+    "magic", "version", "sequence_begin", "cause", "cpu", "actor", "generation",
+    "at_ns", "exit_code", "pc", "esr", "far", "x8", "x19", "context_kind", "sp",
+    "captured_root", "context_present", "reserved_ns", "actual_ns", "finished_ns",
+    "settled", "raw_d01_error", "continued", "entered", "started_ns", "dispatch_window",
+    "context_source", "reserved_0", "reserved_1", "reserved_2", "sequence_end",
+)
+JIT_SVCS = (29, 29, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 93)
+JIT_TOMBSTONE_SVCS = (29, 29, 29, 222, 29, 29, 29, 29, 226, 222, 215, 29, 29, 93)
+PARALLEL_SVCS = (29, 29, 220, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 98, 93, 93)
+PARALLEL_MAGIC = 0x4359585041524131
+PARALLEL_FIELDS = ("magic", "version", "entered_cpu_mask", "max_contexts", "overlaps",
+                   "returned_cpu_mask", "metadata_contentions", "outstanding_after_retirement",
+                   "reserved_0", "reserved_1", "reserved_2", "reserved_3")
+FORK_SVCS = (29, 29, 59, 59, 25, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
+FORK_VM_SVCS = (29, 29, 59, 59, 25, 222, 226, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
+THREAD_SVCS = (59, 25, 220, 98, 98, 98, 132, 134, 221, 25, 25, 25, 64, 134, 132,
+               29, 94, 178, 172, 98, 124, 98, 98, 93)
+CONTINUATION_SVCS = (59, 220, 63, 63, 98, 130, 220, 130, 98, 130, 94, 178, 172,
+                     124, 57, 59, 64, 93, 93)
+RUNTIME_MAGIC = 0x43595852554E5431
+RUNTIME_FIELDS = ("magic", "version", "state", "launches", "clones", "execs",
+                  "child_entries", "futex_waits", "futex_woken", "bytes_read",
+                  "bytes_written", "retired_children", "live_ofd_refs", "pending_waits",
+                  "clear_tid_stores", "identity_rejects")
+CONTINUATION_MAGIC = 0x4359585254434E31
+CONTINUATION_FIELDS = ("magic", "version", "pipe_wait_enqueues", "pipe_resume_turns",
+                       "pipe_cancellations", "thread_slot_reuses", "live_pipe_operations",
+                       "completed_pipe_operations")
+RUNTIME_LINKER = """ENTRY(_start)
+PHDRS { text PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); }
+SECTIONS {
+  . = 0x1000;
+  .text : { *(.text .text.*) *(.rodata .rodata.*) } :text
+  . = ALIGN(4096);
+  .data : { *(.data .data.*) *(.bss .bss.*) *(COMMON) } :data
+  /DISCARD/ : { *(.dynamic .dynsym .dynstr .hash .gnu.hash .comment) }
+}
+"""
+
+
+def decode_child_failure_diagnostic(raw):
+    """First child close cause, with optional same-dispatch D01 settlement.
+
+    The preserved x8 is a raw register: a fault or preemption can retain an
+    earlier syscall number. Only this sample's ESR/kind describes that stop.
+    Neither a later parent's debit nor an auth failure alone proves a child
+    budget rejection. Observation absence/malformation never changes verdicts.
+    """
+    require(len(raw) == 256, "unexpected child failure diagnostic extent")
+    values = struct.unpack("<32Q", raw)
+    result = {"recorded": any(values), "authoritative": False, "static_bytes": 256,
+              "selection": "FIRST_LEGACY_CHILD_FAILURE", "atomic_snapshot": False}
+    if not any(values):
+        return result
+    row = dict(zip(CHILD_FAILURE_FIELDS, values, strict=True))
+    require(row["magic"] == CHILD_FAILURE_MAGIC and row["version"] == 1,
+            "unrecognized child failure diagnostic header")
+    require(row["sequence_begin"] != 0 and row["sequence_begin"] % 2 == 0
+            and row["sequence_begin"] == row["sequence_end"],
+            "incomplete child failure diagnostic update")
+    require(row["settled"] in (0, 1, 2) and row["context_present"] in (0, 1),
+            "unknown child failure diagnostic validity")
+    result.update(raw_fields=row, sequence_markers_match=True,
+        cause={1: "d01_settlement_rejected", 2: "prepare_root_auth_rejected",
+               3: "returned_root_auth_rejected", 4: "syscall_root_auth_rejected"}.get(row["cause"], "unknown"),
+        identity={name: row[name] for name in ("cpu", "actor", "generation")},
+        at_ns=row["at_ns"], exit_code=row["exit_code"],
+        context_recorded=bool(row["context_present"]))
+    if row["context_present"]:
+        result["context"] = {name: row[name] for name in
+                             ("pc", "esr", "far", "x8", "x19", "context_kind", "sp", "captured_root")}
+        result["context"]["source"] = {1: "auth_branch_before_close",
+            2: "returned_child_before_retirement"}.get(row["context_source"], "unknown")
+    if row["settled"]:
+        result["d01"] = {name: row[name] for name in ("reserved_ns", "actual_ns", "finished_ns",
+            "continued", "entered", "started_ns", "dispatch_window")}
+        result["d01"].update(settlement="success" if row["settled"] == 1 else "rejected",
+            error_domain="NONE" if row["settled"] == 1 else "D01_SCHEDULER",
+            raw_error=None if row["settled"] == 1 else row["raw_d01_error"])
+    return result
+
+
+def decode_jit_diagnostic(raw):
+    """Read the last Vm::jit error without making an execution verdict.
+
+    A later successful retry intentionally leaves this slot unchanged. Its
+    errno belongs to the native RPC domain; -13 is Again. Clock regression is
+    retained as an observation, never clamped into an elapsed-time success.
+    """
+    require(len(raw) == 72, "unexpected native JIT diagnostic extent")
+    values = struct.unpack("<9Q", raw)
+    result = {"recorded": any(values), "authoritative": False, "static_bytes": 72,
+              "selection": "LAST_VM_JIT_ERROR", "errno_domain": "CYXIA_NATIVE_RPC"}
+    if not any(values):
+        return result
+    row = dict(zip(JIT_DIAGNOSTIC_FIELDS, values, strict=True))
+    require(row["magic"] == JIT_DIAGNOSTIC_MAGIC, "unrecognized native JIT diagnostic header")
+    if row["native_errno"] >= 1 << 63:
+        row["native_errno"] -= 1 << 64
+    result.update(row)
+    result["elapsed_ns"] = row["finished_ns"] - row["started_ns"]
+    result["counter_regressed"] = row["finished_ns"] < row["started_ns"]
+    result["stage_name"] = {
+        1: "preconditions_or_receipt", 2: "reserve_receipt", 3: "validate_leaves",
+        4: "metadata_gate", 5: "ledger_gate", 6: "admission_and_deadline",
+        7: "transition_gate", 8: "freeze_execution_and_break_batch", 9: "accepted",
+        10: "advance", 20: "register", 21: "flush", 22: "retire", 23: "stop_capture",
+    }.get(row["stage"], "unknown")
+    return result
+
+
+def decode_admission_diagnostic(raw):
+    """Read the last runtime admission observation without deriving a verdict.
+
+    Error values belong to the named native domain of this exact revision,
+    not Linux errno. Zero is a valid ControlPlane::Error::Invalid value. The
+    no-native-error domain also covers an admission attempt that obtained no
+    reservation, without inventing the scheduler's internal deferral reason.
+    A later success intentionally does not erase this last-failure slot.
+    Custody bits describe retained control state, never physical retirement.
+    """
+    require(len(raw) == 72, "unexpected native runtime admission diagnostic extent")
+    values = struct.unpack("<9Q", raw)
+    result = {"recorded": any(values), "authoritative": False, "static_bytes": 72,
+              "selection": "LAST_RUNTIME_ADMISSION_ERROR"}
+    if not any(values):
+        return result
+    row = dict(zip(ADMISSION_DIAGNOSTIC_FIELDS, values, strict=True))
+    require(row["magic"] == ADMISSION_DIAGNOSTIC_MAGIC,
+            "unrecognized native runtime admission diagnostic header")
+    result.update(row)
+    result["stage_name"] = {
+        1: "scheduler_lock_unavailable", 2: "d02_submit", 3: "d02_rejected",
+        4: "d02_start", 5: "scheduler_admit", 6: "d02_complete",
+        0x122: "fork_copy", 0x200: "arena_root_prepare",
+        0x220: "arena_fork_start", 0x222: "arena_fork_copy",
+    }.get(row["stage"], "unknown")
+    result["error_domain_name"] = {
+        0: "NO_NATIVE_ERROR", 1: "CYXIA_CONTROL_PLANE_ERROR", 2: "CYXIA_SCHEDULER_ERROR",
+        3: "CYXIA_NATIVE_RPC", 4: "CYXIA_SECURITY_MEMORY_ERROR",
+    }.get(row["error_domain"], "unknown")
+    if row["error_domain"] == 3:
+        result["native_errno"] = row["raw_error"] - (1 << 64) if row["raw_error"] >= 1 << 63 else row["raw_error"]
+    result["custody"] = {name: bool(row["custody_mask"] & bit) for name, bit in (
+        ("pending", 1), ("admission", 2), ("receipt", 4), ("private_child", 8), ("released", 16))}
+    result["unknown_custody_bits"] = row["custody_mask"] & ~31
+    return result
+
+
+def decode_wait_diagnostic(raw):
+    """Decode optional wait observations without deriving a native verdict.
+
+    The last status probe may precede a successful copy and delivery. Terminal,
+    request, wake and delivery each have independent validity. Matching actor
+    generations are reported explicitly; mismatches never link two lifetimes.
+    Sequence markers detect an observed update, but this is not an atomic QMP
+    snapshot or a replacement for the protected retirement/success reports.
+    """
+    require(len(raw) == 256, "unexpected native runtime wait diagnostic extent")
+    values = struct.unpack("<32Q", raw)
+    result = {"recorded": any(values), "authoritative": False, "static_bytes": 256,
+              "selection": "WAIT_AND_CHILD_OBSERVATIONS", "atomic_snapshot": False}
+    if not any(values):
+        return result
+    row = dict(zip(WAIT_DIAGNOSTIC_FIELDS, values, strict=True))
+    require(row["magic"] == WAIT_DIAGNOSTIC_MAGIC and row["version"] == 1,
+            "unrecognized native runtime wait diagnostic header")
+    require(row["sequence_begin"] == row["sequence_end"] and row["sequence_begin"] % 2 == 0,
+            "native runtime wait diagnostic sampled an incomplete update")
+    for field in ("terminal_code", "requested_pid", "immediate_value", "probe_errno", "wake_value", "delivered_value"):
+        if row[field] >= 1 << 63:
+            row[field] -= 1 << 64
+    valid = {name: bool(row["valid_mask"] & bit) for name, bit in (
+        ("terminal", 1), ("request", 2), ("immediate", 4), ("probe", 8), ("wake", 16), ("delivered", 32))}
+    result.update(raw_fields=row, validity=valid, unknown_valid_bits=row["valid_mask"] & ~63,
+                  sequence_markers_match=True)
+    result["stage_name"] = {1: "wait_request", 2: "immediate_result", 3: "status_probe",
+                            4: "wake_result", 5: "resume_delivered", 6: "child_terminal"}.get(row["stage"], "unknown")
+    result["terminal_matches_wait_child"] = (
+        (row["terminal_actor"], row["terminal_generation"])
+        == (row["expected_child"], row["expected_child_generation"])
+        if valid["terminal"] and valid["request"] else None)
+    result["delivery_matches_wait_request"] = (
+        (row["delivered_actor"], row["delivered_generation"], row["delivered_status_pointer"])
+        == (row["wait_actor"], row["wait_generation"], row["status_pointer"])
+        if valid["delivered"] and valid["request"] else None)
+    if valid["terminal"]:
+        result["child_terminal"] = {"actor": row["terminal_actor"], "generation": row["terminal_generation"],
+                                    "code": row["terminal_code"], "at_ns": row["terminal_at_ns"]}
+    if valid["request"]:
+        result["wait_request"] = {"serial": row["wait_serial"], "actor": row["wait_actor"],
+            "generation": row["wait_generation"], "expected_child": row["expected_child"],
+            "expected_child_generation": row["expected_child_generation"], "pid": row["requested_pid"],
+            "status_pointer": row["status_pointer"], "options": row["options"]}
+        result["copyout_counts"] = {name: row[field] for name, field in (
+            ("completed", "copies_completed"), ("retry_linux_errno", "copy_retry_errno"),
+            ("retained", "copy_retained"), ("permanent_linux_errno", "copy_permanent_errno"))}
+    if valid["immediate"]:
+        kind = row["immediate_kind"]
+        result["immediate"] = {"kind": {1: "returned", 2: "pending", 3: "linux_errno", 4: "retained"}.get(kind, "unknown"),
+            "value": row["immediate_value"] if kind in (1, 3) else None,
+            "error_domain": {1: "NONE", 2: "NONE", 3: "LINUX", 4: "RUNTIME_RETENTION"}.get(kind, "unknown")}
+    if valid["probe"]:
+        kind = row["probe_kind"]
+        result["last_status_probe"] = {
+            "stage": {1: "validation", 2: "immediate_copyout", 3: "wake_copyout"}.get(row["probe_stage"], "unknown"),
+            "kind": {1: "completed", 2: "retry_linux_errno", 3: "retained", 4: "permanent_linux_errno"}.get(kind, "unknown"),
+            "error_domain": {1: "NONE", 2: "LINUX", 3: "RUNTIME_RETENTION", 4: "LINUX"}.get(kind, "unknown"),
+            "errno": row["probe_errno"] if kind in (2, 4) else None}
+    if valid["wake"]:
+        result["wake_result"] = row["wake_value"]
+    if valid["delivered"]:
+        result["delivery"] = {"actor": row["delivered_actor"], "generation": row["delivered_generation"],
+            "status_pointer": row["delivered_status_pointer"], "value": row["delivered_value"]}
+    return result
+
+
+class NativeWorkload:
+    """An explicit, finite in-process workload; receipts cannot select code."""
+
+    feature = FEATURE
+    input_kind = "ISOLATED_NATIVE_OWNER_EXECUTOR_TEST_INPUT"
+    run_kind = "NATIVE_QEMU_PROTECTED_OWNER_EXECUTOR"
+    judge_file = DRIVER
+    extra_sources = (DRIVER, ROOT / "tools/native_owner_runtime_fixture.py")
+    optional_observation_reports = frozenset(("runtime-admission-diagnostic", "runtime-wait-diagnostic"))
+
+    def __init__(self, case, *, target_sdk=None, cxx_sources=None):
+        require(case in LEGACY_CASES, "unsupported native owner trial case")
+        self.case = case
+        self.target_sdk, self.cxx_sources = target_sdk, cxx_sources
+        self.source = ROOT / "tools/fixtures" / ("v0303-native-" + case + ".S")
+        self.extra_reports = {"jit": ("V0303_NATIVE_JIT_REPORT", 128),
+                              "jit-diagnostic": ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)}
+        self.profile = {"generation": 1, "template_generation": 1, "role": 0,
+                        "allowed_child_roles": 0, "max_processes": 1,
+                        "max_threads_per_process": 1, "max_contexts": 1,
+                        "max_fds": 16, "max_ipc": 8}
+        self.svcs, self.phases = JIT_SVCS, 17
+        self.base_syscalls, self.base_request, self.minimum_faults = 4, 3, 1
+        if case == "jit-tombstone":
+            self.feature = "v0303-jit-tombstone-trial"
+            self.svcs, self.phases = JIT_TOMBSTONE_SVCS, 19
+            self.base_syscalls, self.base_request, self.minimum_faults = 5, 4, 10
+        if case not in JIT_CASES:
+            self.extra_reports = {"runtime": ("V0303_NATIVE_RUNTIME_REPORT", 128)}
+            self.profile["max_contexts"] = 2
+            self.svcs, self.phases = (FORK_SVCS if case in FORK_CASES else THREAD_SVCS), 14
+            self.base_syscalls, self.base_request, self.minimum_faults = 1, int(case == "runtime-thread"), 0
+            if case in FORK_CASES:
+                self.profile.update(role=1, allowed_child_roles=1 << 2, max_processes=2)
+            else:
+                self.profile["max_threads_per_process"] = 2
+        if case == "runtime-fork-vm":
+            self.feature = "v0303-native-fork-vm-trial"
+            self.svcs = FORK_VM_SVCS
+            self.base_syscalls, self.base_request, self.minimum_faults = 3, 2, 3
+            self.extra_reports["parallel"] = ("V0303_NATIVE_PARALLEL_REPORT", 96)
+            self.extra_reports["child-failure-diagnostic"] = ("V0303_NATIVE_CHILD_FAILURE_DIAGNOSTIC", 256)
+            self.optional_observation_reports = self.optional_observation_reports | {"child-failure-diagnostic"}
+        if case == "runtime-continuation":
+            self.extra_reports["continuation"] = ("V0303_NATIVE_RUNTIME_CONTINUATION_REPORT", 64)
+            self.svcs, self.phases = CONTINUATION_SVCS, 15
+            self.base_request = 2
+        if case == "runtime-parallel":
+            self.feature = "v0303-group-parallel-trial"
+            self.svcs, self.phases = PARALLEL_SVCS, 18
+            self.base_syscalls, self.base_request, self.minimum_faults = 4, 4, 1
+            self.extra_reports.update(jit=("V0303_NATIVE_JIT_REPORT", 128),
+                                      parallel=("V0303_NATIVE_PARALLEL_REPORT", 96),
+                                      **{"jit-diagnostic": ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)})
+        if case in PROVIDER_CASES:
+            self.source = ROOT / "tools/fixtures/v0303-native-provider.cc"
+            self.extra_sources = tuple(dict.fromkeys((*self.extra_sources, *provider_input.INPUTS)))
+            self.extra_reports.update(jit=("V0303_NATIVE_JIT_REPORT", 128),
+                                      **{"jit-diagnostic": ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)})
+            self.profile["execution_model"] = 3 if case == "provider-dynamic" else 2
+            self.base_syscalls, self.base_request, self.minimum_faults = 1, 2, 1
+        self.extra_reports["runtime-admission-diagnostic"] = (
+            "V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC", 72)
+        self.extra_reports["runtime-wait-diagnostic"] = ("V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC", 256)
+
+    def preparation_arguments(self):
+        if self.case not in PROVIDER_CASES:
+            return []
+        require(self.target_sdk is not None and self.cxx_sources is not None,
+                "provider preparation requires explicit --target-sdk and --cxx-sources")
+        return ["--target-sdk", self.target_sdk.resolve(), "--cxx-sources", self.cxx_sources.resolve()]
+
+    def instruction_contract(self, code):
+        require(code and len(code) % 4 == 0, "invalid native instruction extent")
+        words = struct.unpack("<" + "I" * (len(code) // 4), code)
+        calls = []
+        for index, word in enumerate(words):
+            if word != 0xD4000001:
+                continue
+            require(index > 0 and words[index - 1] & 0xFFE0001F == 0xD2800008,
+                    "native fixture SVC must follow MOVZ x8")
+            calls.append((words[index - 1] >> 5) & 0xFFFF)
+        require(tuple(calls) == self.svcs, "compiled native syscall sequence changed")
+        phases = [(word >> 5) & 0xFFFF for word in words
+                  if word & 0xFFE0001F == 0xD2800013]
+        require(phases == list(range(1, self.phases + 1)), "compiled native assertion phase sequence changed")
+        result = {"case": self.case, "compiled_success_svc_numbers": calls,
+                  "compiled_success_sha256": sha256(code).hexdigest(),
+                  "assertion_phases": phases, "linux_process_syscalls": self.base_syscalls,
+                  "protected_request_id": self.base_request,
+                  "necessary_mapping_faults": self.minimum_faults,
+                  "compiled_call_semantics": "static success graph including parent/child branches; not a dynamic call count"}
+        if self.case in (*JIT_CASES, "runtime-parallel"):
+            result.update({"vm_requests": 3,
+                "fault_counter_semantics": "handled traps including Busy retries; one required first touch",
+                "owner_calls": 9, "generated_return_values": [42, 7],
+                "ordinary_vm_bypass_expected_errno": 13,
+                "live_code_object_retirement": "NOT_TESTED_FAIL_CLOSED",
+                "physical_release": "AFTER_FULL_PROCESS_RETIREMENT"})
+            if self.case == "runtime-parallel":
+                result.update(expected_clones=1, expected_execs=0, child_entries_minimum=1,
+                              actual_execution_mask=12, publication_ack_mask=12,
+                              max_simultaneously_entered_contexts=2,
+                              generated_code_values_on_each_context=[42, 7],
+                              peer_stopping="REMOTE_EL0_PREEMPTION_WITHOUT_COOPERATIVE_SYSCALL",
+                              clear_tid_stores=1)
+            if self.case == "jit-tombstone":
+                result.update(vm_requests=4, owner_calls=17, generated_return_values=[42, 7, 9],
+                              live_code_object_retirement="WHOLE_PRIVATE_PAGE_VA_GUARD",
+                              physical_release="WHILE_OTHER_CODE_CONTINUES",
+                              fixed_mapping_expected_errno=17,
+                              retired_pages=9, physical_pages_per_batch=8,
+                              fault_counter_semantics="handled traps including Busy retries; ten required first touches")
+        else:
+            result.update(vm_requests=0, dynamic_first_touch_faults=0,
+                          protected_request_counter_semantics="clone shares the existing protected request allocator",
+                          child_entries_minimum=1, max_live_children=1,
+                          initial_role=runtime_input.ROLES[self.profile["role"]],
+                          execution_model="STATIC_SELF_CONTAINED")
+            if self.case in FORK_CASES:
+                result.update(expected_launches=1, expected_clones=0, expected_execs=0,
+                              pipe_bytes_read=1, pipe_bytes_written=1,
+                              checks=["protected child session", "Renderer sandbox before entry",
+                                      "explicit FD whitelist", "shared OFD flags", "private writable child pages"])
+                if self.case == "runtime-fork-vm":
+                    result.update(vm_requests=2, dynamic_first_touch_faults=3,
+                                  fork_memory="EAGER_PRIVATE_ANONYMOUS_INDEPENDENT_ROOT",
+                                  inherited_vm_pages=3, initially_populated_pages=2,
+                                  preserved_read_only_pages=1, child_lazy_zero_pages=1,
+                                  actual_execution_mask=12, returned_execution_mask=12,
+                                  copy_on_write=False, file_or_shared_mappings=False)
+            elif self.case == "runtime-thread":
+                result.update(expected_launches=0, expected_clones=1, expected_execs=1,
+                              futex_waits_minimum=1, futex_woken_minimum=1, clear_tid_stores=1,
+                              checks=["actual TPIDR_EL0", "shared thread pages", "real futex waiter/wake",
+                                      "clear_child_tid", "CLOEXEC/OFD retention", "exec data/TLS/signal reset"])
+            else:
+                result.update(expected_launches=0, expected_clones=2, expected_execs=0,
+                              pipe_bytes_read=1, pipe_bytes_written=1, clear_tid_stores=2,
+                              pipe_wait_enqueues_minimum=1, pipe_resume_turns_minimum=1,
+                              thread_slot_reuses=1, completed_pipe_operations=3,
+                              checks=["actual blocked OFD read", "FD-number reuse cannot redirect continuation",
+                                      "two child lifetime identities", "old TID stays absent", "clear_child_tid"])
+        return result
+
+    def contract(self, raw, parsed):
+        if self.case in PROVIDER_CASES:
+            return {**provider_input.contract(raw, parsed, execution_model=self.profile["execution_model"]),
+                    "linux_process_syscalls": 1, "protected_request_id": 2,
+                    "necessary_mapping_faults": 1,
+                    "fault_counter_semantics": "handled traps including Busy retries; one required JIT first touch",
+                    "expected_launches": 0, "expected_clones": 1, "expected_execs": 1,
+                    "child_entries_minimum": 2, "clear_tid_stores": 1,
+                    "futex_wait_wake_pairs": [[0, 0], [1, 1]],
+                    "jit_last_completed_request": 10,
+                    "live_code_object_retirement": "NOT_TESTED_FAIL_CLOSED",
+                    "physical_release": "AFTER_FULL_PROCESS_RETIREMENT"}
+        runtime_input.check_static_elf(raw)
+        expected_loads = 1 if self.case in JIT_CASES else 2
+        require((parsed["kind"], parsed["machine"], parsed["entry"]) == (3, 183, 4096)
+                and len(parsed["segments"]) == expected_loads,
+                "native trial must be the bounded static AArch64 PIE")
+        load = parsed["segments"][0]
+        require((load["type"], load["flags"], load["align"]) == (1, 5, 4096)
+                and 0 < load["mem"] and load["va"] + load["mem"] <= 65536,
+                "native fixture executable exceeds its finite layout")
+        if self.case not in JIT_CASES:
+            data = parsed["segments"][1]
+            require((data["type"], data["flags"], data["align"]) == (1, 6, 4096)
+                    and 0 < data["mem"] and data["va"] % 4096 == 0
+                    and data["va"] + data["mem"] <= 65536,
+                    "native runtime data must have a separate bounded RW/NX load")
+        start = symbol(raw, "_start", [load])
+        require(start["va"] == parsed["entry"] and start["size"] > 0
+                and start["va"] + start["size"] <= load["va"] + load["size"],
+                "native fixture success symbol is absent or outside executable bytes")
+        offset = load["offset"] + start["va"] - load["va"]
+        result = self.instruction_contract(raw[offset:offset + start["size"]])
+        result["file_bytes"] = len(raw)
+        return result
+
+    def compile(self, clang, linker, output):
+        if self.case in PROVIDER_CASES:
+            self.preparation_arguments()
+            parsed, commands, contract = provider_input.compile_provider(
+                clang, linker, output, sdk_root=self.target_sdk, cxx_sources=self.cxx_sources,
+                execution_model=self.profile["execution_model"])
+            raw = output.read_bytes()
+            require(contract == provider_input.contract(raw, parsed, execution_model=self.profile["execution_model"]),
+                    "provider compiler receipt differs from the current ELF/source/lock closure")
+            return parsed, commands, self.contract(raw, parsed)
+        with tempfile.TemporaryDirectory(prefix="cyx-owner-elf-") as directory:
+            temporary = Path(directory)
+            obj, script = temporary / "owner.o", temporary / "owner.ld"
+            script.write_text(process_fixture.native_fixture.LINKER if self.case in JIT_CASES
+                              else RUNTIME_LINKER, encoding="ascii")
+            commands = [
+                [str(clang), "--target=aarch64-none-elf", "-c", str(self.source), "-o", str(obj)],
+                [str(linker), "-flavor", "gnu", "-m", "aarch64elf", "-pie", "-z",
+                 "max-page-size=4096", "-T", str(script), str(obj), "-o", str(output)],
+            ]
+            for command in commands:
+                subprocess.run(command, check=True, capture_output=True, text=True, timeout=60)
+        raw = output.read_bytes()
+        parsed = decode(raw)
+        return parsed, commands, self.contract(raw, parsed)
+
+    def task_grant(self):
+        require(self.case in TASK_VM_PAGES, "native case has no declared task-service supply")
+        grant = bytearray(process_fixture.native_fixture.TASK_GRANT)
+        struct.pack_into("<I", grant, 28, TASK_VM_PAGES[self.case])
+        return bytes(grant)
+
+    def prepare_catalog(self, catalog):
+        return runtime_input.prepare(catalog, **self.profile)
+
+    def validate_inputs(self, catalog, prepared, kernel):
+        require(prepared.get("feature") == self.feature
+                and prepared.get("production_authority") is False
+                and prepared.get("guest_execution") is False,
+                "prepared native trial has the wrong feature or authority")
+        expected_sources = {str(path.relative_to(ROOT)) for path in (
+            ROOT / "tools/v0303_linux_process_fixture.py", self.source,
+            ROOT / "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
+            ROOT / "crates/kernel-core/src/security/network/tls_deadline.rs",
+            ROOT / "tools/v020_task_vm_fixture.py", ROOT / "tools/fixtures/v020-task-vm.S",
+            *self.extra_sources)}
+        require(set(prepared["source_sha256"]) == expected_sources,
+                "native preparation source manifest changed")
+        for name in expected_sources:
+            require(prepared["source_sha256"][name] == build_ci.digest(ROOT / name),
+                    "native preparation source changed: " + name)
+        expected_outputs = {"catalog/" + path.name for path in catalog.iterdir()
+                            if path.is_file() and path.name != "lifecycle-packages.sig"}
+        require(set(prepared["outputs"]) == expected_outputs,
+                "native prepared catalog file set changed")
+        for name in expected_outputs:
+            require(prepared["outputs"][name] == process_fixture.identity(catalog / name[8:]),
+                    "native prepared catalog bytes changed: " + name)
+        require((catalog / "offline-ed25519-pubkey.bin").read_bytes() == runtime_input.PUBLIC_KEY,
+                "native trial trust anchor is not the PUBLIC test key")
+        config = (catalog / "offline-config.bin").read_bytes()
+        elf = (catalog / "linux-process.elf").read_bytes()
+        manifest = (catalog / "native-owner-runtime.bin").read_bytes()
+        signature = (catalog / "native-owner-runtime.sig").read_bytes()
+        config_digest, elf_digest = sha256(config).digest(), sha256(elf).digest()
+        verify_signature(runtime_input.PUBLIC_KEY, runtime_input.LABEL + config[:-64], config[-64:])
+        verify_signature(runtime_input.PUBLIC_KEY, runtime_input.LINUX_LABEL + config_digest + elf_digest,
+                         (catalog / "linux-process.sig").read_bytes())
+        grant = (catalog / "business-task-services.bin").read_bytes()
+        grant_signature = (catalog / "business-task-services.sig").read_bytes()
+        require(grant == self.task_grant(),
+                "signed task-service grant is not this case's exact finite supply")
+        grant_binding = config_digest + elf_digest
+        verify_signature(runtime_input.PUBLIC_KEY,
+                         process_fixture.TASK_SERVICES_LABEL + grant_binding + grant,
+                         grant_signature)
+        require(prepared.get("task_service_supply") == process_fixture.task_service_supply(
+                    self.case, grant, grant_binding, grant_signature),
+                "task-service supply receipt differs from the signed grant")
+        require(grant in kernel and grant_signature in kernel,
+                "kernel does not embed the exact task-service grant and signature")
+        require(manifest == runtime_input.encode_manifest(elf_digest, **self.profile),
+                "signed runtime manifest is not this case's exact finite profile")
+        message = runtime_input.SIGNATURE_LABEL + config_digest + elf_digest + sha256(manifest).digest()
+        verify_signature(runtime_input.PUBLIC_KEY, message, signature)
+        require(manifest in kernel and signature in kernel,
+                "kernel does not embed the exact runtime manifest and signature")
+        expected = {
+            "schema_version": 1, "kind": "ISOLATED_NATIVE_OWNER_RUNTIME_INPUT", "feature": FEATURE,
+            "execution_model": {1: "STATIC_SELF_CONTAINED", 2: "STATIC_TLS_RELATIVE", 3: "DYNAMIC_RELATIVE"}[self.profile.get("execution_model", 1)],
+            "guest_execution": False,
+            "production_authority": False, "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
+            "policy_sha256": config_digest.hex(), "elf_sha256": elf_digest.hex(),
+            "manifest_sha256": sha256(manifest).hexdigest(), "manifest_bytes": 128,
+            "signature_sha256": sha256(signature).hexdigest(),
+            "signed_message_sha256": sha256(message).hexdigest(),
+            "generation": self.profile["generation"],
+            "initial_role": runtime_input.ROLES[self.profile["role"]],
+            "allowed_child_roles": self.profile["allowed_child_roles"],
+            "template_generation": self.profile["template_generation"],
+            "limits": {"processes": self.profile["max_processes"],
+                       "threads_per_process": self.profile["max_threads_per_process"],
+                       "fds": self.profile["max_fds"], "ipc_endpoints": self.profile["max_ipc"],
+                       "contexts": self.profile["max_contexts"]},
+            "closure": [{"path": "linux-process.elf", "sha256": elf_digest.hex(), "bytes": len(elf),
+                         "interpreter": None, "dynamic_dependencies": []}],
+        }
+        require(prepared.get("native_inputs") == expected, "native manifest receipt differs from actual bytes")
+
+    def verify_report(self, raw):
+        require(len(raw) == process_fixture.REPORT_BYTES, "incomplete protected Linux process report")
+        row = dict(zip(process_fixture.REPORT_FIELDS, struct.unpack("<12Q", raw), strict=True))
+        require(row["magic"] == process_fixture.REPORT_MAGIC and row["version"] == 1,
+                "unrecognized native trial process report")
+        require(row["state"] == 4 and row["task_id"] != 0 and row["generation"] != 0,
+                "native process has not completed physical retirement with a protected identity")
+        require(row["exit_code"] == 0, "native EL0 assertion or conservative close: " + str(row["exit_code"]))
+        require(row["syscalls"] == self.base_syscalls and row["request_id"] == self.base_request
+                and (row["faults"] >= self.minimum_faults if self.minimum_faults else row["faults"] == 0),
+                "native process progress differs from its fixed program")
+        require(row["vm_live_pages"] == row["reservations"] == 0,
+                "native process retains VM obligations after exit")
+        return {"status": "PASS", **row}
+
+    def verify_extra(self, captures, protected):
+        require(protected.get("status") == "PASS" and protected.get("state") == 4,
+                "native owner reports require the retired process snapshot")
+        require(set(captures) - self.optional_observation_reports
+                == set(self.extra_reports) - self.optional_observation_reports,
+                "native owner report set changed")
+        result = {}
+        if self.case not in JIT_CASES:
+            result.update(self.verify_runtime(captures["runtime"]))
+            if self.case == "runtime-continuation":
+                result.update(self.verify_continuation(captures["continuation"]))
+        if self.case in (*JIT_CASES, *PROVIDER_CASES, "runtime-parallel"):
+            result.update(self.verify_jit(captures["jit"]))
+        if self.case in ("runtime-parallel", "runtime-fork-vm"):
+            result.update(self.verify_parallel(captures["parallel"]))
+        return result
+
+    def verify_parallel(self, raw):
+        require(len(raw) == 96, "incomplete native parallel report")
+        row = dict(zip(PARALLEL_FIELDS, struct.unpack("<12Q", raw), strict=True))
+        expected = {"magic": PARALLEL_MAGIC, "version": 1, "entered_cpu_mask": 12,
+                    "returned_cpu_mask": 12,
+                    "outstanding_after_retirement": 0,
+                    **{f"reserved_{index}": 0 for index in range(4)}}
+        require(all(row[name] == value for name, value in expected.items())
+                and 1 <= row["max_contexts"] <= 2,
+                "native CPU2/CPU3 entries or return custody differ from the signed case")
+        if self.case == "runtime-parallel":
+            require(row["max_contexts"] == 2 and row["overlaps"] > 0,
+                    "native contexts did not execute concurrently on the actual CPU2/CPU3 roots")
+        return {"parallel": {"status": "PASS", **row}}
+
+    def verify_jit(self, raw):
+        require(len(raw) == 128, "incomplete native JIT report")
+        row = dict(zip(JIT_FIELDS, struct.unpack("<16Q", raw), strict=True))
+        expected = {"magic": JIT_MAGIC, "version": 1, "begin_completed": 2,
+                    "end_completed": 2, "registered": 1, "retire_complete": 0,
+                    "cache_clean_pages": 2, "pte_breaks": 3, "content_generation": 2,
+                    "pending_request": 0, "last_completed_request": 9,
+                    "retained_retire_request": 0, "live_explicit_refs": 0, "vm_physically_retired": 1}
+        if self.case in PROVIDER_CASES:
+            expected["last_completed_request"] = 10
+        if self.case == "jit-tombstone":
+            expected.update(registered=10, retire_complete=1, cache_clean_pages=11, pte_breaks=21,
+                            last_completed_request=17)
+        require(all(row[name] == value for name, value in expected.items()),
+                "native JIT publication/retirement counters differ from the signed case")
+        require(0 < row["execution_seen_mask"] < 16
+                and row["last_publication_ack_mask"] == row["execution_seen_mask"],
+                "native JIT publication did not acknowledge its actual execution CPU set")
+        if self.case == "runtime-parallel":
+            require(row["execution_seen_mask"] == row["last_publication_ack_mask"] == 12,
+                    "parallel JIT requires both actual execution CPUs to acknowledge publication")
+        return {"jit": {"status": "PASS", **row}}
+
+    def observations(self, captures):
+        try:
+            admission = decode_admission_diagnostic(captures.get("runtime-admission-diagnostic", b""))
+        except ValueError as error:
+            admission = {"authoritative": False, "decode_error": str(error)}
+        result = {"runtime_admission_last_error": admission}
+        try:
+            wait = decode_wait_diagnostic(captures.get("runtime-wait-diagnostic", b""))
+        except ValueError as error:
+            wait = {"authoritative": False, "decode_error": str(error)}
+        result["runtime_wait"] = wait
+        if "child-failure-diagnostic" in self.extra_reports:
+            try:
+                child_failure = decode_child_failure_diagnostic(captures.get("child-failure-diagnostic", b""))
+            except ValueError as error:
+                child_failure = {"authoritative": False, "decode_error": str(error)}
+            result["child_failure"] = child_failure
+        if self.case in (*JIT_CASES, *PROVIDER_CASES, "runtime-parallel"):
+            try:
+                observation = decode_jit_diagnostic(captures.get("jit-diagnostic", b""))
+            except ValueError as error:
+                # Preserve diagnostic failures without letting observation
+                # bytes override either the protected success or failure oracle.
+                observation = {"authoritative": False, "decode_error": str(error)}
+            result["jit_last_error"] = observation
+        return result
+
+    def read_extra_captures(self, directory):
+        captures = {}
+        for name in self.extra_reports:
+            try:
+                captures[name] = (directory / ("native-" + name + ".bin")).read_bytes()
+            except OSError:
+                if name not in self.optional_observation_reports:
+                    raise
+                # A missing observation must neither reject valid native
+                # reports nor turn an invalid protected report into a pass.
+        return captures
+
+    def verify_runtime(self, raw):
+        require(len(raw) == 128, "incomplete native runtime report")
+        row = dict(zip(RUNTIME_FIELDS, struct.unpack("<16Q", raw), strict=True))
+        threaded = self.case in ("runtime-thread", "runtime-parallel")
+        expected = {"magic": RUNTIME_MAGIC, "version": 1, "state": 4,
+                    "launches": int(not threaded), "clones": int(threaded), "execs": int(self.case == "runtime-thread"),
+                    "bytes_read": int(not threaded), "bytes_written": int(not threaded),
+                    "retired_children": 1, "live_ofd_refs": 0, "pending_waits": 0,
+                    "clear_tid_stores": int(threaded), "identity_rejects": 0}
+        if self.case == "runtime-continuation":
+            expected.update(launches=0, clones=2, execs=0, bytes_read=1, bytes_written=1,
+                            retired_children=2, clear_tid_stores=2)
+        elif self.case in PROVIDER_CASES:
+            expected.update(launches=0, clones=1, execs=1, bytes_read=0, bytes_written=0,
+                            retired_children=1, clear_tid_stores=1)
+        require(all(row[name] == value for name, value in expected.items()),
+                "native runtime lifecycle/FD counters differ from the signed case")
+        require(row["child_entries"] >= (2 if self.case in PROVIDER_CASES else 1),
+                "native child never completed its actual EL0 entry graph")
+        if self.case in (*PROVIDER_CASES, "runtime-parallel"):
+            require((row["futex_waits"], row["futex_woken"]) in ((0, 0), (1, 1)),
+                    "provider clear-child-tid wait differs from its bounded scheduling branches")
+        elif self.case != "runtime-continuation":
+            require((row["futex_waits"] >= 1 and row["futex_woken"] >= 1) if threaded else
+                    (row["futex_waits"] == row["futex_woken"] == 0),
+                    "native futex completion differs from the signed case")
+        return {"runtime": {"status": "PASS", **row}}
+
+    def verify_continuation(self, raw):
+        require(len(raw) == 64, "incomplete native runtime continuation report")
+        row = dict(zip(CONTINUATION_FIELDS, struct.unpack("<8Q", raw), strict=True))
+        expected = {"magic": CONTINUATION_MAGIC, "version": 1, "pipe_cancellations": 0,
+                    "thread_slot_reuses": 1, "live_pipe_operations": 0,
+                    "completed_pipe_operations": 3}
+        require(all(row[name] == value for name, value in expected.items()),
+                "native continuation retirement counters differ from the signed case")
+        require(row["pipe_wait_enqueues"] >= 1 and row["pipe_resume_turns"] >= 1,
+                "native FD-number reuse did not exercise an actual blocked OFD continuation")
+        return {"continuation": {"status": "PASS", **row}}
+
+
+def workload_for(case, **options):
+    if case == "runtime-arena":
+        from native_owner_arena_fixture import ArenaWorkload
+        return ArenaWorkload(**options)
+    return NativeWorkload(case, **options)
+
+
+def source_inputs():
+    result = build_ci.source_inputs()
+    for name in build_ci.git("ls-files", "-z", "tests/host", ".github/workflows/native-owner-executors.yml").split("\0"):
+        if name:
+            result[name] = build_ci.digest(ROOT / name)
+    return dict(sorted(result.items()))
+
+
+def checked_build(messages, target_dir, *, signed):
+    result = build_ci.checked_build(messages, target_dir, signed=signed)
+    require(FEATURE in result["features"], "kernel lacks the actual native owner feature")
+    return result
+
+
+def check_run(result, protected, native, *, workload, kernel_sha, qemu_sha, judge_sha, prepared):
+    require(result.get("kind") == workload.run_kind and result.get("status") == "PASS"
+            and result.get("guest_execution") is True and result.get("qemu_started") is True
+            and result.get("production_acceptance") is False and result.get("control_plane") == "off"
+            and result.get("feature") == workload.feature and result.get("qemu_exit") == 0,
+            "native owner guest did not complete its bounded trial")
+    require(result.get("kernel", {}).get("sha256") == kernel_sha
+            and result.get("qemu", {}).get("sha256") == qemu_sha
+            and result.get("judge_sha256") == judge_sha,
+            "native owner evidence belongs to another kernel, emulator or judge")
+    require(result.get("report") == protected and protected.get("status") == "PASS"
+            and result.get("native_reports") == native,
+            "native owner raw reports differ from the run verdict")
+    require(result.get("linux_package") == prepared["outputs"]["catalog/linux-process.elf"]
+            and result.get("offline_config") == prepared["outputs"]["catalog/offline-config.bin"]
+            and result.get("native_inputs") == prepared["native_inputs"]
+            and result.get("task_service_supply") == prepared["task_service_supply"]
+            and result.get("workload_contract") == prepared["workload_contract"],
+            "native owner run inputs or workload differ from preparation")
+    transport = result.get("transport", {})
+    require(all(transport.get(name) == 0 for name in ("lost", "corrupt", "pending_bytes")),
+            "native owner UART evidence is incomplete")
+    require(not result.get("terminal_failure"), "native owner terminal failure cannot pass")
+
+
+def run(args):
+    workload = workload_for(args.case, target_sdk=args.target_sdk, cxx_sources=args.cxx_sources)
+    output, target = args.output.resolve(), args.target_dir.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    report = {"schema_version": 1, "status": "FAIL", "proof_class": "RUNTIME_QEMU",
+              "case": args.case, "feature": workload.feature, "guest_execution": False,
+              "production_acceptance": False, "browser_execution": "NOT_RUN",
+              "native_ready": False, "formal_gate_status_changed": False, "commands": []}
+
+    def invoke(label, command, env, timeout=1200):
+        row = {"label": label, "argv": [str(value) for value in command],
+               "timeout_seconds": timeout, "status": "STARTED"}
+        report["commands"].append(row)
+        build_ci.write_json(output / "summary.json", report)
+        with (output / (label + ".jsonl")).open("wb") as stdout, \
+                (output / (label + ".log")).open("wb") as stderr:
+            try:
+                done = subprocess.run(row["argv"], cwd=ROOT, env=env,
+                                      stdout=stdout, stderr=stderr, timeout=timeout)
+                row.update(status="COMPLETED", returncode=done.returncode)
+                require(done.returncode == 0, label + " failed; see retained command logs")
+            except subprocess.TimeoutExpired:
+                row["status"] = "TIMEOUT"
+                raise
+        build_ci.write_json(output / "summary.json", report)
+
+    try:
+        require(not target.exists(), "native target directory must be new")
+        require(build_ci.git("rev-parse", "HEAD") == args.expected_commit,
+                "checkout does not match the requested native CI commit")
+        require(not build_ci.git("status", "--porcelain", "--untracked-files=no"),
+                "tracked source changes predate native CI capture")
+        before = source_inputs()
+        require(all(str(path.relative_to(ROOT)) in before for path in (
+            workload.source, *workload.extra_sources)), "native case sources must be tracked")
+        build_ci.write_json(output / "source-inputs.json", before)
+        report.update(source_commit=args.expected_commit, source_tree=build_ci.git("rev-parse", "HEAD^{tree}"),
+                      source_manifest_sha256=build_ci.digest(output / "source-inputs.json"))
+        env = os.environ.copy()
+        for name in list(env):
+            if name.startswith(("CYXIA_", "CARGO_PROFILE_")) or name in (
+                    "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"):
+                env.pop(name)
+        fixture = output / "fixture"
+        env.update(RUSTC=str(args.rustc.resolve()), CYXIA_CC=str(args.clang.resolve()),
+                   CYXIA_CONTROL_PLANE="off", CYXIA_STARTUP_CATALOG_DIR=str(fixture / "catalog"),
+                   CARGO_TARGET_DIR=str(target), CARGO_INCREMENTAL="0",
+                   CYXIA_PINNED_QEMU_FIRMWARE=str(args.qemu_source.resolve() / "pc-bios"))
+        tools = {}
+        for name, path, flag in (("rustc", args.rustc, "-vV"), ("cargo", args.cargo, "--version"),
+                                 ("clang", args.clang, "--version"), ("qemu", args.qemu, "--version")):
+            version = subprocess.check_output([str(path.resolve()), flag], text=True, timeout=15, env=env)
+            tools[name] = {"path": str(path.resolve()), "sha256": build_ci.digest(path), "version": version}
+        require(tools["rustc"]["version"].startswith("rustc 1.95.0 ")
+                and tools["cargo"]["version"].startswith("cargo 1.95.0 "), "Rust toolchain is not pinned")
+        require(tools["qemu"]["version"].splitlines()[0] ==
+                "QEMU emulator version 10.2.2 (v10.2.2-dirty)", "native QEMU version differs")
+        report["tools"] = tools
+        report["qemu_source"] = build_ci.qemu_identity(args.qemu_source.resolve(), args.qemu.resolve())
+        build_ci.write_json(output / "qemu-source.json", report["qemu_source"])
+        (output / "qemu-applied.patch").write_text(build_ci.git("diff", "--binary", "HEAD", cwd=args.qemu_source) + "\n")
+        invoke("prepare", [sys.executable, "-B", DRIVER, "prepare", "--case", args.case,
+                           "--output", fixture, "--clang", args.clang.resolve(),
+                           "--rustc", args.rustc.resolve(), *workload.preparation_arguments()], env)
+        prepared = json.loads((fixture / "prepare.json").read_text())
+        require(prepared.get("kind") == workload.input_kind and prepared.get("feature") == workload.feature
+                and prepared.get("production_authority") is False
+                and prepared.get("test_signing_key") == "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1"
+                and prepared.get("lifecycle_signature") == "NOT_CREATED",
+                "expected the separate PUBLIC native owner input before lifecycle signing")
+        build = [args.cargo.resolve(), "build", "--locked", "--offline", "--release", "-p", "cyxia-kernel",
+                 "--target", TARGET, "--features", workload.feature, "--message-format=json-render-diagnostics"]
+        invoke("unsigned-build", build, env)
+        unsigned = checked_build(output / "unsigned-build.jsonl", target, signed=False)
+        (output / "lifecycle-message.bin").write_bytes(Path(unsigned["message"]).read_bytes())
+        invoke("sign-lifecycle", [sys.executable, "-B", build_ci.FIXTURE, "sign-lifecycle",
+                                  "--fixture", fixture, "--message", unsigned["message"]], env, timeout=60)
+        invoke("signed-build", build, env)
+        signed = checked_build(output / "signed-build.jsonl", target, signed=True)
+        require(workload.feature in signed["features"], "kernel lacks the case's requested feature")
+        kernel = Path(signed["executable"])
+        kernel_bytes = kernel.read_bytes()
+        build_ci.check_rebuild(unsigned, signed,
+                               (fixture / "catalog/lifecycle-packages.sig").read_bytes(), kernel_bytes)
+        workload.validate_inputs(fixture / "catalog", prepared, kernel_bytes)
+        report["task_service_supply"] = prepared["task_service_supply"]
+        report["builds"] = {"unsigned": unsigned, "signed": signed}
+        shutil.copy2(kernel, output / "kernel.elf")
+        require(source_inputs() == before, "native source inputs changed during the signed builds")
+        invoke("guest", [sys.executable, "-B", DRIVER, "guest", "--case", args.case,
+                         "--qemu", args.qemu.resolve(), "--kernel", output / "kernel.elf",
+                         "--fixture", fixture, "--output", output / "guest", "--timeout", "60",
+                         *(["--host-qmp-timing"] if getattr(args, "host_qmp_timing", False) else [])],
+               env, timeout=120)
+        invoke("recheck-report", [sys.executable, "-B", DRIVER, "verify-report", "--case", args.case,
+                                  "--capture", output / "guest"], env, timeout=30)
+        result = json.loads((output / "guest/run.json").read_text())
+        verified = json.loads((output / "recheck-report.jsonl").read_text())
+        check_run(result, verified["report"], verified["native_reports"], workload=workload,
+                  kernel_sha=signed["elf_sha256"], qemu_sha=tools["qemu"]["sha256"],
+                  judge_sha=before[str(DRIVER.relative_to(ROOT))], prepared=prepared)
+        require(source_inputs() == before and build_ci.digest(args.qemu) == tools["qemu"]["sha256"],
+                "native source or emulator changed during execution")
+        report.update(status="PASS", guest_execution=True, protected_report=verified["report"],
+                      native_reports=verified["native_reports"], native_inputs=prepared["native_inputs"],
+                      run_sha256=build_ci.digest(output / "guest/run.json"), inputs_unchanged=True)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        report["error"] = str(error)
+    finally:
+        # Failure after launch is still an executed trial, never NOT_RUN.
+        receipt = output / "guest/run.json"
+        if receipt.exists():
+            try:
+                captured = json.loads(receipt.read_text())
+                require(isinstance(captured, dict), "native guest receipt must be an object")
+                report["guest_execution"] = captured.get("guest_execution") is True
+                report["guest_result_status"] = captured.get("status", "INVALID")
+                report["run_sha256"] = build_ci.digest(receipt)
+                for observation in ("native_observations", "native_observation_capture_errors",
+                                    "terminal_failure", "terminal_report_locations",
+                                    "terminal_observations", "terminal_observation_capture_errors",
+                                    "terminal_raw_evidence", "terminal_failure_snapshot_error",
+                                    "terminal_stack_bounds", "terminal_stack_samples",
+                                    "terminal_stack_capture_errors"):
+                    if observation in captured:
+                        report[observation] = captured[observation]
+                if "error" in captured:
+                    report["guest_error"] = captured["error"]
+            except (OSError, ValueError, TypeError):
+                report.update(status="FAIL", error="invalid native guest receipt")
+        build_ci.write_json(output / "summary.json", report)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    native = commands.add_parser("run")
+    prepare = commands.add_parser("prepare")
+    guest = commands.add_parser("guest")
+    verify = commands.add_parser("verify-report")
+    for subparser in (native, prepare, guest, verify):
+        subparser.add_argument("--case", choices=CASES, required=True)
+    for name in ("output", "target-dir", "rustc", "cargo", "clang", "qemu", "qemu-source"):
+        native.add_argument("--" + name, type=Path, required=True)
+    native.add_argument("--expected-commit", required=True)
+    for name in ("output", "clang", "rustc"):
+        prepare.add_argument("--" + name, type=Path, required=True)
+    for subparser in (native, prepare):
+        subparser.add_argument("--target-sdk", type=Path)
+        subparser.add_argument("--cxx-sources", type=Path)
+    for name in ("qemu", "kernel", "fixture", "output"):
+        guest.add_argument("--" + name, type=Path, required=True)
+    guest.add_argument("--timeout", type=int, default=60)
+    for subparser in (native, guest):
+        subparser.add_argument("--host-qmp-timing", action="store_true",
+                              help="record optional bounded host QMP timing diagnostics")
+    verify.add_argument("--capture", type=Path, required=True)
+    args = parser.parse_args()
+    workload = workload_for(args.case, target_sdk=getattr(args, "target_sdk", None),
+                              cxx_sources=getattr(args, "cxx_sources", None))
+    try:
+        if args.command == "run":
+            result = run(args)
+        elif args.command == "prepare":
+            result = process_fixture.prepare(args.output, args.clang, args.rustc, workload=workload)
+        elif args.command == "guest":
+            result = process_fixture.run(args.qemu, args.kernel, args.fixture, args.output,
+                                         args.timeout, workload=workload,
+                                         host_qmp_timing=args.host_qmp_timing)
+        else:
+            report = workload.verify_report((args.capture / "report.bin").read_bytes())
+            extra = workload.read_extra_captures(args.capture)
+            result = {"status": "PASS", "report": report,
+                      "native_reports": workload.verify_extra(extra, report),
+                      "native_observations": workload.observations(extra)}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        parser.exit(1, str(error) + "\n")
+    print(json.dumps(result, indent=2))
+    return 1 if result.get("status") == "FAIL" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

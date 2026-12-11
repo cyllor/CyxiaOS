@@ -6,7 +6,7 @@
   "v8_commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
   "patch": {
     "path": "patches/chromium/0001-cyxiaos-content-shell-native-runtime.patch",
-    "sha256": "83f4de85d0eddf7107e46f91a77d39f9d5afc16757c4697fafe93f491ecc4ac6"
+    "sha256": "bc8c3216bfd35ca19995b831bfc314de3a03fd5ce48070a1497d1d434d57d92c"
   },
   "inputs": [
     {
@@ -138,8 +138,8 @@
     {
       "repository": "chromium",
       "path": "content/browser/zygote_host/zygote_host_impl_linux.cc",
-      "sha256": "ad5868cc7f9656b52a72a73784563d85e38f8f65433ab25d28eb6d235ec7b3c9",
-      "bytes": 14991
+      "sha256": "719bca5a1ee2c572c404a52d2bdbf1eb1ee41ba4146ced92c6a7d32fcaa741b2",
+      "bytes": 15014
     },
     {
       "repository": "chromium",
@@ -180,8 +180,8 @@
     {
       "repository": "chromium",
       "path": "sandbox/policy/linux/sandbox_linux.cc",
-      "sha256": "6ad33b5ea72c3ff71c02b3f8c638a7c22d35ade967b707849778c3f1eec6760a",
-      "bytes": 24796
+      "sha256": "abb0c317fc0efa20defd9cd7e5c45af44d8064df07ba7b4c44fe869d8f620047",
+      "bytes": 24819
     }
   ],
   "overlays": [
@@ -206,14 +206,26 @@
     {
       "source": "native/config.gni",
       "destination": "cyxia/config.gni",
-      "sha256": "03de7d40e9dc92d3b6316f72543b28cfa982bc82add9683c3b3bb23e2ffe33e6",
-      "bytes": 1050
+      "sha256": "f8cfa2a6dc2a74b5bb1eadc71d1f3d22294f437f621e72231671fd3960a49cfd",
+      "bytes": 1492
     },
     {
       "source": "native/BUILD.gn",
       "destination": "cyxia/BUILD.gn",
-      "sha256": "79e936296a3f5437eaeffbc6a2697ea98eaae230d80ad124dbb4a9bcc85b35f8",
-      "bytes": 751
+      "sha256": "880ab951597462ea073a78a9b98e2a4e1bdeb4988b35aa71f98debeb46d5293a",
+      "bytes": 966
+    },
+    {
+      "source": "native/native_owner.cc",
+      "destination": "cyxia/native_owner.cc",
+      "bytes": 13844,
+      "sha256": "19152e361e654fe2309a375817c6cd3c1e7b08407a60cb30e83edd5a3096bad0"
+    },
+    {
+      "source": "native/native_owner_protocol.h",
+      "destination": "cyxia/native_owner_protocol.h",
+      "bytes": 988,
+      "sha256": "3f3b657b5e66900e8c6ca9e571e156d6c034c5ecd71bf8a7a82051ccf289a271"
     }
   ]
 }

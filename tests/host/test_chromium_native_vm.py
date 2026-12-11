@@ -68,8 +68,24 @@ def cfg_declaration(source, name, condition):
     return found[0]
 
 
+def adapt_vm_fixture_source(source):
+    """Migrate test setup/observations only; never rewrite production bodies."""
+    state = block(NATIVE.read_text(), "pub(super) struct VmState {")
+    fields = re.findall(r"(?m)^\s*(\w+):", state)
+    source = re.sub(r"\b(v|vm)\.used\s*=\s*(\d+);", r"pool::fill_receipts(&mut \1.receipts, \2);", source)
+    source = re.sub(r"\b(v|vm)\.used\b", r"\1.receipts.completed().count()", source)
+    source = re.sub(r"\b(v|vm)\.permissions\[([^\]]+)\]", r"\1.regions.permissions(\2)", source)
+    source = re.sub(r"\b(v|vm)\.backing_leases\[([^\]]+)\]", r"\1.regions.backing(\2)", source)
+    source = re.sub(r"\b(v|vm)\.receipts\[([^\]]+)\]\.unwrap\(\)", r"\1.receipts.completed().nth(\2).unwrap()", source)
+    source = re.sub(r"\b(v|vm)\.budget\s*=\s*(VmBudget::new\([\s\S]*?\.unwrap\(\));", r"\1.budget = Box::leak(Box::new(\2));", source)
+    source = re.sub(r"\b(v|vm)\.(" + "|".join(fields) + r")\b(?!\s*\()", r"\1.header.\2", source)
+    source = re.sub(r"(->\s*\(?\s*)Vm\b(?!<)", r"\1Vm<'static>", source)
+    return source
+
+
 def harness_source():
     native = NATIVE.read_text()
+    pool = (NATIVE.parent / "task_vm/pool.rs").read_text()
     services = SERVICES.read_text()
     frame_meta = (CORE / "frame_meta_v0199.rs").read_text()
     geometry = (CORE / "control_plane/pie_image_v0199/placement.rs").read_text()
@@ -77,13 +93,14 @@ def harness_source():
         "pub(super) fn possesses(", "pub(super) fn contains(", "fn slot(",
         "fn region(", "fn retry(", "fn record(", "fn active_pages(",
         "fn reserve_receipt(", "fn reserve_completion(", "fn available(", "fn choose(",
-        "fn subject(", "fn browser_trial(", "fn usage(", "fn preflight_budget(",
+        "fn cancel_memory_without_custody(",
+        "fn subject(", "fn browser_trial(", "fn usage(", "fn usage_observing(", "fn preflight_budget(",
         "fn asid(", "fn live(", "pub(super) fn observe_enter(", "pub(super) fn observe_stopped(", "fn acknowledge_targets(",
-        "fn begin_execution_fence(", "fn finish_execution_fence(",
+        "fn begin_execution_fence(", "fn finish_execution_fence(", "fn cancel_unpublished_execution_fence(",
         "fn completion_runs(", "fn check_mapping_range(", "fn reserve_owned(",
         "pub(super) fn reserve(", "pub(super) fn map(",
         "fn mapping(&self,", "pub(super) fn fault(", "fn retained_table_pages(&self)",
-        "pub(super) fn unmap(", "fn unmap_owned(", "fn unmap_request(",
+        "pub(super) fn unmap(", "fn unmap_owned(", "fn begin_unmap_batch(", "fn unmap_request(",
         "pub(super) fn advance_unmap(", "fn validate_leaves(", "fn drop_page(",
         "pub(super) fn retire(",
         "pub(super) fn try_retire(",
@@ -110,12 +127,14 @@ def harness_source():
             declaration(BUSINESS.read_text(), "PAGE"),
             declaration(services, "OWNED_PAGE_SLOT"),
             *(declaration(native, name) for name in (
-                "MAX_PAGES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES", "VM_METADATA_LIMIT_BYTES", "VM_EXECUTION_CPUS")),
+                "MAX_PAGES", "CAPACITY_PROFILE", "SPARSE_PAGE_SLOTS", "TABLE_PATH_SLOTS", "PAGE_STATE_BYTES", "METADATA_BYTES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES", "VM_METADATA_LIMIT_BYTES", "VM_EXECUTION_CPUS")),
             # This harness exercises the VM owner without enrolling a process.
             # Extract that build's zero continuation charge, not a host guess
             # about the production Process/Context layout or allocation.
             cfg_declaration(native, "CONTINUATION_BYTES",
                             'not(feature = "v0303-linux-process-trial")'),
+            cfg_declaration(native, "FORK_METADATA_BYTES",
+                            'not(feature = "v0303-native-fork-vm-trial")'),
         ]),
         "// ACTUAL_IDENTITIES": "\n".join(
             block(frame_meta, signature, True) for signature in (
@@ -124,16 +143,21 @@ def harness_source():
             *(block(native, signature, True) for signature in (
                 "struct Frame {", "struct Mapping {", "impl Mapping {", "struct PageState {",
                 "enum Operation {", "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
-                "pub(super) struct Vm {")),
+                "pub(super) struct VmState {", "pub(super) struct VmHeader {", "pub(super) struct Vm<'a> {")),
             declaration(native, "Region", "type"),
+            declaration(native, "PageStates", "type"),
         ]),
         "// ACTUAL_HELPERS": "\n".join([
             block(native, "fn managed<"), block(native, "fn frame_for("),
+            block(native, "fn initialize_sparse<"),
             block(services, "fn selector("), block(services, "fn check_selector("),
         ]),
         "// ACTUAL_VM_METHODS": "\n".join(block(native, signature) for signature in methods),
+        "// ACTUAL_POOL_TYPES": pool[pool.index("use super::*;"):pool.index("pub(in super::super) struct VmPool")]
+            .replace("pub(in super::super)", "pub(super)")
+            + block(pool, "pub(in super::super) struct VmPool").replace("pub(in super::super)", "pub(super)"),
     }
-    result = TEMPLATE.read_text()
+    result = adapt_vm_fixture_source(TEMPLATE.read_text())
     for marker, replacement in replacements.items():
         if result.count(marker) != 1:
             raise ValueError(f"expected one template marker: {marker}")
@@ -141,7 +165,7 @@ def harness_source():
     return result
 
 
-def execute(source, name, filters=()):
+def execute(source, name, filters=(), features=(), extra_inputs=()):
     rustc = Path(os.environ.get("RUSTC", str(RUST_BIN / "rustc")))
     if not rustc.is_absolute():
         raise ValueError("RUSTC must be one absolute executable path")
@@ -156,6 +180,8 @@ def execute(source, name, filters=()):
         version = subprocess.run([rustc, "-vV"], cwd=ROOT, env=env(), capture_output=True,
                                  text=True, timeout=30)
         command = [rustc, "--edition=2024", "--test", str(path), "-o", str(binary)]
+        for feature in features:
+            command.extend(["--cfg", f'feature="{feature}"'])
         compiled = subprocess.run(command, cwd=ROOT, env=env(), capture_output=True,
                                   text=True, timeout=120)
         run_command = [str(binary), "--test-threads=1", *filters]
@@ -174,8 +200,9 @@ def execute(source, name, filters=()):
                 CORE / "security/memory/transitions.rs", NATIVE.parent / "task_vm/linux.rs", NATIVE.parent / "task_vm/protect.rs",
                 CORE / "security/memory/process_owner.rs", CORE / "security/memory/vm_capacity.rs",
                 CORE / "security/memory/mapped_backing.rs", NATIVE.parent / "task_vm/backing.rs",
+                NATIVE.parent / "task_vm/pool.rs", NATIVE.parent / "task_vm/tables.rs",
                 TEMPLATE, Path(__file__), ROOT / "tools/doctor.py",
-            )
+            ) + tuple(extra_inputs)
             receipt = {
                 "kind": "HOST_ACTUAL_NATIVE_VM_WITH_COUNTED_EFFECT_SEAMS",
                 "guest_execution": False,
@@ -186,6 +213,7 @@ def execute(source, name, filters=()):
                 "prepare_method_executed": False,
                 "fixed_root_sealing_executed": False,
                 "linux_process_feature_enabled": False,
+                "enabled_feature_cfgs": list(features),
                 "continuation_metadata_constant_extracted_for_disabled_feature": True,
                 "pte_markers_are_sparse_host_seams": True,
                 "fault_method_executed_with_counted_seams": result is not None and not filters,
@@ -255,6 +283,7 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "linux_fixed_zero_and_unaligned_internal_calls_have_no_effect",
             "browser_guard_checks_cover_native_owned_map_and_linux_activation",
             "browser_virtual_and_real_commitment_limits_remain_independent",
+            "native_leaf_correspondence_rejects_missing_mismatched_and_untracked_ptes",
             "native_sparse_retirement_preserves_unexpected_leaf_fail_stop_and_bounded_work",
             "browser_completion_reserve_tracks_extents_and_keeps_final_unmap_capacity",
             "native_owner_budget_denials_precede_admission_and_frame_allocation",
@@ -276,6 +305,23 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "--exact", "production::tests::eager_reserve_and_owned_map_retain_both_obligations"))
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("owned mapping discarded the eager reserved frame", result.stdout + result.stderr)
+
+    def test_negative_control_leaf_correspondence_requires_both_directions(self):
+        source = harness_source()
+        original = block(source, "fn validate_leaves(&self)")
+        forward = block(original, "for (slot, offset, state) in self.states.iter()")
+        reverse = block(original, "self.tables.validate_present_leaves(") + ")"
+        for direction, omitted, replacement, message in (
+            ("forward", forward, "", "forward correspondence must detect a missing PTE"),
+            ("reverse", reverse, "Ok(())", "reverse correspondence must detect an untracked PTE"),
+        ):
+            with self.subTest(direction=direction):
+                self.assertEqual(original.count(omitted), 1)
+                changed = original.replace(omitted, replacement)
+                result = execute(source.replace(original, changed), "negative-leaf-" + direction,
+                    ("--exact", "production::tests::native_leaf_correspondence_rejects_missing_mismatched_and_untracked_ptes"))
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout + result.stderr)
 
     def test_negative_control_abandoned_fault_row_is_detected(self):
         source = harness_source()

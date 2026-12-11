@@ -97,8 +97,8 @@ mod owner {
         use std::collections::VecDeque;
 
         pub mod linux {
-            #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-            pub enum Outcome { Complete(u64), Pending }
+            use crate::security::linux_vm::Error as LinuxError;
+            // ACTUAL_VM_OUTCOME
         }
 
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]

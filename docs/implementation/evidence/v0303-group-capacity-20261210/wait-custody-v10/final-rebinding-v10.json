@@ -1,0 +1,51 @@
+{
+  "kind": "SOURCE_REBINDING_ONLY",
+  "changed_sources": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+      "previous_sha256": "f93663bee9530eefb9f65c1dc74067aabfa93bac92382e1d46237ab031df6bbf",
+      "sha256": "850cfa0fdd608f7c2e368f70749f480751143fe4849e5131a607289803702e47"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+      "previous_sha256": "f96286b91fb56b71968672b5b115eefa2668b0312a743c16253806460f07c0b4",
+      "sha256": "5b6be682f134d864fa8b5bb9d1bdb79e76d8e0bb8be7d1e54989065ee74e26e8"
+    },
+    "ports/chromium/sandbox_profiles.json": {
+      "previous_sha256": "424c7dd636ad0a156fec7241d65e8c5c5c551d7d017e1802453974975aadaa03",
+      "sha256": "11f25f4cefa665c0c2005a96670ba24c7e0c43172a39fea44b32f25d04ba4eb2"
+    },
+    "ports/chromium/upstream.lock.json": {
+      "previous_sha256": "d109cd6f313fd6ed884ed003a2e1924af134d78105ebdccbe5d737ecad31171c",
+      "sha256": "83c9ff7907589c1675d1215fb6e50fc4d5b5249d19192a85699ede3db4799532"
+    }
+  },
+  "candidate_reference_updates": [
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json"
+  ],
+  "summary": {
+    "total": 38,
+    "candidate": 9,
+    "still_unbound": 29
+  },
+  "guest_execution": false,
+  "candidate_values_and_gate_states_unchanged": true,
+  "written_files": {
+    "ports/chromium/sandbox_profiles.json": "11f25f4cefa665c0c2005a96670ba24c7e0c43172a39fea44b32f25d04ba4eb2",
+    "ports/chromium/upstream.lock.json": "83c9ff7907589c1675d1215fb6e50fc4d5b5249d19192a85699ede3db4799532",
+    "ports/chromium/profile_binding_candidates.json": "1c2a1a9793e9d83c8e1bbf0fa2fe2f37ea7899a997113a236ec7e1cea9af505f"
+  }
+}
