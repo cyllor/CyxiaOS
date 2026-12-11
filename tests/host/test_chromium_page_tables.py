@@ -477,6 +477,8 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     all_scopes = {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs",
                   "window_predicates", "window_path", "fixed_retry_enter", "aliases", "control"}
     scoped_tests = {
+        "production::actual_legacy_registry_":
+            {"fixed_tables", "static_proofs", "fixed_retry_enter", "aliases"},
         "production::header_zero_owned_uses_no_allocator_capacity_and_nonzero_still_reserves": {"ledger"},
         "production::tables::shared_node_regression::":
             {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
@@ -584,6 +586,32 @@ class ChromiumPageTableTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.temporary.cleanup()
+
+    def test_actual_legacy_entry_registry_busy_is_unentered_and_retryable(self):
+        result = execute(self.folder / "legacy-registry-busy", self.dependencies, TABLES.read_text(),
+                         ("production::actual_legacy_registry_",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("3 passed; 0 failed", result.stdout)
+
+    def test_negative_control_legacy_registry_refusal_is_not_entry_authority(self):
+        source = BUSINESS.read_text()
+        entry = block(source, "fn enter_tracked(")
+        legacy = entry[entry.index("    if legacy {"):entry.index("    if !is_live_epoch(tables.epoch())")]
+        for name, original, replacement in (
+            ("busy-authorizes", "Err(SvcError::Busy) => return None,", "Err(SvcError::Busy) => {},"),
+            ("all-errors-retry", "Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),",
+             "Ok(Some(_)) => fatal(BUSINESS_FAULT), Err(_) => return None,"),
+            ("registered-fallback", "Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),",
+             "Ok(Some(_)) => {}, Err(_) => fatal(BUSINESS_FAULT),"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(legacy.count(original), 1)
+                mutant = source.replace(legacy, legacy.replace(original, replacement), 1)
+                result = execute(self.folder / ("negative-legacy-registry-" + name), self.dependencies,
+                    TABLES.read_text(), ("production::actual_legacy_registry_",),
+                    "negative-legacy-registry-" + name, business_source=mutant)
+                self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+                self.assertIn("FAILED", result.stdout)
 
     def test_shared_owner_nodes_preserve_foreign_rows_and_staged_custody(self):
         cases = r'''

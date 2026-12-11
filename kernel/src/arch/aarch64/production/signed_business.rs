@@ -1307,12 +1307,18 @@ fn enter_tracked(
         fatal(BUSINESS_FAULT);
     }
     #[cfg(cyxia_business_task_services)]
-    if legacy
-        && task_services::owner_context::registered_root(tables.address(), u16::from(tables.asid()))
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT))
-            .is_some()
-    {
-        fatal(BUSINESS_FAULT);
+    if legacy {
+        match task_services::owner_context::registered_root(
+            tables.address(),
+            u16::from(tables.asid()),
+        ) {
+            Ok(None) => {}
+            // An unrelated runtime registration may hold its bounded writer
+            // gate. Nothing has entered EL0 or changed the entry mailboxes:
+            // settle this turn and repeat every check on a later dispatch.
+            Err(SvcError::Busy) => return None,
+            Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),
+        }
     }
     if !is_live_epoch(tables.epoch()) {
         return None;

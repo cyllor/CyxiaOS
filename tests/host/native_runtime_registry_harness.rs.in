@@ -62,6 +62,11 @@ mod task_services {
             }
             Ok(None)
         }
+        // Runtime-only registry routing seam; the lookup body below is the
+        // actual owner_context implementation, including its error propagation.
+        fn registered_mask() -> u64 { super::runtime_registry::mask() }
+        fn registered(slot: usize) -> Result<RegisteredRead, SvcError> { super::runtime_registry::read(slot) }
+        // ACTUAL_REGISTERED_ROOT
         pub fn authorize(actor: Identity) -> Result<(OwnerBinding, usize, u64), SvcError> {
             let value = current()?;
             if value.0.subject() != actor { return Err(SvcError::Unauthorized); }
@@ -211,6 +216,25 @@ mod task_services {
                 assert!(live(p.registration).is_err());
                 let finalizer = cancel_prepared(p).unwrap_or_else(|(_, e)| panic!("{e:?}"));
                 assert_eq!(REGISTRY[finalizer.registration.slot - FIRST].phase.load(Ordering::Acquire), CLOSING);
+            }
+            #[test]
+            fn visible_prepared_writer_refuses_unrelated_root_lookup_until_release() {
+                reset(); let prepared = prepared(2); let token = prepared.registration;
+                let index = token.slot - FIRST;
+                assert_eq!(REGISTRY[index].phase.load(Ordering::Acquire), PREPARED);
+                let held = writer(index).unwrap();
+                assert_ne!(mask() & (1 << token.slot), 0, "PREPARED remains visible while a writer is held");
+                assert!(matches!(read(token.slot), Err(SvcError::Busy)));
+                assert_eq!(owner_context::registered_root(0x9000_0000, 0x42), Err(SvcError::Busy));
+                assert_eq!(owner_context::registered_root(token.binding.root_pa(), token.binding.asid()), Err(SvcError::Busy));
+                assert_eq!(REGISTRY[index].gate.load(Ordering::Acquire), WRITER, "reader must not disturb writer custody");
+                drop(held);
+                assert_eq!(owner_context::registered_root(0x9000_0000, 0x42), Ok(None));
+                assert_eq!(owner_context::registered_root(token.binding.root_pa(), token.binding.asid()), Ok(Some(token.binding)));
+                assert_eq!(owner_context::registered_root(0x9000_0000, token.binding.asid()), Err(SvcError::Stale));
+                assert_eq!(REGISTRY[index].gate.load(Ordering::Acquire), 0, "all successful lookup pins must drop");
+                let token = publish_runtime(prepared).unwrap_or_else(|(_, e)| panic!("{e:?}"));
+                assert_eq!(live(token), Ok(()));
             }
             #[test]
             fn actual_root_reader_blocks_first_free_and_new_readers_stay_closed() {
