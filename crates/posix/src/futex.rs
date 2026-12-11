@@ -1479,7 +1479,10 @@ mod tests {
         let fresh = d.wait(A, 77, 20).unwrap();
         assert!(!d.thread_exit(10).unwrap().tid_cleared);
         assert_eq!(d.read_word(A), Ok(77));
-        assert_eq!(d.take_completion(old_wait).unwrap().cause, WakeCause::Revoked);
+        assert_eq!(
+            d.take_completion(old_wait).unwrap().cause,
+            WakeCause::Revoked
+        );
         assert_eq!(d.take_completion(fresh), Err(Errno::Again));
         assert_eq!(d.thread_exit(10), Err(Errno::Srch));
     }
@@ -1490,14 +1493,29 @@ mod tests {
         d.map_private(1, 0x1000, 0).unwrap();
         d.map_private(1, 0x2000, 10).unwrap();
         d.set_tid_address(10, B).unwrap();
-        let t = d.waitv(&[
-            WaitvEntry { key: A, expected: 0 },
-            WaitvEntry { key: B, expected: 10 },
-        ], 20).unwrap();
+        let t = d
+            .waitv(
+                &[
+                    WaitvEntry {
+                        key: A,
+                        expected: 0,
+                    },
+                    WaitvEntry {
+                        key: B,
+                        expected: 10,
+                    },
+                ],
+                20,
+            )
+            .unwrap();
         assert!(d.thread_exit(10).unwrap().tid_cleared);
-        assert_eq!(d.take_completion(t), Ok(Completion {
-            cause: WakeCause::Woken, waitv_index: 1,
-        }));
+        assert_eq!(
+            d.take_completion(t),
+            Ok(Completion {
+                cause: WakeCause::Woken,
+                waitv_index: 1,
+            })
+        );
         assert_eq!(d.read_word(B), Ok(0));
         assert_eq!(d.take_completion(t), Err(Errno::Inval));
     }
@@ -1509,22 +1527,40 @@ mod tests {
         d.map_private(1, 0x2000, 10 | FUTEX_WAITERS).unwrap();
         d.set_robust_list(10, 1, ROBUST_LIST_HEAD_LEN).unwrap();
         d.robust_add(10, B).unwrap();
-        let t = d.waitv(&[
-            WaitvEntry { key: A, expected: 0 },
-            WaitvEntry { key: B, expected: 10 | FUTEX_WAITERS },
-        ], 20).unwrap();
+        let t = d
+            .waitv(
+                &[
+                    WaitvEntry {
+                        key: A,
+                        expected: 0,
+                    },
+                    WaitvEntry {
+                        key: B,
+                        expected: 10 | FUTEX_WAITERS,
+                    },
+                ],
+                20,
+            )
+            .unwrap();
         let report = d.thread_exit(10).unwrap();
         assert_eq!((report.robust_processed, report.robust_woken), (1, 1));
-        assert_eq!(d.take_completion(t), Ok(Completion {
-            cause: WakeCause::OwnerDied, waitv_index: 1,
-        }));
+        assert_eq!(
+            d.take_completion(t),
+            Ok(Completion {
+                cause: WakeCause::OwnerDied,
+                waitv_index: 1,
+            })
+        );
         assert_eq!(d.read_word(B), Ok(FUTEX_OWNER_DIED | FUTEX_WAITERS));
     }
 
     #[test]
     fn exit_robust_shared_reuse_fault_then_original_exit_completes() {
         let mut d = domain();
-        let shared = Key::Shared { backing: 17, offset: 0x1000 };
+        let shared = Key::Shared {
+            backing: 17,
+            offset: 0x1000,
+        };
         d.map_shared(17, 0x1000, 10).unwrap();
         d.map_private(1, 0x2000, 10).unwrap();
         d.set_tid_address(10, B).unwrap();
@@ -1553,7 +1589,10 @@ mod tests {
         assert_eq!(d.robust_set_pending(10, A), Err(Errno::Again));
         assert_eq!(d.robust_add(10, A), Err(Errno::Again));
         assert_eq!(d.set_tid_address(10, A), Err(Errno::Again));
-        assert_eq!(d.set_robust_list(10, 2, ROBUST_LIST_HEAD_LEN), Err(Errno::Again));
+        assert_eq!(
+            d.set_robust_list(10, 2, ROBUST_LIST_HEAD_LEN),
+            Err(Errno::Again)
+        );
         assert_eq!(d.wait(A, 10, 10), Err(Errno::Again));
         assert_eq!(d.thread_exit(10).unwrap().robust_processed, 0);
         assert_eq!(d.read_word(A), Ok(10));
@@ -1563,7 +1602,10 @@ mod tests {
     #[test]
     fn exit_partial_robust_retry_preserves_later_entry_and_cumulative_report() {
         let mut d = domain();
-        let c = Key::Private { space: 1, addr: 0x3000 };
+        let c = Key::Private {
+            space: 1,
+            addr: 0x3000,
+        };
         d.map_private(1, 0x1000, 10).unwrap();
         d.map_private(1, 0x2000, 10).unwrap();
         d.map_private(1, 0x3000, 10).unwrap();
@@ -1587,7 +1629,10 @@ mod tests {
         assert_eq!((report.robust_processed, report.robust_woken), (2, 2));
         assert_eq!(d.read_word(A), Ok(10));
         assert_eq!(d.take_completion(fresh), Err(Errno::Again));
-        assert_eq!(d.take_completion(later).unwrap().cause, WakeCause::OwnerDied);
+        assert_eq!(
+            d.take_completion(later).unwrap().cause,
+            WakeCause::OwnerDied
+        );
         assert_eq!(d.thread_exit(10), Err(Errno::Srch));
     }
 
