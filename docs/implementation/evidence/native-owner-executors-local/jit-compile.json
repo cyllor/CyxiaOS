@@ -1,0 +1,119 @@
+{
+  "kind": "COMPILED_AARCH64_STATIC_NATIVE_FIXTURE",
+  "guest_execution": false,
+  "parsed": {
+    "kind": 3,
+    "machine": 183,
+    "entry": 4096,
+    "flags": 0,
+    "segments": [
+      {
+        "type": 1,
+        "flags": 5,
+        "offset": 4096,
+        "va": 4096,
+        "pa": 4096,
+        "size": 984,
+        "mem": 984,
+        "align": 4096
+      }
+    ],
+    "section_offset": 5200,
+    "section_size": 64,
+    "section_count": 5,
+    "section_strings": 3
+  },
+  "commands": [
+    [
+      "/workspace/scratch/44afdea97656/chromium-target-sdk/clang/bin/clang",
+      "--target=aarch64-none-elf",
+      "-c",
+      "/workspace/scratch/f8f6706a80fb/CyxiaOS/tools/fixtures/v0303-native-jit.S",
+      "-o",
+      "/tmp/cyx-owner-elf-wwqk_xsm/owner.o"
+    ],
+    [
+      "/workspace/scratch/44afdea97656/chromium-target-sdk/clang/bin/ld.lld",
+      "-flavor",
+      "gnu",
+      "-m",
+      "aarch64elf",
+      "-pie",
+      "-z",
+      "max-page-size=4096",
+      "-T",
+      "/tmp/cyx-owner-elf-wwqk_xsm/owner.ld",
+      "/tmp/cyx-owner-elf-wwqk_xsm/owner.o",
+      "-o",
+      "/workspace/scratch/f8f6706a80fb/validation-tools/native-owner-compile/jit.elf"
+    ]
+  ],
+  "contract": {
+    "case": "jit",
+    "compiled_success_svc_numbers": [
+      29,
+      29,
+      29,
+      222,
+      29,
+      29,
+      29,
+      226,
+      215,
+      29,
+      29,
+      29,
+      93
+    ],
+    "compiled_success_sha256": "daef1bd978be85c2e59dd2087e259015465ab7239904f34952020c43fd9e0ff0",
+    "assertion_phases": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17
+    ],
+    "linux_process_syscalls": 4,
+    "protected_request_id": 3,
+    "necessary_mapping_faults": 1,
+    "compiled_call_semantics": "static success graph including parent/child branches; not a dynamic call count",
+    "vm_requests": 3,
+    "fault_counter_semantics": "handled traps including Busy retries; one required first touch",
+    "owner_calls": 9,
+    "generated_return_values": [
+      42,
+      7
+    ],
+    "ordinary_vm_bypass_expected_errno": 13,
+    "live_code_object_retirement": "NOT_TESTED_FAIL_CLOSED",
+    "physical_release": "AFTER_FULL_PROCESS_RETIREMENT",
+    "file_bytes": 5520
+  },
+  "source_commit": "099e5e455855c97ec8e21fef6846a749b4ca1c22",
+  "source_sha256": "e8e68a9049d111f3d106825619a444c50495e9bd60565264032e67d52fd95915",
+  "elf_sha256": "b2fc6a2ad2db283d9d0cd7fdc4465ea77618c7ae0922626681f2e389ff91d55d",
+  "compiler": {
+    "sha256": "39b2e8892e0dccc9618a2d5fc21d912a86917111078fb30cd024098896f670d8",
+    "version": "clang version 24.0.0git (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /workspace/scratch/44afdea97656/chromium-target-sdk/clang/bin\n"
+  },
+  "linker": {
+    "sha256": "8d8dfca8aff41439600abdb09a4a55b6e1e0b2ceae0de82ef16ef99267ed7749",
+    "version": "LLD 24.0.0 (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6) (compatible with GNU linkers)\n"
+  },
+  "source_state": "LOCAL_WORKTREE_SNAPSHOT",
+  "source_commit_relation": "Base HEAD only; source_sha256 binds the exact compiled worktree file",
+  "judge_sha256": "3b60d53c1eb0560d4ab8fe4f61b74e5ffe1eb740f4a17f3b40e204cded4d85df",
+  "elf_parser_sha256": "3b88aae8100d8232950dee77dc6c96e8f1e7c22e4abfc9a2c982f81d34864e9e"
+}

@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "base_commit": "b19a0603286ffd31c029bdcba87076109171ab49",
+  "source_state": "Mixed evidence: earlier dirty development snapshots plus final clean-commit host/build records; consult each artifact scope.",
+  "native_guest_qualification": "NOT_PASSED",
+  "normal_chromium": "NOT_RUN",
+  "note": "Host suites, linked layout measurements and failed guest diagnostic reports have different source snapshots. Do not combine them as exact-source PASS. CI will bind a clean commit and source hashes. Failed guest reports retain the original absolute source paths. The baseline replay is separate old-code evidence, not current-code evidence. Raw host logs are losslessly gzip-compressed to preserve original bytes, including trailing blank lines. Final clean-commit records supersede earlier local compile/host summaries only within their declared scope. They do not supersede failed Guest reports or establish native/Chromium acceptance.",
+  "artifacts": [
+    {
+      "file": "final-native-host.log.gz",
+      "sha256": "ced11da069cdf0efcede98afd7454b1ba15c3a3f49b6845b42176ecf40e77267",
+      "bytes": 2657,
+      "uncompressed_bytes": 17545,
+      "uncompressed_sha256": "0d3d119d31d517b4388cead27b64dba869a57b54980732f14362e2b6b158f446"
+    },
+    {
+      "file": "final-admission-budget.log.gz",
+      "sha256": "9f8134c1927b791d624481a565727a70b7af47a92f6ed92e35b051d03f42e5c2",
+      "bytes": 411,
+      "uncompressed_bytes": 680,
+      "uncompressed_sha256": "c92354be49aceec58fcaf7819df749ac41397d07d68f2e2c4fa63536abf5f1a6"
+    },
+    {
+      "file": "fork-exit-host.log.gz",
+      "sha256": "82178d5739ac75e83904264ba1fb4f24953895eb3ef9daf043a693f956924ed5",
+      "bytes": 52,
+      "uncompressed_bytes": 98,
+      "uncompressed_sha256": "4affdb414d5278cb33cac743c4a80dd41641368b82d4ed1d4729f717f3feeed1"
+    },
+    {
+      "file": "final-layout-v2.json",
+      "sha256": "e66a1984a7fd7b5bd7e1ce8d9ae53f77e85b72e0a6e80b42765f2a4fded01bd2",
+      "bytes": 1115
+    },
+    {
+      "file": "fork-signed-v3-identity.json",
+      "sha256": "397e550cb3644f873a2b21cd207607fc03673b0834e6045686c659167fdf3773",
+      "bytes": 1566
+    },
+    {
+      "file": "group-parallel-guest-r4.json",
+      "sha256": "288b5ca087491f4537db5e4ce235990f46e865fb3e724ddd33edc1ef3998b5b7",
+      "bytes": 8082,
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported a startup failure before Linux retirement"
+    },
+    {
+      "file": "group-parallel-guest-r5-isolated.json",
+      "sha256": "37a8c2f9fe9b1f3e487999a733b36e370ec3ab44615a1963a011bc5b30260aa0",
+      "bytes": 8091,
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported a startup failure before Linux retirement"
+    },
+    {
+      "file": "jit-tombstone-guest-multi-attempt2.json",
+      "sha256": "6c123a699c5ffaccddf2f60a6794c7e29cf2ce71c058e307953bbea147990b9b",
+      "bytes": 7627,
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported a startup failure before Linux retirement"
+    },
+    {
+      "file": "native-fork-vm-guest-v2.json",
+      "sha256": "a05184e0015bf98d5b86969acc06d54cbc5cba4d6441de82eb03df5e9d8dd520",
+      "bytes": 7713,
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported a startup failure before Linux retirement"
+    },
+    {
+      "file": "baseline-b297-jit-replay-attempt2.json",
+      "sha256": "5fe27e0cb64899eac459f8ef21c525a79e22050efad58e3ca3a58486214382bf",
+      "bytes": 7424,
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported a startup failure before Linux retirement"
+    },
+    {
+      "file": "final-closure-host-v2.json",
+      "scope": "final-clean-commit-host",
+      "bytes": 1704,
+      "sha256": "b23759643b6050cd704c83ed045d95f3d9ab7beab1b8ba348b435f6036d985b1"
+    },
+    {
+      "file": "final-closure-host-v2.log.gz",
+      "scope": "final-clean-commit-host",
+      "uncompressed_bytes": 18676,
+      "uncompressed_sha256": "5478e0dc6f8fb686661544c75c2e5f9b632eee7bf3119dcecfca0f96d125ee10",
+      "bytes": 2814,
+      "sha256": "ab822e9ee726a814de9c5b1d5e6b3bd3374f5900c5c419992fcdc230bac20952"
+    },
+    {
+      "file": "fork-signed-v5-identity.json",
+      "scope": "final-clean-commit-fork-build",
+      "bytes": 1843,
+      "sha256": "a659f22f676a71b955c06b5bdca74d8a6175fad09c48ec9893165335d0aa0dfd"
+    },
+    {
+      "file": "fork-signed-v5.log.gz",
+      "scope": "final-clean-commit-fork-build",
+      "uncompressed_bytes": 12051,
+      "uncompressed_sha256": "5e796516033002c1388da51c6cef1761a5416e3dbf6a96c255ba4bbbbe0a8892",
+      "bytes": 2677,
+      "sha256": "f1293e779ab9847ebabb18cfc0992b2c31bf990b7fa4ba2f5735d6c3d405d1c4"
+    },
+    {
+      "file": "final-layout-v3.json",
+      "scope": "final-clean-commit-combined-build",
+      "bytes": 9491,
+      "sha256": "7b48a3b498078d979ab7c839c896a1d53f4f66a356a9aaae42c6c743cf715df8"
+    },
+    {
+      "file": "final-combined-build-v3.log.gz",
+      "scope": "final-clean-commit-combined-build",
+      "uncompressed_bytes": 11947,
+      "uncompressed_sha256": "fc4764a6058c61f9de23b209b1933b486d81ffdf26a074a5a2c87abb8f734b57",
+      "bytes": 2679,
+      "sha256": "83eefe5464bbff3da97a2e68ef3b718dece398e8597c4d48994e00e92d71b079"
+    },
+    {
+      "file": "paired-exit-test-red.log.gz",
+      "scope": "pre-fix-defect-reproduction",
+      "uncompressed_bytes": 2038,
+      "uncompressed_sha256": "598586edde1bcdb5c419f5a50a7207714cf33f7fd61cdc52457f999b5f5c43f9",
+      "bytes": 847,
+      "sha256": "6b289847bb1d89ab3e0036d2fac09c446e8740f417353a00a3e5a1b7299c9737"
+    },
+    {
+      "file": "paired-exit-test-green.log.gz",
+      "scope": "post-fix-local-host",
+      "uncompressed_bytes": 100,
+      "uncompressed_sha256": "84a136570e659dce1c9a41b52b6e8ca284af4f8df85b49b4a48db33eb108458e",
+      "bytes": 53,
+      "sha256": "dd510ac87a0f93f3624dc31feb54c87516dafafadcd9c06b42f1dab51c9164ca"
+    },
+    {
+      "file": "final-closure-host.log.gz",
+      "scope": "environment-no-space-failure",
+      "uncompressed_bytes": 45226,
+      "uncompressed_sha256": "d6e028a710fa51f7657a319c1ac5e7bf98063596ff0517f25ccde843e09bd821",
+      "bytes": 5694,
+      "sha256": "341cbe275743a7acfffd86fd407116d02a05c7bde6780a1be738caf0b22bc118"
+    },
+    {
+      "file": "final-page-tables-retry.log.gz",
+      "scope": "post-environment-repair-retry",
+      "uncompressed_bytes": 3377,
+      "uncompressed_sha256": "0e9ebef850df3a92e67d5435a014997f38b6956d64301eccafeda603b3f9e805",
+      "bytes": 547,
+      "sha256": "b80047e63f2db0d42f1fee55e69b0c03279e81656f8b5bbf777d563c5c9819c9"
+    }
+  ],
+  "final_local_validation": {
+    "source_commit": "1bd644581ad910f63970d27b392cfc2fcab2fa71",
+    "host_tests": 95,
+    "host_status": "PASS",
+    "host_report": "final-closure-host-v2.json",
+    "source_files": 3286,
+    "source_inputs_sha256": "8cb5b04be652a21d7f074582eab70919955b04e6a92de0dfa38c23dad2ffeaf4",
+    "fork_build": "PASS",
+    "fork_report": "fork-signed-v5-identity.json",
+    "combined_build": "PASS",
+    "combined_report": "final-layout-v3.json",
+    "combined_kernel_metadata_bytes": 523155,
+    "kernel_metadata_limit_bytes": 524288,
+    "remaining_bytes": 1133,
+    "exact_commit_guest": "NOT_RUN",
+    "github_actions": "NOT_RUN",
+    "normal_chromium": "NOT_RUN",
+    "production_acceptance": false
+  }
+}

@@ -9,6 +9,7 @@ use cyxia_kernel_core::security::process::{
 // UCT, nTWI and nTWE must be zero to trap CTR_EL0, WFI and WFE at EL0.
 const TRAPPING_BITS: u64 = (1 << 15) | (1 << 16) | (1 << 18);
 
+#[derive(Clone, Copy)]
 pub(super) enum Return {
     Timer,
     Yield,

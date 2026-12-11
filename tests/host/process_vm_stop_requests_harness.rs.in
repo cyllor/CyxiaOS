@@ -1,0 +1,171 @@
+//! Actual native stop mailbox and immutable owner registry. CPU/IRQ/Context
+//! operations are explicit host seams; this is not a multicore Guest claim.
+#![allow(dead_code)]
+extern crate self as cyxia_kernel_core;
+extern crate self as cyxia_driver_gicv2;
+// ACTUAL_TYPES
+#[derive(Debug, Clone, Copy)]
+pub enum PlatformError { Invalid }
+// ACTUAL_CPU_TARGETS
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Event { Enable(usize, u32), Send(usize, u8, u8), StopSync(usize) }
+static EVENTS: std::sync::Mutex<Vec<Event>> = std::sync::Mutex::new(Vec::new());
+static SEND_FAIL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+pub struct Gic;
+impl Gic {
+    pub fn discover_local_target(&self) -> Result<Option<u8>, PlatformError> {
+        Ok(Some([8, 2, 128, 32][native::cpu_slot()]))
+    }
+    pub fn enable(&self, irq: u32) -> Result<(), PlatformError> {
+        EVENTS.lock().unwrap().push(Event::Enable(native::cpu_slot(), irq)); Ok(())
+    }
+    pub fn send_sgi(&self, irq: u8, targets: u8) -> Result<(), PlatformError> {
+        EVENTS.lock().unwrap().push(Event::Send(native::cpu_slot(), irq, targets));
+        if SEND_FAIL.load(core::sync::atomic::Ordering::Relaxed) { Err(PlatformError::Invalid) } else { Ok(()) }
+    }
+}
+mod native {
+    use crate::control_plane::Identity;
+    use crate::security::Error as SvcError;
+    use crate::rpc::Error as Errno;
+    use core::ptr::{addr_of, addr_of_mut};
+    use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    const CLOSED: u64 = u64::MAX;
+    const BUSINESS_FAULT: u64 = 9;
+    static EPOCH: AtomicU64 = AtomicU64::new(0);
+    static PUBLISHED: AtomicU64 = AtomicU64::new(0);
+    static GIC: crate::Gic = crate::Gic;
+    mod cpu {
+        use super::*;
+        pub const MAX_CPUS: usize = 8;
+        pub static SLOT: AtomicUsize = AtomicUsize::new(0);
+        pub fn registered_slot() -> Option<usize> {
+            let slot = SLOT.load(Ordering::Relaxed);
+            (slot < MAX_CPUS).then_some(slot)
+        }
+    }
+    mod user { pub struct Context; }
+    pub(super) fn cpu_slot() -> usize { cpu::SLOT.load(Ordering::Relaxed) }
+    #[derive(Clone, Copy)]
+    struct Space { actor: Identity, root: u64, asid: u8 }
+    impl Space { fn root(self) -> u64 { self.root } }
+    fn now_ns() -> u64 { 1 }
+    fn is_live_epoch(epoch: u64) -> bool { epoch != 0 && epoch != CLOSED && EPOCH.load(Ordering::Acquire) == epoch }
+    fn fatal(reason: u64) -> ! { panic!("native fail-stop: {reason}"); }
+    fn vm_tlb_gic() -> &'static crate::Gic { &GIC }
+    mod task_services {
+        use super::*;
+        struct Group { owner_context: *mut user::Context, owner: Space }
+        impl Group { fn runtime_thread_context(&self, _: &user::Context) -> bool { false } }
+        fn host_stop_sync() {
+            crate::EVENTS.lock().unwrap().push(crate::Event::StopSync(cpu_slot()));
+        }
+        // ACTUAL_NATIVE_OWNER
+        // ACTUAL_NATIVE_STOP
+        #[test]
+        fn actual_mailbox_waits_for_each_full_return_and_keeps_original_targets() {
+            use owner_context::*;
+            use crate::frame_meta_v0199::Owner;
+            let first = Space { actor: Identity { id: 0x1_0000_0008, generation: 9 }, root: 0x4000, asid: 8 };
+            let token = register(first, Owner { slot: 27, generation: 3 }, 17).unwrap();
+            let binding = binding(first).unwrap();
+            let wrong_binding = crate::security::memory::process_owner::OwnerBinding::new(
+                first.actor, binding.frames(), first.root, u16::from(first.asid),
+                binding.asid_generation() + 1).unwrap();
+            let root = first.root | (u64::from(first.asid) << 48);
+            for slot in 0..4 {
+                cpu::SLOT.store(slot, Ordering::Relaxed);
+                stop_requests::register_cpu(&GIC, slot).unwrap();
+            }
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            PUBLISHED.store(17, Ordering::Release); EPOCH.store(17, Ordering::Release);
+            // Explicit CPU execution seam: keep two running lanes while
+            // releasing only the host's foreground-authority simulation guard.
+            // This does not claim the production serial Group dispatches both.
+            for slot in [0, 2] {
+                cpu::SLOT.store(slot, Ordering::Relaxed);
+                let foreground = activate(token).unwrap();
+                stop_requests::enter(binding, 17).unwrap();
+                drop(foreground);
+            }
+            cpu::SLOT.store(1, Ordering::Relaxed);
+            let sender = activate(token).unwrap();
+            assert_eq!(stop_requests::start(binding, 9, [17, 17, 17, 0]), Err(SvcError::Stale),
+                "online CPUs are not recorded execution targets");
+            crate::EVENTS.lock().unwrap().clear();
+            crate::SEND_FAIL.store(true, Ordering::Relaxed);
+            let targets = [17, 0, 17, 0];
+            assert_eq!(stop_requests::start(wrong_binding, 9, targets), Err(SvcError::Stale),
+                "ASID incarnation is part of the immutable owner identity");
+            assert_eq!(stop_requests::start(binding, 9, targets), Err(SvcError::Busy));
+            assert_eq!(stop_requests::start(binding, 10, targets), Err(SvcError::Busy),
+                "failed notification must retain its original key");
+            assert_eq!(stop_requests::start(binding, 9, [17, 0, 18, 0]), Err(SvcError::Conflict));
+            assert_eq!(stop_requests::completed(binding, 9, targets), Ok(0));
+            crate::SEND_FAIL.store(false, Ordering::Relaxed);
+            stop_requests::start(binding, 9, targets).unwrap();
+            assert_eq!(crate::EVENTS.lock().unwrap().last(), Some(&crate::Event::Send(1, 13, 136)),
+                "SGI targets use discovered hardware bits, not CPU logical mask");
+            assert_eq!(stop_requests::finish(binding, 9), Err(SvcError::Busy));
+            drop(sender);
+            for slot in [0, 2] {
+                cpu::SLOT.store(slot, Ordering::Relaxed);
+                stop_requests::service_current();
+                assert_eq!(stop_requests::host_ack(binding, slot), 0,
+                    "IRQ capture alone cannot ACK before user.S saves FP/SIMD/TLS");
+            }
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            let target0 = activate(token).unwrap();
+            assert_eq!(stop_requests::enter(binding, 17), Err(SvcError::Busy));
+            assert_eq!(stop_requests::returned(binding, 17, root ^ 4096), Err(SvcError::Stale),
+                "another captured root cannot clear this running lane");
+            assert_eq!(stop_requests::host_ack(binding, 0), 0);
+            stop_requests::returned(binding, 17, root).unwrap();
+            assert_eq!(stop_requests::host_ack(binding, 0), 9);
+            let before = crate::EVENTS.lock().unwrap().len();
+            stop_requests::service_current();
+            assert_eq!(crate::EVENTS.lock().unwrap().len(), before, "duplicate SGI cannot emit another receipt");
+            assert_eq!(stop_requests::completed(binding, 9, targets), Ok(1));
+            assert_eq!(stop_requests::finish(binding, 9), Err(SvcError::Busy), "one ACK is not both targets");
+            drop(target0);
+            cpu::SLOT.store(2, Ordering::Relaxed);
+            PUBLISHED.store(18, Ordering::Release);
+            stop_requests::service_current();
+            assert_eq!(stop_requests::host_ack(binding, 2), 0, "wrong CPU incarnation gets no ACK");
+            PUBLISHED.store(17, Ordering::Release);
+            let target2 = activate(token).unwrap();
+            assert_eq!(stop_requests::returned(binding, 18, root), Err(SvcError::Stale));
+            stop_requests::returned(binding, 17, root).unwrap();
+            assert_eq!(stop_requests::completed(binding, 9, targets), Ok(5));
+            // The caller keeps its independent ExecutionSet fence closed.
+            // A completed mailbox alone does not reopen entries.
+            assert_eq!(stop_requests::enter(binding, 17), Err(SvcError::Busy));
+            stop_requests::finish(binding, 9).unwrap();
+            assert_eq!(stop_requests::start(binding, 9, targets), Err(SvcError::Stale));
+            stop_requests::start(binding, 10, targets).unwrap();
+            assert_eq!(stop_requests::completed(binding, 10, targets), Ok(0),
+                "old receipts cannot be inherited by a later stop");
+            assert_eq!(stop_requests::returned(binding, 17, root), Err(SvcError::Conflict),
+                "a duplicate old return cannot consume the next entry");
+            // Negative input only: a late previous-key write is no current ACK.
+            stop_requests::host_old_ack(binding, 2, 9);
+            assert_eq!(stop_requests::completed(binding, 10, targets), Ok(0));
+            PUBLISHED.store(18, Ordering::Release);
+            stop_requests::service_current();
+            assert_eq!(stop_requests::host_ack(binding, 2), 9,
+                "a stopped lane from the wrong CPU incarnation still gets no current ACK");
+            PUBLISHED.store(17, Ordering::Release);
+            stop_requests::service_current();
+            assert_eq!(stop_requests::completed(binding, 10, targets), Ok(4));
+            drop(target2);
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            stop_requests::service_current();
+            let target0 = activate(token).unwrap();
+            assert_eq!(stop_requests::completed(binding, 10, targets), Ok(5));
+            stop_requests::finish(binding, 10).unwrap();
+            stop_requests::enter(binding, 17).unwrap();
+            stop_requests::returned(binding, 17, root).unwrap();
+            drop(target0);
+        }
+    }
+}

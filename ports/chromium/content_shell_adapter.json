@@ -206,14 +206,26 @@
     {
       "source": "native/config.gni",
       "destination": "cyxia/config.gni",
-      "sha256": "03de7d40e9dc92d3b6316f72543b28cfa982bc82add9683c3b3bb23e2ffe33e6",
-      "bytes": 1050
+      "sha256": "f8cfa2a6dc2a74b5bb1eadc71d1f3d22294f437f621e72231671fd3960a49cfd",
+      "bytes": 1492
     },
     {
       "source": "native/BUILD.gn",
       "destination": "cyxia/BUILD.gn",
-      "sha256": "79e936296a3f5437eaeffbc6a2697ea98eaae230d80ad124dbb4a9bcc85b35f8",
-      "bytes": 751
+      "sha256": "880ab951597462ea073a78a9b98e2a4e1bdeb4988b35aa71f98debeb46d5293a",
+      "bytes": 966
+    },
+    {
+      "source": "native/native_owner.cc",
+      "destination": "cyxia/native_owner.cc",
+      "bytes": 12753,
+      "sha256": "a70ae6b946955516e7d15e81918fff340542887f5805c8bd34bb1bf0bace0f59"
+    },
+    {
+      "source": "native/native_owner_protocol.h",
+      "destination": "cyxia/native_owner_protocol.h",
+      "bytes": 988,
+      "sha256": "3f3b657b5e66900e8c6ca9e571e156d6c034c5ecd71bf8a7a82051ccf289a271"
     }
   ]
 }

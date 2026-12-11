@@ -1,0 +1,1281 @@
+{
+  "archive": "wp05-actual-source.tar.xz",
+  "bytes": 69692,
+  "sha256": "2aa45f8b3723004e7f1c575bbea685c45acbe8417aea03072916272eabeda51b",
+  "files": [
+    {
+      "path": "actual/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/actual/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "actual/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/actual/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "actual/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/actual/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "actual/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/actual/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "actual/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/actual/harness",
+      "bytes": 10575552,
+      "sha256": "06802b8a2c9733dddcff31292ab66ccec626bfd1ed10296b467cdbdfc5cc5d17",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "actual/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/actual/harness.rs",
+      "bytes": 140119,
+      "sha256": "3fde56f55cada135c03d7a492f65e14e953b87e42abf126d4662b42d06a5c41f",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "actual/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/actual/receipt.json",
+      "bytes": 43997,
+      "sha256": "6740d7259212f33586f5c2fe7d451eaeee5c27779b7ea19511d4d8a6e6867f33",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "actual/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/actual/run.log",
+      "bytes": 6106,
+      "sha256": "b21f97447459e16dba0295f96e022a65681cd5775a05a5a3eeb83bb6c599e26d",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cargo-build.jsonl",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/cargo-build.jsonl",
+      "bytes": 25320,
+      "sha256": "877884edbf4d60c48d6b5d5716aabf60c9d4172183d8747506980fc5acc5c4e3",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "cargo-build.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/cargo-build.log",
+      "bytes": 70,
+      "sha256": "2b18235a71e94414e85f00597040b25af1a6fb4f76a7ae129d520c85634b5d6b",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-entry-escape/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-entry-escape/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-entry-escape/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-entry-escape/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-entry-escape/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-entry-escape/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-entry-escape/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-entry-escape/compile.log",
+      "bytes": 2308,
+      "sha256": "6063457f19f68dca5bb8f229a05638df4b00e2a70d398d178ae4d497f703e6f8",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-entry-escape/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-entry-escape/harness.rs",
+      "bytes": 140335,
+      "sha256": "638fc3fbaa8980f1ea8aea53e97648c7432b4f5711ade0441f31164d96999426",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-entry-escape/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-entry-escape/receipt.json",
+      "bytes": 43793,
+      "sha256": "de4635655b6648abb77b4d43c2a237d0147602efac445fab026f816fc2c4f435",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-entry-escape/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-entry-escape/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-entry-escape/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-entry-escape/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-entry-escape/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-entry-escape/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-entry-escape/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-entry-escape/compile.log",
+      "bytes": 2392,
+      "sha256": "eacf433c2625002ce390259628a741ec4b2c36c06fe7c82e1e7212b7fa3f8dc5",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-entry-escape/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-entry-escape/harness.rs",
+      "bytes": 140370,
+      "sha256": "ae7e66642c54fecb93af5fa236e1814f313a4110b7a41fc5ce9c76bde0f652b3",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-entry-escape/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-entry-escape/receipt.json",
+      "bytes": 43814,
+      "sha256": "0b8853652ca46ed7163152ad5d92e35206aa88c1f82914fd83ca871125d04fa6",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-ledger-mutation/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-ledger-mutation/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-ledger-mutation/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-ledger-mutation/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-ledger-mutation/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-ledger-mutation/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-ledger-mutation/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-ledger-mutation/compile.log",
+      "bytes": 1249,
+      "sha256": "6dc0522ca2180bea9b41a8c86ea840531f233160da7549d632a73cc0846507e1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-ledger-mutation/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-ledger-mutation/harness.rs",
+      "bytes": 140499,
+      "sha256": "027335170a3bbf5ec423e2826ca9e23030aba9df24567a9729ebf086140de01e",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "compile-fail-static-ledger-mutation/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/compile-fail-static-ledger-mutation/receipt.json",
+      "bytes": 43816,
+      "sha256": "2c3c7b28615c2aaa76b0bf1b58187f3d7abcc4127a4af85d1654a21f41c66212",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "control-geometry/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/control-geometry/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "control-geometry/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/control-geometry/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "control-geometry/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/control-geometry/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "control-geometry/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/control-geometry/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "control-geometry/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/control-geometry/harness",
+      "bytes": 10579664,
+      "sha256": "b1d2d8865e9582b2cd4f478c4c47998b34c84228d386654c11408bcb9858734a",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "control-geometry/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/control-geometry/harness.rs",
+      "bytes": 140149,
+      "sha256": "afe4c416ea1c82dbb78b454599dbaf81ba51c5d3db3483254f8d351eb3b34c63",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "control-geometry/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/control-geometry/receipt.json",
+      "bytes": 44486,
+      "sha256": "e2730d3af6c493757d8667bdec7e59ca5ed2c9c29932e0cae488c4939f6a8266",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "control-geometry/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/control-geometry/run.log",
+      "bytes": 437,
+      "sha256": "077589222ff9b777a6a52990784d4d8735276e9e80a05b573f1d58fb1b4873b6",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "dependencies.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/dependencies.json",
+      "bytes": 1642,
+      "sha256": "107b44eb866ffec8bebc35ec5846a097cf4114a30eb842394733617b51cb6074",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "expanded-tables/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/expanded-tables/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "expanded-tables/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/expanded-tables/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "expanded-tables/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/expanded-tables/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "expanded-tables/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/expanded-tables/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "expanded-tables/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/expanded-tables/harness",
+      "bytes": 10601272,
+      "sha256": "6949a2250365ac1faf50b3dcc4a162555130f30555bfd0fb8079b6bf7f6bced6",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "expanded-tables/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/expanded-tables/harness.rs",
+      "bytes": 141960,
+      "sha256": "7d9833ef8902d2f767e523ed2c5a7d779a09586eb0c17731fc15841d407d5449",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "expanded-tables/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/expanded-tables/receipt.json",
+      "bytes": 44157,
+      "sha256": "891c5fa7c0f0413791ccf3beb628e5f5ffc697d4641706da423e668635133773",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "expanded-tables/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/expanded-tables/run.log",
+      "bytes": 199,
+      "sha256": "cda31156e99e97823e627cae9b4e56406da3346d844e68939423ea206ee22cf0",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-assumed-cpu0-root/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-assumed-cpu0-root/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-assumed-cpu0-root/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-assumed-cpu0-root/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-assumed-cpu0-root/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-assumed-cpu0-root/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-assumed-cpu0-root/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-assumed-cpu0-root/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-assumed-cpu0-root/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-assumed-cpu0-root/harness",
+      "bytes": 10579696,
+      "sha256": "c1c11bee2b366fc7d56301d87be023814042143d2f48e5e5d8cc15037de7c48f",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-assumed-cpu0-root/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-assumed-cpu0-root/harness.rs",
+      "bytes": 140230,
+      "sha256": "c076c628fe64620ddfa1c9b83963cd6fbf014f46c336af8eb48bb7efa6a1e613",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-assumed-cpu0-root/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-assumed-cpu0-root/receipt.json",
+      "bytes": 44145,
+      "sha256": "9742c495e45859e6be40b15ecc66f801c8a7fb363c3b6eb0f94ffe5d40508cfd",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-assumed-cpu0-root/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-assumed-cpu0-root/run.log",
+      "bytes": 697,
+      "sha256": "d8863710a9adbfa206ed8d3315ba050e0ce126d61cd0ea70305d9b41fc6d99e7",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-early-unpin/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-early-unpin/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-early-unpin/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-early-unpin/actual_tables.rs",
+      "bytes": 45081,
+      "sha256": "9e64f165b6f0031c2f404b882d05f0cc1015772057fc1afa70bbfb374ec4b4f1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-early-unpin/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-early-unpin/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-early-unpin/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-early-unpin/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-early-unpin/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-early-unpin/harness",
+      "bytes": 10579216,
+      "sha256": "351e10665bf0afa3b40bd80e5b4ff76a94f7dfc024406ca1aa6f6aa73f732fea",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-early-unpin/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-early-unpin/harness.rs",
+      "bytes": 140161,
+      "sha256": "fdab08d180ff88e1d667800820e890ee84a63286994eff217e4349496a6d035e",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-early-unpin/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-early-unpin/receipt.json",
+      "bytes": 44187,
+      "sha256": "76eb35f673ef043069df36cf2321522fba42cd73bd4418623abc5f5c8bd6c714",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-early-unpin/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-early-unpin/run.log",
+      "bytes": 780,
+      "sha256": "0c8ae313fbabc3deaff28f7001ef83b26c0369200545062788a733a1105362db",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-legacy-seal-fallback/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-legacy-seal-fallback/actual_fixed_tables.rs",
+      "bytes": 29134,
+      "sha256": "c665dcd55ee75e45cc9c5a2681e254bc458a623123fd4709daacc059759c3887",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-legacy-seal-fallback/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-legacy-seal-fallback/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-legacy-seal-fallback/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-legacy-seal-fallback/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-legacy-seal-fallback/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-legacy-seal-fallback/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-legacy-seal-fallback/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-legacy-seal-fallback/harness",
+      "bytes": 10579512,
+      "sha256": "8f445bd174eb81a1392662203bfe4f016434076b542a9f8145cd1a26a1356309",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-legacy-seal-fallback/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-legacy-seal-fallback/harness.rs",
+      "bytes": 140188,
+      "sha256": "a226253c15d4ba81f619568bc107610b0978b3b92a6536c99ab74617cfe42f51",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-legacy-seal-fallback/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-legacy-seal-fallback/receipt.json",
+      "bytes": 44193,
+      "sha256": "a30d2c05de4b8794658a46fb259c8ca6a01b0db8c0607e0b85347aea20859857",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-legacy-seal-fallback/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-legacy-seal-fallback/run.log",
+      "bytes": 685,
+      "sha256": "5876337dd235a6997a178a75d9a1fc764d62195e6269de4ba8fe9fc0aefc7af0",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-asid/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-asid/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-asid/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-asid/actual_tables.rs",
+      "bytes": 45040,
+      "sha256": "e88deb38f7f8058433b39647695cdd4cf48803de7cc132a4b8a284e4c6b23304",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-asid/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-asid/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-asid/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-asid/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-asid/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-asid/harness",
+      "bytes": 10579328,
+      "sha256": "3a6821c74e15efd7e4f6489fd6410fdd2774799d57acaefc8893d0b79cc2cc12",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-missing-asid/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-asid/harness.rs",
+      "bytes": 140164,
+      "sha256": "351edbc209993702b8d6634a5d17fa61574db2193d0627f3a7d5cf8b14d447ba",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-asid/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-asid/receipt.json",
+      "bytes": 44195,
+      "sha256": "64353899521a6d0ebad868b5fad5c4dc0f9a7a724ad05adec22f68652f22700a",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-asid/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-asid/run.log",
+      "bytes": 724,
+      "sha256": "5fc365d4cf6e62fefd0e058022eb3e314068f6346650d3b7386ddd47d9d15722",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-cpu0-route/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-cpu0-route/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-cpu0-route/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-cpu0-route/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-cpu0-route/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-cpu0-route/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-cpu0-route/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-cpu0-route/compile.log",
+      "bytes": 821,
+      "sha256": "f4fcf45d07607af9bee29ab2aaa7577b1dad50dfedb42d56db2676737d6e928f",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-cpu0-route/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-cpu0-route/harness",
+      "bytes": 10579264,
+      "sha256": "36f46efafa19500239f8b2cc39b0949f5d497b459432200f4e93bc458fa7546d",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-missing-cpu0-route/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-cpu0-route/harness.rs",
+      "bytes": 140083,
+      "sha256": "14396ae860a017d037ec6c8facf0be25d674883b7a774df7e86b16ef9a831677",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-cpu0-route/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-cpu0-route/receipt.json",
+      "bytes": 44161,
+      "sha256": "5e6d0fa02203ebb7bab3b2869d908e3b34c23e564f475a9a08b3b10a961fc8af",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-cpu0-route/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-cpu0-route/run.log",
+      "bytes": 1159,
+      "sha256": "985d27a3ad9a6c3da6f64c86ad730f61ce9fc93bbb3afa9dbc0c75434c0986d0",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-image-alias/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-image-alias/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-image-alias/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-image-alias/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-image-alias/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-image-alias/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-image-alias/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-image-alias/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-image-alias/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-image-alias/harness",
+      "bytes": 10579592,
+      "sha256": "f44afd8174024cc2ca0b8fba0a19088c32e320323603b9bdd17292462b391963",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-missing-image-alias/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-image-alias/harness.rs",
+      "bytes": 140209,
+      "sha256": "847361a05988037af5bcdcbe36420358f5f7debf934c0b67718068336b7a625d",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-image-alias/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-image-alias/receipt.json",
+      "bytes": 44101,
+      "sha256": "0135892612e9772c1aa563f3b54bb2f2295352f526edaa6abbb0f00a6877f310",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-image-alias/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-image-alias/run.log",
+      "bytes": 836,
+      "sha256": "76d68a77b6065f89ca12012e062f1895a9fd96e8c923c875aeb5698a19fa2412",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-root-ancestor/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-root-ancestor/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-root-ancestor/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-root-ancestor/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-root-ancestor/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-root-ancestor/actual_window_path.rs",
+      "bytes": 10966,
+      "sha256": "d33f9df103a6753f6ba706d0b0de897e05dfdfb208b9d4bf92e52cb616e9dc75",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-root-ancestor/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-root-ancestor/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-root-ancestor/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-root-ancestor/harness",
+      "bytes": 10579696,
+      "sha256": "541b5f9e9bb16b5fe3188bacf4eae9365533647453c814e9f7d1b477cff45c42",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-missing-root-ancestor/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-root-ancestor/harness.rs",
+      "bytes": 140191,
+      "sha256": "22ef3dc6045fefb6ebec414635cf8fc475ad75667ffb2642f988c4f248946829",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-root-ancestor/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-root-ancestor/receipt.json",
+      "bytes": 44105,
+      "sha256": "a2485b142ffb148196577f612d61696aa775e193e7c0886ebde1b1fed63b7d37",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-missing-root-ancestor/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-missing-root-ancestor/run.log",
+      "bytes": 715,
+      "sha256": "0123a03ef850cd9c5cdf1af5e393c411d5fd6b3998cd55ac3d5d9340e283e9a8",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-enter/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-enter/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-enter/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-enter/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-enter/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-enter/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-enter/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-enter/compile.log",
+      "bytes": 782,
+      "sha256": "3434bb1a19c55465276756432917cd9e6c1ab32726df2871de70c0542ae36e4d",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-enter/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-enter/harness",
+      "bytes": 10574704,
+      "sha256": "f7b6c6d6ab939b4e759ee72c0024e4a4133b1fc4be1f68c486e7459ee926e6a7",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-owner-missing-enter/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-enter/harness.rs",
+      "bytes": 140165,
+      "sha256": "50ba07fdd5464c2415e414d85e98182f609e2229398f5bebfa41ae72d47039d9",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-enter/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-enter/receipt.json",
+      "bytes": 44155,
+      "sha256": "210f19b183f446bd8efb9af7bf675dc78e648c073bdcb8d04326c2d956862b30",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-enter/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-enter/run.log",
+      "bytes": 1022,
+      "sha256": "ec2dbb2d2c5d8f535660c62eb31ebb6dc52993abc17053ca3f864c0efdff7904",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-stop/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-stop/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-stop/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-stop/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-stop/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-stop/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-stop/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-stop/compile.log",
+      "bytes": 772,
+      "sha256": "8937182f42a22a90cc2349c95fda3fbc496d250387757cce25e234fdd16b09e2",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-stop/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-stop/harness",
+      "bytes": 10573504,
+      "sha256": "457e6e30739168a61eeec4d2613c03b1d822a4355c535cd66cfa44229d23e22d",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-owner-missing-stop/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-stop/harness.rs",
+      "bytes": 140155,
+      "sha256": "32ecdc0736e207327f953bd7148e1e0eaf512d60f6285c49905a5687ea6475d9",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-stop/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-stop/receipt.json",
+      "bytes": 44151,
+      "sha256": "85a5033a8fc50d2ea71d081a1a1856baefed390437b1bacf5ebaefbcd3787e0d",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-owner-missing-stop/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-owner-missing-stop/run.log",
+      "bytes": 1104,
+      "sha256": "282a65fff2405e527f67ddde826bdc9d4998f21b8c4d7ca64ea661373c165501",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-ram-mapping-bound/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-ram-mapping-bound/actual_fixed_tables.rs",
+      "bytes": 29091,
+      "sha256": "9fc7cc0285e7884dc18d0d5425012aac5948ff864d5586bb7985377de57a21c4",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-ram-mapping-bound/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-ram-mapping-bound/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-ram-mapping-bound/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-ram-mapping-bound/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-ram-mapping-bound/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-ram-mapping-bound/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-ram-mapping-bound/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-ram-mapping-bound/harness",
+      "bytes": 10579576,
+      "sha256": "9cc4f2724fe32c1844449894b206cb0ee5d8c1125a3fe860c4faf22f5f8bd88b",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-ram-mapping-bound/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-ram-mapping-bound/harness.rs",
+      "bytes": 140179,
+      "sha256": "43bf5742f8fc0b4ea7c92fab2ce10b75771a485f6abd19f115b66efba56fe663",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-ram-mapping-bound/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-ram-mapping-bound/receipt.json",
+      "bytes": 44092,
+      "sha256": "31a76c85622d30ab89da1909c86005480aa1d2627f05c26e10589d3f1e7b0fc3",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-ram-mapping-bound/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-ram-mapping-bound/run.log",
+      "bytes": 754,
+      "sha256": "ede677d861e6d9c17d5714ad202af42b7820a859f5e7e235a3ffc211abd681a8",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-break-tlbi/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-break-tlbi/actual_fixed_tables.rs",
+      "bytes": 29115,
+      "sha256": "446609147a81b2380db8c287593d14d4171743203d6fca8774cf8bc79413fa1b",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-break-tlbi/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-break-tlbi/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-break-tlbi/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-break-tlbi/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-break-tlbi/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-break-tlbi/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-break-tlbi/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-break-tlbi/harness",
+      "bytes": 10579648,
+      "sha256": "5b531c16a5210bcfba933e9fe504e1f946af39fca78ab5f84879e0682bcd8ab4",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-seal-missing-break-tlbi/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-break-tlbi/harness.rs",
+      "bytes": 140197,
+      "sha256": "6e4b827221fbfbece2683c6867a4cc7dd46bdf3f83a31438732579288a236dc2",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-break-tlbi/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-break-tlbi/receipt.json",
+      "bytes": 44127,
+      "sha256": "22516d059675614852ea53a130591dc97639e55d03dde1617da540b5971c4882",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-break-tlbi/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-break-tlbi/run.log",
+      "bytes": 778,
+      "sha256": "0ce032b28cb131ce1b77ccd39e2b502137da5ce345111e63a9e2526bc2168bae",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-cpu0/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-cpu0/actual_fixed_tables.rs",
+      "bytes": 29026,
+      "sha256": "dc081be88d1344ece0043823262b4b46eda4c8b6e5f22f0a17aa8a44c211878e",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-cpu0/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-cpu0/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-cpu0/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-cpu0/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-cpu0/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-cpu0/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-cpu0/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-cpu0/harness",
+      "bytes": 10579616,
+      "sha256": "ff61eb0cd54125d53dab54781f0af2b2abdb4fa364e1876abf9f8850c9e216a7",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-seal-missing-cpu0/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-cpu0/harness.rs",
+      "bytes": 140179,
+      "sha256": "7cb2a862d52c2f36d7d08f2ecabfcd362ed4f4d3a9a165292ecefc074bf587d4",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-cpu0/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-cpu0/receipt.json",
+      "bytes": 44035,
+      "sha256": "e4991cb467d775beecda8443f9ff27f474431817773837e3fbc1bb904d005b3c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-cpu0/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-cpu0/run.log",
+      "bytes": 611,
+      "sha256": "16e80ceb716f42c01971fe428f4732a5ed112f743d7af8a387414fca51d9866d",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-make-tlbi/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-make-tlbi/actual_fixed_tables.rs",
+      "bytes": 29115,
+      "sha256": "9d81053abee27c93d2b5941b2ba5cc933b76b84041ca79cdadf6b751ef3c6edd",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-make-tlbi/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-make-tlbi/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-make-tlbi/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-make-tlbi/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-make-tlbi/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-make-tlbi/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-make-tlbi/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-make-tlbi/harness",
+      "bytes": 10579632,
+      "sha256": "aa5e60c519334604e556edcf2a8fe9fa037fb7cca1082d1ad6798807b40b4006",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "negative-seal-missing-make-tlbi/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-make-tlbi/harness.rs",
+      "bytes": 140194,
+      "sha256": "1447898b3eca31d2e60939d2b9c5db94a0d3aa8954d977bbbf0de6f7f5717178",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-make-tlbi/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-make-tlbi/receipt.json",
+      "bytes": 44123,
+      "sha256": "037e09b788a87c7c9795ae4da5fb79d57cb16213cb723bda34f4a21bc7edbc1b",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "negative-seal-missing-make-tlbi/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/negative-seal-missing-make-tlbi/run.log",
+      "bytes": 777,
+      "sha256": "1ea45b4ad0f83246398d07e9eaf0af273c69193baa0f94060207a6a7ddce1191",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "repair-summary.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/repair-summary.json",
+      "bytes": 7104,
+      "sha256": "22e997a6657fafcb2fae2f2f401f92a8f60c4169972aa397977b4f75b6a1e49d",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation-legacy-control/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation-legacy-control/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation-legacy-control/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation-legacy-control/actual_tables.rs",
+      "bytes": 52899,
+      "sha256": "31d2e0a43521875c823a404c774dec7090e77c49013e61be68e0ed70319fce51",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation-legacy-control/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation-legacy-control/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation-legacy-control/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation-legacy-control/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation-legacy-control/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation-legacy-control/harness",
+      "bytes": 10776344,
+      "sha256": "8c12cebd7e89213b2130220ec2aa419f28510ee3b61eb4e764dcabcb3e0d02ee",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "tree-validation-legacy-control/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation-legacy-control/harness.rs",
+      "bytes": 140191,
+      "sha256": "bcb43cf856a6c7bed46e00ca9a74a536f24db9e8686ad7bcc72f934855090b59",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation-legacy-control/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation-legacy-control/receipt.json",
+      "bytes": 44680,
+      "sha256": "788f25b3ac9807dfd07f3add7210315075851851cf81ab9fc17b9c59bcc45660",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation-legacy-control/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation-legacy-control/run.log",
+      "bytes": 1649,
+      "sha256": "fcec1d010ec60ddc9b0d5aaa9dcc3085fd995d64b611f3cae218653ec8a8f7c7",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation/actual_tables.rs",
+      "bytes": 54437,
+      "sha256": "c4170ffe77355495f06f996a30cd9a8e7a5960b3bd024c319207f3b9cd78e75b",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation/harness",
+      "bytes": 10782520,
+      "sha256": "885071224ff62e370a0337e3e7edb63c6ccdfd6300c8cfc9eba2677a52ee289a",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "tree-validation/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation/harness.rs",
+      "bytes": 140146,
+      "sha256": "a89008964fae81dcda5f5b0aff8c2f6c007ab9bd4a7464dcd409a6469b878c07",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation/receipt.json",
+      "bytes": 44633,
+      "sha256": "4d0bf98b655917ee7455d4f37c27c4d482cc75357d3f3f19cb0d2178fa6c7a87",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "tree-validation/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/tree-validation/run.log",
+      "bytes": 433,
+      "sha256": "23806068004169aafc3d95eedf2df36368aa05c833e9e609a54d440ac6d74a4b",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned-old-allocation-control/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned-old-allocation-control/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned-old-allocation-control/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned-old-allocation-control/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned-old-allocation-control/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned-old-allocation-control/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned-old-allocation-control/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned-old-allocation-control/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned-old-allocation-control/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned-old-allocation-control/harness",
+      "bytes": 10606304,
+      "sha256": "d210bbc663059d4e01cd93b557f073db8a1f1f433eb47fa80ca91ee272a72890",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "zero-owned-old-allocation-control/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned-old-allocation-control/harness.rs",
+      "bytes": 142283,
+      "sha256": "33a5a1b9a51253456973c91ed21e56fd2aae79d05eff206ab223f476dc3a9eff",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned-old-allocation-control/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned-old-allocation-control/receipt.json",
+      "bytes": 44119,
+      "sha256": "23c651aab8cd96e1fdd2879dfdfb7a01ce6f42f16a2d5dd7c6d879ea3b99d812",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned-old-allocation-control/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned-old-allocation-control/run.log",
+      "bytes": 757,
+      "sha256": "d475eed68ff1dd3f0dabf41a094834e2601d6801905752b4040df9e97a1b5223",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned/actual_fixed_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned/actual_fixed_tables.rs",
+      "bytes": 29131,
+      "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned/actual_tables.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned/actual_tables.rs",
+      "bytes": 45031,
+      "sha256": "6f052babf9910d510a47a61c0568bc64ae8f983f532e7dcd24cfd523921faabe",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned/actual_window_path.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned/actual_window_path.rs",
+      "bytes": 10941,
+      "sha256": "1119503489a985ed9ca63cdc1371ae030a0696c87ac51462e1d64de23fbd7632",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned/compile.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned/compile.log",
+      "bytes": 511,
+      "sha256": "13d139b190e6497d25aa93ea860ab71ba560af33ef455bf5bcff84d969bcff7c",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned/harness",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned/harness",
+      "bytes": 10602336,
+      "sha256": "3527693816a6ad1d9d73c4a8aa9db7a41baf0cd686534d3d80f539717ee7e4bf",
+      "retention": "HASH_ONLY_REPRODUCIBLE_HOST_EXECUTABLE"
+    },
+    {
+      "path": "zero-owned/harness.rs",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned/harness.rs",
+      "bytes": 142225,
+      "sha256": "de218f4b98e5d85b588c9931b9efeb91188ac91dbbd9264eeae5c942e60af7e9",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned/receipt.json",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned/receipt.json",
+      "bytes": 44013,
+      "sha256": "6d63ec2c836355cfbe7fd5855ac0d6340f9a97ef8488a050510cf5f0c550a737",
+      "retention": "LOSSLESS_ARCHIVE"
+    },
+    {
+      "path": "zero-owned/run.log",
+      "source": "/tmp/cyx-wp05-ci-fix-evidence/zero-owned/run.log",
+      "bytes": 209,
+      "sha256": "c472f0907fa723e3a913d4512b538c233b18b966dc6cdba33764a45584a832e5",
+      "retention": "LOSSLESS_ARCHIVE"
+    }
+  ]
+}

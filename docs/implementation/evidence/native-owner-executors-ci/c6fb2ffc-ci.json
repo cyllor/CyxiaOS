@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "source_commit": "c6fb2ffca64306da158a9afeb2b3fad58aaa8fbc",
+  "source_tree": "0ff45450b23411d9966003ac71a3940916fa24da",
+  "run_id": 48460992808,
+  "run_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48460992808",
+  "host_job": 148861025988,
+  "host_job_conclusion": "success",
+  "production_acceptance": false,
+  "browser_execution": "NOT_RUN",
+  "formal_gate_status_changed": false,
+  "suites": {
+    "kernel-core.log": {
+      "passed": 1253,
+      "failed": 0,
+      "ignored": 1,
+      "sha256": "04634ffc679cfd07e9ef886b67fb7b0ad76b4f1dba9d2b183c0d0cecb775b3fd"
+    },
+    "posix.log": {
+      "passed": 551,
+      "failed": 0,
+      "ignored": 0,
+      "sha256": "82dcc606cd886013bb3d9f62bec1e9fcf6237e2677fc7dbac56944964cb047d0"
+    },
+    "native-methods.log": {
+      "python_top_level_tests": 61,
+      "result": "PASS",
+      "sha256": "dd963e17398f96c4444d0f0afb4fd3336849ee3d3fca3cf3066a98a69b8e6a1e",
+      "note": "Includes actual 9-case native JIT Rust harness; not added to Rust suite totals."
+    }
+  },
+  "host_artifact": {
+    "id": 16361398272,
+    "path": "c6fb2ffc-host.zip",
+    "sha256": "82f87570035c553b21d9d946462d30bffff407a7afaf4528effcc40d67c90b9c"
+  },
+  "rustfmt_patch_bytes": 0,
+  "jit": {
+    "job_id": 148861026487,
+    "artifact_id": 16361583593,
+    "artifact_sha256": "94c051b52d394f59bc3d1c1c9fb5ae30faddb15eb0e8d764a7475b79842d74c6",
+    "result": "PASS",
+    "report_path": "c6fb2ffc-jit-summary.json",
+    "actual_kernel_build": "PASS",
+    "guest_execution": true,
+    "exit_code": 0,
+    "raw_reports": {
+      "path": "c6fb2ffc-jit-reports.zip",
+      "bytes": 170663,
+      "sha256": "0077aae608b891f5da7dcf3dba528260d4eaccf0afa037737911980b0d705cf3"
+    },
+    "independent_report_recheck": "PASS",
+    "scope": "bounded static fixture; not full Chromium runtime"
+  },
+  "runtime_fork": {
+    "job_id": 148861026513,
+    "artifact_id": 16361478648,
+    "artifact_sha256": "b73eaf5206ea91dd7a8cccd494160e0aabf6b4ee3d55f50d93bce634becb759b",
+    "result": "PASS",
+    "report_path": "c6fb2ffc-runtime-fork-summary.json",
+    "actual_kernel_build": "PASS",
+    "guest_execution": true,
+    "exit_code": 0,
+    "raw_reports": {
+      "path": "c6fb2ffc-runtime-fork-reports.zip",
+      "bytes": 169006,
+      "sha256": "a945f46dd41ee90e780e854f7d17e24d29e9ac286d343b1604447717be9e6cf7"
+    },
+    "independent_report_recheck": "PASS",
+    "scope": "bounded static fixture; not full Chromium runtime"
+  },
+  "runtime_thread": {
+    "job_id": 148861026939,
+    "artifact_id": 16362126126,
+    "artifact_sha256": "1ff717bf445766c44a982d6b92d495819360f35356013e208597d04d5eeb64de",
+    "result": "FAIL",
+    "report_path": "c6fb2ffc-runtime-thread-summary.json",
+    "actual_kernel_build": "PASS",
+    "guest_execution": true,
+    "exit_code": 125,
+    "raw_reports": {
+      "path": "c6fb2ffc-runtime-thread-reports.zip",
+      "bytes": 169142,
+      "sha256": "0baeab7408a70a324b3fde49d6bf669df6751a6226f37995b6905b6f40cf3e37"
+    },
+    "failure": "native EL0 assertion or conservative close: 125",
+    "scope": "bounded static fixture; not full Chromium runtime"
+  },
+  "foundation": {
+    "run_id": 48460992828,
+    "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48460992828",
+    "jobs": {
+      "native-build": {
+        "id": 148861025645,
+        "conclusion": "success"
+      },
+      "native-window": {
+        "id": 148861026120,
+        "conclusion": "success"
+      },
+      "source-and-host": {
+        "id": 148861026150,
+        "conclusion": "success"
+      }
+    }
+  }
+}

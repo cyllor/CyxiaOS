@@ -1,0 +1,502 @@
+{
+  "schema_version": 1,
+  "kind": "ISOLATED_NATIVE_OWNER_EXECUTOR_TEST_INPUT",
+  "feature": "v0303-native-owner-trial",
+  "guest_execution": false,
+  "production_authority": false,
+  "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
+  "public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+  "lifecycle_signature": "NOT_CREATED",
+  "catalog": "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture/catalog",
+  "linux_elf": {
+    "kind": 3,
+    "machine": 183,
+    "entry": 4096,
+    "flags": 0,
+    "segments": [
+      {
+        "type": 1,
+        "flags": 5,
+        "offset": 4096,
+        "va": 4096,
+        "pa": 4096,
+        "size": 6516,
+        "mem": 6516,
+        "align": 4096
+      },
+      {
+        "type": 1,
+        "flags": 6,
+        "offset": 12288,
+        "va": 12288,
+        "pa": 12288,
+        "size": 392,
+        "mem": 20504,
+        "align": 4096
+      },
+      {
+        "type": 7,
+        "flags": 4,
+        "offset": 12672,
+        "va": 12672,
+        "pa": 12672,
+        "size": 8,
+        "mem": 56,
+        "align": 8
+      },
+      {
+        "type": 2,
+        "flags": 6,
+        "offset": 12464,
+        "va": 12464,
+        "pa": 12464,
+        "size": 208,
+        "mem": 208,
+        "align": 8
+      }
+    ],
+    "section_offset": 17760,
+    "section_size": 64,
+    "section_count": 15,
+    "section_strings": 13
+  },
+  "elf_commands": [
+    [
+      "/home/runner/work/_temp/native-owner-provider/sdk/clang/bin/clang++",
+      "--target=aarch64-linux-gnu",
+      "--sysroot=/home/runner/work/_temp/native-owner-provider/sdk/sysroot",
+      "--gcc-toolchain=/home/runner/work/_temp/native-owner-provider/sdk/sysroot/usr",
+      "-std=c++23",
+      "-O2",
+      "-fPIC",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "-fno-stack-protector",
+      "-fno-unwind-tables",
+      "-fno-asynchronous-unwind-tables",
+      "-fno-c++-static-destructors",
+      "-ftls-model=local-exec",
+      "-mno-outline-atomics",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-fvisibility=hidden",
+      "-fno-builtin",
+      "-DCYXIAOS_BROWSER_NATIVE=1",
+      "-I/tmp/cyx-owner-provider-qlohda6b",
+      "-nostdinc++",
+      "-isystem",
+      "/home/runner/work/_temp/native-owner-provider/cxx-sources/libcxx/include",
+      "-isystem",
+      "/home/runner/work/_temp/native-owner-provider/cxx-sources/libcxxabi/include",
+      "-I/home/runner/work/_temp/native-owner-provider/cxx-sources/config",
+      "-D_LIBCPP_INSTRUMENTED_WITH_ASAN=0",
+      "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
+      "-c",
+      "/home/runner/work/CyxiaOS/CyxiaOS/ports/chromium/native/native_owner.cc",
+      "-o",
+      "/tmp/cyx-owner-provider-qlohda6b/0.o"
+    ],
+    [
+      "/home/runner/work/_temp/native-owner-provider/sdk/clang/bin/clang++",
+      "--target=aarch64-linux-gnu",
+      "--sysroot=/home/runner/work/_temp/native-owner-provider/sdk/sysroot",
+      "--gcc-toolchain=/home/runner/work/_temp/native-owner-provider/sdk/sysroot/usr",
+      "-std=c++23",
+      "-O2",
+      "-fPIC",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "-fno-stack-protector",
+      "-fno-unwind-tables",
+      "-fno-asynchronous-unwind-tables",
+      "-fno-c++-static-destructors",
+      "-ftls-model=local-exec",
+      "-mno-outline-atomics",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-fvisibility=hidden",
+      "-fno-builtin",
+      "-DCYXIAOS_BROWSER_NATIVE=1",
+      "-I/tmp/cyx-owner-provider-qlohda6b",
+      "-nostdinc++",
+      "-isystem",
+      "/home/runner/work/_temp/native-owner-provider/cxx-sources/libcxx/include",
+      "-isystem",
+      "/home/runner/work/_temp/native-owner-provider/cxx-sources/libcxxabi/include",
+      "-I/home/runner/work/_temp/native-owner-provider/cxx-sources/config",
+      "-D_LIBCPP_INSTRUMENTED_WITH_ASAN=0",
+      "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
+      "-c",
+      "/home/runner/work/CyxiaOS/CyxiaOS/ports/chromium/native/runtime_bridge.cc",
+      "-o",
+      "/tmp/cyx-owner-provider-qlohda6b/1.o"
+    ],
+    [
+      "/home/runner/work/_temp/native-owner-provider/sdk/clang/bin/clang++",
+      "--target=aarch64-linux-gnu",
+      "--sysroot=/home/runner/work/_temp/native-owner-provider/sdk/sysroot",
+      "--gcc-toolchain=/home/runner/work/_temp/native-owner-provider/sdk/sysroot/usr",
+      "-std=c++23",
+      "-O2",
+      "-fPIC",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "-fno-stack-protector",
+      "-fno-unwind-tables",
+      "-fno-asynchronous-unwind-tables",
+      "-fno-c++-static-destructors",
+      "-ftls-model=local-exec",
+      "-mno-outline-atomics",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-fvisibility=hidden",
+      "-fno-builtin",
+      "-DCYXIAOS_BROWSER_NATIVE=1",
+      "-I/tmp/cyx-owner-provider-qlohda6b",
+      "-nostdinc++",
+      "-isystem",
+      "/home/runner/work/_temp/native-owner-provider/cxx-sources/libcxx/include",
+      "-isystem",
+      "/home/runner/work/_temp/native-owner-provider/cxx-sources/libcxxabi/include",
+      "-I/home/runner/work/_temp/native-owner-provider/cxx-sources/config",
+      "-D_LIBCPP_INSTRUMENTED_WITH_ASAN=0",
+      "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
+      "-c",
+      "/home/runner/work/CyxiaOS/CyxiaOS/tools/fixtures/v0303-native-provider.cc",
+      "-o",
+      "/tmp/cyx-owner-provider-qlohda6b/2.o"
+    ],
+    [
+      "/home/runner/work/_temp/native-owner-provider/sdk/clang/bin/clang",
+      "--target=aarch64-none-elf",
+      "-c",
+      "/home/runner/work/CyxiaOS/CyxiaOS/tools/fixtures/v0303-native-provider.S",
+      "-o",
+      "/tmp/cyx-owner-provider-qlohda6b/3.o"
+    ],
+    [
+      "/home/runner/work/_temp/native-owner-provider/sdk/clang/bin/clang",
+      "--target=aarch64-none-elf",
+      "-O2",
+      "-ffreestanding",
+      "-fno-builtin",
+      "-fPIC",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-c",
+      "/home/runner/work/CyxiaOS/CyxiaOS/tools/fixtures/v0303-native-provider-memory.c",
+      "-o",
+      "/tmp/cyx-owner-provider-qlohda6b/4.o"
+    ],
+    [
+      "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld",
+      "-flavor",
+      "gnu",
+      "-m",
+      "aarch64elf",
+      "-pie",
+      "--no-dynamic-linker",
+      "--gc-sections",
+      "--no-undefined",
+      "--build-id=none",
+      "--pack-dyn-relocs=none",
+      "-z",
+      "max-page-size=4096",
+      "-T",
+      "/tmp/cyx-owner-provider-qlohda6b/provider.ld",
+      "/tmp/cyx-owner-provider-qlohda6b/0.o",
+      "/tmp/cyx-owner-provider-qlohda6b/1.o",
+      "/tmp/cyx-owner-provider-qlohda6b/2.o",
+      "/tmp/cyx-owner-provider-qlohda6b/3.o",
+      "/tmp/cyx-owner-provider-qlohda6b/4.o",
+      "-o",
+      "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture/catalog/linux-process.elf"
+    ]
+  ],
+  "workload_contract": {
+    "case": "provider-dynamic",
+    "execution_model": "DYNAMIC_RELATIVE",
+    "file_bytes": 18720,
+    "elf_sha256": "8273e4841c084cf29991192b82fce273b7cfdce2ecda80ea3e24286100d5b803",
+    "tls": {
+      "file_offset": 12672,
+      "file_bytes": 8,
+      "memory_bytes": 56,
+      "data_offset": 16,
+      "alignment": 8,
+      "reserved_bytes": 4096
+    },
+    "relative_relocation_count": 17,
+    "generated_return_values": [
+      42,
+      7
+    ],
+    "source_kind": "REAL_STRONG_CPP_PROVIDER",
+    "guest_execution": false,
+    "normal_v8_execution": "NOT_RUN",
+    "dynamic_runtime_bundle": "NOT_IMPLEMENTED",
+    "source_sha256": {
+      "ports/chromium/native/native_owner.cc": "a70ae6b946955516e7d15e81918fff340542887f5805c8bd34bb1bf0bace0f59",
+      "ports/chromium/native/runtime_bridge.cc": "089edd9fccf19b6b1fbd5846a18d5e59eb66afd5f5a92a38eca3983594a871f1",
+      "tools/fixtures/v0303-native-provider.cc": "84972d7f3c9c44e575245ab301ba6d88c93bfb57907be7bf6553124b753b26e6",
+      "tools/fixtures/v0303-native-provider.S": "d8bfef9163828a66161bee33c2cf51b360e6389912478c0999499e77bc2787b2",
+      "tools/fixtures/v0303-native-provider-memory.c": "035c3739c7b8a08523eaa73bd7d004f1be078d1cf4f9d19f8539415e280ba10a",
+      "ports/chromium/native/runtime_owner.h": "b49c50fddeb77f5ed53ae2da17f915b6399c848c823ab80d6d6f9e4199e22446",
+      "ports/chromium/native/runtime_bridge.h": "7c10321779e077b8277875af7e5797239636d8fd9f2fd708a41cae96cbcfbe7f",
+      "ports/chromium/native/jit_owner.h": "b2ce84e0d5a7f34588a1a7b76b3738332b1aa2ba1b1a8c1d24b0c0f64dbe21e1",
+      "ports/chromium/native/native_owner_protocol.h": "3f3b657b5e66900e8c6ca9e571e156d6c034c5ecd71bf8a7a82051ccf289a271",
+      "tools/native_owner_provider_fixture.py": "ed665c82a2aa7768ff8facd6e5d642d09f125f2f8c0a018b81afee7e7052684d",
+      "tools/native_owner_runtime_fixture.py": "de05822d00b1b042a4d09bd353a626139cb89a7db6e2bed8b53fd498862664ae",
+      "tools/native_owner_static_image.py": "17e56eaf06c4ae9abab82dd1dab7d51a353ed81f42feae2a9438e3569f57baaf",
+      "tools/native_owner_dynamic_image.py": "571b5318767014edf42dbc189b4e264dc108fedeb7e8cc24bde87cc2f55a3201",
+      "tools/elf64.py": "3b88aae8100d8232950dee77dc6c96e8f1e7c22e4abfc9a2c982f81d34864e9e",
+      "tools/verify_ed25519.py": "501d70b3e85e56a748c8a37ec262f8efb8495d23ab5eec84f61e36250a32b2cb",
+      "tools/test_v020_signed_scratch_vector.py": "809a183ba6ef2d448d805e3a84864ee754826db9902e2cb36763eabc613852c1",
+      "tools/chromium_sdk.py": "cef8e4e41a1163b232a08e72d28b7081d1c13245d550037e85d34ffb145eb832",
+      "tools/chromium_cxx.py": "fed27db1a4596c2f7e23012d14bfd42b29856000c265c9b562baea2e51cf40ed",
+      "tools/chromium_debian_runtime.py": "9a487b73c71a7ac84aa65db9fff70df194b9ad5443812b3e892cfd6c8a732db2",
+      "tools/chromium_runtime_closure.py": "273435e001c5efd87817014433ecba77a08478c9a9b5d0ad2dad82e21c580907",
+      "ports/chromium/upstream.lock.json": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+      "ports/chromium/sdk_materialization.lock.json": "582edbf5205aff8088a145237825586993e4eb025ab81be3ba00b964f23017be",
+      "ports/chromium/cxx_sources.lock.json": "45660da53295b83d0beed5397c5c8bb804fee2e15d7191d4f0c6b9db9722798e",
+      "ports/chromium/cxx-upstream/buildtools/third_party/libc++/BUILD.gn": "1fd4eb0d6866de38b75d2f59a4d6ae74205d76b4e7781f7101f56262412d263d",
+      "ports/chromium/cxx-upstream/buildtools/third_party/libc++/__config_site": "fcac9dc8ea709997ab8b43af6c4e4e2a3674531c6f6303ca42eaf1e3fe189064",
+      "ports/chromium/cxx-upstream/buildtools/third_party/libc++/__assertion_handler.b64": "b6f85ad4fd72a18d8532416f08c489d798f51c33c130d36d62ee2c1cd1e44671",
+      "ports/chromium/cxx-upstream/buildtools/third_party/libc++abi/BUILD.gn": "560588f347ec4de8fc61024a6c036047ce6a6e5f1f9f2f28295816933497118f",
+      "ports/chromium/cxx-upstream/build/config/c++/BUILD.gn": "cb4a178040bb3066962cda1dbc390a4b0243c6a80d9545d3faf49b139dbf1a6e",
+      "ports/chromium/cxx-upstream/build/config/c++/c++.gni": "19fe86f58887317c952a29678d201789af43fd0994e5e8609e5b6ed3e82945dd",
+      "ports/chromium/cxx-upstream/build/config/unwind.gni": "6e71b1e0d00a576fec1407ae732e77c55a4da6349e7c246fc38b8d819433dbb8",
+      "ports/chromium/cxx-upstream/third_party/llvm-libc/BUILD.gn": "6ecfdc0af325abc66d4e713a5415c8dd493659a797ee263eb81ad434ced6dc77"
+    },
+    "sdk_lock_sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+    "cxx_lock_sha256": "45660da53295b83d0beed5397c5c8bb804fee2e15d7191d4f0c6b9db9722798e",
+    "linux_process_syscalls": 1,
+    "protected_request_id": 2,
+    "necessary_mapping_faults": 1,
+    "fault_counter_semantics": "handled traps including Busy retries; one required JIT first touch",
+    "expected_launches": 0,
+    "expected_clones": 1,
+    "expected_execs": 1,
+    "child_entries_minimum": 2,
+    "clear_tid_stores": 1,
+    "futex_wait_wake_pairs": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "jit_last_completed_request": 10,
+    "live_code_object_retirement": "NOT_TESTED_FAIL_CLOSED",
+    "physical_release": "AFTER_FULL_PROCESS_RETIREMENT"
+  },
+  "signature_checks": [
+    {
+      "name": "offline-config",
+      "message_sha256": "9c80da1492f1869c6758f723554a0b4b7cd5cdcf8770c2b0e9722fcaa0b5f96b",
+      "signature_sha256": "d139d6302486e1a37502ff938c4d5be77aa7361eecfb7441f33f15210adde8da"
+    },
+    {
+      "name": "file-volume",
+      "message_sha256": "db56786d6cb6f2be681ff6aa8778f83b137b112c404ebbf6b0a2116a26cef10c",
+      "signature_sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "name": "native-business",
+      "message_sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2",
+      "signature_sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "name": "linux-process",
+      "message_sha256": "9ae20a2e4a5288a07dfb29dfb0a70276f55b6161a0f41f30c3ab4298e4382930",
+      "signature_sha256": "c899005a79b9989a6110a72f054a4fc07cf734bc72a0a8f6ff64604fa2485ae0"
+    },
+    {
+      "name": "linux-task-services",
+      "message_sha256": "07cf5c485d37f6349e490b08079254d132b4968a2f24e6f98cb4180c65bf088e",
+      "signature_sha256": "63bf64390b4231d3add391c012f647c77db2e130356e58ce85ead9acf5fe3e29"
+    }
+  ],
+  "genesis": {
+    "candidate": "g1-v1-independent-signed-genesis",
+    "legacy_continuity": "NOT_RUN",
+    "fs_uuid": "d15669e6dc8c470a9c047b10ebcbd37e",
+    "boot_epoch": 0,
+    "security_state_generation": 1,
+    "root_principal": {
+      "id": 2,
+      "generation": 1
+    },
+    "writes_open": false,
+    "signed_config_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "file_volume_sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef",
+    "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "image_bytes": 536870912,
+    "image_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+    "nonzero_blocks": 31
+  },
+  "tools": {
+    "clang": {
+      "path": "/home/runner/work/_temp/native-owner-provider/sdk/clang/bin/clang",
+      "bytes": 110373072,
+      "sha256": "39b2e8892e0dccc9618a2d5fc21d912a86917111078fb30cd024098896f670d8"
+    },
+    "rustc": {
+      "path": "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+      "bytes": 644784,
+      "sha256": "bff349e72704ff70bc08a234a3847338e797065bbedde5e556808bc87b7bf7c6"
+    },
+    "linker": {
+      "path": "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld",
+      "bytes": 11604688,
+      "sha256": "60f305b55da767671e895b231e0c78e87f4ccbf790d7181842039c53bb60281c"
+    }
+  },
+  "source_sha256": {
+    "tools/v0303_linux_process_fixture.py": "f7ca0979312e4c609b1bbb9e0cb3699a9dc0cb0b409a9483003f376db7def261",
+    "tools/fixtures/v0303-native-provider.cc": "84972d7f3c9c44e575245ab301ba6d88c93bfb57907be7bf6553124b753b26e6",
+    "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs": "7f47ec8e90e46b1e59c7452e3cbf2103eda33d07fe6847558504891d6fad5101",
+    "crates/kernel-core/src/security/network/tls_deadline.rs": "157d47ea79a6fb8b65072e9ca12545a67ca875cf793ab40a2e53575ba7f704c1",
+    "tools/v020_task_vm_fixture.py": "229a778ff72b6974ed2d6a1b976cc2cc69a2d671ce60ce292b85d7d694660fd8",
+    "tools/fixtures/v020-task-vm.S": "4909c0c7e349a299e779a978d6ac9f99843c5c62bf7640a02fe3abdfde904ae4",
+    "tools/native_owner_native_ci.py": "26573d8a3ab1467a76095be07267acd203ef7207ba126ca326396e585b7bd71b",
+    "tools/native_owner_runtime_fixture.py": "de05822d00b1b042a4d09bd353a626139cb89a7db6e2bed8b53fd498862664ae",
+    "ports/chromium/native/native_owner.cc": "a70ae6b946955516e7d15e81918fff340542887f5805c8bd34bb1bf0bace0f59",
+    "ports/chromium/native/runtime_bridge.cc": "089edd9fccf19b6b1fbd5846a18d5e59eb66afd5f5a92a38eca3983594a871f1",
+    "tools/fixtures/v0303-native-provider.S": "d8bfef9163828a66161bee33c2cf51b360e6389912478c0999499e77bc2787b2",
+    "tools/fixtures/v0303-native-provider-memory.c": "035c3739c7b8a08523eaa73bd7d004f1be078d1cf4f9d19f8539415e280ba10a",
+    "ports/chromium/native/runtime_owner.h": "b49c50fddeb77f5ed53ae2da17f915b6399c848c823ab80d6d6f9e4199e22446",
+    "ports/chromium/native/runtime_bridge.h": "7c10321779e077b8277875af7e5797239636d8fd9f2fd708a41cae96cbcfbe7f",
+    "ports/chromium/native/jit_owner.h": "b2ce84e0d5a7f34588a1a7b76b3738332b1aa2ba1b1a8c1d24b0c0f64dbe21e1",
+    "ports/chromium/native/native_owner_protocol.h": "3f3b657b5e66900e8c6ca9e571e156d6c034c5ecd71bf8a7a82051ccf289a271",
+    "tools/native_owner_provider_fixture.py": "ed665c82a2aa7768ff8facd6e5d642d09f125f2f8c0a018b81afee7e7052684d",
+    "tools/native_owner_static_image.py": "17e56eaf06c4ae9abab82dd1dab7d51a353ed81f42feae2a9438e3569f57baaf",
+    "tools/native_owner_dynamic_image.py": "571b5318767014edf42dbc189b4e264dc108fedeb7e8cc24bde87cc2f55a3201",
+    "tools/elf64.py": "3b88aae8100d8232950dee77dc6c96e8f1e7c22e4abfc9a2c982f81d34864e9e",
+    "tools/verify_ed25519.py": "501d70b3e85e56a748c8a37ec262f8efb8495d23ab5eec84f61e36250a32b2cb",
+    "tools/test_v020_signed_scratch_vector.py": "809a183ba6ef2d448d805e3a84864ee754826db9902e2cb36763eabc613852c1",
+    "tools/chromium_sdk.py": "cef8e4e41a1163b232a08e72d28b7081d1c13245d550037e85d34ffb145eb832",
+    "tools/chromium_cxx.py": "fed27db1a4596c2f7e23012d14bfd42b29856000c265c9b562baea2e51cf40ed",
+    "tools/chromium_debian_runtime.py": "9a487b73c71a7ac84aa65db9fff70df194b9ad5443812b3e892cfd6c8a732db2",
+    "tools/chromium_runtime_closure.py": "273435e001c5efd87817014433ecba77a08478c9a9b5d0ad2dad82e21c580907",
+    "ports/chromium/upstream.lock.json": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+    "ports/chromium/sdk_materialization.lock.json": "582edbf5205aff8088a145237825586993e4eb025ab81be3ba00b964f23017be",
+    "ports/chromium/cxx_sources.lock.json": "45660da53295b83d0beed5397c5c8bb804fee2e15d7191d4f0c6b9db9722798e",
+    "ports/chromium/cxx-upstream/buildtools/third_party/libc++/BUILD.gn": "1fd4eb0d6866de38b75d2f59a4d6ae74205d76b4e7781f7101f56262412d263d",
+    "ports/chromium/cxx-upstream/buildtools/third_party/libc++/__config_site": "fcac9dc8ea709997ab8b43af6c4e4e2a3674531c6f6303ca42eaf1e3fe189064",
+    "ports/chromium/cxx-upstream/buildtools/third_party/libc++/__assertion_handler.b64": "b6f85ad4fd72a18d8532416f08c489d798f51c33c130d36d62ee2c1cd1e44671",
+    "ports/chromium/cxx-upstream/buildtools/third_party/libc++abi/BUILD.gn": "560588f347ec4de8fc61024a6c036047ce6a6e5f1f9f2f28295816933497118f",
+    "ports/chromium/cxx-upstream/build/config/c++/BUILD.gn": "cb4a178040bb3066962cda1dbc390a4b0243c6a80d9545d3faf49b139dbf1a6e",
+    "ports/chromium/cxx-upstream/build/config/c++/c++.gni": "19fe86f58887317c952a29678d201789af43fd0994e5e8609e5b6ed3e82945dd",
+    "ports/chromium/cxx-upstream/build/config/unwind.gni": "6e71b1e0d00a576fec1407ae732e77c55a4da6349e7c246fc38b8d819433dbb8",
+    "ports/chromium/cxx-upstream/third_party/llvm-libc/BUILD.gn": "6ecfdc0af325abc66d4e713a5415c8dd493659a797ee263eb81ad434ced6dc77"
+  },
+  "outputs": {
+    "catalog/business-package.elf": {
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    "catalog/business-package.sig": {
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    "catalog/business-task-services.bin": {
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    "catalog/business-task-services.sig": {
+      "bytes": 64,
+      "sha256": "63bf64390b4231d3add391c012f647c77db2e130356e58ce85ead9acf5fe3e29"
+    },
+    "catalog/file-volume.bin": {
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    "catalog/file-volume.sig": {
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    "catalog/key-generation.txt": {
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "catalog/key-manifest.bin": {
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    "catalog/linux-process-to-sign.bin": {
+      "bytes": 98,
+      "sha256": "9ae20a2e4a5288a07dfb29dfb0a70276f55b6161a0f41f30c3ab4298e4382930"
+    },
+    "catalog/linux-process.elf": {
+      "bytes": 18720,
+      "sha256": "8273e4841c084cf29991192b82fce273b7cfdce2ecda80ea3e24286100d5b803"
+    },
+    "catalog/linux-process.sig": {
+      "bytes": 64,
+      "sha256": "c899005a79b9989a6110a72f054a4fc07cf734bc72a0a8f6ff64604fa2485ae0"
+    },
+    "catalog/native-owner-runtime.bin": {
+      "bytes": 128,
+      "sha256": "23cc5eca526adde3fd95214b27535e4a6cf70b801026227625e20e7d0a12fef1"
+    },
+    "catalog/native-owner-runtime.sig": {
+      "bytes": 64,
+      "sha256": "c9fea39b3180218d315be54192cb6d0d566a2c168ab34197fadf2bfca599b7d7"
+    },
+    "catalog/offline-config.bin": {
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    "catalog/offline-ed25519-pubkey.bin": {
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    "catalog/rule-profile.bin": {
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    "catalog/security-profile.bin": {
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    }
+  },
+  "native_inputs": {
+    "schema_version": 1,
+    "kind": "ISOLATED_NATIVE_OWNER_RUNTIME_INPUT",
+    "feature": "v0303-native-owner-trial",
+    "execution_model": "DYNAMIC_RELATIVE",
+    "guest_execution": false,
+    "production_authority": false,
+    "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
+    "policy_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "elf_sha256": "8273e4841c084cf29991192b82fce273b7cfdce2ecda80ea3e24286100d5b803",
+    "manifest_sha256": "23cc5eca526adde3fd95214b27535e4a6cf70b801026227625e20e7d0a12fef1",
+    "manifest_bytes": 128,
+    "signature_sha256": "c9fea39b3180218d315be54192cb6d0d566a2c168ab34197fadf2bfca599b7d7",
+    "signed_message_sha256": "8efb73c9ffce56ef22f74e20d6192256ba523b90e2741d56cdeac424988374a5",
+    "generation": 1,
+    "initial_role": "browser",
+    "allowed_child_roles": 0,
+    "template_generation": 1,
+    "limits": {
+      "processes": 1,
+      "threads_per_process": 2,
+      "fds": 16,
+      "ipc_endpoints": 8,
+      "contexts": 2
+    },
+    "closure": [
+      {
+        "path": "linux-process.elf",
+        "sha256": "8273e4841c084cf29991192b82fce273b7cfdce2ecda80ea3e24286100d5b803",
+        "bytes": 18720,
+        "interpreter": null,
+        "dynamic_dependencies": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,330 @@
+{
+  "schema_version": 1,
+  "kind": "ISOLATED_NATIVE_OWNER_EXECUTOR_TEST_INPUT",
+  "feature": "v0303-native-fork-vm-trial",
+  "guest_execution": false,
+  "production_authority": false,
+  "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
+  "public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+  "lifecycle_signature": "NOT_CREATED",
+  "catalog": "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture/catalog",
+  "linux_elf": {
+    "kind": 3,
+    "machine": 183,
+    "entry": 4096,
+    "flags": 0,
+    "segments": [
+      {
+        "type": 1,
+        "flags": 5,
+        "offset": 4096,
+        "va": 4096,
+        "pa": 4096,
+        "size": 1132,
+        "mem": 1132,
+        "align": 4096
+      },
+      {
+        "type": 1,
+        "flags": 6,
+        "offset": 8192,
+        "va": 8192,
+        "pa": 8192,
+        "size": 4137,
+        "mem": 4137,
+        "align": 4096
+      }
+    ],
+    "section_offset": 12608,
+    "section_size": 64,
+    "section_count": 6,
+    "section_strings": 4
+  },
+  "elf_commands": [
+    [
+      "/home/runner/work/_temp/native-owner-clang/bin/clang",
+      "--target=aarch64-none-elf",
+      "-c",
+      "/home/runner/work/CyxiaOS/CyxiaOS/tools/fixtures/v0303-native-runtime-fork-vm.S",
+      "-o",
+      "/tmp/cyx-owner-elf-e2xkuyeg/owner.o"
+    ],
+    [
+      "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld",
+      "-flavor",
+      "gnu",
+      "-m",
+      "aarch64elf",
+      "-pie",
+      "-z",
+      "max-page-size=4096",
+      "-T",
+      "/tmp/cyx-owner-elf-e2xkuyeg/owner.ld",
+      "/tmp/cyx-owner-elf-e2xkuyeg/owner.o",
+      "-o",
+      "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture/catalog/linux-process.elf"
+    ]
+  ],
+  "workload_contract": {
+    "case": "runtime-fork-vm",
+    "compiled_success_svc_numbers": [
+      29,
+      29,
+      59,
+      59,
+      25,
+      222,
+      226,
+      29,
+      64,
+      260,
+      25,
+      94,
+      29,
+      25,
+      25,
+      25,
+      25,
+      63,
+      93
+    ],
+    "compiled_success_sha256": "01238a05a320a6b6cf3ad59817017db21d20b58b6b2844bee77983f094bef5a1",
+    "assertion_phases": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "linux_process_syscalls": 3,
+    "protected_request_id": 2,
+    "necessary_mapping_faults": 3,
+    "compiled_call_semantics": "static success graph including parent/child branches; not a dynamic call count",
+    "vm_requests": 2,
+    "dynamic_first_touch_faults": 3,
+    "protected_request_counter_semantics": "clone shares the existing protected request allocator",
+    "child_entries_minimum": 1,
+    "max_live_children": 1,
+    "initial_role": "zygote",
+    "execution_model": "STATIC_SELF_CONTAINED",
+    "expected_launches": 1,
+    "expected_clones": 0,
+    "expected_execs": 0,
+    "pipe_bytes_read": 1,
+    "pipe_bytes_written": 1,
+    "checks": [
+      "protected child session",
+      "Renderer sandbox before entry",
+      "explicit FD whitelist",
+      "shared OFD flags",
+      "private writable child pages"
+    ],
+    "fork_memory": "EAGER_PRIVATE_ANONYMOUS_INDEPENDENT_ROOT",
+    "inherited_vm_pages": 3,
+    "initially_populated_pages": 2,
+    "preserved_read_only_pages": 1,
+    "child_lazy_zero_pages": 1,
+    "actual_execution_mask": 12,
+    "returned_execution_mask": 12,
+    "copy_on_write": false,
+    "file_or_shared_mappings": false,
+    "file_bytes": 12992
+  },
+  "task_service_supply": {
+    "schema_version": 1,
+    "case": "runtime-fork-vm",
+    "owned_pages": 1,
+    "vm_pages": 5,
+    "committed_page_limit": 6,
+    "grant_bytes": 32,
+    "grant_sha256": "d23c5947ef81e012fc5de92088e9f78b11ee0447ed9fd8b3fd26b4e25997adc5",
+    "signature_sha256": "05648687753ec491fcd926403f25bce8a661f010b7a823c574df1374a39587ed",
+    "signed_message_sha256": "746fceee0156954b1fe6f69c869235008183e370da300690f70008ecdfb3854c"
+  },
+  "signature_checks": [
+    {
+      "name": "offline-config",
+      "message_sha256": "9c80da1492f1869c6758f723554a0b4b7cd5cdcf8770c2b0e9722fcaa0b5f96b",
+      "signature_sha256": "d139d6302486e1a37502ff938c4d5be77aa7361eecfb7441f33f15210adde8da"
+    },
+    {
+      "name": "file-volume",
+      "message_sha256": "db56786d6cb6f2be681ff6aa8778f83b137b112c404ebbf6b0a2116a26cef10c",
+      "signature_sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "name": "native-business",
+      "message_sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2",
+      "signature_sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "name": "linux-process",
+      "message_sha256": "4db1380f4a464cedcec6f5a74e1620f8e809c6eab2848bf4706e9afcce0b220c",
+      "signature_sha256": "bb0b254ffb7ee67b10179b4515916dacbc86c7a63edcbe8c61a0fd37a9a8af21"
+    },
+    {
+      "name": "linux-task-services",
+      "message_sha256": "746fceee0156954b1fe6f69c869235008183e370da300690f70008ecdfb3854c",
+      "signature_sha256": "05648687753ec491fcd926403f25bce8a661f010b7a823c574df1374a39587ed"
+    }
+  ],
+  "genesis": {
+    "candidate": "g1-v1-independent-signed-genesis",
+    "legacy_continuity": "NOT_RUN",
+    "fs_uuid": "d15669e6dc8c470a9c047b10ebcbd37e",
+    "boot_epoch": 0,
+    "security_state_generation": 1,
+    "root_principal": {
+      "id": 2,
+      "generation": 1
+    },
+    "writes_open": false,
+    "signed_config_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "file_volume_sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef",
+    "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "image_bytes": 536870912,
+    "image_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+    "nonzero_blocks": 31
+  },
+  "tools": {
+    "clang": {
+      "path": "/home/runner/work/_temp/native-owner-clang/bin/clang",
+      "bytes": 110373072,
+      "sha256": "39b2e8892e0dccc9618a2d5fc21d912a86917111078fb30cd024098896f670d8"
+    },
+    "rustc": {
+      "path": "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+      "bytes": 644784,
+      "sha256": "bff349e72704ff70bc08a234a3847338e797065bbedde5e556808bc87b7bf7c6"
+    },
+    "linker": {
+      "path": "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld",
+      "bytes": 11604688,
+      "sha256": "60f305b55da767671e895b231e0c78e87f4ccbf790d7181842039c53bb60281c"
+    }
+  },
+  "source_sha256": {
+    "tools/v0303_linux_process_fixture.py": "123457a805e3acb83e6d14ee7370507d4a0b25c1ac58b6b6a6d7fc07465a41ae",
+    "tools/fixtures/v0303-native-runtime-fork-vm.S": "ccb02b9ed81d3817d6e2a92b320c8dd93610307bc29cdeb89d5039aae6c5162b",
+    "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs": "7f47ec8e90e46b1e59c7452e3cbf2103eda33d07fe6847558504891d6fad5101",
+    "crates/kernel-core/src/security/network/tls_deadline.rs": "157d47ea79a6fb8b65072e9ca12545a67ca875cf793ab40a2e53575ba7f704c1",
+    "tools/v020_task_vm_fixture.py": "229a778ff72b6974ed2d6a1b976cc2cc69a2d671ce60ce292b85d7d694660fd8",
+    "tools/fixtures/v020-task-vm.S": "4909c0c7e349a299e779a978d6ac9f99843c5c62bf7640a02fe3abdfde904ae4",
+    "tools/native_owner_native_ci.py": "0343b35513970dd578f997cc41b9c3452f8bb2dd16ab408697f26cfb1b6dafb2",
+    "tools/native_owner_runtime_fixture.py": "de05822d00b1b042a4d09bd353a626139cb89a7db6e2bed8b53fd498862664ae"
+  },
+  "outputs": {
+    "catalog/business-package.elf": {
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    "catalog/business-package.sig": {
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    "catalog/business-task-services.bin": {
+      "bytes": 32,
+      "sha256": "d23c5947ef81e012fc5de92088e9f78b11ee0447ed9fd8b3fd26b4e25997adc5"
+    },
+    "catalog/business-task-services.sig": {
+      "bytes": 64,
+      "sha256": "05648687753ec491fcd926403f25bce8a661f010b7a823c574df1374a39587ed"
+    },
+    "catalog/file-volume.bin": {
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    "catalog/file-volume.sig": {
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    "catalog/key-generation.txt": {
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "catalog/key-manifest.bin": {
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    "catalog/linux-process-to-sign.bin": {
+      "bytes": 98,
+      "sha256": "4db1380f4a464cedcec6f5a74e1620f8e809c6eab2848bf4706e9afcce0b220c"
+    },
+    "catalog/linux-process.elf": {
+      "bytes": 12992,
+      "sha256": "0061ec475f831de86761f9aa85ad8813dfbbe2ee68417aba45a6e92a1bf5bbcb"
+    },
+    "catalog/linux-process.sig": {
+      "bytes": 64,
+      "sha256": "bb0b254ffb7ee67b10179b4515916dacbc86c7a63edcbe8c61a0fd37a9a8af21"
+    },
+    "catalog/native-owner-runtime.bin": {
+      "bytes": 128,
+      "sha256": "ec5a014184cd4f4eff14474c2b776ab73e5695c11beddf99d7b9bcb3ba8f970c"
+    },
+    "catalog/native-owner-runtime.sig": {
+      "bytes": 64,
+      "sha256": "057697f2dc7f3eceffa3a75deb9c579bb8c932ded49f1e353a5d337347fc51f9"
+    },
+    "catalog/offline-config.bin": {
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    "catalog/offline-ed25519-pubkey.bin": {
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    "catalog/rule-profile.bin": {
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    "catalog/security-profile.bin": {
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    }
+  },
+  "native_inputs": {
+    "schema_version": 1,
+    "kind": "ISOLATED_NATIVE_OWNER_RUNTIME_INPUT",
+    "feature": "v0303-native-owner-trial",
+    "execution_model": "STATIC_SELF_CONTAINED",
+    "guest_execution": false,
+    "production_authority": false,
+    "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
+    "policy_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "elf_sha256": "0061ec475f831de86761f9aa85ad8813dfbbe2ee68417aba45a6e92a1bf5bbcb",
+    "manifest_sha256": "ec5a014184cd4f4eff14474c2b776ab73e5695c11beddf99d7b9bcb3ba8f970c",
+    "manifest_bytes": 128,
+    "signature_sha256": "057697f2dc7f3eceffa3a75deb9c579bb8c932ded49f1e353a5d337347fc51f9",
+    "signed_message_sha256": "74e66626debb378e47bad61df5ca38ca3abed6460f47c595aa7e8d45294dfb6e",
+    "generation": 1,
+    "initial_role": "zygote",
+    "allowed_child_roles": 4,
+    "template_generation": 1,
+    "limits": {
+      "processes": 2,
+      "threads_per_process": 1,
+      "fds": 16,
+      "ipc_endpoints": 8,
+      "contexts": 2
+    },
+    "closure": [
+      {
+        "path": "linux-process.elf",
+        "sha256": "0061ec475f831de86761f9aa85ad8813dfbbe2ee68417aba45a6e92a1bf5bbcb",
+        "bytes": 12992,
+        "interpreter": null,
+        "dynamic_dependencies": []
+      }
+    ]
+  }
+}

@@ -29,6 +29,7 @@ BINDING = CORE / "security/syscall_binding.rs"
 LINUX_VM = CORE / "security/linux_vm.rs"
 PACKAGE = CORE / "security/startup_catalog_v0199/linux_process.rs"
 CONTEXT = ROOT / "crates/arch-aarch64/src/user.rs"
+VM_OWNER = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs"
 TEMPLATE = Path(__file__).with_name("linux_process_owner_harness.rs.in")
 
 
@@ -73,6 +74,7 @@ def harness_source(owner_source=None):
         "// ACTUAL_CONTEXT": "\n".join(item(context, signature, True)
             for signature in ("pub struct Context {", "impl Context {")),
         "// ACTUAL_OWNER": OWNER.read_text() if owner_source is None else owner_source,
+        "// ACTUAL_VM_OUTCOME": item(VM_OWNER.read_text(), "pub(in super::super) enum Outcome {", True),
     }
     result = TEMPLATE.read_text()
     for marker, replacement in replacements.items():
@@ -82,7 +84,7 @@ def harness_source(owner_source=None):
     return result
 
 
-def execute(source, name, case=None):
+def execute(source, name, case=None, features=(), extra_inputs=()):
     rustc = Path(os.environ.get("RUSTC", str(RUST_BIN / "rustc")))
     if not rustc.is_absolute():
         raise ValueError("RUSTC must be one absolute executable path")
@@ -96,6 +98,8 @@ def execute(source, name, case=None):
         command = [str(rustc), "--edition=2024", "--cfg",
                    'feature="v0303-linux-process-trial"', "--test",
                    str(source_path), "-o", str(binary)]
+        for feature in features:
+            command.extend(["--cfg", f'feature="{feature}"'])
         compiled = subprocess.run(command, cwd=ROOT, env=env(), capture_output=True,
                                   text=True, timeout=120)
         run_command = [str(binary), "--test-threads=1"]
@@ -106,9 +110,9 @@ def execute(source, name, case=None):
         if evidence:
             version = subprocess.run([str(rustc), "-vV"], cwd=ROOT, env=env(),
                                      capture_output=True, text=True, timeout=30)
-            inputs = (OWNER, REGISTRATION, BINDING, LINUX_VM, PACKAGE, CONTEXT,
+            inputs = (OWNER, REGISTRATION, BINDING, LINUX_VM, PACKAGE, CONTEXT, VM_OWNER,
                       CORE / "security/mod.rs", CORE / "control_plane/mod.rs",
-                      TEMPLATE, Path(__file__), ROOT / "tools/doctor.py")
+                      TEMPLATE, Path(__file__), ROOT / "tools/doctor.py") + tuple(extra_inputs)
             (directory / "compile.log").write_text(compiled.stdout + compiled.stderr)
             if result is not None:
                 (directory / "run.log").write_text(result.stdout + result.stderr)

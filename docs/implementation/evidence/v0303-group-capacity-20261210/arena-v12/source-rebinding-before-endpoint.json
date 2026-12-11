@@ -1,0 +1,58 @@
+{
+  "kind": "SOURCE_REBINDING_ONLY",
+  "source_count": 93,
+  "source_bytes_unchanged_during_rebinding": true,
+  "changed_sources": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": {
+      "previous_sha256": "b6ba3defaa5ef98ca3f1d59f9fc8bffd1123469f4d42279c8268147dd2a8d0fe",
+      "sha256": "7ea5a318e4ee4ba9fa0d25afbfe51dfe02ac7c8e18d550f17f639d8673e72b15"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+      "previous_sha256": "96f0bef7011bef42f885dc81e4edc3a21a93df907d024e29b5635742e41a953b",
+      "sha256": "aa4fa7dbce53d1b58735c4596ca802fa114724265a307895d7ab8d936f02a342"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+      "previous_sha256": "cf4b0aacc2dcaa886b879f45d813ed6bace78855bfb58c9aaa58d354cb8cde3b",
+      "sha256": "f987a3e6ab950766f4e020536cebb051b818921486759f148351f7fba49bfdb9"
+    },
+    "ports/chromium/sandbox_profiles.json": {
+      "previous_sha256": "9227e65748e274c1308c4a63f41f06763f8e303907b4b6971c424ebb024cd876",
+      "sha256": "f6816faab0af9f9dd146d35863889a622adda7c913aef4324c79d87b4d8447b3"
+    },
+    "ports/chromium/upstream.lock.json": {
+      "previous_sha256": "7dd74ce83d11db8827455b23ed638a755f4fd9ed5db7e1ecc63aec87d99a822a",
+      "sha256": "ce68de82be9327422d65f8791779743d28034776d4c40762ddcbf4b20cb48309"
+    }
+  },
+  "added_sources": [],
+  "candidate_reference_updates": [
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json"
+  ],
+  "candidate_values_and_gate_states_unchanged": true,
+  "summary": {
+    "total": 38,
+    "candidate": 9,
+    "still_unbound": 29
+  },
+  "written_files": {
+    "ports/chromium/sandbox_profiles.json": "f6816faab0af9f9dd146d35863889a622adda7c913aef4324c79d87b4d8447b3",
+    "ports/chromium/upstream.lock.json": "ce68de82be9327422d65f8791779743d28034776d4c40762ddcbf4b20cb48309",
+    "ports/chromium/profile_binding_candidates.json": "0b073adf4552c13b6fbf37a1405a6686ce7523c175058627dc6ff633fc467eb0"
+  },
+  "normal_chromium": "NOT_RUN"
+}

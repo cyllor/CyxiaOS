@@ -1,9 +1,19 @@
 # Experimental native source-port adapter; ordinary upstream builds are unchanged.
 declare_args() {
   cyxia_native_runtime = false
+  # Separate signed, finite native owner experiment; no production admission.
+  cyxia_native_owner_trial = false
   # Label of the reviewed target RuntimeOwner/JitOwner provider. Empty is useful
   # for object compilation, but final linking then fails on the strong symbols.
   cyxia_native_provider = ""
+}
+
+if (cyxia_native_owner_trial) {
+  assert(cyxia_native_runtime, "Owner trial requires the native runtime adapter")
+  assert(cyxia_native_provider == "" ||
+         cyxia_native_provider == "//cyxia:native_owner",
+         "Owner trial cannot be combined with another provider")
+  cyxia_native_provider = "//cyxia:native_owner"
 }
 
 if (cyxia_native_runtime) {

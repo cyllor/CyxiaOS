@@ -46,6 +46,41 @@ pub struct DeploymentProfile {
 }
 
 impl DeploymentProfile {
+    /// Three ordinary AS headers share all sparse metadata. Fixed roots and
+    /// dynamic paths together consume the unchanged group total of 128 pages.
+    /// This finite structural profile does not qualify a browser workload.
+    pub const fn browser_group_capacity_trial_v3() -> Self {
+        let mut profile = Self::browser_capacity_trial_v2();
+        profile.revision = 3;
+        profile.vm.virtual_pages *= 3;
+        profile.vm.page_table_pages = 128;
+        profile
+    }
+    /// Finite 8 MiB page-state envelope, independently versioned from the
+    /// eight-page mechanism fixture. Not a measured Chromium workload or a
+    /// physical reservation; signed grants and real RAM still bound admission.
+    pub const fn browser_capacity_trial_v2() -> Self {
+        Self {
+            revision: 2,
+            vm: Limits {
+                virtual_pages: (256 << 30) / PAGE_SIZE,
+                committed_pages: 2048 + 8,
+                page_table_pages: 123,
+                // Sub-limit only: the native boot also charges all actual
+                // bytes to the unchanged 512 KiB KernelMetadata row.
+                metadata_bytes: 448 * 1024,
+            },
+            region_slots: 64,
+            sparse_pages: 2048,
+            receipt_slots: 128,
+            completion_receipts: 32,
+            transition_pages: 8,
+            backing_objects: 4,
+            mapping_references: 32,
+            required_reservation_bytes: 256 << 30,
+        }
+    }
+
     /// Explicit finite diagnostic configuration, not a Chromium workload claim.
     /// The caller still intersects its grants with these structural maxima.
     pub const fn bounded_trial_v1() -> Self {
@@ -90,7 +125,20 @@ impl BoundVmCapacity {
         profile: DeploymentProfile,
         actual_metadata_bytes: u64,
     ) -> Result<Self, Error> {
+        Self::bind_for_spaces(hardware, implementation, profile, actual_metadata_bytes, 1)
+    }
+
+    /// Hardware bounds each root; virtual responsibility is aggregated across
+    /// the explicitly admitted roots without multiplying physical supply.
+    pub fn bind_for_spaces(
+        hardware: HardwareCapabilities,
+        implementation: ImplementationLimits,
+        profile: DeploymentProfile,
+        actual_metadata_bytes: u64,
+        address_spaces: u16,
+    ) -> Result<Self, Error> {
         if !(13..=63).contains(&hardware.user_va_bits)
+            || !(1..=3).contains(&address_spaces)
             || hardware.page_bytes != PAGE_SIZE
             || hardware.pool_pages == 0
             || hardware.pool_pages.checked_mul(PAGE_SIZE).is_none()
@@ -130,7 +178,11 @@ impl BoundVmCapacity {
             || profile.mapping_references > implementation.mapping_references
             || profile.mapping_references < profile.backing_objects
             || actual_metadata_bytes > profile.vm.metadata_bytes
-            || profile.vm.virtual_pages > (1u64 << hardware.user_va_bits) / PAGE_SIZE
+            || profile.vm.virtual_pages
+                > ((1u64 << hardware.user_va_bits) / PAGE_SIZE)
+                    .checked_mul(u64::from(address_spaces))
+                    .ok_or(Error::Capacity)?
+            || profile.required_reservation_bytes > 1u64 << hardware.user_va_bits
             || profile.required_reservation_bytes / PAGE_SIZE > profile.vm.virtual_pages
             || profile
                 .vm
@@ -323,5 +375,79 @@ mod tests {
         let mut p = DeploymentProfile::bounded_trial_v1();
         p.required_reservation_bytes = 1376 << 30;
         assert_eq!(bind(p), Err(Error::Capacity));
+    }
+
+    #[test]
+    fn three_root_virtual_accounting_does_not_multiply_physical_supply() {
+        let profile = DeploymentProfile::browser_group_capacity_trial_v3();
+        let implementation = ImplementationLimits {
+            vm: profile.vm,
+            region_slots: profile.region_slots,
+            sparse_pages: profile.sparse_pages,
+            receipt_slots: profile.receipt_slots,
+            transition_pages: profile.transition_pages,
+            backing_objects: profile.backing_objects,
+            mapping_references: profile.mapping_references,
+        };
+        let hardware = HardwareCapabilities {
+            user_va_bits: 38,
+            page_bytes: PAGE_SIZE,
+            pool_pages: profile.vm.committed_pages + profile.vm.page_table_pages,
+        };
+        assert_eq!(
+            BoundVmCapacity::bind(hardware, implementation, profile, 1),
+            Err(Error::Capacity)
+        );
+        let bound =
+            BoundVmCapacity::bind_for_spaces(hardware, implementation, profile, 1, 3).unwrap();
+        assert_eq!(bound.vm_limits().virtual_pages, 3 * (256 << 30) / PAGE_SIZE);
+        assert_eq!(bound.vm_limits().committed_pages, 2056);
+        assert_eq!(bound.vm_limits().page_table_pages, 128);
+        assert_eq!(
+            BoundVmCapacity::bind_for_spaces(
+                HardwareCapabilities {
+                    pool_pages: hardware.pool_pages - 1,
+                    ..hardware
+                },
+                implementation,
+                profile,
+                1,
+                3
+            ),
+            Err(Error::Capacity)
+        );
+    }
+
+    #[test]
+    fn each_root_reservation_still_fits_real_hardware_width() {
+        let profile = DeploymentProfile::browser_group_capacity_trial_v3();
+        let implementation = ImplementationLimits {
+            vm: profile.vm,
+            region_slots: profile.region_slots,
+            sparse_pages: profile.sparse_pages,
+            receipt_slots: profile.receipt_slots,
+            transition_pages: profile.transition_pages,
+            backing_objects: profile.backing_objects,
+            mapping_references: profile.mapping_references,
+        };
+        let hardware = HardwareCapabilities {
+            user_va_bits: 38,
+            page_bytes: PAGE_SIZE,
+            pool_pages: 4096,
+        };
+        let wider = DeploymentProfile {
+            required_reservation_bytes: 512 << 30,
+            ..profile
+        };
+        assert_eq!(
+            BoundVmCapacity::bind_for_spaces(hardware, implementation, wider, 1, 3),
+            Err(Error::Capacity)
+        );
+        for count in [0, 4, u16::MAX] {
+            assert_eq!(
+                BoundVmCapacity::bind_for_spaces(hardware, implementation, profile, 1, count),
+                Err(Error::Invalid)
+            );
+        }
     }
 }

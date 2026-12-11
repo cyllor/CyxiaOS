@@ -1,0 +1,242 @@
+{
+  "event": "push",
+  "case": "runtime-arena",
+  "artifact_id": 16421946548,
+  "status": "FAIL",
+  "error": "protected Linux process did not retire before the capture deadline",
+  "diagnostic": {
+    "vm_stage": 1,
+    "vm_result": 2,
+    "reserved_ns": 2000000,
+    "actual_ns": 868317,
+    "finished_ns": 13450966144,
+    "settled": 1,
+    "setup_ns": 0,
+    "before_settle_ns": 868317,
+    "continued": 0
+  },
+  "last_report": {
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 1,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 0,
+    "faults": 0,
+    "pending_resumes": 0,
+    "exit_code": 18446744073709551615,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 0
+  },
+  "native_observations": {
+    "runtime_admission_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+    },
+    "runtime_wait": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 256,
+      "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+      "atomic_snapshot": false
+    }
+  },
+  "terminal_observation_capture_errors": {
+    "cpu_0": "QMP capture deadline",
+    "cpu_1": "QMP capture deadline",
+    "cpu_2": "QMP capture deadline",
+    "cpu_3": "QMP capture deadline",
+    "stop": "QMP capture deadline"
+  },
+  "reports": {
+    "diagnostic.bin": {
+      "raw_sha256": "b874980686ae9d13338a6cc9e89a6637b91c9fc19432f45489a8c3abe4311f01",
+      "fields": {
+        "vm_stage": 1,
+        "vm_result": 2,
+        "reserved_ns": 2000000,
+        "actual_ns": 868317,
+        "finished_ns": 13450966144,
+        "settled": 1,
+        "setup_ns": 0,
+        "before_settle_ns": 868317,
+        "continued": 0
+      }
+    },
+    "native-arena.bin": {
+      "raw_sha256": "18dc7cc6c14746c36a58e2fe9f2a60c1870b00268a896b266084199a074fb673",
+      "fields": {
+        "magic": 4853007111044812337,
+        "version": 1,
+        "published_processes": 2,
+        "peak_live_at_actual_role_entry": 2,
+        "entered_roles": 3,
+        "retired_roles": 0,
+        "browser_pid": 258,
+        "zygote_pid": 288,
+        "renderer_pid": 0,
+        "browser_root": 1081552896,
+        "zygote_root": 1168117760,
+        "renderer_root": 0,
+        "successful_waits": 0,
+        "exit_error_or": 0,
+        "retired_processes": 0,
+        "epoch": 1
+      }
+    },
+    "native-runtime-admission-diagnostic.bin": {
+      "raw_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "fields": {
+        "magic": 0,
+        "request_id": 0,
+        "actor_id": 0,
+        "actor_generation": 0,
+        "stage": 0,
+        "error_domain": 0,
+        "raw_error": 0,
+        "custody_mask": 0,
+        "at_ns": 0
+      }
+    },
+    "native-runtime-wait-diagnostic.bin": {
+      "raw_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "fields": {
+        "magic": 0,
+        "version": 0,
+        "sequence_begin": 0,
+        "valid_mask": 0,
+        "stage": 0,
+        "wait_serial": 0,
+        "terminal_actor": 0,
+        "terminal_generation": 0,
+        "terminal_code": 0,
+        "terminal_at_ns": 0,
+        "wait_actor": 0,
+        "wait_generation": 0,
+        "expected_child": 0,
+        "expected_child_generation": 0,
+        "requested_pid": 0,
+        "status_pointer": 0,
+        "options": 0,
+        "immediate_kind": 0,
+        "immediate_value": 0,
+        "probe_stage": 0,
+        "probe_kind": 0,
+        "probe_errno": 0,
+        "wake_value": 0,
+        "delivered_value": 0,
+        "delivered_actor": 0,
+        "delivered_generation": 0,
+        "delivered_status_pointer": 0,
+        "copies_completed": 0,
+        "copy_retry_errno": 0,
+        "copy_retained": 0,
+        "copy_permanent_errno": 0,
+        "sequence_end": 0
+      }
+    },
+    "native-runtime.bin": {
+      "raw_sha256": "d7f1b496e134e58aaad31350a8ee85df649cc710a4e03704f2abb003233452c2",
+      "fields": {
+        "magic": 4853007184110179377,
+        "version": 1,
+        "state": 1,
+        "launches": 1,
+        "clones": 0,
+        "execs": 0,
+        "child_entries": 0,
+        "futex_waits": 0,
+        "futex_woken": 0,
+        "bytes_read": 0,
+        "bytes_written": 0,
+        "retired_children": 0,
+        "live_ofd_refs": 0,
+        "pending_waits": 0,
+        "clear_tid_stores": 0,
+        "identity_rejects": 0
+      }
+    },
+    "report-latest.bin": {
+      "raw_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "fields": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 1,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      }
+    },
+    "report.bin": {
+      "raw_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "fields": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 1,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      }
+    },
+    "unmap-diagnostic.bin": {
+      "raw_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "fields": {
+        "magic": 0,
+        "version": 0,
+        "request_id": 0,
+        "fence": 0,
+        "owner_id": 0,
+        "owner_generation": 0,
+        "frame_owner_slot": 0,
+        "frame_owner_generation": 0,
+        "root_pa": 0,
+        "asid": 0,
+        "asid_generation": 0,
+        "executing_cpu": 0,
+        "executing_cpu_generation": 0,
+        "context_matches_owner": 0,
+        "seen_mask": 0,
+        "pending_mask_before": 0,
+        "target_generation_0": 0,
+        "target_generation_1": 0,
+        "target_generation_2": 0,
+        "target_generation_3": 0,
+        "first_page": 0,
+        "end_page": 0,
+        "data_retired_at_entry": 0,
+        "observed_turns": 0,
+        "last_phase": 0,
+        "completed_data_pages": 0,
+        "pending_mask_after": 0,
+        "data_retired_at_exit": 0,
+        "start_cpu_ticks": 0,
+        "ack_ns": 0,
+        "verify_ns": 0,
+        "data_ns": 0,
+        "prune_ns": 0,
+        "backing_ns": 0,
+        "finalize_ns": 0,
+        "exit_ns": 0,
+        "return_state": 0,
+        "counter_regressed": 0,
+        "selected_turn": 0,
+        "remaining_pages": 0
+      }
+    }
+  }
+}

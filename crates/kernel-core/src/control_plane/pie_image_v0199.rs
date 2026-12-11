@@ -10,6 +10,10 @@ use super::Error;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "v0303-native-owner-trial")]
+pub mod native_dynamic;
+#[cfg(feature = "v0303-native-owner-trial")]
+pub mod native_static;
 pub mod placement;
 
 pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
@@ -131,6 +135,8 @@ pub struct PieImage<'a> {
     pub load_count: usize,
     pub relro: Option<(u64, u64)>,
     pub has_executable_stack: bool,
+    #[cfg(feature = "v0303-native-owner-trial")]
+    native_static: Option<native_static::Metadata>,
 }
 
 /// A build-controlled sidecar entry; the type and symbol index are checked,
@@ -155,7 +161,17 @@ impl<'a> PieImage<'a> {
     pub fn parse_verified_checkpointed(
         bytes: &'a [u8],
         expected_manifest_sha256: [u8; 32],
+        checkpoint: impl FnMut(),
+    ) -> Result<Self, Error> {
+        Self::parse_verified_policy(bytes, expected_manifest_sha256, checkpoint, false, false)
+    }
+
+    fn parse_verified_policy(
+        bytes: &'a [u8],
+        expected_manifest_sha256: [u8; 32],
         mut checkpoint: impl FnMut(),
+        native_static: bool,
+        native_dynamic: bool,
     ) -> Result<Self, Error> {
         if bytes.len() < 64
             || bytes.len() > MAX_IMAGE_BYTES
@@ -277,7 +293,14 @@ impl<'a> PieImage<'a> {
                         return Err(Error::Invalid);
                     }
                 }
-                // PT_DYNAMIC, PT_INTERP and unknown loaders are not supported.
+                // Only the separate signed native-owner execution model may
+                // consume a TLS template. It validates this header against
+                // all LOADs before returning the parsed object.
+                7 if native_static && cfg!(feature = "v0303-native-owner-trial") => (),
+                // PT_DYNAMIC is interpreted only by the separately signed
+                // in-image dynamic model, after every LOAD is validated.
+                2 if native_dynamic && cfg!(feature = "v0303-native-owner-trial") => (),
+                // PT_INTERP and unknown loaders are not supported here.
                 _ => return Err(Error::Denied),
             }
         }
@@ -319,6 +342,8 @@ impl<'a> PieImage<'a> {
             load_count: count,
             relro,
             has_executable_stack: false,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            native_static: None,
         })
     }
 

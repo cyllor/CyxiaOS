@@ -1,0 +1,25 @@
+{
+  "scope": "production launch prefix, full owner_launch/resume_native_owner, native_owner_call pending prefix; explicit counted construction/admission seams",
+  "python_cases": 1,
+  "rust_cases": 5,
+  "negative_control_cases": 1,
+  "source_inputs": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "59e97c6c9b7598dda54134a4225fa24cac575067bb950b1995d169aba4f34164",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": "2a3f9b693376657cc336475403dd9ddf26c8addce1a99ba059684e555f6a14cc",
+    "crates/arch-aarch64/src/user.rs": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef",
+    "tests/host/test_native_owner_launch_custody.py": "ef69616f59d8921917f815f1c94e32cec17caf058e45a16adcf15aca3c2084d5",
+    "tests/host/test_chromium_native_vm.py": "ca3440d1dc8a0bd5f8264821ad9df4ff25122dc6d2a937272aa5a16107cb2c81"
+  },
+  "runs": {
+    "fixed": {
+      "exit_code": 0,
+      "generated_source_sha256": "c46d4939237ae81c0463fba9cf3cd70b8737500cf09d906851b4715aa7f1d34c",
+      "expected_outcome": "PASS"
+    },
+    "old-guard-negative-control": {
+      "exit_code": 101,
+      "generated_source_sha256": "f82f2f98ba560301a072f4f12e41c9dea9f10df5e3fb2a24a6763d1d8bd5ffb0",
+      "expected_outcome": "FAIL: old guard completes the caller instead of retaining its request"
+    }
+  }
+}

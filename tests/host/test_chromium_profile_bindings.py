@@ -128,6 +128,13 @@ class RealArtifactTests(unittest.TestCase):
         self.assertEqual(self.doc["runtime_validation"], "NOT_RUN")
         self.assertTrue(self.doc["frozen_design_package_untouched"])
 
+    def test_default_capacity_is_separate_from_the_expanded_trial(self):
+        constants = tool.rust_constants(ROOT)
+        self.assertEqual(constants["metadata_bytes"], 64 * 1024)
+        self.assertEqual(constants["region_slots"], 16)
+        self.assertEqual(constants["receipts"], 64)
+        self.assertEqual(constants["sparse_pages"], 8)
+
     def test_denominator_matches_frozen_plan(self):
         plan = json.loads((ROOT / tool.FROZEN_PLAN).read_text(encoding="utf-8"))
         cases = [c for g in plan["test_groups"] for c in g["cases"]]
@@ -247,6 +254,56 @@ class NegativeFixtureTests(unittest.TestCase):
         target = self.fixture.root / tool.LOCK
         target.write_bytes(target.read_bytes() + b"\n")
         self.fixture.expect_error("stale evidence")
+
+    def test_default_capacity_source_drift_rejected(self):
+        target = self.fixture.root / tool.VM_CAPACITY
+        target.write_bytes(target.read_bytes() + b"\n")
+        self.fixture.expect_error("stale evidence")
+
+    def test_default_capacity_source_binding_is_required(self):
+        entry = self.fixture.binding("budget.physical_commit_and_metadata")
+        entry["evidence_refs"] = [ref for ref in entry["evidence_refs"]
+                                  if ref["path"] != tool.VM_CAPACITY]
+        self.fixture.expect_error("default capacity source")
+
+    def test_expanded_default_selector_cannot_inherit_old_capacity(self):
+        target = self.fixture.root / tool.TASK_VM
+        original = target.read_text(encoding="utf-8")
+        changed = original.replace("DeploymentProfile::bounded_trial_v1()",
+                                   "DeploymentProfile::browser_capacity_trial_v2()")
+        self.assertNotEqual(original, changed)
+        target.write_text(changed, encoding="utf-8")
+        for entry in self.fixture.doc["bindings"].values():
+            for ref in entry["evidence_refs"]:
+                if ref["path"] == tool.TASK_VM:
+                    ref["sha256"] = tool.sha256_file(target)
+        self.fixture.expect_error("CAPACITY_PROFILE default selector")
+
+    def test_rebound_default_capacity_change_cannot_inherit_old_candidate(self):
+        target = self.fixture.root / tool.VM_CAPACITY
+        original = target.read_text(encoding="utf-8")
+        prefix, body = original.split("pub const fn bounded_trial_v1()", 1)
+        changed = body.replace("metadata_bytes: 64 * 1024,", "metadata_bytes: 65 * 1024,", 1)
+        self.assertNotEqual(body, changed)
+        target.write_text(prefix + "pub const fn bounded_trial_v1()" + changed, encoding="utf-8")
+        for entry in self.fixture.doc["bindings"].values():
+            for ref in entry["evidence_refs"]:
+                if ref["path"] == tool.VM_CAPACITY:
+                    ref["sha256"] = tool.sha256_file(target)
+        self.fixture.expect_error("metadata_bytes mismatch")
+
+    def test_arena_default_selector_cannot_inherit_old_capacity(self):
+        target = self.fixture.root / tool.TASK_VM
+        original = target.read_text(encoding="utf-8")
+        changed = original.replace("DeploymentProfile::bounded_trial_v1()",
+                                   "DeploymentProfile::browser_group_capacity_trial_v3()")
+        self.assertNotEqual(original, changed)
+        target.write_text(changed, encoding="utf-8")
+        for entry in self.fixture.doc["bindings"].values():
+            for ref in entry["evidence_refs"]:
+                if ref["path"] == tool.TASK_VM:
+                    ref["sha256"] = tool.sha256_file(target)
+        self.fixture.expect_error("CAPACITY_PROFILE default selector")
 
     def test_frozen_profile_drift_rejected(self):
         target = self.fixture.root / tool.FROZEN_PROFILE

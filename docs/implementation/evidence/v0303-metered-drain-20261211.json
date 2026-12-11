@@ -1,0 +1,865 @@
+{
+  "schema": "metered-drain-composition-evidence-draft-v1",
+  "status": "HOST_PASS_SINGLE_LOCAL_NATIVE_PASS",
+  "commit": "ff650d93dc5ad0252a00601ea5fc89890adaaf95",
+  "tree": "ea5d8ec5c2c5a9453a956e4de03feaccac02c380",
+  "base_published_commit": "d300226f2fa6911b6ab9419cfc32e3fedc8a3758",
+  "final_host_gate": {
+    "head": "ff650d93dc5ad0252a00601ea5fc89890adaaf95",
+    "tree": "ea5d8ec5c2c5a9453a956e4de03feaccac02c380",
+    "native_module_count": 55,
+    "jobs": [
+      {
+        "name": "native-methods",
+        "exit_code": 0,
+        "seconds": 105.90823941300187,
+        "log_sha256": "5b2f236387cad319489bbf92f3c9f0e9e81206edb7b8f477f374b8622842389d"
+      },
+      {
+        "name": "foundation-source",
+        "exit_code": 0,
+        "seconds": 0.5280066650011577,
+        "log_sha256": "b15889b129bd0132ea1887f6ba845926943586c4a8da044ebcec22a75b87ba49"
+      },
+      {
+        "name": "driver-library",
+        "exit_code": 0,
+        "seconds": 5.067142754000088,
+        "log_sha256": "fa5f56a2f01a3ed455c17e5e806a62969fac65428bab5b5879c9f3e27f108efe"
+      },
+      {
+        "name": "cdcf-provenance",
+        "exit_code": 0,
+        "seconds": 1.1423993110001902,
+        "log_sha256": "dd718c8a02f3c7cf9ae09699eb0b255dab520be84805f8640d6f9780947a689d"
+      },
+      {
+        "name": "source-binding",
+        "exit_code": 0,
+        "seconds": 1.5521353659969463,
+        "log_sha256": "4f58b60accedac846a8c281e593ff69121c558244cf57d51a1622169062b540d"
+      },
+      {
+        "name": "rustfmt",
+        "exit_code": 0,
+        "seconds": 4.3276712209990364,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "head_after": "ff650d93dc5ad0252a00601ea5fc89890adaaf95",
+    "tree_after": "ea5d8ec5c2c5a9453a956e4de03feaccac02c380",
+    "tracked_status_after": "",
+    "source_unchanged": true,
+    "pass": true,
+    "gate_counts": {
+      "native_python": 279,
+      "foundation_preparation_python": 130,
+      "driver_library_rust": 168,
+      "cdcf_python": 22,
+      "binding_python": 119,
+      "rustfmt": "PASS"
+    },
+    "counting_scope": "Individual existing gates; overlapping Python suites and embedded Rust tests are not added into a cumulative total.",
+    "receipt_sha256": "a3cc3a6bd30bf5f059d19fb2ca50e5ddb8fb41b3db5eae7e5df22bf72e68c515"
+  },
+  "new_native_attempt": {
+    "kind": "EXACT_SOURCE_LOCAL_SIGNED_ARENA_READ_ONLY_AUDIT",
+    "status": "FINAL",
+    "audit_only_no_guest_build_test_or_retry": true,
+    "native_attempts": 1,
+    "case": "runtime-arena",
+    "source_commit": "ff650d93dc5ad0252a00601ea5fc89890adaaf95",
+    "source_tree": "ea5d8ec5c2c5a9453a956e4de03feaccac02c380",
+    "source_manifest_sha256": "b0efea62cedddd66e6ae06aabb62fe714c4ea1a03857138fa31c0ec9186be213",
+    "source_input_count": 3345,
+    "frozen_source_root": "/workspace/scratch/fc9744fc8e8c/worktrees/budget-continuation-local-runtime-arena-ff650d93dc5a",
+    "stages": [
+      {
+        "label": "prepare",
+        "status": "PASS",
+        "returncode": 0
+      },
+      {
+        "label": "unsigned-build",
+        "status": "PASS",
+        "returncode": 0
+      },
+      {
+        "label": "sign-lifecycle",
+        "status": "PASS",
+        "returncode": 0
+      },
+      {
+        "label": "signed-build",
+        "status": "PASS",
+        "returncode": 0
+      },
+      {
+        "label": "guest",
+        "status": "PASS",
+        "returncode": 0
+      },
+      {
+        "label": "recheck-report",
+        "status": "PASS",
+        "returncode": 0
+      }
+    ],
+    "guest_status": "PASS",
+    "guest_execution": true,
+    "duration_seconds": 113.2371003670014,
+    "guest_timeout_seconds": 60,
+    "signed_elf_sha256": "e4cff1f5854ccdb3f58aa8672ba96358e4d86ac31a458559ed9fd7b13735445a",
+    "compiled_metadata": {
+      "symbol": {
+        "va": 18446743799911298648,
+        "pa": 1079653976,
+        "size": 32
+      },
+      "file_offset": 1586776,
+      "report_sha256": "8ae2d1feada624004588d581c2afddcfa6cf415694173392171430944138db79",
+      "report_hex": "314154454d585943010000000000000043d60700000000000000080000000000",
+      "compiled_charge_bytes": 513603,
+      "limit_bytes": 524288,
+      "headroom_bytes": 10685,
+      "kernel_sha256": "e4cff1f5854ccdb3f58aa8672ba96358e4d86ac31a458559ed9fd7b13735445a",
+      "kernel_bytes": 2871688
+    },
+    "all_checks": true,
+    "checks": {
+      "source_commit_tree": true,
+      "tracked_clean": true,
+      "source_input_set_and_all_hashes": true,
+      "retained_and_independent_manifest_sha": true,
+      "helper_before": true,
+      "helper_after": true,
+      "driver_postcheck": true,
+      "six_stages_all_pass": true,
+      "executed_guest_pass": true,
+      "run_hash": true,
+      "signed_kernel_hash": true,
+      "tool_binaries_after": {
+        "/workspace/scratch/fc9744fc8e8c/toolchain/qemu-source/build/qemu-system-aarch64": true,
+        "/workspace/scratch/fc9744fc8e8c/toolchain/native-clang/bin/clang": true,
+        "/workspace/scratch/fc9744fc8e8c/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc": true,
+        "/workspace/scratch/fc9744fc8e8c/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo": true
+      },
+      "qemu_identity": true,
+      "public_fixture_signatures_and_elf_bindings": true,
+      "lifecycle_signature": true,
+      "lifecycle_message_binding": true,
+      "raw_protected_report_equals_driver": true,
+      "raw_protected_fields_equal_run_last_report": true,
+      "raw_extra_reports_equal_driver": true,
+      "raw_observations_equal_receipts": true,
+      "original_timeout_and_judge": true,
+      "serial_binary_hash": true,
+      "uart_transport_complete": true,
+      "uart_tail": true,
+      "no_guest_error_or_terminal_failure": true,
+      "scope_unchanged": true,
+      "qmp_bytes_hash_and_no_drops": true,
+      "actual_metadata_bytes": true,
+      "frozen_verifier_dependency_hashes": true,
+      "post_audit_source_inputs_unchanged": true,
+      "post_audit_tracked_clean": true
+    },
+    "verifier_dependency_checks": {
+      "tools/linux_process_native_ci.py": true,
+      "tools/chromium_runtime_closure.py": true,
+      "tools/chromium_sdk.py": true,
+      "tools/chromium_debian_runtime.py": true,
+      "tools/chromium_cxx.py": true,
+      "tools/elf64.py": true,
+      "tools/test_v020_signed_scratch_vector.py": true,
+      "tools/verify_ed25519.py": true,
+      "tools/native_owner_runtime_fixture.py": true,
+      "tools/native_owner_static_image.py": true,
+      "tools/native_owner_dynamic_image.py": true,
+      "tools/native_owner_provider_fixture.py": true,
+      "tools/package_v020_file_volume.py": true,
+      "tools/v020_snapshot_envelopes.py": true,
+      "tools/v020_g1_genesis.py": true,
+      "tools/v020_task_vm_fixture.py": true,
+      "tools/v0303_linux_process_fixture.py": true,
+      "tools/native_owner_native_ci.py": true,
+      "tools/native_owner_arena_fixture.py": true
+    },
+    "protected_report": {
+      "status": "PASS",
+      "magic": 4853007158256747313,
+      "version": 1,
+      "state": 4,
+      "task_id": 258,
+      "generation": 1,
+      "syscalls": 0,
+      "faults": 0,
+      "pending_resumes": 0,
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "request_id": 0
+    },
+    "native_reports": {
+      "arena": {
+        "status": "PASS",
+        "magic": 4853007111044812337,
+        "version": 1,
+        "published_processes": 3,
+        "peak_live_at_actual_role_entry": 3,
+        "entered_roles": 7,
+        "retired_roles": 7,
+        "browser_pid": 258,
+        "zygote_pid": 288,
+        "renderer_pid": 289,
+        "browser_root": 1081581568,
+        "zygote_root": 1168117760,
+        "renderer_root": 1168252928,
+        "successful_waits": 2,
+        "exit_error_or": 0,
+        "retired_processes": 3,
+        "epoch": 1
+      },
+      "runtime": {
+        "status": "PASS",
+        "magic": 4853007184110179377,
+        "version": 1,
+        "state": 4,
+        "launches": 2,
+        "clones": 0,
+        "execs": 0,
+        "child_entries": 0,
+        "futex_waits": 0,
+        "futex_woken": 0,
+        "bytes_read": 1,
+        "bytes_written": 1,
+        "retired_children": 0,
+        "live_ofd_refs": 0,
+        "pending_waits": 0,
+        "clear_tid_stores": 0,
+        "identity_rejects": 0
+      }
+    },
+    "native_observations": {
+      "runtime_admission_last_error": {
+        "recorded": true,
+        "authoritative": false,
+        "static_bytes": 72,
+        "selection": "LAST_RUNTIME_ADMISSION_ERROR",
+        "magic": 4853007110810448177,
+        "request_id": 3,
+        "actor_id": 258,
+        "actor_generation": 1,
+        "stage": 512,
+        "error_domain": 4,
+        "raw_error": 5,
+        "custody_mask": 0,
+        "at_ns": 29841948800,
+        "stage_name": "arena_root_prepare",
+        "error_domain_name": "CYXIA_SECURITY_MEMORY_ERROR",
+        "custody": {
+          "pending": false,
+          "admission": false,
+          "receipt": false,
+          "private_child": false,
+          "released": false
+        },
+        "unknown_custody_bits": 0
+      },
+      "runtime_wait": {
+        "recorded": true,
+        "authoritative": false,
+        "static_bytes": 256,
+        "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+        "atomic_snapshot": false,
+        "raw_fields": {
+          "magic": 4853007205249143857,
+          "version": 1,
+          "sequence_begin": 30,
+          "valid_mask": 63,
+          "stage": 6,
+          "wait_serial": 2,
+          "terminal_actor": 258,
+          "terminal_generation": 1,
+          "terminal_code": 0,
+          "terminal_at_ns": 30287446192,
+          "wait_actor": 258,
+          "wait_generation": 1,
+          "expected_child": 288,
+          "expected_child_generation": 1,
+          "requested_pid": 288,
+          "status_pointer": 32744943636,
+          "options": 0,
+          "immediate_kind": 2,
+          "immediate_value": 0,
+          "probe_stage": 3,
+          "probe_kind": 1,
+          "probe_errno": 0,
+          "wake_value": 288,
+          "delivered_value": 288,
+          "delivered_actor": 258,
+          "delivered_generation": 1,
+          "delivered_status_pointer": 32744943636,
+          "copies_completed": 2,
+          "copy_retry_errno": 0,
+          "copy_retained": 0,
+          "copy_permanent_errno": 0,
+          "sequence_end": 30
+        },
+        "validity": {
+          "terminal": true,
+          "request": true,
+          "immediate": true,
+          "probe": true,
+          "wake": true,
+          "delivered": true
+        },
+        "unknown_valid_bits": 0,
+        "sequence_markers_match": true,
+        "stage_name": "child_terminal",
+        "terminal_matches_wait_child": false,
+        "delivery_matches_wait_request": true,
+        "child_terminal": {
+          "actor": 258,
+          "generation": 1,
+          "code": 0,
+          "at_ns": 30287446192
+        },
+        "wait_request": {
+          "serial": 2,
+          "actor": 258,
+          "generation": 1,
+          "expected_child": 288,
+          "expected_child_generation": 1,
+          "pid": 288,
+          "status_pointer": 32744943636,
+          "options": 0
+        },
+        "copyout_counts": {
+          "completed": 2,
+          "retry_linux_errno": 0,
+          "retained": 0,
+          "permanent_linux_errno": 0
+        },
+        "immediate": {
+          "kind": "pending",
+          "value": null,
+          "error_domain": "NONE"
+        },
+        "last_status_probe": {
+          "stage": "wake_copyout",
+          "kind": "completed",
+          "error_domain": "NONE",
+          "errno": null
+        },
+        "wake_result": 288,
+        "delivery": {
+          "actor": 258,
+          "generation": 1,
+          "status_pointer": 32744943636,
+          "value": 288
+        }
+      },
+      "arena_progress": {
+        "recorded": true,
+        "authoritative": false,
+        "atomic_snapshot": false,
+        "static_bytes": 584,
+        "selection": "LAST_OBSERVED_ARENA_CONTEXT_AND_CONSTRUCTOR",
+        "sequence": 590,
+        "last_context_slot": 0,
+        "last_context_generation": 1,
+        "at_ns": 30280248432,
+        "constructor_present": false,
+        "reserved_header": 0,
+        "contexts": [
+          {
+            "context_generation": 1,
+            "actor_id": 258,
+            "actor_generation": 1,
+            "process_slot": 0,
+            "process_generation": 1,
+            "context_phase": 4,
+            "process_phase": 4,
+            "flags": 1,
+            "wait_kind": 0,
+            "last_x8": 94,
+            "last_x19": 5,
+            "last_pc": 32744935924,
+            "last_esr": 1442840576,
+            "last_far": 0,
+            "fault_root": 0,
+            "at_ns": 30280248432,
+            "slot": 0,
+            "recorded": true,
+            "context_phase_name": "closing",
+            "process_phase_name": "closing",
+            "wait_name": "none",
+            "pending": {
+              "loaned": true,
+              "linux": false,
+              "exit": false,
+              "forced_exit": false,
+              "signal_resume": false,
+              "signal_stopped": false,
+              "native_owner": false,
+              "pipe_operation": false,
+              "wake_result": false
+            },
+            "unknown_flags": 0,
+            "fault_retained": false
+          },
+          {
+            "context_generation": 1,
+            "actor_id": 288,
+            "actor_generation": 1,
+            "process_slot": 1,
+            "process_generation": 1,
+            "context_phase": 4,
+            "process_phase": 4,
+            "flags": 1,
+            "wait_kind": 0,
+            "last_x8": 93,
+            "last_x19": 8,
+            "last_pc": 32744936376,
+            "last_esr": 1442840576,
+            "last_far": 137438957568,
+            "fault_root": 0,
+            "at_ns": 30271122864,
+            "slot": 1,
+            "recorded": true,
+            "context_phase_name": "closing",
+            "process_phase_name": "closing",
+            "wait_name": "none",
+            "pending": {
+              "loaned": true,
+              "linux": false,
+              "exit": false,
+              "forced_exit": false,
+              "signal_resume": false,
+              "signal_stopped": false,
+              "native_owner": false,
+              "pipe_operation": false,
+              "wake_result": false
+            },
+            "unknown_flags": 0,
+            "fault_retained": false
+          },
+          {
+            "context_generation": 1,
+            "actor_id": 289,
+            "actor_generation": 1,
+            "process_slot": 2,
+            "process_generation": 1,
+            "context_phase": 4,
+            "process_phase": 4,
+            "flags": 1,
+            "wait_kind": 0,
+            "last_x8": 93,
+            "last_x19": 11,
+            "last_pc": 32744936800,
+            "last_esr": 1442840576,
+            "last_far": 137438957568,
+            "fault_root": 0,
+            "at_ns": 30230086544,
+            "slot": 2,
+            "recorded": true,
+            "context_phase_name": "closing",
+            "process_phase_name": "closing",
+            "wait_name": "none",
+            "pending": {
+              "loaned": true,
+              "linux": false,
+              "exit": false,
+              "forced_exit": false,
+              "signal_resume": false,
+              "signal_stopped": false,
+              "native_owner": false,
+              "pipe_operation": false,
+              "wake_result": false
+            },
+            "unknown_flags": 0,
+            "fault_retained": false
+          }
+        ]
+      }
+    },
+    "uart_transport": {
+      "frames": 56,
+      "lost": 0,
+      "corrupt": 0,
+      "pending_bytes": 0
+    },
+    "uart_tail": [
+      "V020_SIGNED_RESIDENT_RECOVERY a=0 b=2156185 c=8000000",
+      "V0303_KERNEL_METADATA_CHARGE a=513603 b=524288 c=502651"
+    ],
+    "qmp_observer_summary": {
+      "authoritative": false,
+      "file": "qmp-host-timing.jsonl",
+      "kind": "summary",
+      "calls": 1174,
+      "recorded": 1174,
+      "dropped": 0,
+      "limit_reached": false,
+      "observer_error": null,
+      "bytes": 169656,
+      "sha256": "a989e158463ce906fbf178d40412d40d83455d283e629255f7b07824c13e6dfb"
+    },
+    "evidence": {
+      "summary.json": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/summary.json",
+        "bytes": 22747,
+        "sha256": "48260eadb26fcab9b7fe4587f207b8e3cfca4a2e7d49945a5a15c73a32f4ffd3"
+      },
+      "source-inputs.json": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/source-inputs.json",
+        "bytes": 386421,
+        "sha256": "b0efea62cedddd66e6ae06aabb62fe714c4ea1a03857138fa31c0ec9186be213"
+      },
+      "kernel.elf": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/kernel.elf",
+        "bytes": 2871688,
+        "sha256": "e4cff1f5854ccdb3f58aa8672ba96358e4d86ac31a458559ed9fd7b13735445a"
+      },
+      "lifecycle-message.bin": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/lifecycle-message.bin",
+        "bytes": 593,
+        "sha256": "3695305a4d791d8b8630540bbe9028995ff17cbd4bca9a27841d9283e70fdce8"
+      },
+      "fixture/prepare.json": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/fixture/prepare.json",
+        "bytes": 11455,
+        "sha256": "1601e4f08e4791e6a695dc5d634adc19644f95be4afd1f8947ac5d5751748163"
+      },
+      "fixture/lifecycle.json": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/fixture/lifecycle.json",
+        "bytes": 524,
+        "sha256": "fa0ec02790c418fdabd8f69a67a1fa13b8a079d7aeea9f2b514b479809bf421d"
+      },
+      "fixture/catalog/lifecycle-packages.sig": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/fixture/catalog/lifecycle-packages.sig",
+        "bytes": 64,
+        "sha256": "4869505e1043a980f5c6b8be58e57d1f9de68c0a1dfce104146ae43a62717c31"
+      },
+      "guest/run.json": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/guest/run.json",
+        "bytes": 19435,
+        "sha256": "a3d172d1b5f48e9eaacd7def32c9911f61bb08d72aef5f4c9b147241dc50cbde"
+      },
+      "guest/report.bin": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/guest/report.bin",
+        "bytes": 96,
+        "sha256": "1da138cf0e13a7dd076588b52d9cc32136c4e758a9da46c35df29d7d63800ad5"
+      },
+      "guest/native-arena.bin": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/guest/native-arena.bin",
+        "bytes": 128,
+        "sha256": "8571707c1e5c2083f6a9b504c3e542a0154dc1563379dd690f17ee3a2710ca06"
+      },
+      "guest/native-runtime.bin": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/guest/native-runtime.bin",
+        "bytes": 128,
+        "sha256": "61d989b79b7d26f050db1475b9d4ea1a856732a228383b7dfa60b4089c371331"
+      },
+      "guest/serial.bin": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/guest/serial.bin",
+        "bytes": 4013,
+        "sha256": "372792a3443c0d58d1baad2e3705f17329e1accb06c6244a062ea73b0d98daea"
+      },
+      "guest/serial.txt": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/guest/serial.txt",
+        "bytes": 2501,
+        "sha256": "edfca7b5ce6824cc009ecaa17ba75d349d1fc7b05cb65a448e89a0779a68150c"
+      },
+      "guest/qmp-host-timing.jsonl": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/guest/qmp-host-timing.jsonl",
+        "bytes": 169656,
+        "sha256": "a989e158463ce906fbf178d40412d40d83455d283e629255f7b07824c13e6dfb"
+      },
+      "guest/qmp.jsonl": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a/guest/qmp.jsonl",
+        "bytes": 313509,
+        "sha256": "a9202593802b703741579429af4e3d74c6c53c082f66ce70d95644af4e02ef69"
+      },
+      "helper_result.json": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a.result.json",
+        "bytes": 655,
+        "sha256": "a7f273e45fc46c57fe4fd133bdd48172ae0a8a226dc644724a286d15a9326515"
+      },
+      "helper_command.json": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a.command.json",
+        "bytes": 3049,
+        "sha256": "4daf4206384053191ce4763762ba740be8c40225a93b01b8b10b352b2b3d2c23"
+      },
+      "helper_console.log": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a.console.log",
+        "bytes": 22747,
+        "sha256": "48260eadb26fcab9b7fe4587f207b8e3cfca4a2e7d49945a5a15c73a32f4ffd3"
+      },
+      "helper_setup.log": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-ff650d93dc5a.setup.log",
+        "bytes": 1201,
+        "sha256": "4e472dc5417f6c5b02d3f02ef99b723954db1b763f067c3779a6922cc8652b12"
+      }
+    },
+    "independent_manifest": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/metered-drain-local-audit/ff650d93-independent-source-inputs.json",
+      "bytes": 386421,
+      "sha256": "b0efea62cedddd66e6ae06aabb62fe714c4ea1a03857138fa31c0ec9186be213"
+    },
+    "scope": {
+      "qualification": "FIXED_THREE_PROCESS_NATIVE_FIXTURE",
+      "content_shell": "NOT_RUN",
+      "normal_browser_proof": false,
+      "production_acceptance": false,
+      "forced_quarantine_paid_arena_recovery_proof": false,
+      "steady_state_or_repeatability_proof": false,
+      "d300_failures_superseded": false
+    },
+    "audit_comparison_note": "The raw run.last_report omits the derived status key; all12 original fields match the independently decoded report. The driver protected_report including status also matches.",
+    "limitations": [
+      "One local fixed Browser/Zygote/Renderer fixture success does not establish normal Chromium execution, repeatability or production acceptance.",
+      "The retained run does not establish forced quarantine-path execution; normal retirement and its final paid Recovery observation do not prove that exceptional path.",
+      "This single success does not erase d300 exact-source17PASS/3FAIL or uniquely attribute those failures to the later patch.",
+      "Optional QMP host timing has no shared Guest clock and does not establish causation."
+    ]
+  },
+  "components": {
+    "explicit_drain": {
+      "author_commit": "8c45da036114e3f239f64a5dbfd4b17ce747dc85",
+      "integration_commit": "7d5325fef6a8f43e02d1995691f07669dd4f2540",
+      "source_identity": "All seven reviewed files match ff650 byte-for-byte",
+      "local_receipts": {
+        "red_driver_rust": {
+          "compiled": true,
+          "expected_failures": 2
+        },
+        "red_scratch_rust": {
+          "compiled": true,
+          "expected_failures": 2
+        },
+        "green_driver_default": 46,
+        "green_driver_all_features": 46,
+        "green_host_python": 11,
+        "green_host_rust_executions": 26,
+        "aarch64_driver_check": "PASS_DRIVER_ONLY",
+        "fmt": "PASS"
+      },
+      "normal_checkpoints": 3,
+      "maximum_successful_checkpoints": 10,
+      "maximum_capacity_snapshots": 8,
+      "static_observer_bytes": 256,
+      "additional_static_charge_bytes": 0
+    },
+    "source_order_guard": {
+      "commit": "fafef207730830e9370504e514e57a67cf204db8",
+      "production_changes": false,
+      "source_test": "tools/test_v19_native_security_source.py",
+      "old_remote_failures": [
+        {
+          "run": 48676785751,
+          "job": 149616829499,
+          "tests": 129,
+          "failures": 1
+        },
+        {
+          "run": 48676795912,
+          "job": 149616867418,
+          "tests": 129,
+          "failures": 1
+        },
+        {
+          "run": 48676795679,
+          "job": 149616866678,
+          "tests": 187,
+          "failures": 1
+        }
+      ],
+      "cause": "The old source-order guard compared the ordinary role step to the first budget settlement in recover_one_role, now inside the earlier arena branch that returns. Scope each comparison to its actual control-flow branch.",
+      "local_exact_foundation_step_pass": 130,
+      "structural_negative_controls_rejected": 2,
+      "negative_control_parse_errors": 0,
+      "scope": "Source-order guards only; not a runtime or new composed pass"
+    },
+    "cdcf_rebind": {
+      "commit": "ff650d93dc5ad0252a00601ea5fc89890adaaf95",
+      "only_policy_field": "packages.cyxia-driver-virtio.inputs_sha256",
+      "before": "e80cac128c9c1b54bcad19ad117f4399eba92adedf8d1f08ec9a9b224b5d8b15",
+      "after": "6a0af1f3e570affc6df259384597458551a4939cfcc55d6db0c81dc0b7d43a45",
+      "changed_package_sources": {
+        "crates/driver-virtio/src/block/batched.rs": "42f537f9178162fb0a0a58bab9cadf7d1e8e896790b4aa3d30b6a499fa86e0d7",
+        "crates/driver-virtio/src/lib.rs": "08f854749d6669bab91f34b0f6fd2e0b6d17f7c2ed8a322e2ed9450cba323c9a"
+      },
+      "unchanged": [
+        "package set",
+        "dependencies",
+        "Cargo manifests",
+        "source path set",
+        "licensing",
+        "protection domain",
+        "profile",
+        "rejection checks"
+      ],
+      "source_manifest_accepted": true,
+      "runtime_acceptance": false
+    }
+  },
+  "current_reference_audit": {
+    "references": 203,
+    "stale": 0,
+    "explicit_chromium_binding_files_unchanged": true,
+    "containers": [
+      {
+        "path": "ports/chromium/profile_binding_candidates.json",
+        "sha256": "6b513281580cc5c01cdebe17d18986ede712c82037eaf87c2a37269a82af8528",
+        "current_file_references": 109,
+        "unchanged_from_d300": true
+      },
+      {
+        "path": "ports/chromium/sandbox_profiles.json",
+        "sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+        "current_file_references": 94,
+        "unchanged_from_d300": true
+      }
+    ],
+    "historical_records_excluded": 1,
+    "scope": "Current local file path/sha256 references; archival source_rebindings values are historical evidence, not live pins. No new qualification or complete-closure claim."
+  },
+  "limits": [
+    "Capacity snapshots are facts at the sampling point, not a configuration lease across callback renewal.",
+    "Driver error precedence and Checkpoint error identity/custody are preserved.",
+    "The original queue publication commit remains indivisible and unchanged.",
+    "Begin/poll implicit drain/flush_due paths and begin forced FLUSH are not newly metered internally.",
+    "No promise of a single MMIO latency bound, WCET, unique cause of the prior 5.651397ms interval, or native 8ms budget compliance.",
+    "No result from 772e or d300 is inherited as an ff650 host/Guest pass."
+  ],
+  "qualification": {
+    "promoted": false,
+    "candidate_count": 9,
+    "still_unbound_count": 29,
+    "normal_chromium_content_shell": "NOT_RUN",
+    "native_ready": false,
+    "production_acceptance": false
+  },
+  "source_identities": [
+    {
+      "path": "crates/driver-virtio/src/block/batched.rs",
+      "sha256": "42f537f9178162fb0a0a58bab9cadf7d1e8e896790b4aa3d30b6a499fa86e0d7",
+      "matches_reviewed_author_commit": true
+    },
+    {
+      "path": "crates/driver-virtio/src/lib.rs",
+      "sha256": "08f854749d6669bab91f34b0f6fd2e0b6d17f7c2ed8a322e2ed9450cba323c9a",
+      "matches_reviewed_author_commit": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/scratch_blk.rs",
+      "sha256": "8e8b91d97f663fff5d47c3a38595d99c46f73e2b70b01128185755c32d5f9e09",
+      "matches_reviewed_author_commit": true
+    },
+    {
+      "path": "kernel/src/platform/virt/virtio_platform.rs",
+      "sha256": "da485ab7ee247efd3269522ecac97bc768147daa155b6ac9b9b40d9a028722aa",
+      "matches_reviewed_author_commit": true
+    },
+    {
+      "path": "tests/host/test_scratch_block_metered.py",
+      "sha256": "0ebedefbc78dd7b99330aeed4cf0dff1af972ed3492484fc7d06308863a2623c",
+      "matches_reviewed_author_commit": true
+    },
+    {
+      "path": "tests/host/test_scratch_block_observation.py",
+      "sha256": "5a3a98b0d4891f49ff5a79c0bafbd7b55c492b7ba9c1d5ba5685e4463b61a91d",
+      "matches_reviewed_author_commit": true
+    },
+    {
+      "path": "tools/v0303_linux_process_fixture.py",
+      "sha256": "3a834f2e035c2f0cb4bcd562c9ec12d728703c92d4eb0d49e61da0a5cef2afc0",
+      "matches_reviewed_author_commit": true
+    },
+    {
+      "path": "tools/test_v19_native_security_source.py",
+      "sha256": "d786fca8ac89d980eea594ea650839efeb0bf8c7187b72ead1356c56b505c8e5"
+    },
+    {
+      "path": "kernel/build/cdcf-policy.json",
+      "sha256": "cbbb70cbbbe4aa6efb88080791f5e4afa80447df6ccff5483090ab75ffd1cf85"
+    }
+  ],
+  "evidence": [
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/metered-drain-772e/validation.json",
+      "sha256": "f3efe8c1905f93d95a7941c58f8aa47dd17c8ff86f06e6adb9cd1628e76fd91a"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/metered-drain-772e/source-hashes.json",
+      "sha256": "3749eee9b560658ee99cee9a0755a76d2e02ace4c3a5a3e74987d5afe95e618f"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/metered-drain-772e/review.md",
+      "sha256": "1a16a25e4002d739b28bf560a4bea0f9e026f7eeb569958e9c76297ca5789578"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/metered-drain-772e/red-driver.log",
+      "sha256": "21d2224c20167e0e9f0de9671f55d2f71475f01cdd00e7ec816ecb252266cc7a"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/metered-drain-772e/red-scratch.log",
+      "sha256": "1b3cfa5eb34e3dee2a4807de828c36515a4d9a78790857262aa8f57a2f2b5bd9"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/metered-drain-772e/green-final-driver.log",
+      "sha256": "e863a4a7e90f9a7ca0cc107648628994e3bcb9947e800ba71e18e1bdefbe3cc0"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/metered-drain-772e/green-final-all-feature-driver.log",
+      "sha256": "cc517e5396cfebc7acca423ba6b43105af4ee27a70e6e0bfaae4bed3e67ec2c7"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/metered-drain-772e/green-final-host.log",
+      "sha256": "718c41f06ccaff6fd7727d060aa659e1115e953880984cbb09ee9f7b7c71f16f"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/recovery-source-order-d300/reviewed-receipt.json",
+      "sha256": "5ba7aef24c5a946ff52c0296eee6cf9a7d19dab199ce86a53dcb7b9aeda4c91c"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/recovery-source-order-d300/red.json",
+      "sha256": "ea4786a86a15c459f96755025cc9575ed4b418c2e9178f9046962386f67d1772"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/recovery-source-order-d300/green-foundation-source.json",
+      "sha256": "e22fb604171647668436bfbe09aaea1398cbeac8419e7896e941918c0c8a8554"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/recovery-source-order-d300/mutants.json",
+      "sha256": "206a09738a0e8446d04dda449e7f532d79a88b238fdf214d38168c0d44e9c8f1"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/cdcf-drain-reviewed-rebind/reviewed-rebind.json",
+      "sha256": "fe52525fc039fd12e24675cc81ca56977e204df4dc5d525756a15cf69a7c7aa7"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/cdcf-drain-reviewed-rebind/before-rebind-refusal.log",
+      "sha256": "7269b2cd986e402b5c2000b29689384c31f306060ae60ad418264ba8747cb01a"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/cdcf-drain-reviewed-rebind/after-rebind-manifest.json",
+      "sha256": "9a15f0f2655db75f3e18893ac95e3667f4ca91fc30229c1835b4d859fa7a3b90"
+    },
+    {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/metered-drain-report-draft/binding-reference-audit.json",
+      "sha256": "17fd384f2ab0e46f22949646359e8fd17d0c6cccfc01ababa20488881a8ecec0"
+    }
+  ],
+  "new_native_audit_receipt_sha256": "48a55aef8d7b83292f261142b76bfd607c52f0f926efddd7e73562c5cb7556c3",
+  "remote_validation": {
+    "published_commit": "d300226f2fa6911b6ab9419cfc32e3fedc8a3758",
+    "guest_pass": 17,
+    "guest_fail": 3,
+    "guest_not_run": 0,
+    "local_ff650_remote_matrices": "NOT_RUN",
+    "scope": "d300 does not contain this drain or source-order follow-up; its results are retained separately."
+  }
+}

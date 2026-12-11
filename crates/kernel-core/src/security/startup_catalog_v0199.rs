@@ -18,6 +18,8 @@ pub mod file_volume;
 mod lifecycle_packages;
 #[cfg(feature = "v0303-linux-process-trial")]
 mod linux_process;
+#[cfg(feature = "v0303-native-owner-trial")]
+pub mod native_owner;
 mod profile;
 pub mod role_services;
 pub mod snapshot_authority;
@@ -28,6 +30,8 @@ pub use lifecycle_packages::LifecyclePackageDigest;
 use lifecycle_packages::lifecycle_package_message;
 #[cfg(feature = "v0303-linux-process-trial")]
 pub use linux_process::{LINUX_PROCESS_SIGNATURE_LABEL, VerifiedLinuxPackage};
+#[cfg(feature = "v0303-native-owner-trial")]
+pub use native_owner::VerifiedNativeOwnerRuntime;
 pub use profile::{
     FILE_ALLOC_GROUP_PER_SECOND, FILE_FSYNC_TASK_PER_SECOND, FILE_RETIRE_GROUP_PER_SECOND,
     PAGE_TABLE_PAGES_PER_GROUP,
@@ -169,6 +173,10 @@ fn verify_startup_signature(
 #[cfg(all(test, feature = "v0303-linux-process-trial"))]
 #[path = "startup_catalog_v0199/linux_process_tests.rs"]
 mod linux_process_tests;
+
+#[cfg(all(test, feature = "v0303-native-owner-trial"))]
+#[path = "startup_catalog_v0199/native_owner_tests.rs"]
+mod native_owner_tests;
 
 #[cfg(test)]
 mod tests {

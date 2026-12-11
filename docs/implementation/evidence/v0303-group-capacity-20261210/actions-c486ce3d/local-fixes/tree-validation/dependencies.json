@@ -1,0 +1,42 @@
+{
+  "cargo_command": [
+    "/workspace/scratch/9091a09814a8/toolchain/bin/cargo",
+    "build",
+    "--config",
+    "profile.dev.panic=\"unwind\"",
+    "--locked",
+    "--offline",
+    "--lib",
+    "-p",
+    "cyxia-kernel-core",
+    "-p",
+    "cyxia-arch-aarch64",
+    "-p",
+    "cyxia-platform-virt",
+    "--features",
+    "cyxia-kernel-core/v0302-candidate,cyxia-platform-virt/prototype-memory",
+    "--message-format=json"
+  ],
+  "cargo_exit": 0,
+  "rustc": "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+  "rustc_vV": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2\n",
+  "rustc_vV_exit": 0,
+  "rlibs": {
+    "cyxia_contracts": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/target/debug/deps/libcyxia_contracts-d448cdc8eeafc74b.rlib",
+      "sha256": "ebd2dc9952d97fd8b7780e2d639084fe4d5d9df3bddcd8a7c4d07bf41750474b"
+    },
+    "cyxia_arch_aarch64": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/target/debug/deps/libcyxia_arch_aarch64-09f2225531b4df8f.rlib",
+      "sha256": "5edda03a468e804dd9b268e13a4bb29f2eb9470f868ce3376cb777d8d25f5d09"
+    },
+    "cyxia_platform_virt": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/target/debug/deps/libcyxia_platform_virt-771629f2a9720c75.rlib",
+      "sha256": "cb298f57a6da2dfcdfeeb4bbbf3b783dc163aa0919b77433a73035cce046dbbc"
+    },
+    "cyxia_kernel_core": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/target/debug/deps/libcyxia_kernel_core-5380b217dca4cc9d.rlib",
+      "sha256": "33c884de23f0b7afb02af3994d2a24591e36107cfef50ca467526e85ec8d51d1"
+    }
+  }
+}

@@ -8,7 +8,7 @@ pub enum PlatformError { Invalid }
 // ACTUAL_CPU_TARGETS
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Event { Enable(usize, u32), Send(usize, u8, u8), Invalidate(usize, u16) }
+enum Event { Enable(usize, u32), Send(usize, u8, u8), Invalidate(usize, u16), InstructionSync(usize) }
 static EVENTS: std::sync::Mutex<Vec<Event>> = std::sync::Mutex::new(Vec::new());
 static SEND_FAIL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 pub struct Gic;
@@ -61,6 +61,9 @@ mod native {
     }
     mod task_services {
         use super::*;
+        fn host_instruction_sync() {
+            crate::EVENTS.lock().unwrap().push(crate::Event::InstructionSync(cpu_slot()));
+        }
         // ACTUAL_NATIVE_OWNER
         // ACTUAL_NATIVE_TLB
         #[test]
@@ -148,6 +151,19 @@ mod native {
             tlb_requests::start(first_binding, 7, [0; 4]).unwrap();
             tlb_requests::service_current(); tlb_requests::finish(first_binding, 7).unwrap();
             assert_eq!(crate::EVENTS.lock().unwrap().len(), before, "never executed address space has no invented CPU target");
+            crate::EVENTS.lock().unwrap().clear();
+            tlb_requests::start_code(first_binding, 8, targets).unwrap();
+            assert_eq!(tlb_requests::start(first_binding, 8, targets), Err(SvcError::Conflict),
+                "the same key cannot switch publication phase");
+            tlb_requests::service_current();
+            assert_eq!(crate::EVENTS.lock().unwrap().last(), Some(&crate::Event::InstructionSync(0)));
+            assert_eq!(tlb_requests::completed(first_binding, 8, targets), Ok(1));
+            assert_eq!(tlb_requests::finish(first_binding, 8), Err(SvcError::Busy));
+            cpu::SLOT.store(2, Ordering::Relaxed); tlb_requests::service_current();
+            assert_eq!(crate::EVENTS.lock().unwrap().last(), Some(&crate::Event::InstructionSync(2)));
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            assert_eq!(tlb_requests::completed(first_binding, 8, targets), Ok(5));
+            tlb_requests::finish(first_binding, 8).unwrap();
             drop(foreground);
         }
     }

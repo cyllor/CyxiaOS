@@ -1,0 +1,8 @@
+{
+  "kind": "PUBLIC_TEST_LIFECYCLE_SIGNATURE",
+  "guest_execution": false,
+  "message": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-9e70853df1439c4f/out/startup-catalog/lifecycle-packages-to-sign.bin",
+  "message_sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc",
+  "signature_sha256": "a037221944fbba39a23f2dde0558a977e2fc422da1d9a8737a0365f3fe6f8370",
+  "rebuild_required": true
+}

@@ -1,0 +1,28 @@
+{
+  "run_id": 48541468735,
+  "job_id": 149134404023,
+  "artifact_id": 16405180305,
+  "source_commit": "d6f050d9fe6673b893daa13d5f2d0d2976c0ef24",
+  "bytes": 32,
+  "hex": "00200000000000000700000000000000002d3101000000000200010004000000",
+  "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8",
+  "fields_le": [
+    8192,
+    0,
+    7,
+    20000000,
+    2,
+    1,
+    4
+  ],
+  "owned_pages_bytes_26_28": 1,
+  "vm_pages_bytes_28_32": 4,
+  "signature_verified": true,
+  "prepared_output_hashes_match": true,
+  "signed_message_sha256": "417b47e909e815bba233f7e067ca3269bb8826305cc4827863aeb3c3c343286c",
+  "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+  "derived_committed_limit": 5,
+  "required_dynamic_peak_pages": 10,
+  "required_with_owned_pages": 11,
+  "interpretation": "Signed fixture supplies four dynamic pages although the tombstone workload must populate ten. Historical LAST_VM_JIT_ERROR is not proof of terminal cause; begin_completed and mmap completion are retained."
+}

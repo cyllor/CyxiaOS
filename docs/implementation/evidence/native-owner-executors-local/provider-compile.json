@@ -1,0 +1,42 @@
+{
+  "command": [
+    "/workspace/scratch/44afdea97656/chromium-target-sdk/clang/bin/clang++",
+    "--target=aarch64-linux-gnu",
+    "--sysroot=/workspace/scratch/44afdea97656/chromium-target-sdk/sysroot",
+    "--gcc-toolchain=/workspace/scratch/44afdea97656/chromium-target-sdk/sysroot/usr",
+    "-std=c++23",
+    "-O2",
+    "-fno-exceptions",
+    "-fno-rtti",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-I/workspace/scratch/f8f6706a80fb/CyxiaOS/artifacts/native-owner-local",
+    "-nostdinc++",
+    "-isystem",
+    "/workspace/scratch/44afdea97656/chromium-target-cxx-final/libcxx/include",
+    "-isystem",
+    "/workspace/scratch/44afdea97656/chromium-target-cxx-final/libcxxabi/include",
+    "-I/workspace/scratch/44afdea97656/chromium-target-cxx-final/config",
+    "-D_LIBCPP_INSTRUMENTED_WITH_ASAN=0",
+    "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
+    "-DCYXIAOS_BROWSER_NATIVE=1",
+    "-c",
+    "/workspace/scratch/f8f6706a80fb/CyxiaOS/ports/chromium/native/native_owner.cc",
+    "-o",
+    "/workspace/scratch/f8f6706a80fb/CyxiaOS/artifacts/native-owner-local/native_owner.o"
+  ],
+  "exit_code": 0,
+  "source_sha256": "a70ae6b946955516e7d15e81918fff340542887f5805c8bd34bb1bf0bace0f59",
+  "object_sha256": "31b69bfa75bc24549ab7c8ca9e04dd7782bbb35196ff64244a634b65b2f8cae4",
+  "symbol_sha256": "d10595738a604c32726613fdf3505b71d6fa98421d9eb7db31f4905ab646148c",
+  "target": "ELF64_AARCH64",
+  "strong_provider_symbols": [
+    "    42: 0000000000000000    12 FUNC    GLOBAL DEFAULT    2 _ZN5cyxia15GetRuntimeOwnerEv",
+    "    43: 000000000000000c    12 FUNC    GLOBAL DEFAULT    2 _ZN5cyxia11GetJitOwnerEv",
+    "    44: 0000000000000018   236 FUNC    GLOBAL DEFAULT    2 _ZN5cyxia23ExpectedRuntimeIdentityEv"
+  ],
+  "guest_execution": false,
+  "compiler_sha256": "39b2e8892e0dccc9618a2d5fc21d912a86917111078fb30cd024098896f670d8",
+  "source_state": "LOCAL_WORKTREE_SNAPSHOT"
+}

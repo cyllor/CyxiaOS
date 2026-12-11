@@ -122,11 +122,24 @@ mod production {
         security::{Error as SvcError, memory::table_budget::{TableBudget, SubjectLimit, Account, Charge, Usage}},
     };
     use cyxia_kernel_core::security::memory::process_owner::{ExecutionSet, OwnerBinding};
+    use cyxia_kernel_core::security::memory::virtual_ranges::SparsePageScope;
+    use cyxia_kernel_core::security::memory::vm_capacity::DeploymentProfile;
     use cyxia_platform_virt::{RAM_BASE, USER_RAM_END, KERNEL_POOL_END};
     use placement::{AnonymousGeometry, AnonymousRegion};
     // ACTUAL_PARENT_CONSTANTS
     // ACTUAL_FRAME
     // ACTUAL_FRAME_FOR
+    // ACTUAL_MANAGED
+    // ACTUAL_ROOT_PROVENANCE
+    mod pool {
+        use super::*;
+        // ACTUAL_POOL_KEYS
+        pub(super) fn fixture_key(space: Space) -> AddressSpaceKey {
+            AddressSpaceKey { slot: u16::from(space.actor == CHILD), generation: 1 }
+        }
+    }
+    // Preserve the production namespace for the exact ASKey extracted above.
+    use self::pool as vm;
     // ACTUAL_TABLES_PATH
     mod tables;
     // ACTUAL_FIXED_PATH
@@ -143,10 +156,17 @@ mod production {
         thread_local! {
             static REGISTERED: RefCell<Vec<OwnerBinding>> = const { RefCell::new(Vec::new()) };
             static ACTIVATED: Cell<Option<(OwnerBinding, usize, u64)>> = const { Cell::new(None) };
+            static ROOT_LOOKUP_ERROR: Cell<Option<SvcError>> = const { Cell::new(None) };
+            static ROOT_LOOKUPS: Cell<usize> = const { Cell::new(0) };
         }
         pub(super) fn reset() {
             REGISTERED.with(|v| v.borrow_mut().clear()); ACTIVATED.with(|v| v.set(None));
+            ROOT_LOOKUP_ERROR.with(|v| v.set(None)); ROOT_LOOKUPS.with(|v| v.set(0));
         }
+        // Explicit lookup-result seam for the actual entry caller. Separate
+        // runtime-registry tests exercise the real reader/writer gates.
+        pub(super) fn root_lookup_error(error: Option<SvcError>) { ROOT_LOOKUP_ERROR.with(|v| v.set(error)); }
+        pub(super) fn root_lookups() -> usize { ROOT_LOOKUPS.with(Cell::get) }
         pub(super) fn install(binding: OwnerBinding, slot: usize) {
             REGISTERED.with(|v| {
                 let mut entries = v.borrow_mut();
@@ -165,6 +185,8 @@ mod production {
             })
         }
         pub(super) fn registered_root(root: u64, asid: u16) -> Result<Option<OwnerBinding>, SvcError> {
+            ROOT_LOOKUPS.with(|v| v.set(v.get() + 1));
+            if let Some(error) = ROOT_LOOKUP_ERROR.with(Cell::get) { return Err(error); }
             REGISTERED.with(|v| match v.borrow().iter().copied().find(|b| b.root_pa() == root || b.asid() == asid) {
                 Some(binding) if binding.root_pa() != root || binding.asid() != asid => Err(SvcError::Stale),
                 result => Ok(result),
@@ -281,6 +303,7 @@ mod production {
     }
     mod task_services {
         use super::*;
+        // ACTUAL_VM_SERVICE_ERROR
         pub(super) use super::owner_context;
         // Actual Group entry/stop hooks, including its stable Context binding.
         // VM-to-hardware scheduling remains an explicit ExecutionSet seam.
@@ -295,6 +318,11 @@ mod production {
         }
         pub(super) struct Vm { pub(super) execution: ExecutionSet<4> }
         impl Vm {
+            fn root_key(&self) -> usize { 0 }
+            fn with_space<T>(&mut self, key: usize, access: impl FnOnce(&mut Self) -> Result<T, Errno>) -> Result<T, Errno> {
+                if key != 0 { return Err(Errno::Stale); }
+                access(self)
+            }
             fn observe_enter(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
                 let binding = self.execution.binding();
                 assert_eq!(TRACKED_ACTIVE[cpu].load(Ordering::Acquire), 0,
@@ -593,7 +621,18 @@ mod production {
         set_word(pages[0], 0, pages[1] | 3); set_word(pages[0], 511, pages[2] | 3);
         stage.seal(ledger).unwrap()
     }
-    fn empty(space: Space, ledger: &Ledger<'_>, budget: &TableBudget<2>, account: Account) -> tables::Tables {
+    fn stage_provenance(storage: *mut Backing, binding: fixed_tables::Binding, ledger: &Ledger<'_>) -> RootProvenance {
+        stage_fixed(storage, binding, ledger).into()
+    }
+    fn prepare_tables(space: Space, binding: OwnerBinding, region: AnonymousRegion,
+        budget: &TableBudget<2>, account: Account, ledger: &Ledger<'_>) -> Result<tables::Tables<'static>, SvcError> {
+        let header = Box::leak(Box::new(tables::Header::prepare(space, binding, region, budget, account, ledger)?));
+        let mut nodes = Box::<tables::Nodes>::new_uninit();
+        unsafe { tables::Nodes::initialize(nodes.as_mut_ptr()); }
+        let nodes = Box::leak(unsafe { nodes.assume_init() });
+        Ok(tables::Tables::view(header, nodes, pool::fixture_key(space), [0; pool::TABLE_ACCOUNTS]))
+    }
+    fn empty(space: Space, ledger: &Ledger<'_>, budget: &TableBudget<2>, account: Account) -> tables::Tables<'static> {
         tables::Tables::prepare(space, vm_binding(space, OWNER), space.layout.anonymous.unwrap(), budget, account, ledger).unwrap()
     }
     fn vm_binding(space: Space, frames: Owner) -> OwnerBinding {
@@ -894,6 +933,97 @@ mod production {
         assert_eq!(scoped_gate(ledger, || with_fixed_table_ledger(|_| { operations += 1; Ok(()) })), Err(SvcError::Unauthorized));
         assert_eq!(operations, 1); assert_eq!(effects(|e| (e.gate_attempts, e.gate_callbacks, e.polls)), (1, 0, 0));
     }); }
+    fn context_words(context: &user::Context) -> Vec<u64> {
+        let mut words = context.regs.to_vec();
+        words.extend([context.pc, context.status, context.sp, context.esr, context.far,
+            context.kind, context.tpidr_el0]);
+        words.extend(context.simd.iter().flatten().copied());
+        words.extend([context.fpcr, context.fpsr]); words
+    }
+    fn entry_mailbox_words() -> Vec<u64> {
+        ACTIVE.iter().chain(&STOPPED_ROOTS).chain(&TRACKED_ACTIVE).chain(&TRACKED_STOPPED)
+            .map(|word| word.load(Ordering::Acquire)).collect()
+    }
+    #[test]
+    fn actual_legacy_registry_busy_preserves_entry_and_retries() { fixture(|space, ledger, _, _| {
+        owner_context::reset(); let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
+        SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+        let mut context = user::Context::empty(); context.regs = core::array::from_fn(|i| 100 + i as u64);
+        context.pc = 0x1234; context.status = 3; context.sp = 0x5678; context.esr = 8; context.far = 9;
+        context.kind = 77; context.tpidr_el0 = 10; context.simd = core::array::from_fn(|i| [i as u64, 1000 + i as u64]);
+        context.fpcr = 11; context.fpsr = 12;
+        ACTIVE[index].store(0xfeed, Ordering::Relaxed); STOPPED_ROOTS[index].store(0xbeef, Ordering::Relaxed);
+        TRACKED_ACTIVE[GROUP_CPU].store(0xcafe, Ordering::Relaxed); TRACKED_STOPPED[GROUP_CPU].store(0xface, Ordering::Relaxed);
+        effects(|e| { e.events.clear(); e.gate_attempts = 0; e.gate_callbacks = 0; e.polls = 0; e.captured_root = 0x1357; });
+        let before = context_words(&context); let mailboxes = entry_mailbox_words();
+        owner_context::root_lookup_error(Some(SvcError::Busy));
+        let result = scoped_gate(ledger, || enter(index, &mut context, fixed,
+            signed_exec_trap::Execution::host_execution(), 500));
+        assert!(result.is_none(), "registry Busy must yield this unentered dispatch");
+        assert_eq!(context_words(&context), before, "registry Busy changed the saved Context");
+        assert_eq!(entry_mailbox_words(), mailboxes, "registry Busy changed an entry mailbox");
+        assert_eq!(owner_context::root_lookups(), 1, "registry Busy must not spin or retry inside this turn");
+        assert_eq!(effects(|e| (e.gate_attempts, e.gate_callbacks, e.polls, e.captured_root)), (0, 0, 0, 0x1357));
+        assert!(events().is_empty(), "registry Busy touched timer, EL0 or owner entry");
+        // A later dispatch gets a fresh lookup and its own unchanged deadline.
+        owner_context::root_lookup_error(None);
+        for word in ACTIVE.iter().chain(&STOPPED_ROOTS).chain(&TRACKED_ACTIVE).chain(&TRACKED_STOPPED) { word.store(0, Ordering::Relaxed); }
+        effects(|e| e.captured_root = 0);
+        let stopped = scoped_gate(ledger, || enter(index, &mut context, fixed,
+            signed_exec_trap::Execution::host_execution(), 700)).expect("released registry must permit fresh validation");
+        assert_eq!(owner_context::root_lookups(), 2);
+        assert_eq!(effects(|e| (e.gate_attempts, e.gate_callbacks, e.polls)), (1, 1, 0));
+        assert_eq!(stopped.root_asid, fixed.address() | u64::from(fixed.asid()) << 48);
+        assert!(matches!(stopped.event, signed_exec_trap::Return::Timer));
+        assert_eq!(events(), vec![Event::TimerArm(700), Event::UserEnter(fixed.address(), fixed.asid()), Event::TimerDisable]);
+        assert!(entry_mailbox_words().into_iter().all(|word| word == 0));
+    }); }
+    #[test]
+    fn actual_legacy_registry_denials_still_fail_before_entry() {
+        for error in [None, Some(SvcError::Invalid), Some(SvcError::Unauthorized), Some(SvcError::Stale),
+            Some(SvcError::Conflict), Some(SvcError::Capacity), Some(SvcError::Unknown), Some(SvcError::Exhausted)] {
+            fixture(|space, ledger, _, _| {
+                owner_context::reset(); let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
+                SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+                if error.is_none() { owner_context::install(vm_binding(space, OWNER), GROUP_CPU); }
+                owner_context::root_lookup_error(error);
+                let mut context = user::Context::empty(); context.kind = 77; context.regs[3] = 91;
+                ACTIVE[index].store(0xfeed, Ordering::Relaxed); STOPPED_ROOTS[index].store(0xbeef, Ordering::Relaxed);
+                effects(|e| { e.events.clear(); e.gate_attempts = 0; e.gate_callbacks = 0; e.polls = 0; });
+                let before = context_words(&context); let mailboxes = entry_mailbox_words();
+                let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    scoped_gate(ledger, || enter(index, &mut context, fixed,
+                        signed_exec_trap::Execution::host_execution(), 500))
+                }));
+                assert!(failure.is_err(), "registered roots and non-Busy lookup errors must fail-stop: {error:?}");
+                assert_eq!(context_words(&context), before); assert_eq!(entry_mailbox_words(), mailboxes);
+                assert_eq!(owner_context::root_lookups(), 1);
+                assert_eq!(effects(|e| (e.gate_attempts, e.gate_callbacks, e.polls)), (0, 0, 0));
+                assert!(events().is_empty());
+            });
+        }
+    }
+    #[test]
+    fn actual_legacy_registry_retry_revalidates_root_and_aliases() {
+        for registered in [true, false] { fixture(|space, ledger, _, _| {
+            owner_context::reset(); let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
+            SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+            let mut context = user::Context::empty(); context.kind = 77;
+            owner_context::root_lookup_error(Some(SvcError::Busy));
+            assert!(scoped_gate(ledger, || enter(index, &mut context, fixed,
+                signed_exec_trap::Execution::host_execution(), 500)).is_none());
+            owner_context::root_lookup_error(None);
+            if registered { owner_context::install(vm_binding(space, OWNER), GROUP_CPU); }
+            else { set_alias(fixed.address(), alias_value(fixed.address()).unwrap() & !(1 << 7)); }
+            let rejected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                scoped_gate(ledger, || enter(index, &mut context, fixed,
+                    signed_exec_trap::Execution::host_execution(), 700))
+            }));
+            assert!(rejected.is_err(), "a Busy return must not cache permission for the next turn");
+            assert_eq!(owner_context::root_lookups(), 2); assert_eq!(context.kind, 77);
+            assert!(entry_mailbox_words().into_iter().all(|word| word == 0)); assert!(events().is_empty());
+        }); }
+    }
     #[test]
     fn actual_enter_busy_and_closed_leave_active_context_and_el0_untouched() { fixture(|space, ledger, _, _| {
         owner_context::reset(); // This case exercises the unregistered legacy entry wrapper.
@@ -1538,12 +1668,43 @@ mod production {
         });
     }
     #[test]
+    fn reverse_leaf_validation_resolves_only_materialized_entries_and_rejects_untracked_words() {
+        fixture_at(64 << 30, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+            let before = ledger.inventory().unwrap();
+            let mut t = empty(space, ledger, budget, account);
+            let last = space.layout.anonymous.unwrap().pages() - 1;
+            grow(&mut t, ledger, budget, 0, 1).unwrap();
+            grow(&mut t, ledger, budget, last, 1).unwrap();
+            t.with_leaf(ledger, last, |_, entry| entry.compare_replace(0, 0x123003)).unwrap();
+            let mut visits = 0;
+            t.validate_present_leaves(|page| {
+                visits += 1;
+                Ok(if page == last { 0x123003 } else { 0 })
+            }).unwrap();
+            assert_eq!(visits, 1, "empty PTE slots must not repeat sparse-owner searches");
+            assert_eq!(t.validate_present_leaves(|_| Ok(0)), Err(SvcError::Conflict));
+            assert_eq!(t.validate_present_leaves(|_| Ok(0x456003)), Err(SvcError::Conflict));
+            // Scan every physical PTE, including the last empty slot of an
+            // otherwise empty table; only its sparse lookup may be omitted.
+            t.with_leaf(ledger, 511, |_, entry| entry.compare_replace(0, 1)).unwrap();
+            assert_eq!(t.validate_present_leaves(|page| {
+                Ok(if page == last { 0x123003 } else { 0 })
+            }), Err(SvcError::Conflict));
+            t.with_leaf(ledger, 511, |_, entry| entry.compare_replace(1, 0)).unwrap();
+            t.with_leaf(ledger, last, |_, entry| entry.compare_replace(0x123003, 0)).unwrap();
+            t.retire(ledger, budget).unwrap();
+            assert_eq!(ledger.inventory().unwrap(), before);
+        });
+    }
+    #[test]
     fn complete_leaf_validation_rejects_unregistered_root_links_before_visiting_data() { fixture(|space, ledger, budget, account| {
         let mut t = empty(space, ledger, budget, account);
         let root_index = (BASE >> 30) as usize;
         unsafe { (*space.backing).root.0[root_index] = 0x123003; }
         let mut called = false;
         assert_eq!(t.validate_leaves(|_| { called = true; Ok(0) }), Err(SvcError::Conflict));
+        assert!(!called);
+        assert_eq!(t.validate_present_leaves(|_| { called = true; Ok(0) }), Err(SvcError::Conflict));
         assert!(!called);
         unsafe { (*space.backing).root.0[root_index] = 0; }
         t.retire(ledger, budget).unwrap();

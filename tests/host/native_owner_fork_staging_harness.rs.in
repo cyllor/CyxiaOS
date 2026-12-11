@@ -1,0 +1,429 @@
+#![allow(dead_code)]
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+const PAGE: usize = 4096;
+const FORK_PAGE_SLOTS: usize = 256;
+const BUSINESS_FAULT: u32 = 1;
+static CONSTRUCTIONS: AtomicUsize = AtomicUsize::new(0);
+static WRITABLE_FROM: AtomicUsize = AtomicUsize::new(0);
+static REGISTRATION_ALLOWED: AtomicBool = AtomicBool::new(true);
+fn count(index: usize, value: u64) { assert_eq!((index, value), (3, 1)); CONSTRUCTIONS.fetch_add(1, Ordering::Relaxed); }
+fn fatal(_: u32) -> ! { panic!("unexpected native failure") }
+fn is_live_epoch(_: u64) -> bool { true }
+mod recovery { pub fn audit_degraded() -> bool { false } }
+// ACTUAL_CONSTANTS
+mod user {
+    // ACTUAL_USER_CONTEXT
+}
+// ACTUAL_CLONE_CONTEXT
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Identity { id: u64, generation: u64 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Errno { Unsupported, Conflict, Busy, Capacity, Again, Auth, Fault, Budget }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RuntimeError { Rejected(i64), Retained }
+impl From<Errno> for RuntimeError { fn from(_: Errno) -> Self { Self::Rejected(-11) } }
+fn managed<T>(result: Result<T, Errno>) -> Result<T, Errno> { result }
+#[derive(Clone, Copy)]
+struct Profile;
+impl Profile {
+    fn role(self) -> u8 { 1 }
+    fn allowed_child_roles(self) -> u8 { 4 }
+    fn max_processes(self) -> u8 { 2 }
+    fn max_contexts(self) -> u8 { 2 }
+    fn max_fds(self) -> u16 { 16 }
+}
+struct Registration;
+impl Registration { fn new(_: u8, _: Identity, _: u64) -> Result<Self, Errno> { Ok(Self) } }
+struct StaticSandbox;
+impl StaticSandbox {
+    fn install(_: Profile, _: Identity, _: u64, role: u8, shared: bool, derive: bool) -> Result<Self, RuntimeError> {
+        assert_eq!(role, 2); assert!(!shared && !derive); Ok(Self)
+    }
+}
+// Deterministic request identity seam; not cryptographic acceptance evidence.
+struct Sha256([u8; 32], usize);
+impl Sha256 {
+    fn new() -> Self { Self([0; 32], 0) }
+    fn update(&mut self, bytes: impl AsRef<[u8]>) {
+        for byte in bytes.as_ref() { let at = self.1 % 32;
+            self.0[at] = self.0[at].wrapping_mul(31).wrapping_add(*byte); self.1 += 1; }
+    }
+    fn finalize(self) -> [u8; 32] { self.0 }
+}
+#[derive(Clone, Copy)]
+struct Layout { image: u64, stack_top: u64 }
+#[derive(Clone, Copy)]
+struct Space { actor: Identity, asid: u8, root: u64, layout: Layout, tables: Option<u8> }
+impl Space {
+    fn root(self) -> u64 { self.root }
+    fn fragment(self, _: Option<&Vm>, address: u64, count: usize, write: bool) -> Result<(), Errno> {
+        assert!(write); assert_eq!(count, PAGE);
+        let page = ((address - self.layout.image) / PAGE as u64) as usize;
+        if page < WRITABLE_FROM.load(Ordering::Relaxed) { Err(Errno::Fault) } else { Ok(()) }
+    }
+}
+#[derive(Clone, Copy)]
+struct Mapping { source: i32, destination: i32, description: u64 }
+struct Descriptors;
+struct Pipes { closes: usize }
+impl Descriptors {
+    fn identity(&self, _: i32) -> Result<u64, RuntimeError> { Ok(1) }
+    fn prepare_child(&self, _: u32, _: &[Mapping], fork: bool) -> Result<Self, RuntimeError> { assert!(fork); Ok(Self) }
+    fn close_all(&mut self, pipes: &mut Pipes) -> Result<(), RuntimeError> { pipes.closes += 1; Ok(()) }
+}
+#[derive(Clone, Copy)]
+struct Actions;
+impl Actions { fn new() -> Self { Self } fn for_fork(self) -> Self { self } }
+#[derive(Clone, Copy)]
+struct Signals;
+impl Signals { fn new() -> Self { Self } fn for_fork(self) -> Self { self } }
+#[derive(Clone, Copy)]
+struct AltStack;
+impl AltStack { const DISABLED: Self = Self; }
+#[derive(Clone,Copy,PartialEq)]
+enum Phase{Staged,Copying,Ready,Retired}
+// ACTUAL_RECORDS
+#[derive(Clone, Copy)]
+struct Image;
+impl Image {
+    fn restore_native_owner_page(self, offset: usize, base: u64, bytes: &mut [u8; PAGE]) -> Result<(), Errno> {
+        bytes.fill(((base + offset as u64) / PAGE as u64) as u8); Ok(())
+    }
+    fn initialize_native_tls(self, bytes: &mut [u8; PAGE], base: u64) -> Result<(), Errno> {
+        bytes.fill((base / PAGE as u64) as u8); Ok(())
+    }
+}
+#[derive(Clone, Copy)]
+struct PageMapping { shared: bool, execute: bool }
+#[derive(Clone, Copy)]
+struct PageState { retirement_pin: bool, cleanup_stage: u8, mapping: Option<PageMapping> }
+struct States(Vec<PageState>);
+impl States {
+    fn len(&self) -> usize { self.0.len() }
+    fn iter(&self) -> impl Iterator<Item = (usize, u64, &PageState)> { self.0.iter().enumerate().map(|(i, s)| (0, i as u64, s)) }
+}
+#[derive(Clone, Copy)]
+struct VmUsage { virtual_pages: u64, committed_pages: u64 }
+impl VmUsage { const ZERO: Self = Self { virtual_pages: 0, committed_pages: 0 }; }
+struct Execution;
+impl Execution { fn running_mask(&self) -> u64 { 0 } }
+struct Snapshot { phase: Phase, request: u64, regions: [u8; 2], permissions: [u8; 2],
+    planned_pages: u64, virtual_pages: u64, registration: Option<u8>, retire_calls: usize }
+impl Snapshot {
+    fn retire(&mut self, _: &mut (), _: Identity) -> Result<(), Errno> {
+        self.retire_calls += 1; self.phase = Phase::Retired; self.planned_pages = 0; self.virtual_pages = 0; Ok(())
+    }
+}
+mod owner_context {
+    pub type Registration = u8;
+    pub fn staging() -> bool { false }
+    pub fn with_registration<T>(registration: u8, work: impl FnOnce() -> T) -> Result<T, super::Errno> {
+        assert_eq!(registration, 2);
+        if !super::REGISTRATION_ALLOWED.load(super::Ordering::Relaxed) { return Err(super::Errno::Auth); }
+        Ok(work())
+    }
+}
+struct Vm { fork: Option<Box<Snapshot>>, live: bool, retiring: bool, retired: bool,
+    pending_protect: Option<u8>, pending_unmap: Option<u8>, backing_leases: [Option<u8>; 2],
+    states: States, execution: Execution, regions: [u8; 2], permissions: [u8; 2],
+    stop_calls: usize, validations: std::cell::Cell<usize>, stop_ready: bool, copy_calls: usize, table_budget: () }
+impl Vm {
+    fn live(&self) -> bool { self.live }
+    fn jit_allows_exec(&self) -> bool { true }
+    fn active_pages(&self) -> u64 { 3 }
+    fn linux_retirement_usage(&self) -> (u64, u64) { (0, 0) }
+    fn preflight_budget(&self, usage: VmUsage) -> Result<(), Errno> {
+        assert_eq!((usage.virtual_pages, usage.committed_pages), (3, 2)); Ok(())
+    }
+    fn mutation_stop(&mut self) -> Result<bool, Errno> { self.stop_calls += 1; Ok(self.stop_ready) }
+    fn validate_leaves(&self) -> Result<(), Errno> { self.validations.set(self.validations.get() + 1); Ok(()) }
+    fn subject(&self) -> Identity { Identity { id: 0x102, generation: 1 } }
+    fn fork_copy_step(&mut self, source:u8,destination:u8, request: u64,digest:[u8;32]) -> Result<bool, Errno> {
+        assert_eq!((source,destination),(1,2));let _=digest;
+        let snapshot = self.fork.as_mut().unwrap(); assert_eq!(request, snapshot.request);
+        if snapshot.phase == Phase::Ready { return Ok(true); }
+        assert!(snapshot.phase == Phase::Copying); self.copy_calls += 1;
+        snapshot.phase = Phase::Ready; Ok(false)
+    }
+    // Counted pool/registration seams. No host frame retirement is claimed.
+    fn root_key(&self)->u8{1}
+    fn legacy_child_key(&self)->Option<u8>{Some(2)}
+    fn key_for_space(&self,space:Space)->Result<u8,Errno>{
+        if space.actor.id==0x102{return Ok(1);}
+        #[cfg(feature="v0303-native-fork-vm-trial")]
+        if space.actor.id==0x120{return Ok(2);}
+        Err(Errno::Conflict)
+    }
+    fn with_space<T>(&mut self,key:u8,op:impl FnOnce(&mut Vm)->Result<T,Errno>)->Result<T,Errno>{
+        if key==2&&!REGISTRATION_ALLOWED.load(Ordering::Relaxed){return Err(Errno::Again);}
+        op(self)
+    }
+    fn fork_start(&mut self,source:u8,destination:u8,request:u64,_digest:[u8;32])->Result<bool,Errno>{
+        assert_eq!((source,destination),(1,2));
+        let snapshot=self.fork.as_mut().unwrap();
+        if snapshot.request!=0&&snapshot.request!=request{return Err(Errno::Conflict);}
+        if !self.live{return Err(Errno::Again);}
+        if snapshot.phase==Phase::Copying||snapshot.phase==Phase::Ready{return Ok(true);}
+        self.stop_calls+=1;self.validations.set(self.validations.get()+1);
+        snapshot.request=request;snapshot.phase=Phase::Copying;Ok(false)
+    }
+    fn fork_pending(&self,source:u8,destination:u8,request:u64,_digest:[u8;32])->bool{
+        assert_eq!((source,destination),(1,2));
+        self.fork.as_ref().is_some_and(|s|s.request==request&&s.phase!=Phase::Retired)
+    }
+    fn fork_retire(&mut self)->Result<(),Errno>{
+        self.fork.as_mut().unwrap().retire(&mut (),Identity{id:0x120,generation:1})
+    }
+}
+struct ProcessRuntime { descriptors: Option<Descriptors>, actions: Actions }
+struct ContextRuntime { signals: Signals, altstack: AltStack }
+struct Runtime { current: usize, child: Option<Child>, launch: Option<LaunchPreparation>,
+    admission: Option<u8>, processes: [ProcessRuntime; 2], pipes: Pipes, initial_child: user::Context,
+    contexts: [ContextRuntime; 2], image: Option<Image> }
+struct Linux;
+impl Linux {
+    fn authenticate_stop(&self, _: Space, _: u64) -> bool { true }
+    fn qualified_package(&self) -> u8 { 1 }
+    fn observe_native_runtime(&self,stage:u64,syscall:u64){assert!((0x120..=0x124).contains(&stage));assert_eq!(syscall,29);}
+}
+struct Group { runtime: Runtime, linux: Linux, owner: Space, child: Space, child_context: user::Context,
+    vm: Vm, pending: Option<u8>, receipt: Option<u8>, admit: bool, admissions: usize,
+    writes: RefCell<Vec<u64>>, fail_write: Option<u64>, exec_mode: bool }
+impl Group {
+    fn runtime_profile(&self) -> Profile { Profile }
+    // The independent observation test executes the exact RPC-domain adapter.
+    // This work-bound harness must not treat an observation as admission.
+    fn runtime_admission_diagnostic(&self, request:u64, stage:u64, domain:u64, _error:u64) {
+        assert_ne!(request,0); assert_eq!((stage,domain),(0x122,3));
+    }
+    // Fixed-page provenance is a counted seam in this work-bound harness.
+    // The separate memory_scope suite runs the real full-identity gate.
+    #[cfg(not(feature="v0303-native-fork-vm-trial"))]
+    fn runtime_legacy_fixed_child(&self,space:Space)->Result<bool,RuntimeError>{
+        if space.actor!=self.child.actor{return Ok(false);}
+        if !REGISTRATION_ALLOWED.load(Ordering::Relaxed){return Err(RuntimeError::Retained);}
+        Ok(space.root==self.child.root&&space.asid==self.child.asid)
+    }
+    fn runtime_vm_call<T>(&mut self,_space:Space,op:impl FnOnce(&mut Vm)->Result<T,Errno>)->Result<T,Errno>{op(&mut self.vm)}
+    fn runtime_validate_write(&self, _: Space, _: u64, count: usize) -> Result<(), RuntimeError> { assert_eq!(count, PAGE); Ok(()) }
+    fn runtime_user_read(&self, _: Space, address: u64, bytes: &mut [u8]) -> Result<(), RuntimeError> { bytes.fill((address / PAGE as u64) as u8); Ok(()) }
+    fn runtime_user_write(&mut self, space: Space, address: u64, bytes: &[u8]) -> Result<(), RuntimeError> {
+        if !REGISTRATION_ALLOWED.load(Ordering::Relaxed){return Err(RuntimeError::Retained);}
+        {
+            if self.fail_write == Some(address) { return Err(RuntimeError::Retained); }
+            let blank_stack = self.exec_mode && address > space.layout.stack_top - ROLE_STACK_BYTES as u64;
+            let expected = if blank_stack { 0 } else { (address / PAGE as u64) as u8 };
+            assert!(bytes.iter().all(|&byte| byte == expected)); self.writes.borrow_mut().push(address); Ok(())
+        }
+    }
+    fn runtime_stage_arguments(&mut self, _: &[&[u8]]) -> Result<(), RuntimeError> { panic!("fork must preserve stack") }
+    fn runtime_admit(&mut self, request: u64, digest: [u8; 32]) -> Result<(), RuntimeError> {
+        let child = self.runtime.child.as_ref().unwrap(); assert_eq!((child.request, child.digest), (request, digest));
+        self.admissions += 1;
+        if self.admit { self.receipt = Some(1); Ok(()) } else { Err(RuntimeError::Retained) }
+    }
+    // ACTUAL_GROUP_METHODS
+}
+fn context() -> user::Context {
+    let mut c = user::Context::empty(); c.pc = 0x1234; c.tpidr_el0 = 0x5678;
+    c.regs[1] = 0x9abc; c.simd[31] = [0xdef0, 0x1357]; c
+}
+fn setup() -> Group {
+    CONSTRUCTIONS.store(0, Ordering::Relaxed); WRITABLE_FROM.store(IMAGE_BYTES / PAGE - 1, Ordering::Relaxed);
+    REGISTRATION_ALLOWED.store(true, Ordering::Relaxed);
+    let layout = Layout { image: 0x100000, stack_top: 0x300000 };
+    Group {
+        runtime: Runtime { current: 0, child: None, launch: None, admission: None,
+            processes: [ProcessRuntime { descriptors: Some(Descriptors), actions: Actions }, ProcessRuntime { descriptors: None, actions: Actions }],
+            pipes: Pipes { closes: 0 }, initial_child: context(),
+            contexts: std::array::from_fn(|_| ContextRuntime { signals: Signals, altstack: AltStack }), image: Some(Image) },
+        linux: Linux, owner: Space { actor: Identity { id: 0x102, generation: 1 }, asid: 0xb2, root: 0x1000, layout, tables: Some(1) },
+        child: Space { actor: Identity { id: 0x120, generation: 1 }, asid: 0xb4, root: 0x2000, layout, tables: Some(2) },
+        child_context: user::Context::empty(),
+        vm: Vm { fork: Some(Box::new(Snapshot { phase: Phase::Staged, request: 0, regions: [0; 2], permissions: [0; 2],
+                    planned_pages: 0, virtual_pages: 0, registration: Some(2), retire_calls: 0 })),
+            live: true, retiring: false, retired: false, pending_protect: None, pending_unmap: None, backing_leases: [None; 2],
+            states: States(vec![PageState { retirement_pin: false, cleanup_stage: 0, mapping: Some(PageMapping { shared: false, execute: false }) }; 2]),
+            execution: Execution, regions: [1, 2], permissions: [3, 4], stop_calls: 0,
+            validations: std::cell::Cell::new(0), stop_ready: true, copy_calls: 0, table_budget: () },
+        pending: None, receipt: None, admit: false, admissions: 0, writes: RefCell::new(vec![]), fail_write: None, exec_mode: false,
+    }
+}
+fn launch(g: &mut Group) -> Result<u64, RuntimeError> { g.runtime_launch(2, true, 9, &[b"/bin/child"], &[], &context()) }
+fn stage(g: &mut Group) {
+    assert_eq!(launch(g), Err(RuntimeError::Retained));
+    assert_eq!(g.vm.stop_calls, 0); assert_eq!(g.vm.validations.get(), 0);
+    assert_eq!(g.runtime.launch.unwrap().page, 0); assert!(g.writes.borrow().is_empty());
+    let mut resumed = context(); resumed.pc = 0xffff; resumed.tpidr_el0 = 0xeeee;
+    resumed.regs[1] = 0xdddd; resumed.simd[31] = [0xcccc; 2];
+    assert_eq!(g.runtime_launch(2, true, 9, &[b"/bin/child"], &[], &resumed), Err(RuntimeError::Retained));
+    assert!(g.vm.fork.as_ref().unwrap().phase == Phase::Copying);
+    assert_eq!(g.vm.stop_calls, 1); assert_eq!(g.vm.validations.get(), 1);
+    assert_eq!(g.runtime.launch.unwrap().page, 0); assert!(g.writes.borrow().is_empty());
+    assert_eq!(g.admissions, 0); assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 1);
+    assert_eq!((g.child_context.pc, g.child_context.tpidr_el0), (0x1234, 0x5678));
+    assert_eq!(g.child_context.regs[1], 0x9abc); assert_eq!(g.child_context.simd[31], [0xdef0, 0x1357]);
+}
+#[cfg(feature = "v0303-native-fork-vm-trial")]
+#[test]
+fn construction_snapshot_and_page_batches_have_distinct_unadmitted_turns() {
+    let mut g = setup(); stage(&mut g);
+    let mut turns = 0;
+    while !g.runtime.launch.unwrap().memory_ready {
+        let before = g.runtime.launch.unwrap().page;
+        assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+        let after = g.runtime.launch.unwrap().page;
+        assert!(after > before && after - before <= LAUNCH_COPY_PAGES_PER_TURN);
+        assert_eq!(g.admissions, 0); turns += 1;
+    }
+    assert_eq!(turns, (IMAGE_BYTES + ROLE_STACK_BYTES) / PAGE / LAUNCH_COPY_PAGES_PER_TURN);
+    assert_eq!(g.vm.stop_calls, 1); assert_eq!(g.vm.validations.get(), 1);
+    assert_eq!(g.writes.borrow().len(), 1 + ROLE_STACK_BYTES / PAGE);
+    assert_eq!(launch(&mut g), Err(RuntimeError::Retained)); assert_eq!(g.vm.copy_calls, 1); assert_eq!(g.admissions, 0);
+    assert_eq!(launch(&mut g), Err(RuntimeError::Retained)); assert_eq!(g.admissions, 1);
+    let copied = g.writes.borrow().clone(); g.admit = true;
+    assert_eq!(launch(&mut g), Ok(g.child.actor.id));
+    assert_eq!(g.writes.borrow().as_slice(), copied.as_slice()); assert_eq!(g.vm.copy_calls, 1);
+    assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 1); assert!(!g.runtime.child.as_ref().unwrap().released);
+}
+#[cfg(feature = "v0303-native-fork-vm-trial")]
+#[test]
+fn immutable_pages_count_toward_the_same_scan_bound() {
+    let mut g = setup(); stage(&mut g);
+    assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+    assert_eq!(g.runtime.launch.unwrap().page, LAUNCH_COPY_PAGES_PER_TURN);
+    assert!(g.writes.borrow().is_empty()); assert_eq!(g.admissions, 0);
+}
+#[cfg(feature = "v0303-native-fork-vm-trial")]
+#[test]
+fn registration_pause_keeps_copy_cursor_until_the_same_request_can_resume() {
+    let mut g = setup(); WRITABLE_FROM.store(0, Ordering::Relaxed); stage(&mut g);
+    let original = g.runtime.launch.unwrap();
+    REGISTRATION_ALLOWED.store(false, Ordering::Relaxed);
+    assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+    let paused = g.runtime.launch.unwrap();
+    assert_eq!((paused.request, paused.digest, paused.page), (original.request, original.digest, 0));
+    assert!(!paused.memory_ready); assert!(g.writes.borrow().is_empty());
+    assert!(g.runtime.processes[1].descriptors.is_some()); assert_eq!(g.runtime.pipes.closes, 0);
+    assert_eq!(g.child_context.tpidr_el0, 0x5678); assert_eq!(g.admissions, 0);
+    REGISTRATION_ALLOWED.store(true, Ordering::Relaxed);
+    assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+    assert_eq!(g.runtime.launch.unwrap().page, LAUNCH_COPY_PAGES_PER_TURN);
+    assert_eq!(g.runtime.launch.unwrap().request, original.request); assert!(!g.runtime.launch.unwrap().memory_ready);
+    assert_eq!(g.writes.borrow().as_slice(), &[g.child.layout.image, g.child.layout.image + PAGE as u64]);
+    assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 1); assert_eq!(g.vm.stop_calls, 1);
+    assert_eq!(g.admissions, 0);
+}
+#[cfg(feature = "v0303-native-fork-vm-trial")]
+#[test]
+fn failed_copy_keeps_exact_cursor_and_successful_pages_are_not_repeated() {
+    let mut g = setup(); WRITABLE_FROM.store(0, Ordering::Relaxed); stage(&mut g);
+    g.fail_write = Some(g.child.layout.image + PAGE as u64);
+    assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+    assert_eq!(g.runtime.launch.unwrap().page, 1); assert_eq!(g.runtime.launch.unwrap().request, 9);
+    assert_eq!(g.writes.borrow().as_slice(), &[g.child.layout.image]); assert!(g.runtime.processes[1].descriptors.is_some());
+    g.fail_write = None; assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+    assert_eq!(g.runtime.launch.unwrap().page, 3);
+    assert_eq!(g.writes.borrow().iter().filter(|&&address| address == g.child.layout.image).count(), 1);
+    assert_eq!(g.admissions, 0); assert_eq!(g.vm.stop_calls, 1);
+}
+#[cfg(feature = "v0303-native-fork-vm-trial")]
+#[test]
+fn another_request_cannot_replace_a_snapshot_or_reconstruct_private_resources() {
+    let mut g = setup(); stage(&mut g);
+    assert_eq!(g.vm.fork_start(1,2,10,[0;32]), Err(Errno::Conflict));
+    assert_eq!(g.runtime_launch(2, true, 10, &[b"/bin/child"], &[], &context()), Err(RuntimeError::Retained));
+    assert_eq!(g.runtime.launch.unwrap().request, 9); assert_eq!(g.vm.fork.as_ref().unwrap().request, 9);
+    assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 1); assert_eq!(g.vm.stop_calls, 1); assert_eq!(g.admissions, 0);
+}
+#[cfg(feature = "v0303-native-fork-vm-trial")]
+#[test]
+fn early_refusal_releases_private_fds_and_retained_stages_keep_registered_retirement() {
+    let mut g = setup(); assert_eq!(launch(&mut g), Err(RuntimeError::Retained)); g.vm.live = false;
+    assert_eq!(launch(&mut g), Err(RuntimeError::Rejected(-11)));
+    assert!(g.runtime.launch.is_none() && g.runtime.processes[1].descriptors.is_none());
+    assert_eq!(g.runtime.pipes.closes, 1); assert_eq!(g.vm.stop_calls, 0); assert_eq!(g.admissions, 0);
+    for after_snapshot in [false, true] {
+        let mut g = setup(); assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+        if after_snapshot { assert_eq!(launch(&mut g), Err(RuntimeError::Retained)); }
+        assert_eq!(g.vm.fork_retire(), Ok(()));
+        let snapshot = g.vm.fork.as_ref().unwrap();
+        assert!(snapshot.phase == Phase::Retired); assert_eq!(snapshot.retire_calls, 1);
+        assert_eq!((snapshot.planned_pages, snapshot.virtual_pages), (0, 0)); assert_eq!(g.admissions, 0);
+    }
+}
+
+#[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+#[test]
+fn legacy_launch_keeps_its_initial_copy_path_with_bounded_skipped_pages() {
+    let mut g = setup();
+    assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+    assert_eq!(g.runtime.launch.unwrap().page, LAUNCH_COPY_PAGES_PER_TURN);
+    assert!(g.writes.borrow().is_empty());
+    while !g.runtime.launch.unwrap().memory_ready {
+        let before = g.runtime.launch.unwrap().page;
+        assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+        let after = g.runtime.launch.unwrap().page;
+        assert!(after > before && after - before <= LAUNCH_COPY_PAGES_PER_TURN);
+    }
+    assert_eq!(g.vm.stop_calls, 0); assert_eq!(g.vm.validations.get(), 0);
+    assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 1); assert_eq!(g.admissions, 0);
+}
+
+fn exec_preparation(g: &Group) -> ExecPreparation {
+    ExecPreparation {
+        actor: g.child.actor, root_asid: g.child.root() | u64::from(g.child.asid) << 48,
+        old_session: 7, session: 8, next_session: 9, caller: 1, table: 1,
+        argv: 0x1234, argument: None, argument_start: 0,
+        strings: [0; MAX_ARGUMENT_BYTES], offsets: [(0, 0); MAX_ARGUMENTS],
+        argc: 0, used: 0, page: 0, sp: 0, tls: 0x5678, phase: ExecPhase::Memory,
+    }
+}
+#[test]
+fn exec_immutable_slots_are_bounded_before_advancing_to_arguments() {
+    let mut g = setup(); g.exec_mode = true; let mut preparation = exec_preparation(&g);
+    assert_eq!(g.runtime_exec_memory_step(g.child, &mut preparation), Ok(()));
+    assert_eq!(preparation.page, LAUNCH_COPY_PAGES_PER_TURN); assert!(g.writes.borrow().is_empty());
+    assert!(matches!(preparation.phase, ExecPhase::Memory));
+    let total = (IMAGE_BYTES + ROLE_STACK_BYTES) / PAGE;
+    while preparation.page < total {
+        let before = preparation.page;
+        assert_eq!(g.runtime_exec_memory_step(g.child, &mut preparation), Ok(()));
+        assert!(preparation.page > before && preparation.page - before <= LAUNCH_COPY_PAGES_PER_TURN);
+        assert_eq!(matches!(preparation.phase, ExecPhase::Arguments), preparation.page == total);
+    }
+    assert_eq!(g.writes.borrow().len(), 1 + ROLE_STACK_BYTES / PAGE);
+    let mut unique = g.writes.borrow().clone(); unique.sort_unstable(); unique.dedup();
+    assert_eq!(unique.len(), g.writes.borrow().len()); assert_eq!(g.admissions, 0);
+}
+#[cfg(feature = "v0303-native-fork-vm-trial")]
+#[test]
+fn exec_registration_pause_keeps_memory_phase_and_exact_preparation() {
+    let mut g = setup(); g.exec_mode = true; WRITABLE_FROM.store(0, Ordering::Relaxed);
+    let mut preparation = exec_preparation(&g); preparation.strings[0] = 42;
+    let identity = (preparation.actor, preparation.root_asid, preparation.old_session, preparation.session, preparation.argv);
+    REGISTRATION_ALLOWED.store(false, Ordering::Relaxed);
+    assert_eq!(g.runtime_exec_memory_step(g.child, &mut preparation), Err(RuntimeError::Retained));
+    assert_eq!(preparation.page, 0); assert!(matches!(preparation.phase, ExecPhase::Memory));
+    assert!(g.writes.borrow().is_empty()); assert_eq!(preparation.strings[0], 42);
+    assert_eq!((preparation.actor, preparation.root_asid, preparation.old_session, preparation.session, preparation.argv), identity);
+    REGISTRATION_ALLOWED.store(true, Ordering::Relaxed);
+    assert_eq!(g.runtime_exec_memory_step(g.child, &mut preparation), Ok(()));
+    assert_eq!(preparation.page, LAUNCH_COPY_PAGES_PER_TURN); assert!(matches!(preparation.phase, ExecPhase::Memory));
+    assert_eq!(g.writes.borrow().as_slice(), &[g.child.layout.image, g.child.layout.image + PAGE as u64]);
+    assert_eq!(preparation.strings[0], 42); assert_eq!(g.admissions, 0);
+}
+#[test]
+fn exec_failed_write_keeps_cursor_and_never_repeats_a_successful_page() {
+    let mut g = setup(); g.exec_mode = true; WRITABLE_FROM.store(0, Ordering::Relaxed);
+    let mut preparation = exec_preparation(&g); g.fail_write = Some(g.child.layout.image + PAGE as u64);
+    assert_eq!(g.runtime_exec_memory_step(g.child, &mut preparation), Err(RuntimeError::Retained));
+    assert_eq!(preparation.page, 1); assert!(matches!(preparation.phase, ExecPhase::Memory));
+    assert_eq!(g.writes.borrow().as_slice(), &[g.child.layout.image]);
+    g.fail_write = None;
+    assert_eq!(g.runtime_exec_memory_step(g.child, &mut preparation), Ok(()));
+    assert_eq!(preparation.page, 3); assert!(matches!(preparation.phase, ExecPhase::Memory));
+    assert_eq!(g.writes.borrow().iter().filter(|&&address| address == g.child.layout.image).count(), 1);
+    assert_eq!(g.admissions, 0);
+}

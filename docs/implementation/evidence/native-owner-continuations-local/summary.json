@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "kind": "LOCAL_NATIVE_OWNER_DIAGNOSTICS",
+  "formal_gate_status_changed": false,
+  "production_acceptance": false,
+  "normal_chromium_v8": "NOT_RUN",
+  "source_attribution": "Diagnostic builds during integration; these captures are not the exact-commit native CI run. Final source and fresh QEMU build must be bound by Actions.",
+  "qemu_origin": {
+    "kind": "PREVIOUS_ACTIONS_ARTIFACT",
+    "run_id": 48464188053,
+    "artifact_id": 16363632323,
+    "archive_sha256": "15cd183a5c6c2838d587501f5b881b2dd0b89a0f6ce2c2f18361ebc4d1e89535",
+    "binary_sha256": "a3c9e171c9c27dbe5f5c372911e1d85fb2e72c9a929b1d650490ef6ab15096c3",
+    "built_locally": false
+  },
+  "observations": [
+    {
+      "directory": "provider-guest-diag-r1",
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "native EL0 assertion or conservative close: 13",
+      "kernel_sha256": "3ba2af1a2ebf961620690d5c7f4d8704ab8632c0a913f9d06189a30236f7a9d9",
+      "qemu_sha256": "a3c9e171c9c27dbe5f5c372911e1d85fb2e72c9a929b1d650490ef6ab15096c3",
+      "exact_commit_acceptance": false,
+      "files": {
+        "diagnostic.bin": "801ca7176b3cbc499061fbfb6d704efe5965202b665fe30710864df3a5486bfa",
+        "native-jit-diagnostic.bin": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+        "native-jit.bin": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+        "native-runtime.bin": "96e48413a37653cb350e2a3a42a415faefad20f15e39a9f40b98f226c47323b4",
+        "qemu-stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "report-latest.bin": "77d8f8a52a24d647c270d9318f81ebba77dae2e1da0b603108bd707ee4f04343",
+        "report.bin": "77d8f8a52a24d647c270d9318f81ebba77dae2e1da0b603108bd707ee4f04343",
+        "run.json": "d7060a5fcfbef7c3d96e62af6192ab54579cb4afa3ef54553e0079530e79e7db",
+        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "serial.txt.gz": "792a6a1d440337cc081795bff87ae1de006fb452a5b387afd7a8a3e7479d3db4"
+      },
+      "compressed_evidence": {
+        "serial.txt.gz": {
+          "format": "gzip",
+          "uncompressed_name": "serial.txt",
+          "uncompressed_sha256": "71c962c0d8fa83ebb2b773aafe4129f89efa7f2c3ccae98fd0d8b7e774de759a",
+          "uncompressed_bytes": 2437
+        }
+      }
+    },
+    {
+      "directory": "provider-guest-diag-r2",
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported a startup failure before Linux retirement",
+      "kernel_sha256": "1857cd58922e0ad37de15d8d91eff2845a8232d1a35148bc63cdb8f1d3c680d4",
+      "qemu_sha256": "a3c9e171c9c27dbe5f5c372911e1d85fb2e72c9a929b1d650490ef6ab15096c3",
+      "exact_commit_acceptance": false,
+      "files": {
+        "diagnostic.bin": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+        "native-jit-diagnostic.bin": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+        "native-jit.bin": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+        "native-runtime.bin": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+        "qemu-stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "report-latest.bin": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+        "report.bin": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+        "run.json": "ee4495de37e32e2af5d2b2da9a8a81ad8f3837ebca3301c745caf13e3b816e41",
+        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "serial.txt.gz": "366500c5c504b2f4e9e753d2594f988cccbda1d319a630bee432e86d6e5af7db"
+      },
+      "coordination_observation": {
+        "stage": "STARTUP_MEDIA_RECOVERY_BEFORE_LINUX",
+        "fault": "CPU0_COORDINATION_BUDGET_OVERRUN",
+        "interval_cpu_ns": 1954458,
+        "ended_wall_ns": 1006684688,
+        "crossed_window": true,
+        "kernel_coordination_window_budget_ns": 2000000,
+        "window_ns": 100000000,
+        "ended_wall_is_not_duration": true,
+        "single_interval_exceeds_kernel_budget": false,
+        "budget_trace_captured": false,
+        "host_jitter_cause_proven": false,
+        "interpretation": "The continuation interval itself exceeds the kernel coordination budget. The provider interval requires prior endpoint-window expenditure to identify the exceeded cumulative bound. Recovery deadline expiry is a different fault."
+      },
+      "compressed_evidence": {
+        "serial.txt.gz": {
+          "format": "gzip",
+          "uncompressed_name": "serial.txt",
+          "uncompressed_sha256": "240de40d991ec9c8deb4ed3ca4ad74da47b837aeab2b42053c92922f9549d95d",
+          "uncompressed_bytes": 1170
+        }
+      }
+    },
+    {
+      "directory": "continuation-guest-diag-r1",
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported a startup failure before Linux retirement",
+      "kernel_sha256": "5886c6fe6e43e1a0d6275c480c0a5bdb3d68297d4e6f3250b45bd33211fec051",
+      "qemu_sha256": "a3c9e171c9c27dbe5f5c372911e1d85fb2e72c9a929b1d650490ef6ab15096c3",
+      "exact_commit_acceptance": false,
+      "files": {
+        "diagnostic.bin": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+        "native-continuation.bin": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+        "native-runtime.bin": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+        "qemu-stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "report-latest.bin": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+        "report.bin": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+        "run.json": "06e5e7de83fe7dfbfa7dac9c3edd00704fc494958799eebbdd1140a2ca184047",
+        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "serial.txt.gz": "cbc3958ea85caa8e5f662329b19733f802b3add97f328b2c6a45ec64a88a9744"
+      },
+      "coordination_observation": {
+        "stage": "STARTUP_MEDIA_RECOVERY_BEFORE_LINUX",
+        "fault": "CPU0_COORDINATION_BUDGET_OVERRUN",
+        "interval_cpu_ns": 2454117,
+        "ended_wall_ns": 606592144,
+        "crossed_window": true,
+        "kernel_coordination_window_budget_ns": 2000000,
+        "window_ns": 100000000,
+        "ended_wall_is_not_duration": true,
+        "single_interval_exceeds_kernel_budget": true,
+        "budget_trace_captured": false,
+        "host_jitter_cause_proven": false,
+        "interpretation": "The continuation interval itself exceeds the kernel coordination budget. The provider interval requires prior endpoint-window expenditure to identify the exceeded cumulative bound. Recovery deadline expiry is a different fault."
+      },
+      "compressed_evidence": {
+        "serial.txt.gz": {
+          "format": "gzip",
+          "uncompressed_name": "serial.txt",
+          "uncompressed_sha256": "f96582f2d24b6aa3b5537e7cc89e7ff14c7080a4d64f491757116b9be0e9023c",
+          "uncompressed_bytes": 1167
+        }
+      }
+    }
+  ],
+  "retention_note": "Original UART byte streams, including trailing blank lines, are retained losslessly as serial.txt.gz; compressed_evidence records their original names, sizes and SHA-256. Historical run.json and all verdicts are unchanged."
+}

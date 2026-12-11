@@ -1,0 +1,919 @@
+{
+  "schema": "cyxia-arena-recovery-evidence-v1",
+  "status": "HOST_PASS_LOCAL_NATIVE_STARTUP_FAIL",
+  "local_date": "2026-12-11",
+  "timezone": "Asia/Shanghai",
+  "candidate": {
+    "commit": "772eb34277b4cfa35d7580c8637bdcfcbcd5e949",
+    "tree": "9024b0077c3c0dc122647cf2298e9c2e114072bb",
+    "worktree": "/workspace/scratch/fc9744fc8e8c/CyxiaOS",
+    "clean_observed": true
+  },
+  "scope": "Reviewed component and frozen composed host evidence, with one exact signed local arena attempt. This is not normal Chromium acceptance.",
+  "source_identity": {
+    "reviewed_changed_file_count": 21,
+    "mismatches": 0,
+    "comparison": "authored commit == integrated commit == frozen candidate == current worktree; receipt SHA checked wherever explicitly provided",
+    "historical_fault_dependencies": "Only current component-owned changed paths enter the zero-mismatch claim; superseded f5 caller hashes and pre-comment-wrap run inputs remain historical provenance.",
+    "explicit_receipt_hashes_matched": 21
+  },
+  "components": [
+    {
+      "id": "timeout_capture",
+      "authored_commit": "94feed21c66df5c7aa8bb12da40437d77683613c",
+      "integrated_commit": "6e5f9d1c60c78ae4c9a8c00cae4dbc4468c16c1e",
+      "scope": "Host terminal-failure capture only; actual fixture.run with explicit QMP/time/ELF seams.",
+      "semantics": [
+        "Preserve the original Guest timeout and FAIL/error. Attempt stop once; never issue diagnostic cont.",
+        "Only after stop succeeds, all stopped snapshot/optional reads share one nonrenewable 5-second QMP allowance; restore the prior deadline in finally.",
+        "Retain short optional raw data with a decoder error; incomplete diagnostics cannot create acceptance."
+      ],
+      "component_results": {
+        "python_tests_passed": 51,
+        "new_actual_run_regressions": 4,
+        "red": "51 Python tests: 7 reported subtest failures and 1 error; retained separately",
+        "green_exit": 0
+      },
+      "evidence_ids": [
+        "timeout_review",
+        "timeout_red_receipt",
+        "timeout_red_log",
+        "timeout_green_receipt",
+        "timeout_green_log"
+      ],
+      "reviewed_changed_files": [
+        {
+          "path": "tests/host/test_linux_process_fixture.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/test_linux_process_fixture.py",
+          "sha256": "5eb449e5db48c86b73a82744d00c9c68edc784b040ef1354f2516d7dd6feaf32",
+          "bytes": 55141,
+          "reviewed_commit_sha256": "5eb449e5db48c86b73a82744d00c9c68edc784b040ef1354f2516d7dd6feaf32",
+          "review_receipt_sha256": "5eb449e5db48c86b73a82744d00c9c68edc784b040ef1354f2516d7dd6feaf32",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "tools/v0303_linux_process_fixture.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tools/v0303_linux_process_fixture.py",
+          "sha256": "927e69d67ab21f57b4eccdf6d30bf3649a7673dbf1065232036eb3b27d3e558d",
+          "bytes": 65444,
+          "reviewed_commit_sha256": "927e69d67ab21f57b4eccdf6d30bf3649a7673dbf1065232036eb3b27d3e558d",
+          "review_receipt_sha256": "927e69d67ab21f57b4eccdf6d30bf3649a7673dbf1065232036eb3b27d3e558d",
+          "authored_integrated_frozen_worktree_identical": true
+        }
+      ]
+    },
+    {
+      "id": "paid_arena_recovery",
+      "authored_commit": "235acfb8a1cc181d60842de311dda0ca9ee71c7f",
+      "integrated_commit": "9bbd2c6df4f46c5d82d88cba818ec3cfd66d7606",
+      "scope": "v0303-group-arena-trial worker/closed-group recovery integration plus narrowly cfg-gated CPU0 Recovery dispatch; non-arena behavior remains unchanged.",
+      "semantics": [
+        "On failed arena dispatch settlement, latch the protected nonzero result, close custody and publish retirement while still holding Scheduler ownership, before permit drop or peer terminal publication. The handoff is bounded scalar atomics.",
+        "Protected report handles MAX->0, MAX->nonzero and 0->first nonzero with at most two CAS operations; subsequent normal close cannot overwrite a nonzero outcome. Individual process first exit codes remain unchanged, including Closing/Zombie zero codes.",
+        "CPU0 uses the existing paid Recovery class and role rotation. Under Group metadata/custody, recheck closed and quiescent gates, no active D01 grant on CPU2/CPU3, and zero Context loans before one finite shutdown step with the real Recovery deadline.",
+        "Requested->Drained requires shutdown completion and exact root-retired proof. Physical cleanup occurs inside the paid turn before settlement; Drained->Settled occurs only after actual Recovery settlement succeeds. Fixed-parent final release waits for Settled.",
+        "Busy, expired deadline, false root proof or failed settlement retains custody/request. No recover_cpu, forced successful exit, unmetered fallback or changed Guest oracle. CPU0 fail-stop may still retain pending responsibility."
+      ],
+      "metadata": {
+        "added_objects": 1,
+        "object": "parallel::arena::RETIREMENT",
+        "type": "AtomicU64",
+        "charged_bytes": 8,
+        "proof": "Actual-source size_of_val comparison plus production parallel::METADATA_BYTES under the same arena cfg; AArch64 feature compilation passed.",
+        "final_composed_linked_total": {
+          "compiled_charge_bytes": 513603,
+          "limit_bytes": 524288,
+          "headroom_bytes": 10685,
+          "within_limit": true
+        },
+        "cap_bytes": 524288,
+        "final_composed_evidence": "local_native.compiled_metadata; exact 772eb342 signed ELF"
+      },
+      "component_results": {
+        "focused_python_tests_passed": 8,
+        "new_module_positive_rust_cases": 15,
+        "rejected_mutants": 6,
+        "metadata_lifecycle_python_tests_passed": 8,
+        "aarch64_feature_check_exit": 0,
+        "compatibility_timing_note": "Metadata/lifecycle suite preceded final report-latch refinements; final focused tests and final AArch64 check include them."
+      },
+      "evidence_ids": [
+        "recovery_review",
+        "recovery_red",
+        "recovery_green",
+        "recovery_aarch64"
+      ],
+      "reviewed_changed_files": [
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/kernel/src/arch/aarch64/production/signed_business.rs",
+          "sha256": "f3ad7b2cb245944dd93efa1f5c2f9956898cf1da57c0907171cec759989fd45f",
+          "bytes": 71295,
+          "reviewed_commit_sha256": "f3ad7b2cb245944dd93efa1f5c2f9956898cf1da57c0907171cec759989fd45f",
+          "review_receipt_sha256": "f3ad7b2cb245944dd93efa1f5c2f9956898cf1da57c0907171cec759989fd45f",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
+          "sha256": "2596b23dde2a52d8b2fd58faf5ecdc1811e925b4e58d21a0e039811e1be3ff24",
+          "bytes": 13387,
+          "reviewed_commit_sha256": "2596b23dde2a52d8b2fd58faf5ecdc1811e925b4e58d21a0e039811e1be3ff24",
+          "review_receipt_sha256": "2596b23dde2a52d8b2fd58faf5ecdc1811e925b4e58d21a0e039811e1be3ff24",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
+          "sha256": "9eb47293294df0a2cc5af4e7b63c442d18cbbd7d934d78bdeca350173a9ac2c2",
+          "bytes": 83413,
+          "reviewed_commit_sha256": "9eb47293294df0a2cc5af4e7b63c442d18cbbd7d934d78bdeca350173a9ac2c2",
+          "review_receipt_sha256": "9eb47293294df0a2cc5af4e7b63c442d18cbbd7d934d78bdeca350173a9ac2c2",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
+          "sha256": "1d649111751b0a1920de318257fe3019e8cbb9d87261a39956c7c8f3175b42dd",
+          "bytes": 24921,
+          "reviewed_commit_sha256": "1d649111751b0a1920de318257fe3019e8cbb9d87261a39956c7c8f3175b42dd",
+          "review_receipt_sha256": "1d649111751b0a1920de318257fe3019e8cbb9d87261a39956c7c8f3175b42dd",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs",
+          "sha256": "3fefbf27a634035d3c94d00a0a950eb2800c59228348005021eff59006199f79",
+          "bytes": 11515,
+          "reviewed_commit_sha256": "3fefbf27a634035d3c94d00a0a950eb2800c59228348005021eff59006199f79",
+          "review_receipt_sha256": "3fefbf27a634035d3c94d00a0a950eb2800c59228348005021eff59006199f79",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/kernel/src/arch/aarch64/production/signed_resident.rs",
+          "sha256": "29d1dcf71a00996ee328ceefa5cc04fdfe65de2f302f8ca45063e7a97aae474c",
+          "bytes": 131702,
+          "reviewed_commit_sha256": "29d1dcf71a00996ee328ceefa5cc04fdfe65de2f302f8ca45063e7a97aae474c",
+          "review_receipt_sha256": "29d1dcf71a00996ee328ceefa5cc04fdfe65de2f302f8ca45063e7a97aae474c",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "tests/host/native_arena_exit_budget_harness.rs.in",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/native_arena_exit_budget_harness.rs.in",
+          "sha256": "3670c22f85104bfb1097a2943ae85ac40fa93fa218180e08fc4c9955a2fbc2be",
+          "bytes": 13539,
+          "reviewed_commit_sha256": "3670c22f85104bfb1097a2943ae85ac40fa93fa218180e08fc4c9955a2fbc2be",
+          "review_receipt_sha256": "3670c22f85104bfb1097a2943ae85ac40fa93fa218180e08fc4c9955a2fbc2be",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "tests/host/native_arena_recovery_harness.rs.in",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/native_arena_recovery_harness.rs.in",
+          "sha256": "e1dceae8ac71e71c48e5b84d2790b1cd252af05960c6a06738bfb6a0e8d1a838",
+          "bytes": 24219,
+          "reviewed_commit_sha256": "e1dceae8ac71e71c48e5b84d2790b1cd252af05960c6a06738bfb6a0e8d1a838",
+          "review_receipt_sha256": "e1dceae8ac71e71c48e5b84d2790b1cd252af05960c6a06738bfb6a0e8d1a838",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "tests/host/test_native_arena_recovery.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/test_native_arena_recovery.py",
+          "sha256": "d0e79d1c878886862a11e94f221a693d4867c378e0487876783315cde5d6cce3",
+          "bytes": 15406,
+          "reviewed_commit_sha256": "d0e79d1c878886862a11e94f221a693d4867c378e0487876783315cde5d6cce3",
+          "review_receipt_sha256": "d0e79d1c878886862a11e94f221a693d4867c378e0487876783315cde5d6cce3",
+          "authored_integrated_frozen_worktree_identical": true
+        }
+      ]
+    },
+    {
+      "id": "browser_anonymous_fault",
+      "authored_commit": "e4bc6b23d04d3253b116af5fe217db424f4e7a65",
+      "integrated_commit": "61cc49010c757215298cd70efd7057bc51a4de34",
+      "scope": {
+        "yield": "Only newly acquired anonymous data frames in BrowserTrial256GiBV1; source backing must be absent.",
+        "existing_eager_browser_reservations": "No new yield; now also receive admit_vm before commit and revalidate_vm_make before leaf publication.",
+        "unchanged": "Legacy2MiB and Trial2GiBV1 behavior, file/shared source paths, all canonical owner/key/quota/duplicate/full/FSC/W^X/BBM/TLB/error checks, 2 ms budget, Guest verifiers, QEMU."
+      },
+      "semantics": [
+        "A newly acquired BrowserTrial256GiBV1 anonymous frame with no source backing is retained in canonical PageState and charged, but data commit/leaf publication is deferred. Return handled releases the completed stop; a later paid dispatch reenters the same instruction and must supply its actual fresh L3 FSC.",
+        "The same retained frame and prepared path are reused; admission is rechecked before commit and before make. Existing eager Browser reservations do not acquire a new yield, but receive these revalidations.",
+        "Legacy2MiB/Trial2GiBV1, file/shared paths, quota/key/FSC/W^X/BBM/TLB, physical zero/commit implementation and D01 accounting are preserved. Gate closure, unmap, fork and retirement retain/reclaim exact responsibility."
+      ],
+      "fixture_cost_counts": {
+        "capacity": 2048,
+        "initial_occupied_sparse_rows": 0,
+        "first_turn_row_visits": 6146,
+        "continuation_row_visits": 4097,
+        "first_turn_data_commit_calls": 0,
+        "first_turn_data_leaf_publications": 0,
+        "continuation_data_commit_calls": 1,
+        "continuation_data_leaf_publications": 1,
+        "universal_row_visit_ceiling": false,
+        "note": "Occupied physical rows and withheld fork capacity can add canonical searches. First turn still pays pool inventory, usage, insert and table preparation; up to two new table pages may be committed. Aggregate work increases due to the later projection. No elapsed-time conclusion."
+      },
+      "component_results": {
+        "final_pool_fault_and_fork_rust_cases_passed": 9,
+        "group_caller_rust_cases_passed": 4,
+        "legacy_vm_rust_cases_passed": 172,
+        "legacy_file_shared_cases_passed": 11,
+        "browser_file_shared_cases_passed": 3,
+        "expected_failure_control_runs": 13,
+        "target_native_2ms_result": "PENDING"
+      },
+      "receipt_identity_note": "Final pool, gate-negative and Browser-backing receipts use final task_vm SHA 57036a16...; earlier caller/legacy receipts retain pre-comment-wrap SHA e9a2f194.... The independent review compared production tokens ignoring only comments/whitespace. Old shared-caller hashes in the fault review are historical f5 dependencies; current composed caller bytes are bound by the paid-recovery component, not claimed identical to those old hashes.",
+      "evidence_ids": [
+        "fault_review",
+        "fault_red_provenance",
+        "fault_final_pool",
+        "fault_final_pool_log"
+      ],
+      "reviewed_changed_files": [
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+          "sha256": "57036a16b0fcc54a992a26b76fb5de0339031c4fd84f85d45d8eb717afb56dee",
+          "bytes": 97240,
+          "reviewed_commit_sha256": "57036a16b0fcc54a992a26b76fb5de0339031c4fd84f85d45d8eb717afb56dee",
+          "review_receipt_sha256": "57036a16b0fcc54a992a26b76fb5de0339031c4fd84f85d45d8eb717afb56dee",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "tests/host/chromium_native_vm_harness.rs.in",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/chromium_native_vm_harness.rs.in",
+          "sha256": "bcd6fbe1bd4e6adb45a4954a84d4753b3d9731b6d5937d046a49b482f3a18e4c",
+          "bytes": 106516,
+          "reviewed_commit_sha256": "bcd6fbe1bd4e6adb45a4954a84d4753b3d9731b6d5937d046a49b482f3a18e4c",
+          "review_receipt_sha256": "bcd6fbe1bd4e6adb45a4954a84d4753b3d9731b6d5937d046a49b482f3a18e4c",
+          "authored_integrated_frozen_worktree_identical": true,
+          "review_receipt_evidence_id": "fault_final_pool"
+        },
+        {
+          "path": "tests/host/test_mapped_backing_linux.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/test_mapped_backing_linux.py",
+          "sha256": "ef85da9b943036103b1cebf927c7c243fc06b5ecba9d08027b6b7b884215f5f4",
+          "bytes": 3124,
+          "reviewed_commit_sha256": "ef85da9b943036103b1cebf927c7c243fc06b5ecba9d08027b6b7b884215f5f4",
+          "review_receipt_sha256": "ef85da9b943036103b1cebf927c7c243fc06b5ecba9d08027b6b7b884215f5f4",
+          "authored_integrated_frozen_worktree_identical": true,
+          "review_receipt_evidence_id": "fault_browser_backing"
+        },
+        {
+          "path": "tests/host/test_native_vm_fault_cost.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/test_native_vm_fault_cost.py",
+          "sha256": "dadca322b2d3255c57121c1dca815dd4a8e75a5172d17743824e23c02ffaa546",
+          "bytes": 30191,
+          "reviewed_commit_sha256": "dadca322b2d3255c57121c1dca815dd4a8e75a5172d17743824e23c02ffaa546",
+          "review_receipt_sha256": "dadca322b2d3255c57121c1dca815dd4a8e75a5172d17743824e23c02ffaa546",
+          "authored_integrated_frozen_worktree_identical": true,
+          "review_receipt_evidence_id": "fault_final_pool"
+        },
+        {
+          "path": "tests/host/test_parallel_fault_linux_custody.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/test_parallel_fault_linux_custody.py",
+          "sha256": "f22e9062a0794400dfe28c3c8756b0122483e07f05fef96d6c93227c2947bb5c",
+          "bytes": 12521,
+          "reviewed_commit_sha256": "f22e9062a0794400dfe28c3c8756b0122483e07f05fef96d6c93227c2947bb5c",
+          "review_receipt_sha256": "f22e9062a0794400dfe28c3c8756b0122483e07f05fef96d6c93227c2947bb5c",
+          "authored_integrated_frozen_worktree_identical": true,
+          "review_receipt_evidence_id": "fault_group_caller"
+        }
+      ]
+    },
+    {
+      "id": "vm_fixture_followup",
+      "authored_commit": "32a5c51a8bdce490c463d44c22e1b8762c7cc2a4",
+      "integrated_commit": "6ca5c604b5cec9fc56eef6452a2cf8af2c6e086a",
+      "scope": "Only sparse-cost, parallel-VM partial-protect and VM-expansion host setup; no production changes.",
+      "semantics": {
+        "sparse": "Keep original <=4*SPARSE_PAGE_SLOTS+4 first-turn bound. Explicitly prove reserved/uncommitted/no-commit/no-leaf then reject old ESR, finish fresh FSC7 with same frame and one total commit/publication/path. Count continuation separately before assertion reads.",
+        "partial_protect": "Use existing bounded successful-anonymous-fault fixture helper. Require every page present/RW/non-executable, no reservation, exact descriptor and one commit/publication per page before unchanged BBM/refusal assertions.",
+        "expansion": "Use same bounded successful setup in forward and reverse insertion order. Verify every present/RW/non-executable page, descriptor, exact count+2 commitment and one commit/publication per page before unchanged batch/ACK/retirement/refusal assertions."
+      },
+      "fixture_cost_counts": {
+        "capacity": 2048,
+        "reservation_row_visits": 4098,
+        "completion_row_visits": 2049,
+        "includes_pool_projection": false,
+        "universal_occupancy_bound": false,
+        "native_elapsed_time_claim": false
+      },
+      "component_results": {
+        "sparse_rust_cases_passed": 4,
+        "partial_protect_rust_cases_passed": 1,
+        "unchanged_parallel_stop_rust_cases_passed": 8,
+        "expansion_rust_cases_passed": 7
+      },
+      "preserved": [
+        "zero withholding projection work",
+        "canonical insertion/upsert/range work",
+        "foreign scope ownership",
+        "duplicate key before full capacity",
+        "full scoped capacity and error order for withheld 0/1/2",
+        "eight-page protection batch",
+        "fresh exact CPU ACK and stale generation rejection",
+        "truthful prefix/suffix permissions after later batch refusal",
+        "unmap original request and finite bounded progress",
+        "retirement batch limit",
+        "partial failure retained error receipt and exact replay"
+      ],
+      "evidence_ids": [
+        "vm_fixture_review",
+        "vm_fixture_sparse",
+        "vm_fixture_partial_protect",
+        "vm_fixture_parallel_stop_unchanged",
+        "vm_fixture_expansion"
+      ],
+      "reviewed_changed_files": [
+        {
+          "path": "tests/host/test_chromium_vm_expansion.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/test_chromium_vm_expansion.py",
+          "sha256": "62d539039ba57ab677835cc9cd84739794b894be521e0f7999ab46bc91494a5c",
+          "bytes": 13211,
+          "reviewed_commit_sha256": "62d539039ba57ab677835cc9cd84739794b894be521e0f7999ab46bc91494a5c",
+          "review_receipt_sha256": "62d539039ba57ab677835cc9cd84739794b894be521e0f7999ab46bc91494a5c",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "tests/host/test_parallel_vm_stop.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/test_parallel_vm_stop.py",
+          "sha256": "7f4ce5b4e32bb81e036c99e2a4352b6d89233dd2193a010eb5f6fcc8267dd1d4",
+          "bytes": 15212,
+          "reviewed_commit_sha256": "7f4ce5b4e32bb81e036c99e2a4352b6d89233dd2193a010eb5f6fcc8267dd1d4",
+          "review_receipt_sha256": "7f4ce5b4e32bb81e036c99e2a4352b6d89233dd2193a010eb5f6fcc8267dd1d4",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "tests/host/test_sparse_vm_cost.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/test_sparse_vm_cost.py",
+          "sha256": "27813f8ecff96b015622d9c3ce6c77b3ef1ce18e0617fa7ccf0a37366ea616d4",
+          "bytes": 10437,
+          "reviewed_commit_sha256": "27813f8ecff96b015622d9c3ce6c77b3ef1ce18e0617fa7ccf0a37366ea616d4",
+          "review_receipt_sha256": "27813f8ecff96b015622d9c3ce6c77b3ef1ce18e0617fa7ccf0a37366ea616d4",
+          "authored_integrated_frozen_worktree_identical": true
+        }
+      ]
+    },
+    {
+      "id": "jit_fixture_followup",
+      "authored_commit": "f643451ab4bf996643cb4ddba0f0101a3e4bac3f",
+      "integrated_commit": "772eb34277b4cfa35d7580c8637bdcfcbcd5e949",
+      "scope": "Only test_native_jit_budget.py and test_native_jit_tombstone.py; three positive Browser setup sites.",
+      "semantics": [
+        "Reuse existing finish_anonymous_fault with at most two actual faults and fresh L3 FSC. Require present RW/NX mapping, its exact leaf, exactly one corresponding data commit and one publication before JIT registration.",
+        "Preserve all 20 original JIT case oracles, denial faults, deadlines, continuation loops, all-clean-before-RX, exact ACK, receipt and retirement assertions."
+      ],
+      "component_results": {
+        "python_tests_passed": 4,
+        "original_positive_jit_rust_cases_passed": 20,
+        "expected_fixture_mutants_rejected": 2,
+        "mutants": [
+          "reservation-only setup",
+          "mapped page with missing leaf"
+        ]
+      },
+      "evidence_ids": [
+        "jit_fixture_review",
+        "jit_fixture_result",
+        "jit_fixture_log",
+        "jit_fixture_jit-budget",
+        "jit_fixture_jit-tombstone",
+        "jit_fixture_jit-budget-reservation-only",
+        "jit_fixture_jit-tombstone-missing-leaf"
+      ],
+      "reviewed_changed_files": [
+        {
+          "path": "tests/host/test_native_jit_budget.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/test_native_jit_budget.py",
+          "sha256": "77931f57097b7f59d0367739335393fb800de44c67cb8a0cb85e101606495729",
+          "bytes": 24631,
+          "reviewed_commit_sha256": "77931f57097b7f59d0367739335393fb800de44c67cb8a0cb85e101606495729",
+          "review_receipt_sha256": "77931f57097b7f59d0367739335393fb800de44c67cb8a0cb85e101606495729",
+          "authored_integrated_frozen_worktree_identical": true
+        },
+        {
+          "path": "tests/host/test_native_jit_tombstone.py",
+          "current_main_path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/tests/host/test_native_jit_tombstone.py",
+          "sha256": "bb2becdc4b5e675d787fd25466535a2e11024f6db959b9c0c99da6231772390c",
+          "bytes": 20413,
+          "reviewed_commit_sha256": "bb2becdc4b5e675d787fd25466535a2e11024f6db959b9c0c99da6231772390c",
+          "review_receipt_sha256": "bb2becdc4b5e675d787fd25466535a2e11024f6db959b9c0c99da6231772390c",
+          "authored_integrated_frozen_worktree_identical": true
+        }
+      ]
+    }
+  ],
+  "retained_failed_composed_gate": {
+    "commit": "6bcc32676263b3eb30fa9ee2401bc6254975e654",
+    "tree": "00944c27faa802a7854fc4d397fa01ed77fb2901",
+    "module_count": 55,
+    "python_tests": 274,
+    "failed_python_methods": 5,
+    "exit_code": 1,
+    "source_unchanged": true,
+    "classification": "HOST_GATE_FAIL; retained, not overwritten by fixture-only followups",
+    "failed_methods": [
+      "test_actual_jit_deadlines_and_physical_work_bound (tests.host.test_native_jit_budget.NativeJitBudgetTests.test_actual_jit_deadlines_and_physical_work_bound)",
+      "test_native_page_retirement_and_virtual_identity (tests.host.test_native_jit_tombstone.NativeJitTombstoneTests.test_native_page_retirement_and_virtual_identity)",
+      "test_actual_partial_protect_receipt_is_not_a_no_effects_refusal (tests.host.test_parallel_vm_stop.ParallelVmStopTests.test_actual_partial_protect_receipt_is_not_a_no_effects_refusal)",
+      "test_actual_expanded_native_owner_with_small_transition_batches (tests.host.test_chromium_vm_expansion.ExpandedNativeVmTests.test_actual_expanded_native_owner_with_small_transition_batches)",
+      "test_actual_sparse_work_and_capacity_boundaries (tests.host.test_sparse_vm_cost.SparseVmCostTests.test_actual_sparse_work_and_capacity_boundaries)"
+    ],
+    "source_binding_exit": 0,
+    "rustfmt_exit": 0,
+    "evidence_ids": [
+      "composed_6bcc_result",
+      "composed_6bcc_log"
+    ]
+  },
+  "qualification_preserved": {
+    "d01_slice_ns": 2000000,
+    "coordination_cpu_ns": 2000000,
+    "recovery_cpu_ns": 8000000,
+    "recovery_wall_ns": 50000000,
+    "guest_timeout_seconds": 60,
+    "metadata_cap_bytes": 524288,
+    "candidate": 9,
+    "still_unbound": 29,
+    "default_profile_unchanged": true,
+    "native_ready": false,
+    "production_acceptance": false,
+    "normal_chromium": "NOT_RUN",
+    "content_shell": "NOT_RUN",
+    "source_ids": [
+      "qualification_baseline",
+      "unchanged_role_budget_source"
+    ],
+    "note": "The stopped-host diagnostic 5-second allowance is separate from and never extends the 60-second Guest execution deadline.",
+    "normal_browser": "NOT_RUN"
+  },
+  "pending_root_append": {},
+  "limits": [
+    "Host synthetic row/work counts are fixture-specific and are not native CPU time or universal occupancy bounds.",
+    "The pool fixture includes projection; the direct-VM fixture does not. Do not compare the two count pairs as an old/new universal speedup.",
+    "The original f5 2.508827 ms D01 overrun source is not uniquely identified by these repairs.",
+    "Component and final composed host PASS, plus component AArch64 cargo check, do not establish a successful composed signed build or Guest.",
+    "No tests, native runs, network actions, main edits or publication were performed to assemble this draft."
+  ],
+  "evidence": {
+    "timeout_review": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/timeout-capture-f5/review.json",
+      "bytes": 881,
+      "sha256": "2ecf66867ba0873c572b1750ab4354842f384a4ad0eaf631f0ebf1b9f5f3f832"
+    },
+    "timeout_red_receipt": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/timeout-capture-f5/red.json",
+      "bytes": 380,
+      "sha256": "935358b112ec2d77c3d5bbe607d433d64dcfa36efc9bffdd8ab1f40676c284a9"
+    },
+    "timeout_red_log": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/timeout-capture-f5/red.log",
+      "bytes": 17247,
+      "sha256": "6a1b6c62062bde1b7e8246ff302613b58ba7ec42a7ef3aefa4dc66f6ab88ff8b"
+    },
+    "timeout_green_receipt": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/timeout-capture-f5/green.json",
+      "bytes": 385,
+      "sha256": "21507483cad20641a16e2f1856110559d747ea5acf7b48e3d820f02031cc9c78"
+    },
+    "timeout_green_log": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/timeout-capture-f5/green.log",
+      "bytes": 9680,
+      "sha256": "1dafe570302d41696785f12acc8ae6bf6222aa40cec57a054e7492d32faadb26"
+    },
+    "recovery_review": {
+      "path": "/workspace/scratch/60c876da5935/arena-quarantine-recovery-evidence/validation.json",
+      "bytes": 9241,
+      "sha256": "92b68d016811d0ab4c2b9a16cc36f314e2bc7faa9bf1d76a6bc2ef092d78c827"
+    },
+    "recovery_red": {
+      "path": "/workspace/scratch/60c876da5935/arena-quarantine-recovery-evidence/failed-dispatch-red.log",
+      "bytes": 2564,
+      "sha256": "327b42831f073cf2c9cabc464ede4ce47217ed57ff6fd49dd4477a701581be79"
+    },
+    "recovery_green": {
+      "path": "/workspace/scratch/60c876da5935/arena-quarantine-recovery-evidence/focused-recovery-final.log",
+      "bytes": 9852,
+      "sha256": "6e987a4076777a90f1129b80991766d92bd4e93e6fc0be68b904578860effbbc"
+    },
+    "recovery_aarch64": {
+      "path": "/workspace/scratch/60c876da5935/arena-quarantine-recovery-evidence/aarch64-check-final-result.json",
+      "bytes": 601,
+      "sha256": "a8e8c3c09a8e3e2ad946ccc928f37087e517962c213c877db2d3a473a9e6df23"
+    },
+    "fault_review": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/review-receipt.json",
+      "bytes": 17331,
+      "sha256": "382c999f41854b6fc7a43211464e8ead6a72ffe22ae4fce78429b7441a01c793"
+    },
+    "fault_red_provenance": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/red-final/pool-fault-cost-baseline/baseline-differential.json",
+      "bytes": 1074,
+      "sha256": "6b81d17b9f61a318dea0572b6a1bcabd7c128bf438891f8565a344b71189de1b"
+    },
+    "fault_final_pool": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/verified/pool-fault-cost/receipt.json",
+      "bytes": 5655,
+      "sha256": "53777031326e2c95e025772c00a141740c9803b2a42868bbc4a1ddb6dee5d1f2"
+    },
+    "fault_final_pool_log": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/verified/pool-fault-cost/run.log",
+      "bytes": 1092,
+      "sha256": "03bfef2483156dc441fea51aac7499786c61e08811b60cce933c24f67b250d17"
+    },
+    "vm_fixture_review": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/fixture-followup-review.json",
+      "bytes": 8115,
+      "sha256": "f057d1dd20023fc4e0bba6dd60fb9dded17160b3b331d846800a2397dce3b979"
+    },
+    "jit_fixture_review": {
+      "path": "/workspace/scratch/60c876da5935/jit-fault-fixture-evidence/validation.json",
+      "bytes": 8275,
+      "sha256": "54dd3a5c900d94efb9bfa1f4e4976113cb3b4ccdd752baf6123b753ab28171b7"
+    },
+    "jit_fixture_result": {
+      "path": "/workspace/scratch/60c876da5935/jit-fault-fixture-evidence/focused-tests-result.json",
+      "bytes": 487,
+      "sha256": "938a136b30fd0c8fa1731d7870df6f4120161e2334760c600800d46c37f43c82"
+    },
+    "jit_fixture_log": {
+      "path": "/workspace/scratch/60c876da5935/jit-fault-fixture-evidence/focused-tests.log",
+      "bytes": 837,
+      "sha256": "82acbc83fa4211003eb3dac2c267f2bd5f9007ec31cff64fbc6c4362d7b49bd7"
+    },
+    "composed_6bcc_result": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/arena-recovery-fault-composed-host/result.json",
+      "bytes": 916,
+      "sha256": "49a9392732ea904302625c64b9a05f043d9a892d3424a477c114dd2cdb2c1870"
+    },
+    "composed_6bcc_log": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/arena-recovery-fault-composed-host/native-methods.log",
+      "bytes": 106255,
+      "sha256": "e745f833add08ffbb33ceeb197953a489cc869d2b544e778bc5df9abf13bc28a"
+    },
+    "source_rebinding": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/source-rebinding-arena-recovery-fault.json",
+      "bytes": 2467,
+      "sha256": "ef486e1777e7819df06f3c8825516330ee8c71751f90b0ab48ebdec2e707f3ae"
+    },
+    "qualification_baseline": {
+      "path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/docs/implementation/evidence/v0303-native-budget-continuation-20261211.json",
+      "bytes": 12510,
+      "sha256": "5340fe45c159e5cd19cb9580f9661c91054059ee39198dc00020f56f37d2ed84"
+    },
+    "vm_fixture_sparse": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/fixture-followup-green/sparse-cost/receipt.json",
+      "bytes": 5264,
+      "sha256": "e8e21a5c3c7748c642395bcbf9d84442997ce14c1fc11155175d08a1112c2ada"
+    },
+    "vm_fixture_partial_protect": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/fixture-followup-green/parallel-vm-partial-protect/receipt.json",
+      "bytes": 5681,
+      "sha256": "73691370311405978da6773dac21ceee388e923da9d320052b1b1a48467afd12"
+    },
+    "vm_fixture_parallel_stop_unchanged": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/fixture-followup-green/parallel-vm-stop/receipt.json",
+      "bytes": 5548,
+      "sha256": "cc833678727f8bdfcb46b116e3a35342380188dd5eaa853d59b7309aeb269982"
+    },
+    "vm_fixture_expansion": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/fixture-followup-green/expanded/receipt.json",
+      "bytes": 5326,
+      "sha256": "67bb1c7cfb7256ff2a373de74547f6ce0ec36c4992f3784bd1d570c5adf939e7"
+    },
+    "jit_fixture_jit-budget": {
+      "path": "/workspace/scratch/60c876da5935/jit-fault-fixture-evidence/actual-source/jit-budget/receipt.json",
+      "bytes": 5759,
+      "sha256": "87a4b6773329c64150efd0b7a6da7b598e75d343e3cf325507dff8c48a3532cb"
+    },
+    "jit_fixture_jit-tombstone": {
+      "path": "/workspace/scratch/60c876da5935/jit-fault-fixture-evidence/actual-source/jit-tombstone/receipt.json",
+      "bytes": 5511,
+      "sha256": "1a1eb804b81f6cc90040f5042a7aae69247dd43a9cd5d899217a36f7db62d0f9"
+    },
+    "jit_fixture_jit-budget-reservation-only": {
+      "path": "/workspace/scratch/60c876da5935/jit-fault-fixture-evidence/actual-source/jit-budget-reservation-only/receipt.json",
+      "bytes": 5901,
+      "sha256": "581e6d92a14be81d05b4f59ce1525e439c00748796a75286578ace34aa0a2ee3"
+    },
+    "jit_fixture_jit-tombstone-missing-leaf": {
+      "path": "/workspace/scratch/60c876da5935/jit-fault-fixture-evidence/actual-source/jit-tombstone-missing-leaf/receipt.json",
+      "bytes": 5641,
+      "sha256": "91820096800601b16fd875d2d2d93fb2a6d765b11a46563db0b767e8e274efb1"
+    },
+    "unchanged_role_budget_source": {
+      "path": "/workspace/scratch/fc9744fc8e8c/CyxiaOS/crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+      "bytes": 68268,
+      "sha256": "6fd65a1b443766504171491de7d78d9b800e4f041e9e7e70b1f27bfb395c3b37"
+    },
+    "composed_772e_result": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/arena-recovery-fault-composed-host-final/result.json",
+      "bytes": 914,
+      "sha256": "7b980c09a9e151f1ae8e647b58ff2e6897f0f107901704e135671200e71762bb"
+    },
+    "composed_772e_native-methods": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/arena-recovery-fault-composed-host-final/native-methods.log",
+      "bytes": 91881,
+      "sha256": "ec00d20778ac760a651007b7891951c77a5812e4c6b33b9b32e3c42006553010"
+    },
+    "composed_772e_source-binding": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/arena-recovery-fault-composed-host-final/source-binding.log",
+      "bytes": 17836,
+      "sha256": "9af37ebf8b5300c705433a9d3d9f6374634698626222776c1853214320032fde"
+    },
+    "composed_772e_rustfmt": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/arena-recovery-fault-composed-host-final/rustfmt.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "fault_browser_backing": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/green-final/mapped-backing-linux-browser/receipt.json",
+      "bytes": 5497,
+      "sha256": "0b7acc38c5151b9769f7efccad8b0cac631ebad89bdbbf1d9deb39ae012aec36"
+    },
+    "fault_group_caller": {
+      "path": "/workspace/scratch/60c876da5935/diag-evidence/fault-reservation-yield-f5/green-final/parallel-fault-linux-custody/receipt.json",
+      "bytes": 5765,
+      "sha256": "b63ac3e9d6f9f256cea9fd34752dffcffcea6f4fd9464103fabeeb861dfece11"
+    }
+  },
+  "final_composed_host_gate": {
+    "commit": "772eb34277b4cfa35d7580c8637bdcfcbcd5e949",
+    "tree": "9024b0077c3c0dc122647cf2298e9c2e114072bb",
+    "native_module_count": 55,
+    "native_python_tests_passed": 276,
+    "binding_python_tests_passed": 119,
+    "rustfmt": "PASS",
+    "all_job_exits": 0,
+    "source_unchanged": true,
+    "head_after": "772eb34277b4cfa35d7580c8637bdcfcbcd5e949",
+    "tree_after": "9024b0077c3c0dc122647cf2298e9c2e114072bb",
+    "tracked_status_after": "",
+    "evidence_ids": [
+      "composed_772e_result",
+      "composed_772e_native-methods",
+      "composed_772e_source-binding",
+      "composed_772e_rustfmt"
+    ],
+    "counting_rule": "Counts are Python methods observed in the actual logs; embedded Rust cases are not added to these denominators."
+  },
+  "local_native": {
+    "kind": "EXACT_LOCAL_SIGNED_ARENA_ATTEMPT_SUMMARY",
+    "native_attempt_count": 1,
+    "case": "runtime-arena",
+    "source_commit": "772eb34277b4cfa35d7580c8637bdcfcbcd5e949",
+    "source_tree": "9024b0077c3c0dc122647cf2298e9c2e114072bb",
+    "source_manifest_sha256": "5488a10dadad6c24cb8208bad29744f834d69f7d97a4464c9516c265d8674214",
+    "source_input_count": 3345,
+    "source_and_tool_postchecks": {
+      "helper_commit_tree_match": true,
+      "tracked_clean_after": true,
+      "helper_input_mismatches": [],
+      "independent_source_set_and_hash_match": true,
+      "qemu_hash_after_matches_pin": true,
+      "driver_success_only_postcheck": "NOT_REACHED_AFTER_GUEST_FAIL; helper and independent audit performed postchecks"
+    },
+    "stages": [
+      {
+        "label": "prepare",
+        "status": "COMPLETED",
+        "returncode": 0,
+        "verdict": "PASS"
+      },
+      {
+        "label": "unsigned-build",
+        "status": "COMPLETED",
+        "returncode": 0,
+        "verdict": "PASS"
+      },
+      {
+        "label": "sign-lifecycle",
+        "status": "COMPLETED",
+        "returncode": 0,
+        "verdict": "PASS"
+      },
+      {
+        "label": "signed-build",
+        "status": "COMPLETED",
+        "returncode": 0,
+        "verdict": "PASS"
+      },
+      {
+        "label": "guest",
+        "status": "COMPLETED",
+        "returncode": 1,
+        "verdict": "FAIL"
+      }
+    ],
+    "signed_kernel_sha256": "96d62fd6f933ae87193733abf5470a462b6edcf28255d8b9447526aa0bc68462",
+    "signed_kernel_bytes": 2867592,
+    "public_fixture_and_lifecycle_signatures_verified": true,
+    "compiled_metadata": {
+      "compiled_charge_bytes": 513603,
+      "limit_bytes": 524288,
+      "headroom_bytes": 10685,
+      "within_limit": true
+    },
+    "guest_result": "FAIL",
+    "guest_execution": true,
+    "guest_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+    "terminal_failure": {
+      "marker": "SECURE_DEGRADED",
+      "phase": "before_linux_retirement",
+      "validated_uart_frame": true
+    },
+    "guest_timeout_seconds": 60,
+    "deadline_or_capture_timeout": false,
+    "whole_attempt_seconds": 99.66246304299966,
+    "control_plane": "UNVERIFIED",
+    "qemu_exit": 0,
+    "transport": {
+      "frames": 25,
+      "lost": 0,
+      "corrupt": 0,
+      "pending_bytes": 0
+    },
+    "arena_reports_all_zero": true,
+    "raw_protected_verifier": {
+      "status": "REFUSED_AS_EXPECTED",
+      "error": "unrecognized arena root report"
+    },
+    "failure_boundary": {
+      "domain": "early startup media Recovery; no arena progress",
+      "raw_trace_sealed": false,
+      "raw_prefix_rows": 616,
+      "row_index": 615,
+      "scope": "kernel Recovery, actor0/gen0",
+      "actual_cpu_ns": 9309296,
+      "reserved_cpu_ns": 8000000,
+      "start_wall_ns": 12301788272,
+      "end_wall_ns": 12338512256,
+      "deadline_ns": 12351788272,
+      "wall_deadline_exceeded": false,
+      "first_refusal_checkpoint": "READ10856 drain_after",
+      "checkpoint_ordinal": 4,
+      "driver_stage": "none",
+      "error": "SecurityError::Unknown(6)",
+      "previous_return_cpu_already_spent_ns": 3521255,
+      "last_outer_operation_cpu_ns": 5651397,
+      "checkpoint_entry_cpu_already_spent_ns": 9264745,
+      "post_settlement_callback_exit_cpu_ns": 100318,
+      "unique_inner_cause": "NOT_ESTABLISHED",
+      "cpu_overrun_ns": 1309296,
+      "wall_interval_ns": 36723984,
+      "wall_budget_ns": 50000000,
+      "wall_deadline_remaining_ns": 13276016,
+      "checkpoint_entry_to_settlement_cpu_ns": 44551,
+      "last_outer_operation_scope": "outer drain bracket including observer wrapping; not exclusive driver or MMIO cost"
+    },
+    "retained_read_requests": {
+      "requests": [
+        {
+          "slot": 0,
+          "generation": 1537,
+          "operation": "READ",
+          "sector": 10856,
+          "completed": false
+        },
+        {
+          "slot": 1,
+          "generation": 1537,
+          "operation": "READ",
+          "sector": 10860,
+          "completed": false
+        }
+      ],
+      "reset": null,
+      "boot_epoch_bound": false
+    },
+    "qmp_observer_summary": {
+      "authoritative": false,
+      "file": "qmp-host-timing.jsonl",
+      "kind": "summary",
+      "calls": 498,
+      "recorded": 498,
+      "dropped": 0,
+      "limit_reached": false,
+      "observer_error": null,
+      "bytes": 72057,
+      "sha256": "a6454ee85618d91539791541250e5c078a3308f1cbb0995045962418c6eeee6c"
+    },
+    "independent_qmp_audit": {
+      "status": "COMPLETE",
+      "review_path": "/workspace/scratch/60c876da5935/diag-evidence/arena-recovery-local-audit/772eb342-qmp-observer-review.json",
+      "review_sha256": "047e58014b3608c98203e0994185f08a7dc7beb2ec5fcec35b23a2ece331e29c",
+      "transcript_records": 999,
+      "ordered_commands_and_returns": 498,
+      "all_timing_records_aligned": true,
+      "no_errors_or_drops": true,
+      "stop_call": 479,
+      "resume_commands": 0,
+      "post_stop_capture_calls": [
+        480,
+        496
+      ],
+      "post_stop_captures_returned": 17,
+      "final_capture_after_stop_return_ns": 30750861,
+      "guest_clock_causation": "NOT_ESTABLISHED"
+    },
+    "scope": {
+      "arena_stage": "NOT_REACHED",
+      "anonymous_fault_candidate": "NOT_EXERCISED",
+      "arena_shutdown_candidate": "NOT_EXERCISED",
+      "content_shell": "NOT_RUN",
+      "production_acceptance": false,
+      "formal_gate_changed": false
+    },
+    "evidence": {
+      "driver_summary": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4/summary.json",
+        "bytes": 17023,
+        "sha256": "2debdadac5e9312c0f572dd9b42419debe6a7788197b7638dd82c5c8957d3f49"
+      },
+      "guest_run": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4/guest/run.json",
+        "bytes": 18745,
+        "sha256": "5b31a1c57846cc730960c9459ec848153f0cb2ff048b1aa50cc3d6d0c791df9c"
+      },
+      "helper_result": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4.result.json",
+        "bytes": 655,
+        "sha256": "9bfacf647fcb3d9bddb17675bbbc2370c36ffc41e5b37d42b7ab879b5e2064ac"
+      },
+      "command": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4.command.json",
+        "bytes": 3049,
+        "sha256": "fdb068f535bc9938668f53af11ddb379300c0f5bf2e75d4162efff67985d84c8"
+      },
+      "raw_review": {
+        "path": "/workspace/scratch/60c876da5935/diag-evidence/arena-recovery-local-audit/772eb342-raw-review.json",
+        "bytes": 7974,
+        "sha256": "eab1d877d87e0ae077677b4989d2fe713ef519a14eda514ef0a46af386fe2b8e"
+      },
+      "compiled_metadata": {
+        "path": "/workspace/scratch/60c876da5935/diag-evidence/arena-recovery-local-audit/772eb342-kernel-metadata.json",
+        "bytes": 806,
+        "sha256": "0b6cad7103800f42902f0cc10ff623fa9645bb7accf7bc0c5def9aa461425fde"
+      },
+      "serial_binary": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4/guest/serial.bin",
+        "bytes": 1783,
+        "sha256": "31eec3dc6412651d225294f7b49a6439d9a6e4985c3eb4c8b58dc8119d63bc74"
+      },
+      "serial_text": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4/guest/serial.txt",
+        "bytes": 1108,
+        "sha256": "4118a928ff4e3ec98393c641dd41a7f5d9aacd40a2ecda092f645b109a2b03d9"
+      },
+      "independent_qmp_review": {
+        "path": "/workspace/scratch/60c876da5935/diag-evidence/arena-recovery-local-audit/772eb342-qmp-observer-review.json",
+        "bytes": 7701,
+        "sha256": "047e58014b3608c98203e0994185f08a7dc7beb2ec5fcec35b23a2ece331e29c"
+      },
+      "failure-cpu0-budget-trace.bin": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4/guest/failure-cpu0-budget-trace.bin",
+        "bytes": 266240,
+        "sha256": "0d16eeb7934b2e6cd4d284de8ee7e5e1c69b79d1df4207a9f35f3f52d3dd959b"
+      },
+      "failure-block-budget-observation.bin": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4/guest/failure-block-budget-observation.bin",
+        "bytes": 256,
+        "sha256": "80ea5dbb83a40012943ed57d6ea4176ee5ea2c1af64708f826a1683c0deffeaf"
+      },
+      "failure-startup-wait-trace.bin": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4/guest/failure-startup-wait-trace.bin",
+        "bytes": 328,
+        "sha256": "92a9af3bb312b5967172f802f1f3f548acb6fb38c450ebcbaa6ce15d11f50521"
+      },
+      "failure-irq-timing.bin": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4/guest/failure-irq-timing.bin",
+        "bytes": 1536,
+        "sha256": "bb17d8546aa3e94e212d4425ab15437c4b5c81fe06d17a68bd5e14735566d385"
+      },
+      "qmp.jsonl": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4/guest/qmp.jsonl",
+        "bytes": 133642,
+        "sha256": "5cef9f3bc90b27efaf8d22c656dee81833527a954493cb4895c9632cee4761ae"
+      },
+      "qmp-host-timing.jsonl": {
+        "path": "/workspace/scratch/fc9744fc8e8c/diag-evidence/budget-continuation-local-runtime-arena-772eb34277b4/guest/qmp-host-timing.jsonl",
+        "bytes": 72057,
+        "sha256": "a6454ee85618d91539791541250e5c078a3308f1cbb0995045962418c6eeee6c"
+      }
+    },
+    "review_status": "FINAL",
+    "build_result": "PASS",
+    "limitations": [
+      "Guest FAIL is the validated SECURE_DEGRADED classification; diagnostic observations do not change the original verifier.",
+      "The 616-row raw budget prefix is unsealed and the optional observer is diagnostic, not acceptance authority.",
+      "The drain bracket does not uniquely attribute cost to MMIO, device work, host scheduling, queue state or a driver instruction.",
+      "The 100318 ns from settlement to callback exit is post-settlement diagnostic work, not original grant work.",
+      "Host QMP intervals lack a cross-clock anchor to Guest execution and establish neither pause nor failure causation.",
+      "All-zero arena and terminal records do not prove arena cleanup, anonymous fault behavior or CPU health."
+    ]
+  },
+  "local_native_receipt_sha256": "aa20a1befa89e2745b67dc8f9ad415dc00b907700d13f4bfdb05262c5ec21fa6",
+  "published_remote_matrices": "PENDING_NEW_PUBLICATION; historical f5 results are retained separately",
+  "historical_pass_interpretation": "f5 19/1 remains the original driver-oracle classification. The newly proved late failure-publication race is a reachable source defect, not proof that a particular historical PASS encountered it."
+}

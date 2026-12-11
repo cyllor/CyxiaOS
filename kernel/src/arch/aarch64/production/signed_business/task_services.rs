@@ -16,6 +16,30 @@ use cyxia_kernel_core::{
 #[cfg(feature = "v0303-linux-process-trial")]
 #[path = "task_services/linux_process.rs"]
 mod linux_process;
+#[cfg(feature = "v0303-native-owner-trial")]
+#[path = "task_services/native_runtime.rs"]
+pub(super) mod native_runtime;
+#[cfg(feature = "v0303-native-owner-trial")]
+#[path = "task_services/native_owner.rs"]
+mod native_owner;
+#[cfg(feature = "v0303-native-owner-trial")]
+#[path = "task_services/stop_requests.rs"]
+pub(super) mod stop_requests;
+#[cfg(feature = "v0303-group-parallel-trial")]
+#[path = "task_services/group_custody.rs"]
+mod group_custody;
+#[cfg(feature = "v0303-group-parallel-trial")]
+#[path = "task_services/parallel.rs"]
+pub(super) mod parallel;
+#[path = "task_services/root_provenance.rs"]
+mod root_provenance;
+use root_provenance::RootProvenance;
+#[cfg(feature = "v0303-group-arena-trial")]
+#[path = "task_services/runtime_registry.rs"]
+mod runtime_registry;
+#[cfg(feature = "v0303-group-arena-trial")]
+#[path = "task_services/managed_roots.rs"]
+mod managed_roots;
 #[path = "task_services/owner_context.rs"]
 pub(super) mod owner_context;
 #[path = "task_services/tlb_requests.rs"]
@@ -27,11 +51,27 @@ pub(in super::super) const BBM_PROTECTED_BYTES: usize = vm::BBM_PROTECTED_BYTES;
 pub(in super::super) const LOCK_TICKET_PROTECTED_BYTES: usize = vm::LOCK_TICKET_PROTECTED_BYTES;
 pub(in super::super) const OWNER_CONTEXT_METADATA_BYTES: usize = owner_context::METADATA_BYTES
     + tlb_requests::METADATA_BYTES
-    + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>();
+    + vm::METADATA_BYTES
+    + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>()
+    + NATIVE_OWNER_METADATA_BYTES;
+#[cfg(feature = "v0303-native-owner-trial")]
+const NATIVE_OWNER_METADATA_BYTES: usize = native_runtime::METADATA_BYTES + native_owner::METADATA_BYTES + vm::jit::METADATA_BYTES + stop_requests::METADATA_BYTES + core::mem::size_of::<AtomicU64>() + PARALLEL_METADATA_BYTES;
+#[cfg(feature = "v0303-group-parallel-trial")]
+const PARALLEL_METADATA_BYTES: usize = parallel::METADATA_BYTES;
+#[cfg(not(feature = "v0303-group-parallel-trial"))]
+const PARALLEL_METADATA_BYTES: usize = 0;
+#[cfg(not(feature = "v0303-native-owner-trial"))]
+const NATIVE_OWNER_METADATA_BYTES: usize = 0;
 pub(in super::super) const GROUP_CPU: usize = 2;
 pub(super) const CHILD_ASID: u8 = 0xB4;
 const OWNER_ASID: u8 = 0xB0 + GROUP_CPU as u8;
 pub(super) const CHILD_ID: u64 = BUSINESS_THREAD_ID_BASE + 0x20;
+// Finite boot-local namespace for successive same-root thread lifetimes.
+// The physical context slot can be reused; no TID is reused within the boot.
+#[cfg(feature = "v0303-native-owner-trial")]
+pub(super) const CHILD_LIFETIMES: u64 = 32;
+#[cfg(feature = "v0303-native-owner-trial")]
+static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(CHILD_ID);
 // These protected slots name the signed owner's SPAWN_GROUP/bit 0 grant,
 // its child's TASK/QUERY+JOIN grant, and its own rights-zero page set.
 const SPAWN_SLOT: u32 = 0x400;
@@ -57,6 +97,8 @@ pub(super) struct Grant {
     pub(super) child_budget_ns: u64,
     owned_pages: u16,
     vm_pages: u16,
+    #[cfg(feature = "v0303-native-owner-trial")]
+    owner_runtime: cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime,
 }
 
 pub(super) fn qualify(
@@ -76,8 +118,8 @@ pub(super) fn qualify(
         || GRANTS[4..8] != [0; 4]
         || usize::from(slot) != GROUP_CPU
         || !(MAX_SLICE_NS..=CPU_BUDGET_NS - MAX_SLICE_NS).contains(&child_budget_ns)
-        || !(1..=vm::MAX_PAGES as u32).contains(&vm_pages)
-        || !(1..=vm_pages).contains(&u32::from(owned_pages))
+        || !(1..=vm::SPARSE_PAGE_SLOTS as u32).contains(&vm_pages)
+        || !(1..=vm_pages.min(vm::MAX_PAGES as u32)).contains(&u32::from(owned_pages))
     {
         return Err(Error::Invalid);
     }
@@ -87,6 +129,13 @@ pub(super) fn qualify(
         child_budget_ns,
         owned_pages,
         vm_pages: vm_pages as u16,
+        #[cfg(feature = "v0303-native-owner-trial")]
+        owner_runtime: startup_catalog::qualify_native_owner_runtime(
+            config,
+            startup_catalog::qualify_linux_package(config, digest, LINUX_SIGNATURE)
+                .map_err(|_| Error::Denied)?,
+            LINUX_PACKAGE,
+        ).map_err(|_| Error::Denied)?,
     })
 }
 
@@ -109,6 +158,11 @@ fn check_selector(cap: u64, epoch: u64, slot: u32) -> Result<(), Errno> {
 }
 
 impl Grant {
+    #[cfg(feature = "v0303-native-owner-trial")]
+    pub(super) fn native_owner_profile(self) -> cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime {
+        self.owner_runtime
+    }
+
     pub(super) fn group(self, epoch: u64) -> ObjectKey {
         ObjectKey {
             id: u64::from(self.group_id),
@@ -139,11 +193,12 @@ struct Space {
     layout: Layout,
     asid: u8,
     // A child has no token until its complete five-page set is sealed.
-    tables: Option<fixed_tables::Root>,
+    tables: Option<RootProvenance>,
 }
 
 impl Space {
     fn root(self) -> u64 {
+        if let Some(tables) = self.tables { return tables.address(); }
         pa(self
             .backing
             .wrapping_byte_add(core::mem::offset_of!(Backing, root))
@@ -163,6 +218,10 @@ impl Space {
         let stack_base = self.layout.stack_top - ROLE_STACK_BYTES as u64;
         if let Some(vm) = vm.filter(|vm| vm.contains(virtual_page)) {
             return vm.fragment(self, address, count, write);
+        }
+        #[cfg(feature = "v0303-group-arena-trial")]
+        if let Some(RootProvenance::Managed(root)) = self.tables {
+            return root.fragment(self, address, count, write);
         }
         let (base, bytes, middle, leaf, backing) = if virtual_page < stack_base {
             (
@@ -288,6 +347,48 @@ fn copy_out(space: Space, vm: Option<&vm::Vm>, address: u64, bytes: &[u8]) -> Re
     )
 }
 
+// Immutable pool access validates the exact namespace without constructing a
+// mutable projection from a shared reference.
+fn visit_pool_span(
+    space: Space, pool: &vm::VmPool, key: vm::AddressSpaceKey,
+    address: u64, count: u64, write: bool,
+    mut visit: impl FnMut(Fragment, usize, usize) -> Result<(), Errno>,
+) -> Result<(), Errno> {
+    let n = usize::try_from(count).map_err(|_| Errno::Fault)?;
+    if n == 0 || n > IMAGE_BYTES.max(ROLE_STACK_BYTES) || address.checked_add(count).is_none() {
+        return Err(Errno::Fault);
+    }
+    let mut done = 0;
+    while done < n {
+        let at = address + done as u64;
+        let count = (n - done).min(PAGE - (at as usize & (PAGE - 1)));
+        visit(pool.fragment(key, space, at, count, write)?, done, count)?;
+        done += count;
+    }
+    Ok(())
+}
+
+fn copy_in_pool(space: Space, pool: &vm::VmPool, key: vm::AddressSpaceKey,
+    address: u64, out: &mut [u8]) -> Result<(), Errno> {
+    visit_pool_span(space, pool, key, address, out.len() as u64, false, |fragment, start, len| {
+        vm::pinned(fragment, |pa| {
+            // SAFETY: exact root/leaf and the pinned storage were checked.
+            unsafe { copy_window::copy_in(pa, space.actor, space.asid, &mut out[start..start+len]) }
+        })
+    })
+}
+
+fn copy_out_pool(space: Space, pool: &vm::VmPool, key: vm::AddressSpaceKey,
+    address: u64, bytes: &[u8]) -> Result<(), Errno> {
+    visit_pool_span(space, pool, key, address, bytes.len() as u64, true, |fragment, start, len| {
+        let exact = vm::pinned(fragment, |pa| {
+            // SAFETY: exact writable leaf and pinned storage remain checked.
+            unsafe { copy_window::copy_out_and_check(pa, space.actor, space.asid, &bytes[start..start+len]) }
+        })?;
+        if exact { Ok(()) } else { Err(Errno::Fault) }
+    })
+}
+
 #[derive(Clone, Copy)]
 struct ChildReceipt {
     request_id: u64,
@@ -306,6 +407,8 @@ struct Join {
 }
 
 pub(super) struct Group {
+    #[cfg(feature = "v0303-native-owner-trial")]
+    native_owner: native_owner::State,
     grant: Grant,
     owner: Space,
     child: Space,
@@ -315,12 +418,16 @@ pub(super) struct Group {
     pending: Option<d02::Request>,
     last_spawn_id: u64,
     join: Option<Join>,
-    vm: vm::Vm,
+    vm: vm::VmPool,
     registration: owner_context::Registration,
     owner_context: *mut user::Context,
     foreground: Option<owner_context::Activation>,
+    #[cfg(feature = "v0303-group-parallel-trial")]
+    parallel_faults: [Option<u64>; parallel::CONTEXT_SLOTS],
     #[cfg(feature = "v0303-linux-process-trial")]
     linux: linux_process::Process,
+    #[cfg(feature = "v0303-native-owner-trial")]
+    runtime: &'static mut native_runtime::State,
 }
 
 #[unsafe(link_section = ".bss.sec_n")]
@@ -386,7 +493,7 @@ pub(super) fn prepare(
         backing: storage,
         layout: root_layout,
         asid: OWNER_ASID,
-        tables: Some(tables),
+        tables: Some(tables.into()),
     };
     let child = Space {
         actor: Identity {
@@ -395,10 +502,19 @@ pub(super) fn prepare(
         },
         backing: addr_of_mut!(CHILD_BACKING),
         layout: Layout {
+            #[cfg(not(feature = "v0303-native-owner-trial"))]
             image,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            image: root_layout.image,
+            #[cfg(not(feature = "v0303-native-owner-trial"))]
             stack_top,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            stack_top: root_layout.stack_top,
             child: None,
+            #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
             anonymous: None,
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            anonymous: root_layout.anonymous,
             #[cfg(cyxia_file_owner_package)]
             file_owner: None,
         },
@@ -431,15 +547,26 @@ pub(super) fn prepare(
         epoch,
     )
     .map_err(|_| Error::Denied)?;
-    let vm = vm::Vm::prepare(owner, grant, epoch).map_err(|_| Error::Denied)?;
-    #[cfg(feature = "v0303-linux-process-trial")]
+    let group_storage = addr_of_mut!(GROUP).cast::<Group>();
+    // Initialize the single charged pool in its final unpublished storage.
     let vm = {
-        let mut vm = vm;
+        let storage = unsafe {
+            &mut *addr_of_mut!((*group_storage).vm).cast::<core::mem::MaybeUninit<vm::VmPool>>()
+        };
+        vm::VmPool::prepare_in_place(storage, owner, grant, epoch).map_err(|_| Error::Denied)?
+    };
+    let root_key = vm.root_key();
+    vm.set_registration(root_key, registration).map_err(|_| Error::Denied)?;
+    #[cfg(feature = "v0303-group-arena-trial")]
+    vm.bind_group_policy(grant.owner_runtime.group_policy().ok_or(Error::Denied)?.vm_quota())
+        .map_err(|_| Error::Denied)?;
+    #[cfg(feature = "v0303-linux-process-trial")]
+    {
         // Only this already-authenticated package is exposed as immutable
         // non-executable file bytes. Private writes allocate private copies.
         // These IDs and FD3/FD4 belong to this bounded fixture; they allocate
         // no new native ABI, wire/media encoding or file-service authority.
-        let imported = vm
+        let imported = vm.with_space(root_key, |vm| Ok(vm
             .import_trial_snapshot(
                 3,
                 Identity {
@@ -460,35 +587,67 @@ pub(super) fn prepare(
                     2,
                     true,
                 )
-            });
+            }))).and_then(|result| result.map_err(|_| Errno::Fault));
         if imported.is_err() {
-            vm.retire();
+            vm.with_space(root_key, |vm| { vm.retire(); Ok(()) })
+                .map_err(|_| Error::Denied)?;
             return Err(Error::Denied);
         }
-        vm
+    }
+    #[cfg(feature = "v0303-native-owner-trial")]
+    let runtime = match native_runtime::prepare(grant.owner_runtime, owner,
+        #[cfg(feature = "v0303-group-arena-trial")] root_key) {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            // The VM already owns real frames, even though the Group has
+            // never been published. Discharge them before abandoning startup.
+            vm.with_space(root_key, |vm| { vm.retire(); Ok(()) })
+                .map_err(|_| Error::Denied)?;
+            return Err(error);
+        }
     };
-    // SAFETY: only CPU0 initializes GROUP before publishing the epoch.
+    // SAFETY: the Vm field is fully initialized above and no reference to the
+    // enclosing Group exists. Initialize every remaining field in the same
+    // charged static storage; publication follows the final write.
     unsafe {
-        addr_of_mut!(GROUP).write(core::mem::MaybeUninit::new(Group {
-            grant,
-            owner,
-            child,
-            child_context: user::Context::empty(),
-            child_sleep: None,
-            receipt: None,
-            pending: None,
-            last_spawn_id: 0,
-            join: None,
-            vm,
-            registration,
-            owner_context,
-            foreground: None,
-            #[cfg(feature = "v0303-linux-process-trial")]
-            linux,
-        }));
+        #[cfg(feature = "v0303-native-owner-trial")]
+        addr_of_mut!((*group_storage).native_owner).write(native_owner::State::new());
+        addr_of_mut!((*group_storage).grant).write(grant);
+        addr_of_mut!((*group_storage).owner).write(owner);
+        addr_of_mut!((*group_storage).child).write(child);
+        addr_of_mut!((*group_storage).child_context).write(user::Context::empty());
+        addr_of_mut!((*group_storage).child_sleep).write(None);
+        addr_of_mut!((*group_storage).receipt).write(None);
+        addr_of_mut!((*group_storage).pending).write(None);
+        addr_of_mut!((*group_storage).last_spawn_id).write(0);
+        addr_of_mut!((*group_storage).join).write(None);
+        addr_of_mut!((*group_storage).registration).write(registration);
+        addr_of_mut!((*group_storage).owner_context).write(owner_context);
+        addr_of_mut!((*group_storage).foreground).write(None);
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        addr_of_mut!((*group_storage).parallel_faults).write([None; parallel::CONTEXT_SLOTS]);
+        #[cfg(feature = "v0303-linux-process-trial")]
+        addr_of_mut!((*group_storage).linux).write(linux);
+        #[cfg(feature = "v0303-native-owner-trial")]
+        addr_of_mut!((*group_storage).runtime).write(runtime);
     }
     GROUP_PREPARED.store(true, Ordering::Release);
     Ok(())
+}
+
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn install_prepared_root_context() -> Result<(), Error> {
+    if !owner_context::staging() || !GROUP_PREPARED.load(Ordering::Acquire) {
+        return Err(Error::Denied);
+    }
+    // SAFETY: CPU0 owns the unpublished Group. The caller has initialized
+    // its stable context after successful D01 admission and before PREPARED.
+    let group = unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() };
+    let source = unsafe { &mut *group.owner_context };
+    if source.pc == 0 || source.sp == 0 {
+        return Err(Error::Invalid);
+    }
+    group.runtime_install_root_context(source).map_err(|_| Error::Denied)
 }
 
 pub(super) fn abort_prepared() {
@@ -504,12 +663,14 @@ pub(super) fn abort_prepared() {
         // The child may not have reached staging. Only an existing sealed
         // token authorizes a root edit; an unstaged zero Backing needs none.
         group.disconnect_child();
-        group.vm.retire();
-        let tables = group.owner.tables.unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        group.vm.with_space(group.vm.root_key(), |vm| { vm.retire(); Ok(()) })
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        let tables = group.owner.tables.and_then(RootProvenance::fixed).unwrap_or_else(|| fatal(BUSINESS_FAULT));
         clear_fixed_root(tables);
     }
 }
 
+#[cfg(not(feature = "v0303-group-arena-trial"))]
 pub(super) fn prepare_child(
     policy: &ConfirmedBootPolicy<'_>,
     package: &ApprovedPackage,
@@ -527,20 +688,27 @@ pub(super) fn prepare_child(
     // SAFETY: the parent root and grant were staged by this CPU, and the
     // EPOCH is closed to every secondary until this child image is sealed.
     let group = unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() };
+    let binding = fixed_tables::Binding {
+        actor: group.child.actor,
+        epoch,
+        slot: GROUP_CPU,
+        asid: CHILD_ASID,
+    };
+    #[cfg(not(feature = "v0303-native-owner-trial"))]
     let (context, tables) = stage_package(
-        group.child.backing,
-        package,
-        group.child.layout,
-        &[],
-        fixed_tables::Binding {
-            actor: group.child.actor,
-            epoch,
-            slot: GROUP_CPU,
-            asid: CHILD_ASID,
-        },
+        group.child.backing, package, group.child.layout, &[], binding,
+    )?;
+    #[cfg(feature = "v0303-native-owner-trial")]
+    let (context, tables) = stage_pie_with_stack(
+        group.child.backing, LINUX_PACKAGE, package.linux.digest(),
+        group.child.layout, &[], binding, true, Some(group.grant.native_owner_profile()),
     )?;
     group.child_context = context;
-    group.child.tables = Some(tables);
+    group.child.tables = Some(tables.into());
+    #[cfg(feature = "v0303-native-fork-vm-trial")]
+    group.vm.prepare_fork_child(group.child, group.registration).map_err(|_| Error::Denied)?;
+    #[cfg(feature = "v0303-native-owner-trial")]
+    group.runtime_child_staged();
     GROUP_READY.store(epoch, Ordering::Release);
     Ok(())
 }
@@ -549,10 +717,43 @@ pub(super) fn prepared(epoch: u64) -> bool {
     GROUP_READY.load(Ordering::Acquire) == epoch
 }
 
-pub(super) fn is_child(actor: Identity) -> bool {
-    actor.id == CHILD_ID && actor.valid() && prepared(actor.generation)
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn prepare_child(policy: &ConfirmedBootPolicy<'_>, package: &ApprovedPackage) -> Result<(), Error> {
+    let epoch = policy.boot_epoch();
+    if cpu::slot() != 0 || epoch == 0 || !policy.matches_config_digest(package.config)
+        || !GROUP_PREPARED.load(Ordering::Acquire) || GROUP_READY.load(Ordering::Acquire) != 0
+        || PREPARED.load(Ordering::Acquire) & (1 << GROUP_CPU) == 0 {
+        return Err(Error::Denied);
+    }
+    // Descendants are constructed through the signed role policy at runtime.
+    // No unadmitted fixed child image is published in this profile.
+    GROUP_READY.store(epoch, Ordering::Release);
+    Ok(())
 }
 
+#[cfg(not(feature = "v0303-group-arena-trial"))]
+pub(super) fn is_child(actor: Identity) -> bool {
+    #[cfg(feature = "v0303-native-owner-trial")]
+    let child_id = NATIVE_CHILD_ID.load(Ordering::Acquire);
+    #[cfg(not(feature = "v0303-native-owner-trial"))]
+    let child_id = CHILD_ID;
+    actor.id == child_id && actor.valid() && prepared(actor.generation)
+}
+
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn is_child(actor: Identity) -> bool {
+    actor.valid() && prepared(actor.generation)
+        && actor.id != thread(GROUP_CPU, actor.generation).id
+        && native_runtime::published_actor(actor)
+}
+
+#[cfg(feature = "v0303-group-parallel-trial")]
+pub(super) fn take(_slot: usize, _epoch: u64) -> Option<&'static mut Group> {
+    // Shared dispatch never obtains a permanent mutable Group reference.
+    None
+}
+
+#[cfg(not(feature = "v0303-group-parallel-trial"))]
 pub(super) fn take(slot: usize, epoch: u64) -> Option<&'static mut Group> {
     if slot != GROUP_CPU
         || cpu::registered_slot() != Some(slot)
@@ -580,6 +781,15 @@ fn control_errno(error: Error) -> Errno {
     }
 }
 
+fn vm_service_error(error: Errno) -> SvcError {
+    match error {
+        Errno::Again => SvcError::Busy,
+        Errno::Auth => SvcError::Unauthorized,
+        Errno::Stale => SvcError::Stale,
+        _ => SvcError::Invalid,
+    }
+}
+
 impl Group {
     pub(super) fn observe_owner_enter(
         &mut self,
@@ -587,23 +797,37 @@ impl Group {
         context: &user::Context,
     ) -> Result<(), SvcError> {
         let (binding, cpu, generation) = owner_context::authorize(self.owner.actor)?;
-        if self.owner_context != core::ptr::from_ref(context).cast_mut()
+        let expected_context = self.owner_context == core::ptr::from_ref(context).cast_mut();
+        #[cfg(feature = "v0303-native-owner-trial")]
+        let expected_context = expected_context || self.runtime_thread_context(context);
+        #[cfg(feature = "v0303-native-owner-trial")]
+        {
+            let actor = self.runtime_current_actor();
+            if !self.runtime_is_installed() || !self.vm.with_space(self.vm.root_key(),
+                |vm| Ok(vm.jit_allows_entry(actor))).map_err(vm_service_error)? {
+                return Err(SvcError::Busy);
+            }
+        }
+        if !expected_context
             || !binding.matches(self.owner.actor, tables.address(), u16::from(tables.asid()))
         {
             return Err(SvcError::Stale);
         }
-        self.vm.observe_enter(cpu, generation)
+        self.vm.with_space(self.vm.root_key(), |vm| Ok(vm.observe_enter(cpu, generation)))
+            .map_err(vm_service_error)?
     }
 
     pub(super) fn observe_owner_stopped(
         &mut self,
         context: &user::Context,
     ) -> Result<(), SvcError> {
-        if self.owner_context != core::ptr::from_ref(context).cast_mut() {
-            return Err(SvcError::Stale);
-        }
+        let expected_context = self.owner_context == core::ptr::from_ref(context).cast_mut();
+        #[cfg(feature = "v0303-native-owner-trial")]
+        let expected_context = expected_context || self.runtime_thread_context(context);
+        if !expected_context { return Err(SvcError::Stale); }
         let (_, cpu, generation) = owner_context::authorize(self.owner.actor)?;
-        self.vm.observe_stopped(cpu, generation)
+        self.vm.with_space(self.vm.root_key(), |vm| Ok(vm.observe_stopped(cpu, generation)))
+            .map_err(vm_service_error)?
     }
 
     pub(super) fn release_foreground(&mut self) {
@@ -633,7 +857,7 @@ impl Group {
             | Syscall::ReserveVm => true,
             Syscall::Spawn => cap as u32 == SPAWN_SLOT,
             Syscall::Join | Syscall::QueryTask => self.receipt.is_some() && cap as u32 == TASK_SLOT,
-            Syscall::MapOwned | Syscall::Unmap => self.vm.possesses(cap as u32),
+            Syscall::MapOwned | Syscall::Unmap => self.vm.possesses(self.vm.root_key(), cap as u32),
             _ => false,
         }
     }
@@ -645,16 +869,25 @@ impl Group {
         deadline_ns: u64,
         captured_root: u64,
     ) -> RunState {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        {
+            self.runtime_parent_turn();
+            if let Some(state) = self.native_owner_call(context, captured_root, deadline_ns) {
+                return state;
+            }
+            if let Some(state) = self.runtime_syscall(context, captured_root, deadline_ns) {
+                return state;
+            }
+        }
         #[cfg(feature = "v0303-linux-process-trial")]
         {
             let _ = sleeping_until;
-            return self.linux.syscall(
-                self.owner,
-                captured_root,
-                context,
-                &mut self.vm,
-                deadline_ns,
-            );
+            #[cfg(feature = "v0303-group-arena-trial")]
+            { return self.runtime_linux_syscall(context, captured_root, deadline_ns); }
+            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            return self.vm.with_space(self.vm.root_key(), |vm| Ok(self.linux.syscall(
+                self.owner, captured_root, context, vm, deadline_ns,
+            ))).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
         }
         #[cfg(not(feature = "v0303-linux-process-trial"))]
         {
@@ -702,12 +935,12 @@ impl Group {
                 Err(error) => Err(error),
             },
             Syscall::ReserveVm => vm::try_metadata(self.owner.actor, deadline_ns, || {
-                self.vm.reserve(self.owner, deadline_ns, call.args)
+                self.vm.with_space(self.vm.root_key(), |vm| vm.reserve(self.owner, deadline_ns, call.args))
             }),
             Syscall::MapOwned => vm::try_metadata(self.owner.actor, deadline_ns, || {
-                self.vm.map(deadline_ns, call.args)
+                self.vm.with_space(self.vm.root_key(), |vm| vm.map(deadline_ns, call.args))
             }),
-            Syscall::Unmap => self.vm.unmap(self.owner.actor, deadline_ns, call.args),
+            Syscall::Unmap => self.vm.with_space(self.vm.root_key(), |vm| vm.unmap(self.owner.actor, deadline_ns, call.args)),
             _ => Err(Errno::Auth),
         };
         context.regs[0] = result.map_or_else(|errno| errno as i64 as u64, |()| 0);
@@ -719,7 +952,7 @@ impl Group {
         check_selector(args[0], epoch, SPAWN_SLOT)?;
         let mut bytes = Zeroizing::new([0; SPAWN_HEADER_BYTES + MAX_ARGS_BYTES]);
         let bytes = &mut bytes[..args[2] as usize];
-        copy_in(self.owner, &self.vm, args[1], bytes)?;
+        copy_in_pool(self.owner, &self.vm, self.vm.root_key(), args[1], bytes)?;
         let package = word(bytes, 0);
         let group = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
         let request_id = word(bytes, 16);
@@ -734,9 +967,10 @@ impl Group {
         if package != self.grant.package_id || group != self.grant.group_id {
             return Err(Errno::Auth);
         }
-        visit_span(
+        visit_pool_span(
             self.owner,
-            Some(&self.vm),
+            &self.vm,
+            self.vm.root_key(),
             args[3],
             args[4],
             true,
@@ -931,7 +1165,7 @@ impl Group {
         row[24..28].copy_from_slice(&entry.terminal.map_or(0, |(code, _)| code).to_le_bytes());
         row[32..36].copy_from_slice(&cpu.to_le_bytes());
         row[40..48].copy_from_slice(&entry.request_id.to_le_bytes());
-        copy_out(self.owner, Some(&self.vm), addr, &row)
+        copy_out_pool(self.owner, &self.vm, self.vm.root_key(), addr, &row)
     }
 
     fn check_child(&self, cap: u64, generation: u64) -> Result<(), Errno> {
@@ -945,9 +1179,10 @@ impl Group {
 
     fn query(&self, [cap, generation, address, capacity, _, _]: [u64; 6]) -> Result<(), Errno> {
         self.check_child(cap, generation)?;
-        visit_span(
+        visit_pool_span(
             self.owner,
-            Some(&self.vm),
+            &self.vm,
+            self.vm.root_key(),
             address,
             capacity,
             true,
@@ -961,9 +1196,10 @@ impl Group {
         [cap, generation, deadline_ns, reply, capacity, _]: [u64; 6],
     ) -> Result<Option<Join>, Errno> {
         self.check_child(cap, generation)?;
-        visit_span(
+        visit_pool_span(
             self.owner,
-            Some(&self.vm),
+            &self.vm,
+            self.vm.root_key(),
             reply,
             capacity,
             true,
@@ -986,24 +1222,38 @@ impl Group {
         }))
     }
 
+    /// Call only while a stored wait or continuation retains this wake intent.
+    /// A peer may still own an active dispatch that later settles Blocked. Busy
+    /// cannot change that dispatch or consume the retained wake; retry after
+    /// its real settlement. Missing/stale objects and other errors still fail.
+    fn wake_retained(&self, key: ObjectKey) -> bool {
+        match try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns())) {
+            Some(Ok(())) => true,
+            None | Some(Err(cyxia_prototype::domains::Error::Busy)) => false,
+            Some(Err(_)) => fatal(BUSINESS_FAULT),
+        }
+    }
+
     pub(super) fn wake(&mut self) {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        {
+            self.runtime_wake();
+            for (actor,key) in [(self.owner.actor,thread(GROUP_CPU,self.owner.actor.generation)),(self.child.actor,self.child_key())] {
+                if !self.native_owner_pending(actor) {continue;}
+                self.wake_retained(key);
+            }
+        }
         #[cfg(feature = "v0303-linux-process-trial")]
         if self.linux.pending() {
             let key = thread(GROUP_CPU, self.owner.actor.generation);
-            if let Some(result) =
-                try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns()))
-            {
-                result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            }
+            self.wake_retained(key);
             return;
         }
         let now = now_ns();
         let child = self.child_key();
         if self.child_sleep.is_some_and(|deadline| now >= deadline)
-            && let Some(result) =
-                try_scheduler(|scheduler| scheduler.set_runnable(child, true, now_ns()))
+            && self.wake_retained(child)
         {
-            result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             self.child_sleep = None;
         }
         let Some(wait) = self.join else { return };
@@ -1011,9 +1261,7 @@ impl Group {
             return;
         }
         let key = thread(GROUP_CPU, self.owner.actor.generation);
-        if let Some(result) = try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns()))
-        {
-            result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        if self.wake_retained(key) {
             self.join = Some(Join {
                 ready: true,
                 ..wait
@@ -1030,7 +1278,7 @@ impl Group {
             // restore its saved user context. The native path cannot bypass it.
             return;
         }
-        match self.vm.advance_unmap(None) {
+        match self.vm.with_space(self.vm.root_key(), |vm| vm.advance_unmap(None)) {
             Ok(()) | Err(Errno::Again) => (),
             Err(_) => fatal(BUSINESS_FAULT),
         }
@@ -1054,11 +1302,13 @@ impl Group {
         exec: signed_exec_trap::Execution,
         deadline: u64,
     ) -> (RunState, i32, bool) {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        { return self.runtime_drive_child(exec, deadline); }
         if !self.has_child() || self.child_sleep.is_some() {
             fatal(BUSINESS_FAULT);
         }
         let context = &mut self.child_context;
-        let tables = self.child.tables.unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        let tables = self.child.tables.and_then(RootProvenance::fixed).unwrap_or_else(|| fatal(BUSINESS_FAULT));
         if !tables.bound_to(self.child.backing, self.child.actor, GROUP_CPU, CHILD_ASID) {
             fatal(BUSINESS_FAULT);
         }
@@ -1080,17 +1330,24 @@ impl Group {
     }
 
     pub(super) fn fault(&mut self, context: &user::Context, captured_root: u64) -> bool {
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        {
+            self.parallel_fault(context, captured_root)
+        }
+        #[cfg(not(feature = "v0303-group-parallel-trial"))]
+        {
         #[cfg(feature = "v0303-linux-process-trial")]
         if !self.linux.authenticate_stop(self.owner, captured_root) || self.linux.pending() {
             return false;
         }
         let _ = captured_root;
-        let handled = self.vm.fault(self.owner, context);
+        let handled = self.vm.with_space(self.vm.root_key(), |vm| Ok(vm.fault(self.owner, context))).unwrap_or(false);
         #[cfg(feature = "v0303-linux-process-trial")]
         if handled {
             self.linux.fault();
         }
         handled
+        }
     }
 
     #[cfg(feature = "v0303-linux-process-trial")]
@@ -1106,8 +1363,25 @@ impl Group {
         context: &mut user::Context,
         deadline_ns: u64,
     ) -> Option<RunState> {
-        self.linux
-            .resume(self.owner, context, &mut self.vm, deadline_ns)
+        #[cfg(feature = "v0303-native-owner-trial")]
+        {
+            self.runtime_parent_turn();
+            if let Some(state) = self.resume_native_owner(context, deadline_ns) {
+                return Some(state);
+            }
+            if let Some(state) = self.runtime_resume_wait(context, deadline_ns) {
+                return Some(state);
+            }
+            if let Some(state) = self.runtime_deliver_signal(context) {
+                return Some(state);
+            }
+        }
+        #[cfg(feature = "v0303-group-arena-trial")]
+        { return self.runtime_linux_resume(context, deadline_ns); }
+        #[cfg(not(feature = "v0303-group-arena-trial"))]
+        self.vm.with_space(self.vm.root_key(), |vm| Ok(self.linux
+            .resume(self.owner, context, vm, deadline_ns)))
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT))
     }
 
     #[cfg(feature = "v0303-linux-process-trial")]
@@ -1129,13 +1403,33 @@ impl Group {
     }
 
     fn disconnect_child(&mut self) {
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        loop {
+            let Some(key) = self.vm.legacy_child_key() else { break; };
+            match self.vm.retire_space(key) {
+                Ok(()) => break,
+                Err(Errno::Again) => poll_later(),
+                Err(_) => fatal(BUSINESS_FAULT),
+            }
+        }
         if let Some(tables) = self.child.tables {
+            let tables = tables.fixed().unwrap_or_else(|| fatal(BUSINESS_FAULT));
             if !tables.bound_to(self.child.backing, self.child.actor, GROUP_CPU, CHILD_ASID) {
                 fatal(BUSINESS_FAULT);
             }
             // clear closes each edit window and completes this child's ASID
             // invalidation before any admission or receipt can be retired.
+            #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
             clear_fixed_root(tables);
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            if owner_context::staging() {
+                clear_fixed_root(tables);
+            } else {
+                let registration = self.vm.legacy_child_key().and_then(|key| self.vm.registration(key).ok())
+                    .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+                owner_context::with_registration(registration, || clear_fixed_root(tables))
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
             self.child.tables = None;
         }
         self.child_context = user::Context::empty();
@@ -1143,10 +1437,17 @@ impl Group {
     }
 
     pub(super) fn retire_child(&mut self, code: i32) {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        self.runtime_retire_child();
         let key = self.child_key();
         self.disconnect_child();
         loop {
             if let Some(result) = try_scheduler(|scheduler| scheduler.remove(key)) {
+                #[cfg(feature = "v0303-group-parallel-trial")]
+                if result == Err(cyxia_prototype::domains::Error::Busy) {
+                    poll_later();
+                    continue;
+                }
                 result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 break;
             }
@@ -1158,13 +1459,19 @@ impl Group {
             .as_mut()
             .expect("retired child has an exact admission receipt");
         task.terminal = Some((code, now));
+        #[cfg(feature = "v0303-native-owner-trial")]
+        native_runtime::observe_child_terminal(self.child.actor, code, now);
         // SAFETY: this is the same sole D02 constructor and retirement owner.
         unsafe { &mut *addr_of_mut!(D02) }
             .exited(self.child.actor, now, || Ok(()))
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        #[cfg(feature = "v0303-native-owner-trial")]
+        self.runtime_child_retirement_complete();
     }
 
     pub(super) fn retire(&mut self) {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        self.runtime_drain_creation();
         #[cfg(feature = "v0303-linux-process-trial")]
         self.linux.close();
         if self.has_child() {
@@ -1179,8 +1486,13 @@ impl Group {
                 .cancel_queued(req.caller, req.request_id, now_ns(), |_| Ok(()))
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
         }
-        self.vm.retire();
-        #[cfg(feature = "v0303-linux-process-trial")]
-        self.linux.vm_retired(&self.vm);
+        #[cfg(feature = "v0303-native-owner-trial")]
+        self.runtime_retire();
+        self.vm.with_space(self.vm.root_key(), |vm| {
+            vm.retire();
+            #[cfg(feature = "v0303-linux-process-trial")]
+            self.linux.vm_retired(vm);
+            Ok(())
+        }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     }
 }

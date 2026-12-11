@@ -1,0 +1,36 @@
+{
+  "kind": "HOST_BEHAVIOR_AND_BINDING_TESTS",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.host.test_chromium_native_owner",
+    "tests.host.test_chromium_runtime",
+    "tests.host.test_chromium_content_shell",
+    "tools.test_chromium_jit_bridge",
+    "tests.host.test_native_owner_runtime_fixture",
+    "tests.host.test_native_owner_native_ci",
+    "tests.host.test_linux_process_fixture",
+    "tests.host.test_linux_process_native_ci",
+    "tests.host.test_chromium_binding_freshness"
+  ],
+  "exit_code": 0,
+  "tests": 77,
+  "elapsed_seconds": 10.245,
+  "guest_execution": false,
+  "rust_kernel_compiled": false,
+  "log_sha256": "4d57a9410bad36f635c999bcb133e82e88ce98a106b7fd9373de7651f36e60ff",
+  "test_sources": {
+    "tests/host/test_chromium_native_owner.py": "7986c2dc39961821623c63fd382ac214bae2c697796d24dd3a2d7157727c21d8",
+    "tests/host/test_chromium_runtime.py": "ba4b7381bd696b81b795406c1fe24fac4bc714b9efd2455041dd48c3c9abf808",
+    "tests/host/test_chromium_content_shell.py": "373657ce62d92d5bec8d47f556ee26e6fab690b62bffde8f62abad61aed7fce8",
+    "tools/test_chromium_jit_bridge.py": "8886046218c98487ae40a76b1de209c3b505e38b7e2f232a35eca368083470ee",
+    "tests/host/test_native_owner_runtime_fixture.py": "bb6fc32c0dee2f538d8302c930ce23c8b43d925ee2ec87a479c62d2446e5bb74",
+    "tests/host/test_native_owner_native_ci.py": "66778200364299fdf386b3eeb4ed733b5f7e50d4900043cc1adf2bcce0e3c018",
+    "tests/host/test_linux_process_fixture.py": "bc5d98ffaf1b4ca972c45151abbd776ee1e52cb7d9ff151e134ab737abe138af",
+    "tests/host/test_linux_process_native_ci.py": "543eb9db1671331e822c31629c8953957a867b9f36b1ac4fd0c5106c802f1ae7",
+    "tests/host/test_chromium_binding_freshness.py": "4a119aec977ac8be37e1a7508ece363b35bc0ddbdb0ff172f3f21b2ae6eabed6"
+  }
+}

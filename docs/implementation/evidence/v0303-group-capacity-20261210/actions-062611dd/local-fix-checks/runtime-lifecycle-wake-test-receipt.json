@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "suite": "tests.host.test_native_owner_runtime_lifecycle",
+  "qualification": "host only",
+  "qualification_detail": "Production Rust methods and current Scheduler source executed through standalone rustc host harnesses with explicit seams. This receipt does not qualify AArch64 target execution, native guest success, or simultaneous-context capacity.",
+  "working_directory": "/workspace/scratch/a1c55827eee0/CyxiaOS",
+  "command": "RUSTC=/workspace/scratch/9091a09814a8/toolchain/bin/rustc CARGO=/workspace/scratch/9091a09814a8/toolchain/bin/cargo CARGO_TARGET_DIR=/workspace/scratch/a1c55827eee0/runtime-target CARGO_INCREMENTAL=0 python3 -B -m unittest -v tests.host.test_native_owner_runtime_lifecycle",
+  "result": {
+    "exit_code": 0,
+    "status": "PASS",
+    "python_tests_passed": 3,
+    "rust_tests_passed": 24,
+    "python_reported_duration_seconds": 1.135,
+    "python_summary": "Ran 3 tests in 1.135s; OK",
+    "cases": [
+      {
+        "python_test": "test_actual_clone_discharges_only_an_admitted_unused_root",
+        "status": "PASS",
+        "rust_tests_passed": 10,
+        "profiles": [
+          {
+            "name": "parallel",
+            "rust_tests_passed": 6
+          },
+          {
+            "name": "legacy",
+            "rust_tests_passed": 2
+          },
+          {
+            "name": "fork-vm",
+            "rust_tests_passed": 2
+          }
+        ]
+      },
+      {
+        "python_test": "test_actual_lifecycle_methods",
+        "status": "PASS",
+        "rust_tests_passed": 6
+      },
+      {
+        "python_test": "test_actual_wake_waits_for_exact_dispatch_settlement",
+        "status": "PASS",
+        "rust_tests_passed": 8
+      }
+    ]
+  },
+  "source_and_template_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "f93663bee9530eefb9f65c1dc74067aabfa93bac92382e1d46237ab031df6bbf",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "96e0a8580d63e2e62de7aa9b030c34550c56900b6a9ec59cffc27c5d5f8b3e3f",
+    "tests/host/test_native_owner_runtime_lifecycle.py": "4b1459c63151e0187c9866d13c1e6cc3171df2e24be88da07e8df7a9ae03b96d",
+    "tests/host/native_owner_clone_harness.rs.in": "e928ce23c8c59be1bee341e040c4955cd1e4a4d599830f6ed73858d3cd886722",
+    "tests/host/native_owner_wake_harness.rs.in": "aeac57b8b1a71e3153127eff35e685e451448275b411efd34caad781d54a7a10"
+  },
+  "raw_log_archived": false,
+  "raw_log_path": null,
+  "raw_log_sha256": null,
+  "receipt_basis": "The completed tool execution returned exit_code 0 and the unittest PASS output. Rust subprocess counts are asserted by the three passing Python tests. This structured receipt was written afterward from that observed result; tests were not rerun for logging.",
+  "observed_tool_session_id": 63513,
+  "observed_tool_output_chunks": [
+    "065609",
+    "797c6c"
+  ],
+  "cargo_invoked": false,
+  "guest_invoked": false,
+  "scoped_diff_check": {
+    "exit_code": 0,
+    "paths": [
+      "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+      "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+      "tests/host/test_native_owner_runtime_lifecycle.py"
+    ]
+  }
+}

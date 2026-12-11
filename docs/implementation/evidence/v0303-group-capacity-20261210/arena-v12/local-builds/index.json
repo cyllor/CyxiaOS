@@ -1,0 +1,361 @@
+{
+  "ci_regression": {
+    "failure": "E0599: runtime_legacy_fork_registration referenced legacy_child_key outside its feature",
+    "repair": "Apply the same v0303-native-fork-vm-trial cfg to the helper as its only caller and the pool API.",
+    "sha256": "697ddc05bad7ca010a63c13d4dee95613a712e4ef87721840c4172debec73eb4",
+    "source": "/tmp/cyxiaos-arena-ci-f2e14256/continuation-extracted/trial/unsigned-build.log"
+  },
+  "deterministic_archive": {
+    "file_order": "lexicographic",
+    "format": "tar.xz",
+    "gid": 0,
+    "lzma_preset": 6,
+    "mode": "0644",
+    "mtime": 0,
+    "tar_format": "PAX",
+    "uid": 0
+  },
+  "exact_committed_native_ci_run": false,
+  "frozen_code_source_count": 2784,
+  "frozen_code_source_manifest_sha256": "cfd8c1e07b37e58279d623a48e2189d1e4a25aa7a27ce8337786b86faa5b635c",
+  "generated_disks_and_caches": "OMITTED; no Guest execution in these local rounds",
+  "guest_execution": false,
+  "head": "49521518d1da8d052a5e5d7f70f06ea6f7bb143d",
+  "host_regression": {
+    "feature_helper_tests": "four actual-source profiles (9 Rust cases) and two original-ungated E0599 negative controls",
+    "host_log_archiving": "collected separately by the root agent",
+    "raw_log": "/tmp/cyx-arena-v12-endpoint-regression-final.log",
+    "sha256": "40c29a123564f8c7cdd6afa66f9c372dfc96327606845fd34fcd3f80ff8e6305"
+  },
+  "identical_frozen_code_inputs_across_all_final_profiles": true,
+  "kernel_binaries": "HASH_ONLY; omitted from these archives",
+  "production_acceptance": false,
+  "profiles": [
+    {
+      "case": "runtime-fork",
+      "elf_bytes": 2714008,
+      "elf_sha256": "76bc0b9202c87b52b3bb6973900255e4ab1d7afd913125945304718a30908f57",
+      "feature": "v0303-native-owner-trial",
+      "kernel_binary_retained": false,
+      "linked_layout": "v5/runtime-fork/linked-layout.json",
+      "linked_layout_sha256": "efcadb5416d31f4fda4aa5f574e9d7b203bfa2556e904037eb4d05d00e252ac4",
+      "metadata": {
+        "kernel_metadata_observation": "NOT_DECLARED_FOR_THIS_PROFILE",
+        "vm_limit_bytes": 65536,
+        "vm_metadata_bytes": 38720,
+        "vm_profile_revision": 1
+      },
+      "runtime_manifest_bytes": 128,
+      "source_differences": [],
+      "status": "PASS",
+      "summary": "v5/runtime-fork/summary.json",
+      "summary_sha256": "3a2ab1863d382260b75343623a2e923b7345a98a67adb9078498fe28bb1a6a3c"
+    },
+    {
+      "case": "runtime-parallel",
+      "elf_bytes": 2737376,
+      "elf_sha256": "93e2a253f71a057f5348596b443d1346b65409c075b564ccbb5f4d69e4cae9b5",
+      "feature": "v0303-group-parallel-trial",
+      "kernel_binary_retained": false,
+      "linked_layout": "v5/runtime-parallel/linked-layout.json",
+      "linked_layout_sha256": "d5994ad0d8d47f820ee38530cf4cde2996a6e5a21469ee1581b62aea6e6d0f70",
+      "metadata": {
+        "kernel_headroom_bytes": 280086,
+        "kernel_limit_bytes": 524288,
+        "kernel_metadata_bytes": 244202,
+        "vm_limit_bytes": 65536,
+        "vm_metadata_bytes": 38768,
+        "vm_profile_revision": 1
+      },
+      "runtime_manifest_bytes": 128,
+      "source_differences": [],
+      "status": "PASS",
+      "summary": "v5/runtime-parallel/summary.json",
+      "summary_sha256": "fe14586b5eaadcc029a02fc2922b8d7c2c9684a348f24ca46ecb23f83b3f85a5"
+    },
+    {
+      "case": "runtime-fork-vm",
+      "elf_bytes": 2711312,
+      "elf_sha256": "8c3a9bdea6955d64e88ce7928406d0531db0f50164c1234dcb671540225ddbad",
+      "feature": "v0303-native-fork-vm-trial",
+      "kernel_binary_retained": false,
+      "linked_layout": "v5/runtime-fork-vm/linked-layout.json",
+      "linked_layout_sha256": "889c2e5044a8f3170d2e955f81efe390dfa41eb01874af9fbc52c673f753b770",
+      "metadata": {
+        "kernel_headroom_bytes": 55438,
+        "kernel_limit_bytes": 524288,
+        "kernel_metadata_bytes": 468850,
+        "vm_limit_bytes": 458752,
+        "vm_metadata_bytes": 342952,
+        "vm_profile_revision": 2
+      },
+      "runtime_manifest_bytes": 128,
+      "source_differences": [],
+      "status": "PASS",
+      "summary": "v5/runtime-fork-vm/summary.json",
+      "summary_sha256": "164d2eba4531a087342a3da82a36655adf63ea7c8ea3c26aff546720930404cf"
+    },
+    {
+      "case": "runtime-arena",
+      "elf_bytes": 2838464,
+      "elf_sha256": "371e13e3f59bd607a3331e668f99b00f3818af4757d9f49c443b97b77652d2f6",
+      "feature": "v0303-group-arena-trial",
+      "kernel_binary_retained": false,
+      "linked_layout": "v5/runtime-arena/linked-layout.json",
+      "linked_layout_sha256": "b17fcfdbf6d4bd3c0db0d7efadbcb40f9634f231c2ec61e1c5ae24e217c49389",
+      "metadata": {
+        "kernel_headroom_bytes": 12117,
+        "kernel_limit_bytes": 524288,
+        "kernel_metadata_bytes": 512171,
+        "vm_limit_bytes": 458752,
+        "vm_metadata_bytes": 362424,
+        "vm_profile_revision": 3
+      },
+      "runtime_manifest_bytes": 256,
+      "source_differences": [],
+      "status": "PASS",
+      "summary": "v5/runtime-arena/summary.json",
+      "summary_sha256": "ebebef86b5063f17c7d1b0309c1201c0188bd3625aa19a10e837f09d98a91329"
+    }
+  ],
+  "proof_class": "LOCAL_DIRTY_WORKTREE_COMPILE_SIGN_INPUTS",
+  "rounds": [
+    {
+      "archive": "v1-unsigned-input-check.tar.xz",
+      "archive_bytes": 190128,
+      "archive_sha256": "14ffdf79e0ff40f04de2b3529072aba8b70819c9feb947a4098ee9fd61cf55f9",
+      "boundary": "Unsigned compilation passed; strict embedded-input validation rejected the lifecycle-unsigned ELF. Original failure logs remain unchanged.",
+      "excluded": [
+        {
+          "bytes": 536870912,
+          "path": "runtime-fork/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        },
+        {
+          "bytes": 536870912,
+          "path": "runtime-parallel/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        }
+      ],
+      "raw_bytes": 3707273,
+      "raw_file_count": 77,
+      "raw_files_verified_after_archiving": true,
+      "raw_manifest": "v1-unsigned-input-check.raw-files.json",
+      "raw_manifest_sha256": "c21f8f5c61c02f55541f3384a645fbd5b1f9a349e6dd8f072ec5266cf5a163b3",
+      "round": "v1-unsigned-input-check"
+    },
+    {
+      "archive": "v2-signed-layout-check.tar.xz",
+      "archive_bytes": 192524,
+      "archive_sha256": "36e7ca301e7b41244aa234bf02d6489870084b6b8ec75f845dba88f93b5612d5",
+      "boundary": "Signed build and signature/input checks passed; the initial measurement script incorrectly expected a KernelMetadata symbol in the base profile. Its original FAIL is retained, followed by read-only post-validation of the same saved ELF. The initial host extraction failure and corrected regression are also retained.",
+      "excluded": [
+        {
+          "bytes": 536870912,
+          "path": "runtime-fork/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        },
+        {
+          "bytes": 2708576,
+          "path": "runtime-fork/kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "e6859136e160024bd529bbd002bccc70aaa871086c8de82ecb29d35420ac54f0"
+        },
+        {
+          "bytes": 211080,
+          "path": "runtime-fork/unsigned-kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "ac39870a465e3a078af50f7e94e44b247b47567ea6f24e4ddbe04386907024a7"
+        }
+      ],
+      "raw_bytes": 1957411,
+      "raw_file_count": 54,
+      "raw_files_verified_after_archiving": true,
+      "raw_manifest": "v2-signed-layout-check.raw-files.json",
+      "raw_manifest_sha256": "895acd7cf630955ba775983bb95f2e6ca62799ff17281e3108ffa92198e8a5dc",
+      "round": "v2-signed-layout-check"
+    },
+    {
+      "archive": "v3-source-freeze-change.tar.xz",
+      "archive_bytes": 201152,
+      "archive_sha256": "072ed1ed0c7d994fc7ce967c7c8cf032a7e7ebf2ca671c5e110e40f7d0b9c5b5",
+      "boundary": "Compile, signing and inputs passed, but a concurrent CPU-guard source change correctly invalidated the round. The overall FAIL and exact before/after differences are retained.",
+      "excluded": [
+        {
+          "bytes": 536870912,
+          "path": "runtime-fork/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        },
+        {
+          "bytes": 2713744,
+          "path": "runtime-fork/kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "d230414eb8159a19d2041df4d3b2e22664997b9718f4a30940f9375613feff06"
+        },
+        {
+          "bytes": 211080,
+          "path": "runtime-fork/unsigned-kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "ac39870a465e3a078af50f7e94e44b247b47567ea6f24e4ddbe04386907024a7"
+        }
+      ],
+      "raw_bytes": 2074207,
+      "raw_file_count": 48,
+      "raw_files_verified_after_archiving": true,
+      "raw_manifest": "v3-source-freeze-change.raw-files.json",
+      "raw_manifest_sha256": "0fb8fa2c586506ce21c4f0836b8e11aef22089578452fb2d9020bb324f566222",
+      "round": "v3-source-freeze-change"
+    },
+    {
+      "archive": "v4-before-endpoint-fix.tar.xz",
+      "archive_bytes": 209692,
+      "archive_sha256": "9f9c690de5c0d06ef59d428b94ad3b3979fd29c4971e9ff02dcafd4ab79feb23",
+      "boundary": "Three configurations passed against the pre-endpoint-fix source. The parent requested a source revision; arena was cancelled before preparation with exit 75, not a compiler failure.",
+      "excluded": [
+        {
+          "bytes": 536870912,
+          "path": "runtime-fork-vm/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        },
+        {
+          "bytes": 2711040,
+          "path": "runtime-fork-vm/kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "412a5ba3ac5bad7e9f14956c7ba00faa8beeedac5c956e81b4b403f7e9db6ac4"
+        },
+        {
+          "bytes": 216016,
+          "path": "runtime-fork-vm/unsigned-kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "434718378347f1864398c24d5bc1d084464ec104a321f6b3bead3ab078b8b884"
+        },
+        {
+          "bytes": 536870912,
+          "path": "runtime-fork/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        },
+        {
+          "bytes": 2713744,
+          "path": "runtime-fork/kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "b63d80c2bb8b1a5f673e0eba40103bc1cebac542d1d9e7be8c35a79077de236c"
+        },
+        {
+          "bytes": 211080,
+          "path": "runtime-fork/unsigned-kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "ac39870a465e3a078af50f7e94e44b247b47567ea6f24e4ddbe04386907024a7"
+        },
+        {
+          "bytes": 536870912,
+          "path": "runtime-parallel/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        },
+        {
+          "bytes": 2737112,
+          "path": "runtime-parallel/kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "d03f7654a78ec59edf7e63409d4559d827052f24db17a1ed03063d961552008c"
+        },
+        {
+          "bytes": 211240,
+          "path": "runtime-parallel/unsigned-kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "41e3ea783639ba7cf8091ea351cff530232b61f037e953e4c6dcafc02abad067"
+        }
+      ],
+      "raw_bytes": 6225413,
+      "raw_file_count": 148,
+      "raw_files_verified_after_archiving": true,
+      "raw_manifest": "v4-before-endpoint-fix.raw-files.json",
+      "raw_manifest_sha256": "926f099a09a9b70234bb3db9f37b4ee51d0438a7b34be74ad66d315865beb0df",
+      "round": "v4-before-endpoint-fix"
+    },
+    {
+      "archive": "v5-final-matrix.tar.xz",
+      "archive_bytes": 216116,
+      "archive_sha256": "3133d41592815502234ac96b8b173cccbb81d88538738a82c5e228e714f7847b",
+      "boundary": "Final four-profile compile, real PUBLIC runtime/lifecycle signing, strict input validation and source-freeze verification passed. No Guest was run.",
+      "excluded": [
+        {
+          "bytes": 536870912,
+          "path": "runtime-arena/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        },
+        {
+          "bytes": 2838464,
+          "path": "runtime-arena/kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "371e13e3f59bd607a3331e668f99b00f3818af4757d9f49c443b97b77652d2f6"
+        },
+        {
+          "bytes": 257072,
+          "path": "runtime-arena/unsigned-kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "e97033bed0f4f49ebb6997a0f377cc00890cfdf7c727b34a2b0a8a02329e1eee"
+        },
+        {
+          "bytes": 536870912,
+          "path": "runtime-fork-vm/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        },
+        {
+          "bytes": 2711312,
+          "path": "runtime-fork-vm/kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "8c3a9bdea6955d64e88ce7928406d0531db0f50164c1234dcb671540225ddbad"
+        },
+        {
+          "bytes": 216016,
+          "path": "runtime-fork-vm/unsigned-kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "7ae19fc10e9a59d91ef23f9947fad09c66c783a009b2bdd1ba4aa3f366ff1fcb"
+        },
+        {
+          "bytes": 536870912,
+          "path": "runtime-fork/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        },
+        {
+          "bytes": 2714008,
+          "path": "runtime-fork/kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "76bc0b9202c87b52b3bb6973900255e4ab1d7afd913125945304718a30908f57"
+        },
+        {
+          "bytes": 211080,
+          "path": "runtime-fork/unsigned-kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "e823df08042c450dc02d128142e609b4dfe6f4bd72e25088df4e8e0004b23af1"
+        },
+        {
+          "bytes": 536870912,
+          "path": "runtime-parallel/fixture/seed.raw",
+          "reason": "regenerable prepared disk; not used by compile-only evidence"
+        },
+        {
+          "bytes": 2737376,
+          "path": "runtime-parallel/kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "93e2a253f71a057f5348596b443d1346b65409c075b564ccbb5f4d69e4cae9b5"
+        },
+        {
+          "bytes": 211240,
+          "path": "runtime-parallel/unsigned-kernel.elf",
+          "reason": "regenerable kernel binary; compiler identity is retained",
+          "sha256": "6fd28cc7ed4a45e85e3195f9d59b2043e49c3ce5709e6886436e7f918ec00eff"
+        }
+      ],
+      "raw_bytes": 8343414,
+      "raw_file_count": 194,
+      "raw_files_verified_after_archiving": true,
+      "raw_manifest": "v5-final-matrix.raw-files.json",
+      "raw_manifest_sha256": "1b6206e44b43061166707de4e8443ad0edfae32d8cc6e337e725daac94962418",
+      "round": "v5-final-matrix"
+    }
+  ],
+  "schema_version": 1,
+  "scope": "Each final profile used its own fresh PUBLIC-signed runtime input (128 or 256 bytes), unsigned build, actual lifecycle message/signature, signed rebuild, checked_build, check_rebuild and validate_inputs. Metadata is read from linked ELF symbols. Kernel/crates/tools/user/vendor/Cargo and non-JSON ports sources must remain unchanged. Permitted ports JSON rebinding and docs/tests remain visible in complete source manifests.",
+  "status": "PASS",
+  "target_reused": true
+}

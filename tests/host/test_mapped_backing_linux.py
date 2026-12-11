@@ -10,6 +10,8 @@ import unittest
 
 from tests.host.test_chromium_native_vm import block, execute, harness_source
 
+TEMPLATE = Path(__file__).with_name("mapped_backing_linux_harness.rs.in")
+
 CASES = (
     "backing_linux_snapshot_offset_tail_eof_and_private_isolation",
     "backing_linux_shared_aliases_close_partial_lifetime_and_final_retirement",
@@ -28,15 +30,32 @@ CASES = (
 def backing_harness_source():
     source = harness_source()
     test_module = block(source, "    mod tests {")
-    extra = Path(__file__).with_name("mapped_backing_linux_harness.rs.in").read_text()
+    extra = TEMPLATE.read_text()
     return source.replace(test_module, test_module[:-1] + extra + "\n    }", 1)
 
 
 class LinuxMappedBackingConsumerTests(unittest.TestCase):
     def test_actual_linux_backing_consumers(self):
-        result = execute(backing_harness_source(), "mapped-backing-linux", ("backing_linux_",))
+        result = execute(backing_harness_source(), "mapped-backing-linux", ("backing_linux_",),
+                         extra_inputs=(Path(__file__), TEMPLATE))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for case in CASES:
+            self.assertIn(case + " ... ok", result.stdout)
+
+    def test_browser_geometry_keeps_file_and_shared_faults_single_turn(self):
+        source = backing_harness_source()
+        setup = block(source, "fn backing_vm(")
+        browser = setup.replace("let mut v = vm();",
+            "let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);")
+        self.assertNotEqual(setup, browser)
+        # These fixtures derive their successful leaves from returned VAs.
+        # The legacy suite above retains its separate page-zero/guard-layout
+        # checks; changing that geometry would not preserve those premises.
+        cases = (CASES[0], CASES[1], CASES[10])
+        result = execute(source.replace(setup, browser, 1), "mapped-backing-linux-browser",
+                         cases, extra_inputs=(Path(__file__), TEMPLATE))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for case in cases:
             self.assertIn(case + " ... ok", result.stdout)
 
 

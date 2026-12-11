@@ -1,0 +1,19 @@
+{
+  "scope": "Rust formatting check on frozen v9 source before documentation/evidence additions",
+  "command": [
+    "cargo",
+    "fmt",
+    "--all",
+    "--check"
+  ],
+  "environment": {
+    "PATH_prefix": "/workspace/scratch/9091a09814a8/toolchain/bin",
+    "RUSTC": "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+    "CARGO_INCREMENTAL": "0"
+  },
+  "exit_code": 0,
+  "output": "",
+  "verification_source": "Tool exec session 61563, final completion exit 0",
+  "source_manifest": "final-frozen-v9.json",
+  "guest_execution": false
+}

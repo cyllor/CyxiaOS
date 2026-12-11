@@ -1,0 +1,385 @@
+"""Execute the real signed resident wait against a bounded timer/IRQ model.
+
+The hardware facade checks ownership and delivery order. It is not a native
+timing oracle; the existing PMU ledger and guest checks retain that authority.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+RESIDENT = ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs"
+
+
+def function(source, signature):
+    start = source.index(signature)
+    body = source.index("{", start)
+    depth, end = 1, body + 1
+    while depth:
+        depth += (source[end] == "{") - (source[end] == "}")
+        end += 1
+    return source[start:end]
+
+
+def wait_source():
+    source = RESIDENT.read_text()
+    start = source.index("fn wait_until(")
+    body = source.index("{", start)
+    depth = 1
+    end = body + 1
+    while depth:
+        depth += (source[end] == "{") - (source[end] == "}")
+        end += 1
+    wait = source[start:end]
+    masked = r'core::arch::asm!\(\s*"msr daifset, #2",\s*"isb",\s*options\(nomem, nostack, preserves_flags\),?\s*\);'
+    wait, count = re.subn(masked, "host::mask_irqs();", wait)
+    if count != 1:
+        raise AssertionError("the actual wait must restore one IRQ mask")
+    # Execute the pre-fix implementation too, so its failure is behavioral
+    # (an unnecessary timer IRQ), rather than an incompatible test signature.
+    call = "wait_until(deadline, quiescent, &mut probe)" if "quiescent_boot: bool" in wait else "wait_until(deadline, &mut probe)"
+    return wait, call
+
+
+HARNESS = r'''
+#![allow(dead_code, unused_unsafe, unused_variables)]
+use std::sync::atomic::{AtomicU64, Ordering};
+static IRQS: [AtomicU64; 1] = [AtomicU64::new(0)];
+mod host {
+    use std::cell::RefCell;
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Wake { Timer, Sgi, TimerAndSgi, Spurious, SoftwareTimer }
+    #[derive(Debug)]
+    pub struct State {
+        pub now: u64, pub deadline: u64, pub armed: bool, pub masked: bool,
+        pub level: bool, pub sgi: bool, pub software_timer: bool,
+        pub timer_irqs: u64, pub sgi_irqs: u64, pub waits: u64,
+        pub wake: Wake, pub events: Vec<&'static str>,
+    }
+    impl State {
+        fn new(wake: Wake) -> Self {
+            Self { now: 10, deadline: 0, armed: false, masked: true,
+                level: false, sgi: false, software_timer: false,
+                timer_irqs: 0, sgi_irqs: 0, waits: 0, wake, events: Vec::new() }
+        }
+        fn deliver(&mut self) {
+            if self.masked { return; }
+            if self.sgi {
+                self.events.push("sgi"); self.sgi = false; self.sgi_irqs += 1;
+            }
+            if self.level || self.software_timer {
+                self.events.push("timer_irq"); self.timer_irqs += 1;
+                self.level = false; self.software_timer = false;
+                // The actual CPU0 handler rearms a periodic EL1 tick.
+                self.armed = true; self.deadline = self.now + 1;
+                super::IRQS[0].fetch_add(1, super::Ordering::Relaxed);
+            }
+        }
+    }
+    thread_local! { static STATE: RefCell<State> = RefCell::new(State::new(Wake::Timer)); }
+    pub fn with<R>(f: impl FnOnce(&mut State) -> R) -> R { STATE.with(|s| f(&mut s.borrow_mut())) }
+    pub fn reset(wake: Wake) {
+        with(|s| *s = State::new(wake));
+        super::IRQS[0].store(0, super::Ordering::Relaxed);
+    }
+    pub fn mask_irqs() { with(|s| { s.events.push("mask"); s.masked = true; }); }
+    pub fn idle() {
+        with(|s| {
+            assert!(s.armed, "WFI requires this caller's armed timer");
+            s.events.push("wfi"); s.waits += 1;
+            match s.wake {
+                Wake::Timer => { s.now = s.deadline; s.level = true; }
+                Wake::Sgi => { s.now = s.deadline - 1; s.sgi = true; }
+                Wake::TimerAndSgi => { s.now = s.deadline; s.level = true; s.sgi = true; }
+                Wake::Spurious => { s.now += 1; }
+                Wake::SoftwareTimer => { s.now = s.deadline; s.level = true; s.software_timer = true; }
+            }
+            s.deliver();
+        });
+    }
+    pub fn enable_irqs() { with(|s| { s.events.push("enable"); s.masked = false; s.deliver(); }); }
+}
+mod production {
+    use super::{IRQS, Ordering, host};
+    #[derive(Debug, PartialEq, Eq)] enum Error { Clock }
+    mod timer {
+        use super::host;
+        pub fn frequency() -> u64 { 1_000_000_000 }
+        pub fn ticks() -> u64 { host::with(|s| s.now) }
+        pub fn cpu_ticks() -> u64 { 0 }
+        pub unsafe fn arm(deadline: u64) {
+            host::with(|s| { assert!(s.masked); s.events.push("arm"); s.armed = true; s.deadline = deadline; });
+        }
+        pub unsafe fn enable_irqs() { host::enable_irqs(); }
+        pub fn idle() { host::idle(); }
+    }
+    mod cpu {
+        use super::host;
+        pub unsafe fn disable_timer() {
+            host::with(|s| { assert!(s.masked); s.events.push("disable"); s.armed = false; s.level = false; });
+        }
+    }
+    mod budget_trace {
+        pub struct WaitProbe;
+        impl WaitProbe { pub fn phase(&mut self, _: usize, _: u64, _: u64, _: u64) {} }
+    }
+    fn now_ns() -> u64 { timer::ticks() }
+    // ACTUAL_WAIT
+    fn run(deadline: u64, quiescent: bool) -> Result<bool, Error> {
+        let mut probe = budget_trace::WaitProbe;
+        // ACTUAL_CALL
+    }
+    #[test]
+    fn quiescent_timer_wakeup_does_not_execute_an_irq() {
+        host::reset(host::Wake::Timer);
+        assert_eq!(run(100, true), Ok(true));
+        host::with(|s| {
+            assert_eq!(s.timer_irqs, 0, "quiescent boot paid an unnecessary timer IRQ");
+            assert_eq!(s.waits, 1); assert!(!s.armed && s.masked);
+            assert_eq!(s.events, ["arm", "wfi", "disable", "enable", "mask", "disable"]);
+        });
+    }
+    #[test]
+    fn runtime_keeps_the_interrupt_driven_wait() {
+        host::reset(host::Wake::Timer);
+        assert_eq!(run(100, false), Ok(true));
+        host::with(|s| {
+            assert_eq!(s.timer_irqs, 1); assert!(!s.armed && s.masked);
+            assert_eq!(s.events, ["arm", "enable", "wfi", "timer_irq", "mask", "disable"]);
+        });
+    }
+    #[test]
+    fn quiescent_wait_delivers_pending_sgi_even_at_the_timer_boundary() {
+        for wake in [host::Wake::Sgi, host::Wake::TimerAndSgi] {
+            host::reset(wake);
+            assert_eq!(run(100, true), Ok(true));
+            host::with(|s| {
+                assert_eq!(s.sgi_irqs, 1); assert!(!s.sgi);
+                assert_eq!(s.timer_irqs, 0); assert_eq!(s.waits, 1);
+                assert!(!s.armed && s.masked);
+            });
+        }
+    }
+    #[test]
+    fn a_software_pending_timer_still_uses_the_normal_handler() {
+        host::reset(host::Wake::SoftwareTimer);
+        assert_eq!(run(100, true), Ok(true));
+        host::with(|s| {
+            assert_eq!(s.timer_irqs, 1); assert!(!s.software_timer);
+            assert!(!s.armed && s.masked, "handler rearm leaked into the next grant");
+        });
+    }
+    #[test]
+    fn spurious_wakeup_returns_for_the_existing_budget_sample() {
+        host::reset(host::Wake::Spurious);
+        assert_eq!(run(100, true), Ok(true));
+        host::with(|s| {
+            assert_eq!(s.now, 11); assert_eq!(s.waits, 1); assert_eq!(s.timer_irqs, 0);
+            assert!(!s.armed && s.masked);
+        });
+    }
+    #[test]
+    fn elapsed_deadline_does_not_arm_or_unmask() {
+        for quiescent in [false, true] {
+            host::reset(host::Wake::Timer);
+            assert_eq!(run(10, quiescent), Ok(false));
+            host::with(|s| { assert!(s.events.is_empty()); assert!(s.masked && !s.armed); });
+        }
+    }
+}
+'''
+
+
+class SignedStartupWait(unittest.TestCase):
+    def test_startup_reports_use_actual_call_sites_and_preserve_profile_delivery(self):
+        resident = RESIDENT.read_text()
+        smp = (ROOT / "kernel/src/arch/aarch64/smp.rs").read_text()
+        console = (ROOT / "kernel/src/arch/aarch64/console.rs").read_text()
+        output = (ROOT / "crates/kernel-core/src/console.rs").read_text()
+        output = output[output.index("pub struct OutputQueue"):output.index("#[cfg(test)]")]
+        reports = resident[resident.index("type RecoveryReport ="):resident.index("enum TaskAction")]
+        marker = resident.index('        "V0303_KERNEL_METADATA_CHARGE",')
+        call_start = resident.rfind("\n    ", 0, marker) + 5
+        call = resident[call_start:resident.index("    );", marker) + 6].strip()
+        early = function(resident, "match budget.settle(early_grant, early_start, 0)")
+        early_call = early.split("Ok(used) => ", 1)[1].rsplit("Err(fault)", 1)[0].strip().removesuffix(",")
+        pool = (ROOT / "crates/kernel-core/src/control_plane/control_pool_v0199.rs").read_text()
+        pool = pool[:pool.index("#[cfg(test)]")]
+        transport = (ROOT / "crates/contracts/src/transport.rs").read_text()
+        transport = "\n".join(line for line in transport.splitlines() if not line.startswith("//!"))
+        harness = r'''
+#![allow(dead_code, unused_imports)]
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+#[derive(Debug, PartialEq, Eq)] enum ContractError { Invalid }
+#[derive(Debug, PartialEq, Eq)] enum PlatformError { Invalid, Again }
+#[derive(Debug, PartialEq, Eq)] enum Error { Denied, Exhausted }
+trait ConsoleOps { fn try_write(&mut self, bytes: &[u8]) -> Result<usize, PlatformError>; }
+mod security { pub mod file_media_unified_v1 { pub const SNAP_MGMT_CONTROL_KIB: u16 = 0; } }
+mod cyxia_contracts { pub mod transport { // TRANSPORT
+} }
+mod pool { // POOL
+}
+// OUTPUT
+mod cyxia_kernel_core { pub mod console { pub use crate::OutputQueue; } }
+mod native {
+    use super::*;
+    use pool::Row;
+    const LOAD_EVIDENCE: bool = cfg!(host_load_evidence);
+    const RECOVERY_NS: u64 = 8_000_000;
+    static DIRECT_WRITES: AtomicU64 = AtomicU64::new(0);
+    static DIRECT_PAYLOADS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+    static LOG_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+    mod cpu { pub fn slot() -> usize { 0 } }
+    mod signed_business { pub const OWNER_CONTEXT_METADATA_BYTES: usize = super::Row::KernelMetadata.limit_bytes(); }
+    fn report(label: &str, a: u64, b: u64, c: u64) {
+        DIRECT_WRITES.fetch_add(1, Ordering::Relaxed);
+        let mut text = [0; 192];
+        DIRECT_PAYLOADS.lock().unwrap().push(report_payload(&mut text, label, a, b, c).to_vec());
+    }
+    // PAYLOAD
+    // ENQUEUE
+    // REPORTS
+    fn emit_metadata() {
+        let kernel_metadata_bytes = Row::KernelMetadata.limit_bytes();
+        // METADATA_CALL
+    }
+    fn emit_recovery0(used: u64) {
+        // EARLY_RECOVERY_CALL
+    }
+    fn reset() {
+        DIRECT_WRITES.store(0, Ordering::Relaxed); LOG_SEQUENCE.store(1, Ordering::Relaxed);
+        DIRECT_PAYLOADS.lock().unwrap().clear();
+        with_recovery_reports(|r| { r.rows = [None; 32]; r.head = 0; r.len = 0; r.dropped = 0; });
+    }
+    struct Sink { bytes: Vec<u8>, blocked: bool }
+    impl ConsoleOps for Sink {
+        fn try_write(&mut self, bytes: &[u8]) -> Result<usize, PlatformError> {
+            if self.blocked { self.blocked = false; return Err(PlatformError::Again); }
+            let n = bytes.len().min(17); self.bytes.extend_from_slice(&bytes[..n]); Ok(n)
+        }
+    }
+    #[test]
+    fn recovery0_keeps_exact_values_and_the_existing_profile_contract() {
+        reset();
+        emit_recovery0(7_496_242);
+        let expected = b"V020_SIGNED_RESIDENT_RECOVERY a=0 b=7496242 c=8000000\n";
+        if cfg!(feature = "v0303-native-owner-trial") && !LOAD_EVIDENCE {
+            assert_eq!(DIRECT_WRITES.load(Ordering::Relaxed), 0,
+                "native Recovery0 synchronously wrote UART inside the startup coordination gap");
+            with_recovery_reports(|r| assert_eq!((r.len, r.dropped), (1, 0)));
+            let mut pending = OutputQueue::<128>::new();
+            assert_eq!(queue_recovery_report(&mut pending), Ok(true));
+            assert_eq!(pending.pending(), expected.len() + 28);
+            let mut sink = Sink { bytes: Vec::new(), blocked: true };
+            assert_eq!(pending.drain(&mut sink, 64), Ok(0));
+            assert_eq!(pending.pending(), expected.len() + 28,
+                "Again must retain the complete optional diagnostic");
+            while pending.pending() != 0 { assert!(pending.drain(&mut sink, 64).unwrap() <= 64); }
+            assert_eq!(&sink.bytes[24..24 + expected.len()], expected);
+            let end = sink.bytes.len() - 4;
+            assert_eq!(u32::from_le_bytes(sink.bytes[end..].try_into().unwrap()),
+                cyxia_contracts::transport::crc32(&sink.bytes[..end]));
+            assert_eq!(DIRECT_WRITES.load(Ordering::Relaxed), 0);
+            assert_eq!(queue_recovery_report(&mut pending), Ok(false));
+        } else {
+            assert_eq!(DIRECT_WRITES.load(Ordering::Relaxed), 1,
+                "legacy signed and explicit load evidence retain their synchronous wire contract");
+            assert_eq!(DIRECT_PAYLOADS.lock().unwrap().as_slice(), &[expected.to_vec()]);
+            with_recovery_reports(|r| assert_eq!((r.len, r.dropped), (0, 0)));
+        }
+    }
+    #[cfg(not(host_load_evidence))]
+    #[test]
+    fn metadata_is_queued_without_uart_and_fits_one_retained_frame() {
+        reset(); emit_metadata();
+        assert_eq!(DIRECT_WRITES.load(Ordering::Relaxed), 0, "startup metadata synchronously wrote UART");
+        with_recovery_reports(|r| assert_eq!((r.len, r.dropped), (1, 0)));
+        let mut pending = OutputQueue::<128>::new();
+        assert_eq!(queue_recovery_report(&mut pending), Ok(true));
+        assert_eq!(pending.pending(), 84, "maximum admitted metadata must fit the 128-byte queue");
+        let mut sink = Sink { bytes: Vec::new(), blocked: true };
+        assert_eq!(pending.drain(&mut sink, 64), Ok(0));
+        assert_eq!(pending.pending(), 84, "Again must retain the whole unsent frame");
+        while pending.pending() != 0 { assert!(pending.drain(&mut sink, 64).unwrap() <= 64); }
+        assert_eq!(&sink.bytes[24..80], b"V0303_KERNEL_METADATA_CHARGE a=524288 b=524288 c=524288\n");
+        assert_eq!(u32::from_le_bytes(sink.bytes[80..84].try_into().unwrap()), cyxia_contracts::transport::crc32(&sink.bytes[..80]));
+        assert_eq!(pool::check_charges(&[(Row::KernelMetadata, 524288)]), Ok(()));
+        assert_eq!(pool::check_charges(&[(Row::KernelMetadata, 524289)]), Err(Error::Exhausted));
+    }
+    #[cfg(not(host_load_evidence))]
+    #[test]
+    fn full_report_queue_stays_bounded_and_keeps_visible_loss() {
+        reset();
+        for _ in 0..33 { emit_metadata(); }
+        assert_eq!(DIRECT_WRITES.load(Ordering::Relaxed), 0);
+        with_recovery_reports(|r| assert_eq!((r.len, r.dropped), (32, 1)));
+        let mut pending = OutputQueue::<128>::new();
+        let mut sink = Sink { bytes: Vec::new(), blocked: false };
+        for _ in 0..33 {
+            assert_eq!(queue_recovery_report(&mut pending), Ok(true));
+            while pending.pending() != 0 { pending.drain(&mut sink, 64).unwrap(); }
+        }
+        with_recovery_reports(|r| assert_eq!((r.len, r.dropped), (0, 0)));
+        assert_eq!(queue_recovery_report(&mut pending), Ok(false));
+        assert!(sink.bytes.windows(b"V020_SIGNED_RECOVERY_REPORT_LOSS a=1".len())
+            .any(|w| w == b"V020_SIGNED_RECOVERY_REPORT_LOSS a=1"));
+    }
+}
+'''
+        replacements = {
+            "// TRANSPORT": transport, "// POOL": pool, "// OUTPUT": output,
+            "// PAYLOAD": function(smp, "fn report_payload<'a>"),
+            "// ENQUEUE": function(console, "pub(crate) fn enqueue_resident_frame("),
+            "// REPORTS": reports, "// METADATA_CALL": call,
+            "// EARLY_RECOVERY_CALL": early_call,
+        }
+        for marker, source in replacements.items():
+            harness = harness.replace(marker, source)
+        with tempfile.TemporaryDirectory(prefix="cyx-startup-metadata-") as temporary:
+            source, binary = Path(temporary) / "metadata.rs", Path(temporary) / "metadata"
+            source.write_text(harness)
+            for name, options, passed in (
+                ("legacy-signed", [], 3),
+                ("native-owner", ["--cfg", 'feature="v0303-native-owner-trial"'], 3),
+                ("native-owner-load", ["--cfg", 'feature="v0303-native-owner-trial"',
+                                       "--cfg", "host_load_evidence"], 1),
+            ):
+                with self.subTest(profile=name):
+                    compiled = subprocess.run(
+                        [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--cfg", "cyxia_startup_catalog",
+                         *options, "--test", str(source), "-o", str(binary)],
+                        capture_output=True, text=True, timeout=60,
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+                    ran = subprocess.run([str(binary), "--test-threads=1"], capture_output=True, text=True, timeout=30)
+                    print(name, ran.stdout)
+                    self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+                    self.assertIn(f"{passed} passed; 0 failed", ran.stdout)
+
+    def test_actual_wait_keeps_runtime_and_sgi_delivery_while_avoiding_boot_timer_irq(self):
+        wait, call = wait_source()
+        harness = HARNESS.replace("// ACTUAL_WAIT", wait).replace("// ACTUAL_CALL", call)
+        with tempfile.TemporaryDirectory(prefix="cyx-startup-wait-") as temporary:
+            source = Path(temporary) / "wait.rs"
+            binary = Path(temporary) / "wait"
+            source.write_text(harness)
+            compiled = subprocess.run(
+                [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--cfg", "cyxia_startup_catalog",
+                 "--test", str(source), "-o", str(binary)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            ran = subprocess.run([str(binary), "--test-threads=1"],
+                                 capture_output=True, text=True, timeout=30)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            self.assertIn("6 passed; 0 failed", ran.stdout)
+            print(ran.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

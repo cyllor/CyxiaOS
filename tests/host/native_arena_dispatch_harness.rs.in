@@ -1,0 +1,191 @@
+#![allow(dead_code)]
+mod dispatch {
+    use core::mem::MaybeUninit;
+    use core::ptr::addr_of_mut;
+    use core::sync::atomic::{AtomicBool,AtomicU64,Ordering};
+    use std::sync::Mutex;
+    #[path="ACTUAL_CUSTODY_PATH"] mod group_custody;
+    use group_custody::Custody;
+    static CUSTODY:Custody=Custody::new();
+    static REPORT:[AtomicU64;12]=[const{AtomicU64::new(0)};12];
+    static ENTERED:AtomicU64=AtomicU64::new(0);
+    static ACTIVE:AtomicU64=AtomicU64::new(0);
+    static CAPTURED:AtomicU64=AtomicU64::new(0);
+    static SUBJECT:AtomicU64=AtomicU64::new(0);
+    static VALIDATE_BUSY:AtomicBool=AtomicBool::new(false);
+    static ENTER_BUSY:AtomicBool=AtomicBool::new(false);
+    static WRONG_RETURN:AtomicBool=AtomicBool::new(false);
+    static EVENTS:Mutex<Vec<&'static str>>=Mutex::new(Vec::new());
+    static mut GROUP:MaybeUninit<Group>=MaybeUninit::uninit();
+    const BUSINESS_FAULT:u64=9;
+    fn fatal(_:u64)->!{panic!("native dispatch invariant")}
+    fn event(value:&'static str){EVENTS.lock().unwrap().push(value);}
+    #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SvcError{Busy,Stale,Unauthorized,Invalid}
+    #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum Errno{Again,Stale,Auth,Fault}
+    #[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Identity{id:u64,generation:u64}
+    #[derive(Clone,Copy,Debug,Eq,PartialEq)] struct ContextKey{slot:usize,generation:u64}
+    impl ContextKey{fn slot(self)->usize{self.slot}}
+    #[derive(Clone,Copy)] struct Space{actor:Identity,tables:Option<RootProvenance>}
+    #[derive(Clone,Copy)] struct Root;
+    impl Root{
+        fn address(self)->u64{0x4000}
+        fn asid(self)->u8{0xc0}
+        fn validate_for_enter(self,_:&())->Result<(),SvcError>{
+            assert_eq!(SUBJECT.load(Ordering::Acquire),101);
+            event("validate");if VALIDATE_BUSY.load(Ordering::Acquire){Err(SvcError::Busy)}else{Ok(())}
+        }
+    }
+    #[derive(Clone,Copy)] enum RootProvenance{Fixed(Root),Managed(Root)}
+    impl RootProvenance{
+        fn address(self)->u64{match self{Self::Fixed(root)|Self::Managed(root)=>root.address()}}
+        fn asid(self)->u8{match self{Self::Fixed(root)|Self::Managed(root)=>root.asid()}}
+    }
+    #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum RunState{Runnable,Blocked,Exited}
+    fn actor(epoch:u64)->Identity{Identity{id:100,generation:epoch}}
+    fn is_live_epoch(epoch:u64)->bool{epoch==7}
+    fn now_ns()->u64{5}
+    fn poll_later(){panic!("unexpected unavailable metadata in host scenario")}
+    fn with_static_table_ledger<T>(f:impl FnOnce(&())->T)->T{f(&())}
+    fn with_business_ledger<T>(f:impl FnOnce(&())->T)->T{f(&())}
+    fn entry_mailboxes(_:usize,tracked:bool)->(&'static AtomicU64,&'static AtomicU64){
+        assert!(tracked);(&ACTIVE,&CAPTURED)
+    }
+    mod owner_context{
+        use super::*;
+        #[derive(Clone,Copy)] pub struct Registration(pub Identity);
+        pub struct Activation(Identity);
+        impl Drop for Activation{
+            fn drop(&mut self){assert_eq!(SUBJECT.swap(0,Ordering::AcqRel),self.0.id);
+                event(if self.0.id==101{"drop-child-pin"}else{"drop-root-pin"});}
+        }
+        pub fn registration(actor:Identity)->Result<Registration,SvcError>{Ok(Registration(actor))}
+        pub fn activate(token:Registration)->Result<Activation,SvcError>{
+            assert_eq!(SUBJECT.swap(token.0.id,Ordering::AcqRel),0);
+            event(if token.0.id==101{"child-pin"}else{"root-pin"});Ok(Activation(token.0))
+        }
+        pub fn with_registration<T>(token:Registration,f:impl FnOnce()->T)->Result<T,SvcError>{
+            assert!(CUSTODY.try_metadata().is_none());
+            let previous=SUBJECT.swap(token.0.id,Ordering::AcqRel);assert_ne!(previous,0);
+            let result=f();SUBJECT.store(previous,Ordering::Release);Ok(result)
+        }
+        pub fn authorize(actor:Identity)->Result<(u64,usize,u64),SvcError>{
+            if SUBJECT.load(Ordering::Acquire)!=actor.id{return Err(SvcError::Unauthorized);}
+            Ok((actor.id,2,7))
+        }
+    }
+    mod cpu{
+        pub fn registered_slot()->Option<usize>{Some(2)}
+        pub fn disable_timer(){}
+    }
+    mod timer{pub unsafe fn arm(_:u64){}}
+    mod user{
+        use super::*;
+        // ACTUAL_CONTEXT
+        pub unsafe fn enter_owned_until_retired(context:&mut Context,root:u64,asid:u8){
+            assert!(CUSTODY.try_metadata().is_some(),"no Group borrow may cross native entry");
+            assert_eq!(SUBJECT.load(Ordering::Acquire),101);
+            assert_eq!(CUSTODY.outstanding(),2);assert_eq!(ENTERED.load(Ordering::Acquire),4);
+            event("architectural-entry");context.kind=8;
+            let actual=root|u64::from(asid)<<48;
+            assert_eq!(ACTIVE.swap(0,Ordering::AcqRel),actual);
+            CAPTURED.store(if WRONG_RETURN.load(Ordering::Acquire){actual^4096}else{actual},Ordering::Release);
+        }
+    }
+    mod signed_exec_trap{
+        #[derive(Clone,Copy)] pub struct Execution;
+        #[derive(Clone,Copy)] pub enum Return{Syscall}
+        impl Execution{pub fn handle_return(self,_:&super::user::Context)->Return{Return::Syscall}}
+    }
+    mod stop_requests{
+        use super::*;
+        pub fn returned(binding:u64,generation:u64,root:u64)->Result<(),SvcError>{
+            assert_eq!((binding,generation),(101,7));assert_eq!(SUBJECT.load(Ordering::Acquire),101);
+            assert_eq!(root,0xc0u64<<48|0x4000);
+            let previous=EVENTS.lock().unwrap().last().copied();
+            assert_eq!(previous,Some("vm-stopped"));
+            event("stop-ack");Ok(())
+        }
+    }
+    struct View{running:bool}
+    impl View{
+        fn jit_allows_entry(&self,_:Identity)->bool{true}
+        fn observe_enter(&mut self,cpu:usize,generation:u64)->Result<(),SvcError>{
+            assert_eq!((cpu,generation),(2,7));assert_eq!(SUBJECT.load(Ordering::Acquire),101);
+            if ENTER_BUSY.load(Ordering::Acquire){return Err(SvcError::Busy);}
+            assert!(!self.running);self.running=true;event("vm-enter");Ok(())
+        }
+        fn observe_stopped(&mut self,cpu:usize,generation:u64)->Result<(),SvcError>{
+            assert_eq!((cpu,generation),(2,7));assert_eq!(SUBJECT.load(Ordering::Acquire),101);
+            assert!(self.running);self.running=false;event("vm-stopped");Ok(())
+        }
+    }
+    struct Pool{view:View}
+    impl Pool{
+        fn key_for_space(&self,_:Space)->Result<u64,Errno>{Ok(1)}
+        fn registration(&self,key:u64)->Result<owner_context::Registration,Errno>{assert_eq!(key,1);Ok(owner_context::Registration(Identity{id:101,generation:7}))}
+        fn with_space<T>(&mut self,key:u64,f:impl FnOnce(&mut View)->Result<T,Errno>)->Result<T,Errno>{
+            assert_eq!(key,1);assert_eq!(SUBJECT.load(Ordering::Acquire),101);f(&mut self.view)
+        }
+    }
+    struct Group{vm:Pool,closing:bool}
+    impl Group{
+        fn runtime_select_key(&mut self,key:ContextKey,_:usize)->Result<(),Errno>{
+            if key!=(ContextKey{slot:1,generation:13}){return Err(Errno::Stale);}Ok(())
+        }
+        fn runtime_prepare_context(&mut self,_:ContextKey,_:&mut user::Context,_:u64)->Option<RunState>{
+            if self.closing{event("closing-continuation");Some(RunState::Exited)}else{None}
+        }
+        fn resume_parallel_fault(&mut self,_:&user::Context)->Option<RunState>{None}
+        fn runtime_context_space(&self,_:ContextKey)->Result<Space,Errno>{
+            Ok(Space{actor:Identity{id:101,generation:7},tables:Some(RootProvenance::Managed(Root))})
+        }
+        fn runtime_vm_call<T>(&mut self,_:Space,f:impl FnOnce(&mut View)->Result<T,Errno>)->Result<T,Errno>{
+            assert_eq!(SUBJECT.load(Ordering::Acquire),101);f(&mut self.vm.view)
+        }
+        fn runtime_complete_context(&mut self,_:ContextKey,_:&mut user::Context,_:signed_exec_trap::Return,_:u64,_:u64)->Turn{
+            assert_eq!(SUBJECT.load(Ordering::Acquire),100);assert!(!self.vm.view.running);
+            assert!(EVENTS.lock().unwrap().contains(&"stop-ack"));event("complete-context");
+            Turn{state:RunState::Runnable,code:0,entered:true,continued:false}
+        }
+    }
+    struct Stopped{event:signed_exec_trap::Return,root_asid:u64}
+    // ACTUAL_DRIVER
+    #[cfg(test)] mod tests{
+        use super::*;
+        fn run(closing:bool)->Turn{
+            unsafe{addr_of_mut!(GROUP).write(MaybeUninit::new(Group{vm:Pool{view:View{running:false}},closing}));}
+            let _loan=CUSTODY.try_context(1).unwrap();let mut context=user::Context::empty();
+            drive_context(2,ContextKey{slot:1,generation:13},7,&mut context,signed_exec_trap::Execution,100,100)
+        }
+        #[test] fn managed_entry_returns_under_its_registry_pin_before_completion(){
+            let turn=run(false);assert!(turn.entered);assert_eq!(CUSTODY.outstanding(),0);
+            let events=EVENTS.lock().unwrap();
+            let at=|name|events.iter().position(|&value|value==name).unwrap();
+            assert!(at("vm-enter")<at("architectural-entry"));
+            assert!(at("architectural-entry")<at("vm-stopped"));
+            assert!(at("vm-stopped")<at("stop-ack"));
+            assert!(at("stop-ack")<at("drop-child-pin"));
+            assert!(at("drop-child-pin")<at("complete-context"));
+        }
+        #[test] fn validation_busy_has_no_execution_or_stop_side_effect(){
+            VALIDATE_BUSY.store(true,Ordering::Release);let turn=run(false);assert!(!turn.entered);
+            let events=EVENTS.lock().unwrap();assert!(!events.contains(&"vm-enter"));assert!(!events.contains(&"stop-ack"));
+        }
+        #[test] fn entry_gate_busy_has_no_architectural_entry(){
+            ENTER_BUSY.store(true,Ordering::Release);let turn=run(false);assert!(!turn.entered);
+            assert!(!EVENTS.lock().unwrap().contains(&"architectural-entry"));
+        }
+        #[test] fn closing_continuation_never_activates_the_closed_child(){
+            let turn=run(true);assert!(!turn.entered&&turn.state==RunState::Exited);
+            let events=EVENTS.lock().unwrap();assert!(events.contains(&"closing-continuation"));
+            assert!(!events.contains(&"child-pin"));assert!(!events.contains(&"vm-enter"));
+            assert!(!CUSTODY.closed());
+        }
+        #[test] fn mismatched_architectural_root_cannot_write_a_stop_ack(){
+            WRONG_RETURN.store(true,Ordering::Release);
+            let result=std::panic::catch_unwind(||run(false));assert!(result.is_err());
+            let events=EVENTS.lock().unwrap();assert!(!events.contains(&"stop-ack"));assert!(!events.contains(&"complete-context"));
+        }
+    }
+}
+mod machine{pub mod table_window{pub fn closed()->bool{true}}}

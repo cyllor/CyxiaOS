@@ -1,0 +1,368 @@
+{
+  "schema_version": 1,
+  "source_commit": "44970ef4159e777f669932355920d433a15cae1b",
+  "source_tree": "dfbe479415434094117b23e143110ca0466bf0db",
+  "run_id": 48478824555,
+  "run_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48478824555",
+  "run_attempt": 1,
+  "evidence_status": "FOUR_NATIVE_CASES_FAILED_ONE_PASSED",
+  "production_acceptance": false,
+  "native_ready": false,
+  "browser_execution": "NOT_RUN",
+  "formal_gate_status_changed": false,
+  "host_job": 148920978757,
+  "host_artifact": {
+    "id": 16369359626,
+    "path": "44970ef-host.zip",
+    "sha256": "06a63597a27b5c61fa7532b28e70a49b252527f2b0191bdc16f8a137a6ef4ae2"
+  },
+  "host_suites": {
+    "kernel-core.log": {
+      "passed": 1263,
+      "failed": 0,
+      "ignored": 1,
+      "sha256": "6affec0204f6f4300abbb9cad8f5c4c91d72e9b43cc8147b8fa86633e8b7838f"
+    },
+    "posix.log": {
+      "passed": 554,
+      "failed": 0,
+      "ignored": 0,
+      "sha256": "b52da09e33c2ecc574f9d6059cad033244da8caa6d27e145480183095ab84d26"
+    },
+    "native-methods.log": {
+      "python_top_level_tests": 86,
+      "status": "PASS",
+      "sha256": "84e9be00c4eec209454e4d8c04815cbb2da3987d56fe59e266ca3a517d31c51d"
+    }
+  },
+  "rustfmt_patch_bytes": 0,
+  "cases": {
+    "jit": {
+      "job_id": 148920979377,
+      "artifact_id": 16370540439,
+      "artifact_sha256": "a0b0dd229442c26d4073890f6337340bff276005e3525ce90b6a8e260cad72c5",
+      "artifact_bytes": 42736840,
+      "status": "FAIL",
+      "error": "native EL0 assertion or conservative close: 125",
+      "source_commit": "44970ef4159e777f669932355920d433a15cae1b",
+      "source_tree": "dfbe479415434094117b23e143110ca0466bf0db",
+      "kernel_sha256": "6c099ed059724dc1254b7cdc9865551ceff9088aeda53cfab256ecb240e13ea3",
+      "original_summary_path": "44970ef-jit-summary.json",
+      "raw_protected_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 1,
+        "faults": 1,
+        "pending_resumes": 2,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 1
+      },
+      "raw_reports": {
+        "jit": {
+          "magic": 4853007149549498673,
+          "version": 1,
+          "begin_completed": 1,
+          "end_completed": 1,
+          "registered": 1,
+          "retire_complete": 0,
+          "cache_clean_pages": 1,
+          "pte_breaks": 1,
+          "execution_seen_mask": 4,
+          "last_publication_ack_mask": 4,
+          "content_generation": 1,
+          "pending_request": 0,
+          "last_completed_request": 6,
+          "retained_retire_request": 0,
+          "live_explicit_refs": 0,
+          "vm_physically_retired": 1
+        }
+      },
+      "protected_report_recheck": "FAIL",
+      "recheck_error": "native EL0 assertion or conservative close: 125",
+      "reports_archive": {
+        "path": "44970ef-jit-reports.zip",
+        "sha256": "0342c25095f458f257c781e9644fbc0747b31b9f1bafeb1b6cbcd270694ede0d",
+        "bytes": 178260
+      }
+    },
+    "provider": {
+      "job_id": 148920979219,
+      "artifact_id": 16370505732,
+      "artifact_sha256": "99f2933bc3d3bd652622f1a01f285af55eb7a4cc6d0cbe0285db88b269f71379",
+      "artifact_bytes": 43572856,
+      "status": "FAIL",
+      "error": "native EL0 assertion or conservative close: 75",
+      "source_commit": "44970ef4159e777f669932355920d433a15cae1b",
+      "source_tree": "dfbe479415434094117b23e143110ca0466bf0db",
+      "kernel_sha256": "8f382d855ff82342850f966afecd2bd3450619d2a862ed69465a19ceb7a214fa",
+      "original_summary_path": "44970ef-provider-summary.json",
+      "raw_protected_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 1,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 75,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 1
+      },
+      "raw_reports": {
+        "jit": {
+          "magic": 0,
+          "version": 0,
+          "begin_completed": 0,
+          "end_completed": 0,
+          "registered": 0,
+          "retire_complete": 0,
+          "cache_clean_pages": 0,
+          "pte_breaks": 0,
+          "execution_seen_mask": 0,
+          "last_publication_ack_mask": 0,
+          "content_generation": 0,
+          "pending_request": 0,
+          "last_completed_request": 0,
+          "retained_retire_request": 0,
+          "live_explicit_refs": 0,
+          "vm_physically_retired": 0
+        },
+        "runtime": {
+          "magic": 4853007184110179377,
+          "version": 1,
+          "state": 4,
+          "launches": 0,
+          "clones": 1,
+          "execs": 0,
+          "child_entries": 0,
+          "futex_waits": 0,
+          "futex_woken": 0,
+          "bytes_read": 0,
+          "bytes_written": 0,
+          "retired_children": 0,
+          "live_ofd_refs": 0,
+          "pending_waits": 0,
+          "clear_tid_stores": 0,
+          "identity_rejects": 0
+        }
+      },
+      "protected_report_recheck": "FAIL",
+      "recheck_error": "native EL0 assertion or conservative close: 75",
+      "reports_archive": {
+        "path": "44970ef-provider-reports.zip",
+        "sha256": "fb66ab82f15c4c80edc51882b15f6de9bf380fa65daf35f3559032e66c78c971",
+        "bytes": 186269
+      }
+    },
+    "runtime-fork": {
+      "job_id": 148920979112,
+      "artifact_id": 16370160556,
+      "artifact_sha256": "5d9ae4c2135032fb75e0f4f0d4ccddaf68cc632c8d632fdae57afd665be4e972",
+      "artifact_bytes": 42739742,
+      "status": "FAIL",
+      "error": "native EL0 assertion or conservative close: 6",
+      "source_commit": "44970ef4159e777f669932355920d433a15cae1b",
+      "source_tree": "dfbe479415434094117b23e143110ca0466bf0db",
+      "kernel_sha256": "98dd3e467492277f243df4f68e6ee2ba49cfa3c5cc4bc098240f14c8ebe0a14d",
+      "original_summary_path": "44970ef-runtime-fork-summary.json",
+      "raw_protected_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 1,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 6,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "raw_reports": {
+        "runtime": {
+          "magic": 4853007184110179377,
+          "version": 1,
+          "state": 4,
+          "launches": 1,
+          "clones": 0,
+          "execs": 0,
+          "child_entries": 0,
+          "futex_waits": 0,
+          "futex_woken": 0,
+          "bytes_read": 0,
+          "bytes_written": 0,
+          "retired_children": 0,
+          "live_ofd_refs": 0,
+          "pending_waits": 0,
+          "clear_tid_stores": 0,
+          "identity_rejects": 0
+        }
+      },
+      "protected_report_recheck": "FAIL",
+      "recheck_error": "native EL0 assertion or conservative close: 6",
+      "reports_archive": {
+        "path": "44970ef-runtime-fork-reports.zip",
+        "sha256": "b3a0aa2f1d6b348a3b6a0d03e1547f5706d81c920ef950492f574098470704bd",
+        "bytes": 176981
+      }
+    },
+    "runtime-thread": {
+      "job_id": 148920979140,
+      "artifact_id": 16369645835,
+      "artifact_sha256": "92aabe4a45a2bbbfcab7f0ed8d4ae6ad5149f436a84b5b2c04bcb93895087ca4",
+      "artifact_bytes": 42716223,
+      "status": "PASS",
+      "error": null,
+      "source_commit": "44970ef4159e777f669932355920d433a15cae1b",
+      "source_tree": "dfbe479415434094117b23e143110ca0466bf0db",
+      "kernel_sha256": "a46d06e9bf30dfe5bafa73c815e45539bee3b2d025085847e6526f2f7307a0cb",
+      "original_summary_path": "44970ef-runtime-thread-summary.json",
+      "raw_protected_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 1,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 1
+      },
+      "raw_reports": {
+        "runtime": {
+          "magic": 4853007184110179377,
+          "version": 1,
+          "state": 4,
+          "launches": 0,
+          "clones": 1,
+          "execs": 1,
+          "child_entries": 5,
+          "futex_waits": 1,
+          "futex_woken": 1,
+          "bytes_read": 0,
+          "bytes_written": 0,
+          "retired_children": 1,
+          "live_ofd_refs": 0,
+          "pending_waits": 0,
+          "clear_tid_stores": 1,
+          "identity_rejects": 0
+        }
+      },
+      "protected_report_recheck": "PASS",
+      "extra_report_recheck": {
+        "runtime": {
+          "status": "PASS",
+          "magic": 4853007184110179377,
+          "version": 1,
+          "state": 4,
+          "launches": 0,
+          "clones": 1,
+          "execs": 1,
+          "child_entries": 5,
+          "futex_waits": 1,
+          "futex_woken": 1,
+          "bytes_read": 0,
+          "bytes_written": 0,
+          "retired_children": 1,
+          "live_ofd_refs": 0,
+          "pending_waits": 0,
+          "clear_tid_stores": 1,
+          "identity_rejects": 0
+        }
+      },
+      "reports_archive": {
+        "path": "44970ef-runtime-thread-reports.zip",
+        "sha256": "8d1b99922927f7ca269514c8394c579139a099793b7f9a3f3480da9e43e847aa",
+        "bytes": 177467
+      }
+    },
+    "runtime-continuation": {
+      "job_id": 148920979030,
+      "artifact_id": 16368484862,
+      "artifact_sha256": "8614f65038b40b1a4a1d0921bdba8d42899f5b3c09d0e28e135b45865a22ca6c",
+      "artifact_bytes": 42738253,
+      "status": "FAIL",
+      "error": "native EL0 assertion or conservative close: 7",
+      "source_commit": "44970ef4159e777f669932355920d433a15cae1b",
+      "source_tree": "dfbe479415434094117b23e143110ca0466bf0db",
+      "kernel_sha256": "034ca684788e635f4b4bcf482b65f3a77b5e6a2563cb7ae7e6185bc43a3fd438",
+      "original_summary_path": "44970ef-runtime-continuation-summary.json",
+      "raw_protected_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 1,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 7,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 2
+      },
+      "raw_reports": {
+        "runtime": {
+          "magic": 4853007184110179377,
+          "version": 1,
+          "state": 4,
+          "launches": 0,
+          "clones": 2,
+          "execs": 0,
+          "child_entries": 14,
+          "futex_waits": 0,
+          "futex_woken": 0,
+          "bytes_read": 1,
+          "bytes_written": 1,
+          "retired_children": 1,
+          "live_ofd_refs": 0,
+          "pending_waits": 0,
+          "clear_tid_stores": 1,
+          "identity_rejects": 0
+        },
+        "continuation": {
+          "magic": 4853007184092679729,
+          "version": 1,
+          "pipe_wait_enqueues": 1,
+          "pipe_resume_turns": 1,
+          "pipe_cancellations": 0,
+          "thread_slot_reuses": 1,
+          "live_pipe_operations": 0,
+          "completed_pipe_operations": 3
+        }
+      },
+      "protected_report_recheck": "FAIL",
+      "recheck_error": "native EL0 assertion or conservative close: 7",
+      "reports_archive": {
+        "path": "44970ef-runtime-continuation-reports.zip",
+        "sha256": "21f1398787affb1120004d416e93407172124a041b8cd553dfd1fd81e2aa6275",
+        "bytes": 178383
+      }
+    }
+  },
+  "foundation": {
+    "run_id": 48478824584,
+    "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48478824584",
+    "source-and-host": "PASS",
+    "native-build": "PASS",
+    "native-window": "PASS"
+  },
+  "interpretation": {
+    "jit": "Native RPC -13 is Again, not Linux EACCES. EndWrite request6 subsequently completed; final protected close125 follows a dispatch with actual CPU2159376ns exceeding reserved2000000ns. Last recoverable error is not the terminal failure.",
+    "provider": "Exit75 proves clone returned -11. Current captures do not distinguish scheduler lock, D02 or admission reason.",
+    "runtime-fork": "Phase6 owner launch failed before pipe read/write. Launch counter1 precedes scheduler admission; it is not proof of a running child.",
+    "runtime-continuation": "First child retired, slot reuse1 and pipe wait/resume/completions1/1/3 occurred. Phase7 failed at second clone; raw x0/admission reason was not captured.",
+    "next_changes": "Preserve deferred admission under the original D02 ticket; split JIT stages across scheduler turns; add non-authoritative admission observations. No success oracle or budget threshold changes."
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "bytes": 32,
+  "hex": "00200000000000000700000000000000002d3101000000000200010004000000",
+  "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8",
+  "fields_le": [
+    8192,
+    0,
+    7,
+    20000000,
+    2,
+    1,
+    4
+  ],
+  "owned_pages_bytes_26_28": 1,
+  "vm_pages_bytes_28_32": 4,
+  "signature_verified": true,
+  "signed_message_sha256": "1ef97d19e5f0d726bd77fffb0e3140f51d8fb235df4fd95e629a57696ef2067b",
+  "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+  "derived_committed_limit": 5
+}

@@ -1,0 +1,43 @@
+{
+  "elf_sha256": "d3dac059f3add843ab846622cb721308e686b1fdfb891b9849339d490fe6aff7",
+  "elf": "/workspace/scratch/a1c55827eee0/capacity-validation/target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+  "symbols": {
+    "_ZN12cyxia_kernel3smp10production15signed_business13task_services14native_runtime5STATE17h158066eb0aebcda6E": {
+      "address": "0xffffffc0406477f0",
+      "bytes": 69488
+    },
+    "_ZN12cyxia_kernel3smp10production15signed_business13task_services14native_runtime7OBJECTS17h572029c219dff244E": {
+      "address": "0xffffffc040658760",
+      "bytes": 34720
+    },
+    "V0303_KERNEL_METADATA_REPORT": {
+      "address": "0xffffffc0405755d0",
+      "bytes": 32,
+      "values": [
+        4853007162367295793,
+        1,
+        523155,
+        524288
+      ]
+    },
+    "V0303_VM_CAPACITY_REPORT": {
+      "address": "0xffffffc0405755f0",
+      "bytes": 104,
+      "values": [
+        4853007201155105104,
+        2,
+        8,
+        2048,
+        64,
+        128,
+        32,
+        76160,
+        245760,
+        1408,
+        458752,
+        118,
+        73673
+      ]
+    }
+  }
+}

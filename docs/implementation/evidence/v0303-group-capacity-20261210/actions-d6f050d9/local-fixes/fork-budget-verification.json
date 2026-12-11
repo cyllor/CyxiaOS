@@ -1,0 +1,75 @@
+{
+  "recorded_utc": "2026-12-10T12:31:00.833679+00:00",
+  "status": "PASS",
+  "python_cases": 1,
+  "focused_rust_cases_total": 6,
+  "profiles": [
+    {
+      "profile": "bounded-v1",
+      "focused_rust_cases": 3,
+      "returncode": 0
+    },
+    {
+      "profile": "browser-capacity-v2",
+      "focused_rust_cases": 3,
+      "returncode": 0
+    }
+  ],
+  "negative_controls": [
+    {
+      "name": "omit-child-aggregate",
+      "expected_failure": "old_owned_one_vm_four_refuses_child_lazy_page_without_changing_custody",
+      "returncode": 101,
+      "detected": true
+    },
+    {
+      "name": "omit-planned-copy-debt",
+      "expected_failure": "planned_fork_copies_remain_charged_before_each_page_is_present",
+      "returncode": 101,
+      "detected": true
+    },
+    {
+      "name": "restore-old-signed-supply",
+      "expected_failure": "current_fork_grant_allows_third_child_page_but_refuses_another",
+      "returncode": 101,
+      "detected": true
+    }
+  ],
+  "generated_harness_sha256": "21114d94e89ddeac0042d75ce26b2ea9461ad9c490b0d53d9b6e7c4c4efb0b1b",
+  "source_inputs": {
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "4177e3d03b31148283979f5be84bf5412506b4349767fe8bc54a7484e34babd5",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs": "5dd04ae3beac79161710d3fce8a443223ed45bf7c808d77989dffd8a217b4302",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/backing.rs": "ce61c5a15d2af9c59b91b533997201d96dd0d11cf77c48df47c43a3b606762e4",
+    "tests/host/native_owner_fork_budget_harness.rs.in": "44f5243e150b655824d4a5fdb2a65fc7ab80435afe6613a50808406bd3633619",
+    "tests/host/test_native_owner_fork_budget.py": "12a0c4825135b2150e36a99c1bcc40a74ba7de091598c4b36732ed038c9f1616",
+    "tools/native_owner_native_ci.py": "4e5948c9c84fb0c8f41f91a71c39d1c13c2382a3c65546579b80d3e24c760701",
+    "tools/v0303_linux_process_fixture.py": "123457a805e3acb83e6d14ee7370507d4a0b25c1ac58b6b6a6d7fc07465a41ae",
+    "tools/v020_task_vm_fixture.py": "229a778ff72b6974ed2d6a1b976cc2cc69a2d671ce60ce292b85d7d694660fd8",
+    "crates/kernel-core/src/control_plane/mod.rs": "4c67246f94a019fe63a1fc26409568adb4add82c3497d21f6ce04f59d87bbcee",
+    "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "2b2afd241e7b4759c285efaaa9339916881e3fc563430146a815a7a0d2649818",
+    "crates/kernel-core/src/frame_meta_v0199.rs": "39febbc9bf46de091c0a1616e2dc7eeadd6a2019ff5c68cf0fad0d0c12c88679",
+    "crates/kernel-core/src/security/mod.rs": "4e178a217e503a3573ed3663921b0c30932b9615744be4d9a31d9b392850ba82",
+    "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs": "7f47ec8e90e46b1e59c7452e3cbf2103eda33d07fe6847558504891d6fad5101",
+    "crates/kernel-core/src/security/memory/process_owner.rs": "3cd475294d555d547b5c2500080f947dbd223e1fcf5252fa27d7da8e342fb681",
+    "crates/kernel-core/src/security/memory/vm_budget.rs": "843d2080f933e8990b0cd4e651d39e7d42aa764633be1331cd57a20f3b49b560",
+    "crates/kernel-core/src/security/memory/table_budget.rs": "23588da59b75e6bad041e7cca9cdfc32905da38b2f4a682014a803507973996f",
+    "crates/kernel-core/src/security/memory/table_budget/tests.rs": "9ac22ac121c2e3f1e578af3f0af5978b132d25ee0c50dc1ba0936f86c8adc029",
+    "crates/kernel-core/src/security/memory/virtual_ranges.rs": "ccb921c539fedde579477f08566df3fcd6969ae894c79e1ffea415df14835c98",
+    "crates/kernel-core/src/security/memory/virtual_ranges/tests.rs": "f199db0621cbfc6cfc66bcafda1ce324054bf6556d7579a2d6a538ea811c2ede",
+    "crates/kernel-core/src/security/memory/vm_capacity.rs": "db0ce010e11752f99a23dfdced7d44bb5fe5596d6671672efb804110ec651ea8"
+  },
+  "grant_inputs": {
+    "legacy": "00200000000000000700000000000000002d3101000000000200010004000000",
+    "runtime-fork-vm": "00200000000000000700000000000000002d3101000000000200010005000000"
+  },
+  "claims": [
+    "Actual Vm::usage, Vm::fork_usage and Vm::preflight_budget operate over actual sparse-page and table-budget methods.",
+    "Actual Vm::prepare VmLimits expression consumes generator bytes; actual VmBudget enforces total committed pages.",
+    "Old owned1/vm4 refuses commitment 6; fork owned1/vm5 accepts commitment 6 and refuses 7.",
+    "Planned child-copy responsibilities remain charged before copied states exist."
+  ],
+  "scope": [
+    "Native physical allocation, PTE publication, permissions, signature validation and guest execution are not modeled here.",
+    "Fixture supplies preexisting page state, owner identities and a fixed metadata input."
+  ]
+}

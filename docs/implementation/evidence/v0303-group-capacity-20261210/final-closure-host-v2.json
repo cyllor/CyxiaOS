@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "kind": "exact-commit-local-host-validation",
+  "before": {
+    "commit": "1bd644581ad910f63970d27b392cfc2fcab2fa71",
+    "worktree": "",
+    "source_files": 3286,
+    "source_inputs_sha256": "8cb5b04be652a21d7f074582eab70919955b04e6a92de0dfa38c23dad2ffeaf4"
+  },
+  "after": {
+    "commit": "1bd644581ad910f63970d27b392cfc2fcab2fa71",
+    "worktree": "",
+    "source_files": 3286,
+    "source_inputs_sha256": "8cb5b04be652a21d7f074582eab70919955b04e6a92de0dfa38c23dad2ffeaf4"
+  },
+  "source_unchanged": true,
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.host.test_native_owner_group_custody",
+    "tests.host.test_native_owner_parallel_ci",
+    "tests.host.test_parallel_vm_stop",
+    "tests.host.test_parallel_fault_linux_custody",
+    "tests.host.test_native_jit_stop_custody",
+    "tests.host.test_process_vm_owner",
+    "tests.host.test_chromium_vm_expansion",
+    "tests.host.test_native_jit_tombstone",
+    "tests.host.test_native_jit_tombstone_ci",
+    "tests.host.test_native_owner_dynamic_image",
+    "tests.host.test_native_owner_native_ci",
+    "tests.host.test_native_owner_stop",
+    "tests.host.test_native_owner_runtime_lifecycle",
+    "tests.host.test_native_owner_pipe_continuation",
+    "tests.host.test_chromium_page_tables",
+    "tests.host.test_linux_process_owner",
+    "tests.host.test_native_owner_recycle"
+  ],
+  "exit_code": 0,
+  "duration_seconds": 48.348,
+  "log": "final-closure-host-v2.log",
+  "log_sha256": "5478e0dc6f8fb686661544c75c2e5f9b632eee7bf3119dcecfca0f96d125ee10",
+  "guest_execution": false,
+  "production_acceptance": false
+}

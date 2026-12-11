@@ -1,0 +1,215 @@
+
+// Actual parallel control flow, one-way Custody and Scheduler. Owner activation,
+// VM/syscall outcomes, table validation and architectural entry are host seams.
+mod closing {
+    use super::*;
+    use std::mem::MaybeUninit;
+    use std::ptr::addr_of_mut;
+    use std::sync::atomic::{AtomicU64,Ordering};
+    #[path="ACTUAL_CUSTODY_PATH"]
+    mod group_custody;
+    use group_custody::Custody;
+    static CUSTODY:Custody=Custody::new();
+    static REPORT:[AtomicU64;12]=[const{AtomicU64::new(0)};12];
+    static mut GROUP:MaybeUninit<Group>=MaybeUninit::uninit();
+    thread_local! {
+        static SLOT:Cell<usize>=const{Cell::new(2)};
+        static CLOSE_ON_ACTIVATE:Cell<bool>=const{Cell::new(false)};
+        static CLOSE_DURING_CHILD_ENTRY:Cell<bool>=const{Cell::new(false)};
+        static PARENT_DISPATCH:Cell<Option<Dispatch>>=const{Cell::new(None)};
+        static ENTERS:Cell<usize>=const{Cell::new(0)};
+        static CAPTURES:Cell<usize>=const{Cell::new(0)};
+        static ACKS:Cell<usize>=const{Cell::new(0)};
+        static WAKES:Cell<usize>=const{Cell::new(0)};
+        static DRAINS:Cell<usize>=const{Cell::new(0)};
+        static POLLS:Cell<usize>=const{Cell::new(0)};
+        static RETURN_ON_POLL:RefCell<Option<(group_custody::Context<'static>,Dispatch)>>=const{RefCell::new(None)};
+    }
+    #[derive(Clone,Copy,Debug)]
+    enum SvcError{Busy,Denied}
+    mod fixed_tables {
+        #[derive(Clone,Copy)]
+        pub struct Root;
+        impl Root {
+            pub fn epoch(self)->u64{7}
+            pub fn slot(self)->usize{2}
+            pub fn fixed(self)->Option<Self>{Some(self)}
+            pub fn validate_for_enter(self,_:&())->Result<(),super::SvcError>{Ok(())}
+        }
+    }
+    // This legacy-profile harness has only fixed roots; managed-root identity
+    // and generation gates execute in the separate arena/registry suites.
+    type RootProvenance=fixed_tables::Root;
+    #[derive(Clone,Copy)]
+    struct Space{actor:Identity,tables:Option<fixed_tables::Root>}
+    mod owner_context {
+        use super::*;
+        #[derive(Clone,Copy)]
+        pub struct Registration;
+        pub struct Active;
+        pub fn registration(_:Identity)->Result<Registration,SvcError>{Ok(Registration)}
+        pub fn activate(_:Registration)->Result<Active,SvcError>{
+            if CLOSE_ON_ACTIVATE.replace(false){finish_parent_during_peer_work();}
+            Ok(Active)
+        }
+    }
+    mod cpu{pub fn registered_slot()->Option<usize>{Some(super::SLOT.get())}}
+    mod signed_exec_trap {
+        #[derive(Clone,Copy)]
+        pub struct Execution;
+        #[derive(Clone,Copy)]
+        pub enum Return{Syscall,TerminateTask,FailStop,Timer}
+    }
+    mod recovery {
+        pub fn record_business_failure(_:super::Identity,_:u64,_:u64)->Result<(),()>{Ok(())}
+    }
+    fn prepared(epoch:u64)->bool{epoch==7}
+    fn is_child(actor:Identity)->bool{actor.id==0x120&&actor.generation==7}
+    fn is_live_epoch(epoch:u64)->bool{epoch==7}
+    fn with_static_table_ledger<T>(f:impl FnOnce(&())->T)->T{f(&())}
+    fn poll_later(){
+        // Deterministic peer-completion seam: retirement has reached its real
+        // outstanding-loan wait, and only that peer's Context drop releases it.
+        let (loan,dispatch)=RETURN_ON_POLL.with(|slot|slot.borrow_mut().take())
+            .expect("host scenario did not arrange a peer return");
+        assert_eq!(DRAINS.get(),0);assert_eq!(CUSTODY.outstanding(),2);
+        assert!(CUSTODY.try_metadata().is_some(),"waiting must leave metadata available to the peer");
+        drop(loan);settle(dispatch,RunState::Blocked);POLLS.set(POLLS.get()+1);
+    }
+    #[derive(Clone,Copy,Eq,PartialEq)]
+    enum Path{FaultContinuation,LinuxContinuation,Syscall,UnhandledFault,ChildExit,Blocked,Runnable}
+    struct Group{
+        owner:Space,child:Space,child_context:user::Context,index:usize,path:Path,
+        wake_state:super::Group,
+    }
+    impl Group {
+        fn runtime_select(&mut self,index:usize,_:usize){self.index=index;}
+        fn runtime_parent_turn(&mut self){self.index=0;}
+        fn wake(&mut self){WAKES.set(WAKES.get()+1);self.wake_state.wake();}
+        fn resume_parallel_fault(&mut self,_:&user::Context)->Option<RunState>{
+            (self.index==0&&self.path==Path::FaultContinuation).then_some(RunState::Exited)
+        }
+        fn finish_owner_work(&mut self,_:&mut user::Context){}
+        fn resume_linux(&mut self,_:&mut user::Context,_:u64)->Option<RunState>{
+            match self.path {
+                Path::LinuxContinuation=>{
+                    self.wake_state.linux.pending=Some(pending_vm());
+                    Some(RunState::Exited)
+                },
+                Path::Blocked=>Some(RunState::Blocked),Path::Runnable=>Some(RunState::Runnable),_=>None,
+            }
+        }
+        fn runtime_prepare_child(&mut self,_:&mut user::Context,_:u64)->Option<RunState>{None}
+        fn runtime_child_shared(&self)->bool{true}
+        fn observe_owner_enter(&mut self,_:fixed_tables::Root,_:&user::Context)->Result<(),SvcError>{Ok(())}
+        fn observe_owner_stopped(&mut self,_:&user::Context)->Result<(),SvcError>{
+            CAPTURES.set(CAPTURES.get()+1);Ok(())
+        }
+        fn acknowledge_stop_capture(&mut self,_:&user::Context,_:u64)->Result<(),SvcError>{
+            assert_eq!(CAPTURES.get(),ACKS.get()+1);ACKS.set(ACKS.get()+1);Ok(())
+        }
+        fn runtime_complete_child(&mut self,_:&mut user::Context,_:signed_exec_trap::Return,_:u64,_:u64)->Turn{
+            Turn{state:RunState::Exited,code:0,entered:true,continued:false}
+        }
+        fn authenticate_linux_stop(&self,_:u64){}
+        fn syscall(&mut self,_:&mut user::Context,_:&mut Option<u64>,_:u64,_:u64)->RunState{RunState::Exited}
+        fn fault(&mut self,_:&user::Context,_:u64)->bool{false}
+        fn retire(&mut self){
+            assert!(CUSTODY.closed());assert_eq!(CUSTODY.outstanding(),0);
+            assert!(CUSTODY.try_metadata().is_none(),"drain must still own metadata");
+            DRAINS.set(DRAINS.get()+1);
+        }
+    }
+    struct Stopped{event:signed_exec_trap::Return,root_asid:u64}
+    fn enter_detached(_:usize,_:&mut user::Context,_:fixed_tables::Root,_:signed_exec_trap::Execution,_:u64,_:bool)->Stopped{
+        ENTERS.set(ENTERS.get()+1);
+        if CLOSE_DURING_CHILD_ENTRY.replace(false){finish_parent_during_peer_work();}
+        let event=access(|g|if g.path==Path::UnhandledFault{signed_exec_trap::Return::TerminateTask}
+            else{signed_exec_trap::Return::Syscall}).unwrap();
+        Stopped{event,root_asid:0x4000}
+    }
+    // ACTUAL_PARALLEL
+    fn install(path:Path){
+        let base=setup();
+        let group=Group{
+            owner:Space{actor:base.owner.actor,tables:Some(fixed_tables::Root)},
+            child:Space{actor:base.child.actor,tables:Some(fixed_tables::Root)},
+            child_context:user::Context::empty(),index:0,path,wake_state:base,
+        };
+        unsafe{addr_of_mut!(GROUP).write(MaybeUninit::new(group));}
+        assert!(!CUSTODY.closed());assert_eq!(CUSTODY.outstanding(),0);
+    }
+    fn run(index:usize)->Turn{
+        SLOT.set(index+2);
+        let mut context=user::Context::empty();context.regs[0]=125;
+        drive(index+2,actor_key(index),&mut context,&mut None,signed_exec_trap::Execution,1_000_000,1_000_000)
+    }
+    fn finish_parent_during_peer_work(){
+        let previous=SLOT.get();
+        access(|g|g.path=Path::LinuxContinuation).unwrap();
+        let turn=run(0);assert_eq!(turn.state,RunState::Exited);
+        let dispatch=PARENT_DISPATCH.take().expect("real parent dispatch");
+        settle(dispatch,turn.state);SLOT.set(previous);
+    }
+    fn parent_case(path:Path,entered:bool){
+        install(path);let parent=start(0);let child=start(1);
+        let child_loan=CUSTODY.try_context(1).unwrap();
+        let turn=run(0);
+        assert_eq!(turn.state,RunState::Exited);assert_eq!(turn.entered,entered);
+        assert!(CUSTODY.closed(),"closure must precede scheduler settlement");
+        assert_active(parent);assert_active(child);assert_eq!(CUSTODY.outstanding(),2);
+        assert!(CUSTODY.try_context(0).is_none()&&CUSTODY.try_context(2).is_none());
+        wake(7);assert_eq!(WAKES.get(),0);assert_active(parent);
+        settle(parent,turn.state);wake(7);assert_eq!(WAKES.get(),0);
+        assert_eq!(with_scheduler(|s|s.set_runnable(parent.thread,true,now_ns())),Err(Error::Stale),
+            "the real terminal object remains fail-closed");
+        assert_eq!(CUSTODY.outstanding(),2);assert_eq!(DRAINS.get(),0);
+        RETURN_ON_POLL.with(|slot|*slot.borrow_mut()=Some((child_loan,child)));
+        retire(7);assert_eq!(POLLS.get(),1);assert_eq!(DRAINS.get(),1);
+        assert_eq!(CUSTODY.outstanding(),0);
+    }
+    #[test]
+    fn parent_fault_continuation_closes_before_settlement(){parent_case(Path::FaultContinuation,false);}
+    #[test]
+    fn parent_linux_continuation_closes_before_settlement(){parent_case(Path::LinuxContinuation,false);}
+    #[test]
+    fn parent_syscall_exit_closes_before_settlement(){parent_case(Path::Syscall,true);}
+    #[test]
+    fn parent_unhandled_fault_closes_before_settlement(){parent_case(Path::UnhandledFault,true);}
+    #[test]
+    fn child_exit_keeps_the_parent_admission_open(){
+        install(Path::ChildExit);let child=start(1);let turn=run(1);
+        assert_eq!(turn.state,RunState::Exited);assert!(!CUSTODY.closed());assert_active(child);
+        settle(child,turn.state);assert_eq!(CUSTODY.outstanding(),0);
+        let parent=CUSTODY.try_context(0).unwrap();assert_eq!(CUSTODY.outstanding(),1);drop(parent);
+        wake(7);assert_eq!(WAKES.get(),1);
+    }
+    #[test]
+    fn wake_rechecks_closing_after_its_outer_check(){
+        install(Path::LinuxContinuation);PARENT_DISPATCH.set(Some(start(0)));SLOT.set(3);
+        CLOSE_ON_ACTIVATE.set(true);wake(7);
+        assert!(CUSTODY.closed());assert_eq!(WAKES.get(),0);
+        assert!(access(|g|g.wake_state.linux.pending()).unwrap(),"accepted request stays in custody");
+        assert_eq!(with_scheduler(|s|s.set_runnable(actor_key(0),true,now_ns())),Err(Error::Stale));
+    }
+    #[test]
+    fn existing_child_return_is_captured_before_parent_drain(){
+        install(Path::ChildExit);PARENT_DISPATCH.set(Some(start(0)));let child=start(1);
+        CLOSE_DURING_CHILD_ENTRY.set(true);let turn=run(1);
+        assert!(CUSTODY.closed());assert_eq!(turn.state,RunState::Runnable);assert!(turn.entered);
+        assert_eq!((ENTERS.get(),CAPTURES.get(),ACKS.get()),(1,1,1));
+        assert_eq!(REPORT[5].load(Ordering::Acquire),8);
+        assert_active(child);assert_eq!(DRAINS.get(),0);assert_eq!(CUSTODY.outstanding(),0);
+        settle(child,turn.state);retire(7);assert_eq!(DRAINS.get(),1);
+    }
+    #[test]
+    fn nonterminal_parent_turns_keep_wake_and_admission_open(){
+        install(Path::Blocked);let parent=start(0);let turn=run(0);
+        assert_eq!(turn.state,RunState::Blocked);assert!(!CUSTODY.closed());settle(parent,turn.state);
+        access(|g|g.wake_state.linux.pending=Some(pending_vm())).unwrap();
+        wake(7);assert_eq!(WAKES.get(),1);let active=dispatch(0).unwrap();
+        access(|g|g.path=Path::Runnable).unwrap();let turn=run(0);
+        assert_eq!(turn.state,RunState::Runnable);assert!(!CUSTODY.closed());assert_active(active);
+        settle(active,turn.state);assert!(CUSTODY.try_context(0).is_some());
+    }
+}

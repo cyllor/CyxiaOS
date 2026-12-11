@@ -1,0 +1,344 @@
+// Production coordinator bodies and records with explicit native backends.
+#![allow(dead_code,unused_imports)]
+// ACTUAL_SCHEDULER
+mod native {
+use std::cell::{Cell,RefCell};
+use core::ptr::{addr_of,addr_of_mut};
+use std::sync::atomic::{AtomicU64,Ordering};
+use crate::domains::{ObjectKey,Error as SchedulerError,tasks::{Scheduler,ThreadSpec,CpuLayout,RunState}};
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum Error{Invalid,Busy,Stale,NotReady,Exhausted,Denied,Clock}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SvcError{Unauthorized,Busy,Stale,Unknown}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum Plane{Business,Control}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Identity{id:u64,generation:u64}
+impl Identity{fn valid(self)->bool{self.id!=0&&self.generation!=0}}
+#[path="ACTUAL_GATE_PATH"] mod dispatch;
+use dispatch::{Gate,Token};
+const GROUP_CPU:usize=2; const BUSINESS_FAULT:u32=1;
+static GATES:[Gate;4]=[const{Gate::new()};4];
+static PUBLISHED:AtomicU64=AtomicU64::new(7);
+static ARENA_REPORT:[AtomicU64;16]=[const{AtomicU64::new(0)};16];
+thread_local!{
+    static NOW:Cell<u64>=const{Cell::new(1)};
+    static CPU:Cell<usize>=const{Cell::new(0)};
+    static CPU_TICKS:Cell<u64>=const{Cell::new(0)};
+    static PAID:Cell<bool>=const{Cell::new(false)};
+    static ACTIVE:Cell<bool>=const{Cell::new(false)};
+    static SCHED_LOCK:Cell<bool>=const{Cell::new(true)};
+    static SCHEDULER:RefCell<Scheduler>=const{RefCell::new(Scheduler::new())};
+    static GROUP:RefCell<Option<Group>>=const{RefCell::new(None)};
+    static EVENTS:RefCell<Vec<&'static str>>=const{RefCell::new(Vec::new())};
+    static PIPE_REFS:Cell<u64>=const{Cell::new(3)};
+    static PIPE_BUSY:Cell<bool>=const{Cell::new(false)};
+    static FD_BUSY:Cell<bool>=const{Cell::new(false)};
+    static CANCEL_BUSY:Cell<bool>=const{Cell::new(false)};
+    static VM_BUSY:Cell<bool>=const{Cell::new(false)};
+}
+fn now_ns()->u64{NOW.get()}
+fn event(name:&'static str){assert!(PAID.get(),"unpaid backend work: {name}");EVENTS.with(|v|v.borrow_mut().push(name));}
+fn events()->usize{EVENTS.with(|v|v.borrow().len())}
+fn fatal(_:u32)->!{panic!("unexpected invariant failure")}
+fn thread(slot:usize,generation:u64)->ObjectKey{ObjectKey{id:256+slot as u64,generation}}
+fn key(id:u64)->ObjectKey{ObjectKey{id,generation:7}}
+fn actor(id:u64)->Identity{Identity{id,generation:7}}
+fn prepared(epoch:u64)->bool{epoch==7}
+fn with_scheduler<T>(f:impl FnOnce(&mut Scheduler)->T)->T{SCHEDULER.with(|v|f(&mut v.borrow_mut()))}
+fn try_scheduler<T>(f:impl FnOnce(&mut Scheduler)->T)->Option<T>{SCHED_LOCK.get().then(||with_scheduler(f))}
+fn with_group<T>(f:impl FnOnce(&mut Group)->T)->T{GROUP.with(|v|f(v.borrow_mut().as_mut().unwrap()))}
+mod cpu{pub fn registered_slot()->Option<usize>{Some(super::CPU.get())}}
+mod timer{pub fn cpu_ticks()->u64{super::CPU_TICKS.get()}pub fn cpu_ns(ticks:u64)->u64{ticks}}
+mod user{pub struct Context{pub regs:[u64;31]}}
+// ACTUAL_RECORDS
+impl From<SvcError> for RuntimeError{fn from(_:SvcError)->Self{Self::Retained}}
+#[derive(Clone,Copy)] enum RootProvenance{Fixed(u64),Managed(u64)}
+impl RootProvenance{fn fixed(self)->Option<u64>{match self{Self::Fixed(v)=>Some(v),_=>None}}}
+#[derive(Clone,Copy)] struct Space{actor:Identity,tables:Option<RootProvenance>,slot:usize}
+struct Signals;impl Signals{fn new()->Self{Self}}
+struct Lease{live:bool}
+impl Lease{fn finish(&mut self,_:&mut ())->Result<(),SvcError>{
+    event("pipe-finish");if PIPE_BUSY.get(){return Err(SvcError::Busy);}
+    if self.live{self.live=false;PIPE_REFS.set(PIPE_REFS.get()-1);}Ok(())
+}}
+struct PipeOperation{lease:Lease}
+struct Descriptors;
+impl Descriptors{fn close_all(&mut self,_:&mut ())->Result<(),SvcError>{
+    event("fd-close");if FD_BUSY.get(){return Err(SvcError::Busy);}PIPE_REFS.set(PIPE_REFS.get()-1);Ok(())
+}}
+struct Linux{code:Option<u8>,retired:bool}
+impl Linux{
+    fn exit_native(&mut self,code:u8)->u8{event("linux-close");*self.code.get_or_insert(code)}
+    fn vm_retired(&mut self,view:&View){assert!(view.retired);self.retired=true;event("vm-proof");}
+    fn finish_retirement(&self,_:Space){assert!(self.retired);event("linux-terminal");}
+}
+struct Registration;impl Registration{fn retire(&mut self){event("registration-retired");}}
+struct Birth{registration:Registration,released:bool}
+struct ProcessRuntime{record:ProcessRecord,scheduler_removed:bool,d02_exited:bool,
+    finalizer:Option<owner_context::Finalizer>,descriptors:Option<Descriptors>,linux:Option<Linux>}
+struct ContextRuntime{record:ContextRecord,saved:Option<user::Context>,exit_pending:bool,
+    forced_exit:Option<i32>,pipe_operation:Option<PipeOperation>,wait:Option<()>,wake_result:Option<i64>,
+    retained:bool,robust_list:u64,clear_tid:u64,signals:Signals,signal_resume:bool,birth:Option<Birth>}
+struct Runtime{current_key:Option<ContextKey>,processes:[ProcessRuntime;3],contexts:[ContextRuntime;3],
+    pipes:(),constructor:Option<()>,prepared_exec:Option<Descriptors>,exec:Option<()>,exec_in_progress:Option<usize>}
+struct View{retired:bool}
+struct Pool{spaces:[Option<Space>;3],retired:[bool;3]}
+impl Pool{
+    fn registration(&self,key:AddressSpaceKey)->Result<usize,SvcError>{Ok(key.slot as usize)}
+    fn drain_fork_jobs(&mut self,_:AddressSpaceKey)->Result<(),SvcError>{event("fork-drain");Ok(())}
+    fn retire_space(&mut self,key:AddressSpaceKey)->Result<(),SvcError>{event("vm-retire");
+        if VM_BUSY.get(){return Err(SvcError::Busy);}self.retired[key.slot as usize]=true;Ok(())}
+    fn with_space<T>(&mut self,key:AddressSpaceKey,f:impl FnOnce(&View)->Result<T,SvcError>)->Result<T,SvcError>{
+        f(&View{retired:self.retired[key.slot as usize]})}
+    fn space(&self,key:AddressSpaceKey)->Result<Space,RuntimeError>{self.spaces[key.slot as usize].ok_or(RuntimeError::Retained)}
+    fn binding(&self,key:AddressSpaceKey)->Result<usize,RuntimeError>{Ok(key.slot as usize)}
+    fn root_retired(&self,key:AddressSpaceKey)->Result<usize,RuntimeError>{
+        self.retired[key.slot as usize].then_some(key.slot as usize).ok_or(RuntimeError::Retained)}
+    fn release_retired_space(&mut self,key:AddressSpaceKey,finalizer:&owner_context::Finalizer)->Result<(),RuntimeError>{
+        assert_eq!(finalizer.slot,key.slot as usize);assert!(finalizer.finished);assert!(self.retired[key.slot as usize]);
+        event("root-release");self.spaces[key.slot as usize]=None;Ok(())}
+}
+mod owner_context{
+    use super::*;
+    pub struct Activation;
+    impl Drop for Activation{fn drop(&mut self){assert!(ACTIVE.replace(false));}}
+    pub fn registration(owner:Identity)->Result<Identity,SvcError>{assert_eq!(owner,actor(258));Ok(owner)}
+    pub fn activate(_:Identity)->Result<Activation,SvcError>{
+        if ACTIVE.replace(true){return Err(SvcError::Busy);}Ok(Activation)}
+    pub struct Finalizer{pub slot:usize,pub finished:bool}
+    impl Finalizer{pub fn finished_for(&self,slot:usize)->bool{self.slot==slot&&self.finished}}
+    pub fn begin_close(slot:usize)->Result<Finalizer,SvcError>{event("finalizer-create");Ok(Finalizer{slot,finished:false})}
+    pub fn with_finalizer<T>(_:&Finalizer,f:impl FnOnce()->T)->Result<T,SvcError>{assert!(ACTIVE.get());Ok(f())}
+    pub fn with_registration<T>(_:Identity,f:impl FnOnce()->T)->Result<T,SvcError>{assert!(ACTIVE.get());Ok(f())}
+    pub fn finish_retirement(token:&mut Finalizer,proof:&usize)->Result<(),SvcError>{
+        assert_eq!(token.slot,*proof);token.finished=true;event("finalizer-finish");Ok(())}
+}
+struct Objects;struct Snapshot{references:u64}
+impl Objects{fn snapshot(&self)->Snapshot{Snapshot{references:PIPE_REFS.get()}}}
+static OBJECTS:Objects=Objects;
+struct D02Owner;
+static mut D02:D02Owner=D02Owner;
+impl D02Owner{fn exited(&mut self,_:Identity,_:u64,proof:impl FnOnce()->Result<(),Error>)->Result<(),Error>{
+    proof()?;event("d02-exit");Ok(())}}
+fn unpublish_actor(_:usize,_:Identity){event("unpublish");}
+fn observe_child_terminal(_:Identity,code:i32,_:u64){assert_eq!(code,125);event("terminal");}
+fn clear_fixed_root(_:u64){event("fixed-root-clear");}
+fn report(_:usize,_:u64){event("report");}
+fn count(_:usize,_:u64){}
+struct Group{runtime:Runtime,owner:Space,registration:Identity,vm:Pool,linux:Linux}
+impl Group{
+    fn runtime_arena(&self)->bool{true}
+    fn runtime_cancel_construction(&mut self)->Result<bool,RuntimeError>{
+        if CANCEL_BUSY.get(){return Err(RuntimeError::Retained);}Ok(true)}
+    fn runtime_select_key(&mut self,key:ContextKey,_:usize)->Result<(),RuntimeError>{
+        if !self.runtime.contexts[key.slot()].record.matches(key){return Err(RuntimeError::Retained);}
+        self.runtime.current_key=Some(key);Ok(())}
+    fn runtime_clear_selection(&mut self){self.runtime.current_key=None;}
+    fn runtime_selected_context(&self)->&ContextRuntime{&self.runtime.contexts[self.runtime.current_key.unwrap().slot()]}
+    fn runtime_current_space(&self)->Space{let index=self.runtime.current_key.unwrap().slot();self.vm.spaces[index].unwrap()}
+    fn runtime_space_for(&self,index:usize)->Space{self.vm.spaces[index].unwrap()}
+    fn runtime_linux_mut(&mut self)->&mut Linux{let index=self.runtime.current_key.unwrap().slot();
+        if index==0{&mut self.linux}else{self.runtime.processes[index].linux.as_mut().unwrap()}}
+    fn native_owner_shutdown_complete(&self)->bool{true}
+    fn runtime_context_object(&self,key:ContextKey)->Result<ObjectKey,RuntimeError>{
+        let actor=self.runtime.contexts[key.slot()].record.actor();Ok(ObjectKey{id:actor.id,generation:actor.generation})}
+    fn wake_retained(&self,_:ObjectKey)->bool{panic!("closed-group drain must not depend on a business wake")}
+    fn runtime_read_u64(&self,_:Space,_:u64)->Result<u64,RuntimeError>{Err(RuntimeError::Rejected(-14))}
+    fn runtime_owner_died(&mut self,_:usize,_:Space,_:u64)->bool{true}
+    fn runtime_exit_store(&mut self,_:Space,_:u64,_:u32,_:u64)->Result<bool,()>{Ok(true)}
+    // ACTUAL_LIFECYCLE
+}
+mod task_services{
+pub mod linux_process{
+    use super::super::*;
+    static REPORT:[AtomicU64;12]=[const{AtomicU64::new(0)};12];
+    pub fn outcome()->u64{REPORT[8].load(Ordering::Acquire)}
+    // ACTUAL_REPORT_ERROR
+}
+pub mod parallel{
+    use super::super::*;
+    #[path="ACTUAL_CUSTODY_PATH"] mod custody;
+    static CUSTODY:custody::Custody=custody::Custody::new();
+    static REPORT:[AtomicU64;12]=[const{AtomicU64::new(0)};12];
+    fn actor(epoch:u64)->Identity{Identity{id:258,generation:epoch}}
+    fn access<T>(f:impl FnOnce(&mut Group)->T)->Option<T>{
+        let _borrow=CUSTODY.try_metadata()?;Some(with_group(f))}
+    pub fn loan(index:usize)->impl Drop{CUSTODY.try_context(index).unwrap()}
+    pub fn borrow_metadata()->impl Drop{CUSTODY.try_metadata().unwrap()}
+    pub fn outstanding()->u64{CUSTODY.outstanding()}
+    pub fn closed()->bool{CUSTODY.closed()}
+    pub fn charged_bytes()->(usize,usize){(METADATA_BYTES,core::mem::size_of_val(&RETIREMENT))}
+    // ACTUAL_RECOVERY
+}}
+use task_services::linux_process;
+// ACTUAL_BUSINESS_RECOVERY
+mod signed_business{pub(super) use super::{arena_recovery_pending,arena_recovery_step,arena_recovery_complete};}
+// The CPU0 ledger/clock adapters here record authority and settlement order.
+// The D01 ledger above is real; native CPU timing is never fabricated by them.
+// ACTUAL_RECOVERY_CONSTANTS
+#[derive(Clone,Copy)] struct Grant{serial:u64,deadline:u64}
+impl Grant{fn deadline_ns(self)->u64{self.deadline}}
+struct Sample{wall:u64,cpu_tick:u64}
+#[derive(Debug,Eq,PartialEq)] enum Fault{Operation(Error),Settlement}
+impl From<Error> for Fault{fn from(error:Error)->Self{Self::Operation(error)}}
+struct Ledger{exhausted:bool,issued:u64}
+impl Ledger{fn reserve_kernel_with_wall(&mut self,cpu:usize,class:Class,cpu_ns:u64,wall_ns:u64,at:u64)->Result<Grant,Error>{
+    assert_eq!((cpu,class,cpu_ns,wall_ns),(0,Class::Recovery,8_000_000,50_000_000));
+    if self.exhausted{return Err(Error::Exhausted);}assert!(!PAID.replace(true));self.issued+=1;
+    Ok(Grant{serial:self.issued,deadline:at+wall_ns})
+}}
+struct Budget{ledger:Ledger,settlements:u64,fail_settle:bool}
+impl Budget{
+    fn sample_gap(&mut self)->Result<Sample,Fault>{assert!(!PAID.get());Ok(Sample{wall:now_ns(),cpu_tick:CPU_TICKS.get()})}
+    fn settle(&mut self,grant:Grant,_:Sample,_:u64)->Result<u64,Fault>{
+        assert_eq!(grant.serial,self.ledger.issued);assert!(PAID.replace(false));self.settlements+=1;
+        if self.fail_settle{Err(Fault::Settlement)}else{Ok(1)}
+    }
+}
+mod media_staging{pub struct SignedResidentBoot;}
+const ROLE_COUNT:usize=2;
+#[derive(Clone,Copy)]struct NativeRole{actor:Identity}
+struct NativeRoleManifest{members:[NativeRole;ROLE_COUNT]}
+#[derive(Clone,Copy)]enum RoleRecovery{Live,Pending,Staged(NativeRole,u64),Isolated}
+impl RoleRecovery{fn pending(self)->bool{matches!(self,Self::Pending|Self::Staged(..))}}
+struct Task{recovery:RoleRecovery}struct Services;
+fn next_boundary(now:u64)->Result<u64,Error>{Ok((now/100_000_000+1)*100_000_000)}
+fn report_recovery(_: &'static str,_:u64,_:u64,_:u64){}
+fn role_asid(index:usize)->u8{index as u8+1}
+fn retire_stopped_role(_:usize,_:NativeRole)->Result<(),Error>{Ok(())}
+fn recover_role_step(_:usize,_:&mut Task,_:&mut media_staging::SignedResidentBoot,_:&mut NativeRoleManifest,
+    _: &mut Services,checkpoint:&mut dyn FnMut()->Result<(),SvcError>)->Result<RoleRecovery,SvcError>{
+    checkpoint()?;event("other-role-step");Ok(RoleRecovery::Isolated)}
+// ACTUAL_RESIDENT_RECOVERY
+
+fn setup(){
+    let owner=Space{actor:actor(258),tables:Some(RootProvenance::Fixed(0x1000)),slot:0};
+    let child=Space{actor:actor(288),tables:Some(RootProvenance::Managed(0x2000)),slot:1};
+    let mut group=Group{runtime:Runtime{current_key:None,pipes:(),constructor:None,prepared_exec:None,exec:None,exec_in_progress:None,
+        processes:std::array::from_fn(|_|ProcessRuntime{record:ProcessRecord::empty(),scheduler_removed:false,d02_exited:false,
+            finalizer:None,descriptors:None,linux:None}),
+        contexts:std::array::from_fn(|_|ContextRuntime{record:ContextRecord::empty(),saved:None,exit_pending:false,forced_exit:None,
+            pipe_operation:None,wait:None,wake_result:None,retained:false,robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,birth:None})},
+        owner,registration:actor(258),vm:Pool{spaces:[Some(owner),Some(child),None],retired:[false;3]},linux:Linux{code:None,retired:false}};
+    for (index,space) in [owner,child].into_iter().enumerate(){
+        let parent=if index==0{None}else{group.runtime.processes[0].record.key()};
+        let process=group.runtime.processes[index].record.reserve(index,space.actor,parent,index as u8).unwrap();
+        group.runtime.processes[index].record.attach_space(process,AddressSpaceKey{slot:index as u16,generation:1}).unwrap();
+        group.runtime.processes[index].record.publish(process).unwrap();
+        group.runtime.processes[index].descriptors=Some(Descriptors);
+        if index!=0{group.runtime.processes[index].linux=Some(Linux{code:None,retired:false});}
+        let context=group.runtime.contexts[index].record.reserve(index,space.actor,process).unwrap();
+        group.runtime.contexts[index].record.publish(context).unwrap();
+        group.runtime.contexts[index].saved=Some(user::Context{regs:[0;31]});
+    }
+    group.runtime.contexts[0].pipe_operation=Some(PipeOperation{lease:Lease{live:true}});
+    group.runtime.contexts[0].wait=Some(());group.runtime.contexts[0].retained=true;
+    GROUP.with(|v|*v.borrow_mut()=Some(group));
+    let layout=CpuLayout{business_mask:14,healthy_mask:15,generation:7};
+    with_scheduler(|scheduler|{
+        scheduler.register_group(key(900)).unwrap();
+        for (id,cpu) in [(258,2),(288,3)]{scheduler.admit(ThreadSpec{key:key(id),group:key(900),cpu,
+            allowed_mask:1<<cpu,minimum_ns:0,budget_ns:20_000_000},layout,1).unwrap();}
+        let child=scheduler.dispatch(3,layout,1,2_000_000).unwrap().unwrap();
+        assert_eq!(scheduler.settle_dispatch(child,2_508_827,RunState::Runnable,3_000_001,true),Err(SchedulerError::Budget));
+    });
+    NOW.set(3_000_001);
+    for gate in &GATES[2..=3]{gate.open(Token{generation:7,plane:Plane::Business}).unwrap();}
+}
+fn manual_step(deadline:u64)->Result<bool,SvcError>{
+    assert!(!PAID.replace(true));let result=arena_recovery_step(deadline,&mut ||Ok(()));assert!(PAID.replace(false));result
+}
+fn fixture_budget()->Budget{Budget{ledger:Ledger{exhausted:false,issued:0},settlements:0,fail_settle:false}}
+fn role_turn(budget:&mut Budget,tasks:&mut [Task;ROLE_COUNT],cursor:&mut usize)->Result<(),Fault>{
+    let mut manifest=NativeRoleManifest{members:[NativeRole{actor:actor(1)},NativeRole{actor:actor(2)}]};
+    recover_one_role(&mut media_staging::SignedResidentBoot,&mut manifest,tasks,budget,&mut Services,cursor)
+}
+fn tasks()->[Task;ROLE_COUNT]{std::array::from_fn(|_|Task{recovery:RoleRecovery::Live})}
+fn assert_terminal(){
+    with_group(|g|{
+        assert!(g.runtime_root_retired(key(258)));
+        assert!(g.runtime.processes.iter().all(|p|matches!(p.record.phase(),Phase::Vacant|Phase::Zombie)&&p.descriptors.is_none()&&p.finalizer.is_none()));
+        assert!(g.runtime.contexts.iter().all(|c|!c.record.loaned()&&c.saved.is_none()&&c.pipe_operation.is_none()&&c.wait.is_none()));
+        assert_eq!(g.runtime.processes[0].record.exit_code,125);assert_eq!(g.runtime.processes[1].record.exit_code,125);
+    });
+    assert_eq!(PIPE_REFS.get(),0);assert_eq!(task_services::parallel::outstanding(),0);
+    assert_eq!(with_scheduler(|s|s.thread_count()),0);assert_eq!(with_scheduler(|s|s.quarantine_mask()),8);
+}
+#[cfg(test)]mod tests{
+    use super::*;
+    #[test]fn in_flight_parent_and_pipe_wait_survive_until_paid_group_cleanup(){
+        setup();let permit=GATES[2].try_enter(Token{generation:7,plane:Plane::Business}).unwrap();
+        let loan=task_services::parallel::loan(0);
+        with_group(|g|{let key=g.runtime.contexts[0].record.key().unwrap();g.runtime.contexts[0].record.lend(key).unwrap();});
+        let dispatch=with_scheduler(|s|s.dispatch(2,CpuLayout{business_mask:14,healthy_mask:15,generation:7},now_ns(),2_000_000).unwrap().unwrap());
+        task_services::parallel::request_retirement(7);
+        assert_eq!(task_services::linux_process::outcome(),125);
+        assert!(task_services::parallel::closed());assert_eq!(manual_step(40_000_000),Ok(false));assert_eq!(events(),0);
+        with_group(|g|{assert!(g.owner.tables.is_some());assert!(g.runtime.contexts[0].pipe_operation.is_some());
+            let key=g.runtime.contexts[0].record.key().unwrap();g.runtime.contexts[0].record.return_loan(key).unwrap();});
+        drop(loan);assert_eq!(manual_step(40_000_000),Ok(false));assert_eq!(events(),0);
+        with_scheduler(|s|s.complete(dispatch,1_000,RunState::Blocked,3_001_001).unwrap());drop(permit);NOW.set(3_001_001);
+        let mut budget=fixture_budget();let mut tasks=tasks();let mut cursor=ROLE_COUNT;
+        for _ in 0..8{role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();if !arena_recovery_pending(){break;}}
+        assert_terminal();assert!(task_services::parallel::retirement_settled(7));
+        assert_eq!(budget.ledger.issued,budget.settlements);assert_eq!(budget.settlements,5);
+    }
+    #[test]fn busy_and_expired_turns_keep_exact_pipe_root_and_finalizer_custody(){
+        setup();task_services::parallel::request_retirement(7);
+        assert_eq!(manual_step(now_ns()),Err(SvcError::Busy));assert_eq!(events(),0);
+        let metadata=task_services::parallel::borrow_metadata();assert_eq!(manual_step(40_000_000),Err(SvcError::Busy));drop(metadata);
+        CANCEL_BUSY.set(true);assert_eq!(manual_step(40_000_000),Ok(false));assert_eq!(events(),0);CANCEL_BUSY.set(false);
+        FD_BUSY.set(true);assert_eq!(manual_step(40_000_000),Ok(false));
+        with_group(|g|{assert_eq!(g.runtime.processes[1].record.phase(),Phase::Live);assert!(g.runtime.processes[1].descriptors.is_some());});
+        FD_BUSY.set(false);assert_eq!(manual_step(40_000_000),Ok(false));
+        VM_BUSY.set(true);assert_eq!(manual_step(40_000_000),Ok(false));
+        with_group(|g|{assert_eq!(g.runtime.processes[1].record.phase(),Phase::Closing);assert!(g.runtime.processes[1].finalizer.is_some());
+            assert!(g.runtime.contexts[0].pipe_operation.is_some());assert!(g.owner.tables.is_some());});
+        VM_BUSY.set(false);assert_eq!(manual_step(40_000_000),Ok(false));
+        PIPE_BUSY.set(true);assert_eq!(manual_step(40_000_000),Ok(false));
+        with_group(|g|{assert!(g.runtime.contexts[0].wait.is_some());assert!(g.runtime.contexts[0].pipe_operation.is_some());assert!(g.runtime.processes[0].descriptors.is_some());});
+        PIPE_BUSY.set(false);
+        for _ in 0..4{if manual_step(40_000_000)==Ok(true){break;}}
+        assert_terminal();assert!(arena_recovery_pending());assert!(!task_services::parallel::retirement_settled(7));
+        arena_recovery_complete();assert!(!arena_recovery_pending());
+    }
+    #[test]fn gate_drain_alone_cannot_forget_an_active_scheduler_grant(){
+        setup();let dispatch=with_scheduler(|s|s.dispatch(2,CpuLayout{business_mask:14,healthy_mask:15,generation:7},now_ns(),2_000_000).unwrap().unwrap());
+        task_services::parallel::request_retirement(7);assert_eq!(manual_step(40_000_000),Ok(false));assert_eq!(events(),0);
+        assert!(GATES[2].quiescent());assert!(arena_recovery_pending());
+        with_scheduler(|s|assert_eq!(s.active(2),Some(dispatch)));
+    }
+    #[test]fn closed_gates_cannot_release_an_outstanding_context_loan(){
+        setup();let loan=task_services::parallel::loan(0);task_services::parallel::request_retirement(7);
+        assert_eq!(manual_step(40_000_000),Ok(false));assert_eq!(events(),0);
+        assert_eq!(task_services::parallel::outstanding(),1);assert!(arena_recovery_pending());
+        with_group(|g|{assert!(g.owner.tables.is_some());assert!(g.runtime.contexts[0].saved.is_some());});
+        drop(loan);assert_eq!(manual_step(40_000_000),Ok(false));assert_ne!(events(),0);
+    }
+    #[test]fn root_proof_and_successful_recovery_settlement_both_precede_worker_release(){
+        setup();task_services::parallel::request_retirement(7);
+        let mut budget=fixture_budget();let mut tasks=tasks();let mut cursor=ROLE_COUNT;
+        for _ in 0..4{role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();}
+        assert_terminal();with_group(|g|g.runtime.processes[0].scheduler_removed=false);
+        role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert!(arena_recovery_pending());
+        assert!(!task_services::parallel::retirement_settled(7));
+        with_group(|g|g.runtime.processes[0].scheduler_removed=true);
+        budget.fail_settle=true;assert_eq!(role_turn(&mut budget,&mut tasks,&mut cursor),Err(Fault::Settlement));
+        assert!(arena_recovery_pending());assert!(!task_services::parallel::retirement_settled(7));assert_terminal();
+    }
+    #[test]fn recovery_exhaustion_and_rotation_preserve_pending_without_new_business_credit(){
+        setup();task_services::parallel::request_retirement(7);
+        let mut budget=fixture_budget();budget.ledger.exhausted=true;let mut tasks=tasks();let mut cursor=ROLE_COUNT;
+        role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert_eq!(events(),0);assert_eq!(budget.ledger.issued,0);
+        assert!(arena_recovery_pending());budget.ledger.exhausted=false;
+        tasks[0].recovery=RoleRecovery::Pending;tasks[1].recovery=RoleRecovery::Pending;
+        role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert_eq!(cursor,0);
+        role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert!(matches!(tasks[0].recovery,RoleRecovery::Isolated));
+        role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert!(matches!(tasks[1].recovery,RoleRecovery::Isolated));
+        assert!(arena_recovery_pending());assert_eq!(budget.settlements,3);assert_eq!(with_scheduler(|s|s.quarantine_mask()),8);
+    }
+    #[test]fn only_cpu0_can_spend_recovery_and_state_charge_covers_the_actual_word(){
+        setup();task_services::parallel::request_retirement(7);CPU.set(3);
+        assert_eq!(manual_step(40_000_000),Err(SvcError::Unauthorized));assert_eq!(events(),0);
+        assert!(GATES[2].view().enabled);assert!(arena_recovery_pending());
+        assert_eq!(task_services::parallel::charged_bytes(),(8,8));
+    }
+}
+}

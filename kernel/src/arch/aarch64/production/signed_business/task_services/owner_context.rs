@@ -16,8 +16,18 @@ use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::sharded::{
 use cyxia_kernel_core::frame_meta_v0199::Owner as FrameOwner;
 use cyxia_kernel_core::security::memory::process_owner::OwnerBinding;
 use cyxia_kernel_core::security::memory::transitions::CPU_COUNT as VM_CPUS;
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) use super::runtime_registry::{
+    RuntimeReservation, PreparedRegistration, FinalizerToken, reserve_runtime,
+    cancel_unused, complete_runtime, publish_runtime, begin_close,
+    cancel_prepared, with_prepared, with_finalizer, finish_retirement,
+};
 
 pub(super) const OWNER_SLOTS: usize = 16;
+#[cfg(feature = "v0303-group-arena-trial")]
+const BOOT_OWNER_SLOTS: usize = super::runtime_registry::FIRST;
+#[cfg(not(feature = "v0303-group-arena-trial"))]
+const BOOT_OWNER_SLOTS: usize = OWNER_SLOTS;
 // One VM owner can retain one frozen operation. Sharing identical vectors
 // must never reduce the deployed owner's independently pending capacity.
 const _: () =
@@ -26,20 +36,48 @@ pub(in super::super) const METADATA_BYTES: usize =
     core::mem::size_of::<[Option<Registered>; OWNER_SLOTS]>()
         + core::mem::size_of::<[AtomicU64; cpu::MAX_CPUS]>()
         + core::mem::size_of::<[AtomicU64; OWNER_SLOTS]>()
+        + core::mem::size_of::<[AtomicBool; cpu::MAX_CPUS]>()
         + core::mem::size_of::<AtomicU64>()
-        + 2 * core::mem::size_of::<AtomicBool>();
+        + 2 * core::mem::size_of::<AtomicBool>() + RUNTIME_METADATA_BYTES;
+#[cfg(feature = "v0303-group-arena-trial")]
+const RUNTIME_METADATA_BYTES: usize = super::runtime_registry::METADATA_BYTES;
+#[cfg(not(feature = "v0303-group-arena-trial"))]
+const RUNTIME_METADATA_BYTES: usize = 0;
 
 #[derive(Clone, Copy)]
-struct Registered {
-    binding: OwnerBinding,
-    epoch: u64,
+pub(super) struct Registered {
+    pub(super) binding: OwnerBinding,
+    pub(super) epoch: u64,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Registration {
-    slot: usize,
-    binding: OwnerBinding,
-    epoch: u64,
+pub(in super::super) struct Registration {
+    pub(super) slot: usize,
+    pub(super) binding: OwnerBinding,
+    pub(super) epoch: u64,
+}
+
+pub(super) struct RegisteredRead {
+    pub(super) record: Registered,
+    #[cfg(feature = "v0303-group-arena-trial")]
+    pub(super) pin: Option<super::runtime_registry::ReadPin>,
+}
+impl core::ops::Deref for RegisteredRead {
+    type Target = Registered;
+    fn deref(&self) -> &Registered { &self.record }
+}
+impl RegisteredRead {
+    pub(super) fn parts(&self) -> (OwnerBinding, u64) { (self.binding, self.epoch) }
+}
+fn registered_mask() -> u64 {
+    let mask = REGISTERED.load(Ordering::Acquire);
+    #[cfg(feature = "v0303-group-arena-trial")]
+    let mask = mask | super::runtime_registry::mask();
+    mask
+}
+#[cfg(feature = "v0303-group-arena-trial")]
+pub(super) fn active_mask(slot: usize) -> u64 {
+    OWNER_CONTEXT_CPUS.get(slot).map_or(u64::MAX, |value| value.load(Ordering::Acquire))
 }
 
 // Written only by bootstrap before PUBLISHED. Acquire readers see immutable
@@ -48,6 +86,7 @@ static mut OWNERS: [Option<Registered>; OWNER_SLOTS] = [None; OWNER_SLOTS];
 static REGISTERED: AtomicU64 = AtomicU64::new(0);
 static ACTIVE_OWNERS: [AtomicU64; cpu::MAX_CPUS] = [const { AtomicU64::new(0) }; cpu::MAX_CPUS];
 static OWNER_CONTEXT_CPUS: [AtomicU64; OWNER_SLOTS] = [const { AtomicU64::new(0) }; OWNER_SLOTS];
+static SCOPED_OWNER: [AtomicBool; cpu::MAX_CPUS] = [const { AtomicBool::new(false) }; cpu::MAX_CPUS];
 static METADATA_HELD: AtomicBool = AtomicBool::new(false);
 static TRANSITIONS_HELD: AtomicBool = AtomicBool::new(false);
 
@@ -62,30 +101,55 @@ pub(in super::super) fn staging() -> bool {
         && matches!(EPOCH.load(Ordering::Acquire), 0 | CLOSED)
 }
 
-fn registered(slot: usize) -> Result<Registered, SvcError> {
+fn registered(slot: usize) -> Result<RegisteredRead, SvcError> {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if slot >= super::runtime_registry::FIRST { return super::runtime_registry::read(slot); }
     if slot >= OWNER_SLOTS || REGISTERED.load(Ordering::Acquire) & (1u64 << slot) == 0 {
         return Err(SvcError::Stale);
     }
     // SAFETY: release publication follows the unique bootstrap write; slots
     // are immutable thereafter, including throughout cleanup after close.
-    unsafe {
+    let record = unsafe {
         addr_of!(OWNERS)
             .cast::<Option<Registered>>()
             .add(slot)
             .read()
     }
-    .ok_or(SvcError::Stale)
+    .ok_or(SvcError::Stale)?;
+    Ok(RegisteredRead {
+        record,
+        #[cfg(feature = "v0303-group-arena-trial")]
+        pin: None,
+    })
 }
 
 /// Immutable identity lookup for the bounded IRQ mailbox. It grants no
 /// foreground/VM authority and performs no activation in interrupt context.
-pub(super) fn registered_at(slot: usize) -> Result<(OwnerBinding, u64), SvcError> {
-    let record = registered(slot)?;
-    Ok((record.binding, record.epoch))
+pub(super) fn registered_at(slot: usize) -> Result<RegisteredRead, SvcError> {
+    registered(slot)
+}
+
+/// Bind an already registered bootstrap owner without fabricating a running
+/// foreground. Runtime and closing registrations must use their scoped gates.
+pub(in super::super) fn staged_binding(
+    token: Registration,
+    space: Space,
+) -> Result<OwnerBinding, SvcError> {
+    if !staging() || token.slot >= BOOT_OWNER_SLOTS {
+        return Err(SvcError::Unauthorized);
+    }
+    let record = registered(token.slot)?;
+    if record.binding != token.binding
+        || record.epoch != token.epoch
+        || !record.binding.matches(space.actor, space.root(), u16::from(space.asid))
+    {
+        return Err(SvcError::Stale);
+    }
+    Ok(record.binding)
 }
 
 pub(super) fn registered_index(binding: OwnerBinding) -> Result<usize, SvcError> {
-    let mask = REGISTERED.load(Ordering::Acquire);
+    let mask = registered_mask();
     for slot in 0..OWNER_SLOTS {
         if mask & (1u64 << slot) != 0 && registered(slot)?.binding == binding {
             return Ok(slot);
@@ -123,7 +187,7 @@ pub(super) fn register(
             return Err(SvcError::Conflict);
         }
     }
-    let slot = (0..OWNER_SLOTS)
+    let slot = (0..BOOT_OWNER_SLOTS)
         .find(|slot| mask & (1u64 << slot) == 0)
         .ok_or(SvcError::Capacity)?;
     // SAFETY: unpublished bootstrap is the sole registry writer.
@@ -141,6 +205,28 @@ pub(super) fn register(
     })
 }
 
+/// Bootstrap one independent descendant address space. The frame namespace
+/// below is a bounded native registry allocation, not a truncated PID or CPU
+/// identifier. It supplies provenance only: its parent's single data/table
+/// budgets still authorize every canonical allocation.
+pub(in super::super) fn register_child(
+    parent: Registration,
+    space: Space,
+) -> Result<Registration, SvcError> {
+    if !staging() { return Err(SvcError::Unauthorized); }
+    let prior = registered(parent.slot)?;
+    if prior.binding != parent.binding || prior.epoch != parent.epoch
+        || space.actor.generation != prior.binding.subject().generation
+    { return Err(SvcError::Stale); }
+    let mask = REGISTERED.load(Ordering::Acquire);
+    let slot = (0..BOOT_OWNER_SLOTS).find(|slot| mask & (1u64 << slot) == 0)
+        .ok_or(SvcError::Capacity)?;
+    register(space, FrameOwner {
+        slot: 0x8000_0000 + slot as u32,
+        generation: parent.epoch,
+    }, parent.epoch)
+}
+
 /// None means no generic VM registration. A stale generation of an enrolled
 /// subject is an error, never permission to use the legacy CPU-bound path.
 pub(in super::super) fn registered_binding(
@@ -149,7 +235,7 @@ pub(in super::super) fn registered_binding(
     if !holder.valid() {
         return Err(SvcError::Unauthorized);
     }
-    let mask = REGISTERED.load(Ordering::Acquire);
+    let mask = registered_mask();
     for slot in 0..OWNER_SLOTS {
         if mask & (1u64 << slot) == 0 {
             continue;
@@ -172,7 +258,7 @@ pub(in super::super) fn registered_root(
     root_pa: u64,
     asid: u16,
 ) -> Result<Option<OwnerBinding>, SvcError> {
-    let mask = REGISTERED.load(Ordering::Acquire);
+    let mask = registered_mask();
     for slot in 0..OWNER_SLOTS {
         if mask & (1u64 << slot) == 0 {
             continue;
@@ -193,6 +279,7 @@ pub(in super::super) fn registered_root(
 pub(super) struct Activation {
     cpu: usize,
     slot: usize,
+    _record: RegisteredRead,
     _local: PhantomData<*mut ()>,
 }
 
@@ -205,10 +292,8 @@ impl Drop for Activation {
         {
             fatal(BUSINESS_FAULT);
         }
-        if OWNER_CONTEXT_CPUS[self.slot]
-            .compare_exchange(self.cpu as u64 + 1, 0, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
+        let bit = 1u64 << self.cpu;
+        if OWNER_CONTEXT_CPUS[self.slot].fetch_and(!bit, Ordering::AcqRel) & bit == 0 {
             fatal(BUSINESS_FAULT);
         }
     }
@@ -216,6 +301,8 @@ impl Drop for Activation {
 
 pub(super) fn activate(token: Registration) -> Result<Activation, SvcError> {
     let record = registered(token.slot)?;
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if token.slot >= super::runtime_registry::FIRST { super::runtime_registry::live(token)?; }
     let cpu = cpu::registered_slot().ok_or(SvcError::Unauthorized)?;
     if cpu >= VM_CPUS {
         return Err(SvcError::Unauthorized);
@@ -227,9 +314,6 @@ pub(super) fn activate(token: Registration) -> Result<Activation, SvcError> {
     {
         return Err(SvcError::Stale);
     }
-    OWNER_CONTEXT_CPUS[token.slot]
-        .compare_exchange(0, cpu as u64 + 1, Ordering::AcqRel, Ordering::Acquire)
-        .map_err(|_| SvcError::Busy)?;
     if ACTIVE_OWNERS[cpu]
         .compare_exchange(
             0,
@@ -239,14 +323,26 @@ pub(super) fn activate(token: Registration) -> Result<Activation, SvcError> {
         )
         .is_err()
     {
-        OWNER_CONTEXT_CPUS[token.slot].store(0, Ordering::Release);
         return Err(SvcError::Busy);
     }
-    Ok(Activation {
+    // A registration is address-space provenance, not an exclusive mutable
+    // borrow of the Group. Each CPU owns only its own foreground bit. Native
+    // metadata is separately borrowed through the short Group custody gate;
+    // no Group reference survives an EL0 entry.
+    let bit = 1u64 << cpu;
+    if OWNER_CONTEXT_CPUS[token.slot].fetch_or(bit, Ordering::AcqRel) & bit != 0 {
+        ACTIVE_OWNERS[cpu].store(0, Ordering::Release);
+        return Err(SvcError::Conflict);
+    }
+    let activation = Activation {
         cpu,
         slot: token.slot,
+        _record: record,
         _local: PhantomData,
-    })
+    };
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if token.slot >= super::runtime_registry::FIRST { super::runtime_registry::live(token)?; }
+    Ok(activation)
 }
 
 pub(in super::super) fn current() -> Result<(OwnerBinding, usize, u64), SvcError> {
@@ -256,7 +352,7 @@ pub(in super::super) fn current() -> Result<(OwnerBinding, usize, u64), SvcError
         .checked_sub(1)
         .ok_or(SvcError::Unauthorized)? as usize;
     let record = registered(slot)?;
-    if OWNER_CONTEXT_CPUS[slot].load(Ordering::Acquire) != cpu as u64 + 1 {
+    if OWNER_CONTEXT_CPUS[slot].load(Ordering::Acquire) & (1u64 << cpu) == 0 {
         return Err(SvcError::Unauthorized);
     }
     if PUBLISHED.load(Ordering::Acquire) != record.epoch
@@ -267,6 +363,83 @@ pub(in super::super) fn current() -> Result<(OwnerBinding, usize, u64), SvcError
     // This platform admits each CPU incarnation once per boot, as in
     // signed_d01::observe.core_generation. No owner generation is substituted.
     Ok((record.binding, cpu, record.epoch))
+}
+
+/// Recover an immutable kernel registration for a short native dispatch.
+/// This lookup grants no scheduler credit and cannot manufacture an owner.
+pub(super) fn registration(holder: Identity) -> Result<Registration, SvcError> {
+    let binding = registered_binding(holder)?.ok_or(SvcError::Unauthorized)?;
+    let slot = registered_index(binding)?;
+    let record = registered(slot)?;
+    Ok(Registration { slot, binding, epoch: record.epoch })
+}
+
+/// Temporarily select another immutable, native-issued owner registration
+/// while the caller retains the Group's short metadata custody. This is used
+/// to prepare and retire a child's independent root; it grants no scheduler
+/// credit and may never enclose an EL0 entry. The original Activation remains
+/// alive and is restored even when the operation returns an error.
+///
+/// There is deliberately no public guard to move or retain: the borrow is one
+/// synchronous closure, at most one level deep, on the actual current CPU.
+pub(in super::super) fn with_registration<T>(
+    token: Registration,
+    operation: impl FnOnce() -> T,
+) -> Result<T, SvcError> {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if token.slot >= super::runtime_registry::FIRST { super::runtime_registry::live(token)?; }
+    with_selection(token, operation)
+}
+
+pub(super) fn with_selection<T>(
+    token: Registration,
+    operation: impl FnOnce() -> T,
+) -> Result<T, SvcError> {
+    let (_, cpu, epoch) = current()?;
+    let record = registered(token.slot)?;
+    if record.binding != token.binding || record.epoch != token.epoch || epoch != token.epoch {
+        return Err(SvcError::Stale);
+    }
+    let previous = ACTIVE_OWNERS[cpu].load(Ordering::Acquire);
+    let selected = token.slot as u64 + 1;
+    if previous == selected {
+        return Ok(operation());
+    }
+    if SCOPED_OWNER[cpu].load(Ordering::Acquire) {
+        return Err(SvcError::Busy);
+    }
+    SCOPED_OWNER[cpu].compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .map_err(|_| SvcError::Busy)?;
+    let bit = 1u64 << cpu;
+    if OWNER_CONTEXT_CPUS[token.slot].fetch_or(bit, Ordering::AcqRel) & bit != 0 {
+        SCOPED_OWNER[cpu].store(false, Ordering::Release);
+        return Err(SvcError::Conflict);
+    }
+    if ACTIVE_OWNERS[cpu].compare_exchange(previous, selected, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        OWNER_CONTEXT_CPUS[token.slot].fetch_and(!bit, Ordering::AcqRel);
+        SCOPED_OWNER[cpu].store(false, Ordering::Release);
+        return Err(SvcError::Conflict);
+    }
+    struct Restore {
+        cpu: usize,
+        slot: usize,
+        previous: u64,
+        _record: RegisteredRead,
+        _local: PhantomData<*mut ()>,
+    }
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            if cpu::registered_slot() != Some(self.cpu)
+                || ACTIVE_OWNERS[self.cpu].compare_exchange(self.slot as u64 + 1, self.previous,
+                    Ordering::AcqRel, Ordering::Acquire).is_err()
+                || OWNER_CONTEXT_CPUS[self.slot].fetch_and(!(1u64 << self.cpu), Ordering::AcqRel)
+                    & (1u64 << self.cpu) == 0
+            { fatal(BUSINESS_FAULT); }
+            SCOPED_OWNER[self.cpu].store(false, Ordering::Release);
+        }
+    }
+    let _restore = Restore { cpu, slot: token.slot, previous, _record: record, _local: PhantomData };
+    Ok(operation())
 }
 
 pub(in super::super) fn authorize(

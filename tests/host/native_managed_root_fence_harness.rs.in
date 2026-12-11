@@ -1,0 +1,157 @@
+#![allow(dead_code, unused_unsafe)]
+extern crate self as cyxia_kernel_core;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+mod control_plane {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct Identity { pub id: u64, pub generation: u64 }
+    impl Identity { pub fn valid(self) -> bool { self.id != 0 && self.generation != 0 } }
+}
+mod frame_meta_v0199 {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct Owner { pub slot: u32, pub generation: u64 }
+}
+mod security {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Error { Invalid, Unauthorized, Stale, Busy, Conflict, Capacity }
+    pub mod memory {
+        pub use super::Error;
+        pub const PAGE_SIZE: u64 = 4096;
+        #[path = "ACTUAL_PROCESS_OWNER"] pub mod process_owner;
+    }
+}
+use security::Error as SvcError;
+use security::memory::process_owner::{ExecutionSet, OwnerBinding};
+use control_plane::Identity;
+const CPU_COUNT: usize = 4;
+const ROOT: usize = 0;
+const IMAGE_MIDDLE: usize = 1;
+const STACK_MIDDLE: usize = 2;
+static ACK_KEY: AtomicU64 = AtomicU64::new(0);
+static ACK_MASK: AtomicU64 = AtomicU64::new(0);
+static ROOT_READER: AtomicBool = AtomicBool::new(false);
+static ROOT_CLOSED: AtomicBool = AtomicBool::new(false);
+static CLEANUP_CALLS: AtomicUsize = AtomicUsize::new(0);
+static CLEAR_BUSY: AtomicUsize = AtomicUsize::new(usize::MAX);
+static ENTRY_IMAGE: AtomicU64 = AtomicU64::new(8195);
+static ENTRY_STACK: AtomicU64 = AtomicU64::new(12291);
+static EXTRA_LINK: AtomicBool = AtomicBool::new(false);
+static BARRIERS: AtomicUsize = AtomicUsize::new(0);
+macro_rules! host_barrier { ($($tt:tt)*) => {{ BARRIERS.fetch_add(1, Ordering::Relaxed); }}; }
+mod tlb_requests {
+    use super::*;
+    pub fn completed(_: OwnerBinding, key: u64, _: [u64; CPU_COUNT]) -> Result<u64, SvcError> {
+        if ACK_KEY.load(Ordering::Acquire) != key { Err(SvcError::Stale) } else { Ok(ACK_MASK.load(Ordering::Acquire)) }
+    }
+}
+mod runtime_registry {
+    use super::*;
+    pub fn closing(_: usize, _: OwnerBinding) -> Result<(), SvcError> { Ok(()) }
+    pub fn begin_root_reclaim(_: usize, _: OwnerBinding) -> Result<(), SvcError> {
+        ROOT_CLOSED.store(true, Ordering::Release);
+        if ROOT_READER.load(Ordering::Acquire) { Err(SvcError::Busy) } else { Ok(()) }
+    }
+}
+#[derive(Clone, Copy)] struct Frame { address: u64 }
+struct Ledger<'a> { _l: std::marker::PhantomData<&'a ()> }
+fn read_table(_: Frame, index: usize) -> Result<u64, SvcError> {
+    Ok(match index { 1 => ENTRY_IMAGE.load(Ordering::Acquire), 2 => ENTRY_STACK.load(Ordering::Acquire),
+        3 if EXTRA_LINK.load(Ordering::Acquire) => 16387, _ => 0 })
+}
+fn clear_entry(_: &Ledger<'_>, _: Frame, index: usize, expected: u64) -> Result<(), SvcError> {
+    if CLEAR_BUSY.load(Ordering::Acquire) == index { return Err(SvcError::Busy); }
+    let slot = match index { 1 => &ENTRY_IMAGE, 2 => &ENTRY_STACK, _ => return Err(SvcError::Invalid) };
+    let prior = slot.load(Ordering::Acquire);
+    if prior != 0 && prior != expected { return Err(SvcError::Conflict); }
+    slot.store(0, Ordering::Release); Ok(())
+}
+mod managed_roots {
+    use super::*;
+    #[derive(Clone, Copy)] struct RootToken { binding: OwnerBinding }
+    #[derive(Clone, Copy, PartialEq, Eq)] enum Phase { Sealed, Unlinked, Reclaimed }
+    struct RootLease { token: Option<RootToken>, phase: Phase, registry_slot: usize,
+        unlink_key: Option<u64>, reclaim_key: Option<u64>, broken_roots: u8, cursor: usize }
+    impl RootLease {
+        fn table(&self, index: usize) -> Result<Frame, SvcError> { Ok(Frame { address: (index as u64 + 1) * 4096 }) }
+        fn table_parent(&self, child: usize) -> Result<(usize, usize), SvcError> { Ok((ROOT, child)) }
+        fn cleanup_step(&mut self, _: &mut Ledger<'_>) -> Result<bool, SvcError> {
+            assert!(ROOT_CLOSED.load(Ordering::Acquire)); assert_eq!(ENTRY_IMAGE.load(Ordering::Acquire), 0);
+            assert_eq!(ENTRY_STACK.load(Ordering::Acquire), 0); CLEANUP_CALLS.fetch_add(1, Ordering::Relaxed);
+            self.cursor += 2; Ok(self.cursor >= 6)
+        }
+        // ACTUAL_METHODS
+    }
+    #[cfg(test)] mod tests {
+        use super::*;
+        fn setup() -> (RootLease, Ledger<'static>, OwnerBinding, ExecutionSet<CPU_COUNT>) {
+            ACK_KEY.store(10, Ordering::Release); ACK_MASK.store(4, Ordering::Release);
+            ROOT_READER.store(false, Ordering::Release); ROOT_CLOSED.store(false, Ordering::Release);
+            CLEANUP_CALLS.store(0, Ordering::Release); CLEAR_BUSY.store(usize::MAX, Ordering::Release);
+            ENTRY_IMAGE.store(8195, Ordering::Release); ENTRY_STACK.store(12291, Ordering::Release);
+            EXTRA_LINK.store(false, Ordering::Release); BARRIERS.store(0, Ordering::Release);
+            let binding = OwnerBinding::new(Identity { id: 2, generation: 7 },
+                frame_meta_v0199::Owner { slot: 13, generation: 1 }, 4096, 0xC0, 1).unwrap();
+            let mut execution = ExecutionSet::new(binding).unwrap();
+            execution.enter(binding, 2, 7).unwrap(); execution.stopped(binding, 2, 7).unwrap();
+            execution.freeze(10).unwrap(); execution.mark_invalidated(10).unwrap(); execution.ack(10, 2, 7).unwrap();
+            (RootLease { token: Some(RootToken { binding }), phase: Phase::Sealed, registry_slot: 13,
+                unlink_key: None, reclaim_key: None, broken_roots: 0, cursor: 0 },
+                Ledger { _l: std::marker::PhantomData }, binding, execution)
+        }
+        #[test] fn completed_dynamic_ack_cannot_reclaim_new_root_unlink() {
+            let (mut root, mut ledger, binding, execution) = setup();
+            root.unlink_root(&mut ledger, binding, &execution, 10).unwrap();
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 10, &execution), Err(SvcError::Stale));
+            assert_eq!(CLEANUP_CALLS.load(Ordering::Relaxed), 0);
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 11, &execution), Err(SvcError::Busy));
+        }
+        #[test] fn fresh_execution_phase_and_target_written_receipt_are_both_required() {
+            let (mut root, mut ledger, binding, mut execution) = setup();
+            root.unlink_root(&mut ledger, binding, &execution, 10).unwrap();
+            execution.next_phase(10, 11).unwrap();
+            assert!(root.reclaim_step(&mut ledger, binding, 11, &execution).is_err());
+            execution.ack(11, 2, 7).unwrap();
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 11, &execution), Err(SvcError::Stale));
+            ACK_KEY.store(11, Ordering::Release); ACK_MASK.store(0, Ordering::Release);
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 11, &execution), Err(SvcError::Busy));
+            assert_eq!(CLEANUP_CALLS.load(Ordering::Relaxed), 0);
+            ACK_MASK.store(4, Ordering::Release);
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 11, &execution), Ok(false));
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 11, &execution), Ok(false));
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 11, &execution), Ok(true));
+            assert_eq!(CLEANUP_CALLS.load(Ordering::Relaxed), 3);
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 11, &execution), Ok(true));
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 10, &execution), Err(SvcError::Stale));
+            let stale = OwnerBinding::new(binding.subject(), binding.frames(), 4096, 0xC0, 2).unwrap();
+            assert_eq!(root.reclaim_step(&mut ledger, stale, 11, &execution), Err(SvcError::Stale));
+            assert_eq!(CLEANUP_CALLS.load(Ordering::Relaxed), 3);
+        }
+        #[test] fn root_reader_drain_precedes_first_cleanup_call() {
+            let (mut root, mut ledger, binding, mut execution) = setup();
+            root.unlink_root(&mut ledger, binding, &execution, 10).unwrap();
+            execution.next_phase(10, 11).unwrap(); execution.ack(11, 2, 7).unwrap();
+            ACK_KEY.store(11, Ordering::Release); ROOT_READER.store(true, Ordering::Release);
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 11, &execution), Err(SvcError::Busy));
+            assert!(ROOT_CLOSED.load(Ordering::Acquire)); assert_eq!(CLEANUP_CALLS.load(Ordering::Relaxed), 0);
+            ROOT_READER.store(false, Ordering::Release);
+            assert_eq!(root.reclaim_step(&mut ledger, binding, 11, &execution), Ok(false));
+        }
+        #[test] fn partial_root_break_keeps_old_key_and_retries_same_second_link() {
+            let (mut root, mut ledger, binding, execution) = setup(); CLEAR_BUSY.store(2, Ordering::Release);
+            assert_eq!(root.unlink_root(&mut ledger, binding, &execution, 10), Err(SvcError::Busy));
+            assert_eq!(ENTRY_IMAGE.load(Ordering::Acquire), 0); assert_ne!(ENTRY_STACK.load(Ordering::Acquire), 0);
+            assert_eq!(root.unlink_key, Some(10)); assert_eq!(root.broken_roots, 1);
+            CLEAR_BUSY.store(usize::MAX, Ordering::Release);
+            root.unlink_root(&mut ledger, binding, &execution, 10).unwrap();
+            assert_eq!(root.broken_roots, 3); assert_eq!(CLEANUP_CALLS.load(Ordering::Relaxed), 0);
+        }
+        #[test] fn remaining_dynamic_link_and_stale_owner_cannot_unlink_canonical_root() {
+            let (mut root, mut ledger, binding, execution) = setup(); EXTRA_LINK.store(true, Ordering::Release);
+            assert_eq!(root.unlink_root(&mut ledger, binding, &execution, 10), Err(SvcError::Busy));
+            assert_ne!(ENTRY_IMAGE.load(Ordering::Acquire), 0); assert_eq!(root.unlink_key, None);
+            EXTRA_LINK.store(false, Ordering::Release);
+            let other = OwnerBinding::new(binding.subject(), binding.frames(), 4096, 0xC0, 2).unwrap();
+            assert!(root.unlink_root(&mut ledger, other, &execution, 10).is_err());
+            assert_eq!(CLEANUP_CALLS.load(Ordering::Relaxed), 0);
+        }
+    }
+}

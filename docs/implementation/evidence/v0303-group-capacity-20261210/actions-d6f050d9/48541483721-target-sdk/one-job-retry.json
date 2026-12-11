@@ -1,0 +1,18 @@
+{
+  "kind": "SINGLE_AUTHORIZED_SDK_JOB_RETRY",
+  "original_run_id": 48541483721,
+  "original_job_id": 149134455402,
+  "original_conclusion": "failure",
+  "failure": "libunwind fixed-source archive request HTTP 503",
+  "rerun_tool": "rerun_workflow_job",
+  "rerun_response_success": true,
+  "rerun_count": 1,
+  "new_run_id": 48541483721,
+  "new_job_id": 149136471868,
+  "observed_status": "queued",
+  "observed_at_utc": "2026-12-10T12:06:20.900Z",
+  "source_commit": "d6f050d9fe6673b893daa13d5f2d0d2976c0ef24",
+  "source_tree": "c3c5d95a7df3e8c757b595d85128260b53d3ec10",
+  "source_url_hash_validators_unchanged": true,
+  "native_runs_rerun": false
+}

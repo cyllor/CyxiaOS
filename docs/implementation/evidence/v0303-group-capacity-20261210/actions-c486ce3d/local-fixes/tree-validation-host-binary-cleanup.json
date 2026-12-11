@@ -1,0 +1,46 @@
+{
+  "kind": "reproducible host harness binary cleanup",
+  "reason": "completed tests; source snapshots, dependency identities and compile/run logs retained in original directories",
+  "entries": [
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486/actual/harness",
+      "bytes": 17180472,
+      "sha256": "4b38a20983b326f2675ca04c21313083a5b16600a878b056e30d74b423f5512d"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486/expanded-tables/harness",
+      "bytes": 17200000,
+      "sha256": "a5840a11ecb22372437109ee77f7c8e37f35dfb9763b4696495c013cb88a8d92"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486/tree-validation/harness",
+      "bytes": 17231048,
+      "sha256": "fbcfc33faf0f058057642152c6f707e04389cb8c51d91605f48a0a0e034dfbe9"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486/tree-validation-legacy-control/harness",
+      "bytes": 17225656,
+      "sha256": "b37bb2a4a5d042a0e5e2059839a67241e0baa09dce9f129c719c41290f43fe2f"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486-final/actual/harness",
+      "bytes": 17180488,
+      "sha256": "92aea3c425133b5bf065858105e94c6a1e9c6ae2a558cfff9a6aaee7c6be6a81"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486-final/expanded-tables/harness",
+      "bytes": 17200000,
+      "sha256": "6dcbf63aa4518f51a86eac67f0713c332f042d68a1637e84bad23cd1d4758d60"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486-final/tree-validation/harness",
+      "bytes": 17231064,
+      "sha256": "9136459a8be17ea5539db567478596f65d157ff173adff36cb43ed1cbbe151d4"
+    },
+    {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486-final/tree-validation-legacy-control/harness",
+      "bytes": 17225672,
+      "sha256": "b89a07bbdb9c8fc971586c3bb7f005c0a6f21aaa1342c79c6e653da808ef28e4"
+    }
+  ]
+}

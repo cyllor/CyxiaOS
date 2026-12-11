@@ -1,0 +1,60 @@
+{
+  "executable": "/workspace/scratch/a1c55827eee0/fork-target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+  "message": "/workspace/scratch/a1c55827eee0/fork-target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-f6e29d774b524329/out/startup-catalog/lifecycle-packages-to-sign.bin",
+  "package_id": "path+file:///workspace/scratch/a1c55827eee0/CyxiaOS/kernel#cyxia-kernel@0.1.0",
+  "cfgs": [
+    "cyxia_business_package",
+    "cyxia_business_task_services",
+    "cyxia_control_plane_disabled",
+    "cyxia_lifecycle_package_signature",
+    "cyxia_signed_resident",
+    "cyxia_startup_catalog"
+  ],
+  "features": [
+    "default",
+    "legacy-desktop",
+    "prototype-memory",
+    "selftest",
+    "smp-selftest",
+    "v0199-local-native",
+    "v020-production",
+    "v0302-candidate",
+    "v0303-browser-capacity-trial",
+    "v0303-browser-vm-trial",
+    "v0303-group-parallel-trial",
+    "v0303-linux-process-trial",
+    "v0303-linux-vm-trial",
+    "v0303-native-fork-vm-trial",
+    "v0303-native-owner-trial",
+    "v0303-vm-table-trial"
+  ],
+  "elf_sha256": "7054e01cfc6d5844ce40bdb0bf4904ca598abb8d93b134e2f815d23738e9991c",
+  "message_sha256": "376af8c6ded867a65ac017a778663eed2cb126db8cf92dc63f57f8bfe467a4c7",
+  "reports": {
+    "V0303_VM_CAPACITY_REPORT": [
+      4853007201155105104,
+      2,
+      8,
+      2048,
+      64,
+      128,
+      32,
+      72368,
+      245760,
+      1408,
+      458752,
+      118,
+      73673
+    ],
+    "V0303_KERNEL_METADATA_REPORT": [
+      4853007162367295793,
+      1,
+      519363,
+      524288
+    ]
+  },
+  "git_head": "1bd644581ad910f63970d27b392cfc2fcab2fa71",
+  "compiled_source_worktree_clean": true,
+  "compiled_source_revision": "1bd644581ad910f63970d27b392cfc2fcab2fa71",
+  "verification_scope": "SIGNED_AARCH64_COMPILE_LINK_AND_METADATA_ADMISSION_ONLY; NO_GUEST_EXECUTION"
+}

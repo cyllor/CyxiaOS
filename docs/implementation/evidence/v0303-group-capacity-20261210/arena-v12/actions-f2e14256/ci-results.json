@@ -1,0 +1,3537 @@
+{
+  "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c",
+  "source_tree": "b1e824356a22c1c0609a1f2d76280640e5cfe69f",
+  "pr": 298,
+  "pr_merge_commit": "6b192564ed9171493263674bb8735a8a837ec501",
+  "observed_utc": "2026-12-10 15:30:31 UTC",
+  "runs": [
+    {
+      "event": "push",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48578325016",
+      "id": 48578325016,
+      "name": "Native owner executors",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 16,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578325016/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578325016/logs",
+      "workflow_id": 447829551,
+      "jobs": [
+        {
+          "id": 149264785815,
+          "name": "host-contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Pin the actual source and Rust compiler",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Compile and test the actual native core qualification and JIT custody",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Compile and test the bounded native process FD and IPC backend",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Execute actual native methods and strong provider rejection controls",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Preserve exact formatting changes after compilation",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 16
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 17
+            }
+          ]
+        },
+        {
+          "id": 149264786431,
+          "name": "native-executors (jit-tombstone)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264786449,
+          "name": "native-executors (runtime-fork-vm)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264786547,
+          "name": "native-executors (jit)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264786560,
+          "name": "native-executors (provider)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264786561,
+          "name": "native-executors (runtime-thread)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264786599,
+          "name": "native-executors (runtime-parallel)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264786664,
+          "name": "native-executors (runtime-continuation)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264786669,
+          "name": "native-executors (runtime-arena)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264786742,
+          "name": "native-executors (runtime-fork)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264786778,
+          "name": "native-executors (provider-dynamic)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578325016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16422140130,
+          "name": "native-owner-provider-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 42774150,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422140130",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422140130/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:22:12Z",
+          "expires_at": "2026-12-24T15:22:08Z",
+          "updated_at": "2026-12-10T15:22:12Z",
+          "digest": "sha256:a5115aae0c1508bdd9d592f8b6bccd48a49dfddbcd47a5676ac7761c549de149",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16421946548,
+          "name": "native-owner-runtime-arena-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 42919065,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421946548",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421946548/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:23:14Z",
+          "expires_at": "2026-12-24T15:23:10Z",
+          "updated_at": "2026-12-10T15:23:14Z",
+          "digest": "sha256:bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16421810699,
+          "name": "native-owner-runtime-fork-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41952262,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421810699",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421810699/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:23:03Z",
+          "expires_at": "2026-12-24T15:22:58Z",
+          "updated_at": "2026-12-10T15:23:03Z",
+          "digest": "sha256:2b838648c5eadb6800fb32ef20121bd7ba597cdb165677131b82d9bea922fa26",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16421376981,
+          "name": "native-owner-runtime-thread-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41950291,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421376981",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421376981/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:21:50Z",
+          "expires_at": "2026-12-24T15:21:46Z",
+          "updated_at": "2026-12-10T15:21:50Z",
+          "digest": "sha256:7f6b4c4bf88691fd02a9fd731e0ff514c582ed87dbee904ef294980df30d5f36",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16420817213,
+          "name": "native-owner-jit-tombstone-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41951399,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420817213",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420817213/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:22:53Z",
+          "expires_at": "2026-12-24T15:22:49Z",
+          "updated_at": "2026-12-10T15:22:53Z",
+          "digest": "sha256:00f3f7a5a15571188a78f65af8ffa37994a89d221129038063d4a1afb0a996a6",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16420058816,
+          "name": "native-owner-provider-dynamic-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 42775033,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420058816",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420058816/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:21:47Z",
+          "expires_at": "2026-12-24T15:21:44Z",
+          "updated_at": "2026-12-10T15:21:47Z",
+          "digest": "sha256:9f5b3dd48f10021ef648d5d0fb370c6b10005e3bd320a2c0202ac399190f105f",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16419958960,
+          "name": "native-owner-runtime-fork-vm-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 42869348,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419958960",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419958960/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:23:15Z",
+          "expires_at": "2026-12-24T15:23:12Z",
+          "updated_at": "2026-12-10T15:23:15Z",
+          "digest": "sha256:bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16419693919,
+          "name": "native-owner-runtime-parallel-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41949914,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419693919",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419693919/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:21:49Z",
+          "expires_at": "2026-12-24T15:21:44Z",
+          "updated_at": "2026-12-10T15:21:49Z",
+          "digest": "sha256:d4de58ef81c8b5b62358542710e17701bf54caf0b745f99495b15b2814e99881",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16419633992,
+          "name": "native-owner-jit-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41949123,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419633992",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419633992/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:21:47Z",
+          "expires_at": "2026-12-24T15:21:43Z",
+          "updated_at": "2026-12-10T15:21:47Z",
+          "digest": "sha256:9316be27559d4369dee1cdda58b8b8671f527d76ea56c21f7243519f75e1d2e7",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16419409266,
+          "name": "native-owner-runtime-continuation-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41948690,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419409266",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419409266/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:21:26Z",
+          "expires_at": "2026-12-24T15:21:23Z",
+          "updated_at": "2026-12-10T15:21:26Z",
+          "digest": "sha256:4bf7ded39734dbc8faa7c20ec73d472fe1d04ec0849ed4bc9de9ad9884559818",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16419129309,
+          "name": "native-owner-host-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 73124,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419129309",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419129309/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:20:11Z",
+          "expires_at": "2026-12-24T15:20:09Z",
+          "updated_at": "2026-12-10T15:20:11Z",
+          "digest": "sha256:45f1dda53af1c9ec68844aa6b70334f9c0a81ef04888ae4c0ee5ef1bf47aedf8",
+          "workflow_run": {
+            "id": 48578325016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        }
+      ]
+    },
+    {
+      "event": "push",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48578324993",
+      "id": 48578324993,
+      "name": "Chromium port foundation",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 79,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578324993/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578324993/logs",
+      "workflow_id": 444821735,
+      "jobs": [
+        {
+          "id": 149264785011,
+          "name": "source-and-host",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578324993,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and test source preparation",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Fetch fixed source files and apply the real patch",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Verify the fixed GN tool and actual configuration fragments",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Keep the incompatible native VA backend blocked",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Run native core host regression",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Run Linux process feature security regressions",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Execute Linux process continuation and evidence-reader tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Execute production VM methods with bounded host seams",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10
+            },
+            {
+              "name": "Execute the production table owner with the canonical FrameMeta ledger (WP-05)",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 11
+            },
+            {
+              "name": "Execute the maintenance protocol with bounded hardware seams (WP-05)",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 12
+            },
+            {
+              "name": "Check bounded browser layout and Linux VM candidate semantics",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 13
+            },
+            {
+              "name": "LAC gap3 candidate host negative controls + evidence aggregator",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 14
+            },
+            {
+              "name": "WP-01 binding freshness regression",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 15
+            },
+            {
+              "name": "WP-02 B0 profile binding candidates",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 16
+            },
+            {
+              "name": "WP-03 JIT write inventory and source preparation",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 17
+            },
+            {
+              "name": "WP-08 publication/retirement protocol unit regression",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 18
+            },
+            {
+              "name": "WP-07 sandbox templates, inheritance and ABI bridge matrices",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 19
+            },
+            {
+              "name": "WP-10 B1 case judges and negative controls",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 20
+            },
+            {
+              "name": "Reject invalid native-window evidence and exercise QMP pipe deadlines",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 21
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 22
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 44
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 45
+            }
+          ]
+        },
+        {
+          "id": 149264785899,
+          "name": "native-window",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578324993,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and install the fixed native Rust toolchain",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Build the pinned AArch64 QEMU source",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Run all eight isolated window fixtures on one and four CPUs",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Run canonical frame retirement on one, two and four CPUs",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 14
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 15
+            }
+          ]
+        },
+        {
+          "id": 149264785929,
+          "name": "native-build",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578324993,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Prepare the fixed Rust and Clang tools",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Link the ordinary AArch64 candidate",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Build the diagnostic Echo compile input",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Compile the CPU0 diagnostic window check",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Compile the real catalog and deferred syscall consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Compile the explicit 2 GiB multi-level table trial",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Compile fixed tables with relocated image aliases",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Compile the business family with the sparse static ledger",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10
+            },
+            {
+              "name": "Retain the KASLR maintenance leaf for static inspection",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 11
+            },
+            {
+              "name": "Compile the real Linux VM candidate in ordinary and KASLR configurations",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 12
+            },
+            {
+              "name": "Compile the Linux process feature with a separate unsigned-lifecycle fixture",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 13
+            },
+            {
+              "name": "Check linked maintenance transitions and terminal vectors (WP-05 checker)",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 14
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 15
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 30
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 31
+            }
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16421985379,
+          "name": "chromium-window-native-f2e14256dc26d1779502cd2ebaa0d770ace7816c",
+          "size_in_bytes": 17028647,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421985379",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421985379/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:23:08Z",
+          "expires_at": "2026-12-24T15:23:05Z",
+          "updated_at": "2026-12-10T15:23:08Z",
+          "digest": "sha256:6c219d0312569337069ba845e2449186ccacb1bbdc40e600e4f58cb8d4ca7a9d",
+          "workflow_run": {
+            "id": 48578324993,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16420966056,
+          "name": "chromium-foundation-host-f2e14256dc26d1779502cd2ebaa0d770ace7816c",
+          "size_in_bytes": 2036706,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420966056",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420966056/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:20:18Z",
+          "expires_at": "2026-12-24T15:20:17Z",
+          "updated_at": "2026-12-10T15:20:18Z",
+          "digest": "sha256:9210383817c968cec1325c01aa660e512787f1345343691de767dd7bb3e1c4cb",
+          "workflow_run": {
+            "id": 48578324993,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16419184154,
+          "name": "chromium-foundation-native-build-f2e14256dc26d1779502cd2ebaa0d770ace7816c",
+          "size_in_bytes": 24590727,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419184154",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419184154/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:19:50Z",
+          "expires_at": "2026-12-24T15:19:46Z",
+          "updated_at": "2026-12-10T15:19:50Z",
+          "digest": "sha256:1b142003c843ae3a0bfeee9758e2cd9dcf22b07d2edf3379386e12bb36677445",
+          "workflow_run": {
+            "id": 48578324993,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        }
+      ]
+    },
+    {
+      "event": "pull_request",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48578343969",
+      "id": 48578343969,
+      "name": "Native owner executors",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 17,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578343969/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578343969/logs",
+      "workflow_id": 447829551,
+      "jobs": [
+        {
+          "id": 149264853873,
+          "name": "host-contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Pin the actual source and Rust compiler",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Compile and test the actual native core qualification and JIT custody",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Compile and test the bounded native process FD and IPC backend",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Execute actual native methods and strong provider rejection controls",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Preserve exact formatting changes after compilation",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 16
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 17
+            }
+          ]
+        },
+        {
+          "id": 149264854452,
+          "name": "native-executors (jit-tombstone)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264854488,
+          "name": "native-executors (provider-dynamic)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264854495,
+          "name": "native-executors (runtime-thread)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264854647,
+          "name": "native-executors (runtime-fork-vm)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264854649,
+          "name": "native-executors (runtime-parallel)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264854669,
+          "name": "native-executors (runtime-continuation)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264854700,
+          "name": "native-executors (runtime-arena)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264854717,
+          "name": "native-executors (provider)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264854821,
+          "name": "native-executors (jit)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        },
+        {
+          "id": 149264854873,
+          "name": "native-executors (runtime-fork)",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343969,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Materialize the provider's locked target SDK and C++ source closure",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 5
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16422445379,
+          "name": "native-owner-runtime-continuation-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41952211,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422445379",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422445379/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:27:02Z",
+          "expires_at": "2026-12-24T15:26:58Z",
+          "updated_at": "2026-12-10T15:27:02Z",
+          "digest": "sha256:fc9f7dd364709f12c9caf96401af07f1740e2bda7af6d23b803c9cad6808eb85",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16422137018,
+          "name": "native-owner-runtime-arena-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 42917214,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422137018",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422137018/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:26:47Z",
+          "expires_at": "2026-12-24T15:26:43Z",
+          "updated_at": "2026-12-10T15:26:47Z",
+          "digest": "sha256:7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16422027420,
+          "name": "native-owner-provider-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 42775237,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422027420",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422027420/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:27:07Z",
+          "expires_at": "2026-12-24T15:27:03Z",
+          "updated_at": "2026-12-10T15:27:07Z",
+          "digest": "sha256:8249001de654ccd1a9978f47b6995a4f60e483febe588dffa365b1c2ae0afb36",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16421681579,
+          "name": "native-owner-jit-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41949185,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421681579",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421681579/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:26:54Z",
+          "expires_at": "2026-12-24T15:26:50Z",
+          "updated_at": "2026-12-10T15:26:54Z",
+          "digest": "sha256:6d29bd276ac8fddecf399a92a4b95167f116ad8b3ff1b2ab6f82c548589e4a52",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16421517399,
+          "name": "native-owner-runtime-parallel-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41949910,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421517399",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421517399/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:24:29Z",
+          "expires_at": "2026-12-24T15:24:25Z",
+          "updated_at": "2026-12-10T15:24:29Z",
+          "digest": "sha256:61b4dd16def023da47f2c07002c0a3e8fd4f584aa184740d1c93607d74694e0d",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16421431688,
+          "name": "native-owner-runtime-fork-vm-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 42840971,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421431688",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421431688/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:26:44Z",
+          "expires_at": "2026-12-24T15:26:40Z",
+          "updated_at": "2026-12-10T15:26:44Z",
+          "digest": "sha256:9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16420742724,
+          "name": "native-owner-provider-dynamic-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 42775691,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420742724",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420742724/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:25:37Z",
+          "expires_at": "2026-12-24T15:25:33Z",
+          "updated_at": "2026-12-10T15:25:37Z",
+          "digest": "sha256:7e8c3946d6a6c19c8e88f9bfc87114aa58c177e88d934fed24a49abad697c954",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16420448218,
+          "name": "native-owner-host-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 73163,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420448218",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420448218/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:20:24Z",
+          "expires_at": "2026-12-24T15:20:23Z",
+          "updated_at": "2026-12-10T15:20:24Z",
+          "digest": "sha256:9a95b7fb682b99cc832571666c9385227c62974a779fa40ea8328615599b4d30",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16420374711,
+          "name": "native-owner-runtime-fork-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41950103,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420374711",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420374711/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:27:31Z",
+          "expires_at": "2026-12-24T15:27:27Z",
+          "updated_at": "2026-12-10T15:27:31Z",
+          "digest": "sha256:e1b03241585bbc5a91efd3918ba84992d20d9b41e8c5d393b393272a8c1cecf7",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16420303450,
+          "name": "native-owner-runtime-thread-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41948872,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420303450",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420303450/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:21:54Z",
+          "expires_at": "2026-12-24T15:21:50Z",
+          "updated_at": "2026-12-10T15:21:54Z",
+          "digest": "sha256:0690cb297d45b2e6003fe0ccdbdf1ee751663e89cc61b97c0e2d8336c280c8bf",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16420089714,
+          "name": "native-owner-jit-tombstone-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 41949067,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420089714",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420089714/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:26:57Z",
+          "expires_at": "2026-12-24T15:26:53Z",
+          "updated_at": "2026-12-10T15:26:57Z",
+          "digest": "sha256:2a3f388e5f7cd18ad59b29a73ee70900106f8169a246d97fb819b0340d1c4667",
+          "workflow_run": {
+            "id": 48578343969,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        }
+      ]
+    },
+    {
+      "event": "pull_request",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48578344010",
+      "id": 48578344010,
+      "name": "V0.30.2 development checks",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 199,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578344010/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578344010/logs",
+      "workflow_id": 440007809,
+      "jobs": [
+        {
+          "id": 149264853826,
+          "name": "host",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578344010,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and fetch locked dependencies",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Test host workspace and compatibility gates",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Verify contiguous recovery audit custody (host evidence only)",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Verify CDCF default, optional source profiles, and receipts",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Run inherited compatibility and evidence checks",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 16
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 17
+            }
+          ]
+        },
+        {
+          "id": 149264854279,
+          "name": "native-builds",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578344010,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Install the target toolchains",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Check single-device dependency graphs",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Link AArch64 and x86 candidate kernels",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Verify dependency graph of the actual x86 build profile",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Build CDCF device profiles and verify compiler inputs before reusing the target",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Build the A06 reference register profile",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Link the local Echo roles with public fixture identity",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 20
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 21
+            }
+          ]
+        },
+        {
+          "id": 149264854353,
+          "name": "app-net-optin",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578344010,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Guard the opt-in feature presence",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install the pinned toolchain and fetch locked dependencies",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Build the netconfig guest and check the opt-in kernel",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Restore previously verified emulator when available",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Verify and unpack cached emulator",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 7
+            },
+            {
+              "name": "Build exact QEMU 10.2.2 when the cache is unavailable",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Run the 12-check stock-QEMU functional acceptance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 20
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 21
+            }
+          ]
+        },
+        {
+          "id": 149266770064,
+          "name": "reference-registers",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578344010,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Build the pinned ARM and PC QEMU targets",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Observe CDCF queues and refusal on pinned QEMU",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Recover from a real PCI FLUSH failure and interrupted checkpoints",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Capture and independently replay the A06 register subcase",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 16
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 17
+            }
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16421293613,
+          "name": "v0302-reference-registers-6b192564ed9171493263674bb8735a8a837ec501",
+          "size_in_bytes": 1313520,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421293613",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421293613/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:27:54Z",
+          "expires_at": "2026-12-17T15:27:53Z",
+          "updated_at": "2026-12-10T15:27:54Z",
+          "digest": "sha256:2428ff1327d878ad0457e8647efbb1df730303dee1dcce17432fcab3a99d9c51",
+          "workflow_run": {
+            "id": 48578344010,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16420374187,
+          "name": "v0303-app-net-6b192564ed9171493263674bb8735a8a837ec501",
+          "size_in_bytes": 8773826,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420374187",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420374187/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:24:43Z",
+          "expires_at": "2026-12-17T15:24:41Z",
+          "updated_at": "2026-12-10T15:24:43Z",
+          "digest": "sha256:5803d250164b81c6614dc489c5cca9948d0956b2160624ffba5586c3b754ecbc",
+          "workflow_run": {
+            "id": 48578344010,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16419799555,
+          "name": "v0302-host-6b192564ed9171493263674bb8735a8a837ec501",
+          "size_in_bytes": 110941,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419799555",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419799555/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:25:30Z",
+          "expires_at": "2026-12-17T15:25:29Z",
+          "updated_at": "2026-12-10T15:25:30Z",
+          "digest": "sha256:065267e32fd47c4973bea47c12a13e0a96512ae83f4a923ce7d2cc69a990341b",
+          "workflow_run": {
+            "id": 48578344010,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16419648658,
+          "name": "v0302-native-builds-6b192564ed9171493263674bb8735a8a837ec501",
+          "size_in_bytes": 846598,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419648658",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419648658/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:19:39Z",
+          "expires_at": "2026-12-17T15:19:38Z",
+          "updated_at": "2026-12-10T15:19:39Z",
+          "digest": "sha256:07c1e793d6c3fa009f870020b26c421c2428b3b828a0d875cff3271689ed80f7",
+          "workflow_run": {
+            "id": 48578344010,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        }
+      ]
+    },
+    {
+      "event": "pull_request",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48578344016",
+      "id": 48578344016,
+      "name": "Chromium target SDK and runtime closure",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 9,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578344016/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578344016/logs",
+      "workflow_id": 447766093,
+      "jobs": [
+        {
+          "id": 149264855377,
+          "name": "target-sdk",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578344016,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind the exact source and record host tools",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Test source composition, ELF closure and native adapter rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Acquire exact SDK archives and authenticate real runtime packages",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Cross-link actual AArch64 C and C++ runtime probes",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Compose pinned upstream patches and compile actual AArch64 adapters",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Record remaining full browser build prerequisites",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Retain source identities, signatures, actual ELF and dependency receipts",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19
+            }
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16422255628,
+          "name": "chromium-target-runtime-sdk-f2e14256dc26d1779502cd2ebaa0d770ace7816c-1",
+          "size_in_bytes": 163402691,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422255628",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422255628/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:22:36Z",
+          "expires_at": "2027-01-09T15:22:29Z",
+          "updated_at": "2026-12-10T15:22:36Z",
+          "digest": "sha256:9fab1b0730606b8b7082c1829f562229ae586a5afc1dba45dfdef22fdfd849b0",
+          "workflow_run": {
+            "id": 48578344016,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        }
+      ]
+    },
+    {
+      "event": "pull_request",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48578343984",
+      "id": 48578343984,
+      "name": "Linux process native trial",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 22,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578343984/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578343984/logs",
+      "workflow_id": 447628312,
+      "jobs": [
+        {
+          "id": 149264854255,
+          "name": "linux-process-native",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578343984,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and verify the orchestration rejection paths",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Install pinned Rust and verify the fixed Clang archive",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Build, PUBLIC-sign and run this checkout's Linux process fixture",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Retain failed-run disks after the fixture has finished",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 7
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 16
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 17
+            }
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16420563440,
+          "name": "linux-process-native-6b192564ed9171493263674bb8735a8a837ec501-1",
+          "size_in_bytes": 42635921,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420563440",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16420563440/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:22:15Z",
+          "expires_at": "2026-12-24T15:22:11Z",
+          "updated_at": "2026-12-10T15:22:15Z",
+          "digest": "sha256:048d29337729c2724b3ffbda701ad3a7437a870b0960c1cc210f52fce08405f2",
+          "workflow_run": {
+            "id": 48578343984,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        }
+      ]
+    },
+    {
+      "event": "pull_request",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48578343975",
+      "id": 48578343975,
+      "name": "Chromium port foundation",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 80,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578343975/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/48578343975/logs",
+      "workflow_id": 444821735,
+      "jobs": [
+        {
+          "id": 149264859971,
+          "name": "native-window",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578343975,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and install the fixed native Rust toolchain",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Build the pinned AArch64 QEMU source",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Run all eight isolated window fixtures on one and four CPUs",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Run canonical frame retirement on one, two and four CPUs",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 14
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 15
+            }
+          ]
+        },
+        {
+          "id": 149264860511,
+          "name": "source-and-host",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 48578343975,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Bind source and test source preparation",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Fetch fixed source files and apply the real patch",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Verify the fixed GN tool and actual configuration fragments",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Keep the incompatible native VA backend blocked",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Run native core host regression",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Run Linux process feature security regressions",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Execute Linux process continuation and evidence-reader tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Execute production VM methods with bounded host seams",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10
+            },
+            {
+              "name": "Execute the production table owner with the canonical FrameMeta ledger (WP-05)",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 11
+            },
+            {
+              "name": "Execute the maintenance protocol with bounded hardware seams (WP-05)",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 12
+            },
+            {
+              "name": "Check bounded browser layout and Linux VM candidate semantics",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 13
+            },
+            {
+              "name": "LAC gap3 candidate host negative controls + evidence aggregator",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 14
+            },
+            {
+              "name": "WP-01 binding freshness regression",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 15
+            },
+            {
+              "name": "WP-02 B0 profile binding candidates",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 16
+            },
+            {
+              "name": "WP-03 JIT write inventory and source preparation",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 17
+            },
+            {
+              "name": "WP-08 publication/retirement protocol unit regression",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 18
+            },
+            {
+              "name": "WP-07 sandbox templates, inheritance and ABI bridge matrices",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 19
+            },
+            {
+              "name": "WP-10 B1 case judges and negative controls",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 20
+            },
+            {
+              "name": "Reject invalid native-window evidence and exercise QMP pipe deadlines",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 21
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 22
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 44
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 45
+            }
+          ]
+        },
+        {
+          "id": 149264860554,
+          "name": "native-build",
+          "status": "completed",
+          "conclusion": "success",
+          "run_id": 48578343975,
+          "logs_url": null,
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            {
+              "name": "Prepare the fixed Rust and Clang tools",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3
+            },
+            {
+              "name": "Link the ordinary AArch64 candidate",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4
+            },
+            {
+              "name": "Build the diagnostic Echo compile input",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5
+            },
+            {
+              "name": "Compile the CPU0 diagnostic window check",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6
+            },
+            {
+              "name": "Compile the real catalog and deferred syscall consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7
+            },
+            {
+              "name": "Compile the explicit 2 GiB multi-level table trial",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8
+            },
+            {
+              "name": "Compile fixed tables with relocated image aliases",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9
+            },
+            {
+              "name": "Compile the business family with the sparse static ledger",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10
+            },
+            {
+              "name": "Retain the KASLR maintenance leaf for static inspection",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 11
+            },
+            {
+              "name": "Compile the real Linux VM candidate in ordinary and KASLR configurations",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 12
+            },
+            {
+              "name": "Compile the Linux process feature with a separate unsigned-lifecycle fixture",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 13
+            },
+            {
+              "name": "Check linked maintenance transitions and terminal vectors (WP-05 checker)",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 14
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 15
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 30
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 31
+            }
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16422041608,
+          "name": "chromium-foundation-native-build-6b192564ed9171493263674bb8735a8a837ec501",
+          "size_in_bytes": 24590726,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422041608",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16422041608/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:24:18Z",
+          "expires_at": "2026-12-24T15:24:16Z",
+          "updated_at": "2026-12-10T15:24:18Z",
+          "digest": "sha256:364c4ced13f23f7072cb582bafe0bb8fb6876fbe95c495cc4a5f265dd659c3eb",
+          "workflow_run": {
+            "id": 48578343975,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16421993022,
+          "name": "chromium-window-native-6b192564ed9171493263674bb8735a8a837ec501",
+          "size_in_bytes": 17030373,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421993022",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16421993022/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:29:23Z",
+          "expires_at": "2026-12-24T15:29:20Z",
+          "updated_at": "2026-12-10T15:29:23Z",
+          "digest": "sha256:897ef5b039286081807c2e433ed94ce7d4744a9cb71d7cb4837e0abaf915ec8f",
+          "workflow_run": {
+            "id": 48578343975,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        },
+        {
+          "id": 16419594693,
+          "name": "chromium-foundation-host-6b192564ed9171493263674bb8735a8a837ec501",
+          "size_in_bytes": 2036763,
+          "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419594693",
+          "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16419594693/zip",
+          "expired": false,
+          "created_at": "2026-12-10T15:25:12Z",
+          "expires_at": "2026-12-24T15:25:10Z",
+          "updated_at": "2026-12-10T15:25:12Z",
+          "digest": "sha256:13c3d013b7bf0e8f36264ed6928da664dc07c36acde804d06f42fa345c304ca8",
+          "workflow_run": {
+            "id": 48578343975,
+            "repository_id": 1431204720,
+            "head_repository_id": 1431204720,
+            "head_branch": "work/v0303-group-concurrency-capacity-20261210",
+            "head_sha": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+          }
+        }
+      ]
+    }
+  ]
+}

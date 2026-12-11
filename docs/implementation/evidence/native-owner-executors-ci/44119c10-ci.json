@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "source_commit": "44119c10e3806176fe90d891b7b4825b5d748a65",
+  "source_tree": "746e5a8527ae8aaada0719f507483495b81ba4be",
+  "run_id": 48458999191,
+  "run_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48458999191",
+  "host_job": 148854290776,
+  "host_job_conclusion": "failure",
+  "host_failure": "cargo fmt emitted nonempty rustfmt.patch; core/POSIX/method tests passed",
+  "host_artifact": {
+    "id": 16360911402,
+    "sha256": "45c33a07112372c277bd4861d472ef9c3eade01a276e5e6023761fe88cc5b8b7",
+    "path": "44119c10-host.zip"
+  },
+  "suites": {
+    "kernel-core.log": {
+      "passed": 1253,
+      "failed": 0,
+      "ignored": 1,
+      "sha256": "b1feded5e4cb57703b0b309916a10e19f76c863c76bf996bff8688bcdcdcbc7e"
+    },
+    "posix.log": {
+      "passed": 551,
+      "failed": 0,
+      "ignored": 0,
+      "sha256": "20d6de9b72e195a58b65f41f3ec128876ae8905dd6ea52d5df24de9504f21f36"
+    },
+    "native-methods.log": {
+      "python_top_level_tests": 57,
+      "result": "PASS",
+      "sha256": "ffe2884b0e301c39ccba71b876dfffc48a12b766c55a9beba50c4820240c705a",
+      "note": "Includes execution of actual native-method Rust harnesses; not added to Rust suite counts."
+    }
+  },
+  "runtime_thread": {
+    "job_id": 148854290889,
+    "artifact_id": 16360132626,
+    "artifact_sha256": "b1a55f834b5e909ac6db083c7c2064d28d488d9349eb30392fab8ed680837ff7",
+    "result": "PASS",
+    "report_path": "44119c10-runtime-thread-summary.json",
+    "independent_report_recheck": "PASS",
+    "scope": "static signed fixture on QEMU Cortex-A53 four vCPUs; not full Chromium runtime",
+    "raw_reports": {
+      "path": "44119c10-runtime-thread-reports.zip",
+      "bytes": 168103,
+      "sha256": "bdd79b74a5c613b934a3139d4fac209563e92c02f59da98bec8c5e1c85454dc7"
+    }
+  },
+  "production_acceptance": false,
+  "browser_execution": "NOT_RUN",
+  "formal_gate_status_changed": false,
+  "jit": {
+    "job_id": 148854290118,
+    "artifact_id": 16361005851,
+    "artifact_sha256": "90ab7106963e9a9c4ddd7eb5e82efd3b96a613bec351a640cf78e1f2deed095c",
+    "result": "FAIL",
+    "report_path": "44119c10-jit-summary.json",
+    "actual_kernel_build": "PASS",
+    "guest_execution": true,
+    "exit_code": 3,
+    "failure": "native EL0 assertion or conservative close: 3",
+    "raw_reports": {
+      "path": "44119c10-jit-reports.zip",
+      "bytes": 166856,
+      "sha256": "db93dbe290e55ebed0e55bcbb2edc58de2f195bc8d4896fa7ad46c546c3dc319"
+    }
+  },
+  "runtime_fork": {
+    "job_id": 148854290754,
+    "artifact_id": 16361345983,
+    "artifact_sha256": "29f3e0042f245e6c3e22458df63f05322a481d14c4d1a5d8b4624d8bfd24ea47",
+    "result": "FAIL",
+    "report_path": "44119c10-runtime-fork-summary.json",
+    "actual_kernel_build": "PASS",
+    "guest_execution": true,
+    "exit_code": 125,
+    "failure": "native EL0 assertion or conservative close: 125",
+    "raw_reports": {
+      "path": "44119c10-runtime-fork-reports.zip",
+      "bytes": 167668,
+      "sha256": "177cd102c0f84b78f67e9ea1af861e1e5c7ffb4795909d8c6259f5630a971b72"
+    }
+  }
+}

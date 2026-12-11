@@ -1,0 +1,47 @@
+{
+  "V0303_KERNEL_METADATA_REPORT": {
+    "file_offset": 1426928,
+    "location": {
+      "pa": 1079494128,
+      "size": 32,
+      "va": 18446743799911138800
+    },
+    "words": [
+      4853007162367295793,
+      1,
+      244202,
+      524288
+    ]
+  },
+  "V0303_VM_CAPACITY_REPORT": {
+    "file_offset": 1426960,
+    "location": {
+      "pa": 1079494160,
+      "size": 104,
+      "va": 18446743799911138832
+    },
+    "words": [
+      4853007201155105104,
+      1,
+      8,
+      8,
+      16,
+      64,
+      16,
+      36400,
+      960,
+      1408,
+      65536,
+      16,
+      0
+    ]
+  },
+  "derived": {
+    "kernel_headroom_bytes": 280086,
+    "kernel_limit_bytes": 524288,
+    "kernel_metadata_bytes": 244202,
+    "vm_limit_bytes": 65536,
+    "vm_metadata_bytes": 38768,
+    "vm_profile_revision": 1
+  }
+}

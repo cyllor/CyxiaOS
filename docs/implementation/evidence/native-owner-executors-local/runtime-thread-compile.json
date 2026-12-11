@@ -1,0 +1,148 @@
+{
+  "kind": "COMPILED_AARCH64_STATIC_NATIVE_FIXTURE",
+  "guest_execution": false,
+  "parsed": {
+    "kind": 3,
+    "machine": 183,
+    "entry": 4096,
+    "flags": 0,
+    "segments": [
+      {
+        "type": 1,
+        "flags": 5,
+        "offset": 4096,
+        "va": 4096,
+        "pa": 4096,
+        "size": 1168,
+        "mem": 1168,
+        "align": 4096
+      },
+      {
+        "type": 1,
+        "flags": 6,
+        "offset": 8192,
+        "va": 8192,
+        "pa": 8192,
+        "size": 12448,
+        "mem": 12448,
+        "align": 4096
+      }
+    ],
+    "section_offset": 21248,
+    "section_size": 64,
+    "section_count": 6,
+    "section_strings": 4
+  },
+  "commands": [
+    [
+      "/workspace/scratch/44afdea97656/chromium-target-sdk/clang/bin/clang",
+      "--target=aarch64-none-elf",
+      "-c",
+      "/workspace/scratch/f8f6706a80fb/CyxiaOS/tools/fixtures/v0303-native-runtime-thread.S",
+      "-o",
+      "/tmp/cyx-owner-elf-_cv2z4vn/owner.o"
+    ],
+    [
+      "/workspace/scratch/44afdea97656/chromium-target-sdk/clang/bin/ld.lld",
+      "-flavor",
+      "gnu",
+      "-m",
+      "aarch64elf",
+      "-pie",
+      "-z",
+      "max-page-size=4096",
+      "-T",
+      "/tmp/cyx-owner-elf-_cv2z4vn/owner.ld",
+      "/tmp/cyx-owner-elf-_cv2z4vn/owner.o",
+      "-o",
+      "/workspace/scratch/f8f6706a80fb/validation-tools/native-owner-compile/runtime-thread.elf"
+    ]
+  ],
+  "contract": {
+    "case": "runtime-thread",
+    "compiled_success_svc_numbers": [
+      59,
+      25,
+      220,
+      98,
+      98,
+      98,
+      132,
+      134,
+      221,
+      25,
+      25,
+      25,
+      64,
+      134,
+      132,
+      29,
+      94,
+      178,
+      172,
+      98,
+      124,
+      98,
+      98,
+      93
+    ],
+    "compiled_success_sha256": "afccaa27318aa47626726b793c1e57d40bab890756be291c237bc5598186b988",
+    "assertion_phases": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "linux_process_syscalls": 1,
+    "protected_request_id": 1,
+    "necessary_mapping_faults": 0,
+    "compiled_call_semantics": "static success graph including parent/child branches; not a dynamic call count",
+    "vm_requests": 0,
+    "dynamic_first_touch_faults": 0,
+    "protected_request_counter_semantics": "clone shares the existing protected request allocator",
+    "child_entries_minimum": 1,
+    "max_live_children": 1,
+    "initial_role": "browser",
+    "execution_model": "STATIC_SELF_CONTAINED",
+    "expected_launches": 0,
+    "expected_clones": 1,
+    "expected_execs": 1,
+    "futex_waits_minimum": 1,
+    "futex_woken_minimum": 1,
+    "clear_tid_stores": 1,
+    "checks": [
+      "actual TPIDR_EL0",
+      "shared thread pages",
+      "real futex waiter/wake",
+      "clear_child_tid",
+      "CLOEXEC/OFD retention",
+      "exec data/TLS/signal reset"
+    ],
+    "file_bytes": 21632
+  },
+  "source_commit": "099e5e455855c97ec8e21fef6846a749b4ca1c22",
+  "source_sha256": "f61a649ca007115b294ed5b4c1b6f3fd93c7635bd015d52b1978fb9800984a65",
+  "elf_sha256": "4c9359e90bad5718bc927c78fba867c981267bb9e49d8d258893cbcb08edaecc",
+  "compiler": {
+    "sha256": "39b2e8892e0dccc9618a2d5fc21d912a86917111078fb30cd024098896f670d8",
+    "version": "clang version 24.0.0git (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /workspace/scratch/44afdea97656/chromium-target-sdk/clang/bin\n"
+  },
+  "linker": {
+    "sha256": "8d8dfca8aff41439600abdb09a4a55b6e1e0b2ceae0de82ef16ef99267ed7749",
+    "version": "LLD 24.0.0 (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6) (compatible with GNU linkers)\n"
+  },
+  "source_state": "LOCAL_WORKTREE_SNAPSHOT",
+  "source_commit_relation": "Base HEAD only; source_sha256 binds the exact compiled worktree file",
+  "judge_sha256": "3b60d53c1eb0560d4ab8fe4f61b74e5ffe1eb740f4a17f3b40e204cded4d85df",
+  "elf_parser_sha256": "3b88aae8100d8232950dee77dc6c96e8f1e7c22e4abfc9a2c982f81d34864e9e"
+}

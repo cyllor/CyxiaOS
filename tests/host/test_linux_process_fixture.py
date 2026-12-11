@@ -2,9 +2,15 @@
 
 from pathlib import Path
 from collections import Counter
+from contextlib import ExitStack
+from hashlib import sha256
+import base64
+import json
 import re
 import struct
 import sys
+import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zlib
@@ -265,6 +271,901 @@ class LinuxProcessCaptureTests(unittest.TestCase):
         self.assertEqual(result, b"fresh report 1")
         self.assertEqual(state["payloads"][-1], b"FAIL\n")
         self.assertEqual(state["snapshots"], [0, 1])
+
+
+class TerminalDiagnosticTests(unittest.TestCase):
+    """Synthetic bounded memory records are observations, never guest proof."""
+
+    @staticmethod
+    def layout():
+        va, pa = 0xFFFFFFC040600000, 0x40600000
+        parsed = {"kind": 2, "machine": 183, "segments": [
+            {"type": 1, "flags": 6, "va": va, "pa": pa, "mem": 0x10000}]}
+        symbols = {
+            "__exception_scratch": {"va": va + 0x1000, "pa": pa + 0x1000, "size": 0},
+            "__exception_scratch_end": {"va": va + 0x5000, "pa": pa + 0x5000, "size": 0},
+            "CYXIA_STOP_EVIDENCE": {"va": va + 0x8000, "pa": pa + 0x8000, "size": 4096},
+        }
+        return parsed, symbols
+
+    @staticmethod
+    def fault(cpu):
+        return struct.pack("<7Q", 2, 4, 0x50000000 + cpu * 4096,
+                           0x40201234 + cpu * 4, 0x96000046, 0x50000000 + cpu * 4096 - 8, 0)
+
+    @staticmethod
+    def stop():
+        values = [fixture.TERMINAL_STOP_MAGIC, 1, 0x101, 15, 15, 0, 1, 100, 110, 1000, 14]
+        for cpu in range(4):
+            values.extend((cpu, 1 << cpu, 0x101, cpu, 105, 15))
+        values.extend((110, 115, 2, 44, 1))
+        return struct.pack("<40Q", *values) + bytes(4096 - 320)
+
+    def test_per_cpu_offsets_and_zero_size_linker_boundary_are_resolved(self):
+        parsed, symbols = self.layout()
+        with patch.object(fixture, "symbol", side_effect=lambda raw, name, loads: symbols[name]):
+            locations, errors = fixture.terminal_report_locations(b"", parsed)
+        self.assertEqual(errors, {})
+        self.assertEqual(set(locations), {"cpu_0", "cpu_1", "cpu_2", "cpu_3", "stop"})
+        for cpu in range(4):
+            self.assertEqual(locations["cpu_" + str(cpu)], {
+                "va": symbols["__exception_scratch"]["va"] + cpu * 4096 + 400,
+                "pa": symbols["__exception_scratch"]["pa"] + cpu * 4096 + 400,
+                "size": 56, "cpu": cpu})
+
+    def test_bounds_and_physical_mapping_are_checked_before_any_read(self):
+        for change in ("short_scratch", "outside_load", "wrong_pa", "unreadable_load",
+                       "overlapping_load", "misaligned_stop", "short_stop"):
+            parsed, symbols = self.layout()
+            if change == "short_scratch":
+                symbols["__exception_scratch_end"]["va"] -= 4096
+            elif change == "outside_load":
+                parsed["segments"][0]["mem"] = 0x3000
+            elif change == "wrong_pa":
+                symbols["__exception_scratch"]["pa"] += 4096
+                symbols["__exception_scratch_end"]["pa"] += 4096
+            elif change == "unreadable_load":
+                parsed["segments"][0]["flags"] = 2
+            elif change == "overlapping_load":
+                parsed["segments"].append(dict(parsed["segments"][0]))
+            elif change == "misaligned_stop":
+                symbols["CYXIA_STOP_EVIDENCE"]["pa"] += 1
+            else:
+                symbols["CYXIA_STOP_EVIDENCE"]["size"] = 56
+            with self.subTest(change=change), patch.object(
+                    fixture, "symbol", side_effect=lambda raw, name, loads: symbols[name]):
+                locations, errors = fixture.terminal_report_locations(b"", parsed)
+                self.assertTrue(errors)
+                if change in ("short_scratch", "outside_load", "wrong_pa", "unreadable_load", "overlapping_load"):
+                    self.assertFalse(any(name.startswith("cpu_") for name in locations))
+                else:
+                    self.assertNotIn("stop", locations)
+
+    def test_fault_fields_and_stop_acks_remain_nonauthoritative_observations(self):
+        import verify_v020_panic_stop as stop_verifier
+        self.assertEqual(fixture.TERMINAL_SCRATCH_OFFSET, stop_verifier.SCRATCH_FATAL)
+        self.assertEqual(fixture.TERMINAL_STOP_MAGIC, stop_verifier.MAGIC)
+        self.assertEqual(len(fixture.TERMINAL_STOP_FIELDS), stop_verifier.HEADER)
+        self.assertEqual(len(fixture.TERMINAL_STOP_CPU_FIELDS), stop_verifier.ROW)
+        for cpu in range(4):
+            row = fixture.decode_terminal_fault(self.fault(cpu), cpu)
+            self.assertEqual(row["cpu"], cpu)
+            self.assertEqual(row["elr"], 0x40201234 + cpu * 4)
+            self.assertEqual(row["esr"], 0x96000046)
+            self.assertEqual(row["state_name"], "sealed")
+            self.assertFalse(row["authoritative"])
+            self.assertNotIn("status", row)
+        stop = fixture.decode_terminal_stop(self.stop())
+        self.assertEqual(stop["confirmed_mask"], 15)
+        self.assertEqual(stop["cpus"][3]["ack_token"], 0x101)
+        self.assertEqual(stop["uart"]["written"], 44)
+        self.assertFalse(stop["authoritative"])
+        self.assertNotIn("status", stop)
+
+    def test_empty_partial_or_unknown_records_do_not_become_success(self):
+        self.assertFalse(fixture.decode_terminal_fault(bytes(56), 0)["recorded"])
+        self.assertFalse(fixture.decode_terminal_stop(bytes(4096))["recorded"])
+        for raw in (bytes(55), bytes(57)):
+            with self.assertRaisesRegex(ValueError, "exception record"):
+                fixture.decode_terminal_fault(raw, 0)
+        for raw in (bytes(4095), bytes(4097), b"badmagic" + self.stop()[8:]):
+            with self.assertRaises(ValueError):
+                fixture.decode_terminal_stop(raw)
+
+    def test_capture_failures_are_per_record_and_keep_other_cpu_evidence(self):
+        parsed, symbols = self.layout()
+        with patch.object(fixture, "symbol", side_effect=lambda raw, name, loads: symbols[name]):
+            locations, _ = fixture.terminal_report_locations(b"", parsed)
+
+        def capture(name, location):
+            if name == "terminal-cpu-1.bin":
+                raise OSError("CPU1 readback unavailable")
+            if name == "terminal-cpu-2.bin":
+                return self.fault(2)[:-1]
+            return self.fault(location["cpu"]) if "cpu" in location else self.stop()
+
+        observations, errors, evidence = fixture.capture_terminal_reports(locations, capture)
+        self.assertEqual(set(observations), {"cpu_0", "cpu_3", "stop"})
+        self.assertEqual(set(errors), {"cpu_1", "cpu_2"})
+        self.assertEqual(evidence["cpu_2"]["bytes"], 55)
+        self.assertIn("incomplete", errors["cpu_2"])
+        for error in (OSError("unavailable"), ValueError("partial"),
+                      RuntimeError("QMP failure"), TimeoutError("deadline")):
+            with self.subTest(error=str(error)):
+                observed, failed, _ = fixture.capture_terminal_reports(locations,
+                    lambda name, location: (_ for _ in ()).throw(error))
+                self.assertEqual(observed, {})
+                self.assertEqual(set(failed), set(locations))
+
+
+class TerminalStackTests(unittest.TestCase):
+    """Bound stack reads to the exact normal stack of the recorded CPU."""
+
+    @staticmethod
+    def layout():
+        parsed, symbols = TerminalDiagnosticTests.layout()
+        load = parsed["segments"][0]
+        load["mem"] = 0x110000
+        va, pa = load["va"], load["pa"]
+        arena = "_ZN12cyxia_kernel3smp6STACKS17h0123456789abcdefE"
+        for name, offset, size in (("__stack_base", 0x10000, 0),
+                ("__stack_top", 0x50000, 0), ("SMP_STACK_TOPS", 0x9000, 8 * 8),
+                (arena, 0x70000, 8 * 0x11000),
+                ("__secondary_stacks_start", 0x100000, 0)):
+            symbols[name] = {"va": va + offset, "pa": pa + offset, "size": size}
+        return parsed, symbols, b"\0" + arena.encode("ascii") + b"\0"
+
+    def bounds(self):
+        parsed, symbols, raw = self.layout()
+        with patch.object(fixture, "symbol", side_effect=lambda raw, name, loads: symbols[name]):
+            bounds, errors = fixture.terminal_stack_bounds(raw, parsed)
+        self.assertEqual(errors, {})
+        return bounds
+
+    @staticmethod
+    def fault(cpu, sp, **changes):
+        return {"cpu": cpu, "state": 2, "kind": 16, "sp": sp, **changes}
+
+    def test_actual_secondary_static_and_declared_slot_count_select_each_cpu(self):
+        bounds = self.bounds()
+        parsed, symbols, _ = self.layout()
+        va = parsed["segments"][0]["va"]
+        self.assertEqual(set(bounds), {"cpu_0", "cpu_1", "cpu_2", "cpu_3"})
+        self.assertEqual(bounds["cpu_0"]["va"], symbols["__stack_base"]["va"])
+        self.assertEqual(bounds["cpu_0"]["size"], 0x40000)
+        for cpu in range(1, 4):
+            row = bounds["cpu_" + str(cpu)]
+            self.assertEqual(row["va"], va + 0x70000 + cpu * 0x11000 + 4096)
+            self.assertEqual(row["size"], 65536)
+            self.assertEqual(row["arena_slots"], 8)
+            self.assertNotEqual(row["va"], symbols["__secondary_stacks_start"]["va"])
+
+    def test_elf_bounds_mapping_permissions_and_arena_geometry_fail_closed(self):
+        for change in ("primary_short", "primary_wrong_pa", "arena_outside_load",
+                       "arena_unaligned", "bad_stride", "short_slot_count", "overlap", "readonly"):
+            parsed, symbols, raw = self.layout()
+            arena = next(name for name in symbols if "3smp6STACKS" in name)
+            if change == "primary_short":
+                for field in ("va", "pa"):
+                    symbols["__stack_top"][field] = symbols["__stack_base"][field] + 4096
+            elif change == "primary_wrong_pa":
+                symbols["__stack_base"]["pa"] += 4096
+                symbols["__stack_top"]["pa"] += 4096
+            elif change == "arena_outside_load":
+                parsed["segments"][0]["mem"] = 0x80000
+            elif change == "arena_unaligned":
+                symbols[arena]["va"] += 1
+                symbols[arena]["pa"] += 1
+            elif change == "bad_stride":
+                symbols[arena]["size"] -= 4096
+            elif change == "short_slot_count":
+                symbols["SMP_STACK_TOPS"]["size"] = 3 * 8
+            elif change == "overlap":
+                for field in ("va", "pa"):
+                    symbols[arena][field] = symbols["__stack_base"][field]
+            else:
+                parsed["segments"][0]["flags"] = 4
+            with self.subTest(change=change), patch.object(fixture, "symbol",
+                    side_effect=lambda raw, name, loads: symbols[name]):
+                bounds, errors = fixture.terminal_stack_bounds(raw, parsed)
+            self.assertTrue(errors)
+            if change.startswith("primary") or change == "readonly":
+                self.assertNotIn("cpu_0", bounds)
+            if not change.startswith("primary"):
+                self.assertFalse(any("cpu_" + str(cpu) in bounds for cpu in range(1, 4)))
+
+    def test_samples_are_bounded_and_truncate_at_the_exact_stack_end(self):
+        bounds = self.bounds()
+        observations = {"cpu_" + str(cpu): self.fault(cpu, bounds["cpu_" + str(cpu)]["va"] + 16)
+                        for cpu in (0, 1)}
+        row = bounds["cpu_3"]
+        observations["cpu_3"] = self.fault(3, row["va"] + row["size"] - 16)
+        reads = []
+
+        def capture(name, location):
+            reads.append((name, location))
+            return bytes(location["size"])
+
+        samples, errors = fixture.capture_terminal_stacks(observations, bounds, capture)
+        self.assertEqual(errors, {})
+        self.assertEqual([location["size"] for _, location in reads], [128, 128, 16])
+        self.assertEqual(samples["cpu_3"]["location"]["pa"], row["pa"] + row["size"] - 16)
+        for sample in samples.values():
+            self.assertFalse(sample["authoritative"])
+            self.assertTrue(sample["complete"])
+            self.assertEqual(sample["interpretation"], "RAW_STACK_BYTES_NOT_A_BACKTRACE")
+            self.assertNotIn("status", sample)
+            self.assertNotIn("backtrace", sample)
+
+    def test_outside_guard_emergency_other_cpu_and_unaligned_sp_never_read(self):
+        bounds = self.bounds()
+        row = bounds["cpu_2"]
+        emergency = bounds["cpu_0"]["va"] + bounds["cpu_0"]["size"] + 0x6000
+        for sp in (row["va"] - 16, row["va"] + row["size"], row["va"] + 1,
+                   bounds["cpu_3"]["va"], bounds["cpu_0"]["va"], emergency, -16):
+            with self.subTest(sp=sp):
+                capture = lambda *args: self.fail("out-of-range stack must not be read")
+                samples, errors = fixture.capture_terminal_stacks(
+                    {"cpu_2": self.fault(2, sp)}, bounds, capture)
+                self.assertEqual(samples, {})
+                self.assertIn("cpu_2", errors)
+        samples, errors = fixture.capture_terminal_stacks(
+            {"cpu_2": self.fault(3, row["va"])}, bounds,
+            lambda *args: self.fail("CPU identity mismatch must not be read"))
+        self.assertEqual(samples, {})
+        self.assertIn("cpu_2", errors)
+
+    def test_unsealed_exception_or_observer_records_do_not_authorize_stack_reads(self):
+        bounds = self.bounds()
+        for changes in ({"state": 0}, {"state": 1}, {"state": 3}, {"kind": 4}, {"kind": 0x90}):
+            with self.subTest(changes=changes):
+                result = fixture.capture_terminal_stacks(
+                    {"cpu_2": self.fault(2, bounds["cpu_2"]["va"], **changes)}, bounds,
+                    lambda *args: self.fail("unsealed/non-software record must not read normal stack"))
+                self.assertEqual(result, ({}, {}))
+
+    def test_partial_missing_or_failed_reads_are_diagnostics_only(self):
+        bounds = self.bounds()
+        observations = {"cpu_2": self.fault(2, bounds["cpu_2"]["va"])}
+        samples, errors = fixture.capture_terminal_stacks(observations, bounds,
+                                                         lambda name, location: bytes(127))
+        self.assertFalse(samples["cpu_2"]["complete"])
+        self.assertEqual(samples["cpu_2"]["bytes"], 127)
+        self.assertEqual(samples["cpu_2"]["sha256"], sha256(bytes(127)).hexdigest())
+        self.assertIn("partial", errors["cpu_2"])
+        for error in (OSError("unavailable"), TimeoutError("deadline"), RuntimeError("QMP failed")):
+            with self.subTest(error=str(error)):
+                samples, errors = fixture.capture_terminal_stacks(observations, bounds,
+                    lambda *args: (_ for _ in ()).throw(error))
+                self.assertEqual(samples, {})
+                self.assertEqual(errors, {"cpu_2": str(error)})
+        samples, errors = fixture.capture_terminal_stacks(observations, {},
+            lambda *args: self.fail("missing ELF bounds must not read a stack"))
+        self.assertEqual(samples, {})
+        self.assertIn("cpu_2", errors)
+
+
+class LinuxProcessTerminalRunTests(unittest.TestCase):
+    """Exercise the actual runner with synthetic UART and bounded QMP reads."""
+
+    def run_fixture(self, chunks, *, fail_terminal=False, missing_terminal=False,
+                    fail_report=False, exit_code=0, software_fault=False, fail_stack=False,
+                    budget_trace=None, fail_budget_trace=False, short_budget_trace=False,
+                    host_qmp_timing=None, timing_clock=None, fail_start=False,
+                    fail_shutdown=False, fail_stop=False, short_terminal=False,
+                    stopped_read_delay=0.0, initial_qmp_deadline=None,
+                    inline_response=None, inline_error=None, live_report=None,
+                    stopped_report=None, inline_delay=0.0):
+        if software_fault:
+            parsed, symbols, stack_name = TerminalStackTests.layout()
+        else:
+            parsed, symbols = TerminalDiagnosticTests.layout()
+            stack_name = b""
+        base = parsed["segments"][0]
+        if budget_trace is not None:
+            extent = len(budget_trace)
+            symbols[fixture.FAILURE_BUDGET_TRACE_SYMBOL] = {
+                "va": base["va"] + 0x9000, "pa": base["pa"] + 0x9000, "size": extent}
+            base["mem"] = max(base["mem"], 0x9000 + extent)
+        for name, offset, size in ((fixture.REPORT_SYMBOL, 0x100, 96),
+                ("V0303_LINUX_PROCESS_DIAGNOSTIC", 0x200, 72),
+                (fixture.UNMAP_DIAGNOSTIC_SYMBOL, 0x300, 320)):
+            symbols[name] = {"va": base["va"] + offset, "pa": base["pa"] + offset, "size": size}
+        report = LinuxProcessEvidenceTests().wire(exit_code=exit_code)
+        chunks = iter(chunks)
+        now, commands, attempts = [0.0], [], []
+        process = SimpleNamespace(returncode=None, poll=lambda: None)
+
+        class Qmp:
+            deadline = None
+            transcript = []
+            running = True
+
+            def receive(self, deadline):
+                return {"QMP": {}}
+
+            def execute(self, command, arguments=None):
+                name = (Path(arguments["filename"]).name
+                        if command == "pmemsave" else None)
+                attempts.append((command, name, self.deadline, now[0], self.running))
+                if self.deadline is not None and now[0] >= self.deadline:
+                    raise TimeoutError("QMP capture deadline")
+                commands.append((command, arguments))
+                if command == "stop" and fail_stop:
+                    raise OSError("synthetic stop failure")
+                if command in ("stop", "cont"):
+                    self.running = command == "cont"
+                if command == "ringbuf-read":
+                    return base64.b64encode(next(chunks, b"")).decode("ascii")
+                if command == "human-monitor-command":
+                    self_test.assertTrue(self.running,
+                        "inline read is restricted to the active small report")
+                    self_test.assertEqual(arguments, {
+                        "command-line": f"xp /96xb 0x{symbols[fixture.REPORT_SYMBOL]['pa']:016x}",
+                        "cpu-index": 0})
+                    ident = len(commands)
+                    self.transcript.append({"direction": "send", "message": {
+                        "execute": command, "arguments": arguments, "id": ident}})
+                    if inline_error is not None:
+                        self.transcript.append({"direction": "receive", "message": {
+                            "error": {"desc": str(inline_error)}, "id": ident}})
+                        raise inline_error
+                    now[0] += inline_delay
+                    raw = report if live_report is None else live_report
+                    text = self_test.inline_dump(raw, symbols[fixture.REPORT_SYMBOL]["pa"])
+                    if inline_response is not None:
+                        text = inline_response(text)
+                    self.transcript.append({"direction": "receive", "message": {
+                        "return": text, "id": ident}})
+                    return text
+                if command == "pmemsave":
+                    if not self.running and stopped_read_delay:
+                        remaining = (stopped_read_delay if self.deadline is None
+                                     else min(stopped_read_delay, self.deadline - now[0]))
+                        now[0] += remaining
+                        if self.deadline is not None and now[0] >= self.deadline:
+                            raise TimeoutError("QMP response timeout")
+                    if name == fixture.FAILURE_BUDGET_TRACE_FILE:
+                        self_test.assertFalse(self.running,
+                            "optional failure trace must only be read after QMP stop")
+                        if fail_budget_trace:
+                            raise OSError("optional budget trace unavailable")
+                    if fail_terminal and name.startswith("terminal-"):
+                        raise OSError("terminal readback unavailable")
+                    if fail_stack and name.startswith("terminal-stack-"):
+                        raise OSError("normal stack readback unavailable")
+                    if fail_report and name == "report.bin":
+                        raise ValueError("protected report capture unavailable")
+                    if arguments["val"] == symbols[fixture.REPORT_SYMBOL]["pa"]:
+                        raw = report if self.running or stopped_report is None else stopped_report
+                    elif name == fixture.FAILURE_BUDGET_TRACE_FILE:
+                        raw = budget_trace[:-8] if short_budget_trace else budget_trace
+                    elif name.startswith("terminal-cpu-"):
+                        cpu = int(name.removeprefix("terminal-cpu-").removesuffix(".bin"))
+                        self_test.assertEqual(arguments["val"],
+                            symbols["__exception_scratch"]["pa"] + cpu * 4096 + 400)
+                        raw = TerminalDiagnosticTests.fault(cpu)
+                        if software_fault and cpu == 2:
+                            values = list(struct.unpack("<7Q", raw))
+                            values[1] = 16
+                            values[2] = base["va"] + 0x70000 + 3 * 0x11000 - 16
+                            raw = struct.pack("<7Q", *values)
+                    elif name == "terminal-stop.bin":
+                        raw = TerminalDiagnosticTests.stop()
+                    else:
+                        raw = bytes(arguments["size"])
+                    if short_terminal and name == "terminal-cpu-0.bin":
+                        raw = raw[:-8]
+                    Path(arguments["filename"]).write_bytes(raw)
+                return {}
+
+        self_test = self
+        qmp = Qmp()
+        qmp.deadline = initial_qmp_deadline
+
+        def lookup(raw, name, loads):
+            if missing_terminal and name in ("__exception_scratch", "__exception_scratch_end", "CYXIA_STOP_EVIDENCE"):
+                raise ValueError("missing optional terminal symbol")
+            if name not in symbols:
+                raise ValueError("missing symbol " + name)
+            return symbols[name]
+
+        def shutdown(proc, connection):
+            commands.append(("shutdown", None))
+            if fail_shutdown:
+                raise OSError("synthetic shutdown failure")
+            proc.returncode = 0
+
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            input_dir = root / "fixture"
+            catalog = input_dir / "catalog"
+            catalog.mkdir(parents=True)
+            for name, raw in (("linux-process.elf", b"synthetic-linux"),
+                              ("linux-process.sig", b"synthetic-signature"),
+                              ("offline-config.bin", b"synthetic-config")):
+                (catalog / name).write_bytes(raw)
+            kernel, binary = root / "kernel", root / "qemu"
+            kernel.write_bytes(b"synthetic-linux synthetic-config" + stack_name)
+            binary.write_bytes(b"not an executable guest")
+            source = ROOT / "tools/fixtures/v0303-linux-process.S"
+            prepared = {"kind": "ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT",
+                "source_sha256": {str(source.relative_to(ROOT)): fixture.identity(source)["sha256"]},
+                "workload_contract": {"synthetic": True},
+                "outputs": {"catalog/" + name: fixture.identity(catalog / name)
+                            for name in ("linux-process.elf", "linux-process.sig", "offline-config.bin")}}
+            (input_dir / "prepare.json").write_text(json.dumps(prepared))
+            for target, replacement in (("decode", lambda raw: parsed),
+                    ("symbol", lookup), ("workload_contract", lambda raw, parsed: {"synthetic": True}),
+                    ("verify_signature", lambda *args: None)):
+                stack.enter_context(patch.object(fixture, target, side_effect=replacement))
+            stack.enter_context(patch.object(fixture.genesis, "verify_image", return_value={}))
+            stack.enter_context(patch.object(fixture.subprocess, "run", return_value=SimpleNamespace(returncode=0)))
+            stack.enter_context(patch.object(fixture.subprocess, "check_output", return_value="synthetic QEMU"))
+            stack.enter_context(patch.object(fixture.subprocess, "Popen", return_value=process,
+                side_effect=OSError("synthetic start failure") if fail_start else None))
+            stack.enter_context(patch("qmp_stdio.PipeTransport", return_value=SimpleNamespace(close=lambda: None)))
+            stack.enter_context(patch("run_qemu.Qmp", return_value=qmp))
+            stack.enter_context(patch("v020_production_qemu.qemu_args", return_value=["synthetic-qemu"]))
+            stack.enter_context(patch("v020_production_qemu.shutdown", side_effect=shutdown))
+            stack.enter_context(patch.object(fixture.time, "monotonic", side_effect=lambda: now[0]))
+            stack.enter_context(patch.object(fixture.time, "sleep", side_effect=lambda delay: now.__setitem__(0, now[0] + delay)))
+            if timing_clock is not None:
+                stack.enter_context(patch("qmp_host_timing.time.monotonic_ns", side_effect=timing_clock))
+            options = {} if host_qmp_timing is None else {"host_qmp_timing": host_qmp_timing}
+            try:
+                result = fixture.run(binary, kernel, input_dir, root / "capture", timeout=1, **options)
+            finally:
+                self.last_qmp_deadline = qmp.deadline
+                self.last_qmp_attempts = attempts
+                timing_path = root / "capture/qmp-host-timing.jsonl"
+                self.last_host_timing = timing_path.read_bytes() if timing_path.exists() else None
+                transcript_path = root / "capture/qmp.jsonl"
+                self.last_qmp_transcript = transcript_path.read_bytes() if transcript_path.exists() else None
+                self.last_report_files = {name: (root / "capture" / name).read_bytes()
+                    for name in ("report-latest.bin", "report.bin")
+                    if (root / "capture" / name).exists()}
+        return result, commands, now[0]
+
+    @staticmethod
+    def inline_dump(raw, address):
+        # Fixed QEMU 10.2.2 physical /96xb output: 12 eight-byte rows and CRLF.
+        return "".join(f"{address + offset:016x}:"
+                       + "".join(f" 0x{byte:02x}" for byte in raw[offset:offset + 8])
+                       + "\r\n" for offset in range(0, len(raw), 8))
+
+    def test_active_report_is_inline_but_stopped_oracle_keeps_exact_pmemsave(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, commands, _ = self.run_fixture([control], host_qmp_timing=True)
+        self.assertEqual(result["status"], "PASS")
+        inline = [args for command, args in commands if command == "human-monitor-command"]
+        self.assertEqual(len(inline), 1)
+        self.assertFalse(any(command == "pmemsave" and running
+                             for command, _, _, _, running in self.last_qmp_attempts))
+        self.assertEqual(self.last_report_files["report-latest.bin"],
+                         LinuxProcessEvidenceTests().wire())
+        self.assertEqual(self.last_report_files["report-latest.bin"],
+                         self.last_report_files["report.bin"])
+        stop = [command for command, _ in commands].index("stop")
+        self.assertTrue(all(command != "human-monitor-command" for command, _ in commands[stop:]))
+        stopped = [args for command, args in commands if command == "pmemsave"
+                   and Path(args["filename"]).name == "report.bin"]
+        self.assertEqual(len(stopped), 1)
+        self.assertEqual(stopped[0]["size"], 96)
+
+    def test_malformed_inline_response_fails_and_retains_raw_without_fallback(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        mutations = {
+            "empty": lambda text: "",
+            "short": lambda text: text[:-59],
+            "extra_line": lambda text: text + text[-59:],
+            "wrong_address": lambda text: "0000000040600108" + text[16:],
+            "duplicate_address": lambda text: text[:59] + text[:16] + text[75:],
+            "bad_byte": lambda text: text.replace("0x31", "0xgg", 1),
+            "extra_byte": lambda text: text.replace("\r\n", " 0x00\r\n", 1),
+            "no_final_crlf": lambda text: text[:-2],
+            "lf_only": lambda text: text.replace("\r\n", "\n"),
+            "trailer": lambda text: text + "Cannot access memory\r\n",
+            "same_length_garbage": lambda text: "!" + text[1:],
+            "non_ascii": lambda text: "Ｘ" + text[1:],
+            "not_text": lambda text: {"unexpected": text},
+            "null": lambda text: None,
+        }
+        for name, mutation in mutations.items():
+            with self.subTest(case=name):
+                result, commands, _ = self.run_fixture([control], inline_response=mutation)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn("inline protected report", result["error"])
+                self.assertNotIn("report-latest.bin", self.last_report_files)
+                self.assertEqual(self.last_report_files["report.bin"],
+                                 LinuxProcessEvidenceTests().wire())
+                self.assertEqual([command for command, _ in commands].count("stop"), 1)
+                self.assertNotIn("cont", [command for command, _ in commands])
+                self.assertFalse(any(command == "pmemsave" and running
+                                     for command, _, _, _, running in self.last_qmp_attempts))
+                transcript = [json.loads(row) for row in self.last_qmp_transcript.splitlines()]
+                returns = [row["message"]["return"] for row in transcript
+                           if row["direction"] == "receive" and "return" in row["message"]]
+                expected = mutation(self.inline_dump(LinuxProcessEvidenceTests().wire(), 0x40600100))
+                self.assertEqual(returns, [expected])
+
+    def test_inline_qmp_error_remains_primary_and_captures_stopped_diagnostics(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, commands, _ = self.run_fixture([control],
+            inline_error=RuntimeError("synthetic inline QMP error"), fail_report=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"], "synthetic inline QMP error")
+        self.assertEqual(result["terminal_failure_snapshot_error"],
+                         "protected report capture unavailable")
+        self.assertIn("terminal_observations", result)
+        self.assertNotIn("report-latest.bin", self.last_report_files)
+        self.assertEqual([name for name, _ in commands].count("stop"), 1)
+        self.assertNotIn("cont", [name for name, _ in commands])
+
+    def test_inline_retirement_cannot_override_stopped_identity_or_verdict(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        for changed, message in (({"task_id": 0x103}, "identity/state changed"),
+                                 ({"generation": 2}, "identity/state changed"),
+                                 ({"state": 3}, "identity/state changed"),
+                                 ({"exit_code": 125}, "kernel conservatively closed"),
+                                 ({"vm_live_pages": 1}, "retains VM obligations")):
+            with self.subTest(changed=changed):
+                result, commands, _ = self.run_fixture([control],
+                    stopped_report=LinuxProcessEvidenceTests().wire(**changed))
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn(message, result["error"])
+                self.assertIn("human-monitor-command", [name for name, _ in commands])
+                self.assertNotIn("cont", [name for name, _ in commands])
+
+    def test_inline_nonretired_report_keeps_original_deadline_and_no_early_stop(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, commands, elapsed = self.run_fixture([control],
+            live_report=LinuxProcessEvidenceTests().wire(state=3))
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"],
+            "protected Linux process did not retire before the capture deadline")
+        self.assertAlmostEqual(elapsed, 1.0)
+        names = [name for name, _ in commands]
+        self.assertEqual(names.count("human-monitor-command"), 20)
+        self.assertEqual(names.count("stop"), 1)
+        self.assertNotIn("cont", names)
+        self.assertFalse(any(command == "pmemsave" and running
+                             for command, _, _, _, running in self.last_qmp_attempts))
+        stopped = [attempt for attempt in self.last_qmp_attempts
+                   if attempt[0] == "pmemsave" and not attempt[4]]
+        self.assertEqual({attempt[2] for attempt in stopped}, {elapsed + 5.0})
+
+    def test_inline_read_finishing_after_deadline_cannot_become_success(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, commands, elapsed = self.run_fixture([control], inline_delay=1.25)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"],
+            "complete UART capture did not finish before the capture deadline")
+        self.assertEqual(elapsed, 1.25)
+        self.assertEqual([name for name, _ in commands].count("stop"), 1)
+        self.assertNotIn("cont", [name for name, _ in commands])
+        stopped = [attempt for attempt in self.last_qmp_attempts
+                   if attempt[0] == "pmemsave" and not attempt[4]]
+        self.assertEqual({attempt[2] for attempt in stopped}, {6.25})
+        self.assertIsNone(self.last_qmp_deadline)
+
+    def test_timeout_captures_stopped_diagnostics_with_one_shared_allowance(self):
+        for observed in (False, True):
+            for previous in (None, 90.0):
+                with self.subTest(host_qmp_timing=observed, previous=previous):
+                    result, commands, elapsed = self.run_fixture([], host_qmp_timing=observed,
+                        initial_qmp_deadline=previous)
+                    self.assertEqual(result["status"], "FAIL")
+                    self.assertEqual(result["error"],
+                        "protected Linux process did not retire before the capture deadline")
+                    self.assertEqual(set(result["terminal_observations"]),
+                        {"cpu_0", "cpu_1", "cpu_2", "cpu_3", "stop"})
+                    self.assertEqual(result["terminal_observation_capture_errors"], {})
+                    self.assertEqual([name for name, _ in commands].count("stop"), 1)
+                    self.assertNotIn("cont", [name for name, _ in commands])
+                    stopped = [attempt for attempt in self.last_qmp_attempts
+                               if attempt[0] == "pmemsave" and not attempt[4]]
+                    self.assertEqual(len(stopped), 8)
+                    self.assertEqual({attempt[2] for attempt in stopped}, {elapsed + 5.0})
+                    self.assertEqual(self.last_qmp_deadline, previous)
+
+    def test_timeout_diagnostics_cannot_renew_allowance_per_read(self):
+        result, commands, elapsed = self.run_fixture([], stopped_read_delay=1.0,
+            host_qmp_timing=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"],
+            "protected Linux process did not retire before the capture deadline")
+        stopped = [attempt for attempt in self.last_qmp_attempts
+                   if attempt[0] == "pmemsave" and not attempt[4]]
+        deadlines = {attempt[2] for attempt in stopped}
+        self.assertEqual(len(deadlines), 1)
+        self.assertNotIn(None, deadlines)
+        end = deadlines.pop()
+        self.assertAlmostEqual(end - stopped[0][3], 5.0)
+        self.assertAlmostEqual(elapsed, end)
+        self.assertEqual(set(result["terminal_observations"]), {"cpu_0"})
+        self.assertEqual(set(result["terminal_observation_capture_errors"]),
+            {"cpu_1", "cpu_2", "cpu_3", "stop"})
+        self.assertEqual([name for name, _ in commands].count("stop"), 1)
+        self.assertNotIn("cont", [name for name, _ in commands])
+        self.assertIsNone(self.last_qmp_deadline)
+
+    def test_timeout_remains_primary_when_stop_or_base_capture_fails(self):
+        for option, message in (("fail_stop", "synthetic stop failure"),
+                                ("fail_report", "protected report capture unavailable")):
+            with self.subTest(option=option):
+                result, commands, _ = self.run_fixture([], **{option: True})
+                self.assertEqual(result["status"], "FAIL")
+                self.assertEqual(result["error"],
+                    "protected Linux process did not retire before the capture deadline")
+                self.assertEqual(result["terminal_failure_snapshot_error"], message)
+                self.assertEqual([name for name, _ in commands].count("stop"), 1)
+                self.assertNotIn("cont", [name for name, _ in commands])
+                self.assertIsNone(self.last_qmp_deadline)
+
+    def test_timeout_retains_short_optional_terminal_bytes_without_accepting_them(self):
+        result, _, _ = self.run_fixture([], short_terminal=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"],
+            "protected Linux process did not retire before the capture deadline")
+        self.assertNotIn("cpu_0", result["terminal_observations"])
+        raw = TerminalDiagnosticTests.fault(0)[:-8]
+        self.assertEqual(result["terminal_raw_evidence"]["cpu_0"]["bytes"], len(raw))
+        self.assertEqual(result["terminal_raw_evidence"]["cpu_0"]["sha256"], sha256(raw).hexdigest())
+        self.assertEqual(result["terminal_observation_capture_errors"]["cpu_0"],
+            "incomplete terminal exception record")
+
+    def test_host_command_timing_is_opt_in_and_does_not_change_panic_or_commands(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        baseline, original_commands, original_elapsed = self.run_fixture([panic])
+        self.assertIsNone(self.last_host_timing)
+        original_transcript = self.last_qmp_transcript
+        observed, commands, elapsed = self.run_fixture([panic], host_qmp_timing=True)
+        self.assertEqual(observed["status"], baseline["status"])
+        self.assertEqual(observed["error"], baseline["error"])
+        self.assertEqual(elapsed, original_elapsed)
+        self.assertEqual([name for name, _ in commands], [name for name, _ in original_commands])
+        self.assertEqual(self.last_qmp_transcript, original_transcript)
+        self.assertIsNotNone(self.last_host_timing)
+        self.assertFalse(observed["host_qmp_timing_observation"]["authoritative"])
+
+    def test_host_clock_failure_does_not_change_valid_retirement(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, _, _ = self.run_fixture([control], host_qmp_timing=True,
+            timing_clock=OSError("unavailable host clock"))
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["host_qmp_timing_observation"]["observer_error"], "clock-unavailable")
+        self.assertIsNotNone(self.last_host_timing)
+
+    def test_host_observations_flush_on_early_setup_and_shutdown_failure(self):
+        result, _, _ = self.run_fixture([], host_qmp_timing=True, fail_start=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"], "synthetic start failure")
+        self.assertEqual(result["host_qmp_timing_observation"]["recorded"], 0)
+        self.assertIsNotNone(self.last_host_timing)
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        with self.assertRaisesRegex(OSError, "synthetic shutdown failure"):
+            self.run_fixture([panic], host_qmp_timing=True, fail_shutdown=True)
+        self.assertIsNotNone(self.last_host_timing)
+        observations = [json.loads(line) for line in self.last_host_timing.splitlines()]
+        self.assertGreater(observations[-1]["recorded"], 0)
+
+    def test_panic_stops_immediately_and_captures_the_actual_cpu_slots(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP g=1 o=2 a=f u=0\n")
+        result, commands, elapsed = self.run_fixture([panic])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("PANIC_STOP", result["error"])
+        self.assertEqual(result["terminal_failure"]["phase"], "before_linux_retirement")
+        self.assertEqual(result["terminal_observations"]["cpu_2"]["elr"], 0x4020123C)
+        self.assertEqual(result["terminal_observations"]["stop"]["confirmed_mask"], 15)
+        self.assertEqual(elapsed, 0)
+        self.assertNotIn("cont", [command for command, _ in commands])
+
+    def test_panic_before_success_or_in_final_drain_rejects_a_valid_protected_report(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP g=1 o=0 a=f u=0\n", seq=2)
+        for chunks, phase in (([control, b"", panic], "before_success"),
+                              ([control, b"", b"", panic], "final_capture"),
+                              ([control, b"", b"", panic[:-2]], "final_capture")):
+            with self.subTest(phase=phase, truncated=chunks[-1] != panic):
+                result, commands, _ = self.run_fixture(chunks)
+                self.assertEqual(result["report"]["status"], "PASS")
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn("PANIC_STOP", result["error"])
+                self.assertEqual(result["terminal_failure"]["phase"], phase)
+                self.assertEqual(result["terminal_failure"]["validated_uart_frame"], chunks[-1] == panic)
+                self.assertIn("terminal_observations", result)
+                self.assertEqual(commands[-1][0], "shutdown")
+
+    def test_truncated_panic_frame_never_enters_crc_completion_retry(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        for prefix, sequence in (([], 1), ([control], 2)):
+            partial = LinuxProcessCaptureTests.frame(b"PANIC_STOP g=1 o=2 a=f u=0\n", seq=sequence)[:-2]
+            with self.subTest(during_freeze=bool(prefix)):
+                result, commands, elapsed = self.run_fixture([*prefix, partial])
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn("PANIC_STOP", result["error"])
+                self.assertFalse(result["terminal_failure"]["validated_uart_frame"])
+                self.assertGreater(result["transport"]["pending_bytes"], 0)
+                self.assertEqual(elapsed, 0)
+                self.assertNotIn("cont", [command for command, _ in commands])
+
+    def test_failed_protected_capture_does_not_hide_panic_or_terminal_records(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        result, _, _ = self.run_fixture([panic], fail_report=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("PANIC_STOP", result["error"])
+        self.assertIn("protected report", result["terminal_failure_snapshot_error"])
+        self.assertEqual(set(result["terminal_observations"]), {"cpu_0", "cpu_1", "cpu_2", "cpu_3", "stop"})
+
+    def test_diagnostic_failure_cannot_replace_original_protected_failure(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, _, _ = self.run_fixture([control], fail_terminal=True, exit_code=125)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("kernel conservatively closed", result["error"])
+        self.assertEqual(len(result["terminal_observation_capture_errors"]), 5)
+        self.assertEqual(result["terminal_observations"], {})
+
+    def test_missing_optional_terminal_symbols_do_not_add_a_success_gate(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, _, _ = self.run_fixture([control], missing_terminal=True)
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(set(result["terminal_observation_capture_errors"]), {"exception_scratch", "stop"})
+        self.assertNotIn("terminal_failure", result)
+
+    def test_software_panic_samples_only_its_normal_stack_and_preserves_failure(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        result, commands, _ = self.run_fixture([panic], software_fault=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("PANIC_STOP", result["error"])
+        self.assertEqual(set(result["terminal_stack_samples"]), {"cpu_2"})
+        self.assertEqual(result["terminal_stack_samples"]["cpu_2"]["bytes"], 16)
+        reads = [args for command, args in commands if command == "pmemsave"
+                 and "terminal-stack-" in args["filename"]]
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(reads[0]["size"], 16)
+
+    def test_failed_software_stack_read_does_not_replace_panic_failure(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        result, _, _ = self.run_fixture([panic], software_fault=True, fail_stack=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("PANIC_STOP", result["error"])
+        self.assertEqual(result["terminal_stack_samples"], {})
+        self.assertEqual(result["terminal_stack_capture_errors"],
+                         {"cpu_2": "normal stack readback unavailable"})
+
+    def test_failure_retains_unsealed_budget_trace_at_exact_linked_extent(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        for extent in (4096, 266240):
+            # No valid seal/header: these raw bytes are diagnostic only.
+            raw = bytes(extent - 8) + struct.pack("<Q", 10289203840)
+            with self.subTest(extent=extent):
+                result, commands, elapsed = self.run_fixture([panic], budget_trace=raw)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn("PANIC_STOP", result["error"])
+                observation = result["failure_budget_trace"]
+                self.assertEqual(observation["bytes"], extent)
+                self.assertEqual(observation["sha256"], sha256(raw).hexdigest())
+                self.assertTrue(observation["complete"])
+                self.assertFalse(observation["authoritative"])
+                self.assertNotIn("status", observation)
+                self.assertEqual(result["failure_budget_trace_capture_errors"], {})
+                reads = [args for command, args in commands if command == "pmemsave"
+                         and Path(args["filename"]).name == fixture.FAILURE_BUDGET_TRACE_FILE]
+                self.assertEqual(len(reads), 1)
+                self.assertEqual(reads[0]["val"], observation["location"]["pa"])
+                self.assertEqual(reads[0]["size"], extent)
+                self.assertEqual(elapsed, 0)
+                self.assertNotIn("cont", [command for command, _ in commands])
+
+    def test_failure_budget_trace_absence_read_failure_and_short_read_preserve_failure(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        for options, message in (({}, "missing symbol"),
+                ({"budget_trace": bytes(4096), "fail_budget_trace": True}, "unavailable"),
+                ({"budget_trace": bytes(4096), "short_budget_trace": True}, "partial")):
+            with self.subTest(options=tuple(options)):
+                result, _, _ = self.run_fixture([panic], **options)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn("PANIC_STOP", result["error"])
+                self.assertIn(message, result["failure_budget_trace_capture_errors"]["cpu0-budget-trace"])
+                self.assertEqual(set(result["terminal_observations"]),
+                                 {"cpu_0", "cpu_1", "cpu_2", "cpu_3", "stop"})
+                if options.get("short_budget_trace"):
+                    observation = result["failure_budget_trace"]
+                    self.assertFalse(observation["complete"])
+                    self.assertEqual(observation["bytes"], 4088)
+                    self.assertEqual(observation["sha256"], sha256(bytes(4088)).hexdigest())
+
+    def test_success_does_not_resolve_or_capture_optional_failure_budget_trace(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        with patch.object(fixture, "capture_failure_budget_trace",
+                          side_effect=AssertionError("success must not capture failure evidence")):
+            result, commands, _ = self.run_fixture([control], budget_trace=bytes(4096))
+        self.assertEqual(result["status"], "PASS")
+        self.assertNotIn("failure_budget_trace", result)
+        self.assertFalse(any(command == "pmemsave"
+            and Path(args["filename"]).name == fixture.FAILURE_BUDGET_TRACE_FILE
+            for command, args in commands))
+
+
+class InlinePhysicalReportTests(unittest.TestCase):
+    def test_invalid_address_or_extent_never_interpolates_or_sends_hmp(self):
+        def forbidden(*args):
+            self.fail("invalid report location reached QMP")
+        qmp = SimpleNamespace(execute=forbidden)
+        for pa in (-1, True, 1.5, "0x40600100; quit", None,
+                   (1 << 64) - 95, 1 << 64):
+            with self.subTest(pa=pa), self.assertRaisesRegex(
+                    ValueError, "inline protected report physical address"):
+                fixture.read_active_report(qmp, {"pa": pa, "size": 96})
+        for size in (0, 8, 95, 97, 4096, True, "96", 96.0, None):
+            with self.subTest(size=size), self.assertRaisesRegex(
+                    ValueError, "inline protected report extent"):
+                fixture.read_active_report(qmp, {"pa": 0x40600100, "size": size})
+
+    def test_actual_qmp_transport_retains_exact_reply_and_fixed_command(self):
+        from run_qemu import Qmp
+        for address in (0, 0x40600100, (1 << 64) - 96):
+            raw = bytes((index * 37 + 19) & 255 for index in range(96))
+            valid = LinuxProcessTerminalRunTests.inline_dump(raw, address)
+            for malformed in (False, True):
+                with self.subTest(address=address, malformed=malformed):
+                    response = valid[:-2] if malformed else valid
+                    wire = json.dumps({"return": response, "id": 1}).encode("ascii") + b"\n"
+                    reads = iter((wire[:17], wire[17:65], wire[65:]))
+                    writes = []
+                    sock = SimpleNamespace(settimeout=lambda seconds: None,
+                        sendall=writes.append, recv=lambda count: next(reads))
+                    qmp = Qmp(sock)
+                    if malformed:
+                        with self.assertRaisesRegex(ValueError, "inline protected report"):
+                            fixture.read_active_report(qmp, {"pa": address, "size": 96})
+                    else:
+                        self.assertEqual(fixture.read_active_report(qmp,
+                            {"pa": address, "size": 96}), raw)
+                    self.assertEqual([json.loads(wire) for wire in writes], [{
+                        "execute": "human-monitor-command", "id": 1,
+                        "arguments": {"command-line": f"xp /96xb 0x{address:016x}",
+                                      "cpu-index": 0}}])
+                    self.assertEqual(qmp.transcript[-1], {"direction": "receive",
+                        "message": {"return": response, "id": 1}})
+                    self.assertTrue(all(set(row) == {"direction", "message"}
+                                        for row in qmp.transcript))
+                    self.assertIsNone(qmp.deadline)
+
+
+class FailureBudgetTraceBoundsTests(unittest.TestCase):
+    def test_invalid_linked_extent_or_mapping_never_reaches_qmp(self):
+        for change in ("zero", "over_limit", "partial_page", "unaligned_va",
+                       "unaligned_pa", "outside_load", "wrong_pa", "unreadable", "ambiguous"):
+            with self.subTest(change=change):
+                parsed, _ = TerminalDiagnosticTests.layout()
+                load = parsed["segments"][0]
+                location = {"va": load["va"] + 0x9000,
+                            "pa": load["pa"] + 0x9000, "size": 4096}
+                if change == "zero":
+                    location["size"] = 0
+                elif change == "over_limit":
+                    location["size"] = fixture.FAILURE_BUDGET_TRACE_MAX_BYTES + 4096
+                elif change == "partial_page":
+                    location["size"] = 4097
+                elif change == "unaligned_va":
+                    location["va"] += 1
+                elif change == "unaligned_pa":
+                    location["pa"] += 1
+                elif change == "outside_load":
+                    location["va"] = load["va"] + load["mem"]
+                elif change == "wrong_pa":
+                    location["pa"] += 4096
+                elif change == "unreadable":
+                    load["flags"] = 2
+                else:
+                    parsed["segments"].append(dict(load))
+                with patch.object(fixture, "symbol", return_value=location):
+                    evidence, errors = fixture.capture_failure_budget_trace(b"exact-kernel", parsed,
+                        lambda *args: self.fail("invalid optional extent must not read guest memory"))
+                self.assertEqual(evidence, {})
+                self.assertIn("cpu0-budget-trace", errors)
 
 
 if __name__ == "__main__":

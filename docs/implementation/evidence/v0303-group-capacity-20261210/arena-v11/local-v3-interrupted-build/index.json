@@ -1,0 +1,126 @@
+{
+  "source_directory": "/tmp/cyxiaos-arena-guest-v3",
+  "files": [
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/build-environment.json",
+      "relative_path": "build-environment.json",
+      "bytes": 972,
+      "sha256": "09d1fc88f7bf2ca335bbfd41dfa04bafddb957b7954a3e9d5d14d48cfbd2cdcb",
+      "stored": "local-v3-interrupted-build/build-environment.json.gz",
+      "stored_bytes": 389,
+      "stored_sha256": "9136351a712097df13077b31f251cf7c783bd32409b82798767421a9c0133836",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/git-status-before.txt",
+      "relative_path": "git-status-before.txt",
+      "bytes": 8897,
+      "sha256": "77c058774ec8e7642c99349a5097aa5080ae44f27eaa68a80bc1e585d82688b0",
+      "stored": "local-v3-interrupted-build/git-status-before.txt.gz",
+      "stored_bytes": 1256,
+      "stored_sha256": "6879892901760a3cc0ba5f340dab7f746a7e22cc71d16e79ebd2703b30526203",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/interruption.json",
+      "relative_path": "interruption.json",
+      "bytes": 411,
+      "sha256": "6ef021158097b9d7be541fa5200f0c46b22b1a8a606411bc9d8cd4df03aa94f5",
+      "stored": "local-v3-interrupted-build/interruption.json.gz",
+      "stored_bytes": 295,
+      "stored_sha256": "d22ea293de627402b7cd1b89b54be2c7aa60868a2c863f4088dec1377daaade1",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/manual-runner.py",
+      "relative_path": "manual-runner.py",
+      "bytes": 11147,
+      "sha256": "a8bff9d80d9bd704f1e215d427815dad6164593bba961ffd231984cacf5a6b6a",
+      "stored": "local-v3-interrupted-build/manual-runner.py.gz",
+      "stored_bytes": 3879,
+      "stored_sha256": "887b4b73250f28571e190671ae08e81aa59dcb485287a8ca8443b1cfabbcf241",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/prepare.json",
+      "relative_path": "prepare.json",
+      "bytes": 11098,
+      "sha256": "ab97ed57dec881bcf9bae706061961c7f06e4632d515c2c4f0549aafc3a311c1",
+      "stored": "local-v3-interrupted-build/prepare.json.gz",
+      "stored_bytes": 3906,
+      "stored_sha256": "6a6294d0aa8a5677236e14f56cb007237e2c29e4b2e8df4beb8a7027fc7739ca",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/prepare.jsonl",
+      "relative_path": "prepare.jsonl",
+      "bytes": 11098,
+      "sha256": "ab97ed57dec881bcf9bae706061961c7f06e4632d515c2c4f0549aafc3a311c1",
+      "stored": "local-v3-interrupted-build/prepare.jsonl.gz",
+      "stored_bytes": 3906,
+      "stored_sha256": "6a6294d0aa8a5677236e14f56cb007237e2c29e4b2e8df4beb8a7027fc7739ca",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/prepare.log",
+      "relative_path": "prepare.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored": "local-v3-interrupted-build/prepare.log.gz",
+      "stored_bytes": 20,
+      "stored_sha256": "ac73670af3abed54ac6fb4695131f4099be9fbe39d6076c5d0264a6bbdae9d83",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/source-inputs-before.json",
+      "relative_path": "source-inputs-before.json",
+      "bytes": 923199,
+      "sha256": "9916bbbb67a726ad1194d4a3c8f5fd531c7e0c367ded53c339bf7e0ab77a94e4",
+      "stored": "local-v3-interrupted-build/source-inputs-before.json.gz",
+      "stored_bytes": 197675,
+      "stored_sha256": "df91826656021d12aaf4f392ea4040220f5953e7ed400c9121f775d41d238570",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/summary.json",
+      "relative_path": "summary.json",
+      "bytes": 4163,
+      "sha256": "22214e25a05c7146f551c4b5e77fc230bfb6dfe8f41b92ac892eeb6ce6612f0d",
+      "stored": "local-v3-interrupted-build/summary.json.gz",
+      "stored_bytes": 1619,
+      "stored_sha256": "02b8da8f0234652a672d498594d60f091ff3cf4829594e87a0c551790664e8fb",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/tracked-source-before.patch",
+      "relative_path": "tracked-source-before.patch",
+      "bytes": 794157,
+      "sha256": "700619e7c958953ba6900dedcdc4fe6b758efbc20e2ca1af15797a9cab22d4f2",
+      "stored": "local-v3-interrupted-build/tracked-source-before.patch.gz",
+      "stored_bytes": 166527,
+      "stored_sha256": "03abac41bfd6b887b5fc76af82cddd549ea7939fa8eb60025eeba9677ea2c25e",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/unsigned-build.jsonl",
+      "relative_path": "unsigned-build.jsonl",
+      "bytes": 29841,
+      "sha256": "1b7a10febbafa4c110e77fe58d469ab2e68437c5c3bd255744744e1a695fa77a",
+      "stored": "local-v3-interrupted-build/unsigned-build.jsonl.gz",
+      "stored_bytes": 2739,
+      "stored_sha256": "b41a99342c60c116bcedd23afd344fbf163e65f81b2a848c8b3969ad67ceaca5",
+      "compression": "gzip_lossless"
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-guest-v3/unsigned-build.log",
+      "relative_path": "unsigned-build.log",
+      "bytes": 21131,
+      "sha256": "d006403cf63f4f6d2104c662a0e0b59afe404cc857b6f2ea95d00d591e444b91",
+      "stored": "local-v3-interrupted-build/unsigned-build.log.gz",
+      "stored_bytes": 3780,
+      "stored_sha256": "0956ea40ea883b6151fd4763ccd41aebadd474cebdb2d49112b466aa551beea0",
+      "compression": "gzip_lossless"
+    }
+  ],
+  "evidence_status": "historical_source_snapshot_not_latest_guest_qualification"
+}

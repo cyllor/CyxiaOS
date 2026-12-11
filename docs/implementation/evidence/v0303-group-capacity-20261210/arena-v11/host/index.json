@@ -1,0 +1,398 @@
+{
+  "files": [
+    {
+      "source": "/tmp/arena-exit-tests.log",
+      "stored": "host/arena-exit-tests.log.gz",
+      "raw_sha256": "3e740ba100fb66e4f0bed534f1172d263dfd742bf99fa626d991c8195392d864",
+      "raw_bytes": 98,
+      "stored_sha256": "253f7bbed344cde4e53fdaf15797b274a6f05c027992ec1b8a5bcab0889f7e35",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/arena-fixture-tests2.log",
+      "stored": "host/arena-fixture-tests2.log.gz",
+      "raw_sha256": "788f570549d37304954576b12c77084a7ebc157db162955e6c4438990485a813",
+      "raw_bytes": 106,
+      "stored_sha256": "3f22173d2da2073e874e6ec863111c0390def79e42086bf12f17b95513b1a319",
+      "reported_python_tests": [
+        "8"
+      ]
+    },
+    {
+      "source": "/tmp/arena-owned-postfmt.log",
+      "stored": "host/arena-owned-postfmt.log.gz",
+      "raw_sha256": "ffa43206e3ca37113148cee8fa947aaef0126433b9a1769ffd13200e0b606a48",
+      "raw_bytes": 111,
+      "stored_sha256": "e05be8c22c6cc99ad6567c47ca0a629ddd7a147420a6eb1a22c3b938229515cc",
+      "reported_python_tests": [
+        "12"
+      ]
+    },
+    {
+      "source": "/tmp/arena-retired-domain-tests.log",
+      "stored": "host/arena-retired-domain-tests.log.gz",
+      "raw_sha256": "abc7ed0f2f9bff313a4c9e607c0b69b07c0e2a4b0ae35ba2ec4d65af9368a32d",
+      "raw_bytes": 98,
+      "stored_sha256": "dc11cb6c5ea46523523669415201b0e995a718232ea54cc82ef26fd153a47628",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/arena-retired-tests.log",
+      "stored": "host/arena-retired-tests.log.gz",
+      "raw_sha256": "c2059e18f9af3736508280198afb86b884c36841a7f5023250c9c360fc5b436f",
+      "raw_bytes": 98,
+      "stored_sha256": "ccfef3dd04165918fc72741ba84ded2f65a201e3b5c2fd9be107ac133300fdad",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-bindings-confirmed.log",
+      "stored": "host/cyx-arena-bindings-confirmed.log.gz",
+      "raw_sha256": "97e2c7b55322e841abb63a7d74fd146e0c659a34898f59c1443f8893f3598461",
+      "raw_bytes": 61246,
+      "stored_sha256": "f0870a6aa73c8eac78650e42588d772742101e00cd0758b02b079fd0a5291cd7",
+      "reported_python_tests": [
+        "126"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-bindings-confirmed2.log",
+      "stored": "host/cyx-arena-bindings-confirmed2.log.gz",
+      "raw_sha256": "7234c6855dca14ae5d5da538e5eab2f5086bdc29d4a593f4186248369f88a95d",
+      "raw_bytes": 31051,
+      "stored_sha256": "a5718cec7ac2a5f0244f51e6499eb8bc8e2153aa30f8f93770ca3cdbb85d4720",
+      "reported_python_tests": [
+        "126"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-bindings-final.log",
+      "stored": "host/cyx-arena-bindings-final.log.gz",
+      "raw_sha256": "d8a84b1565fc4ab2356a756fa8eb94c8206fe97ba15ead36718dd883274632e0",
+      "raw_bytes": 20214,
+      "stored_sha256": "0c303c29b24edc85818cb5fb138000d1110658a634bc783c57516b44dd137cd0",
+      "reported_python_tests": [
+        "127"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-boot-final.log",
+      "stored": "host/cyx-arena-boot-final.log.gz",
+      "raw_sha256": "98644414a326b81af4494beff43ca7a67c2239e8d0d96432ef787dade45e393a",
+      "raw_bytes": 1049,
+      "stored_sha256": "f01ba85962c722fbf8e0225fd15abc360f678618fed1efdc28e207cf935c2eca",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-check-initial.log",
+      "stored": "host/cyx-arena-check-initial.log.gz",
+      "raw_sha256": "05fdeafd372561b9a1ca5c5fa34530d15e63e3ef4eb893410f6aa658a2c76de7",
+      "raw_bytes": 27618,
+      "stored_sha256": "2a9f20e0bb33d6b61099b5460c4d98e77ae4d54224e5a82095d8fb1ee39c0c7d",
+      "reported_python_tests": []
+    },
+    {
+      "source": "/tmp/cyx-arena-check-step2.log",
+      "stored": "host/cyx-arena-check-step2.log.gz",
+      "raw_sha256": "e39f5c3de68f1bd1047e8285c715f1e84dd30ae565feea6bb959aa04e46e1c21",
+      "raw_bytes": 67335,
+      "stored_sha256": "aa20f1291e82901ecea6de99383cf48f22b38de4eced25bf1eef9e05e80f2b7b",
+      "reported_python_tests": []
+    },
+    {
+      "source": "/tmp/cyx-arena-check-step3.log",
+      "stored": "host/cyx-arena-check-step3.log.gz",
+      "raw_sha256": "e25e27645521d6cae46b3e8ac337e93983b604210a125466c38e90a54088e646",
+      "raw_bytes": 18434,
+      "stored_sha256": "0ded43d4dd79064629f6c27efc38c847b1cc6ffce715fdea44a625de11aba942",
+      "reported_python_tests": []
+    },
+    {
+      "source": "/tmp/cyx-arena-ci-oracles-1.log",
+      "stored": "host/cyx-arena-ci-oracles-1.log.gz",
+      "raw_sha256": "d02c7279dc544a8b90bb9bbb352751245c67aedfddb24660520cdaf26d81516f",
+      "raw_bytes": 19340,
+      "stored_sha256": "2c1ed1b98b5c60a7f8ca9ca79bfd8ade94c57c99495b45cd40bad28fb0689d6d",
+      "reported_python_tests": [
+        "94"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-final-fmt.log",
+      "stored": "host/cyx-arena-final-fmt.log.gz",
+      "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_bytes": 0,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "reported_python_tests": []
+    },
+    {
+      "source": "/tmp/cyx-arena-final2-fmt.log",
+      "stored": "host/cyx-arena-final2-fmt.log.gz",
+      "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_bytes": 0,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "reported_python_tests": []
+    },
+    {
+      "source": "/tmp/cyx-arena-parallel-host-1.log",
+      "stored": "host/cyx-arena-parallel-host-1.log.gz",
+      "raw_sha256": "d18e496e64c7f9b7668e0c7c12122dee19a17e3ea24dbb42512d3a9d6ea0ae69",
+      "raw_bytes": 20228,
+      "stored_sha256": "a447909755d0ce517c39418c306811bc9c1c183a847cd1f7de677b4d98eda8c3",
+      "reported_python_tests": [
+        "6"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-parallel-host-2.log",
+      "stored": "host/cyx-arena-parallel-host-2.log.gz",
+      "raw_sha256": "137911771041893b9bf13806416f3299a04f7177be6d2358292903373bd41b90",
+      "raw_bytes": 68044,
+      "stored_sha256": "0ebc987643bb5e280d5040a23b659800ee05b15496770fb6914406afa89464fe",
+      "reported_python_tests": [
+        "11"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-parallel-host-3.log",
+      "stored": "host/cyx-arena-parallel-host-3.log.gz",
+      "raw_sha256": "221f7ab01abde9c2d384d530cb3aecf7d528fada5b2adf0a78eea650564299b8",
+      "raw_bytes": 1391,
+      "stored_sha256": "72ab18894caddb86b0342d076bb37226d3cb77fdd4877c425f67b89ec979124e",
+      "reported_python_tests": [
+        "7"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-prepared-abort-1.log",
+      "stored": "host/cyx-arena-prepared-abort-1.log.gz",
+      "raw_sha256": "fbebe7f6fce0b96b8edb7cffa3d548b82a64273e423016f5e4db055fc0f1eeea",
+      "raw_bytes": 1064,
+      "stored_sha256": "0bc8cb289f82abdbbdf3ffd84a524e7b551b776f238cfdf83b352d13d7672b4e",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-prepared-abort-final.log",
+      "stored": "host/cyx-arena-prepared-abort-final.log.gz",
+      "raw_sha256": "a3472072c6bfeb504cdc673fb411acc406f7b1e6aa49901e9b7432b2dbaf3680",
+      "raw_bytes": 1284,
+      "stored_sha256": "2aad3c665ebf31b492e205685204fb64325f00ec313e37e57bfda80f5cb1323d",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-related-host-1.log",
+      "stored": "host/cyx-arena-related-host-1.log.gz",
+      "raw_sha256": "02ae839033dc7ae43659b02ce4c581c5212d597a759b9ee13cdd23e3279375b0",
+      "raw_bytes": 27950,
+      "stored_sha256": "f5cd6936132aac8ab26003a0dc8e50a49b5e91d5482ab02f583254a508a901eb",
+      "reported_python_tests": [
+        "9"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-related-host-2.log",
+      "stored": "host/cyx-arena-related-host-2.log.gz",
+      "raw_sha256": "e1636d38233f3c57af8b86157e40ef624b3c221d0952c73efd88cfcdb6a82326",
+      "raw_bytes": 618,
+      "stored_sha256": "85d4103d9c79c2b5aa32a50d9f4597d8f6f7a5c23ff8a7daf807d32f24aa644d",
+      "reported_python_tests": [
+        "3"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-root-final.log",
+      "stored": "host/cyx-arena-root-final.log.gz",
+      "raw_sha256": "9353915a90fb8796ce21dadb4f64f7ef95faf0ed070f5a87ae8195030e417885",
+      "raw_bytes": 7791,
+      "stored_sha256": "6cd388edb48da7fbb02f1ea6ca9bbee654b3d26097ab90493cee7c93498b5447",
+      "reported_python_tests": [
+        "17",
+        "2"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-root-pin-final.log",
+      "stored": "host/cyx-arena-root-pin-final.log.gz",
+      "raw_sha256": "c042450a9a7a1898913877d4e9f0759435b826921a36da61fa8021423685d2f2",
+      "raw_bytes": 3796,
+      "stored_sha256": "ed5480e288cf1a2081ec34eb216b2e047118dccb6f3046dbba68a9363889b911",
+      "reported_python_tests": [
+        "2"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-sdk-gate.log",
+      "stored": "host/cyx-arena-sdk-gate.log.gz",
+      "raw_sha256": "80c94fb10b240f9f77ae3cd514ae4a2d826563661a8f50ac5bbec47b6eda0e15",
+      "raw_bytes": 7322,
+      "stored_sha256": "0200ac3fcc8e3c5f99bf21392afc9081dcd99e7fe16649a22ff2903b6fa99d2f",
+      "reported_python_tests": [
+        "44"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-sparse-design-materialized.json",
+      "stored": "host/cyx-arena-sparse-design-materialized.json.gz",
+      "raw_sha256": "0c2dc30db59856b055e0968d020f2a111a96e43301ff0136ee13cdd3b6c191bf",
+      "raw_bytes": 635,
+      "stored_sha256": "426272dcfd291882e8db28694432d50f386f92e07d20ec0079bafb5e41b20542"
+    },
+    {
+      "source": "/tmp/cyx-arena-staged-registration.log",
+      "stored": "host/cyx-arena-staged-registration.log.gz",
+      "raw_sha256": "78690f82a4bcdf5d39a001017a556f4678d6f99ea32edeea8a184d77dadae427",
+      "raw_bytes": 259,
+      "stored_sha256": "6dd5d701061fec0cbddbd47629fd385f2c675e6abe26317ccbe963f35e44bb61",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-wait-adaptation-1.log",
+      "stored": "host/cyx-arena-wait-adaptation-1.log.gz",
+      "raw_sha256": "79bed51d5cfbb6f4387c6c3d2e50bad78c0f722999f022c7a15e4c1ee57195b6",
+      "raw_bytes": 2917,
+      "stored_sha256": "c95c7acc669b2651bf07ceab5ae8a5e4252622da4a21a1e72d5473411603f686",
+      "reported_python_tests": [
+        "2"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-workflow-host-command.json",
+      "stored": "host/cyx-arena-workflow-host-command.json.gz",
+      "raw_sha256": "eccc15dc081779700132061bead9e2c95c292e21f466add461c78daca2916e6f",
+      "raw_bytes": 3768,
+      "stored_sha256": "689d4188d8cad4767b89b890499e03aa78c66c355864b4dab86baa4f3ef44f04"
+    },
+    {
+      "source": "/tmp/cyx-arena-workflow-host-confirmed.log",
+      "stored": "host/cyx-arena-workflow-host-confirmed.log.gz",
+      "raw_sha256": "6cdfd7db8e3a774dfbe4af6bf083ee7c66d735767ff25f0e9948b8b94129580d",
+      "raw_bytes": 59663,
+      "stored_sha256": "b5f57ceb3348031936752ea34ebf6a087f9e26d5f6e871dd0714e0264e39b568",
+      "reported_python_tests": [
+        "215"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-workflow-host-final-command.json",
+      "stored": "host/cyx-arena-workflow-host-final-command.json.gz",
+      "raw_sha256": "27280222f11c7e1b6c054ce6f259c4a464b2e22a2575f385ecc2f97bd03ee103",
+      "raw_bytes": 4110,
+      "stored_sha256": "80e3ba82b7d82c261999ca7cd0166626f76bb90f2b3af2716686a943089fb950"
+    },
+    {
+      "source": "/tmp/cyx-arena-workflow-host-final.log",
+      "stored": "host/cyx-arena-workflow-host-final.log.gz",
+      "raw_sha256": "e02563ea5c59348ecd935d78ae7e821d384ab1d58880df2cfbf445c82a189968",
+      "raw_bytes": 65708,
+      "stored_sha256": "a92e1be7294ce37472255dfc7a7df9b0520c2f04985d63dc414c179bb9e5bcc0",
+      "reported_python_tests": [
+        "215"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-arena-workflow-host.log",
+      "stored": "host/cyx-arena-workflow-host.log.gz",
+      "raw_sha256": "55640c09d2dbdf3ffa63519936fc01899acb8d6da04961e045dd72ef5b09d0cc",
+      "raw_bytes": 56133,
+      "stored_sha256": "f17aa0a2ad6c397e13c7b2e29cb9c70eb3fa7a15ddefd8ba300f94c8b754a8be",
+      "reported_python_tests": [
+        "211"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-native-vm-final.log",
+      "stored": "host/cyx-native-vm-final.log.gz",
+      "raw_sha256": "4017486dd3c76f4f8f30fc817adcd34559612ae269fc2924f7ddb4b67e0031fd",
+      "raw_bytes": 12768,
+      "stored_sha256": "a802199f1e1b6c95ee09f23b31ea0f939c21bf5424583bbc11a5ff02d5811d74",
+      "reported_python_tests": [
+        "12"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-page-tables-final.log",
+      "stored": "host/cyx-page-tables-final.log.gz",
+      "raw_sha256": "55cd40a46e37a65016ac4b5e62ff67f7696043df63088b8d757b29f3877f3e15",
+      "raw_bytes": 3586,
+      "stored_sha256": "2c9972b6fb399b6883b7cbd7f4b269a9297506657a1966a49d925c98a3b6a462",
+      "reported_python_tests": [
+        "18"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-pool-lookup-legacy-budget.log",
+      "stored": "host/cyx-pool-lookup-legacy-budget.log.gz",
+      "raw_sha256": "408840ecc13b66a19fbca0cf1b3852c084348c4f032a59a3cb171285404a1396",
+      "raw_bytes": 3692,
+      "stored_sha256": "c04c21156fb67fcb89433e0528007be8c91f9df5cb7c737fe0a5847b7fda75ac",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-pool-lookup-tests.log",
+      "stored": "host/cyx-pool-lookup-tests.log.gz",
+      "raw_sha256": "059c9e3fc38e527b77a114ca78ef845f9ebe98d99ab022e9a60288be38e24817",
+      "raw_bytes": 1679,
+      "stored_sha256": "99eef570ad054eb7e496b7514cfd75fdc8c53a55f55e375ca8d68eeeac866044",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-root-metadata-final.log",
+      "stored": "host/cyx-root-metadata-final.log.gz",
+      "raw_sha256": "61eb194bff5d1e67def991b0ad3b349267b810fb728d8125c92164e67b336400",
+      "raw_bytes": 912,
+      "stored_sha256": "f7a098a84db107607e79b82560b2c0fb5216aebcfd08c9b408113c46855e4e71",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-tests-v2.log",
+      "stored": "host/cyx-zero-owned-tests-v2.log.gz",
+      "raw_sha256": "715da55bb874d83b44c167c159f63a2b70fe16331d303b43c7bf33ea1236df88",
+      "raw_bytes": 324,
+      "stored_sha256": "0ace669cf392a1d2ba07fc140b5a65ab336113016415008cfeaa74e0cb6649bf",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/cyx-zero-owned-tests.log",
+      "stored": "host/cyx-zero-owned-tests.log.gz",
+      "raw_sha256": "9acb15d83f222fe146effe2de3d2c982f3fb98713282fd5d4d6760d2525af577",
+      "raw_bytes": 1662,
+      "stored_sha256": "79efe1b8e5c79078b0e7dd5301c87fd2a66261ec62ca7909b53cf79ad8fbb32e",
+      "reported_python_tests": [
+        "1"
+      ]
+    },
+    {
+      "source": "/tmp/cyxiaos-arena-build-input-tests.log",
+      "stored": "host/cyxiaos-arena-build-input-tests.log.gz",
+      "raw_sha256": "6ca85e345bbf1bac2af70b84f5ab5b84b8af2ad804875c671fe580822251565a",
+      "raw_bytes": 478,
+      "stored_sha256": "2e91092938b65a0c9916a672cdfbd58bc8000eedbaed6724226dd8b329b1da7d",
+      "reported_python_tests": [
+        "2"
+      ]
+    }
+  ],
+  "failure_logs_preserved": true,
+  "rust_subcases_not_summed_across_duplicate_harnesses": true
+}

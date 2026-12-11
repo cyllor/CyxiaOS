@@ -1,0 +1,301 @@
+{
+  "source_commit": "da3b105135e4e34f6185ecdd418ad46e2d694055",
+  "source_tree": "0697650e0a71fdbc1d4f05203cbb110c2f2a056a",
+  "native_push_workflow": "success",
+  "native_pr_workflow": "failure",
+  "pr_failed_case": "runtime-fork-vm",
+  "pr_other_8_native_cases": "success",
+  "development_checks": "success",
+  "linux_native_process": "success",
+  "chromium_sdk_closure": "success",
+  "chromium_foundation": "success",
+  "records": {
+    "push-fork-pass": {
+      "run_id": 48561452252,
+      "artifact_id": 16412213327,
+      "status": "PASS",
+      "report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 3,
+        "faults": 3,
+        "pending_resumes": 2,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 2
+      },
+      "diagnostic": {
+        "vm_stage": 256,
+        "vm_result": 94,
+        "reserved_ns": 2000000,
+        "actual_ns": 1864323,
+        "finished_ns": 9331890048,
+        "settled": 1,
+        "setup_ns": 0,
+        "before_settle_ns": 1864323,
+        "continued": 0
+      },
+      "native_observations": {
+        "runtime_admission_last_error": {
+          "recorded": false,
+          "authoritative": false,
+          "static_bytes": 72,
+          "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+        },
+        "runtime_wait": {
+          "recorded": true,
+          "authoritative": false,
+          "static_bytes": 256,
+          "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+          "atomic_snapshot": false,
+          "raw_fields": {
+            "magic": 4853007205249143857,
+            "version": 1,
+            "sequence_begin": 14,
+            "valid_mask": 63,
+            "stage": 5,
+            "wait_serial": 1,
+            "terminal_actor": 288,
+            "terminal_generation": 1,
+            "terminal_code": 0,
+            "terminal_at_ns": 9324119296,
+            "wait_actor": 258,
+            "wait_generation": 1,
+            "expected_child": 288,
+            "expected_child_generation": 1,
+            "requested_pid": 288,
+            "status_pointer": 13482602512,
+            "options": 0,
+            "immediate_kind": 2,
+            "immediate_value": 0,
+            "probe_stage": 3,
+            "probe_kind": 1,
+            "probe_errno": 0,
+            "wake_value": 288,
+            "delivered_value": 288,
+            "delivered_actor": 258,
+            "delivered_generation": 1,
+            "delivered_status_pointer": 13482602512,
+            "copies_completed": 1,
+            "copy_retry_errno": 0,
+            "copy_retained": 0,
+            "copy_permanent_errno": 0,
+            "sequence_end": 14
+          },
+          "validity": {
+            "terminal": true,
+            "request": true,
+            "immediate": true,
+            "probe": true,
+            "wake": true,
+            "delivered": true
+          },
+          "unknown_valid_bits": 0,
+          "sequence_markers_match": true,
+          "stage_name": "resume_delivered",
+          "terminal_matches_wait_child": true,
+          "delivery_matches_wait_request": true,
+          "child_terminal": {
+            "actor": 288,
+            "generation": 1,
+            "code": 0,
+            "at_ns": 9324119296
+          },
+          "wait_request": {
+            "serial": 1,
+            "actor": 258,
+            "generation": 1,
+            "expected_child": 288,
+            "expected_child_generation": 1,
+            "pid": 288,
+            "status_pointer": 13482602512,
+            "options": 0
+          },
+          "copyout_counts": {
+            "completed": 1,
+            "retry_linux_errno": 0,
+            "retained": 0,
+            "permanent_linux_errno": 0
+          },
+          "immediate": {
+            "kind": "pending",
+            "value": null,
+            "error_domain": "NONE"
+          },
+          "last_status_probe": {
+            "stage": "wake_copyout",
+            "kind": "completed",
+            "error_domain": "NONE",
+            "errno": null
+          },
+          "wake_result": 288,
+          "delivery": {
+            "actor": 258,
+            "generation": 1,
+            "status_pointer": 13482602512,
+            "value": 288
+          }
+        }
+      },
+      "files": {
+        "trial/guest/run.json": {
+          "file": "trial-guest-run.json",
+          "raw_bytes": 13876,
+          "raw_sha256": "90fe9c5196f78130ab965d0878e6c94c60f8b4e63bbda1eb7472d37da317467b"
+        },
+        "trial/summary.json": {
+          "file": "trial-summary.json",
+          "raw_bytes": 17014,
+          "raw_sha256": "af1b55d36f93a881eb151c73403512f99715bc9960a04252578c2d9c1635af65"
+        },
+        "trial/guest/diagnostic.bin": {
+          "file": "trial-guest-diagnostic.bin",
+          "raw_bytes": 72,
+          "raw_sha256": "1ac97b3cc1fa442b2531ed859b57163c3b3ded1e8ffc32bd041315ea20783c3c"
+        },
+        "trial/guest/native-runtime.bin": {
+          "file": "trial-guest-native-runtime.bin",
+          "raw_bytes": 128,
+          "raw_sha256": "90104651fded0c423328d4b7b6e2d7081dd72c2ee8cdaba74018c0351c390314"
+        },
+        "trial/guest/native-parallel.bin": {
+          "file": "trial-guest-native-parallel.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "e0edd7ac68e16496f40e1095d69649e7b16116fecf6038f9570c76feb43ef685"
+        },
+        "trial/guest/serial.txt": {
+          "file": "trial-guest-serial.txt.gz",
+          "raw_bytes": 2487,
+          "raw_sha256": "19763172fce58c471313a5e7d24e92eff00425b78e1f59d69363dde63f8ca3ec",
+          "compression": "gzip_lossless",
+          "stored_sha256": "5f139434c4bf5a3ad2ca5c8de32c2a6cbcb14273ca9b963a76eb11fae272f42b"
+        },
+        "trial/guest/report.bin": {
+          "file": "trial-guest-report.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "dc67acfd84adf7a7d764efb02a7cbd9f8ee21abea2d915dfbb0423b3be0a5631"
+        },
+        "trial/source-inputs.json": {
+          "file": "trial-source-inputs.json.gz",
+          "raw_bytes": 380521,
+          "raw_sha256": "fc2910b54fe0d9ca4688993734b67248b3ff13a83f25a7295751d876f1c3ca25"
+        },
+        "range-extraction.json": {
+          "file": "range-extraction.json",
+          "raw_bytes": 5085,
+          "raw_sha256": "f01c745ec1050268fa5884fddb63ecc86b785d873e2747983a714af4a82e74a3"
+        },
+        "trial/guest/native-runtime-wait-diagnostic.bin": {
+          "file": "native-runtime-wait-diagnostic.bin",
+          "raw_bytes": 256,
+          "raw_sha256": "ecc900f0bad17e9ab49dfb89a76e8520136861177ecb7b81ae7946b7ab877b4c"
+        }
+      }
+    },
+    "pr-fork-budget-fail": {
+      "run_id": 48561469827,
+      "artifact_id": 16413752023,
+      "status": "FAIL",
+      "report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 2,
+        "faults": 2,
+        "pending_resumes": 3,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 2
+      },
+      "diagnostic": {
+        "vm_stage": 2,
+        "vm_result": 1,
+        "reserved_ns": 2000000,
+        "actual_ns": 2102897,
+        "finished_ns": 14826451392,
+        "settled": 2,
+        "setup_ns": 0,
+        "before_settle_ns": 2102897,
+        "continued": 1
+      },
+      "native_observations": {
+        "runtime_admission_last_error": {
+          "recorded": false,
+          "authoritative": false,
+          "static_bytes": 72,
+          "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+        },
+        "runtime_wait": {
+          "recorded": false,
+          "authoritative": false,
+          "static_bytes": 256,
+          "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+          "atomic_snapshot": false
+        }
+      },
+      "files": {
+        "trial/guest/run.json": {
+          "file": "trial-guest-run.json",
+          "raw_bytes": 14082,
+          "raw_sha256": "85f40d701906d7ed5eb64745f54862a2ad4c34d26c12babfc4cbf48a277d0859"
+        },
+        "trial/summary.json": {
+          "file": "trial-summary.json",
+          "raw_bytes": 15479,
+          "raw_sha256": "a7fad11267026bfd1db8e32a505d66e54e67e369615bb747c691257d3221bbb6"
+        },
+        "trial/guest/diagnostic.bin": {
+          "file": "trial-guest-diagnostic.bin",
+          "raw_bytes": 72,
+          "raw_sha256": "c2d57b2372083b881874983d57d7a4da1f1522db366ee517e31c51cd0bd5c6ea"
+        },
+        "trial/guest/native-runtime.bin": {
+          "file": "trial-guest-native-runtime.bin",
+          "raw_bytes": 128,
+          "raw_sha256": "752596e7ab672fbe3a7740e9e935544b65be6963d3e0bab5d0f32433cd095ae8"
+        },
+        "trial/guest/native-parallel.bin": {
+          "file": "trial-guest-native-parallel.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "00da602f1301d0ac473f9631e1a0df2dd8e2d531248329588a0cd6795a9e1ef1"
+        },
+        "trial/guest/serial.txt": {
+          "file": "trial-guest-serial.txt.gz",
+          "raw_bytes": 2495,
+          "raw_sha256": "1b6f737a91c7bb91c0a26dd914653d61e47bb6b0056a52f6fdee154d193d9408",
+          "compression": "gzip_lossless",
+          "stored_sha256": "d6440c031d7b51d0dbd5c629d0d1ce1b51b402531ef204d013cfdbe506da23af"
+        },
+        "trial/guest/report.bin": {
+          "file": "trial-guest-report.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "ccb339e41b38bc274c7fe00773063ffa32f4c0ff6f21c417eadb9265c1ed1fa7"
+        },
+        "trial/source-inputs.json": {
+          "file": "trial-source-inputs.json.gz",
+          "raw_bytes": 380521,
+          "raw_sha256": "fc2910b54fe0d9ca4688993734b67248b3ff13a83f25a7295751d876f1c3ca25"
+        },
+        "range-extraction.json": {
+          "file": "range-extraction.json",
+          "raw_bytes": 4823,
+          "raw_sha256": "09a0c67ea4863268227d68b0875220fce1966a47e3a846959a9f9fe30462973e"
+        },
+        "trial/guest/native-runtime-wait-diagnostic.bin": {
+          "file": "native-runtime-wait-diagnostic.bin",
+          "raw_bytes": 256,
+          "raw_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1"
+        }
+      }
+    }
+  },
+  "interpretation": "The failed PR run exhausted a 2,000,000ns D01 reservation (actual 2,102,897ns), before a wait4 request was observed. The independent push run completed child status copyout and delivered the original PID with child exit 0, and all VM/FD retirement obligations closed. The failure is retained; no deadline or pass condition was widened.",
+  "normal_chromium": "NOT_RUN"
+}

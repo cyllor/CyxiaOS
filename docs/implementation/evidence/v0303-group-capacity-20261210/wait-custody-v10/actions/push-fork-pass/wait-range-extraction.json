@@ -1,0 +1,16 @@
+{
+  "archive_bytes": 42769223,
+  "root": "/tmp/cyx-v10-push-wait-raw",
+  "full_archive_downloaded": false,
+  "files": [
+    {
+      "path": "trial/guest/native-runtime-wait-diagnostic.bin",
+      "compressed_bytes": 70,
+      "bytes": 256,
+      "offset": 41773979,
+      "method": 8,
+      "crc32": 361357863,
+      "sha256": "ecc900f0bad17e9ab49dfb89a76e8520136861177ecb7b81ae7946b7ab877b4c"
+    }
+  ]
+}
