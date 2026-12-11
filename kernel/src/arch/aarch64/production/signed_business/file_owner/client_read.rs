@@ -530,19 +530,27 @@ pub(super) fn meter_work(started: u64) {
     measure(1, started);
 }
 
+pub(in super::super) struct ApprovedClient(FileClientGrant);
+
+impl ApprovedClient {
+    pub(in super::super) fn install(&self) {
+        // SAFETY: CPU0 installs the verified grant after settling all startup
+        // package checks and before any media or business task is published.
+        unsafe { addr_of_mut!(GRANT).write(Some(self.0)) };
+    }
+}
+
 pub(in super::super) fn qualify(
     config: &VerifiedOfflineConfig<'_>,
     business: [u8; 32],
     owner: [u8; 32],
-) -> Result<(), Error> {
+) -> Result<ApprovedClient, Error> {
     if super::cpu::registered_slot() != Some(0) {
         return Err(Error::Denied);
     }
-    let grant =
-        startup_catalog::qualify_file_client(config, business, owner).map_err(|_| Error::Denied)?;
-    // SAFETY: only the serial boot owner uses GRANT; it never crosses CPUs.
-    unsafe { addr_of_mut!(GRANT).write(Some(grant)) };
-    Ok(())
+    startup_catalog::qualify_file_client(config, business, owner)
+        .map(ApprovedClient)
+        .map_err(|_| Error::Denied)
 }
 
 pub(in super::super::super) fn stage(

@@ -787,10 +787,28 @@ impl Services {
     }
 }
 
-struct StartupInputs {
-    config: VerifiedOfflineConfig<'static>,
+#[cfg(cyxia_startup_catalog)]
+struct StartupPackages {
     #[cfg(cyxia_business_package)]
     business: signed_business::ApprovedPackage,
+}
+
+#[cfg(cyxia_startup_catalog)]
+fn qualify_startup_packages(
+    config: &VerifiedOfflineConfig<'_>,
+    recovery: &mut RecoveryBatches<'_>,
+) -> Result<StartupPackages, &'static [u8]> {
+    recovery
+        .prepay_signature()
+        .and_then(|_| startup_catalog::verify_lifecycle_packages(config))
+        .map_err(|_| UNQUALIFIED_PACKAGES)?;
+    Ok(StartupPackages {
+        #[cfg(cyxia_business_package)]
+        business: signed_business::authorize(config, &mut || {
+            recovery.prepay_signature().map_err(|_| Error::NotReady)
+        })
+        .map_err(|_| UNQUALIFIED_BUSINESS)?,
+    })
 }
 
 enum EvidenceFrame {
@@ -1249,13 +1267,14 @@ impl<'a> RecoveryBatches<'a> {
         Ok(())
     }
 
-    fn next_operation(&mut self) -> Result<(), Fault> {
+    fn next_operation(&mut self, separate: bool) -> Result<(), Fault> {
         if let Some((start, grant)) = self.active {
             let elapsed = timer::cpu_ticks()
                 .checked_sub(start.cpu_tick)
                 .map(timer::cpu_ns)
                 .ok_or(Error::Clock)?;
-            if elapsed < grant.reserved_ns() - self.operation_margin_ns
+            if !separate
+                && elapsed < grant.reserved_ns() - self.operation_margin_ns
                 && now_ns().saturating_add(self.operation_margin_ns) < grant.deadline_ns()
             {
                 return Ok(());
@@ -1267,20 +1286,33 @@ impl<'a> RecoveryBatches<'a> {
     }
 
     fn checkpoint(&mut self) -> Result<(), SvcError> {
+        self.prepay(false)
+    }
+
+    fn prepay_signature(&mut self) -> Result<(), SvcError> {
+        self.prepay(true)
+    }
+
+    fn prepay(&mut self, separate: bool) -> Result<(), SvcError> {
         if self.fault.is_some() {
             return Err(SvcError::Unknown);
         }
-        self.next_operation().map_err(|fault| {
+        self.next_operation(separate).map_err(|fault| {
             self.fault = Some(fault);
             SvcError::Unknown
         })
     }
 
-    fn finish(mut self) -> Result<(u64, u64), Fault> {
+    fn settle_checked(&mut self) -> Result<(), Fault> {
         self.settle_batch()?;
-        if let Some(fault) = self.fault {
-            return Err(fault);
+        match self.fault.take() {
+            Some(fault) => Err(fault),
+            None => Ok(()),
         }
+    }
+
+    fn finish(mut self) -> Result<(u64, u64), Fault> {
+        self.settle_checked()?;
         Ok((self.batches, self.charged))
     }
 }
@@ -3201,33 +3233,23 @@ pub(super) fn run(info: &BootInfo) -> ! {
     };
     #[cfg(all(cyxia_startup_catalog, feature = "prototype-memory"))]
     let info = &reserved;
-    let startup = match startup_work(&mut budget, 1, || {
-        // An authenticated catalog with unsupported lists can still be
-        // inspected by the default read-only diagnostics.
-        let fallback = if cfg!(cyxia_startup_catalog) {
-            None
-        } else {
-            Some(FENCED)
-        };
-        let config = media_staging::verify_scratch_config().map_err(|_| fallback)?;
-        #[cfg(cyxia_startup_catalog)]
-        super::startup_catalog::verify_lifecycle_packages(&config)
-            .map_err(|_| Some(UNQUALIFIED_PACKAGES))?;
-        Ok(StartupInputs {
-            #[cfg(cyxia_business_package)]
-            business: signed_business::authorize(&config)
-                .map_err(|_| Some(UNQUALIFIED_BUSINESS))?,
-            config,
-        })
-    }) {
+    let config = match startup_work(&mut budget, 1, media_staging::verify_scratch_config) {
         Ok(Ok(config)) => config,
-        Ok(Err(reason)) => degraded(info, budget, reason),
+        Ok(Err(_)) => {
+            // Authenticated catalogs with unsupported lists retain read-only diagnostics.
+            let reason = if cfg!(cyxia_startup_catalog) {
+                None
+            } else {
+                Some(FENCED)
+            };
+            degraded(info, budget, reason);
+        }
         Err(fault) => fence(info, budget, OutputQueue::new(), fault),
     };
     #[cfg(cyxia_business_package)]
-    let control_config = (startup.config.wire(), startup.config.digest());
+    let control_config = (config.wire(), config.digest());
     #[cfg(cyxia_startup_catalog)]
-    let (deployment, grants, snapshot_authority, mut staged) = {
+    let (_packages, deployment, grants, snapshot_authority, mut staged) = {
         budget
             .continuous
             .as_mut()
@@ -3235,23 +3257,36 @@ pub(super) fn run(info: &BootInfo) -> ! {
             .trace
             .begin_media();
         let mut media = RecoveryBatches::new(&mut budget);
+        // The media trace covers its authorization as well as disk access. Give
+        // each independent signed package a full Recovery turn and settle the
+        // last one before installing an authority or handing the disk to staging.
+        let checked = qualify_startup_packages(&config, &mut media);
+        if let Err(fault) = media.settle_checked() {
+            fence(info, budget, OutputQueue::new(), fault);
+        }
+        let packages = match checked {
+            Ok(packages) => packages,
+            Err(reason) => degraded(info, budget, Some(reason)),
+        };
+        #[cfg(cyxia_file_read_client)]
+        packages.business.install_file_client();
         // Leave room for redo/CRC and receipt checks between I/O operations.
         media.operation_margin_ns = MEDIA_OPERATION_MARGIN_NS;
         // Qualification determines the signed policy permitted to inspect
         // or change the volume. Debit it in the same startup Recovery span.
         let staged = (|| {
             let (deployment, policy) =
-                qualify_network(&mut media, &startup.config).map_err(|error| {
+                qualify_network(&mut media, &config).map_err(|error| {
                     (
                         NETWORK_POLICY_REJECTED,
                         "V020_SEC_N_CATALOG_REJECTED",
                         error,
                     )
                 })?;
-            let grants = qualify_role_services(&mut media, &startup.config)
+            let grants = qualify_role_services(&mut media, &config)
                 .map_err(|error| (ROLE_SERVICES_REJECTED, "V020_SEC_S_CATALOG_REJECTED", error))?;
             let snapshot_authority =
-                startup_catalog::snapshot_authority(&startup.config, &mut || media.checkpoint())
+                startup_catalog::snapshot_authority(&config, &mut || media.checkpoint())
                     .map_err(|error| {
                         (
                             SNAPSHOT_AUTHORITY_REJECTED,
@@ -3261,7 +3296,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
                     })?;
             let staged = media_staging::stage_with_policy(
                 info,
-                Some(startup.config),
+                Some(config),
                 policy,
                 snapshot_authority,
                 &mut || media.checkpoint(),
@@ -3288,7 +3323,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
                 .finish_media(staged.confirmed_epoch);
             report("V020_SIGNED_MEDIA_BUDGET", batches, used, RECOVERY_NS);
         }
-        (deployment, grants, snapshot_authority, staged)
+        (packages, deployment, grants, snapshot_authority, staged)
     };
     // No later wait may defer IRQ service: role loading, control readiness
     // and network staging follow this point and can publish runnable work.
@@ -3296,7 +3331,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
     #[cfg(not(cyxia_startup_catalog))]
     let grants = RoleServices::NONE;
     #[cfg(not(cyxia_startup_catalog))]
-    let mut staged = media_staging::stage_with_policy(info, Some(startup.config));
+    let mut staged = media_staging::stage_with_policy(info, Some(config));
     let Some(mut boot) = staged.resident_boot.take() else {
         degraded(info, budget, Some(NO_MEDIA));
     };
@@ -3458,7 +3493,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
     Signer::discard_deployment_input();
     let mut tasks = core::array::from_fn(Task::staged);
     #[cfg(cyxia_business_package)]
-    if let Err(fault) = prepare_business(&mut budget, &policy, &startup.business, layouts) {
+    if let Err(fault) = prepare_business(&mut budget, &policy, &_packages.business, layouts) {
         fence(info, budget, OutputQueue::new(), fault);
     }
     #[cfg(cyxia_business_package)]
