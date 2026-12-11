@@ -15,7 +15,7 @@ from unittest.mock import patch
 ROOT = Path(os.environ.get("CYXIA_TEST_ROOT", Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(ROOT / "tools"))
 import v0303_linux_process_fixture as fixture
-from tests.host.test_scratch_block_metered import CASES, SEAM, function, observer_module
+from tests.host.test_scratch_block_metered import CASES, DRAIN_CASES, SEAM, function, observer_module
 from tests.host import test_linux_process_fixture as linux_fixture_tests
 
 
@@ -87,6 +87,46 @@ OBSERVER_CASES = r'''
         let observed=checkpoint_enter(true); checkpoint_exit(observed,Some(SecurityError::Unknown));
         assert_eq!(get(FLAGS)&PREVIOUS_VALID,0,"invented a prior successful checkpoint");
     }
+    #[test] fn drain_scalar_boundaries_freeze_without_inventing_a_poll_or_completed_work() {
+        for stage in 29..=31 {
+            reset(); assert_eq!(core::mem::size_of_val(&RECORD),256);
+            assert!(enter()); request(1,10856);
+            let observed=checkpoint_enter(true); checkpoint_exit(observed,None);
+            before(Work::Drain,u64::MAX);
+            let reads=timer::READS.load(Ordering::Relaxed);
+            queue_stage(stage);
+            assert_eq!(timer::READS.load(Ordering::Relaxed),reads);
+            let observed=checkpoint_enter(true);
+            checkpoint_exit(observed,Some(SecurityError::Budget));
+            assert_eq!((get(PHASE),get(DRIVER_STAGE),get(ORDINAL),get(POLL_ORDINAL)),(4,stage,2,0));
+            assert_ne!(get(FLAGS)&WORK_ENTRY_VALID,0);
+            assert_eq!(get(FLAGS)&WORK_EXIT_VALID,0);
+            assert_eq!((get(ACTIVE),get(FROZEN),get(27),get(28)),(0,1,1,SecurityError::Budget as u64));
+            let frozen=snapshot(); let reads=timer::READS.load(Ordering::Relaxed);
+            after(Work::Drain); queue_stage(11); before(Work::Poll,0); leave(true);
+            assert_eq!(snapshot(),frozen);
+            assert_eq!(timer::READS.load(Ordering::Relaxed),reads);
+        }
+    }
+    #[test] fn drain_return_retains_last_stage_until_next_outer_work() {
+        reset(); assert!(enter()); request(2,0); before(Work::Drain,u64::MAX);
+        for stage in 29..=31 {
+            queue_stage(stage); let observed=checkpoint_enter(true);
+            assert_eq!((get(DRIVER_STAGE),get(POLL_ORDINAL)),(stage,0));
+            checkpoint_exit(observed,None);
+        }
+        after(Work::Drain);
+        assert_eq!((get(PHASE),get(DRIVER_STAGE),get(POLL_ORDINAL)),(5,31,0));
+        let observed=checkpoint_enter(true); checkpoint_exit(observed,Some(SecurityError::Budget));
+        assert_eq!((get(PHASE),get(DRIVER_STAGE),get(ORDINAL),get(POLL_ORDINAL)),(5,31,4,0));
+        for stage in 29..=31 {
+            reset(); assert!(enter()); request(1,0); before(Work::Drain,u64::MAX);
+            queue_stage(stage); after(Work::Drain);
+            assert_eq!((get(PHASE),get(DRIVER_STAGE)),(5,stage));
+            before(Work::Poll,u64::MAX);
+            assert_eq!((get(PHASE),get(DRIVER_STAGE),get(POLL_ORDINAL)),(6,0,0));
+        }
+    }
     #[test] fn inactive_and_other_cpus_cannot_write_or_sample() {
         reset(); queue_stage(11); before(Work::Begin,0); assert_eq!(snapshot(),[0;32]);
         assert_eq!(timer::READS.load(Ordering::Relaxed),0);
@@ -132,15 +172,25 @@ class ScratchBlockObservationTests(unittest.TestCase):
         program = SEAM + CLOCKS + observer_module(True, OBSERVER_CASES) + actual + CASES
         self.run_rust(program)
 
+    def test_actual_explicit_drain_caller_with_observation_enabled(self):
+        source = (ROOT / "kernel/src/arch/aarch64/scratch_blk.rs").read_text()
+        actual = "\n".join(function(source, name) for name in
+                           ("operation", "drive_metered", "transfer", "complete"))
+        self.run_rust(SEAM + CLOCKS + observer_module(True) + actual + DRAIN_CASES)
+
     def test_default_profile_keeps_actual_callback_flow_without_clock_reads(self):
         source = (ROOT / "kernel/src/arch/aarch64/scratch_blk.rs").read_text()
         actual = "\n".join(function(source, name) for name in
-                           ("operation", "drive_metered", "complete", "issue_flush"))
+                           ("operation", "drive_metered", "transfer", "complete", "issue_flush"))
         program = SEAM + CLOCKS + observer_module(False) + actual + CASES + r'''
 #[test] fn disabled_observer_has_no_clock_cost() {
     let mut device=ScratchBlock::default(); let mut calls=0;
     let result=drive_metered(&mut device,&mut ||{calls+=1;Ok(())},|d,c|issue_flush(d,c));
     assert_eq!(result,Ok(())); assert_eq!(calls,3);
+    let mut device=ScratchBlock::default(); let mut calls=0;
+    let result=drive_metered(&mut device,&mut ||{calls+=1;Ok(())},|d,c|
+        transfer(d,0,None,&mut [0;BLOCK_BYTES],c));
+    assert_eq!(result,Ok(())); assert_eq!(calls,10);
     assert_eq!(timer::READS.load(std::sync::atomic::Ordering::Relaxed),0);
 }
 '''
@@ -172,6 +222,34 @@ def refusal_words():
 
 
 class BlockObservationDecodeTests(unittest.TestCase):
+    def test_explicit_drain_boundaries_are_not_poll_ordinals_or_publication_proof(self):
+        for stage, boundary in ((29, "status_checked_before_capacity"),
+                                (30, "complete_capacity_snapshot_before_retry_or_publish"),
+                                (31, "capacity_matched_before_atomic_queue_drain")):
+            words = refusal_words(); words[8] = 4; words[9] = stage; words[11] = 0
+            decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+            self.assertEqual(decoded["outer_phase_name"], "drain_before")
+            self.assertEqual(decoded["drain_checkpoint_boundary"], boundary)
+            self.assertIsNone(decoded["poll_checkpoint_boundary"])
+            self.assertFalse(decoded["intervals"]["last_outer_operation"]["observed"])
+            self.assertFalse(decoded["authoritative"])
+            self.assertEqual(decoded["static_bytes"], 256)
+            self.assertNotIn("completed", decoded)
+            words[8] = 5; words[30] |= 16; words[24:27] = [160, 35, 162]
+            decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+            self.assertEqual(decoded["drain_checkpoint_boundary"], "explicit_drain_returned")
+            self.assertTrue(decoded["intervals"]["last_outer_operation"]["observed"])
+            self.assertNotIn("published", decoded)
+            words[4] = 0; words[27] = 0; words[28] = 0
+            decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+            self.assertEqual(decoded["outer_phase_name"], "drain_after")
+            self.assertFalse(decoded["frozen"])
+            self.assertNotIn("completed", decoded)
+        for phase, stage, ordinal in ((6, 29, 0), (4, 30, 1), (4, 11, 0), (5, 0, 1)):
+            words = refusal_words(); words[8] = phase; words[9] = stage; words[11] = ordinal
+            with self.assertRaisesRegex(ValueError, "inconsistent block observation boundary"):
+                fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+
     def test_refusal_splits_work_and_callback_without_promoting_custody(self):
         decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *refusal_words()))
         self.assertFalse(decoded["authoritative"])

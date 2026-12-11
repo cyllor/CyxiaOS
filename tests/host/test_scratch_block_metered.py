@@ -44,7 +44,7 @@ SEAM = r'''
 #![allow(dead_code)]
 use std::cell::Cell;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)] enum SecurityError { Unknown, Budget }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)] enum DriverError { Response }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)] enum DriverError { Response, Address }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)] enum PollError<E> { Driver(DriverError), Checkpoint(E) }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)] struct Token(u8);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)] enum Operation { Read(u64), Write(u64), Flush }
@@ -53,12 +53,14 @@ struct Board;
 const TRANSFER_BYTES: usize = 8;
 const BLOCK_BYTES: usize = 16;
 const SECTORS_PER_TRANSFER: u64 = 4;
+const SECTORS_PER_BLOCK: u64 = 8;
 const CHAINS_PER_BLOCK: usize = 2;
 const EMPTY_INPUT: [u8; TRANSFER_BYTES] = [0; TRANSFER_BYTES];
 const KIND_READ: u64 = 1;
 const KIND_WRITE: u64 = 2;
 const KIND_FLUSH: u64 = 3;
 const PHASE_BEGIN: u64 = 1;
+const PHASE_DRAIN: u64 = 2;
 const PHASE_POLL: u64 = 3;
 const PHASE_ACK: u64 = 4;
 const PHASE_MISMATCH: u64 = 5;
@@ -67,19 +69,40 @@ struct ScratchBlock {
     acknowledgments: usize, polls: usize, inner_checks: usize,
     fenced: bool, sealed: Cell<bool>, stops: usize, flush: bool,
     driver_error: bool,
+    begins: usize, drains: usize, drain_checks: usize,
+    operations: [Option<Operation>; CHAINS_PER_BLOCK],
 }
 impl ScratchBlock {
-    fn begin(&mut self, _: Operation, _: &[u8; TRANSFER_BYTES], _: bool,
+    fn sectors(&self) -> u64 { 16 }
+    fn begin(&mut self, operation: Operation, _: &[u8; TRANSFER_BYTES], _: bool,
              _: bool, _: &Board) -> Result<Token, DriverError> {
-        self.flush = true; Ok(Token(0))
+        let token = Token(self.begins as u8);
+        self.operations[self.begins] = Some(operation);
+        self.begins += 1;
+        self.flush = matches!(operation, Operation::Flush); Ok(token)
+    }
+    fn drain(&mut self, _: &Board) -> Result<(), DriverError> {
+        self.drains += 1;
+        if self.driver_error { Err(DriverError::Response) } else { Ok(()) }
+    }
+    fn drain_with_checkpoint<E>(
+        &mut self, p: &Board,
+        checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+    ) -> Result<(), PollError<E>> {
+        for _ in 0..3 {
+            self.drain_checks += 1;
+            checkpoint().map_err(PollError::Checkpoint)?;
+        }
+        self.drain(p).map_err(PollError::Driver)
     }
     fn poll(&mut self, _: &mut [u8; TRANSFER_BYTES], _: &Board)
             -> Result<Option<Completion>, DriverError> {
         self.polls += 1;
         if self.driver_error { return Err(DriverError::Response); }
         let token = Token(self.acknowledgments as u8);
-        Ok(Some(Completion { token, operation: if self.flush { Operation::Flush }
-            else { Operation::Read(token.0 as u64 * 4) }, latency_ns: 1 }))
+        Ok(Some(Completion { token, operation: self.operations[self.acknowledgments]
+            .unwrap_or(if self.flush { Operation::Flush }
+            else { Operation::Read(token.0 as u64 * 4) }), latency_ns: 1 }))
     }
     fn poll_with_checkpoint<E>(
         &mut self, out: &mut [u8; TRANSFER_BYTES], p: &Board,
@@ -165,19 +188,84 @@ fn driver_error_keeps_its_distinct_existing_cleanup_route() {
 }
 '''
 
+DRAIN_CASES = r'''
+#[test]
+fn explicit_drain_forwards_each_inner_refusal_without_poll_ack_or_reset() {
+    for write in [false, true] {
+        for refused_at in 1..=3 {
+            let mut device = ScratchBlock::default();
+            let mut calls = 0;
+            let mut checkpoint = || {
+                calls += 1;
+                if calls == 3 + refused_at { Err(SecurityError::Budget) } else { Ok(()) }
+            };
+            let input = [0x42; BLOCK_BYTES];
+            let result = drive_metered(&mut device, &mut checkpoint, |device, checkpoint| {
+                transfer(device, 0, write.then_some(&input), &mut [0; BLOCK_BYTES], checkpoint)
+            });
+            assert_eq!(result, Err(SecurityError::Budget));
+            assert_eq!(device.drain_checks, refused_at, "scratch called unmetered explicit drain");
+            assert_eq!(calls, 3 + refused_at);
+            assert_eq!((device.begins, device.drains, device.polls, device.acknowledgments), (2, 0, 0, 0));
+            assert!(device.fenced && device.sealed.get());
+            assert_eq!(device.stops, 0, "budget refusal authorized device reset");
+        }
+    }
+}
+#[test]
+fn explicit_drain_success_and_real_driver_failure_keep_original_routes() {
+    for write in [false, true] {
+        let mut device = ScratchBlock::default();
+        let input = [0x42; BLOCK_BYTES];
+        let result = drive_metered(&mut device, &mut || Ok(()), |device, checkpoint| {
+            transfer(device, 0, write.then_some(&input), &mut [0; BLOCK_BYTES], checkpoint)
+        });
+        assert_eq!(result, Ok(()));
+        assert_eq!((device.drain_checks, device.drains, device.acknowledgments), (3, 1, 2));
+        assert!(!device.fenced && !device.sealed.get());
+    }
+    let mut device = ScratchBlock { driver_error: true, ..ScratchBlock::default() };
+    let result = drive_metered(&mut device, &mut || Ok(()), |device, checkpoint| {
+        transfer(device, 0, None, &mut [0; BLOCK_BYTES], checkpoint)
+    });
+    assert_eq!(result, Err(SecurityError::Unknown));
+    assert_eq!((device.drains, device.polls, device.acknowledgments, device.stops), (1, 0, 0, 1));
+    assert!(!device.fenced && !device.sealed.get());
+}
+#[test]
+fn first_post_drain_checkpoint_still_refuses_before_any_completion_or_ack() {
+    let mut device = ScratchBlock::default();
+    let mut calls = 0;
+    let result = drive_metered(&mut device, &mut || {
+        calls += 1;
+        if calls == 7 { Err(SecurityError::Budget) } else { Ok(()) }
+    }, |device, checkpoint| transfer(device, 0, None, &mut [0; BLOCK_BYTES], checkpoint));
+    assert_eq!(result, Err(SecurityError::Budget));
+    assert_eq!(calls, 7);
+    assert_eq!((device.begins, device.drain_checks, device.drains), (2, 3, 1));
+    assert_eq!((device.polls, device.acknowledgments, device.stops), (0, 0, 0));
+    assert!(device.fenced && device.sealed.get());
+}
+'''
+
 
 class ScratchBlockMeteredTests(unittest.TestCase):
+    def test_actual_explicit_drain_caller_propagates_budget_errors(self):
+        self.run_actual(("operation", "drive_metered", "transfer", "complete"), DRAIN_CASES)
+
     def test_actual_completion_callers_propagate_budget_errors(self):
+        self.run_actual(("operation", "drive_metered", "complete", "issue_flush"), CASES)
+
+    def run_actual(self, functions, cases):
         source = SCRATCH.read_text()
-        actual = "\n".join(function(source, name) for name in
-                           ("operation", "drive_metered", "complete", "issue_flush"))
+        actual = "\n".join(function(source, name) for name in functions)
         with tempfile.TemporaryDirectory(prefix="cyx-scratch-metered-") as temporary:
             directory = Path(temporary)
             program, binary = directory / "scratch.rs", directory / "scratch"
             observer = ('extern crate self as cyxia_kernel_core;\n'
                         'mod security { pub(crate) type Error = crate::SecurityError; }\n'
                         + observer_module(False))
-            program.write_text(SEAM + observer + actual + CASES)
+            program.write_text(SEAM + observer + actual + cases)
             built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024",
                                     "--test", str(program), "-o", str(binary)],
                                    text=True, capture_output=True, timeout=60)
