@@ -22,6 +22,14 @@ COUNTERS = (b' requests=3 proposals=2 approved=2 denied=0 capacity=0 invalid=1 '
             b'last_errno=22')
 MESSAGES = b'AI_DOMAIN name=ancillary_messages' + COUNTERS
 REFERENCES = b'AI_DOMAIN name=ancillary_references' + COUNTERS
+SHARED = (b'SHARED_OBJECTS available=true objects=0 pages=0 mappings=0 '
+          b'description_refs=0 mapping_refs=0 free_pages=4096 grant_reserved=0 '
+          b'grant_used=0 metadata_capacity=16 page_capacity=4096 MECHANISM')
+
+
+def shared_frame(row=SHARED):
+    return b'\n'.join((b'AI_SYSTEM schema=1', MESSAGES, REFERENCES, OBJECTS,
+                       row, b'AI_SYSTEM_END', b''))
 
 
 def require(ok, message):
@@ -212,6 +220,38 @@ class RightsSnapshotTests(unittest.TestCase):
             self.framed(b'AI_SYSTEM schema=1', MESSAGES, REFERENCES, OBJECTS,
                         b'AI_SYSTEM_END', OBJECTS)
 
+    def test_shared_snapshot_strict_fields_and_frame(self):
+        result = self.snapshot(Console(shared_frame()), include_shared_objects=True)
+        self.assertEqual(result['shared_objects']['free_pages'], 4096)
+        for row in (SHARED.replace(b'objects=0', b'objects=1 objects=0'),
+                    SHARED.replace(b'objects=0', b'objects=0.5'),
+                    SHARED.replace(b'available=true', b'available=false'),
+                    SHARED.replace(b'pages=0', b'pages=0 extra=bad', 1)):
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                self.snapshot(Console(shared_frame(row)), include_shared_objects=True)
+        for payload in (SHARED + b'\n' + shared_frame(),
+                        shared_frame() + SHARED + b'\n'):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                self.snapshot(Console(payload), include_shared_objects=True)
+
+    def test_shared_snapshot_replay_original_window(self):
+        console = Console(shared_frame())
+        initial = self.snapshot(console, include_shared_objects=True)
+
+        def forbidden(command):
+            raise AssertionError('replay issued a new command: ' + command)
+
+        console.command = forbidden
+        console.raw += b'UNRELATED asynchronous diagnostic\n'
+        self.assertEqual(self.snapshot(console, include_shared_objects=True,
+                                      replay_at=console.at), initial)
+        for suffix in (SHARED + b'\n', OBJECTS + b'\n', b'AI_SYSTEM_END\n',
+                       shared_frame()):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                altered = Console(console.raw[console.at:] + suffix)
+                altered.command = forbidden
+                self.snapshot(altered, include_shared_objects=True, replay_at=altered.at)
+
 
 class TerminalTests(unittest.TestCase):
     def exercise(self, scenario, verify_reclamation=True, marker='SOCKET_RIGHTS_PROBE', prepare=None, probe_timeout=20, terminal_record=b'USER pid=7 Exited code=0'):
@@ -239,8 +279,11 @@ class TerminalTests(unittest.TestCase):
                 with self.capture_path.open('ab') as stream: stream.write(raw)
             def command(self, command):
                 at = len(self.raw); self.commands.append({'command':command, 'serial_offset':at})
+                if command == 'ai system' and marker == 'SHARED_OBJECT_PROBE':
+                    self.append(shared_frame())
+                    return at
                 prefix = marker.encode()
-                start = prefix + b' START\n' if marker == 'SOCKET_RIGHTS_PROBE' else b''
+                start = prefix + b' START\n' if marker in ('SOCKET_RIGHTS_PROBE', 'SHARED_OBJECT_PROBE') else b''
                 if marker == 'SIGNAL_RESTART_PROBE' and scenario in ('signal_start', 'signal_duplicate_start'):
                     start = prefix + b' START\n'
                     if scenario == 'signal_duplicate_start': start += start
@@ -267,6 +310,7 @@ class TerminalTests(unittest.TestCase):
                     self.drained = True
                     if scenario == 'late_failure': self.append(b'SOCKET_RIGHTS_PROBE FAIL: late failure\n')
                     if scenario == 'late_io_error': raise OSError('synthetic serial error')
+                    if scenario == 'shared_prequit_row': self.append(SHARED + b'\n')
                     if scenario == 'premature_nonzero': process.returncode = 7
                     if scenario == 'premature_zero': process.returncode = 0
                 if process.returncode == 0 and not self.after_quit:
@@ -278,6 +322,15 @@ class TerminalTests(unittest.TestCase):
                     if scenario == 'post_quit_duplicate_terminal': self.append(terminal_record + b'\n')
                     if scenario == 'post_quit_duplicate_launch': self.append(b'ELF pid=7 started;\n')
                     if scenario == 'post_quit_io': raise OSError('synthetic post-quit error')
+                    suffixes = {
+                        'shared_postquit_row': SHARED + b'\n',
+                        'shared_postquit_conflict': SHARED.replace(b'objects=0', b'objects=1') + b'\n',
+                        'shared_postquit_frame': shared_frame(),
+                        'shared_postquit_ofd': OBJECTS + b'\n',
+                        'shared_postquit_end': b'AI_SYSTEM_END\n',
+                        'shared_postquit_noise': b'UNRELATED asynchronous diagnostic\n',
+                    }
+                    if scenario in suffixes: self.append(suffixes[scenario])
                 if re.search(rb'_PROBE (?:RESULT )?FAIL[\s:]', self.raw):
                     raise ValueError('guest failure')
         class Qmp:
@@ -309,6 +362,18 @@ class TerminalTests(unittest.TestCase):
         function = next(node for node in ast.parse(path.read_bytes()).body
                         if isinstance(node, ast.FunctionDef) and node.name == 'run_probe')
         exec(compile(ast.Module(body=[function], type_ignores=[]), str(path), 'exec'), env)
+        observe = None
+        if marker == 'SHARED_OBJECT_PROBE':
+            # Use the actual two production-facing observer functions, not the
+            # synthetic ancillary snapshot stub used for the other tests.
+            snapshot_fn = next(node for node in ast.parse(path.read_bytes()).body
+                               if isinstance(node, ast.FunctionDef) and node.name == 'rights_snapshot')
+            shared_path = path.with_name('os_shared_object_probe.py')
+            observe_fn = next(node for node in ast.parse(shared_path.read_bytes()).body
+                              if isinstance(node, ast.FunctionDef) and node.name == 'observe_reclamation')
+            exec(compile(ast.Module(body=[snapshot_fn], type_ignores=[]), str(path), 'exec'), env)
+            exec(compile(ast.Module(body=[observe_fn], type_ignores=[]), str(shared_path), 'exec'), env)
+            observe = env['observe_reclamation']
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); build = root/'build'; build.mkdir()
             (build/'boot.bin').write_bytes(b'SYNTHETIC NOT AN IMAGE')
@@ -317,7 +382,8 @@ class TerminalTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 rc = env['run_probe'](build,output,'socket-rights-probe',marker,
                                       ('SELF_CYCLE',), verify_reclamation=verify_reclamation,
-                                      prepare=prepare, probe_timeout=probe_timeout)
+                                      prepare=prepare, probe_timeout=probe_timeout,
+                                      observe_exit=observe)
             result=json.loads((output/'result.json').read_text())
             raw=(output/'serial.raw').read_bytes()
             return rc,result,raw,process.returncode
@@ -402,6 +468,41 @@ class TerminalTests(unittest.TestCase):
             with self.subTest(scenario=scenario):
                 rc, result, raw, _ = self.exercise(scenario, marker='SIGNAL_RESTART_PROBE')
                 self.assertEqual(rc, expected)
+                self.assertEqual(result['serial_sha256'], hashlib.sha256(raw).hexdigest())
+
+    def test_shared_probe_rechecks_snapshot_through_eof(self):
+        for scenario in ('clean', 'shared_postquit_noise', 'shared_prequit_row',
+                         'shared_postquit_row', 'shared_postquit_conflict',
+                         'shared_postquit_frame', 'shared_postquit_ofd', 'shared_postquit_end'):
+            with self.subTest(scenario=scenario):
+                rc, result, raw, actual = self.exercise(scenario, False, marker='SHARED_OBJECT_PROBE')
+                expected = int(scenario not in ('clean', 'shared_postquit_noise'))
+                self.assertEqual((rc, result['status']), (expected, 'FAIL' if expected else 'PASS'))
+                self.assertEqual(actual, 0)
+                self.assertTrue(result['serial_eof'])
+                self.assertEqual(result['serial_sha256'], hashlib.sha256(raw).hexdigest())
+                if expected:
+                    self.assertTrue(any('final shared-object snapshot' in error
+                                        for error in result['terminal_errors']))
+
+    def test_shared_probe_strict_terminal_and_lifecycle(self):
+        for scenario, terminal, expected in (
+                ('clean', b'USER pid=7 Exited code=0', 0),
+                ('clean', b'USER pid=7 Exited code=0.5', 1),
+                ('clean', b'USER pid=7 Exited code=0-1', 1),
+                ('clean', b'USER pid=7 Exited code=0 code=7', 1),
+                ('stages_before_launch', b'USER pid=7 Exited code=0', 1),
+                ('stages_after_exit', b'USER pid=7 Exited code=0', 1),
+                ('duplicate_launch', b'USER pid=7 Exited code=0', 1),
+                ('prefixed_stage', b'USER pid=7 Exited code=0', 1),
+                ('post_quit_duplicate_launch', b'USER pid=7 Exited code=0', 1),
+                ('post_quit_duplicate_terminal', b'USER pid=7 Exited code=0', 1)):
+            with self.subTest(scenario=scenario, terminal=terminal):
+                rc, result, raw, actual = self.exercise(scenario, False, marker='SHARED_OBJECT_PROBE',
+                                                         terminal_record=terminal)
+                self.assertEqual((rc, result['status']), (expected, 'FAIL' if expected else 'PASS'))
+                self.assertEqual(actual, 0)
+                self.assertTrue(result['serial_eof'])
                 self.assertEqual(result['serial_sha256'], hashlib.sha256(raw).hexdigest())
 
     def test_timeout_invalid(self):

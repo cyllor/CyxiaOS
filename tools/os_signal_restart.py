@@ -20,9 +20,15 @@ CHECKS = ('REGISTRATION', 'READ_RESTART', 'READ_EINTR', 'POLL_EINTR', 'SLEEP_EIN
           'TIMER_RESTART', 'FUTEX_RESTART', 'TIMED_FUTEX_EINTR', 'FLOCK_RESTART', 'WAIT_RESTART')
 
 
-def rights_snapshot(console):
-    at = console.command('ai system')
-    console.until(rb'^AI_SYSTEM_END\r?\n', at)
+def rights_snapshot(console, *, include_shared_objects=False, replay_at=None):
+    if replay_at is None:
+        at = console.command('ai system')
+        console.until(rb'^AI_SYSTEM_END\r?\n', at)
+    else:
+        # Replay the original command window without issuing a new command.
+        at = replay_at
+        pc.require(type(at) is int and 0 <= at < len(console.raw),
+                   'invalid original snapshot command offset')
     output = bytes(console.raw[at:])
     # The command window may contain a prompt or an unrelated asynchronous
     # suffix. It must not supply rows from outside the one complete frame.
@@ -38,7 +44,7 @@ def rights_snapshot(console):
     pc.require(end.group().rstrip(b'\r') == b'AI_SYSTEM_END'
                and header.end() < end.start(), 'malformed snapshot end')
 
-    def row(prefix, required):
+    def row(prefix, required, *, shared_mechanism=False):
         rows = list(re.finditer(rb'^' + re.escape(prefix) + rb'(?=[ \t]|\r?$)([^\r\n]*)\r?$',
                                 output, re.MULTILINE))
         pc.require(len(rows) == 1, 'missing or ambiguous guest receipt: ' + repr(prefix))
@@ -46,12 +52,17 @@ def rights_snapshot(console):
                    'guest receipt outside snapshot frame: ' + repr(prefix))
         fields = rows[0].group(1)
         pc.require(fields.startswith(b' '), 'malformed guest receipt: ' + repr(prefix))
+        if shared_mechanism:
+            pc.require(fields.startswith(b' available=true ') and fields.endswith(b' MECHANISM'),
+                       'shared-object availability or mechanism receipt missing')
+            fields = b' ' + fields[len(b' available=true '):-len(b' MECHANISM')]
         values = {}
         for token in fields[1:].split(b' '):
             field = re.fullmatch(rb'([A-Za-z_][A-Za-z0-9_]*)=([0-9]+)', token)
             pc.require(field is not None, 'malformed guest receipt field: ' + repr(token))
             key = field.group(1).decode('ascii')
-            pc.require(key not in values, 'duplicate guest receipt field: ' + key)
+            pc.require(key not in values and not (shared_mechanism and key == 'available'),
+                       'duplicate guest receipt field: ' + key)
             values[key] = int(field.group(2))
         pc.require(set(required) <= values.keys(), 'incomplete guest receipt: ' + repr(prefix))
         return values
@@ -62,7 +73,13 @@ def rights_snapshot(console):
     domains = {name: row(('AI_DOMAIN name=' + name).encode(),
                          ('granted', 'released', 'grant_units', 'release_units', 'cancelled'))
                for name in ('ancillary_messages', 'ancillary_references')}
-    return dict(objects=objects, domains=domains)
+    result = dict(objects=objects, domains=domains)
+    if include_shared_objects:
+        result['shared_objects'] = row(b'SHARED_OBJECTS',
+            ('objects', 'pages', 'mappings', 'description_refs', 'mapping_refs',
+             'free_pages', 'grant_reserved', 'grant_used', 'metadata_capacity', 'page_capacity'),
+            shared_mechanism=True)
+    return result
 
 
 def run_probe(build, output, program, marker, checks, *, producer_entry=None, end_pattern=None,
@@ -92,12 +109,13 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
         pc.require(re.fullmatch(prefix + rb'0(?: [A-Za-z_][A-Za-z0-9_]*=[^ \t\r\n]+)*', rows[0])
                    is not None and len(re.findall(rb' code=', rows[0])) == 1,
                    'malformed or contradictory probe terminal receipt')
-    def validate_socket_stages(raw, checks, pid):
+    def validate_socket_stages(raw, checks, pid, family='SOCKET_RIGHTS_PROBE'):
         lines = bytes(raw).splitlines()
-        expected = [b'SOCKET_RIGHTS_PROBE START']
-        expected.extend(('SOCKET_RIGHTS_PROBE ' + name + ' PASS').encode() for name in checks)
-        expected.append(b'SOCKET_RIGHTS_PROBE PASS')
-        positions = [i for i, line in enumerate(lines) if b'SOCKET_RIGHTS_PROBE ' in line]
+        prefix = family.encode()
+        expected = [prefix + b' START']
+        expected.extend(prefix + b' ' + name.encode() + b' PASS' for name in checks)
+        expected.append(prefix + b' PASS')
+        positions = [i for i, line in enumerate(lines) if prefix + b' ' in line]
         pc.require([lines[i] for i in positions] == expected,
                    'socket stage identity, order or multiplicity mismatch')
         starts = [i for i, line in enumerate(lines) if re.match(rb'ELF pid=' + pid + rb' started;', line)]
@@ -135,6 +153,7 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
     checks_passed = False
     terminal_errors = []
     clean_shutdown = False
+    shared_receipt_offset = None
     with native_lease(DEFAULT_NATIVE_LOCK), tempfile.TemporaryDirectory(prefix='cyx-signal-') as temporary:
         idle_native_host()
         control = Path(temporary).resolve()
@@ -169,13 +188,21 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                 console.until(end_pattern or marker.encode() + rb' PASS\r?\n', at, timeout=probe_timeout)
                 console.until(rb'USER pid=' + pid + rb' Exited code=0\b', at, timeout=10)
                 if observe_exit is not None:
+                    observation_start = len(console.commands)
                     result['exit_receipts'] = observe_exit(console)
-                if marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE', 'SIGNAL_RESTART_PROBE'):
+                    if marker == 'SHARED_OBJECT_PROBE':
+                        receipts = console.commands[observation_start:]
+                        pc.require(len(receipts) == 1 and receipts[0]['command'] == 'ai system'
+                                   and type(receipts[0]['serial_offset']) is int
+                                   and at <= receipts[0]['serial_offset'] < len(console.raw),
+                                   'shared-object observation lacks a unique command window')
+                        shared_receipt_offset = receipts[0]['serial_offset']
+                if marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE', 'SIGNAL_RESTART_PROBE', 'SHARED_OBJECT_PROBE'):
                     validate_terminal_receipt(console.raw[at:], pid)
                 if marker == 'SCM_PROBE':
                     validate_scm_stages(console.raw[at:], checks, pid)
-                elif marker == 'SOCKET_RIGHTS_PROBE':
-                    validate_socket_stages(console.raw[at:], checks, pid)
+                elif marker in ('SOCKET_RIGHTS_PROBE', 'SHARED_OBJECT_PROBE'):
+                    validate_socket_stages(console.raw[at:], checks, pid, marker)
                 elif marker == 'SIGNAL_RESTART_PROBE':
                     validate_signal_stages(console.raw[at:], checks, pid)
                 else:
@@ -268,7 +295,7 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                         # At confirmed EOF a failure token cannot acquire a delimiter
                         # or become a longer non-failure token on a subsequent read.
                         terminal_errors.append('guest failure at serial EOF')
-                    if checks_passed and marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE', 'SIGNAL_RESTART_PROBE'):
+                    if checks_passed and marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE', 'SIGNAL_RESTART_PROBE', 'SHARED_OBJECT_PROBE'):
                         try:
                             validate_terminal_receipt(console.raw[at:], pid)
                         except ValueError as error:
@@ -278,9 +305,9 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                             validate_scm_stages(console.raw[at:], checks, pid)
                         except ValueError as error:
                             terminal_errors.append('final SCM stage identity: ' + str(error))
-                    if checks_passed and marker == 'SOCKET_RIGHTS_PROBE':
+                    if checks_passed and marker in ('SOCKET_RIGHTS_PROBE', 'SHARED_OBJECT_PROBE'):
                         try:
-                            validate_socket_stages(console.raw[at:], checks, pid)
+                            validate_socket_stages(console.raw[at:], checks, pid, marker)
                         except ValueError as error:
                             terminal_errors.append('final socket stage identity: ' + str(error))
                     if checks_passed and marker == 'SIGNAL_RESTART_PROBE':
@@ -288,6 +315,15 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                             validate_signal_stages(console.raw[at:], checks, pid)
                         except ValueError as error:
                             terminal_errors.append('final signal stage identity: ' + str(error))
+                    if checks_passed and serial_eof and marker == 'SHARED_OBJECT_PROBE':
+                        try:
+                            pc.require(shared_receipt_offset is not None and observe_exit is not None,
+                                       'missing original shared-object observation')
+                            final_receipts = observe_exit(console, replay_at=shared_receipt_offset)
+                            pc.require(final_receipts == result['exit_receipts'],
+                                       'shared-object receipt changed before serial EOF')
+                        except ValueError as error:
+                            terminal_errors.append('final shared-object snapshot: ' + str(error))
                     pc.write_json(output / 'commands.json', console.commands)
                     result['serial_sha256'] = pc.sha(output / 'serial.raw')
                 if terminal_errors:
