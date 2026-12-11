@@ -218,8 +218,8 @@
     {
       "source": "native/native_owner.cc",
       "destination": "cyxia/native_owner.cc",
-      "bytes": 13844,
-      "sha256": "19152e361e654fe2309a375817c6cd3c1e7b08407a60cb30e83edd5a3096bad0"
+      "bytes": 14219,
+      "sha256": "1ec1e89cfa408a3697f77142872956e1d7a4762df0ea02739f11330a5042f3b9"
     },
     {
       "source": "native/native_owner_protocol.h",
