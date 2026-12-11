@@ -243,9 +243,14 @@ def decode_block_budget_observation(raw):
     require(row["operation_kind"] in (0, 1, 2, 3)
             and row["part_ordinal"] in (0, 1, (1 << 64) - 1)
             and row["outer_phase"] in (0, *range(2, 12))
-            and row["driver_stage"] in (0, *range(11, 21))
+            and row["driver_stage"] in (0, *range(11, 21), 29, 30, 31)
             and row["poll_checkpoint_ordinal"] <= min(13, row["checkpoint_ordinal"])
             and row["validity_flags"] & ~127 == 0, "invalid block observation fields")
+    require((row["driver_stage"] not in (29, 30, 31)
+             or (row["outer_phase"] in (4, 5) and row["poll_checkpoint_ordinal"] == 0))
+            and (row["driver_stage"] not in range(11, 21) or row["outer_phase"] == 6)
+            and (row["poll_checkpoint_ordinal"] == 0 or row["outer_phase"] == 6),
+            "inconsistent block observation boundary")
     flags = row["validity_flags"]
     if row["frozen"]:
         require(row["error_domain"] == 1 and row["raw_error"] <= 7
@@ -262,7 +267,9 @@ def decode_block_budget_observation(raw):
     result["driver_stage_name"] = ({0: "none"} | dict(enumerate((
         "queue_status", "queue_flush", "queue_used_sync", "queue_idle_ack", "queue_element_sync",
         "queue_decode", "queue_validate", "queue_payload_sync", "queue_copy_publish",
-        "queue_completion_ack"), 11)))[row["driver_stage"]]
+        "queue_completion_ack"), 11)) | {
+            29: "block_drain_status_checked", 30: "block_drain_capacity_snapshot",
+            31: "block_drain_capacity_matched"})[row["driver_stage"]]
     result["clock_uncertain"] = bool(flags & 32) or row["wall_frequency"] == 0
     result["observation_uncertain"] = bool(flags & 64)
     result["callback_exit_follows_refusal"] = bool(row["frozen"])
@@ -274,6 +281,13 @@ def decode_block_budget_observation(raw):
                   10: "queue_completion_published", 11: "completion_irq_ack_done",
                   12: "block_capacity_rechecked", 13: "block_response_validated"}
     result["poll_checkpoint_boundary"] = boundaries.get(row["poll_checkpoint_ordinal"])
+    # A last Drain marker survives after() even for a real driver error. The
+    # phase5 observation means only that the call returned, never published,
+    # completed, or returned Ok. before() of any next outer work clears it.
+    result["drain_checkpoint_boundary"] = "explicit_drain_returned" if row["outer_phase"] == 5 else {
+        29: "status_checked_before_capacity", 30: "complete_capacity_snapshot_before_retry_or_publish",
+        31: "capacity_matched_before_atomic_queue_drain",
+    }.get(row["driver_stage"])
 
     def interval(start, end, valid):
         if flags & valid != valid:

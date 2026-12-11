@@ -56,6 +56,9 @@ pub enum DiagnosticStage {
     TcpRemoteState,
     IpcDrain,
     TcpAbort,
+    BlockDrainStatusChecked,
+    BlockDrainCapacitySnapshot,
+    BlockDrainCapacityMatched,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

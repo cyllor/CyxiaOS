@@ -558,8 +558,11 @@ fn transfer(
     checkpoint()?;
     budget_observation::before(budget_observation::Work::Drain, u64::MAX);
     let drained = device
-        .drain(&Board)
-        .map_err(driver(first, kind, PHASE_DRAIN));
+        .drain_with_checkpoint(&Board, checkpoint)
+        .map_err(|error| match error {
+            PollError::Driver(error) => driver(first, kind, PHASE_DRAIN)(error),
+            PollError::Checkpoint(error) => error,
+        });
     budget_observation::after(budget_observation::Work::Drain);
     drained?;
     complete(device, first, &tokens, write.is_some(), out, checkpoint)?;

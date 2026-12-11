@@ -187,7 +187,9 @@ pub(crate) mod block_budget_observation {
             stamp(WORK_EXIT, value);
             flag(WORK_EXIT_VALID);
             put(PHASE, work as u64 * 2 + 1);
-            put(DRIVER_STAGE, 0);
+            if !matches!(work, Work::Drain) {
+                put(DRIVER_STAGE, 0);
+            }
             put(POLL_ORDINAL, 0);
             end_update(sequence);
         }
@@ -202,7 +204,9 @@ pub(crate) mod block_budget_observation {
                 put(POLL_ORDINAL, get(POLL_ORDINAL).saturating_add(1));
             } else {
                 put(POLL_ORDINAL, 0);
-                put(DRIVER_STAGE, 0);
+                if get(PHASE) != Work::Drain as u64 * 2 && get(PHASE) != Work::Drain as u64 * 2 + 1 {
+                    put(DRIVER_STAGE, 0);
+                }
             }
             if get(ORDINAL) == u64::MAX || get(POLL_ORDINAL) == u64::MAX {
                 flag(OBSERVATION_UNCERTAIN);
@@ -242,7 +246,9 @@ pub(crate) mod block_budget_observation {
         pub(crate) fn queue_stage(stage: u64) {
             // Platform::diagnostic_stage permits scalar copying only. No
             // clock, scheduling, owner borrow or device access occurs here.
-            if writable() && get(PHASE) == Work::Poll as u64 * 2 {
+            if writable()
+                && (get(PHASE) == Work::Poll as u64 * 2 || get(PHASE) == Work::Drain as u64 * 2)
+            {
                 let sequence = begin_update();
                 put(DRIVER_STAGE, stage);
                 end_update(sequence);

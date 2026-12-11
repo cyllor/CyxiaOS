@@ -959,7 +959,13 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertEqual(positions, sorted(positions))
         recovery = signed.split("fn recover_one_role(", 1)[1].split("fn run_quantum(", 1)[0]
         self.assertLess(recovery.index("Class::Recovery"), recovery.index("recover_role_step("))
-        self.assertLess(recovery.index("recover_role_step("), recovery.index("budget.settle(grant"))
+        # The arena branch settles its own step and returns before the ordinary
+        # role continuation. Compare the role step with its own settlement.
+        role_continuation = recovery.split("if index == ROLE_COUNT {", 1)[1].split(
+            "\n    }\n", 1
+        )[1]
+        self.assertLess(role_continuation.index("recover_role_step("),
+                        role_continuation.index("budget.settle(grant"))
         step = signed.split("fn recover_role_step(", 1)[1].split("fn recover_one_role(", 1)[0]
         self.assertLess(step.index("ACTIVE_ROLE_TTBR0.load"), step.index("retire_stopped_role("))
         loader = source(arm / "role_loader.rs")
@@ -968,6 +974,24 @@ class NativeSecurityWiring(unittest.TestCase):
                         retire.index("root.write_volatile(0)"))
         self.assertLess(retire.index("root.write_volatile(0)"), retire.index("tlbi();"))
         self.assertLess(retire.index("tlbi();"), retire.index("PIE_SYSCALL_ABI[index].store(0"))
+
+    def test_arena_recovery_settles_before_completion_and_returns_before_role_step(self):
+        arm = ROOT / "kernel/src/arch/aarch64/production"
+        signed = source(arm / "signed_resident.rs")
+        recovery = signed.split("fn recover_one_role(", 1)[1].split("fn run_quantum(", 1)[0]
+        arena_start = recovery.index("if index == ROLE_COUNT {")
+        role_start = recovery.index("let result = recover_role_step(")
+        self.assertLess(recovery.index("Class::Recovery"), arena_start)
+        arena = recovery[arena_start:role_start]
+        ordered = [
+            "signed_business::arena_recovery_step(grant.deadline_ns(), &mut checkpoint)",
+            "budget.settle(grant, start, 0)?",
+            "if result == Ok(true)",
+            "signed_business::arena_recovery_complete()",
+            "return match result",
+        ]
+        positions = [arena.index(step) for step in ordered]
+        self.assertEqual(positions, sorted(positions))
 
     def test_v020_live_pie_dispatch_checks_trapped_identity(self):
         arm = ROOT / "kernel/src/arch/aarch64"
