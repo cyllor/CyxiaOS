@@ -250,6 +250,9 @@ fn runtime_batch_fresh_root_republishes_previously_clean_staging_and_active_delt
     table.synchronize(&mut owner, VA, false).unwrap();
     assert_eq!(runtime::count(PA), 0);
     assert_eq!(runtime::count(PA + 4096), 1 | 1 << 20);
+    // Retire while the second arena's backing is still alive.
+    owner.retire();
+    assert_eq!(runtime::count(PA + 4096), 0);
 }
 
 #[test]
