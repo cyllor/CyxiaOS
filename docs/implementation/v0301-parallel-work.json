@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0303-unified-integration",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "540b5d4304ad23741e660174193814eb8b946522",
+  "base_sha": "68747b257fde136d7cf981f96bde708ee6fd911c",
   "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R288 exact V303 main HEAD 540b5d4304ad23741e660174193814eb8b946522 tree 2fdba015859f19a833bed0254514d188abf1f75f after PR #300; current R2 source manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402. Historical top binding retained in r288_cow_l1_closure_checkpoint. Package-specific bindings unchanged except COW delivery closure.",
+  "head_binding": "R301 exact V303 main HEAD 68747b257fde136d7cf981f96bde708ee6fd911c tree 778a5e7e08992cac0560df27fdf57d7735b6999f after PR #305; R2 manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402. Proposed single-file Futex successor; prior top binding and original package preserved in r301_futex_rebind_checkpoint; other package identities unchanged.",
   "global_prohibitions": [
     "No public repository write or duplicate CI by workers; existing private candidate handoff exception is unchanged",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -3731,7 +3731,7 @@
       ],
       "shared_interface_version": "Existing candidate-internal implementation only; no shared signature or frozen ABI changes",
       "dependencies": [],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "PARKED_PENDING_V303_REVIEW",
       "scope": "Retain original R260/R265 fixtures and reproduce three failures on exact base before change. Bind clear_child_tid and robust obligations to actual original mapping/backing identity and generation; do not allow old obligation to mutate a reused mapping. Complete actual matching WAITV index for both clear_child_tid and robust owner-death; include normal/repeated/invalid/stale exits, multiple entries, nonzero matching index, positive controls and 29 existing tests. Define failure/partial progress and retained pending obligation explicitly; characterization PASS is not formal semantics. Internal bounded candidate only; inline tests in same file, no public key/layout/API/ABI change, no new native hooks, no enablement. If shared contract or extra file required, HOLD with concrete evidence.",
       "activation": "PROPOSED until exact ledger merged via standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages and sole file/object ownership independently checked; candidate-v4 private schema bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only and existing private evidence custody. No public write, duplicate Actions, shared contract change, G1 freeze, production capability enablement or formal verdict.",
       "delivery": {
@@ -3752,7 +3752,8 @@
         "prior_red_run": 48444430151,
         "prior_red_tree": "49f53d83117c9abc40eb1863e724b3a758d56299",
         "no_pass_inheritance": true
-      }
+      },
+      "superseded_by": "R301-CPU-V303-FUTEX-EXIT-CUSTODY-01"
     },
     {
       "package_id": "R271-PHYS-V303-COW-ATOMIC-PROMISE-01",
@@ -3875,6 +3876,55 @@
         "private_ref": null
       },
       "historical_predecessor": "R157-IPC-V302-D05-EFFECT-PORT-01"
+    },
+    {
+      "package_id": "R301-CPU-V303-FUTEX-EXIT-CUSTODY-01",
+      "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
+      "role": "CPU 并发机制",
+      "base_sha": "68747b257fde136d7cf981f96bde708ee6fd911c",
+      "base_tree": "778a5e7e08992cac0560df27fdf57d7735b6999f",
+      "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+      "design_refs": "F02 task generation/exit/wake, F03 mapping generation and LAC proposal §8.4 / LA-T05 (Proposed). R270 run 48444430151 jobs 148804235990,148804236074: three actual HOST_TEST failures.",
+      "authority_objects": [
+        "Existing feature-gated FutexDomain internal mapping and waiter/exit custody only; no native scheduler authority"
+      ],
+      "existing_files": [
+        "crates/posix/src/futex.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/posix/src/futex.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/posix/src/lib.rs",
+        "crates/posix/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing candidate-internal implementation only; no shared signature or frozen ABI changes",
+      "dependencies": [],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Retain original R260/R265 fixtures and reproduce three failures on exact base before change. Bind clear_child_tid and robust obligations to actual original mapping/backing identity and generation; do not allow old obligation to mutate a reused mapping. Complete actual matching WAITV index for both clear_child_tid and robust owner-death; include normal/repeated/invalid/stale exits, multiple entries, nonzero matching index, positive controls and 29 existing tests. Define failure/partial progress and retained pending obligation explicitly; characterization PASS is not formal semantics. Internal bounded candidate only; inline tests in same file, no public key/layout/API/ABI change, no new native hooks, no enablement. If shared contract or extra file required, HOLD with concrete evidence. R301 exact rebind: repeat the original three and four later exit-binding RED assertions and the 29 existing tests on this exact base before editing; if the old failures do not reproduce, report the actual outcome rather than fabricate RED. The four later assertions cover private mapping slot reuse with equal numeric generation, shared backing reuse, unresolved registration later binding, and partial robust-exit retry custody. This remains a single-file candidate; the new native-owner feature and native_process module are read-only and are not an authorization for native scheduler or syscall integration. Preserve all original inputs and results at their historical identities.",
+      "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and every listed preimage, private candidate-v4 schema, sole file/object ownership and dependency closure are rechecked. No previous grant or PASS is inherited. Before activation read-only review and existing private custody only. Main coordinates new RED/GREEN and regression runs. No public specialist writes, shared authority/ABI/feature changes, G1 freeze, product enablement, or formal verdict.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/posix/src/futex.rs": "37cb403aef003ee9f2ef2cf49c9b60478efd0dda"
+        },
+        "read_only_blobs": {
+          "crates/posix/src/lib.rs": "b5e15dcb55b7fe437b11196c862ed6e19135322b",
+          "crates/posix/Cargo.toml": "64c6b5c66e2cd8e3427b40222670b6d981000c2c",
+          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+        },
+        "private_ref": null
+      },
+      "source_prerequisite": {
+        "merged_pr": 293,
+        "merge_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+        "prior_red_run": 48444430151,
+        "prior_red_tree": "49f53d83117c9abc40eb1863e724b3a758d56299",
+        "no_pass_inheritance": true
+      },
+      "historical_predecessor": "R271-CPU-V303-FUTEX-EXIT-CUSTODY-01"
     }
   ],
   "dependency_dag": [
@@ -6429,5 +6479,81 @@
       48598675910
     ],
     "note": "COW component only; all other package identities, authorization preimages, dependencies and historical checkpoints remain unchanged. SDK attempt 1 HTTP 503 retained; attempt 2 succeeded. No G0/G1/G2/G3/G4/G5, L2/L3 or capability elevation. Historical storage FLUSH failure remains unresolved. #298 overlaps three Chromium source binding files and must reconcile current mainline; no concurrent write grant."
+  },
+  "r301_futex_rebind_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "source_head": "68747b257fde136d7cf981f96bde708ee6fd911c",
+    "source_tree": "778a5e7e08992cac0560df27fdf57d7735b6999f",
+    "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+    "manifest_blob": "4af343225e6174daeebd22ea4327a6ec8458a402",
+    "previous_ledger_blob": "5e971057f06a27fe46e8b22eb297eaf6c0ee3d1e",
+    "previous_top_binding": {
+      "base_sha": "540b5d4304ad23741e660174193814eb8b946522",
+      "head_binding": "R288 exact V303 main HEAD 540b5d4304ad23741e660174193814eb8b946522 tree 2fdba015859f19a833bed0254514d188abf1f75f after PR #300; current R2 source manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402. Historical top binding retained in r288_cow_l1_closure_checkpoint. Package-specific bindings unchanged except COW delivery closure."
+    },
+    "previous_package": {
+      "package_id": "R271-CPU-V303-FUTEX-EXIT-CUSTODY-01",
+      "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
+      "role": "CPU 并发机制",
+      "base_sha": "91d2883bf7551dc92e82d233546441c47eed5c8e",
+      "base_tree": "5fa4c26ea1d1fc926a7f0ad1c048714353ba5b44",
+      "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+      "design_refs": "F02 task generation/exit/wake, F03 mapping generation and LAC proposal §8.4 / LA-T05 (Proposed). R270 run 48444430151 jobs 148804235990,148804236074: three actual HOST_TEST failures.",
+      "authority_objects": [
+        "Existing feature-gated FutexDomain internal mapping and waiter/exit custody only; no native scheduler authority"
+      ],
+      "existing_files": [
+        "crates/posix/src/futex.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/posix/src/futex.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/posix/src/lib.rs",
+        "crates/posix/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing candidate-internal implementation only; no shared signature or frozen ABI changes",
+      "dependencies": [],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Retain original R260/R265 fixtures and reproduce three failures on exact base before change. Bind clear_child_tid and robust obligations to actual original mapping/backing identity and generation; do not allow old obligation to mutate a reused mapping. Complete actual matching WAITV index for both clear_child_tid and robust owner-death; include normal/repeated/invalid/stale exits, multiple entries, nonzero matching index, positive controls and 29 existing tests. Define failure/partial progress and retained pending obligation explicitly; characterization PASS is not formal semantics. Internal bounded candidate only; inline tests in same file, no public key/layout/API/ABI change, no new native hooks, no enablement. If shared contract or extra file required, HOLD with concrete evidence.",
+      "activation": "PROPOSED until exact ledger merged via standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages and sole file/object ownership independently checked; candidate-v4 private schema bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only and existing private evidence custody. No public write, duplicate Actions, shared contract change, G1 freeze, production capability enablement or formal verdict.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/posix/src/futex.rs": "37cb403aef003ee9f2ef2cf49c9b60478efd0dda"
+        },
+        "read_only_blobs": {
+          "crates/posix/src/lib.rs": "e4f12b50ccec5ff26fbc2c0729003ef35f82899e",
+          "crates/posix/Cargo.toml": "c429079e5fbb2223718c3f944c47809e833c58d5",
+          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+        },
+        "private_ref": null
+      },
+      "source_prerequisite": {
+        "merged_pr": 293,
+        "merge_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+        "prior_red_run": 48444430151,
+        "prior_red_tree": "49f53d83117c9abc40eb1863e724b3a758d56299",
+        "no_pass_inheritance": true
+      }
+    },
+    "new_package": "R301-CPU-V303-FUTEX-EXIT-CUSTODY-01",
+    "prior_package_count": 98,
+    "prior_dependency_edges": 73,
+    "review": {
+      "futex": "2/4 original preimages match; full old/new lib.rs and Cargo.toml compared, differences consist solely of guarded native_process module and two opt-in feature declarations with comment. futex.rs and Cargo.lock unchanged. F02/F03/F04/F13 and LAC proposal bytes match exact R2 source. No competing active package file whitelist; open V303 #304 does not overlap. Recheck before activation.",
+      "snapshot_terminal": "0/2 preimages match after #294 history entered main; audit actual migrated behavior before terminal disposition; no new grant",
+      "f12": "6/6 preimages match, prior R1 design and shared recovery-contract HOLD retained; no new grant",
+      "tcp": "10/10 preimages match, cross-layer RX/TX completion contract HOLD retained; no new grant",
+      "d05": "9/10 preimages match, kernel-core Cargo.toml changed; batch/APPLIED authority HOLD; new test file absent; no new grant"
+    },
+    "conditional_queue": [
+      "After this ledger PR and post-merge CI, validate exact R301 Futex binding, check no concurrent owner and arrange exact base RED before implementation; only single-file internal candidate thereafter.",
+      "Reconcile R252 snapshot terminal package against actual #294 merge and fresh test evidence; preserve old FAIL/UNKNOWN.",
+      "Review F12 R2 headroom, TCP shared completion identity and D05 effect contract separately; require owner contract closure and compatible current source before any additional activation."
+    ],
+    "note": "This scheduling proposal neither closes historic failures nor changes formal gates, shared interfaces, product source, feature enablement, L2/L3 or other package authorization. PR #305 is test coverage only; post-merge CI still required."
   }
 }
