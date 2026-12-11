@@ -180,6 +180,7 @@ pub fn run(owner: u64, physical: u64, pages: u64, old: u64, new: u64) -> u64 {
     files['vm.rs'] = (ROOT / 'crates/posix/src/vm.rs').read_text()
     # The fixture loads vm.rs through #[path], which resolves its child here.
     files['free_ranges.rs'] = (ROOT / 'crates/posix/src/vm/free_ranges.rs').read_text()
+    files['cow.rs'] = (ROOT / 'crates/posix/src/vm/cow.rs').read_text()
     files['shared-metadata.rs'] = (ROOT / 'crates/posix/src/shared_memory.rs').read_text()
     heap = (ROOT / 'kernel/src/desktop/memory/user_heap.rs').read_text()
     shared = (ROOT / 'kernel/src/desktop/user/shared_memory.rs').read_text()
@@ -203,7 +204,7 @@ extern crate self as cyxia_arch_x86_64;
 extern crate self as cyxia_posix;
 extern crate self as cyxia_contracts;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Errno { Inval, Nodev, Io, Fault, Busy, Nomem, Access, Badf, Mfile, Overflow, Perm }
+pub enum Errno { Inval, Nodev, Io, Fault, Busy, Nomem, Access, Badf, Mfile, Overflow, Perm, Exist, Again }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhysAddr(pub u64);
 ''' + memory_region + '''

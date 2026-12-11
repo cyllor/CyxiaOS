@@ -63,6 +63,12 @@ jobs:
             --target x86_64-unknown-linux-gnu --lib checkpoint::tests::snapshot_ \
             -- --nocapture --test-threads=1 \
             2>&1 | tee artifacts/v0302-host/ramfs-full-os-bounds.log
+      - name: Verify mapping retirement and recovery identity (host evidence only)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v test_page_map_batch tools.test_v0301_role_recovery_identity \
+            2>&1 | tee artifacts/v0302-host/mapping-retirement-recovery-identity.log
       - name: Verify contiguous recovery audit custody (host evidence only)
         timeout-minutes: 10
         run: |
