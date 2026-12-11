@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca",
+          "sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca",
+          "sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca",
+          "sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+          "sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+          "sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+          "sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca",
+          "sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7",
           "locator": "v8.small_va"
         },
         {
@@ -399,7 +399,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+          "sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754",
           "locator": "current_backend"
         },
         {
@@ -467,7 +467,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+          "sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754",
           "locator": "current_backend"
         },
         {
@@ -598,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca",
+          "sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7",
           "locator": "dependencies"
         },
         {
@@ -625,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+          "sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754",
           "locator": "reference_backend"
         },
         {
@@ -657,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+          "sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca",
+          "sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7",
           "locator": "v8.small_va"
         }
       ]
@@ -740,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca",
+          "sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7",
           "locator": "v8"
         },
         {
@@ -890,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca",
+          "sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+          "sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754",
           "locator": "reference_backend.notes"
         },
         {
@@ -2188,6 +2188,26 @@
         "ports/chromium/upstream.lock.json": {
           "previous_sha256": "2b35951acb0e456040538af9ce9fd6f99a9994d9d702bd92745e0490dd3f5cbd",
           "sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "cf743714a132bee36ea18d98be00f46c5db312e0",
+      "reason": "2026-12-11 CyxDiag: bind reviewed legacy entry refusal semantics: a transient runtime-registry Busy yields the unentered turn for ordinary paid settlement and fresh next-dispatch checks, while registered roots and all other errors retain their fatal rejection. The composed host runner reads only a fixed-size active retirement hint inline; stopped capture, identity comparisons, authoritative oracles and original deadlines remain unchanged. Preserve metadata/CPU/wall/Guest budgets, default profile, candidate values and normal-browser NOT_RUN qualification. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "f3ad7b2cb245944dd93efa1f5c2f9956898cf1da57c0907171cec759989fd45f",
+          "sha256": "995f2504ccf8b3633b48873bcf8760bce423b8ccee5a9e8c8a6a16d17426e8d3"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "714389368828032c9bd92bca320959d9c6151e8ce1a66f2d73839dc6359e9adf",
+          "sha256": "e7a613287305506037b5deffbddd1945300630d5d3e66cee434293232b369754"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "3380ce38ae78b9921dd0e7be522794cacc4e9faae185f5a0566442fcf361cbca",
+          "sha256": "28169d74e4639de483e19a745f35f21749329aae6efc1cec36f87084628927a7"
         }
       },
       "added_source_paths": []
