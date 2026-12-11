@@ -844,7 +844,10 @@ mod dynamic {
                 assert_eq!(paged.entry(), borrowed.entry);
                 assert_eq!(paged.phdr_address(), borrowed.phdr_address);
                 assert_eq!(paged.phnum(), borrowed.phnum);
-                assert_eq!(paged.aarch64_feature_1_and(), borrowed.aarch64_feature_1_and);
+                assert_eq!(
+                    paged.aarch64_feature_1_and(),
+                    borrowed.aarch64_feature_1_and
+                );
                 assert_eq!(
                     paged.pages().collect::<Vec<_>>(),
                     borrowed.pages().collect::<Vec<_>>()
@@ -888,12 +891,13 @@ mod dynamic {
                     let mut expected = [0; PAGE_SIZE as usize];
                     for load in borrowed.loads() {
                         let from = page.address.max(load.address);
-                        let to = (page.address + PAGE_SIZE).min(load.address + load.data.len() as u64);
+                        let to =
+                            (page.address + PAGE_SIZE).min(load.address + load.data.len() as u64);
                         if from < to {
                             expected[(from - page.address) as usize..(to - page.address) as usize]
                                 .copy_from_slice(
-                                    &load.data
-                                        [(from - load.address) as usize..(to - load.address) as usize],
+                                    &load.data[(from - load.address) as usize
+                                        ..(to - load.address) as usize],
                                 );
                         }
                     }
@@ -952,7 +956,8 @@ mod dynamic {
             let bytes = interpreter();
             for replaced in [false, true] {
                 let mut source = File::new(&bytes);
-                let plan = paged::parse_interpreter(&mut source, AARCH64, LEGACY, IMAGE_BASE).unwrap();
+                let plan =
+                    paged::parse_interpreter(&mut source, AARCH64, LEGACY, IMAGE_BASE).unwrap();
                 let mut stage = [0xff; PAGE_SIZE as usize];
                 let mut copy = plan.begin_page(IMAGE_BASE, &mut stage).unwrap();
                 assert!(copy.step(&mut source).unwrap().is_none());
@@ -1031,7 +1036,9 @@ mod dynamic {
             for size in [0, 63, 64, 128, 511, 543] {
                 let mut source = File::new(&original);
                 source.identity.bytes = size;
-                assert!(paged::parse_interpreter(&mut source, AARCH64, LEGACY, IMAGE_BASE).is_err());
+                assert!(
+                    paged::parse_interpreter(&mut source, AARCH64, LEGACY, IMAGE_BASE).is_err()
+                );
             }
         }
 
@@ -1043,7 +1050,8 @@ mod dynamic {
             header(&mut bytes, 4, 0x6474_e552, 4, 4096, 4096, 32, 32);
             header(&mut bytes, 5, 0x6474_e551, 6, 0, 0, 0, 2 * PAGE_SIZE);
             let plan =
-                paged::parse_interpreter(&mut File::new(&bytes), AARCH64, LEGACY, IMAGE_BASE).unwrap();
+                paged::parse_interpreter(&mut File::new(&bytes), AARCH64, LEGACY, IMAGE_BASE)
+                    .unwrap();
             let tls = plan.tls().unwrap();
             assert_eq!(
                 (
@@ -1094,9 +1102,13 @@ mod dynamic {
                 IMAGE_BASE,
             )
             .unwrap();
-            let paged_loader =
-                paged::parse_interpreter(&mut File::new(&loader_bytes), AARCH64, LEGACY, INTERP_BIAS)
-                    .unwrap();
+            let paged_loader = paged::parse_interpreter(
+                &mut File::new(&loader_bytes),
+                AARCH64,
+                LEGACY,
+                INTERP_BIAS,
+            )
+            .unwrap();
             let config = StackConfig {
                 phdr: main.image.phdr_address,
                 phnum: main.image.phnum,
