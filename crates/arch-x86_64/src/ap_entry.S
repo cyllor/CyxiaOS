@@ -85,9 +85,11 @@ ap_long:
 .balign 8
 ap_gdt:
     .quad 0
-    .quad 0x00cf9a000000ffff
-    .quad 0x00cf92000000ffff
-    .quad 0x00af9a000000ffff
+    # Pre-set Accessed on every non-null bootstrap segment: after paging
+    # and CR0.WP are enabled, the trampoline GDT is in a read-only page.
+    .quad 0x00cf9b000000ffff
+    .quad 0x00cf93000000ffff
+    .quad 0x00af9b000000ffff
 ap_gdt_end:
 ap_gdtr:
     .word ap_gdt_end - ap_gdt - 1
