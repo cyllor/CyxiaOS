@@ -1187,6 +1187,48 @@ impl Group {
     pub(super) fn dynamic_pending(&self) -> bool {
         self.dynamic.stage != 7 && self.dynamic.stage != 9 || self.dynamic.pending.is_some()
     }
+    /// Wake only when this stored continuation can make local progress. While
+    /// FILE owns a queued command, retrying the same poll spends D01 dispatch
+    /// and settlement work without changing its outcome. VM, stack preparation
+    /// and exit/cancellation cleanup keep their existing independent progress.
+    pub(super) fn dynamic_wake_ready(&self) -> bool {
+        if !self.dynamic_pending() {
+            return false;
+        }
+        let incomplete_page = self
+            .dynamic
+            .page
+            .as_ref()
+            .is_some_and(|page| page.prepared_bytes().is_none());
+        let file_wait = match self.dynamic.stage {
+            1..=3 => true,
+            5 => incomplete_page,
+            7 => match self.dynamic.pending.as_ref().map(|pending| pending.work) {
+                Some(Work::Read { .. }) => true,
+                Some(Work::Map {
+                    anonymous: false,
+                    prepared: true,
+                    ..
+                }) => incomplete_page,
+                _ => false,
+            },
+            _ => false,
+        };
+        if !file_wait {
+            return true;
+        }
+        let space = self.owner;
+        // A malformed/stale binding or phase must reach the real continuation
+        // to report its error and retain cleanup responsibility, not become a
+        // permanent sleep. Readiness never replaces that path's authorization.
+        file::execution_continuation_ready(
+            space.actor.generation,
+            space.actor,
+            space.root(),
+            space.asid,
+        )
+        .unwrap_or(true)
+    }
     /// Paid D01 continuation before EL0 entry. Pending keeps the original
     /// stopped context and never exposes incomplete bytes as a Linux result.
     pub(super) fn dynamic_resume(

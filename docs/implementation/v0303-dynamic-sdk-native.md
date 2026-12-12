@@ -2,7 +2,7 @@
 
 日期：2026-12-12。实现起点：`c9c4dc82ea1c59527984c9a350dd67e6546ec6da`，分支 `work/v0303-content-shell-milestone-20261212`。本次新增实现尚未由该起点提交的既有 CI 覆盖。
 
-**当前状态：IMPLEMENTED_CANDIDATE；原生动态执行尚未通过。** 独立 CI `89c04827` 已完成三个真实 ELF 的内容校验、主程序及解释器 48 页装载，在 stage 6 初始栈复制时返回 EFAULT，随后实际回收全部 VM、FILE、FD 和 pending 责任；尚未进入 `ld.so` 或 C `main`。后续 `b05d626b` 与 `d16ba3c0` 两轮实际运行均在原定 120 秒截止时仍校验 libc，未进入 EL0；`d16ba3c0` 的 Foundation 三个 job 全部通过，但该轮 Guest 未执行到固定栈修复。当前候选针对已测得的 FILE 吞吐限制，新增私有两页预取与真实 ACK 后的单次续发，已有 AArch64 签名构建及定向 host 回归，待原生验证。此前失败继续保留各自身份，不用后续结果覆盖。本记录不会将宿主测试、成功构建或旧 native-owner 用例移作本用例的 Guest PASS。
+**当前状态：IMPLEMENTED_CANDIDATE；原生动态执行尚未通过。** 独立 CI `89c04827` 已完成三个真实 ELF 的内容校验、主程序及解释器 48 页装载，在 stage 6 初始栈复制时返回 EFAULT，随后实际回收全部 VM、FILE、FD 和 pending 责任；尚未进入 `ld.so` 或 C `main`。后续 `b05d626b` 与 `d16ba3c0` 两轮实际运行均在原定 120 秒截止时仍校验 libc，未进入 EL0；`d16ba3c0` 的 Foundation 三个 job 全部通过，但该轮 Guest 未执行到固定栈修复。两页预取及 ACK 后续发已进入 `5b3e8d8` 的原生 CI；该轮约 76.39 秒在 CPU2 的 D01 结算区间超额，仍未进入 EL0。本轮修复结算等待者被新请求插队，以及 FILE 未完成时动态任务的无效唤醒；保留原计时、额度与 120 秒判据，组合后的原生结果另行记录。此前失败继续保留各自身份，不用后续结果覆盖。本记录不会将宿主测试、成功构建或旧 native-owner 用例移作本用例的 Guest PASS。
 
 目标是让固定的真实 AArch64 C ELF 经批准的原始 `ld.so` 加载真实 `libc.so.6`，进入 `main`，产生精确 stdout，以 0 退出，并完成 VM、FILE 和调度上下文退休。本用例仅覆盖这个有限闭包；不构成 `content_shell`、Chromium、V8 JIT、浏览器 B2/B3、生产 BrowserProfile 或独立 TLS 测试通过。C 源码声明了一个 `_Thread_local` 值，但没有独立的 TLS 初始化、隔离、多线程或动态模块断言。
 
@@ -244,3 +244,18 @@ cargo run --locked --offline -p cyxia-posix --example check_async_runtime \
 
 
 R6 实际 QEMU 结果仍为 FAIL：启动 FILE journal 路径出现 `SECURE_DEGRADED`，Recovery resident 实际 27,893,864 ns 超过原 8,000,000 ns。动态报告和 FILE custody 均未初始化。原始 block 观察停在 `drain_before / capacity_matched_before_atomic_queue_drain`，前一 checkpoint 后工作 1,310 ns，callback 区间 26,313,176 ns；这一观察不能独立确定峰值发生于哪一个具体硬件或模拟器操作。该样本未执行新的动态预取或后继 READ 路径，故不能据此评价它们的原生吞吐效果。定向格式化后再次执行 cache / Open / stack 的 30 项实际源码 Rust 断言、独立 CI driver 的 6 项拒绝测试和 74 项来源/B0/布局回归均通过，仍待独立 CI 建立执行证据。
+
+
+### 调度结算与 FILE 等待修复
+
+[5b3e8d8 的独立动态 SDK 运行 48920614814](https://github.com/cyllor/CyxiaOS/actions/runs/48920614814) 在约 76.39 秒实际进入 CPU2 `PANIC_STOP`。D01 原预留为 2,000,000 ns，进入结算前为 9,979 ns，取得 scheduler gate 后为 2,068,035 ns；后一个样本在调用账本 `settle_dispatch` **之前**取得。该差额定位到锁等待/重试及末次 PMU 读取区间，未单独证明其中每个操作的成本。动态报告仍为 phase 1、verified/read masks 3、first PC 0；FILE 已校验 1,290,224 B，issued/admitted/completed/client ACK 为 5,042/5,041/5,041/5,041。原始失败不能写成 loader syscall 失败。
+
+固定 QEMU v10.2.2 源码 `target/arm/tcg/translate-a64.c::trans_WFE` 在 `CF_PARALLEL` 时把 WFE 当作 NOP；当前 IRQ-masked 等待因此仍可消耗当前 vCPU 的实际 CPU 时间。原 `release_scheduler` 的 `swap(0)` 还会清除已登记等待者，让新的普通操作抢先取得锁。新增生产源码行为回归直接复现该插队：旧实现 RED，新实现保留一个字节 gate，以 HELD 位和最多三个登记等待者计数表达责任；释放只清 HELD，普通操作只允许从零取得，结算者通过一次 CAS 取得并减少自己的登记。无竞争路径保持原快速取得，所有等待 CPU 仍计入原 Dispatch；异常终结和溢出保持原拒绝路径。该修复不是 FIFO 或任意平台等待上界的证明。
+
+`Group::wake` 原先会对整个 FILE 对象校验期间的每次 `dynamic_pending` 再次唤醒 CPU2。此时 QUEUED mailbox 的进度完全归 CPU3，CPU2 重试不能产生新进度。新增查询只在既有 CPU/epoch/actor/root/ASID 绑定下读取 mailbox phase：QUEUED 未完成时保留阻塞，EMPTY/READY 允许原续执行重新授权并推进；不读取或消费 CPU3 的 Mail，不生成完成。只有确实等待 FILE 的阶段使用该提示，VM、固定栈、已准备页、匿名映射、信号及退出/取消清理不受抑制。查询错误进入原实际拒绝与清理路径，READY 晚到和 scheduler Busy 保留可重试状态。
+
+本轮分别取得旧算法 RED 与新行为 GREEN：scheduler gate 14 项 Rust 断言，动态 wake 17 项 Rust 断言；其中旧唤醒调用点作为反向回放继续失败。它们仅证明宿主下实际源码的状态/权限/记账行为，不代替 Guest。独立动态 workflow 同步执行新增 wake 测试；浏览器 source SHA 引用随真实代码更新，候选值、历史记录、运行验收状态和正式门保持原义。
+
+本地精确 `5b3e8d8` 基线另在启动恢复阶段 `SECURE_DEGRADED`，原 8,000,000 ns Recovery 实测 11,574,182 ns；动态报告尚未初始化。原始 block 观察将约 9.563 ms 增量定位于 poll 入口的时间采样区间，其墙钟括号约 9.644 ms，回调本体仅 16,654 ns。该观察不能区分采样、同步 helper 与其间执行，不据此更改启动代码、模拟器或原预算，也不作为动态候选的成功或失败证据。
+
+本切片对应 LA-T02 与 LA-T19 的 main 前子场景，并消费 LA-T06/08/09/11/12 的有限前置能力。C probe 是固定 SDK 重新编译的应用，loader/libc 是原始认证包字节。未映射真实 vDSO、未验证首次线程/join/取消/信号，因此即使本探针成功，也不自动提升 LA-T19 整组、完整 L3、任意原始 Linux 应用或 Chromium 的运行状态。

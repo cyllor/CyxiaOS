@@ -224,8 +224,9 @@ static TRACKED_STOPPED: [AtomicU64; TRACKED_CPUS] = [const { AtomicU64::new(0) }
 static IDLE_ARMED: [AtomicBool; BUSINESS_CORES] =
     [const { AtomicBool::new(false) }; BUSINESS_CORES];
 static TURNS: [AtomicU64; BUSINESS_CORES] = [const { AtomicU64::new(0) }; BUSINESS_CORES];
-// The held and event-waiter bits share the original one-byte gate. A release
-// cannot miss a waiter that observed that owner: both use this atomic word.
+// The held bit and bounded settlement-waiter count share the original byte.
+// Each business CPU can retain one active Dispatch. A registered settlement
+// must finish before a fresh ordinary operation can take this gate.
 const SCHEDULER_HELD: u8 = 1;
 const SCHEDULER_WAITING: u8 = 2;
 static SCHEDULER_GATE: AtomicU8 = AtomicU8::new(0);
@@ -646,28 +647,27 @@ fn thread(cpu: usize, epoch: u64) -> ObjectKey {
 }
 
 pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
-    let state = SCHEDULER_GATE.load(Ordering::Relaxed);
-    if state & SCHEDULER_HELD != 0
-        || SCHEDULER_GATE
-            .compare_exchange(
-                state,
-                state | SCHEDULER_HELD,
-                Ordering::Acquire,
-                Ordering::Relaxed,
-            )
-            .is_err()
+    if SCHEDULER_GATE
+        .compare_exchange(0, SCHEDULER_HELD, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
     {
         return None;
     }
+    Some(access_scheduler(access))
+}
+
+fn access_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
     // SAFETY: the lock is acquired only in foreground code. An IRQ never
-    // reenters it and no closure retains an address into the scheduler.
+    // reenters it, both callers own HELD, and no closure retains an address.
     let result = access(unsafe { &mut *addr_of_mut!(SCHEDULER) });
     release_scheduler();
-    Some(result)
+    result
 }
 
 fn release_scheduler() {
-    if SCHEDULER_GATE.swap(0, Ordering::Release) & SCHEDULER_WAITING != 0 {
+    // Preserve every registered settlement across release. Clearing the
+    // waiter count here would let a new dispatch repeatedly steal the gate.
+    if SCHEDULER_GATE.fetch_and(!SCHEDULER_HELD, Ordering::Release) & !SCHEDULER_HELD != 0 {
         signal_scheduler_event();
     }
 }
@@ -693,18 +693,43 @@ fn scheduler_terminal_check() {
 
 fn settle_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
     let mut access = Some(access);
+    scheduler_terminal_check();
+    if let Some(result) =
+        try_scheduler(|scheduler| access.take().unwrap_or_else(|| fatal(BUSINESS_FAULT))(scheduler))
+    {
+        return result;
+    }
+    // Register exactly once after contention. The count is finite because
+    // each worker settles its sole active Dispatch before selecting another.
+    // Reject impossible nesting/overflow without dropping existing waiters.
+    SCHEDULER_GATE
+        .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |state| {
+            if usize::from(state / SCHEDULER_WAITING) >= BUSINESS_CORES {
+                None
+            } else {
+                state.checked_add(SCHEDULER_WAITING)
+            }
+        })
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     loop {
         scheduler_terminal_check();
-        if let Some(result) = try_scheduler(|scheduler| {
-            access.take().unwrap_or_else(|| fatal(BUSINESS_FAULT))(scheduler)
-        }) {
-            return result;
-        }
-        // If release wins before registration, this returns a free state and
-        // we retry without sleeping. Otherwise that owner's release observes
-        // WAITING and sends SEV, even when it precedes the following WFE.
-        // A free WAITING-only state is admissible to the next strong CAS.
-        if SCHEDULER_GATE.fetch_or(SCHEDULER_WAITING, Ordering::AcqRel) & SCHEDULER_HELD != 0 {
+        let state = SCHEDULER_GATE.load(Ordering::Relaxed);
+        if state & SCHEDULER_HELD == 0 {
+            // Take the lock and consume only this caller's registration in
+            // one atomic transition. Other settlers retain their priority.
+            let acquired = state
+                .checked_sub(SCHEDULER_WAITING)
+                .unwrap_or_else(|| fatal(BUSINESS_FAULT))
+                | SCHEDULER_HELD;
+            if SCHEDULER_GATE
+                .compare_exchange(state, acquired, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+            {
+                return access_scheduler(access.take().unwrap_or_else(|| fatal(BUSINESS_FAULT)));
+            }
+        } else {
+            // Registration precedes this observation. A release after it
+            // retains the count and sends SEV, including before WFE starts.
             scheduler_terminal_check();
             wait_scheduler_event();
             scheduler_terminal_check();

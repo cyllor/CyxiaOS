@@ -21,14 +21,14 @@ def source_program():
     business = BUSINESS.read_text()
     native = "\n".join((
         *(declaration(business, name) for name in
-          ("BUSINESS_FAULT", "SCHEDULER_HELD", "SCHEDULER_WAITING")),
+          ("BUSINESS_CORES", "BUSINESS_FAULT", "SCHEDULER_HELD", "SCHEDULER_WAITING")),
         declaration(business, "SCHEDULER_GATE", "static"),
         "static mut SCHEDULER: Scheduler = Scheduler::new();",
     ))
     # Generic item signatures include their type parameter before the opening
     # parenthesis. Only visibility changes for this standalone module.
     native += "\n" + "\n".join(block(business, signature) for signature in (
-        "pub(super) fn try_scheduler<T>", "fn release_scheduler(",
+        "pub(super) fn try_scheduler<T>", "fn access_scheduler<T>", "fn release_scheduler(",
         "fn scheduler_terminal_check(", "fn settle_scheduler<T>",
     ))
     native = native.replace("pub(super)", "pub")
@@ -54,19 +54,27 @@ use std::time::{Duration,Instant};
 struct AtomicU8(std::sync::atomic::AtomicU8);
 impl AtomicU8 {
     const fn new(v:u8)->Self {Self(std::sync::atomic::AtomicU8::new(v))}
-    fn load(&self,o:Ordering)->u8 {self.0.load(o)}
+    fn load(&self,o:Ordering)->u8 {
+        let value=self.0.load(o);
+        if RELEASE_ON_LOAD.swap(false,Ordering::AcqRel) {release_scheduler();}
+        value
+    }
     fn store(&self,v:u8,o:Ordering) {self.0.store(v,o)}
     fn compare_exchange(&self,a:u8,b:u8,s:Ordering,f:Ordering)->Result<u8,u8> {
         self.0.compare_exchange(a,b,s,f)
     }
     fn swap(&self,v:u8,o:Ordering)->u8 {self.0.swap(v,o)}
-    fn fetch_or(&self,v:u8,o:Ordering)->u8 {
+    fn fetch_and(&self,v:u8,o:Ordering)->u8 {self.0.fetch_and(v,o)}
+    fn fetch_update<F>(&self,s:Ordering,f:Ordering,update:F)->Result<u8,u8>
+    where F:FnMut(u8)->Option<u8> {
         let hook=HOOK.swap(0,Ordering::AcqRel);
         if hook==1 {release_scheduler();}
         if hook==2 {terminal_publication();}
-        let old=self.0.fetch_or(v,o);
+        let old=self.0.fetch_update(s,f,update);
+        if old.is_ok() {REGISTRATIONS.fetch_add(1,Ordering::Relaxed);}
         if hook==3 {terminal_publication();}
         if hook==4 {CPU_NOW.store(WAIT_CPU.load(Ordering::Relaxed),Ordering::Relaxed);release_scheduler();}
+        if hook==5 {RELEASE_ON_LOAD.store(true,Ordering::Release);}
         old
     }
 }
@@ -78,17 +86,31 @@ static CALLS:AtomicU64=AtomicU64::new(0);
 static CPU_NOW:AtomicU64=AtomicU64::new(0);
 static WAIT_CPU:AtomicU64=AtomicU64::new(0);
 static WALL_NOW:AtomicU64=AtomicU64::new(1);
+static BARGE_ON_SIGNAL:AtomicBool=AtomicBool::new(false);
+static BARGED:AtomicBool=AtomicBool::new(false);
+static RELEASE_ON_LOAD:AtomicBool=AtomicBool::new(false);
+static REGISTRATIONS:AtomicU64=AtomicU64::new(0);
+static SPURIOUS_WAKES:AtomicU64=AtomicU64::new(0);
 thread_local! {static CPU:Cell<usize>=const{Cell::new(0)};}
 struct Events {pending:u64,sleeping:u64,waits:u64,signals:u64}
 static EVENTS:Mutex<Events>=Mutex::new(Events{pending:0,sleeping:0,waits:0,signals:0});
 static WAKE:Condvar=Condvar::new();
 fn signal_scheduler_event() {
     let mut events=EVENTS.lock().unwrap();
+    // The registered waiter cannot resume while this event seam is held.
+    // Arrange a fresh ordinary contender at the real release boundary.
+    if BARGE_ON_SIGNAL.swap(false,Ordering::AcqRel) {
+        BARGED.store(try_scheduler(|_|()).is_some(),Ordering::Release);
+    }
     events.pending|=0xff;events.signals+=1;WAKE.notify_all();
 }
 fn wait_scheduler_event() {
     let bit=1<<CPU.get();let mut events=EVENTS.lock().unwrap();
-    events.waits+=1;events.sleeping|=bit;WAKE.notify_all();
+    events.waits+=1;
+    if SPURIOUS_WAKES.fetch_update(Ordering::AcqRel,Ordering::Relaxed,|n|n.checked_sub(1)).is_ok() {
+        return;
+    }
+    events.sleeping|=bit;WAKE.notify_all();
     let (mut events,timeout)=WAKE.wait_timeout_while(events,Duration::from_secs(3),
         |events|events.pending&bit==0).unwrap();
     assert!(!timeout.timed_out(),"lost scheduler/terminal wake");
@@ -112,6 +134,9 @@ fn fixture() {
     ACKS.store(0,Ordering::Relaxed);CALLS.store(0,Ordering::Relaxed);
     CPU_NOW.store(0,Ordering::Relaxed);WAIT_CPU.store(0,Ordering::Relaxed);
     WALL_NOW.store(1,Ordering::Relaxed);CPU.set(0);
+    BARGE_ON_SIGNAL.store(false,Ordering::Relaxed);BARGED.store(false,Ordering::Relaxed);
+    RELEASE_ON_LOAD.store(false,Ordering::Relaxed);REGISTRATIONS.store(0,Ordering::Relaxed);
+    SPURIOUS_WAKES.store(0,Ordering::Relaxed);
     *EVENTS.lock().unwrap()=Events{pending:0,sleeping:0,waits:0,signals:0};
     unsafe {addr_of_mut!(SCHEDULER).write(Scheduler::new());}
 }
@@ -137,18 +162,24 @@ fn actual_worker_settlement(dispatch:Dispatch,started:u64)->(Result<(),Error>,u6
     )
 }
 
-#[test] fn free_waiting_only_gate_is_acquirable() {
-    fixture();SCHEDULER_GATE.store(SCHEDULER_WAITING,Ordering::Release);
+#[test] fn uncontended_settlement_has_no_waiter_registration() {
+    fixture();
     assert_eq!(settle_scheduler(once),73);assert_eq!(CALLS.load(Ordering::Relaxed),1);
     assert_eq!(SCHEDULER_GATE.load(Ordering::Acquire),0);
+    assert_eq!(REGISTRATIONS.load(Ordering::Relaxed),0);
 }
 #[test] fn release_before_waiter_registration_retries_without_sleeping() {
     fixture();SCHEDULER_GATE.store(SCHEDULER_HELD,Ordering::Release);HOOK.store(1,Ordering::Release);
     assert_eq!(settle_scheduler(once),73);assert_eq!(EVENTS.lock().unwrap().waits,0);
     assert_eq!(CALLS.load(Ordering::Relaxed),1);
 }
-#[test] fn release_after_registration_before_wfe_leaves_a_sticky_event() {
+#[test] fn release_after_registration_is_acquired_without_sleeping() {
     fixture();SCHEDULER_GATE.store(SCHEDULER_HELD,Ordering::Release);HOOK.store(4,Ordering::Release);
+    assert_eq!(settle_scheduler(once),73);assert_eq!(EVENTS.lock().unwrap().waits,0);
+    assert_eq!(CALLS.load(Ordering::Relaxed),1);assert_eq!(REGISTRATIONS.load(Ordering::Relaxed),1);
+}
+#[test] fn release_after_held_observation_before_wfe_leaves_a_sticky_event() {
+    fixture();SCHEDULER_GATE.store(SCHEDULER_HELD,Ordering::Release);HOOK.store(5,Ordering::Release);
     assert_eq!(settle_scheduler(once),73);assert_eq!(EVENTS.lock().unwrap().waits,1);
     assert_eq!(CALLS.load(Ordering::Relaxed),1);
 }
@@ -164,6 +195,37 @@ fn actual_worker_settlement(dispatch:Dispatch,started:u64)->(Result<(),Error>,u6
     await_sleeping(14);release_scheduler();
     for worker in workers {assert_eq!(worker.join().unwrap(),73);}
     assert_eq!(CALLS.load(Ordering::Relaxed),3);assert_eq!(SCHEDULER_GATE.load(Ordering::Acquire),0);
+    assert_eq!(REGISTRATIONS.load(Ordering::Relaxed),3);
+}
+#[test] fn ordinary_acquisition_cannot_barge_before_a_registered_settlement() {
+    fixture();SCHEDULER_GATE.store(SCHEDULER_HELD,Ordering::Release);
+    let worker=std::thread::spawn(||{CPU.set(1);settle_scheduler(once)});
+    await_sleeping(2);BARGE_ON_SIGNAL.store(true,Ordering::Release);
+    release_scheduler();assert_eq!(worker.join().unwrap(),73);
+    assert!(!BARGED.load(Ordering::Acquire),"new dispatch stole a registered settlement's released gate");
+    assert_eq!(CALLS.load(Ordering::Relaxed),1);
+}
+#[test] fn retries_keep_one_registration_and_ordinary_access_waits_for_all_settlements() {
+    fixture();SCHEDULER_GATE.store(SCHEDULER_HELD,Ordering::Release);
+    SPURIOUS_WAKES.store(3,Ordering::Release);
+    let worker=std::thread::spawn(||{CPU.set(1);settle_scheduler(once)});
+    await_sleeping(2);
+    assert_eq!(REGISTRATIONS.load(Ordering::Acquire),1);
+    assert_eq!(SCHEDULER_GATE.load(Ordering::Acquire),SCHEDULER_HELD+SCHEDULER_WAITING);
+    assert_eq!(try_scheduler(once),None);
+    release_scheduler();assert_eq!(worker.join().unwrap(),73);
+    assert_eq!(EVENTS.lock().unwrap().waits,4);assert_eq!(CALLS.load(Ordering::Relaxed),1);
+    assert_eq!(try_scheduler(|_|()),Some(()));
+}
+#[test] fn impossible_waiter_capacity_fails_without_wrapping_or_releasing_obligations() {
+    fixture();let dispatch=grant();
+    for value in [SCHEDULER_HELD+BUSINESS_CORES as u8*SCHEDULER_WAITING,u8::MAX] {
+        SCHEDULER_GATE.store(value,Ordering::Release);
+        assert!(std::panic::catch_unwind(||settle_scheduler(once)).is_err());
+        assert_eq!(SCHEDULER_GATE.load(Ordering::Acquire),value);
+        assert_eq!(unsafe{(&*addr_of!(SCHEDULER)).active(2)},Some(dispatch));
+    }
+    assert_eq!(CALLS.load(Ordering::Relaxed),0);assert_eq!(REGISTRATIONS.load(Ordering::Relaxed),0);
 }
 #[test] fn terminal_before_registration_preserves_the_grant_without_an_ack() {
     fixture();let dispatch=grant();SCHEDULER_GATE.store(SCHEDULER_HELD,Ordering::Release);

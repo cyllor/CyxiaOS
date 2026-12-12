@@ -1288,7 +1288,7 @@ impl Group {
 
     pub(super) fn wake(&mut self) {
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
-        if self.dynamic_pending() {
+        if self.dynamic_wake_ready() {
             self.wake_retained(thread(GROUP_CPU, self.owner.actor.generation));
         }
         #[cfg(feature = "v0303-native-owner-trial")]

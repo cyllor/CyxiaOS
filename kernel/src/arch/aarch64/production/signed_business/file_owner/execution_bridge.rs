@@ -175,6 +175,26 @@ fn caller(epoch: u64, actor: Identity, root: u64, asid: u8) -> Result<Caller, i6
     Ok(caller)
 }
 
+/// Scheduling hint for the exact registered runtime, not a FILE completion or
+/// authority check. QUEUED transfers all command progress to CPU3; waking CPU2
+/// cannot advance it. EMPTY permits submission and READY permits the caller's
+/// ordinary poll to revalidate and consume its reply. No Mail bytes are read.
+/// A READY publication racing this snapshot is observed on the next bounded
+/// owner wake poll; the stored continuation and mailbox are never consumed.
+pub(in super::super::super) fn execution_continuation_ready(
+    epoch: u64,
+    actor: Identity,
+    root: u64,
+    asid: u8,
+) -> Result<bool, i64> {
+    caller(epoch, actor, root, asid)?;
+    match PHASE.load(Ordering::Acquire) {
+        EMPTY | READY => Ok(true),
+        QUEUED => Ok(false),
+        _ => Err(E_CONFLICT),
+    }
+}
+
 fn poll(caller: Caller, command: Command) -> Result<Option<Reply>, i64> {
     match PHASE.load(Ordering::Acquire) {
         EMPTY => {
