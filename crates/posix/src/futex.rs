@@ -183,7 +183,7 @@ impl Node {
     };
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Link {
     node: usize,
     generation: u64,
@@ -230,6 +230,14 @@ impl Waiter {
     }
 }
 
+/// An exit registration retains the original slot and generation, not just
+/// the reusable numeric key. An unresolved registration never binds later.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ExitBinding {
+    key: Key,
+    link: Option<Link>,
+}
+
 #[derive(Clone, Copy)]
 struct Thread {
     tid: u32,
@@ -238,9 +246,11 @@ struct Thread {
     robust_registered: bool,
     robust_head: u64,
     robust_len: u64,
-    robust: [Option<Key>; MAX_ROBUST],
-    robust_pending: Option<Key>,
-    clear_child_tid: Option<Key>,
+    robust: [Option<ExitBinding>; MAX_ROBUST],
+    robust_pending: Option<ExitBinding>,
+    clear_child_tid: Option<ExitBinding>,
+    exiting: bool,
+    exit_report: ExitReport,
 }
 
 impl Thread {
@@ -254,6 +264,13 @@ impl Thread {
         robust: [None; MAX_ROBUST],
         robust_pending: None,
         clear_child_tid: None,
+        exiting: false,
+        exit_report: ExitReport {
+            robust_processed: 0,
+            robust_woken: 0,
+            tid_cleared: false,
+            waiters_completed: 0,
+        },
     };
 }
 
@@ -443,6 +460,11 @@ impl FutexDomain {
     // ---- wait / waitv ----------------------------------------------------
 
     fn alloc_waiter(&mut self, tid: u32, cpu: u32, bitset: u32) -> Result<usize, Errno> {
+        if let Some(slot) = self.find_thread(tid) {
+            if self.threads[slot].exiting {
+                return Err(Errno::Again);
+            }
+        }
         let slot = self
             .waiters
             .iter()
@@ -673,10 +695,59 @@ impl FutexDomain {
 
     // ---- robust list / clear_child_tid -----------------------------------
 
+    fn registration_thread(&self, tid: u32) -> Result<usize, Errno> {
+        let slot = self.thread(tid)?;
+        if self.threads[slot].exiting {
+            return Err(Errno::Again);
+        }
+        Ok(slot)
+    }
+
+    fn bind_exit(&self, key: Key) -> ExitBinding {
+        ExitBinding {
+            key,
+            link: self.find_node(key).map(|node| Link {
+                node,
+                generation: self.nodes[node].generation,
+            }),
+        }
+    }
+
+    /// The domain's mapping table is authoritative for this candidate. A
+    /// missing link was never resolved at registration; a mismatched link was
+    /// retired by release_node. Neither may be resolved again by numeric key.
+    fn resolve_exit(&self, binding: ExitBinding) -> Result<usize, Errno> {
+        let link = binding.link.ok_or(Errno::Fault)?;
+        let node = self.nodes.get(link.node).ok_or(Errno::Fault)?;
+        if node.key == Some(binding.key) && node.generation == link.generation {
+            Ok(link.node)
+        } else {
+            Err(Errno::Fault)
+        }
+    }
+
+    fn wake_exit_one(&mut self, node: usize, cause: WakeCause) -> bool {
+        let generation = self.nodes[node].generation;
+        for w in 0..MAX_WAITERS {
+            let waiter = &self.waiters[w];
+            if waiter.state != WaiterState::Parked {
+                continue;
+            }
+            if let Some(index) = waiter.links[..waiter.link_count]
+                .iter()
+                .position(|link| link.node == node && link.generation == generation)
+            {
+                self.complete(w, cause, index as u32);
+                return true;
+            }
+        }
+        false
+    }
+
     /// Register a thread's robust-list head. Only the exact 64-bit head length
     /// is accepted; the head token is stored, never dereferenced.
     pub fn set_robust_list(&mut self, tid: u32, head: u64, len: u64) -> Result<(), Errno> {
-        let slot = self.thread(tid)?;
+        let slot = self.registration_thread(tid)?;
         if len != ROBUST_LIST_HEAD_LEN {
             return Err(Errno::Inval);
         }
@@ -700,11 +771,12 @@ impl FutexDomain {
     /// Add an owned futex to the thread's bounded robust list. The backend
     /// supplies the list contents it copied from userspace under the lock.
     pub fn robust_add(&mut self, tid: u32, key: Key) -> Result<(), Errno> {
-        let slot = self.thread(tid)?;
+        let slot = self.registration_thread(tid)?;
         if !self.threads[slot].robust_registered {
             return Err(Errno::Inval);
         }
-        if self.threads[slot].robust.iter().any(|k| *k == Some(key)) {
+        let binding = self.bind_exit(key);
+        if self.threads[slot].robust.contains(&Some(binding)) {
             return Ok(());
         }
         let entry = self.threads[slot]
@@ -712,103 +784,100 @@ impl FutexDomain {
             .iter_mut()
             .find(|k| k.is_none())
             .ok_or(Errno::Nomem)?;
-        *entry = Some(key);
+        *entry = Some(binding);
         Ok(())
     }
 
     /// Record the lock acquisition in progress (`list_op_pending`), processed
     /// first on exit so a half-acquired robust mutex is not leaked.
     pub fn robust_set_pending(&mut self, tid: u32, key: Key) -> Result<(), Errno> {
-        let slot = self.thread(tid)?;
-        self.threads[slot].robust_pending = Some(key);
+        let slot = self.registration_thread(tid)?;
+        let binding = self.bind_exit(key);
+        self.threads[slot].robust_pending = Some(binding);
         Ok(())
     }
 
     /// Register `clear_child_tid`: on exit the word is zeroed and one waiter is
     /// woken (the `set_tid_address` exit obligation, proposal §7.4).
     pub fn set_tid_address(&mut self, tid: u32, key: Key) -> Result<(), Errno> {
-        let slot = self.thread(tid)?;
-        self.resolve(key)?;
-        self.threads[slot].clear_child_tid = Some(key);
+        let slot = self.registration_thread(tid)?;
+        let binding = self.bind_exit(key);
+        self.resolve_exit(binding)?;
+        self.threads[slot].clear_child_tid = Some(binding);
         Ok(())
     }
 
-    /// Mark one robust futex dead: if the word's TID field is this thread, set
-    /// OWNER_DIED (preserving WAITERS), clear the TID and wake one waiter.
-    /// Returns true when a waiter was woken. A word not owned by `tid` is left
-    /// untouched; a revoked/unmapped entry stops the walk (fail-closed).
-    fn robust_exit_one(&mut self, tid: u32, key: Key) -> Result<bool, Errno> {
-        let slot = self.resolve(key)?;
-        let word = self.nodes[slot].word;
+    /// Mark the original robust binding dead, preserving WAITERS and returning
+    /// the actual WAITV index. A non-owner word is not modified.
+    fn robust_exit_one(&mut self, tid: u32, binding: ExitBinding) -> Result<bool, Errno> {
+        let node = self.resolve_exit(binding)?;
+        let word = self.nodes[node].word;
         if word & FUTEX_TID_MASK != tid {
             return Ok(false);
         }
-        self.nodes[slot].word = (word & FUTEX_WAITERS) | FUTEX_OWNER_DIED;
-        let generation = self.nodes[slot].generation;
-        for w in 0..MAX_WAITERS {
-            let waiter = &self.waiters[w];
-            if waiter.state == WaiterState::Parked && waiter.linked_to(slot, generation) {
-                self.complete(w, WakeCause::OwnerDied, 0);
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        self.nodes[node].word = (word & FUTEX_WAITERS) | FUTEX_OWNER_DIED;
+        Ok(self.wake_exit_one(node, WakeCause::OwnerDied))
     }
 
-    /// Walk the robust list on thread exit: pending entry first, then each
-    /// registered entry. A fault on any entry aborts the remainder (fail-closed,
-    /// mirroring Linux stopping on a bad user address).
-    fn exit_robust_list(&mut self, tid: u32) -> Result<(usize, usize), Errno> {
-        let slot = self.thread(tid)?;
-        let pending = self.threads[slot].robust_pending.take();
-        let entries = self.threads[slot].robust;
-        let mut processed = 0usize;
-        let mut woken = 0usize;
-        if let Some(key) = pending {
-            match self.robust_exit_one(tid, key) {
-                Ok(did_wake) => {
-                    processed += 1;
-                    woken += usize::from(did_wake);
+    fn account_robust(&mut self, slot: usize, result: Result<bool, Errno>) -> Result<(), Errno> {
+        let did_wake = result?;
+        self.threads[slot].exit_report.robust_processed += 1;
+        self.threads[slot].exit_report.robust_woken += usize::from(did_wake);
+        Ok(())
+    }
+
+    /// Process pending first, then the retained entries. A proven retired or
+    /// never-resolved binding is terminal for that binding: report EFAULT once
+    /// without touching any replacement, then resume remaining obligations on
+    /// retry. The faulting entry cannot be repaired by re-resolving its key.
+    /// Successful entries are consumed exactly once, with cumulative counters
+    /// retained until successful exit. Other errors retain the original entry.
+    /// This model has no hardware UNKNOWN-stop proof; it cannot authorize
+    /// retirement of an uncertain external mapping.
+    fn exit_robust_list(&mut self, tid: u32, slot: usize) -> Result<(), Errno> {
+        if let Some(binding) = self.threads[slot].robust_pending {
+            let result = self.robust_exit_one(tid, binding);
+            if result.is_ok() || result == Err(Errno::Fault) {
+                self.threads[slot].robust_pending = None;
+                // list_op_pending may also be in the copied list. It is the
+                // same obligation only if key, slot and generation all match.
+                for entry in &mut self.threads[slot].robust {
+                    if *entry == Some(binding) {
+                        *entry = None;
+                    }
                 }
-                Err(e) => return Err(e),
+            }
+            self.account_robust(slot, result)?;
+        }
+        for i in 0..MAX_ROBUST {
+            if let Some(binding) = self.threads[slot].robust[i] {
+                let result = self.robust_exit_one(tid, binding);
+                if result.is_ok() || result == Err(Errno::Fault) {
+                    self.threads[slot].robust[i] = None;
+                }
+                self.account_robust(slot, result)?;
             }
         }
-        for key in entries.into_iter().flatten() {
-            match self.robust_exit_one(tid, key) {
-                Ok(did_wake) => {
-                    processed += 1;
-                    woken += usize::from(did_wake);
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        Ok((processed, woken))
+        Ok(())
     }
 
     /// Full thread exit: robust-list walk, clear_child_tid zero+wake, complete
-    /// any waiter this thread still owns, then retire the thread slot. Safe to
-    /// run on any CPU and interleaved with other cores' wake/requeue because
-    /// every step is one linearized critical section.
+    /// any waiter this thread still owns, then retire the thread slot. A fault
+    /// retains the original thread and all unfinished registrations; the
+    /// supervisor may retry on any CPU. No new registration or wait by that
+    /// exiting thread is admitted between attempts.
     pub fn thread_exit(&mut self, tid: u32) -> Result<ExitReport, Errno> {
         let slot = self.thread(tid)?;
-        let mut report = ExitReport::default();
+        self.threads[slot].exiting = true;
+        self.exit_robust_list(tid, slot)?;
+        let mut report = self.threads[slot].exit_report;
 
-        let (processed, woken) = self.exit_robust_list(tid)?;
-        report.robust_processed = processed;
-        report.robust_woken = woken;
-
-        if let Some(key) = self.threads[slot].clear_child_tid.take() {
-            if let Ok(node) = self.resolve(key) {
+        if let Some(binding) = self.threads[slot].clear_child_tid.take() {
+            // Preserve the existing best-effort clear semantics: an already
+            // retired binding is not written, and tid_cleared remains false.
+            if let Ok(node) = self.resolve_exit(binding) {
                 self.nodes[node].word = 0;
-                let generation = self.nodes[node].generation;
-                for w in 0..MAX_WAITERS {
-                    let waiter = &self.waiters[w];
-                    if waiter.state == WaiterState::Parked && waiter.linked_to(node, generation) {
-                        self.complete(w, WakeCause::Woken, 0);
-                        report.tid_cleared = true;
-                        break;
-                    }
-                }
+                self.wake_exit_one(node, WakeCause::Woken);
                 report.tid_cleared = true;
             }
         }
@@ -1389,6 +1458,214 @@ mod tests {
             full.register_thread(t as u32 + 1, 0).unwrap();
         }
         assert_eq!(full.register_thread(999, 0), Err(Errno::Nomem));
+    }
+
+    // ---- exit registration identity and retry custody -------------------
+
+    #[test]
+    fn exit_clear_tid_cross_slot_equal_generation_does_not_touch_replacement() {
+        let mut d = domain();
+        d.map_private(1, 0x2000, 0).unwrap();
+        d.map_private(1, 0x1000, 10).unwrap();
+        d.release_address(1, 0x1000).unwrap();
+        d.map_private(1, 0x1000, 10).unwrap();
+        let old_gen = d.node_generation(A);
+        d.set_tid_address(10, A).unwrap();
+        let old_wait = d.wait(A, 10, 20).unwrap();
+        d.release_address(1, 0x2000).unwrap();
+        d.release_address(1, 0x1000).unwrap();
+        d.map_private(1, 0x1000, 77).unwrap();
+        assert_eq!(d.node_generation(A), old_gen);
+        let fresh = d.wait(A, 77, 20).unwrap();
+        assert!(!d.thread_exit(10).unwrap().tid_cleared);
+        assert_eq!(d.read_word(A), Ok(77));
+        assert_eq!(
+            d.take_completion(old_wait).unwrap().cause,
+            WakeCause::Revoked
+        );
+        assert_eq!(d.take_completion(fresh), Err(Errno::Again));
+        assert_eq!(d.thread_exit(10), Err(Errno::Srch));
+    }
+
+    #[test]
+    fn exit_clear_tid_reports_second_waitv_link() {
+        let mut d = domain();
+        d.map_private(1, 0x1000, 0).unwrap();
+        d.map_private(1, 0x2000, 10).unwrap();
+        d.set_tid_address(10, B).unwrap();
+        let t = d
+            .waitv(
+                &[
+                    WaitvEntry {
+                        key: A,
+                        expected: 0,
+                    },
+                    WaitvEntry {
+                        key: B,
+                        expected: 10,
+                    },
+                ],
+                20,
+            )
+            .unwrap();
+        assert!(d.thread_exit(10).unwrap().tid_cleared);
+        assert_eq!(
+            d.take_completion(t),
+            Ok(Completion {
+                cause: WakeCause::Woken,
+                waitv_index: 1,
+            })
+        );
+        assert_eq!(d.read_word(B), Ok(0));
+        assert_eq!(d.take_completion(t), Err(Errno::Inval));
+    }
+
+    #[test]
+    fn exit_robust_reports_second_waitv_link() {
+        let mut d = domain();
+        d.map_private(1, 0x1000, 0).unwrap();
+        d.map_private(1, 0x2000, 10 | FUTEX_WAITERS).unwrap();
+        d.set_robust_list(10, 1, ROBUST_LIST_HEAD_LEN).unwrap();
+        d.robust_add(10, B).unwrap();
+        let t = d
+            .waitv(
+                &[
+                    WaitvEntry {
+                        key: A,
+                        expected: 0,
+                    },
+                    WaitvEntry {
+                        key: B,
+                        expected: 10 | FUTEX_WAITERS,
+                    },
+                ],
+                20,
+            )
+            .unwrap();
+        let report = d.thread_exit(10).unwrap();
+        assert_eq!((report.robust_processed, report.robust_woken), (1, 1));
+        assert_eq!(
+            d.take_completion(t),
+            Ok(Completion {
+                cause: WakeCause::OwnerDied,
+                waitv_index: 1,
+            })
+        );
+        assert_eq!(d.read_word(B), Ok(FUTEX_OWNER_DIED | FUTEX_WAITERS));
+    }
+
+    #[test]
+    fn exit_robust_shared_reuse_fault_then_original_exit_completes() {
+        let mut d = domain();
+        let shared = Key::Shared {
+            backing: 17,
+            offset: 0x1000,
+        };
+        d.map_shared(17, 0x1000, 10).unwrap();
+        d.map_private(1, 0x2000, 10).unwrap();
+        d.set_tid_address(10, B).unwrap();
+        d.set_robust_list(10, 1, ROBUST_LIST_HEAD_LEN).unwrap();
+        d.robust_add(10, shared).unwrap();
+        d.release_backing(17, 0x1000).unwrap();
+        d.map_shared(17, 0x1000, 10).unwrap();
+        let fresh = d.wait(shared, 10, 20).unwrap();
+        assert_eq!(d.thread_exit(10), Err(Errno::Fault));
+        assert_eq!(d.read_word(B), Ok(10));
+        assert_eq!(d.register_thread(10, 3), Err(Errno::Inval));
+        assert!(d.thread_exit(10).unwrap().tid_cleared);
+        assert_eq!(d.read_word(shared), Ok(10));
+        assert_eq!(d.take_completion(fresh), Err(Errno::Again));
+        assert_eq!(d.thread_exit(10), Err(Errno::Srch));
+    }
+
+    #[test]
+    fn exit_unresolved_pending_never_captures_late_mapping() {
+        let mut d = domain();
+        d.set_robust_list(10, 1, ROBUST_LIST_HEAD_LEN).unwrap();
+        d.robust_set_pending(10, A).unwrap();
+        d.map_private(1, 0x1000, 10).unwrap();
+        let fresh = d.wait(A, 10, 20).unwrap();
+        assert_eq!(d.thread_exit(10), Err(Errno::Fault));
+        assert_eq!(d.robust_set_pending(10, A), Err(Errno::Again));
+        assert_eq!(d.robust_add(10, A), Err(Errno::Again));
+        assert_eq!(d.set_tid_address(10, A), Err(Errno::Again));
+        assert_eq!(
+            d.set_robust_list(10, 2, ROBUST_LIST_HEAD_LEN),
+            Err(Errno::Again)
+        );
+        assert_eq!(d.wait(A, 10, 10), Err(Errno::Again));
+        assert_eq!(d.thread_exit(10).unwrap().robust_processed, 0);
+        assert_eq!(d.read_word(A), Ok(10));
+        assert_eq!(d.take_completion(fresh), Err(Errno::Again));
+    }
+
+    #[test]
+    fn exit_partial_robust_retry_preserves_later_entry_and_cumulative_report() {
+        let mut d = domain();
+        let c = Key::Private {
+            space: 1,
+            addr: 0x3000,
+        };
+        d.map_private(1, 0x1000, 10).unwrap();
+        d.map_private(1, 0x2000, 10).unwrap();
+        d.map_private(1, 0x3000, 10).unwrap();
+        d.set_robust_list(10, 1, ROBUST_LIST_HEAD_LEN).unwrap();
+        d.robust_set_pending(10, A).unwrap();
+        d.robust_add(10, B).unwrap();
+        d.robust_add(10, A).unwrap(); // same obligation as pending
+        d.robust_add(10, c).unwrap();
+        let a = d.wait(A, 10, 20).unwrap();
+        let later = d.wait(c, 10, 20).unwrap();
+        d.release_address(1, 0x2000).unwrap();
+        assert_eq!(d.thread_exit(10), Err(Errno::Fault));
+        assert_eq!(d.take_completion(a).unwrap().cause, WakeCause::OwnerDied);
+        assert_eq!(d.read_word(c), Ok(10));
+        assert_eq!(d.take_completion(later), Err(Errno::Again));
+        d.release_address(1, 0x1000).unwrap();
+        d.map_private(1, 0x1000, 10).unwrap();
+        let fresh = d.wait(A, 10, 20).unwrap();
+        d.migrate_thread(10, 3).unwrap();
+        let report = d.thread_exit(10).unwrap();
+        assert_eq!((report.robust_processed, report.robust_woken), (2, 2));
+        assert_eq!(d.read_word(A), Ok(10));
+        assert_eq!(d.take_completion(fresh), Err(Errno::Again));
+        assert_eq!(
+            d.take_completion(later).unwrap().cause,
+            WakeCause::OwnerDied
+        );
+        assert_eq!(d.thread_exit(10), Err(Errno::Srch));
+    }
+
+    #[test]
+    fn exit_invalid_clear_registration_keeps_original_and_clears_without_waiter() {
+        let mut d = domain();
+        d.map_private(1, 0x1000, 10).unwrap();
+        d.set_tid_address(10, A).unwrap();
+        assert_eq!(d.set_tid_address(10, B), Err(Errno::Fault));
+        assert!(d.thread_exit(10).unwrap().tid_cleared);
+        assert_eq!(d.read_word(A), Ok(0));
+        assert_eq!(d.thread_exit(10), Err(Errno::Srch));
+    }
+
+    #[test]
+    fn exit_stale_bound_pending_fault_preserves_unfinished_clear_and_own_waiter() {
+        let mut d = domain();
+        d.map_private(1, 0x1000, 10).unwrap();
+        d.map_private(1, 0x2000, 10).unwrap();
+        d.set_robust_list(10, 1, ROBUST_LIST_HEAD_LEN).unwrap();
+        d.robust_set_pending(10, A).unwrap();
+        d.set_tid_address(10, B).unwrap();
+        d.release_address(1, 0x1000).unwrap();
+        d.map_private(1, 0x1000, 10).unwrap();
+        let fresh = d.wait(A, 10, 20).unwrap();
+        let own = d.wait(B, 10, 10).unwrap();
+        assert_eq!(d.thread_exit(10), Err(Errno::Fault));
+        assert_eq!(d.read_word(B), Ok(10));
+        assert_eq!(d.take_completion(own), Err(Errno::Again));
+        assert!(d.thread_exit(10).unwrap().tid_cleared);
+        assert_eq!(d.read_word(A), Ok(10));
+        assert_eq!(d.take_completion(fresh), Err(Errno::Again));
+        assert_eq!(d.take_completion(own).unwrap().cause, WakeCause::Woken);
     }
 
     // ---- support registration / PI honesty -------------------------------
