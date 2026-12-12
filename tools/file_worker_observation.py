@@ -222,6 +222,17 @@ def observations(captures):
                             else decode_snapshot(name, raw))
         except ValueError as error:
             result[name] = {"authoritative": False, "decode_error": str(error)}
+    # A stop can be published before retirement completes. Conversely an
+    # absent, incomplete or malformed record cannot explain a set retired bit.
+    retired = result["business-retired"]
+    mask = retired.get("retired_mask")
+    retired["workers"] = {
+        f"cpu{cpu}": {
+            "retired_bit": None if mask is None else bool(mask & (1 << cpu)),
+            "first_stop": result[name].get("state_name", "malformed" if name in captures else "not_captured"),
+        }
+        for name, (cpu, _) in WORKER_IDENTITIES.items()
+    }
     prefix, windows = result["file-owner-budget"], result["file-owner-windows"]
     if "header" in prefix:
         prefix["publication_complete"] = windows.get("publication_complete")

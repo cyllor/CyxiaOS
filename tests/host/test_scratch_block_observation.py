@@ -50,6 +50,22 @@ OBSERVER_CASES = r'''
         timer::READS.store(0,Ordering::Relaxed);
     }
     fn snapshot() -> [u64;32] { std::array::from_fn(get) }
+    #[test] fn saturated_ordinals_and_regressed_clocks_survive_the_same_refusal() {
+        reset(); assert!(enter()); request(1,8); before(Work::Poll,u64::MAX);
+        checkpoint_exit(checkpoint_enter(true),None);
+        put(ORDINAL,u64::MAX-1);
+        put(POLL_ORDINAL,u64::MAX);
+        timer::CPU.store(2,Ordering::Relaxed);
+        assert!(checkpoint_enter(true));
+        assert_eq!(get(FLAGS)&EXIT_VALID,0);
+        timer::CPU.store(1,Ordering::Relaxed);
+        checkpoint_exit(true,Some(SecurityError::Budget));
+        assert_eq!((get(ORDINAL),get(POLL_ORDINAL)),(u64::MAX,u64::MAX));
+        let flags=OBSERVATION_UNCERTAIN|CLOCK_UNCERTAIN|PREVIOUS_VALID|ENTRY_VALID|EXIT_VALID;
+        assert_eq!(get(FLAGS)&flags,flags);
+        assert_eq!((get(ENTRY+1),get(EXIT+1),get(ACTIVE),get(FROZEN)),(2,1,0,1));
+        assert_eq!((get(2)&1,get(2)),(0,get(31)));
+    }
     #[test] fn inner_samples_keep_both_cpu_endpoints_and_outer_wall_brackets() {
         reset(); assert!(enter()); request(1,8); before(Work::Poll,u64::MAX);
         let start=timer::READS.load(Ordering::Relaxed);

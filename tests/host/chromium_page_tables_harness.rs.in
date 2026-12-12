@@ -514,14 +514,27 @@ mod production {
         fn mmap(address: *mut core::ffi::c_void, len: usize, prot: i32, flags: i32, fd: i32, offset: isize) -> *mut core::ffi::c_void;
         fn munmap(address: *mut core::ffi::c_void, len: usize) -> i32;
     }
-    /// Sparse physical page bytes with MAP_FIXED_NOREPLACE, never an allocator.
+    /// Sparse host bytes at HIGH + PA. Never replace an existing mapping.
     struct Memory;
     impl Memory {
         fn new() -> Self {
-            assert!(cfg!(all(target_os = "linux", target_arch = "x86_64")), "host backing seam requires Linux/x86_64");
+            let flags = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+                0x22 | 0x4000 | 0x100000 // PRIVATE | ANONYMOUS | NORESERVE | FIXED_NOREPLACE
+            } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+                // Darwin accepts a hint without MAP_FIXED. Only use an
+                // exact match and release any relocated mapping below.
+                0x0002 | 0x1000 // PRIVATE | ANON
+            } else {
+                panic!("host backing requires Linux/x86_64 or macOS/aarch64");
+            };
             let at = (crate::HIGH + RAM_BASE) as *mut core::ffi::c_void;
-            let actual = unsafe { mmap(at, frame_meta_v0199::RAM_BYTES as usize, 3, 0x22 | 0x4000 | 0x100000, -1, 0) };
-            assert_eq!(actual, at, "sparse mmap backing unavailable: {}", std::io::Error::last_os_error());
+            let len = frame_meta_v0199::RAM_BYTES as usize;
+            let actual = unsafe { mmap(at, len, 3, flags, -1, 0) };
+            assert_ne!(actual as usize, usize::MAX, "sparse mmap backing unavailable: {}", std::io::Error::last_os_error());
+            if actual != at {
+                assert_eq!(unsafe { munmap(actual, len) }, 0);
+                panic!("sparse mmap backing relocated from {at:p} to {actual:p}");
+            }
             EFFECTS.with(|cell| *cell.borrow_mut() = Some(Effects {
                 aliases: (0..frame_meta_v0199::COUNT).map(|i| RAM_BASE + i as u64 * PAGE as u64 | DIRECT_FLAGS).collect(),
                 image_aliases: (0..frame_meta_v0199::COUNT).map(|i| RAM_BASE + i as u64 * PAGE as u64 | DIRECT_FLAGS).collect(),

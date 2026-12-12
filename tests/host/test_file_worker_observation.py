@@ -236,6 +236,21 @@ class StoppedFileSnapshotTests(unittest.TestCase):
         self.assertEqual(row["header"]["omitted"], 1000)
         self.assertIsNone(row["publication_complete"])
 
+    def test_retirement_bits_and_missing_first_stop_records_are_independent(self):
+        first, third = "cpu1-worker-observation", "file-worker-observation"
+        captures = {"business-retired": struct.pack("<Q", 2), first: bytes(296),
+                    third: worker_record_v2()}
+        workers = observer.observations(captures)["business-retired"]["workers"]
+        self.assertEqual(workers["cpu1"], {"retired_bit": True, "first_stop": "empty"})
+        self.assertEqual(workers["cpu3"], {"retired_bit": False, "first_stop": "frozen"})
+        partial = struct.pack("<Q", 1) + bytes(288)
+        for raw, status in ((partial, "incomplete"), (b"bad", "malformed")):
+            result = observer.observations({third: raw})["business-retired"]
+            self.assertEqual(result["workers"]["cpu1"], {"retired_bit": None, "first_stop": "not_captured"})
+            self.assertEqual(result["workers"]["cpu3"], {"retired_bit": None, "first_stop": status})
+            self.assertIn("decode_error", result)
+            self.assertFalse(result["authoritative"])
+
     def test_independent_custody_and_retirement_bits_remain_observations(self):
         custody = observer.decode_snapshot("file-read-custody", struct.pack("<4Q", 2904, 2904, 2904, 2903))
         self.assertEqual(custody["admissions"], 2904)

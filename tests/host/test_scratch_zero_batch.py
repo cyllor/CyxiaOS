@@ -47,12 +47,12 @@ struct ScratchBlock {
  acks:Vec<Token>,drains:usize,polls:usize,stops:usize,fenced:bool,retained:bool,
  dirty:Option<(u64,usize)>,dirty_byte:u8,reverse:bool,fail_begin:usize,fail_drain:bool,fail_poll:usize,fail_ack:usize,
  corrupt:u8,last:Option<Completion>,
- scan_checks:Vec<usize>,
+ scan_checks:Vec<usize>,empty_polls:Vec<usize>,waits:Vec<usize>,
 }
 impl Default for ScratchBlock {
  fn default()->Self {Self{capacity:8,sectors:BLOCK_COUNT as u64*8,requests:Vec::new(),pending:[false;8],
   returned:[false;8],acks:Vec::new(),drains:0,polls:0,stops:0,fenced:false,retained:false,
-  dirty:None,dirty_byte:1,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None,scan_checks:Vec::new()}}
+  dirty:None,dirty_byte:1,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None,scan_checks:Vec::new(),empty_polls:Vec::new(),waits:Vec::new()}}
 }
 impl ScratchBlock {
  fn sectors(&self)->u64 {self.sectors}
@@ -74,6 +74,7 @@ impl ScratchBlock {
      checkpoint:&mut (impl FnMut()->Result<(),E>+?Sized))->Result<Option<Completion>,PollError<E>> {
   checkpoint().map_err(PollError::Checkpoint)?;self.polls+=1;
   if self.fail_poll==self.polls {return Err(PollError::Driver(DriverError::Response));}
+  if self.empty_polls.contains(&self.polls) {return Ok(None);}
   if self.corrupt==3&&self.polls==2 {return Ok(self.last);}
   let choices=(0..8).filter(|i|self.pending[*i]&&!self.returned[*i]).collect::<Vec<_>>();
   let i=if self.reverse {*choices.last().unwrap()} else {choices[0]};
@@ -85,6 +86,10 @@ impl ScratchBlock {
   if self.corrupt==1 {c.token=Token(999);}
   if self.corrupt==2 {c.operation=Operation::Write(0);}
   self.last=Some(c);checkpoint().map_err(PollError::Checkpoint)?;Ok(Some(c))
+ }
+ fn wait_for_read_progress(&mut self,_:&Board) {
+  assert!(self.pending.iter().any(|v|*v));
+  self.waits.push(self.polls);
  }
  fn acknowledge(&mut self,t:Token)->Result<(),DriverError> {
   if self.fail_ack==self.acks.len()+1 {return Err(DriverError::Response);}
@@ -173,6 +178,28 @@ fn scan_meter(refuse:usize)->Result<(),SecurityError> {
  assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||Ok(())),Ok(true));
  assert_eq!(d.requests,(0..8).map(|i|Operation::Read(64+i*4)).collect::<Vec<_>>());
  assert_eq!((d.drains,d.acks.len(),count,d.stops),(1,8,4,0));assert!(d.is_quiescent());
+}
+#[test] fn repeated_empty_polls_wait_only_after_two_and_resume_full_validation() {
+ let mut d=ScratchBlock{empty_polls:vec![1,2,3,5,7,8],..ScratchBlock::default()};
+ let mut count=0;
+ assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||Ok(())),Ok(true));
+ assert_eq!(d.waits,vec![2,3,8]);
+ assert_eq!((d.polls,d.acks.len(),count),(14,8,4));
+ let mut d=ScratchBlock{empty_polls:vec![1,2],fail_poll:3,..ScratchBlock::default()};
+ assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||Ok(())),Err(SecurityError::Unknown));
+ assert_eq!(d.waits,vec![2]);assert!(d.acks.is_empty());assert!(d.pending.iter().all(|b|*b));
+}
+#[test] fn refused_grant_before_or_after_idle_probe_keeps_all_submitted_reads() {
+ // Eight begin, four drain, and two checks per empty poll in this seam.
+ for refuse in [17,18] {
+  let mut d=ScratchBlock{empty_polls:vec![1,2],..ScratchBlock::default()};
+  let mut count=0;let mut calls=0;
+  let got=check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||{
+   calls+=1;if calls==refuse {Err(SecurityError::Budget)}else{Ok(())}});
+  assert_eq!(got,Err(SecurityError::Budget));
+  assert_eq!((d.polls,d.waits.len(),d.stops),(2,refuse-17,0));
+  assert!(d.fenced&&d.retained);assert!(d.pending.iter().all(|b|*b));assert!(d.acks.is_empty());
+ }
 }
 #[test] fn every_completion_byte_is_checked_and_nonzero_finishes_all_acks() {
  for byte in 0..8*TRANSFER_BYTES {

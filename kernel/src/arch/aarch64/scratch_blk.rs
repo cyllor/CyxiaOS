@@ -557,6 +557,7 @@ fn read_zero_batch(
     struct CompletionBytes([u8; TRANSFER_BYTES]);
     const _: () = assert!(TRANSFER_BYTES.is_multiple_of(256));
     let mut bytes = CompletionBytes([0; TRANSFER_BYTES]);
+    let mut last_empty = false;
     while remaining != 0 {
         checkpoint()?;
         budget_observation::before(budget_observation::Work::Poll, u64::MAX);
@@ -568,9 +569,19 @@ fn read_zero_batch(
             });
         budget_observation::after(budget_observation::Work::Poll);
         let Some(completion) = polled? else {
-            core::hint::spin_loop();
+            if last_empty {
+                // Between polls (Poll after), renew before the bounded
+                // used-index hint. The loop head renews again before the
+                // next full poll. Neither hint nor wait certifies a result.
+                checkpoint()?;
+                device.wait_for_read_progress(&Board);
+            } else {
+                last_empty = true;
+                core::hint::spin_loop();
+            }
             continue;
         };
+        last_empty = false;
         let Some(i) = tokens[..count]
             .iter()
             .position(|t| *t == Some(completion.token))

@@ -204,24 +204,29 @@ pub(crate) mod block_budget_observation {
             // the caller. Avoid four diagnostic wall reads per callback.
             let cpu = timer::cpu_ticks();
             let sequence = begin_update();
-            put(ORDINAL, get(ORDINAL).saturating_add(1));
-            if get(PHASE) == Work::Poll as u64 * 2 {
-                put(POLL_ORDINAL, get(POLL_ORDINAL).saturating_add(1));
+            // CPU0 is the sole writer while this sequence is odd. Compute
+            // both ordinals and publish the flags once per endpoint.
+            let phase = get(PHASE);
+            let ordinal = get(ORDINAL).saturating_add(1);
+            let poll = if phase == Work::Poll as u64 * 2 {
+                get(POLL_ORDINAL).saturating_add(1)
             } else {
-                put(POLL_ORDINAL, 0);
-                if get(PHASE) != Work::Drain as u64 * 2 && get(PHASE) != Work::Drain as u64 * 2 + 1 {
+                if phase / 2 != Work::Drain as u64 {
                     put(DRIVER_STAGE, 0);
                 }
+                0
+            };
+            let mut flags = get(FLAGS) & !EXIT_VALID;
+            if ordinal == u64::MAX || poll == u64::MAX {
+                flags |= OBSERVATION_UNCERTAIN;
             }
-            if get(ORDINAL) == u64::MAX || get(POLL_ORDINAL) == u64::MAX {
-                flag(OBSERVATION_UNCERTAIN);
+            if flags & PREVIOUS_VALID != 0 && cpu < get(PREVIOUS + 1) {
+                flags |= CLOCK_UNCERTAIN;
             }
-            if get(FLAGS) & PREVIOUS_VALID != 0 && cpu < get(PREVIOUS + 1) {
-                flag(CLOCK_UNCERTAIN);
-            }
-            put(FLAGS, get(FLAGS) & !EXIT_VALID);
+            put(ORDINAL, ordinal);
+            put(POLL_ORDINAL, poll);
             put(ENTRY + 1, cpu);
-            flag(ENTRY_VALID);
+            put(FLAGS, flags | ENTRY_VALID);
             end_update(sequence);
             true
         }
@@ -231,11 +236,11 @@ pub(crate) mod block_budget_observation {
             }
             let cpu = timer::cpu_ticks();
             let sequence = begin_update();
+            let mut flags = get(FLAGS) | EXIT_VALID;
             if cpu < get(ENTRY + 1) {
-                flag(CLOCK_UNCERTAIN);
+                flags |= CLOCK_UNCERTAIN;
             }
             put(EXIT + 1, cpu);
-            flag(EXIT_VALID);
             if let Some(error) = error {
                 // Domain 1 is SecurityError, not a driver discriminant.
                 // This sample follows the refusal and cannot enlarge its grant.
@@ -245,8 +250,9 @@ pub(crate) mod block_budget_observation {
                 put(FROZEN, 1);
             } else {
                 put(PREVIOUS + 1, cpu);
-                flag(PREVIOUS_VALID);
+                flags |= PREVIOUS_VALID;
             }
+            put(FLAGS, flags);
             end_update(sequence);
         }
         pub(crate) fn queue_stage(stage: u64) {
@@ -444,8 +450,7 @@ unsafe impl Platform for Board {
     fn now_ns(&self) -> u64 {
         let ticks = cyxia_arch_aarch64::timer::ticks();
         let frequency = cyxia_arch_aarch64::timer::frequency().max(1);
-        ((u128::from(ticks) * 1_000_000_000) / u128::from(frequency)).min(u128::from(u64::MAX))
-            as u64
+        cyxia_arch_aarch64::timer::wall_ns_from_ticks(ticks, frequency).unwrap_or(u64::MAX)
     }
 }
 

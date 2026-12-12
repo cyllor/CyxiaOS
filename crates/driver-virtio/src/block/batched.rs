@@ -4,6 +4,7 @@ use super::{FLUSH, Operation, READ_ONLY, SECTOR_BYTES};
 // caller acknowledges and the underlying queue releases its pinned DMA slot.
 // This sentinel is never a start time and allocates no additional metadata.
 const COMPLETED_RETAINED: u64 = u64::MAX;
+const REQUEST_TIMEOUT_MS: u64 = 250;
 
 use core::num::NonZeroU64;
 
@@ -700,6 +701,25 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         result
     }
 
+    /// Bounded backoff for a drained read batch after repeated empty polls.
+    /// The caller must still poll normally, even if the original deadline
+    /// has elapsed. Only that poll may validate a result or report timeout.
+    pub fn wait_for_read_progress(&self, p: &impl Platform) {
+        if self.state != DeviceState::Live {
+            return;
+        }
+        let now = p.now_ms();
+        for (_, operation, start) in self.pending.iter().flatten() {
+            if !matches!(operation, Operation::Read(_))
+                || *start == COMPLETED_RETAINED
+                || now.wrapping_sub(*start) >= REQUEST_TIMEOUT_MS - 1
+            {
+                return;
+            }
+        }
+        self.queue.wait_for_used_hint(p, now);
+    }
+
     pub(crate) fn poll_retained(
         &mut self,
         p: &impl Platform,
@@ -775,7 +795,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             }));
         }
         if self.pending.iter().flatten().any(|(_, _, start)| {
-            *start != COMPLETED_RETAINED && observed_ms.wrapping_sub(*start) >= 250
+            *start != COMPLETED_RETAINED && observed_ms.wrapping_sub(*start) >= REQUEST_TIMEOUT_MS
         }) {
             self.fail(p);
             return Err(Error::Timeout.into());
@@ -2318,6 +2338,115 @@ mod tests {
         assert_eq!(block.retained_requests(), (1, 0));
         assert_eq!(block.reset, None);
         assert!(block.acknowledge(token).is_err());
+    }
+
+    // Reject any access other than a used-header acquisition followed by
+    // its barrier. Publish a response on a chosen barrier to test ordering.
+    struct HintHost {
+        base: usize,
+        slot: u8,
+        publish: usize,
+        pending: Cell<bool>,
+        probes: Cell<usize>,
+        ms: Cell<u64>,
+    }
+    unsafe impl Platform for HintHost {
+        fn physical(&self, _: usize, _: usize) -> Result<u64, Error> {
+            panic!("unexpected mapping")
+        }
+        unsafe fn sync(&self, address: usize, len: usize) {
+            assert_eq!((address, len), (self.base + 8192, 4));
+            assert!(!self.pending.replace(true));
+        }
+        fn barrier(&self) {
+            assert!(self.pending.replace(false));
+            self.probes.set(self.probes.get() + 1);
+            if self.probes.get() == self.publish {
+                // SAFETY: fixture owns this pinned, published read.
+                unsafe { complete(self.base, self.slot, true, 0) };
+            }
+        }
+        fn now_ms(&self) -> u64 {
+            assert!(!self.pending.get());
+            self.ms.get()
+        }
+    }
+
+    #[test]
+    fn idle_read_hint_is_bounded_and_cannot_extend_the_original_timeout() {
+        let (mut block, platform, base) = fixture();
+        let token = block
+            .begin(Operation::Read(0), &[0; 512], true, false, &platform)
+            .unwrap();
+        let hint = HintHost {
+            base,
+            slot: token.slot,
+            publish: 0,
+            pending: Cell::new(false),
+            probes: Cell::new(0),
+            ms: Cell::new(0),
+        };
+        let pending = block.pending;
+        block.wait_for_read_progress(&hint);
+        assert_eq!(hint.probes.get(), 16, "frozen clock must not hang");
+        assert!(!hint.pending.get());
+        for ms in [249, 250, 251] {
+            hint.ms.set(ms);
+            block.wait_for_read_progress(&hint);
+            assert_eq!(hint.probes.get(), 16);
+        }
+        assert_eq!(block.pending, pending);
+        platform.clock.set(250_000_000);
+        assert!(matches!(
+            block.poll(&mut [0; 512], &platform),
+            Err(Error::Timeout)
+        ));
+        hint.ms.set(0);
+        block.wait_for_read_progress(&hint);
+        assert_eq!(hint.probes.get(), 16);
+    }
+
+    #[test]
+    fn idle_read_hint_never_consumes_or_certifies_a_completion() {
+        for fault in [None, Some(0x70), Some(0x100)] {
+            let (mut block, platform, base) = fixture();
+            let token = block
+                .begin(Operation::Read(0), &[0; 512], true, false, &platform)
+                .unwrap();
+            let hint = HintHost {
+                base,
+                slot: token.slot,
+                publish: 3,
+                pending: Cell::new(false),
+                probes: Cell::new(0),
+                ms: Cell::new(0),
+            };
+            let before = block.pending;
+            block.wait_for_read_progress(&hint);
+            assert_eq!(hint.probes.get(), 3);
+            assert!(!hint.pending.get());
+            assert_eq!(block.pending, before);
+            assert_eq!(block.notify_stats().completed, 0);
+            let mut out = [0; 512];
+            if let Some(offset) = fault {
+                // SAFETY: emulate a reset or a capacity change on fixture MMIO.
+                unsafe { write_volatile((platform.mmio + offset) as *mut u32, 1) };
+                assert!(matches!(
+                    block.poll(&mut out, &platform),
+                    Err(Error::Device)
+                ));
+                assert_eq!(out, [0; 512]);
+                assert_eq!(block.pending, before);
+            } else {
+                assert_eq!(
+                    block.poll(&mut out, &platform).unwrap().unwrap().token,
+                    token
+                );
+                assert_eq!(out, [0x5a; 512]);
+                block.acknowledge(token).unwrap();
+                assert!(block.is_quiescent());
+            }
+        }
     }
 
     /// Model an exhausted execution grant: any later device-facing platform

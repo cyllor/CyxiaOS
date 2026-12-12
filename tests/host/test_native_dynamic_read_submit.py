@@ -2,7 +2,7 @@
 
 Boot registration and signature qualification are host fixtures. The CPU3
 owner is an explicit receipt-publication seam. Exercise one submission per
-file mmap page and the boot loader's bounded 256-byte successor path. CPU3
+file mmap or full ELF LOAD page and bounded 256-byte fragment reads. CPU3
 completion and native dispatch timing are outside this harness.
 """
 import json
@@ -39,14 +39,14 @@ def source(directory, historical=False):
     boot = rust_item(rust_item(dynamic, "fn dynamic_boot_step("), "5 => {")
     boot_poll = boot[boot.index("let mut source = Source"):]
     boot_poll = boot_poll[:boot_poll.index("                file::check_execution_object(")]
+    fragment = "source.poll_page(page)"
     if historical:
-        # Exact former single-poll call for the boot page continuation.
-        call = r"source\s*\.poll_page\(self\.dynamic\.page\.as_mut\(\)\.unwrap\(\)\)"
-        old = "self.dynamic.page.as_mut().unwrap().poll_step(&mut source)"
-        boot_poll = re.sub(call, old, boot_poll)
-        # The preceding mmap route submitted each 256-byte READ from CPU2.
+        # Earlier fragment, complete LOAD and mmap paths run on the same
+        # production bridge, identity checks and owned page continuation.
+        fragment = "page.poll_step(&mut source)"
         page = r"self\s*\.dynamic\s*\.page\s*\.as_mut\(\)\s*\.unwrap\(\)\s*\.poll_file_page\(&mut source\)"
-        map_poll = re.sub(page, "source.poll_page(self.dynamic.page.as_mut().unwrap())", map_poll)
+        old = "source.poll_page(self.dynamic.page.as_mut().unwrap())"
+        map_poll, boot_poll = re.sub(page, old, map_poll), re.sub(page, old, boot_poll)
     bridge_items = "\n".join("#[derive(Clone,Copy,Eq,PartialEq)] " + rust_item(bridge, item)
                               for item in ("struct Caller", "struct Registration", "enum Command"))
     bridge_items += "\n" + "\n".join(rust_item(bridge, item) for item in (
@@ -61,6 +61,11 @@ def source(directory, historical=False):
                              for item in ("pub enum Role", "pub struct VerifiedRuntimeObject"))
     proof_items += "\n" + rust_item(proof, "impl VerifiedRuntimeObject")
     result = HARNESS.replace("// ACTUAL_SOURCE", source_items)
+    result = result.replace("// FRAGMENT_POLL", fragment)
+    fixtures = (ROOT / "crates/posix/src/executable_tests.rs").read_text()
+    result = result.replace("// ELF_HELPERS", "\n".join(
+        rust_item(fixtures, item) for item in ("fn put16(", "fn put32(", "fn put64(",
+                                                 "fn header(", "fn image(", "fn interpreter()")))
     result = result.replace("// ACTUAL_PROOF", proof_items)
     result = result.replace("// ACTUAL_BRIDGE", bridge_items)
     result = result.replace("// ACTUAL_LEASE", "#[path=" + json.dumps(str(lease)) + "] mod execution_lease;")
@@ -120,12 +125,15 @@ class NativeDynamicReadSubmitTests(unittest.TestCase):
     def test_historical_empty_mailbox_control(self):
         result = execute(self.libs, historical=True,
                          selected=("first_receipt_submits_only_the_next_chunk",
+                                   "boot_full_load_submits_exactly_one_page_at_the_file_offset",
                                    "mapped_file_submits_whole_page_once"))
         self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
         self.assertIn("receipt consumption left a submit-only CPU2 turn", result.stdout + result.stderr)
         self.assertIn("mmap page still uses per-chunk CPU2 handoffs", result.stdout + result.stderr)
+        self.assertIn("full LOAD used per-chunk handoffs", result.stdout + result.stderr)
         print("historical RED: consumed first 256 B but left mailbox EMPTY")
         print("historical RED: file mmap submitted just 256 B from CPU2")
+        print("historical RED: full LOAD submitted just 256 B from CPU2")
 
 
 HARNESS = r'''
@@ -140,6 +148,8 @@ mod cpu {
 mod production {use super::*;mod native {use super::*;
 use core::{mem::MaybeUninit,ops::Range,ptr::addr_of_mut};
 use cyxia_posix::executable::{self,paged};
+use executable::Region;
+const PAGE:usize=4096;const PAGE_SIZE:u64=PAGE as u64;const IMAGE_BASE:u64=0x2003000000;
 use paged::OwnedPageRead;
 use sha2::{Digest,Sha256};
 #[derive(Clone,Copy,Eq,PartialEq)]struct Identity{id:u64,generation:u64}
@@ -147,8 +157,9 @@ use sha2::{Digest,Sha256};
 impl Space{fn root(self)->u64{self.root_value}}
 // ACTUAL_PROOF
 static READS:AtomicU64=AtomicU64::new(0);
+static EXPECTED_OBJECT:AtomicU64=AtomicU64::new(2);
 fn add(index:usize,value:u64){assert_eq!(index,10);READS.fetch_add(value,Ordering::AcqRel);}
-fn bit(index:usize,object:usize){assert_eq!((index,object),(8,2));}
+fn bit(index:usize,object:usize){assert_eq!((index,object as u64),(8,EXPECTED_OBJECT.load(Ordering::Acquire)));}
 mod file {use super::*;
 // ACTUAL_LEASE
 pub use execution_lease::*;
@@ -167,6 +178,7 @@ const BLOCK:usize=4096;static mut PAGE_STAGING:[u8;BLOCK]=[0;BLOCK];
 fn live_epoch()->u64{9}
 // ACTUAL_BRIDGE
 pub fn fixture(data:&[u8])->(Leases,ExecutableToken,VerifiedRuntimeObject,Space){
+ EXPECTED_OBJECT.store(2,Ordering::Release);
  LIVE.store(7,Ordering::Release);cpu::SLOT.store(2,Ordering::Release);READS.store(0,Ordering::Release);
  PHASE.store(EMPTY,Ordering::Release);CANCEL.store(false,Ordering::Release);
  FILE_SERVICE_GENERATION.store(4,Ordering::Release);for a in &ACTIVE{a.store(0,Ordering::Release);}
@@ -215,7 +227,8 @@ pub fn cancelled()->bool{CANCEL.load(Ordering::Acquire)}
 // ACTUAL_SOURCE
 // These borrowed fields are host storage seams; both call-site branches are
 // copied verbatim, including production Source construction and error routes.
-struct DynamicPage<'a>{page:Option<&'a mut OwnedPageRead>,tokens:[Option<&'a file::ExecutableToken>;1]}
+struct DynamicPage<'a>{page:Option<&'a mut OwnedPageRead>,tokens:[Option<&'a file::ExecutableToken>;1],
+ plans:[Option<&'a paged::Plan>;1]}
 struct Group<'a>{dynamic:DynamicPage<'a>}
 impl Group<'_>{
  fn map_page(&mut self,space:Space,proof:VerifiedRuntimeObject)->Result<Option<()>,i64>{
@@ -223,7 +236,7 @@ impl Group<'_>{
   // ACTUAL_MAP_POLL
   Ok(Some(()))
  }
- fn boot_page(&mut self,space:Space,proof:VerifiedRuntimeObject)->Result<bool,i64>{
+ fn boot_page(&mut self,space:Space,proof:VerifiedRuntimeObject,page:executable::Page)->Result<bool,i64>{
   let index=0;
   // ACTUAL_BOOT_POLL
   Ok(true)
@@ -231,15 +244,81 @@ impl Group<'_>{
 }
 fn map_step(page:&mut OwnedPageRead,space:Space,object:VerifiedRuntimeObject,token:&file::ExecutableToken)
  ->Result<Option<()>,i64>{
- let mut group=Group{dynamic:DynamicPage{page:Some(page),tokens:[Some(token)]}};
+ let mut group=Group{dynamic:DynamicPage{page:Some(page),tokens:[Some(token)],plans:[None]}};
  group.map_page(space,object)
 }
 fn boot_step(page:&mut OwnedPageRead,space:Space,object:VerifiedRuntimeObject,token:&file::ExecutableToken)
  ->Result<bool,i64>{
- let mut group=Group{dynamic:DynamicPage{page:Some(page),tokens:[Some(token)]}};
- group.boot_page(space,object)
+ // Exercise the chunk helper independently of plan selection. run_load
+ // below covers the production selection on real parsed LOAD segments.
+ let mut source=Source{space,object,token,received:false};
+ let result= // FRAGMENT_POLL
+ ;result.map(|p|p.is_some()).map_err(|_|-5)
 }
-// The loader still uses the per-chunk route exercised by the original suite.
+// ELF_HELPERS
+struct Elf<'a>(&'a[u8]);
+impl paged::Source for Elf<'_>{
+ fn identity(&self)->paged::Identity{paged::Identity{digest:Sha256::digest(self.0).into(),generation:1,bytes:self.0.len()as u64}}
+ fn read_exact_at(&mut self,offset:u64,out:&mut[u8])->Result<(),paged::ReadError>{
+  out.copy_from_slice(&self.0[offset as usize..offset as usize+out.len()]);Ok(())}
+}
+fn loader_plan(data:&[u8])->Result<paged::Plan,paged::Error>{
+ paged::parse_interpreter(&mut Elf(data),cyxia_posix::ImageAbi::Aarch64,
+  Region{address:IMAGE_BASE,size:16*PAGE_SIZE},IMAGE_BASE)
+}
+fn loader()->Vec<u8>{
+ let mut data=interpreter();data.resize(7*PAGE,0xad);
+ header(&mut data,0,1,5,0,0,2*PAGE_SIZE+117,4*PAGE_SIZE);
+ header(&mut data,1,1,6,4*PAGE_SIZE+128,5*PAGE_SIZE+128,2*PAGE_SIZE,3*PAGE_SIZE);
+ header(&mut data,2,2,6,4*PAGE_SIZE+160,5*PAGE_SIZE+160,32,32);
+ for (n,b) in data[PAGE..].iter_mut().enumerate(){*b=((17*n+n/PAGE)%251)as u8;}
+ data[4*PAGE+160..4*PAGE+192].fill(0);data
+}
+fn run_load(p:&mut OwnedPageRead,space:Space,mut object:VerifiedRuntimeObject,token:&file::ExecutableToken,
+ plan:&paged::Plan,page:executable::Page)->Result<bool,i64>{
+ object.role=Role::Interpreter;object.span=16*PAGE_SIZE;EXPECTED_OBJECT.store(1,Ordering::Release);
+ let mut group=Group{dynamic:DynamicPage{page:Some(p),tokens:[Some(token)],plans:[Some(plan)]}};
+ group.boot_page(space,object,page)
+}
+#[test]fn boot_full_load_submits_exactly_one_page_at_the_file_offset(){
+ let data=loader();let plan=loader_plan(&data).unwrap();let(_leases,token,object,space)=file::fixture(&data);
+ for (i,(va,off)) in [(0,0),(1,1),(6,5)].into_iter().enumerate(){
+  let page=plan.pages().find(|p|p.address==IMAGE_BASE+va*PAGE_SIZE).unwrap();
+  assert_eq!(page.permissions.execute,va!=6);assert_eq!(page.permissions.write,va==6);
+  let mut p=OwnedPageRead::new(&plan,page.address).unwrap();
+  for _ in 0..2 {assert!(!run_load(&mut p,space,object,&token,&plan,page).unwrap());
+   assert_eq!(file::queued(),((off*PAGE)as u64,PAGE),"full LOAD used per-chunk handoffs");assert!(p.prepared_bytes().is_none());}
+  file::page_reply(&data,false);
+  for _ in 0..2 {assert!(run_load(&mut p,space,object,&token,&plan,page).unwrap());}
+  assert_eq!(p.prepared_bytes().unwrap().as_slice(),&data[off*PAGE..(off+1)*PAGE]);
+  assert_eq!(READS.load(Ordering::Acquire),((i+1)*16)as u64);assert_eq!(file::phase(),0);}
+}
+#[test]fn boot_partial_load_and_bss_keep_exact_zero_fill_and_sparse_gaps(){
+ let data=loader();let plan=loader_plan(&data).unwrap();let(_leases,token,object,space)=file::fixture(&data);
+ assert!(OwnedPageRead::new(&plan,IMAGE_BASE+4*PAGE_SIZE).is_err());
+ for (va,off,at,len) in [(2,2*PAGE,0,117),(3,0,0,0),(5,4*PAGE+128,128,PAGE-128),(7,6*PAGE,0,128),(8,0,0,0)]{
+  let page=plan.pages().find(|p|p.address==IMAGE_BASE+va*PAGE_SIZE).unwrap();
+  let mut p=OwnedPageRead::new(&plan,page.address).unwrap();let mut copied=0;
+  while !run_load(&mut p,space,object,&token,&plan,page).unwrap(){
+   let size=(len-copied).min(256);assert!(size>0);assert_eq!(file::queued(),((off+copied)as u64,size));
+   file::owner_reply(&data,true,true,true);copied+=size;}
+  let out=p.prepared_bytes().unwrap();assert_eq!(copied,len);assert_eq!(&out[at..at+len],&data[off..off+len]);
+  assert!(out[..at].iter().chain(&out[at+len..]).all(|b|*b==0));assert_eq!(file::phase(),0);}
+ let mut bad=data;put32(&mut bad,64+4,7);assert!(loader_plan(&bad).is_err());
+}
+#[test]fn boot_full_load_stale_or_cancelled_never_publishes(){
+ for variant in 0..4{let data=loader();let plan=loader_plan(&data).unwrap();let(_leases,token,mut object,space)=file::fixture(&data);
+  let page=plan.pages().next().unwrap();let mut p=OwnedPageRead::new(&plan,page.address).unwrap();
+  assert!(!run_load(&mut p,space,object,&token,&plan,page).unwrap());assert_eq!(file::queued(),(0,PAGE));
+  if variant==0{assert!(!file::poll_drain_execution_after_vm_retirement(7,space.actor,space.root(),space.asid).unwrap());assert!(file::cancelled());}
+  file::page_reply(&data,false);
+  if variant!=0{match variant{1=>file::FILE_SERVICE_GENERATION.store(5,Ordering::Release),
+    2=>object.generation+=1,_=>object.digest[0]^=1}
+   assert!(run_load(&mut p,space,object,&token,&plan,page).is_err());assert_eq!(file::phase(),2);}
+  assert!(p.prepared_bytes().is_none());assert_eq!(READS.load(Ordering::Acquire),0);
+  assert!(file::poll_drain_execution_after_vm_retirement(7,space.actor,space.root(),space.asid).unwrap());assert_eq!(file::phase(),0);}
+}
+// Non-page fragments keep the original bounded per-chunk route.
 fn step(page:&mut OwnedPageRead,space:Space,object:VerifiedRuntimeObject,token:&file::ExecutableToken)
  ->Result<Option<()>,i64>{boot_step(page,space,object,token).map(|ready|ready.then_some(()))}
 fn bytes(len:usize)->Vec<u8>{(0..len).map(|i|((i*31+i/256)%251)as u8).collect()}
