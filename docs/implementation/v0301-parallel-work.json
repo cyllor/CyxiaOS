@@ -3652,8 +3652,8 @@
       "package_id": "R269-NET-V303-TCP-RETIREMENT-01",
       "task_id": "Automation_75d530b4eaa88191a23e3b3fd85629f4",
       "role": "本机网络",
-      "base_sha": "91d2883bf7551dc92e82d233546441c47eed5c8e",
-      "base_tree": "5fa4c26ea1d1fc926a7f0ad1c048714353ba5b44",
+      "base_sha": "bee139cab99a07006ca96713dd381318f08fce22",
+      "base_tree": "a43039be7871db70639c54e32f04c34aa971ef9b",
       "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
       "design_refs": "V0.30.3 browser-lac-candidate-integration-r2, manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402; F07 §2.4.1, §2.4.5, SEC-N10/N11, F08/F03 completion boundaries, F15 evidence identity; these six relevant Markdown volumes remain byte-identical to r1. Reference 30s/16 slots not universal.",
       "authority_objects": [
@@ -3685,7 +3685,7 @@
       ],
       "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
       "scope": "Narrow V303 successor to parked R157: reproduce the three R237 HOST_TEST failures on exact new base before editing, verify normal resident reachability separately. Correct rejection-specific relisten only with trusted cause and existing close/FIN and TX completion custody; direct connect/listen must not bypass unsettled previous TX. Preserve initial valid listen/connect, authenticated passive close, duplicate and late completions, existing TIME_WAIT profile semantics and unrelated legitimate progress. No blanket global device drain as proof of per-request retirement; if existing interface cannot prove required identity/custody, HOLD and specify shared contract. Do not modify tcp_set, app-net backend, drivers, network_worker, admission, TLS, shared API, Cargo, workflows, formal acceptance or any other file. R246 accepted RESET slot retirement is a distinct dependent follow-on, not authorized here; historical #272 overlaps tcp_set and must be reconciled before any future grant. Preserve historical R11/R72/R157 package identities and RED evidence; recover applicable original immutable patch if available, otherwise record failure to recover and make a new narrow candidate, never claim recovered bytes. Main schedules exact RED/GREEN, adjacent transport and native Echo applicable regression; host synthetic witness is not physical DMA proof. No expansion of capability or acceptance.",
-      "activation": "PROPOSED until exact ledger merged via standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages and sole file/object ownership independently checked; candidate-v4 private schema bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only and existing private evidence custody. No public write, duplicate Actions, shared contract change, G1 freeze, production capability enablement or formal verdict.",
+      "activation": "PROPOSED until exact ledger merged via standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages and sole file/object ownership independently checked; candidate-v4 private schema bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only and existing private evidence custody. No public write, duplicate Actions, shared contract change, G1 freeze, production capability enablement or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3700,7 +3700,7 @@
           "crates/net-transport/src/tcp_set.rs": "d00e236b2f30109a6d46adb7aeb5402a5a8337e5",
           "crates/net-transport/src/lib.rs": "82544dd239dbbc0754efa7f4cb65e40cc9f7f118",
           "crates/net-transport/Cargo.toml": "9aabe1410f1309182c461edf4151a3e7b71138b8",
-          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+          "Cargo.lock": "e23e5446b475102912580f6b14a995b9c6b3942c"
         },
         "private_ref": null
       },
@@ -3821,8 +3821,8 @@
       "package_id": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
       "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
       "role": "IPC 通知机制",
-      "base_sha": "9feb227e84c753ea39db4c03a7281b69288837a9",
-      "base_tree": "758bbc700fe913e6c49f2cdd93e72592c895022b",
+      "base_sha": "bee139cab99a07006ca96713dd381318f08fce22",
+      "base_tree": "a43039be7871db70639c54e32f04c34aa971ef9b",
       "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
       "design_refs": "V0.30.3 browser-lac-candidate-integration-r2 manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402; F04 §2.2.2/§8.5 (actual admission, authoritative APPLIED and original custody); F11 §6.1/§6.2 (effective interval and actual effect); F15 §11.9 exact evidence. Fixed queue sizes are reference component bounds, not architecture constants.",
       "authority_objects": [
@@ -3856,7 +3856,7 @@
       ],
       "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
       "scope": "Narrow successor to parked R82/R157. Preserve original immutable history and #247 L2 candidate; do not recreate or claim recovery of missing historical manifest/logs. Reuse recovered R82 patch only after verifying the exact current preimages and independently reviewed predecessor interval correction; reproduce baseline and predecessor expiry counterexamples, and verify admission/rejection causality for all twelve distinct reference transitions among 8/32/64/128. APPLIED only for an actual authorized fresh admission or actual quota-only denial during both current and relevant predecessor effective intervals. Preserve existing FIFO, accepted and UNKNOWN obligations, original receipt, duplicate/replay/invalid/unauthorized/other-error refusal, old generations, expiry before/equal/after, receive/ACK and credit custody. Run all three applicable host suites including corrected Owner unit tests, adjacent regression and native/cross-ISA applicable verification. If original authority or error provenance cannot be proven from existing interface, HOLD; no shared queue/ABI/manifest/Cargo/workflow edits or capacity expansion. #247 remains main-owned L2, #294 independent terminal evidence candidate remains separate. #298 changes a read-only Cargo dependency; recheck before activation and before candidate consumption. New private handoff only; no product enablement or formal verdict.",
-      "activation": "PROPOSED until this exact ledger is merged through standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages/new-file absence and sole file/object authority independently checked. Preserve actual prior standard Reference-registers failure and all applicable unresolved safety/validation obligations; no diagnostic or later unrelated success erases it. candidate-v4 bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only verification and existing private evidence custody. No public writes, duplicate Actions, shared contract change, G1 freeze, capability enablement or formal verdict.",
+      "activation": "PROPOSED until this exact ledger is merged through standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages/new-file absence and sole file/object authority independently checked. Preserve actual prior standard Reference-registers failure and all applicable unresolved safety/validation obligations; no diagnostic or later unrelated success erases it. candidate-v4 bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only verification and existing private evidence custody. No public writes, duplicate Actions, shared contract change, G1 freeze, capability enablement or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3870,8 +3870,8 @@
           "crates/kernel-core/src/control_plane/action_schema_v2.rs": "9e62110c80926c0ed636a9069c2fde272581a05b",
           "crates/kernel-core/src/control_plane/apply_report_v1.rs": "b5878cd26f26319a2c84ce71d9278946c2c8d9d8",
           "crates/kernel-core/src/control_plane/apply_work_v1.rs": "1ad19da684b23f94adaa50efebfecc82448a8988",
-          "crates/kernel-core/Cargo.toml": "d74369f6bd8e22a817ec8fd482a107de7cd11053",
-          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+          "crates/kernel-core/Cargo.toml": "27e697d577848a193cb0852f60ea366101e8107e",
+          "Cargo.lock": "e23e5446b475102912580f6b14a995b9c6b3942c"
         },
         "private_ref": null
       },
@@ -3881,8 +3881,8 @@
       "package_id": "R301-CPU-V303-FUTEX-EXIT-CUSTODY-01",
       "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
       "role": "CPU 并发机制",
-      "base_sha": "68747b257fde136d7cf981f96bde708ee6fd911c",
-      "base_tree": "778a5e7e08992cac0560df27fdf57d7735b6999f",
+      "base_sha": "bee139cab99a07006ca96713dd381318f08fce22",
+      "base_tree": "a43039be7871db70639c54e32f04c34aa971ef9b",
       "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
       "design_refs": "F02 task generation/exit/wake, F03 mapping generation and LAC proposal §8.4 / LA-T05 (Proposed). R270 run 48444430151 jobs 148804235990,148804236074: three actual HOST_TEST failures.",
       "authority_objects": [
@@ -3904,7 +3904,7 @@
       "dependencies": [],
       "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
       "scope": "Retain original R260/R265 fixtures and reproduce three failures on exact base before change. Bind clear_child_tid and robust obligations to actual original mapping/backing identity and generation; do not allow old obligation to mutate a reused mapping. Complete actual matching WAITV index for both clear_child_tid and robust owner-death; include normal/repeated/invalid/stale exits, multiple entries, nonzero matching index, positive controls and 29 existing tests. Define failure/partial progress and retained pending obligation explicitly; characterization PASS is not formal semantics. Internal bounded candidate only; inline tests in same file, no public key/layout/API/ABI change, no new native hooks, no enablement. If shared contract or extra file required, HOLD with concrete evidence. R301 exact rebind: repeat the original three and four later exit-binding RED assertions and the 29 existing tests on this exact base before editing; if the old failures do not reproduce, report the actual outcome rather than fabricate RED. The four later assertions cover private mapping slot reuse with equal numeric generation, shared backing reuse, unresolved registration later binding, and partial robust-exit retry custody. This remains a single-file candidate; the new native-owner feature and native_process module are read-only and are not an authorization for native scheduler or syscall integration. Preserve all original inputs and results at their historical identities.",
-      "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and every listed preimage, private candidate-v4 schema, sole file/object ownership and dependency closure are rechecked. No previous grant or PASS is inherited. Before activation read-only review and existing private custody only. Main coordinates new RED/GREEN and regression runs. No public specialist writes, shared authority/ABI/feature changes, G1 freeze, product enablement, or formal verdict.",
+      "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and every listed preimage, private candidate-v4 schema, sole file/object ownership and dependency closure are rechecked. No previous grant or PASS is inherited. Before activation read-only review and existing private custody only. Main coordinates new RED/GREEN and regression runs. No public specialist writes, shared authority/ABI/feature changes, G1 freeze, product enablement, or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3912,8 +3912,8 @@
         },
         "read_only_blobs": {
           "crates/posix/src/lib.rs": "b5e15dcb55b7fe437b11196c862ed6e19135322b",
-          "crates/posix/Cargo.toml": "64c6b5c66e2cd8e3427b40222670b6d981000c2c",
-          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+          "crates/posix/Cargo.toml": "f43d8e26a1daa67164677f88ade7b04eaa4a25f1",
+          "Cargo.lock": "e23e5446b475102912580f6b14a995b9c6b3942c"
         },
         "private_ref": null
       },
@@ -3930,8 +3930,8 @@
       "package_id": "R312-F12-V303-ROOT-HEADROOM-01",
       "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
       "role": "F12 额度信用",
-      "base_sha": "e4bf2086d6082636ba5f52cb5cf32a17830fc06a",
-      "base_tree": "8ea8a702d861eb2551ff6707dc8b9b5b6d4a5978",
+      "base_sha": "bee139cab99a07006ca96713dd381318f08fce22",
+      "base_tree": "a43039be7871db70639c54e32f04c34aa971ef9b",
       "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
       "design_refs": "V0.30.3 browser-lac-candidate-integration-r2, manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402; F12 §7.5.2–7.5.6 and independent completion/recovery reserve; F03 retained custody; F15 proof boundary. F12/F03 direct R1/R2 Markdown identities unchanged.",
       "authority_objects": [
@@ -3959,7 +3959,7 @@
       ],
       "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
       "scope": "Narrow root-only successor of R255, not approval of its shared recovery/quota/request-ledger contract. First reproduce actual near-exhaustion admission/optional mutation with existing live root obligations on the exact base; main schedules exact HOST RED/GREEN and regressions. Derive finite remaining semantic-version demand from actual Pending/Unknown/Imported/Cancelled transitions: include mark_unknown where applicable, reliable terminal finish/reconcile, and terminal ACK; check addition/overflow and all concurrently retained records. New export, root registration, group binding and shard grant must not consume versions needed by already admitted obligations. Reject before any effect, preserve one root authority, exact request/receipt identity, idempotent duplicate/failed verifier behavior, unchanged source/target custody, no wrap/reset. Existing artificially exhausted fixture must retain UNKNOWN and no early release; preserve its no-mutation and local-progress checks, distinguish unreachable test-only injection from reachable admission. Cover mixed multiple records, optional operations, valid terminal/ACK progression, denied admission, repeated/failed callbacks, local sequence independence and old valid regressions. Only page_transfer.rs internal code and inline tests; quota.rs, versions.rs, PageRequestLedger, PageCompletion, paired quota/credit/FrameMeta paths, all shared signatures and native owners are read-only. No fixed CPU-index expansion, no capacity increase, no production enablement. If direct safe progress requires local sequence/headroom or cross-ledger/native/shared contract beyond this file, stop with exact evidence and HOLD rather than widen scope. The wider R255, #250 actual execution billing and independent native recovery supply remain separately HOLD; no historical PASS or FAIL retirement.",
-      "activation": "PROPOSED until exact ledger PR is merged through standard PR into work/v0303-unified-integration, applicable pre/post-merge CI succeeds, main rechecks exact current compatible head/tree, eight listed read-only/writable preimages, ancestor R53, sole file/object owner and candidate-v4 schema blob 89cc8a9acad9a5d8a75c95b41e6387de2e602cc1. Before effective activation only read-only verification and existing private custody. No specialist public writes or duplicate CI. Schema structural match is not approval. Direct root-only slice must remain isolated; no shared contract freeze or formal verdict.",
+      "activation": "PROPOSED until exact ledger PR is merged through standard PR into work/v0303-unified-integration, applicable pre/post-merge CI succeeds, main rechecks exact current compatible head/tree, eight listed read-only/writable preimages, ancestor R53, sole file/object owner and candidate-v4 schema blob 89cc8a9acad9a5d8a75c95b41e6387de2e602cc1. Before effective activation only read-only verification and existing private custody. No specialist public writes or duplicate CI. Schema structural match is not approval. Direct root-only slice must remain isolated; no shared contract freeze or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3971,8 +3971,8 @@
           "crates/kernel-core/src/v0301_candidate/versions.rs": "70214628d5701b3b6fd200cb68470550eebb0bc4",
           "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8",
           "crates/kernel-core/tests/v0301_atomic_admission.rs": "fd505481b79390eeb1e957e6d212a95f0d1683f2",
-          "crates/kernel-core/Cargo.toml": "b019ce9c6f1c4c849170551862adb7dcfa2f7028",
-          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+          "crates/kernel-core/Cargo.toml": "27e697d577848a193cb0852f60ea366101e8107e",
+          "Cargo.lock": "e23e5446b475102912580f6b14a995b9c6b3942c"
         },
         "private_ref": null
       },
@@ -7107,5 +7107,277 @@
       }
     ],
     "review": "PR325 adds opt-in realtime-selftest and realtime-trial features in kernel and kernel-core Cargo manifests; lockfile and all three allowed production files unchanged from R332. Preserve R332 as unmerged historical candidate, no inherited PASS, no expansion of scope. Standard development 48982559024 success applies only to old combination. Current main 48986342271 and 48986342313 success do not substitute new combination. Recheck ownership, private handoff and exact CI before activation."
+  },
+  "r336_four_package_dependency_rebind_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED_AND_POST_MERGE_CI",
+    "source_head": "bee139cab99a07006ca96713dd381318f08fce22",
+    "source_tree": "a43039be7871db70639c54e32f04c34aa971ef9b",
+    "previous_ledger_blob": "8f800b7984baa6e3d82878e20515098fd065f1a9",
+    "previous_packages": [
+      {
+        "package_id": "R269-NET-V303-TCP-RETIREMENT-01",
+        "task_id": "Automation_75d530b4eaa88191a23e3b3fd85629f4",
+        "role": "本机网络",
+        "base_sha": "91d2883bf7551dc92e82d233546441c47eed5c8e",
+        "base_tree": "5fa4c26ea1d1fc926a7f0ad1c048714353ba5b44",
+        "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+        "design_refs": "V0.30.3 browser-lac-candidate-integration-r2, manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402; F07 §2.4.1, §2.4.5, SEC-N10/N11, F08/F03 completion boundaries, F15 evidence identity; these six relevant Markdown volumes remain byte-identical to r1. Reference 30s/16 slots not universal.",
+        "authority_objects": [
+          "existing single native TCP tuple retirement/close and rejection cause; retain old transport completion obligations; no second resource authority"
+        ],
+        "existing_files": [
+          "crates/net-transport/src/tcp.rs",
+          "crates/net-transport/src/local_echo_tcp.rs",
+          "crates/net-transport/tests/tcp_contract.rs"
+        ],
+        "new_files": [],
+        "file_whitelist": [
+          "crates/net-transport/src/tcp.rs",
+          "crates/net-transport/src/local_echo_tcp.rs",
+          "crates/net-transport/tests/tcp_contract.rs"
+        ],
+        "read_only_dependencies": [
+          "crates/net-transport/src/device.rs",
+          "crates/net-transport/src/tcp/close_tests.rs",
+          "crates/net-transport/src/tcp/observe.rs",
+          "crates/net-transport/src/tcp_set.rs",
+          "crates/net-transport/src/lib.rs",
+          "crates/net-transport/Cargo.toml",
+          "Cargo.lock"
+        ],
+        "shared_interface_version": "Existing native local TCP APIs only; no shared ABI/schema/driver/authority change",
+        "dependencies": [
+          "R48-SINGLE-TCP-CHECKPOINT-PORT-01"
+        ],
+        "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "scope": "Narrow V303 successor to parked R157: reproduce the three R237 HOST_TEST failures on exact new base before editing, verify normal resident reachability separately. Correct rejection-specific relisten only with trusted cause and existing close/FIN and TX completion custody; direct connect/listen must not bypass unsettled previous TX. Preserve initial valid listen/connect, authenticated passive close, duplicate and late completions, existing TIME_WAIT profile semantics and unrelated legitimate progress. No blanket global device drain as proof of per-request retirement; if existing interface cannot prove required identity/custody, HOLD and specify shared contract. Do not modify tcp_set, app-net backend, drivers, network_worker, admission, TLS, shared API, Cargo, workflows, formal acceptance or any other file. R246 accepted RESET slot retirement is a distinct dependent follow-on, not authorized here; historical #272 overlaps tcp_set and must be reconciled before any future grant. Preserve historical R11/R72/R157 package identities and RED evidence; recover applicable original immutable patch if available, otherwise record failure to recover and make a new narrow candidate, never claim recovered bytes. Main schedules exact RED/GREEN, adjacent transport and native Echo applicable regression; host synthetic witness is not physical DMA proof. No expansion of capability or acceptance.",
+        "activation": "PROPOSED until exact ledger merged via standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages and sole file/object ownership independently checked; candidate-v4 private schema bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only and existing private evidence custody. No public write, duplicate Actions, shared contract change, G1 freeze, production capability enablement or formal verdict.",
+        "delivery": {
+          "state": "NOT_RUN",
+          "observed_base_blobs": {
+            "crates/net-transport/src/tcp.rs": "1124b12c2d87fd142cc36ba34f2992baa4e94394",
+            "crates/net-transport/src/local_echo_tcp.rs": "d2113e82e116fd59c67d26604a9ae6ae0252a209",
+            "crates/net-transport/tests/tcp_contract.rs": "d76a662fd5c3e96da1b92536ee84dd412a15e331"
+          },
+          "read_only_blobs": {
+            "crates/net-transport/src/device.rs": "7ab2daa1953b7c651cfaea7a04d6edbbc5ae894d",
+            "crates/net-transport/src/tcp/close_tests.rs": "fbe1817cd43216a4e80adc3a24b5fbd2c795eebc",
+            "crates/net-transport/src/tcp/observe.rs": "32e7138cf1030e43ec3dc4a7e0979274d041c54d",
+            "crates/net-transport/src/tcp_set.rs": "d00e236b2f30109a6d46adb7aeb5402a5a8337e5",
+            "crates/net-transport/src/lib.rs": "82544dd239dbbc0754efa7f4cb65e40cc9f7f118",
+            "crates/net-transport/Cargo.toml": "9aabe1410f1309182c461edf4151a3e7b71138b8",
+            "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+          },
+          "private_ref": null
+        },
+        "historical_predecessor": "R157-NET-V302-TCP-RETIREMENT-PORT-01"
+      },
+      {
+        "package_id": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+        "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+        "role": "IPC 通知机制",
+        "base_sha": "9feb227e84c753ea39db4c03a7281b69288837a9",
+        "base_tree": "758bbc700fe913e6c49f2cdd93e72592c895022b",
+        "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+        "design_refs": "V0.30.3 browser-lac-candidate-integration-r2 manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402; F04 §2.2.2/§8.5 (actual admission, authoritative APPLIED and original custody); F11 §6.1/§6.2 (effective interval and actual effect); F15 §11.9 exact evidence. Fixed queue sizes are reference component bounds, not architecture constants.",
+        "authority_objects": [
+          "existing D05 Owner policy transition effect attribution and original receipt; preserve sole queue/credit authority"
+        ],
+        "existing_files": [
+          "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+          "crates/kernel-core/tests/v0301_ipc_notify.rs"
+        ],
+        "new_files": [
+          "crates/kernel-core/tests/d05_transition_effect.rs"
+        ],
+        "file_whitelist": [
+          "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+          "crates/kernel-core/tests/v0301_ipc_notify.rs",
+          "crates/kernel-core/tests/d05_transition_effect.rs"
+        ],
+        "read_only_dependencies": [
+          "crates/kernel-core/src/security/ipc_receive_v3.rs",
+          "crates/kernel-core/src/control_plane/mod.rs",
+          "crates/kernel-core/src/control_plane/control_rpc_v1.rs",
+          "crates/kernel-core/src/control_plane/action_schema_v2.rs",
+          "crates/kernel-core/src/control_plane/apply_report_v1.rs",
+          "crates/kernel-core/src/control_plane/apply_work_v1.rs",
+          "crates/kernel-core/Cargo.toml",
+          "Cargo.lock"
+        ],
+        "shared_interface_version": "Existing internal D05 component and unchanged ApplyReport/ApplyWork/IPC contracts; no new ABI/schema or G1 freeze",
+        "dependencies": [
+          "R76-IPC-D05-ADMISSION-EFFECT-01"
+        ],
+        "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "scope": "Narrow successor to parked R82/R157. Preserve original immutable history and #247 L2 candidate; do not recreate or claim recovery of missing historical manifest/logs. Reuse recovered R82 patch only after verifying the exact current preimages and independently reviewed predecessor interval correction; reproduce baseline and predecessor expiry counterexamples, and verify admission/rejection causality for all twelve distinct reference transitions among 8/32/64/128. APPLIED only for an actual authorized fresh admission or actual quota-only denial during both current and relevant predecessor effective intervals. Preserve existing FIFO, accepted and UNKNOWN obligations, original receipt, duplicate/replay/invalid/unauthorized/other-error refusal, old generations, expiry before/equal/after, receive/ACK and credit custody. Run all three applicable host suites including corrected Owner unit tests, adjacent regression and native/cross-ISA applicable verification. If original authority or error provenance cannot be proven from existing interface, HOLD; no shared queue/ABI/manifest/Cargo/workflow edits or capacity expansion. #247 remains main-owned L2, #294 independent terminal evidence candidate remains separate. #298 changes a read-only Cargo dependency; recheck before activation and before candidate consumption. New private handoff only; no product enablement or formal verdict.",
+        "activation": "PROPOSED until this exact ledger is merged through standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages/new-file absence and sole file/object authority independently checked. Preserve actual prior standard Reference-registers failure and all applicable unresolved safety/validation obligations; no diagnostic or later unrelated success erases it. candidate-v4 bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only verification and existing private evidence custody. No public writes, duplicate Actions, shared contract change, G1 freeze, capability enablement or formal verdict.",
+        "delivery": {
+          "state": "NOT_RUN",
+          "observed_base_blobs": {
+            "crates/kernel-core/src/control_plane/d05_owner_v0199.rs": "a429b658993be5e8ac6ae9d6d2498b8e875ef58c",
+            "crates/kernel-core/tests/v0301_ipc_notify.rs": "61de8b1863f10ff20fc4a66f2989d10a4e4a5bfa"
+          },
+          "read_only_blobs": {
+            "crates/kernel-core/src/security/ipc_receive_v3.rs": "c13148f64aa058bfd09b774c455fc73ddd2db509",
+            "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b",
+            "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "3dce99f3e8b1e8992e27666413c17e14eca99c6e",
+            "crates/kernel-core/src/control_plane/action_schema_v2.rs": "9e62110c80926c0ed636a9069c2fde272581a05b",
+            "crates/kernel-core/src/control_plane/apply_report_v1.rs": "b5878cd26f26319a2c84ce71d9278946c2c8d9d8",
+            "crates/kernel-core/src/control_plane/apply_work_v1.rs": "1ad19da684b23f94adaa50efebfecc82448a8988",
+            "crates/kernel-core/Cargo.toml": "d74369f6bd8e22a817ec8fd482a107de7cd11053",
+            "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+          },
+          "private_ref": null
+        },
+        "historical_predecessor": "R157-IPC-V302-D05-EFFECT-PORT-01"
+      },
+      {
+        "package_id": "R301-CPU-V303-FUTEX-EXIT-CUSTODY-01",
+        "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
+        "role": "CPU 并发机制",
+        "base_sha": "68747b257fde136d7cf981f96bde708ee6fd911c",
+        "base_tree": "778a5e7e08992cac0560df27fdf57d7735b6999f",
+        "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+        "design_refs": "F02 task generation/exit/wake, F03 mapping generation and LAC proposal §8.4 / LA-T05 (Proposed). R270 run 48444430151 jobs 148804235990,148804236074: three actual HOST_TEST failures.",
+        "authority_objects": [
+          "Existing feature-gated FutexDomain internal mapping and waiter/exit custody only; no native scheduler authority"
+        ],
+        "existing_files": [
+          "crates/posix/src/futex.rs"
+        ],
+        "new_files": [],
+        "file_whitelist": [
+          "crates/posix/src/futex.rs"
+        ],
+        "read_only_dependencies": [
+          "crates/posix/src/lib.rs",
+          "crates/posix/Cargo.toml",
+          "Cargo.lock"
+        ],
+        "shared_interface_version": "Existing candidate-internal implementation only; no shared signature or frozen ABI changes",
+        "dependencies": [],
+        "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "scope": "Retain original R260/R265 fixtures and reproduce three failures on exact base before change. Bind clear_child_tid and robust obligations to actual original mapping/backing identity and generation; do not allow old obligation to mutate a reused mapping. Complete actual matching WAITV index for both clear_child_tid and robust owner-death; include normal/repeated/invalid/stale exits, multiple entries, nonzero matching index, positive controls and 29 existing tests. Define failure/partial progress and retained pending obligation explicitly; characterization PASS is not formal semantics. Internal bounded candidate only; inline tests in same file, no public key/layout/API/ABI change, no new native hooks, no enablement. If shared contract or extra file required, HOLD with concrete evidence. R301 exact rebind: repeat the original three and four later exit-binding RED assertions and the 29 existing tests on this exact base before editing; if the old failures do not reproduce, report the actual outcome rather than fabricate RED. The four later assertions cover private mapping slot reuse with equal numeric generation, shared backing reuse, unresolved registration later binding, and partial robust-exit retry custody. This remains a single-file candidate; the new native-owner feature and native_process module are read-only and are not an authorization for native scheduler or syscall integration. Preserve all original inputs and results at their historical identities.",
+        "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and every listed preimage, private candidate-v4 schema, sole file/object ownership and dependency closure are rechecked. No previous grant or PASS is inherited. Before activation read-only review and existing private custody only. Main coordinates new RED/GREEN and regression runs. No public specialist writes, shared authority/ABI/feature changes, G1 freeze, product enablement, or formal verdict.",
+        "delivery": {
+          "state": "NOT_RUN",
+          "observed_base_blobs": {
+            "crates/posix/src/futex.rs": "37cb403aef003ee9f2ef2cf49c9b60478efd0dda"
+          },
+          "read_only_blobs": {
+            "crates/posix/src/lib.rs": "b5e15dcb55b7fe437b11196c862ed6e19135322b",
+            "crates/posix/Cargo.toml": "64c6b5c66e2cd8e3427b40222670b6d981000c2c",
+            "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+          },
+          "private_ref": null
+        },
+        "source_prerequisite": {
+          "merged_pr": 293,
+          "merge_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+          "prior_red_run": 48444430151,
+          "prior_red_tree": "49f53d83117c9abc40eb1863e724b3a758d56299",
+          "no_pass_inheritance": true
+        },
+        "historical_predecessor": "R271-CPU-V303-FUTEX-EXIT-CUSTODY-01"
+      },
+      {
+        "package_id": "R312-F12-V303-ROOT-HEADROOM-01",
+        "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
+        "role": "F12 额度信用",
+        "base_sha": "e4bf2086d6082636ba5f52cb5cf32a17830fc06a",
+        "base_tree": "8ea8a702d861eb2551ff6707dc8b9b5b6d4a5978",
+        "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+        "design_refs": "V0.30.3 browser-lac-candidate-integration-r2, manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402; F12 §7.5.2–7.5.6 and independent completion/recovery reserve; F03 retained custody; F15 proof boundary. F12/F03 direct R1/R2 Markdown identities unchanged.",
+        "authority_objects": [
+          "Existing isolated candidate Custody root semantic-version headroom for admitted transfer/receipt obligations only. No new native, page, quota, request, completion, FrameMeta or cross-CPU budget authority."
+        ],
+        "existing_files": [
+          "crates/kernel-core/src/v0301_candidate/page_transfer.rs"
+        ],
+        "new_files": [],
+        "file_whitelist": [
+          "crates/kernel-core/src/v0301_candidate/page_transfer.rs"
+        ],
+        "read_only_dependencies": [
+          "crates/kernel-core/src/v0301_candidate/quota.rs",
+          "crates/kernel-core/tests/v0301_page_transfer.rs",
+          "crates/kernel-core/src/v0301_candidate/versions.rs",
+          "crates/kernel-core/tests/v0301_candidate.rs",
+          "crates/kernel-core/tests/v0301_atomic_admission.rs",
+          "crates/kernel-core/Cargo.toml",
+          "Cargo.lock"
+        ],
+        "shared_interface_version": "Existing feature-gated candidate-internal state and tests only; no shared signature, native activation, ABI, Schema or G1 change.",
+        "dependencies": [
+          "R53-F12-ROOT-VERSION-CUSTODY-01"
+        ],
+        "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "scope": "Narrow root-only successor of R255, not approval of its shared recovery/quota/request-ledger contract. First reproduce actual near-exhaustion admission/optional mutation with existing live root obligations on the exact base; main schedules exact HOST RED/GREEN and regressions. Derive finite remaining semantic-version demand from actual Pending/Unknown/Imported/Cancelled transitions: include mark_unknown where applicable, reliable terminal finish/reconcile, and terminal ACK; check addition/overflow and all concurrently retained records. New export, root registration, group binding and shard grant must not consume versions needed by already admitted obligations. Reject before any effect, preserve one root authority, exact request/receipt identity, idempotent duplicate/failed verifier behavior, unchanged source/target custody, no wrap/reset. Existing artificially exhausted fixture must retain UNKNOWN and no early release; preserve its no-mutation and local-progress checks, distinguish unreachable test-only injection from reachable admission. Cover mixed multiple records, optional operations, valid terminal/ACK progression, denied admission, repeated/failed callbacks, local sequence independence and old valid regressions. Only page_transfer.rs internal code and inline tests; quota.rs, versions.rs, PageRequestLedger, PageCompletion, paired quota/credit/FrameMeta paths, all shared signatures and native owners are read-only. No fixed CPU-index expansion, no capacity increase, no production enablement. If direct safe progress requires local sequence/headroom or cross-ledger/native/shared contract beyond this file, stop with exact evidence and HOLD rather than widen scope. The wider R255, #250 actual execution billing and independent native recovery supply remain separately HOLD; no historical PASS or FAIL retirement.",
+        "activation": "PROPOSED until exact ledger PR is merged through standard PR into work/v0303-unified-integration, applicable pre/post-merge CI succeeds, main rechecks exact current compatible head/tree, eight listed read-only/writable preimages, ancestor R53, sole file/object owner and candidate-v4 schema blob 89cc8a9acad9a5d8a75c95b41e6387de2e602cc1. Before effective activation only read-only verification and existing private custody. No specialist public writes or duplicate CI. Schema structural match is not approval. Direct root-only slice must remain isolated; no shared contract freeze or formal verdict.",
+        "delivery": {
+          "state": "NOT_RUN",
+          "observed_base_blobs": {
+            "crates/kernel-core/src/v0301_candidate/page_transfer.rs": "e8e0b37b857409d3db89e4a6b68288ba8c105c8d"
+          },
+          "read_only_blobs": {
+            "crates/kernel-core/src/v0301_candidate/quota.rs": "2d5b8f095ec933055d9ae33380c8d8d668e5322d",
+            "crates/kernel-core/tests/v0301_page_transfer.rs": "48293dd225ecbe3fcd9aed6bb24035cc550bcbd6",
+            "crates/kernel-core/src/v0301_candidate/versions.rs": "70214628d5701b3b6fd200cb68470550eebb0bc4",
+            "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8",
+            "crates/kernel-core/tests/v0301_atomic_admission.rs": "fd505481b79390eeb1e957e6d212a95f0d1683f2",
+            "crates/kernel-core/Cargo.toml": "b019ce9c6f1c4c849170551862adb7dcfa2f7028",
+            "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+          },
+          "private_ref": null
+        },
+        "historical_predecessor": "R255-F12-V303-RECOVERY-HEADROOM-01"
+      }
+    ],
+    "dependency_preimage_changes": [
+      {
+        "package": "R269-NET-V303-TCP-RETIREMENT-01",
+        "path": "Cargo.lock",
+        "previous": "446b501726f62d157e4c790ec96c7c3908adb448",
+        "current": "e23e5446b475102912580f6b14a995b9c6b3942c"
+      },
+      {
+        "package": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+        "path": "crates/kernel-core/Cargo.toml",
+        "previous": "d74369f6bd8e22a817ec8fd482a107de7cd11053",
+        "current": "27e697d577848a193cb0852f60ea366101e8107e"
+      },
+      {
+        "package": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+        "path": "Cargo.lock",
+        "previous": "446b501726f62d157e4c790ec96c7c3908adb448",
+        "current": "e23e5446b475102912580f6b14a995b9c6b3942c"
+      },
+      {
+        "package": "R301-CPU-V303-FUTEX-EXIT-CUSTODY-01",
+        "path": "crates/posix/Cargo.toml",
+        "previous": "64c6b5c66e2cd8e3427b40222670b6d981000c2c",
+        "current": "f43d8e26a1daa67164677f88ade7b04eaa4a25f1"
+      },
+      {
+        "package": "R301-CPU-V303-FUTEX-EXIT-CUSTODY-01",
+        "path": "Cargo.lock",
+        "previous": "446b501726f62d157e4c790ec96c7c3908adb448",
+        "current": "e23e5446b475102912580f6b14a995b9c6b3942c"
+      },
+      {
+        "package": "R312-F12-V303-ROOT-HEADROOM-01",
+        "path": "crates/kernel-core/Cargo.toml",
+        "previous": "b019ce9c6f1c4c849170551862adb7dcfa2f7028",
+        "current": "27e697d577848a193cb0852f60ea366101e8107e"
+      },
+      {
+        "package": "R312-F12-V303-ROOT-HEADROOM-01",
+        "path": "Cargo.lock",
+        "previous": "446b501726f62d157e4c790ec96c7c3908adb448",
+        "current": "e23e5446b475102912580f6b14a995b9c6b3942c"
+      }
+    ],
+    "review": "All seven changed bindings are read-only Cargo dependencies: lock adds sha2 to cyxia-posix, POSIX manifest pins sha2 without default features, kernel-core adds opt-in native-owner/group-arena/dynamic-runtime/realtime features; original writable preimages and absent D05 new test match. R48, R76, R53 and PR293 prerequisite commits are ancestors. Existing PR308/313 are the corresponding main-owned candidates, not a new grant. Other 98 packages and 75 dependency edges unchanged. R252 writable preimages and old design identity require separate semantic review; not rebound. Actual source standard CI 49002520302 success is baseline only, new combination still requires CI and activation. Preserve shared-contract blockers, native failures and non-public custody; no formal proof upgrade."
   }
 }
