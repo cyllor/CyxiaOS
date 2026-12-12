@@ -37,6 +37,8 @@ TRAP = BUSINESS.with_name("signed_exec_trap.rs")
 RESIDENT = BUSINESS.with_name("signed_resident.rs")
 USER = ROOT / "crates/arch-aarch64/src/user.rs"
 TEMPLATE = Path(__file__).with_name("chromium_page_tables_harness.rs.in")
+SHARED_PROBE = TEMPLATE.with_name("native_group_shared_memory.rs.in")
+NATIVE_BACKING = TABLES.with_name("backing.rs")
 OBSERVER = """
 // Host-test observer only: the production module above is a verbatim snapshot.
 // No state change, allocation, authority check or cleanup is replaced here.
@@ -347,7 +349,7 @@ def input_hashes():
     files = [TABLES, WINDOW, WINDOW_PATH, MAINTENANCE, MAINTENANCE_ARCH, MAINTENANCE_ASM,
              COPY_WINDOW, ALIASES, SMP, FIXED, FILE_OWNER, TRAP, RESIDENT,
              NATIVE, TABLES.parent / "pool.rs", NATIVE.parent / "task_services/root_provenance.rs",
-             SERVICES, BUSINESS, TEMPLATE, Path(__file__),
+             SERVICES, BUSINESS, TEMPLATE, SHARED_PROBE, NATIVE_BACKING, Path(__file__),
              Path(__file__).with_name("test_chromium_native_vm.py"), ROOT / "Cargo.toml",
              ROOT / "Cargo.lock", ROOT / "rust-toolchain.toml",
              ROOT / "crates/arch-aarch64/src/entry.S", ROOT / "crates/arch-aarch64/src/vectors.S"]
@@ -566,6 +568,9 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
            for name in ("empty_browser_tree_bounds_node_lookups",
                         "sparse_browser_tree_bounds_lookups_by_registered_nodes",
                         "old_and_new_reject_exact_invalid_tree_states")},
+        "production::group_shared::": {"ledger", "aliases"},
+        "production::browser_process_352_gib_uses_sparse_canonical_table_paths":
+            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
         "production::expanded_tables_keep_real_group_limit_and_bounded_reclamation":
             {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
         "production::paid_exit_reclaims_one_canonical_table_per_turn":
@@ -1003,6 +1008,72 @@ mod shared_node_regression {
                      "control_ram_mapping_entry_edit_uses_protected_static_window"):
             self.assertIn("::" + name + " ... ok", result.stdout)
         self.assertRegex(result.stdout, r"test result: ok\. [1-9][0-9]* passed; 0 failed")
+
+    def test_native_shared_memory_through_three_role_bindings(self):
+        # Exercise backing and canonical FrameMeta custody. The role templates
+        # are inputs to this host test, not evidence of guest IPC or launch.
+        native = NATIVE.read_text()
+        probe = SHARED_PROBE.read_text()
+        for signature, marker in (("fn commit_frame(", "// ACTUAL_COMMIT"),
+                                  ("fn reclaim(", "// ACTUAL_RECLAIM"),
+                                  ("fn subject(", "// ACTUAL_SUBJECT")):
+            self.assertEqual(probe.count(marker), 1)
+            probe = probe.replace(marker, block(native, signature))
+        probe = probe.replace("// ACTUAL_BACKING", "mod backing {\n" + NATIVE_BACKING.read_text() + "\n}")
+        result = execute(self.folder / "native-group-shared", self.dependencies, TABLES.read_text(),
+                         filters=("production::group_shared::",), production_extra_source=probe,
+                         features=("v0303-linux-vm-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("three_holders_one_owner_and_last_release_zeroes ... ok", result.stdout)
+        self.assertIn("failed_import_unwinds_only_its_own_shares ... ok", result.stdout)
+
+    def test_process_aperture_uses_sparse_table_paths_across_classes(self):
+        probe = r'''
+#[test]
+fn browser_process_352_gib_uses_sparse_canonical_table_paths() {
+    let gib = 1u64 << 30;
+    let base = 32 * gib;
+    fixture_at(base, AnonymousGeometry::BrowserProcess352GiBV2, None, 123, |space, ledger, budget, account| {
+        let before = ledger.inventory().unwrap();
+        let mut tables = empty(space, ledger, budget, account);
+        assert_eq!(ledger.inventory().unwrap(), before);
+        assert_eq!(budget.snapshot(account).unwrap().dynamic, 0);
+        let pages = [
+            32 * gib, 128 * gib, 256 * gib - PAGE as u64,
+            320 * gib, 336 * gib, 352 * gib,
+        ].map(|va| (va - base) / PAGE as u64);
+        for &page in &pages { grow(&mut tables, ledger, budget, page, 1).unwrap(); }
+        assert_eq!(budget.snapshot(account).unwrap().dynamic, 12);
+        for root_index in [64, 127, 256, 319] {
+            assert_eq!(root(space, root_index * gib), 0, "no path allocated for a V8 guard");
+        }
+        tables.validate_expected_leaves(|_, _| Ok(())).unwrap();
+        tables.prune_empty(ledger, budget, &pages).unwrap();
+        assert_eq!(budget.snapshot(account).unwrap().dynamic, 12);
+        for _ in 0..14 {
+            let old = budget.snapshot(account).unwrap().dynamic;
+            let result = tables.retire_step(ledger, budget);
+            let new = budget.snapshot(account).unwrap().dynamic;
+            assert!(old - new <= 1);
+            match result {
+                Ok(()) => {
+                    assert_eq!(new, 0);
+                    assert_eq!(ledger.inventory().unwrap(), before);
+                    return;
+                }
+                Err(SvcError::Busy) => (),
+                error => panic!("unexpected retirement result {error:?}"),
+            }
+        }
+        panic!("sparse canonical table cleanup did not finish");
+    });
+}
+'''
+        result = execute(self.folder / "browser-process-tables", self.dependencies, TABLES.read_text(),
+                         filters=("production::browser_process_352_gib_uses_sparse_canonical_table_paths",),
+                         production_extra_source=probe, features=("v0303-browser-capacity-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed; 0 failed", result.stdout)
 
     def test_expanded_table_storage_keeps_group_budget_and_small_cleanup(self):
         probe = r'''

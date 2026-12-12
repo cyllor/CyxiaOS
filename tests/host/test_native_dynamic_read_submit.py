@@ -197,7 +197,7 @@ pub fn fixture(data:&[u8])->(Leases,ExecutableToken,VerifiedRuntimeObject,Space)
  unsafe{(*addr_of_mut!(REGISTRATION)).write(registered)};REGISTERED.store(true,Ordering::Release);
  let proof=VerifiedRuntimeObject{manifest:object.manifest,generation:1,container_bytes:data.len()as u64,
   offset:0,bytes:data.len()as u64,bias:0x2003000000,base:0x2003000000,span:4096,digest:object.digest,
-  role:Role::Library,path:[0;64],path_len:0};(leases,token,proof,space)
+  role:Role::Library,index:2,path:[0;64],path_len:0};(leases,token,proof,space)
 }
 pub fn phase()->u8{PHASE.load(Ordering::Acquire)}
 pub fn queued()->(u64,usize){assert_eq!(phase(),QUEUED);
@@ -276,7 +276,7 @@ fn loader()->Vec<u8>{
 }
 fn run_load(p:&mut OwnedPageRead,space:Space,mut object:VerifiedRuntimeObject,token:&file::ExecutableToken,
  plan:&paged::Plan,page:executable::Page)->Result<bool,i64>{
- object.role=Role::Interpreter;object.span=16*PAGE_SIZE;EXPECTED_OBJECT.store(1,Ordering::Release);
+ object.role=Role::Interpreter;object.index=1;object.span=16*PAGE_SIZE;EXPECTED_OBJECT.store(1,Ordering::Release);
  let mut group=Group{dynamic:DynamicPage{page:Some(p),tokens:[Some(token)],plans:[Some(plan)]}};
  group.boot_page(space,object,page)
 }

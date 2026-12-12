@@ -69,6 +69,7 @@ struct ScratchBlock {
     acknowledgments: usize, polls: usize, inner_checks: usize,
     fenced: bool, sealed: Cell<bool>, stops: usize, flush: bool,
     driver_error: bool,
+    unpublished: usize, hints: usize, fail_after_hint: bool,
     begins: usize, drains: usize, drain_checks: usize,
     operations: [Option<Operation>; CHAINS_PER_BLOCK],
 }
@@ -95,10 +96,21 @@ impl ScratchBlock {
         }
         self.drain(p).map_err(PollError::Driver)
     }
-    fn poll(&mut self, _: &mut [u8; TRANSFER_BYTES], _: &Board)
+    fn wait_for_read_progress(&mut self, _: &Board) {
+        // A hint can observe a used index but cannot consume the record.
+        self.hints += 1;
+        self.unpublished = self.unpublished.saturating_sub(16);
+        if self.fail_after_hint { self.driver_error = true; }
+    }
+    fn poll(&mut self, out: &mut [u8; TRANSFER_BYTES], _: &Board)
             -> Result<Option<Completion>, DriverError> {
         self.polls += 1;
         if self.driver_error { return Err(DriverError::Response); }
+        if self.unpublished != 0 {
+            self.unpublished -= 1;
+            return Ok(None);
+        }
+        out.fill(self.acknowledgments as u8 + 1);
         let token = Token(self.acknowledgments as u8);
         Ok(Some(Completion { token, operation: self.operations[self.acknowledgments]
             .unwrap_or(if self.flush { Operation::Flush }
@@ -249,14 +261,81 @@ fn first_post_drain_checkpoint_still_refuses_before_any_completion_or_ack() {
 '''
 
 
+
+READ_CASES = r'''
+#[test]
+fn late_ordinary_read_uses_bounded_hints_and_requires_both_full_polls() {
+    for empty in [0, 1, 2, 127, 141] {
+        let mut device = ScratchBlock { unpublished: empty, ..ScratchBlock::default() };
+        let mut out = [0; BLOCK_BYTES];
+        let mut checks = 0;
+        let result = drive_metered(&mut device, &mut || { checks += 1; Ok(()) }, |d, checkpoint| {
+            complete(d, 0, &[Some(Token(0)), Some(Token(1))], false, &mut out, checkpoint)
+        });
+        assert_eq!(result, Ok(()));
+        let hints = empty.saturating_sub(1).div_ceil(17);
+        let full = empty.min(1) + hints + 2;
+        assert_eq!((device.polls, device.hints), (full, hints));
+        assert_eq!(device.acknowledgments, 2);
+        assert_eq!(checks, 2 * full + hints + 2);
+        assert_eq!(&out[..TRANSFER_BYTES], &[1; TRANSFER_BYTES]);
+        assert_eq!(&out[TRANSFER_BYTES..], &[2; TRANSFER_BYTES]);
+    }
+}
+#[test]
+fn ordinary_writes_keep_their_original_poll_and_ack_path() {
+    let mut device = ScratchBlock { unpublished: 127, ..ScratchBlock::default() };
+    let mut out = [0x55; BLOCK_BYTES];
+    let result = drive_metered(&mut device, &mut || Ok(()), |d, checkpoint| {
+        transfer(d, 0, Some(&[11; BLOCK_BYTES]), &mut out, checkpoint)
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!((device.polls, device.hints, device.acknowledgments), (129, 0, 2));
+    assert_eq!(out, [0x55; BLOCK_BYTES]);
+}
+#[test]
+fn refusal_before_hint_or_after_copy_keeps_each_unacknowledged_token() {
+    for (empty, stop, expected_hints, expected_acks) in [
+        (2, 5, 0, 0), (2, 6, 1, 0), (0, 3, 0, 0), (0, 6, 0, 1)
+    ] {
+        let mut device = ScratchBlock { unpublished: empty, ..ScratchBlock::default() };
+        let mut checks = 0;
+        let result = drive_metered(&mut device, &mut || {
+            checks += 1;
+            if checks == stop { Err(SecurityError::Budget) } else { Ok(()) }
+        }, |d, checkpoint| {
+            complete(d, 0, &[Some(Token(0)), Some(Token(1))], false, &mut [0; BLOCK_BYTES], checkpoint)
+        });
+        assert_eq!(result, Err(SecurityError::Budget));
+        assert_eq!((device.hints, device.acknowledgments), (expected_hints, expected_acks));
+        assert!(device.fenced && device.sealed.get() && device.stops == 0);
+    }
+}
+#[test]
+fn hint_never_approves_a_malformed_completion() {
+    let mut device = ScratchBlock { unpublished: 2, fail_after_hint: true, ..ScratchBlock::default() };
+    let result = drive_metered(&mut device, &mut || Ok(()), |d, checkpoint| {
+        complete(d, 0, &[Some(Token(0)), Some(Token(1))], false, &mut [0; BLOCK_BYTES], checkpoint)
+    });
+    assert_eq!(result, Err(SecurityError::Unknown));
+    assert_eq!((device.hints, device.polls, device.acknowledgments), (1, 3, 0));
+    assert_eq!(device.stops, 1);
+}
+'''
+
+
 class ScratchBlockMeteredTests(unittest.TestCase):
+    def test_dynamic_read_backoff_and_last_pre_ack_checkpoint(self):
+        self.run_actual(("operation", "drive_metered", "transfer", "complete"), READ_CASES,
+                        "--cfg", 'feature="v0303-dynamic-runtime-trial"')
+
     def test_actual_explicit_drain_caller_propagates_budget_errors(self):
         self.run_actual(("operation", "drive_metered", "transfer", "complete"), DRAIN_CASES)
 
     def test_actual_completion_callers_propagate_budget_errors(self):
         self.run_actual(("operation", "drive_metered", "complete", "issue_flush"), CASES)
 
-    def run_actual(self, functions, cases):
+    def run_actual(self, functions, cases, *cfg):
         source = SCRATCH.read_text()
         actual = "\n".join(function(source, name) for name in functions)
         with tempfile.TemporaryDirectory(prefix="cyx-scratch-metered-") as temporary:
@@ -267,7 +346,7 @@ class ScratchBlockMeteredTests(unittest.TestCase):
                         + observer_module(False))
             program.write_text(SEAM + observer + actual + cases)
             built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024",
-                                    "--test", str(program), "-o", str(binary)],
+                                    *cfg, "--test", str(program), "-o", str(binary)],
                                    text=True, capture_output=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             ran = subprocess.run([str(binary), "--test-threads=1", "--nocapture"],

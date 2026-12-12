@@ -1,0 +1,293 @@
+"""Exercise the opt-in process aperture through actual native VM/JIT methods.
+
+FrameMeta, table bytes, target mailboxes and cache maintenance retain the
+counted host seams from test_native_jit_owner. This is not guest evidence.
+"""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_chromium_native_vm import adapt_vm_fixture_source, execute
+from test_native_jit_owner import JIT, source
+
+CASES = r'''
+        const G: u64 = 1 << 30;
+        const FIRST_ANON: u64 = 320 * G + 128 * PAGE as u64;
+
+        fn browser_vm(role: u8) -> Vm {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserProcess352GiBV2);
+            v.browser_class = ProcessClass::for_runtime_role(role).unwrap();
+            v.budget = VmBudget::new(SPACE.actor, v.capacity.vm_limits()).unwrap();
+            v.quota = SPARSE_PAGE_SLOTS;
+            v
+        }
+
+        fn owner_alloc(size: u64, align: u64, jit: bool, protection: Protection) -> linux_vm::Call {
+            linux_vm::Call::Mmap {
+                hint: 0, length: size, protection, fixed_noreplace: false,
+                backing: linux_vm::Backing::ProcessPrivate { alignment: align, jit },
+            }
+        }
+
+        fn v8_call() -> linux_vm::Call {
+            owner_alloc(256 * G, 4 * G, false, Protection::None)
+        }
+
+        #[test]
+        fn runtime_va_coexists_with_heap_file_shared_guards_and_code() {
+            let mut v = browser_vm(2);
+            let page = PAGE as u64;
+            let heap = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert_eq!(heap, FIRST_ANON);
+            finish_anonymous_fault(&mut v, heap, true);
+            let pad = linux_vm::Call::Mmap {
+                hint: 336 * G, length: 65536, protection: Protection::None,
+                fixed_noreplace: true, backing: linux_vm::Backing::RuntimePadding,
+            };
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, pad)), 336 * G);
+            let shared = linux_vm::Call::Mmap {
+                hint: 0, length: page, protection: Protection::ReadWrite,
+                fixed_noreplace: false, backing: linux_vm::Backing::AnonymousShared,
+            };
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, shared)), 352 * G);
+            let code = owner_alloc(page, 65536, true, Protection::ReadWrite);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, code)), 32 * G);
+            let old = v.usage().unwrap();
+            let before = (v.states.len(), v.tables.paths.len());
+            let base = complete(v.linux_vm(SPACE, 123, 5, v8_call()));
+            assert_eq!(base, 64 * G);
+            let usage = v.usage().unwrap();
+            assert_eq!(usage.virtual_pages - old.virtual_pages, 67_108_864);
+            assert_eq!(usage.committed_pages, old.committed_pages);
+            assert_eq!((v.states.len(), v.tables.paths.len()), before);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 5, v8_call())), base);
+            assert_eq!(v.usage().unwrap(), usage);
+            assert_eq!(v.linux_vm(SPACE, 123, 6, v8_call()), Err(linux_vm::Error::NoMemory));
+            for (id, address) in [base, 128 * G - page, 256 * G, 320 * G - page].into_iter().enumerate() {
+                let denied = linux_vm::Call::Mprotect {
+                    address, length: page, protection: Protection::ReadWrite,
+                };
+                assert_eq!(v.linux_vm(SPACE, 123, 7 + id as u64, denied), Err(linux_vm::Error::Access));
+                let context = current_fault(&v, address, true);
+                assert!(!v.fault(SPACE, &context));
+            }
+            assert_eq!(v.usage().unwrap(), usage);
+            for (id, address) in [128 * G, 256 * G - page].into_iter().enumerate() {
+                let change = linux_vm::Call::Mprotect {
+                    address, length: page, protection: Protection::ReadWrite,
+                };
+                assert_eq!(complete(v.linux_vm(SPACE, 123, 11 + id as u64, change)), 0);
+                finish_anonymous_fault(&mut v, address, true);
+            }
+            assert_eq!(v.usage().unwrap().committed_pages, old.committed_pages + 2);
+            let release = linux_vm::Call::Munmap { address: base, length: 256 * G };
+            assert_eq!(finish_unmap(&mut v, 13, release), 0);
+            assert_eq!(v.usage().unwrap(), old);
+            assert!(v.mapping((heap - v.base) / page).unwrap().write);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 14, v8_call())), base);
+            assert_eq!(finish_unmap(&mut v, 13, release), 0);
+            assert_eq!(v.usage().unwrap(), usage, "replaying old release cannot affect a new V8 mapping");
+        }
+
+        #[test]
+        fn runtime_va_scope_alignment_backing_and_signed_role_fail_closed() {
+            let mut v = browser_vm(0);
+            let page = PAGE as u64;
+            let first = owner_alloc(page, page, false, Protection::ReadWrite);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 1, first)), FIRST_ANON);
+            let aligned = owner_alloc(page, 4 * G, false, Protection::ReadWrite);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, aligned)), 324 * G);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, first), Err(linux_vm::Error::Exists));
+            let bad = owner_alloc(page, 3 * page, true, Protection::None);
+            assert_eq!(v.linux_vm(SPACE, 123, 3, bad), Err(linux_vm::Error::Invalid));
+            for (id, at) in [32, 56, 64, 128, 256, 336, 352, 368].into_iter().enumerate() {
+                let call = linux_mmap(at * G, 1, Protection::None, true);
+                assert_eq!(v.linux_vm(SPACE, 123, 4 + id as u64, call), Err(linux_vm::Error::Access));
+            }
+            assert_eq!(v.active_pages(), 2);
+            assert!(v.states.is_empty());
+            for role in [3, 4] {
+                let mut v = browser_vm(role);
+                let jit = owner_alloc(page, page, true, Protection::ReadWrite);
+                assert_eq!(v.linux_vm(SPACE, 123, 1, v8_call()), Err(linux_vm::Error::Access));
+                assert_eq!(v.linux_vm(SPACE, 123, 2, jit), Err(linux_vm::Error::Access));
+                let enter = jit_request(1, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0);
+                assert_eq!(v.jit(SPACE, 123, enter), Err(Errno::Auth));
+                assert_eq!(v.active_pages(), 0);
+                assert_eq!(complete(v.linux_vm(SPACE, 123, 3, first)), FIRST_ANON);
+            }
+            assert!(ProcessClass::for_runtime_role(5).is_err());
+        }
+
+        // Run a request with the real VM continuation and two simulated
+        // generations. Charge only the chosen target for each acknowledgement.
+        fn dual_cpu(v: &mut Vm, request: jit::Request) -> (jit::Ticket, u64) {
+            let binding = v.owner_binding;
+            let mut remote = 0;
+            for _ in 0..512 {
+                match v.jit(SPACE, 123, request).unwrap() {
+                    jit::Outcome::Complete(ticket) => return (ticket, remote),
+                    jit::Outcome::Pending => (),
+                }
+                assert!(!v.jit_allows_entry(SPACE.actor));
+                if v.execution.pending_mask() == 1 {
+                    // Neither local progress nor a stale target generation
+                    // may stand in for the actual remote CPU.
+                    OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 6)));
+                    tlb_requests::service_current();
+                    OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+                    assert_eq!(v.jit(SPACE, 123, request), Ok(jit::Outcome::Pending));
+                    assert_eq!(v.execution.pending_mask(), 1);
+                    assert!(!jit::review_receipted(v, request));
+                    OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+                    tlb_requests::service_current();
+                    OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+                    remote += 1;
+                }
+            }
+            panic!("request did not finish");
+        }
+
+        #[test]
+        fn runtime_va_cross_cpu_publish_rewrite_retire_preserves_adjacent_data() {
+            let mut v = browser_vm(2);
+            let page = PAGE as u64;
+            let ticket = jit_ticket(&mut v, 123, jit_request(1, jit::Command::BeginWrite,
+                jit::Ticket::default(), 0, 0));
+            let code = owner_alloc(page, 65536, true, Protection::ReadWrite);
+            let address = complete(v.linux_vm(SPACE, 123, 1, code));
+            finish_anonymous_fault(&mut v, address, true);
+            let heap = complete(v.linux_vm(SPACE, 123, 2, linux_mmap(0, 24, Protection::ReadWrite, false)));
+            for i in 0..24 { finish_anonymous_fault(&mut v, heap + page * i, true); }
+            assert_eq!(v.jit(SPACE, 123, jit_request(2, jit::Command::RegisterObject, ticket, heap, 64)),
+                Err(Errno::Auth));
+            jit_ticket(&mut v, 123, jit_request(3, jit::Command::RegisterObject, ticket, address, 64));
+            let binding = v.owner_binding;
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            v.observe_enter(0, 7).unwrap();
+            jit_stopped(&mut v, 0, 7);
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+            let end = jit_request(4, jit::Command::EndWrite, ticket, 0, 0);
+            assert_eq!(dual_cpu(&mut v, end), (ticket, 2), "one BBM and one publication round");
+            let mapping = v.mapping((address - v.base) / page).unwrap();
+            assert!(mapping.execute && !mapping.write);
+            let begin = jit_request(5, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0);
+            let (next, remote) = dual_cpu(&mut v, begin);
+            assert_eq!(remote, 1);
+            assert!(next.content_generation > ticket.content_generation);
+            let writing = v.mapping((address - v.base) / page).unwrap();
+            assert!(writing.write && !writing.execute);
+            assert_eq!(v.jit(SPACE, 123, jit_request(6, jit::Command::EndWrite, ticket, 0, 0)), Err(Errno::Auth));
+            let publish = jit_request(7, jit::Command::EndWrite, next, 0, 0);
+            assert_eq!(dual_cpu(&mut v, publish), (next, 2));
+            assert_eq!(CLEAN_CALLS.with(|c| c.get()), 2);
+            let retire = jit_request(8, jit::Command::RetireRange, jit::Ticket::default(), address, page);
+            assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
+            for _ in 0..8 {
+                assert_eq!(v.jit(SPACE, 0, retire), Ok(jit::Outcome::Pending));
+                assert!(v.mapping((address - v.base) / page).unwrap().execute);
+                assert!(!v.jit_allows_entry(SPACE.actor));
+            }
+            assert_eq!(dual_cpu(&mut v, retire).1, 1);
+            assert!(v.mapping((address - v.base) / page).is_none());
+            assert!(v.jit_tombstone_covers(address, page));
+            let fault = current_fault(&v, address, true);
+            assert!(!v.fault(SPACE, &fault));
+            assert_eq!(v.states.len(), 24);
+            assert!(v.mapping((heap - v.base) / page).unwrap().write);
+            let next_code = complete(v.linux_vm(SPACE, 123, 3, code));
+            assert_eq!(next_code, address + 65536, "old VA stays unavailable");
+        }
+
+        #[test]
+        fn runtime_va_empty_and_resident_teardown_are_sparse_and_bounded() {
+            let mut v = browser_vm(0);
+            let initial = v.usage().unwrap();
+            let page = PAGE as u64;
+            let base = complete(v.linux_vm(SPACE, 123, 1, v8_call()));
+            let release = linux_vm::Call::Munmap { address: base, length: 256 * G };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, release), Ok(linux::Outcome::Complete(0)));
+            assert!(v.states.is_empty() && v.tables.paths.is_empty());
+            assert_eq!(v.usage().unwrap(), initial);
+            EFFECTS.with(|e| assert!(e.borrow().reclaimed.is_empty()));
+
+            let mut limits = v.budget.limits();
+            limits.committed_pages = initial.committed_pages + 9;
+            v.budget = VmBudget::new(SPACE.actor, limits).unwrap();
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, v8_call())), base);
+            let change = linux_vm::Call::Mprotect {
+                address: 128 * G, length: 10 * page, protection: Protection::ReadWrite,
+            };
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, change)), 0);
+            for n in 0..9 { finish_anonymous_fault(&mut v, 128 * G + n * page, true); }
+            let over = current_fault(&v, 128 * G + 9 * page, true);
+            assert!(!v.fault(SPACE, &over));
+            assert_eq!(v.states.len(), 9);
+            assert_eq!(v.usage().unwrap().committed_pages, limits.committed_pages);
+            for _ in 0..18 {
+                let before = v.states.len();
+                let result = v.linux_vm(SPACE, 123, 5, release).unwrap();
+                assert!(before.saturating_sub(v.states.len()) <= 1);
+                match result {
+                    linux::Outcome::Pending => {
+                        assert_eq!(v.active_pages(), 67_108_864);
+                        assert!(v.execution.frozen_request().is_some());
+                    }
+                    linux::Outcome::Complete(0) => {
+                        assert!(v.states.is_empty() && v.tables.paths.is_empty());
+                        assert_eq!(v.usage().unwrap(), initial);
+                        EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 9));
+                        return;
+                    }
+                    _ => panic!("unexpected release result"),
+                }
+            }
+            panic!("bounded release still pending");
+        }
+
+        #[test]
+        fn runtime_va_no_partial_stop_on_insufficient_batch_keys() {
+            let mut v = browser_vm(2);
+            v.observe_enter(2, 7).unwrap();
+            v.fence_sequence = u64::MAX - 3;
+            let begin = jit_request(1, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0);
+            assert_eq!(v.jit(SPACE, 123, begin), Err(Errno::Capacity));
+            assert!(v.execution_stop_key().is_none());
+            assert!(v.execution.frozen_request().is_none());
+            assert!(!v.jit_request_retained(1));
+        }
+'''
+
+
+def process_source():
+    # Only the fixture's class, base and capacity differ from the V1 harness.
+    # No production bodies or outcomes are substituted.
+    actual = source()
+    for old, new, count in (
+        ("use crate::security::memory::browser_layout::{BrowserLayout, Purpose};",
+         "use crate::security::memory::browser_layout::{BrowserLayout, Purpose, ProcessLayout, ProcessClass, V8_RESERVATION_BYTES};", 1),
+        ("base: 64 << 30,", "base: 32 << 30,", 2),
+        ("placement::AnonymousRegion::new(geometry, 64 << 30)", "placement::AnonymousRegion::new(geometry, 32 << 30)", 1),
+        ("let profile = CAPACITY_PROFILE;", "let profile = DeploymentProfile::browser_process_trial_v4(false);", 1),
+        ("                jit: jit::State::new(),", "                browser_class: ProcessClass::V8Host,\n                jit: jit::State::new(),", 1),
+    ):
+        if actual.count(old) != count:
+            raise AssertionError(f"stale VM fixture at {old}")
+        actual = actual.replace(old, new, count)
+    end = actual.rfind("    }\n}")
+    return actual[:end] + adapt_vm_fixture_source(CASES) + actual[end:]
+
+
+class BrowserRuntimeVmTests(unittest.TestCase):
+    def test_native_aperture_and_jit(self):
+        result = execute(process_source(), "browser-runtime-vm", ("runtime_va_",),
+                         ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
+                          "v0303-browser-capacity-trial", "v0303-browser-runtime-trial"),
+                         (JIT, Path(__file__)))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("5 passed", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

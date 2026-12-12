@@ -70,6 +70,9 @@ mod fork {
 mod placement {
     #[derive(Clone, Copy, Eq, PartialEq)]
     pub enum AnonymousGeometry { BrowserTrial256GiBV1, Bounded }
+    impl AnonymousGeometry {
+        pub fn sparse_browser(self) -> bool { self == Self::BrowserTrial256GiBV1 }
+    }
 }
 #[derive(Clone, Copy)]
 struct Geometry(placement::AnonymousGeometry);

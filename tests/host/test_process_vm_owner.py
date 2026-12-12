@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -23,6 +24,21 @@ def item(text, signature):
         if not depth:
             return text[start:end + 1]
     raise ValueError(signature)
+
+
+def host_owner_module(owner, directory):
+    # The kernel reserves SEC-N through the ELF linker script. Mach-O host
+    # binaries require a segment,section pair instead. Keep the exact named
+    # ticket storage, target methods, assertions and negative controls.
+    if sys.platform != "darwin":
+        return owner
+    text = owner.read_text()
+    section = '#[unsafe(link_section = ".bss.sec_n")]'
+    if text.count(section) != 1:
+        raise AssertionError("unexpected SEC-N owner ticket section")
+    host = directory / "owner_macho.rs"
+    host.write_text(text.replace(section, '#[unsafe(link_section = "__DATA,__cyx_sec_n")]'))
+    return host
 
 
 def mailbox_host_source(text):
@@ -295,6 +311,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
                     self.assertNotEqual(changed, actual)
                     (path / "transitions.rs").write_text(changed)
                     selected = selected.replace(str(transitions), str(path / "transitions.rs"))
+                selected = selected.replace(str(owner), str(host_owner_module(owner, path)))
                 (path / "charges.rs").write_text(selected)
                 build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "charges.rs"),
                                         "--cfg", "cyxia_business_task_services", "--cfg", "cyxia_business_package",
@@ -356,6 +373,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
                     "// ACTUAL_CPU_TARGETS", cpu_targets).replace(
                     "// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;').replace(
                     "// ACTUAL_NATIVE_TLB", f'#[path = "{path / "tlb.rs"}"] pub(super) mod tlb_requests;')
+                source = source.replace(str(owner), str(host_owner_module(owner, path)))
                 (path / "test.rs").write_text(source)
                 build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "test.rs"), "-o", str(path / "test")],
                                        capture_output=True, text=True, timeout=120)
@@ -398,7 +416,8 @@ class ProcessVmOwnerTests(unittest.TestCase):
                     self.assertNotEqual(changed, owner_source)
                     mutated_owner = path / "owner_context.rs"
                     mutated_owner.write_text(changed)
-                    selected = source.replace(str(native), str(mutated_owner))
+                owner = mutated_owner if omit_staging_gate else native
+                selected = selected.replace(str(native), str(host_owner_module(owner, path)))
                 (path / "context.rs").write_text(selected)
                 command = [rustc, "--edition=2024", "--test", str(path / "context.rs"), "-o", str(path / "context")]
                 if sharded:

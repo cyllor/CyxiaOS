@@ -49,7 +49,9 @@ mod file_owner {
  pub static RETIRES:super::AtomicU64=super::AtomicU64::new(0);
  pub fn retire(slot:usize,epoch:u64){assert_eq!((slot,epoch),(3,7));
   RETIRES.fetch_add(1,super::Ordering::AcqRel);}
- pub fn drive<T>(slot:usize,epoch:u64,_exec:&mut T,_deadline:u64)->(super::RunState,bool){
+ pub fn drive<T>(slot:usize,epoch:u64,_exec:&mut T,_deadline:u64,
+                 (started,dispatch):(u64,&super::Dispatch))->(super::RunState,bool){
+  assert_eq!((started,dispatch.cpu,dispatch.thread.id),(0,3,0xf003));
   assert_eq!((slot,epoch),(3,7));super::CPU_NS.store(1_900_111,super::Ordering::Release);
   (super::RunState::Runnable,true)}
 }

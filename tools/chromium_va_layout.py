@@ -15,6 +15,17 @@ REFERENCE_SOURCES = frozenset((
     # Include the concrete owner state and its embedded metadata types. A
     # changed child module must invalidate the binding even when its parent's
     # module declaration and size_of expression remain byte-identical.
+    "crates/kernel-core/src/security/dynamic_runtime.rs",
+    "crates/posix/src/executable/paged/segmented.rs",
+    "crates/posix/src/native_process/stream.rs",
+    "crates/posix/src/native_process/ipc.rs",
+    "kernel/src/arch/aarch64/scratch_blk.rs",
+    "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_bridge.rs",
+    "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_lease.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_image.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/ipc.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/runtime_image.rs",
     "crates/arch-aarch64/src/user.S",
     "crates/kernel-core/Cargo.toml",
     "crates/posix/Cargo.toml",

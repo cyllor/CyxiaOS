@@ -7,6 +7,14 @@ const HIGH: u64 = 0x1040_0000_0000;
 mod machine {
     pub(crate) const HIGH: u64 = crate::HIGH;
     pub(crate) const SECONDARY_COPY_WINDOWS: usize = 3;
+    #[cfg(feature = "v0303-linux-vm-trial")]
+    pub(crate) mod copy_window {
+        use cyxia_kernel_core::{control_plane::Identity, security::Error};
+        pub(crate) unsafe fn copy_out_and_check(_: u64, _: Identity, _: u8, _: &[u8])
+            -> Result<bool, Error> {
+            panic!("shared frame must never use private snapshot copying")
+        }
+    }
     pub(crate) mod kernel_address {
         // ACTUAL_PAGE_ALIASES
         impl PageAliases {
