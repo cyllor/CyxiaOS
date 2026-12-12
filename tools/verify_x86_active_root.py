@@ -45,7 +45,7 @@ def physical_summary(leaves):
     return dict(physical_4k_units=units, multiple_alias_units=aliases, physical_wx_units=wx)
 
 
-def verify_transcript(cap, before, after, observations, pages):
+def verify_transcript(cap, before, after, observations, pages, qemu_version):
     """Replay the bounded reference capture protocol, not a hardware attestation."""
     records = json.loads((cap / "guest/qmp.json").read_bytes())
     pairs = []
@@ -62,9 +62,15 @@ def verify_transcript(cap, before, after, observations, pages):
             if "id" not in m:
                 if "QMP" in m:
                     require(not greeting and not pairs and pending is None, "QMP greeting order")
+                    version = m["QMP"]["version"]["qemu"]
+                    require(tuple(version[k] for k in ("major", "minor", "micro")) == qemu_version, "QMP greeting version")
                     greeting = True
                 else:
                     require(m.get("event") in ("STOP", "SHUTDOWN"), "unexpected QMP event")
+                    op = pending["execute"] if pending is not None else (pairs[-1][0]["execute"] if pairs else None)
+                    require(op == ("stop" if m["event"] == "STOP" else "quit"), "QMP event phase")
+                    if m["event"] == "SHUTDOWN":
+                        require(m.get("data") == {"guest": False, "reason": "host-qmp-quit"}, "QMP shutdown identity")
                     events.append(m["event"])
                 continue
             require(pending is not None and pending["id"] == m["id"], "QMP response identity")
@@ -121,13 +127,14 @@ def verify_transcript(cap, before, after, observations, pages):
     return len(pairs)
 
 
-def replay(directory, commit, tree, run_id, attempt, expected_cpus, ram_bytes):
+def replay(directory, commit, tree, run_id, attempt, expected_cpus, ram_bytes, design_commit, design_manifest_blob, qemu_version):
     root = Path(directory)
     cap = root / "ap-alias-capture"
     load = lambda name: json.loads((cap / name).read_bytes())
     r = load("capture-receipt.json")
     require((r["source_commit"], r["source_tree"], r["status"]) == (commit, tree, "CAPTURED"), "capture identity/status")
     require((r["run_id"], r["attempt"], r["expected_cpus"], r["ram_bytes"]) == (run_id, attempt, expected_cpus, ram_bytes), "external run/profile identity")
+    require((r["design_commit"], r["design_manifest_blob"]) == (design_commit, design_manifest_blob), "external design identity")
     require(expected_cpus > 0 and ram_bytes >= 4096, "invalid reference profile")
     require(all(r[k] is False for k in ("formal_verdict", "physical_width_attested", "permissions_verified", "tlb_verified")), "unexpected proof claim")
     require(0 < r["max_tables"] <= 2048 and 0 < r["max_visits"] <= 8192, "capture bounds")
@@ -156,7 +163,7 @@ def replay(directory, commit, tree, run_id, attempt, expected_cpus, ram_bytes):
         require(len(initial) == 4096 and initial == final and digest(initial) == expected, "table bytes/digest")
         pages[pa] = initial
     require(0 < len(pages) <= r["max_tables"], "table count")
-    qmp_pairs = verify_transcript(cap, before, after, observations, pages)
+    qmp_pairs = verify_transcript(cap, before, after, observations, pages, qemu_version)
     if not known_width:
         return dict(status="CAPTURE_REPLAY_WIDTH_UNKNOWN", source_commit=commit, source_tree=tree,
                     table_pages=len(pages), qmp_pairs=qmp_pairs, physical_width_attested=False, formal_verdict=False,
@@ -225,5 +232,8 @@ if __name__ == "__main__":
     p.add_argument("--attempt", required=True)
     p.add_argument("--expected-cpus", required=True, type=int)
     p.add_argument("--ram-bytes", required=True, type=int)
+    p.add_argument("--design-commit", required=True)
+    p.add_argument("--design-manifest-blob", required=True)
+    p.add_argument("--qemu-version", required=True, type=lambda s: tuple(map(int, s.split("."))))
     args = p.parse_args()
-    print(json.dumps(replay(args.directory, args.commit, args.tree, args.run_id, args.attempt, args.expected_cpus, args.ram_bytes), indent=2, sort_keys=True))
+    print(json.dumps(replay(args.directory, args.commit, args.tree, args.run_id, args.attempt, args.expected_cpus, args.ram_bytes, args.design_commit, args.design_manifest_blob, args.qemu_version), indent=2, sort_keys=True))

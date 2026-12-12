@@ -507,10 +507,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export ACTIVE_ROOT_DESIGN_COMMIT="$(python3 -c 'import json; print(json.load(open("docs/implementation/v0301-parallel-work.json"))["design_commit"])')"
+          export ACTIVE_ROOT_DESIGN_MANIFEST="$(git rev-parse 'HEAD:docs/design/v0.30.3/包清单.json')"
           python3 -B tools/verify_x86_active_root.py artifacts/v0302-registers \
             --commit "$GITHUB_SHA" --tree "$(git rev-parse HEAD^{tree})" \
             --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
             --expected-cpus 4 --ram-bytes 268435456 \
+            --design-commit "$ACTIVE_ROOT_DESIGN_COMMIT" --design-manifest-blob "$ACTIVE_ROOT_DESIGN_MANIFEST" \
+            --qemu-version 10.2.2 \
             | tee artifacts/v0302-registers/ap-alias-capture/independent-replay.json
           PYTHONPATH=tools python3 -B - <<'PY'
           import json
@@ -529,7 +533,8 @@ jobs:
               transcript = cap / "guest/qmp.json"
               inputs = (root, os.environ["GITHUB_SHA"],
                         subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
-                        os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"], 4, 268435456)
+                        os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"], 4, 268435456,
+                        os.environ["ACTIVE_ROOT_DESIGN_COMMIT"], os.environ["ACTIVE_ROOT_DESIGN_MANIFEST"], (10, 2, 2))
               def rejects(path, change):
                   original = path.read_bytes()
                   try:
@@ -546,7 +551,26 @@ jobs:
               rejects(receipt, lambda x: dict(x, run_id="wrong-run"))
               rejects(receipt, lambda x: dict(x, attempt="wrong-attempt"))
               rejects(receipt, lambda x: dict(x, expected_cpus=1))
-              print("active-root transcript/profile negative controls: 4/4 rejected")
+              def move_before(rows, event, op):
+                  row = next(r for r in rows if r["message"].get("event") == event)
+                  rows.remove(row)
+                  target = next(i for i,r in enumerate(rows) if r["direction"] == "send" and r["message"].get("execute") == op)
+                  rows.insert(target,row)
+                  return rows
+              def shutdown(rows):
+                  next(r for r in rows if r["message"].get("event") == "SHUTDOWN")["message"]["data"] = {"guest": True, "reason": "guest-shutdown"}
+                  return rows
+              def greeting(rows):
+                  rows[0]["message"]["QMP"]["version"]["qemu"]["minor"] = 1
+                  return rows
+              rejects(transcript, lambda x: move_before(x, "STOP", "stop"))
+              rejects(transcript, lambda x: move_before(x, "STOP", "quit"))
+              rejects(transcript, lambda x: move_before(x, "SHUTDOWN", "quit"))
+              rejects(transcript, shutdown)
+              rejects(transcript, greeting)
+              rejects(receipt, lambda x: dict(x, design_commit="0"*40))
+              rejects(receipt, lambda x: dict(x, design_manifest_blob="0"*40))
+              print("active-root transcript/profile/design negative controls: 11/11 rejected")
           # Separate virtual aliases to one physical frame must not hide W^X.
           require(physical_summary([(0,4096,True,False,False),(0,4096,False,True,False)])["physical_wx_units"] == 1, "split W^X")
           require(physical_summary([(0,4096,False,True,False),(0,4096,False,True,False)])["physical_wx_units"] == 0, "read-only alias")
