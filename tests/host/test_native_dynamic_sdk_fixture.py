@@ -281,7 +281,8 @@ class NativeDynamicSdkFixtureTests(unittest.TestCase):
         workload.manifest = manifest()
         self.assertEqual(workload.extra_reports["dynamic-file-custody"],
                          ("V0303_DYNAMIC_FILE_CUSTODY", 128))
-        self.assertEqual(workload.optional_observation_reports, {"dynamic-file-custody"})
+        self.assertEqual(workload.optional_observation_reports,
+                         {"dynamic-file-custody", "dynamic-worker-observation"})
         protected = {"status": "PASS", "state": 4}
         required = {"dynamic-sdk": raw_report()}
         expected = workload.verify_extra(required, protected)
@@ -303,7 +304,8 @@ class NativeDynamicSdkFixtureTests(unittest.TestCase):
             (directory / "native-dynamic-sdk.bin").write_bytes(raw_report())
             self.assertEqual(workload.read_extra_captures(directory), required)
             (directory / "native-dynamic-file-custody.bin").write_bytes(file_custody_report())
-            self.assertEqual(set(workload.read_extra_captures(directory)), set(workload.extra_reports))
+            self.assertEqual(set(workload.read_extra_captures(directory)),
+                             {"dynamic-sdk", "dynamic-file-custody"})
             (directory / "native-dynamic-sdk.bin").unlink()
             with self.assertRaises(OSError):
                 workload.read_extra_captures(directory)

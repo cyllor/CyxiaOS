@@ -68,6 +68,8 @@ jobs:
               tests.host.test_signed_recovery_admission \
               tests.host.test_signed_runtime_recovery \
               tests.host.test_signed_scheduler_settlement \
+              tests.host.test_signed_worker_dispatch \
+              tests.host.test_dynamic_worker_observation \
               tests.host.test_scratch_zero_batch \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/host-tests.log
           cargo test --locked --offline -p cyxia-kernel-core \

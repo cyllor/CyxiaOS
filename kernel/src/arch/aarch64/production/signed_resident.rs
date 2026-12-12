@@ -87,6 +87,8 @@ const fn kernel_metadata_charge() -> usize {
     #[cfg(cyxia_business_task_services)]
     let bytes = bytes + signed_business::LOCK_TICKET_PROTECTED_BYTES
         + signed_business::OWNER_CONTEXT_METADATA_BYTES;
+    #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial"))]
+    let bytes = bytes + signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES;
     #[cfg(cyxia_business_package)]
     let bytes = bytes + core::mem::size_of::<[DecisionTotals; 2]>()
         + core::mem::size_of::<[[u64; 5]; 3]>() + core::mem::size_of::<AtomicU64>();
@@ -3063,7 +3065,11 @@ fn run_tasks(
             }
         }
         #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
-        if dispatch_ready {
+        // Extra FILE polling has no role in publishing the boot roster.
+        // Leave the original Coordination credit to that bounded startup
+        // output before adding runtime retry wakes. Primary FILE service and
+        // role/control dispatch above keep their original eligibility.
+        if dispatch_ready && ready_record.is_none() {
             let extra_now = now_ns();
             let extra_window = extra_now / WINDOW_NS;
             let remaining = if budget.ledger.aligned_window() == Some(extra_window) {

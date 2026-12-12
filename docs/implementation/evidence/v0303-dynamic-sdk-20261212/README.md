@@ -51,3 +51,8 @@ FILE 字段是可能跨回合的非权威快照，计数及累计字节仅说明
 [run 48922484601](https://github.com/cyllor/CyxiaOS/actions/runs/48922484601) 的原结论为 **FAIL**。`first_pc == loader_entry == 0x200201b280`，dynamic phase 2，原始 loader 正在执行 libc `mmap`，stdout 仍为空且资源未退休。[捕获包](ci-687dea3-captures.tar.gz)与[索引](ci-687dea3-index.json)保留 26 个原始小文件，逐字节匹配 artifact `16593934092`；没有重新执行 Guest，也未改变原判据。mapped mask 7 只表明三个对象各有映射，不能把当时的 181 次 page map 解释为完整 libc 已装完。
 
 [调度修复输入失败包](scheduling-input-failures-20261212.tar.gz)及[索引](scheduling-input-failures-20261212-index.json)另存 5b3e8d8 的 CPU2 D01 超额、本地基线/组合候选启动失败与相关 host 验证。687 的 loader 进展没有覆盖或撤销这些失败。
+
+
+## d70641b：首次可记录派发之前的退役终结
+
+[run 48925198345](https://github.com/cyllor/CyxiaOS/actions/runs/48925198345) 保留 **FAIL**：动态状态仍是 CPU0 prepare 初始 phase1，FILE 与 dispatch 观察均未初始化，外层 state4 伴随 exit125。精确 ELF 指向 retire 尾部 dynamic.stage!=9 的清理守卫；此前为何进入 retire 未有直接观察，不能标为已证 D01 超额。[原始小证据包](ci-d70641b-small-evidence.tar.gz)及[索引](ci-d70641b-index.json)列出35份原始相关文件、完整artifact与排除项。该归档和符号化没有重新执行Guest，也没有改变主判据。

@@ -34,6 +34,9 @@ def source_program():
                        ("fn next_boundary(", "struct RecoveryBatches<'a>",
                         "impl<'a> RecoveryBatches<'a>", "struct RecoverySchedule {",
                         "impl RecoverySchedule {"))
+    gate = re.search(r"if ([^\n]+) \{\n\s+let extra_now = now_ns\(\);", resident)[1]
+    native += ("\nfn runtime_extra_gate(dispatch_ready:bool,ready_record:Option<usize>)->bool {"
+               + gate + "}\n")
     return (ledger + "\n".join(constants) + SEAM.replace("// BUDGET_METHODS", methods)
             + native + DEVICE + function(scratch, "fn drive_metered(") + CASES)
 
@@ -257,6 +260,17 @@ CASES = r'''
     }
     assert_eq!(polls,25);assert!(!s.election_due(0));
     assert_eq!(s.extra_after,0,"observing no queued command is not an admission attempt");
+}
+#[test] fn runtime_retries_wait_until_the_boot_roster_has_drained() {
+    for pending in 0..=8 {
+        assert!(!runtime_extra_gate(true,Some(pending)),
+                "extra FILE checks and retry wakes started before the boot roster drained");
+    }
+    assert!(!runtime_extra_gate(false,None));
+    assert!(runtime_extra_gate(true,None));
+    let mut schedule=RecoverySchedule::new(0);schedule.roles_completed(0);
+    assert!(schedule.extra_eligible(1,1,6_000_000,false),
+            "normal runtime opportunity remains available after roster completion");
 }
 '''
 

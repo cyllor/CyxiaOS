@@ -90,6 +90,22 @@ FILE_CUSTODY_BYTES = 16 * 8
 FILE_CUSTODY_FIELDS = ("magic", "phase", "command", "pins", "mappings", "verified_bytes",
                        "read_id", "fetching", "job_id", "terminal_present", "work_credit",
                        "last_error", "issued", "admitted", "completed", "client_acks")
+WORKER_OBSERVATION_SYMBOL = "V0303_DYNAMIC_WORKER_OBSERVATION"
+WORKER_OBSERVATION_MAGIC = 0x435958574F425331
+WORKER_OBSERVATION_BYTES = 16 * 8
+WORKER_OBSERVATION_FIELDS = (
+    "state", "magic", "version", "origin", "raw_error", "expected_epoch", "observed_epoch",
+    "operation_now_ns", "retiring_thread_id", "retiring_thread_generation", "failed_dispatch_sequence",
+    "scheduler_active_mask", "scheduler_last_now_ns", "scheduler_quarantine_mask",
+    "scheduler_recovery_generation_floor", "layout_healthy_mask")
+WORKER_OBSERVATION_ORIGINS = (
+    None, "after_take_epoch", "loop_epoch", "after_permit_epoch", "dispatch_rejected",
+    "settlement_failed", "unstarted_cancel_failed")
+WORKER_OBSERVATION_ERRORS = (
+    "Format", "Auth", "Schema", "Stale", "Capacity", "Budget", "Conflict", "Expired",
+    "Unsupported", "Busy", "Again", "NotFound", "Exists", "NotDirectory", "IsDirectory",
+    "NotEmpty", "Range", "Io", "Overflow", "NotReady", "ReadOnly")
+WORKER_UNOBSERVED = (1 << 64) - 1
 
 # Each identity is the actual SDK C probe or authenticated runtime package ELF.
 # A replacement build requires a new reviewed fixture revision; a caller cannot
@@ -486,12 +502,14 @@ class DynamicWorkload:
                      ROOT / "user/v0199-control/audit_hash.rs", ROOT / "user/v0199-control/linker.ld",
                      ROOT / "tools/native_owner_runtime_fixture.py", ROOT / "tools/package_v020_file_owner.py",
                      ROOT / "tools/v020_g1_genesis.py", ROOT / "tools/linux_process_native_ci.py")
-    optional_observation_reports = frozenset(("dynamic-file-custody",))
+    optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation"))
 
     def __init__(self, inputs, *, generation=1):
         self.inputs, self.generation = dict(inputs), generation
         self.extra_reports = {"dynamic-sdk": (REPORT_SYMBOL, REPORT_BYTES),
-                              "dynamic-file-custody": (FILE_CUSTODY_SYMBOL, FILE_CUSTODY_BYTES)}
+                              "dynamic-file-custody": (FILE_CUSTODY_SYMBOL, FILE_CUSTODY_BYTES),
+                              "dynamic-worker-observation": (WORKER_OBSERVATION_SYMBOL,
+                                                             WORKER_OBSERVATION_BYTES)}
         self.manifest = None
 
     def contract(self, raw, parsed):
@@ -622,6 +640,11 @@ class DynamicWorkload:
         except ValueError as error:
             custody = {"authoritative": False, "decode_error": str(error)}
         result["dynamic-file-custody"] = custody
+        try:
+            worker = decode_worker_observation(captures.get("dynamic-worker-observation", b""))
+        except ValueError as error:
+            worker = {"authoritative": False, "decode_error": str(error)}
+        result["dynamic-worker-observation"] = worker
         return result
 
     def read_extra_captures(self, directory):
@@ -634,6 +657,59 @@ class DynamicWorkload:
                 if name not in self.optional_observation_reports:
                     raise
         return captures
+
+
+def decode_worker_observation(raw):
+    """Decode one frozen CPU2 retirement observation, never a success verdict.
+
+    The sole CPU2 writer claims state 0, fills the payload, then publishes
+    state 2. A stopped capture of state 1 is incomplete. Raw error zero is
+    domains::Error::Format; epoch observations use the explicit all-ones
+    sentinel for unavailable scheduler/error fields.
+    """
+    require(type(raw) is bytes and len(raw) == WORKER_OBSERVATION_BYTES,
+            "incomplete optional dynamic worker observation")
+    row = dict(zip(WORKER_OBSERVATION_FIELDS, struct.unpack("<16Q", raw), strict=True))
+    if not any(raw):
+        return {"authoritative": False, "recorded": False, **row, "state_name": "empty",
+                "origin_name": None, "raw_error_name": None, "scheduler_fields_observed": False}
+    require(row["state"] == 2 and row["magic"] == WORKER_OBSERVATION_MAGIC
+            and row["version"] == 1, "unfrozen or unsupported dynamic worker observation")
+    origin = row["origin"]
+    require(1 <= origin < len(WORKER_OBSERVATION_ORIGINS),
+            "invalid dynamic worker observation origin")
+    require(0 < row["expected_epoch"] < WORKER_UNOBSERVED
+            and row["retiring_thread_id"] == 258
+            and row["retiring_thread_generation"] == row["expected_epoch"],
+            "dynamic worker observation has an invalid CPU2 identity")
+    require(row["layout_healthy_mask"] <= 0b1111,
+            "invalid dynamic worker layout observation")
+    masks = (row["scheduler_active_mask"], row["scheduler_quarantine_mask"])
+    scheduler = (*masks, row["scheduler_last_now_ns"], row["scheduler_recovery_generation_floor"])
+    if origin <= 3:
+        require(row["raw_error"] == WORKER_UNOBSERVED
+                and row["failed_dispatch_sequence"] == 0
+                and all(value == WORKER_UNOBSERVED for value in scheduler)
+                and row["observed_epoch"] != row["expected_epoch"],
+                "invalid dynamic worker epoch observation")
+        error = None
+    else:
+        require(row["raw_error"] < len(WORKER_OBSERVATION_ERRORS)
+                and all(mask <= 0b1111 for mask in masks),
+                "invalid dynamic worker scheduler observation")
+        error = WORKER_OBSERVATION_ERRORS[row["raw_error"]]
+        if origin == 4:
+            require(row["failed_dispatch_sequence"] == 0 and error != "Busy",
+                    "dispatch refusal observation has invalid error or sequence")
+        else:
+            require(row["failed_dispatch_sequence"] != 0,
+                    "worker observation lacks its failed dispatch sequence")
+            if origin == 6:
+                require(error != "Busy", "unstarted cancellation observation cannot record a retry")
+    return {"authoritative": False, "recorded": True, **row, "state_name": "frozen",
+            "origin_name": WORKER_OBSERVATION_ORIGINS[origin], "raw_error_name": error,
+            "scheduler_fields_observed": origin >= 4,
+            "interpretation": "FIRST_CPU2_WORKER_RETIREMENT_OBSERVATION_NOT_A_VERDICT"}
 
 
 def decode_file_custody_report(raw):

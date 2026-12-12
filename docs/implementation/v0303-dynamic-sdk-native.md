@@ -2,7 +2,7 @@
 
 日期：2026-12-12。实现起点：`c9c4dc82ea1c59527984c9a350dd67e6546ec6da`，分支 `work/v0303-content-shell-milestone-20261212`。各轮构建、Guest 运行和失败捕获分别绑定实际 source commit，不能互相替代。
 
-**当前状态：IMPLEMENTED_CANDIDATE；原始 ld.so 已真实进入，main 与退休尚未通过。** 独立 CI `687dea37` 的 [run 48922484601](https://github.com/cyllor/CyxiaOS/actions/runs/48922484601) 首次记录 `first_pc == loader_entry == 0x200201b280`。原始 loader 已发起 libc 的真实 `mmap`；三个 ELF 完整内容校验通过，但 120 秒截止时仍在文件映射续执行，stdout 为空，资源尚未退休。此前初始栈 EFAULT、内容校验超时、D01 结算超额和本地启动预算失败分别保留原始身份。本记录不会将宿主测试、成功构建、仅进入 loader 或旧 native-owner 用例移作本用例的 Guest PASS。
+**当前状态：IMPLEMENTED_CANDIDATE；已有原始 ld.so 入口证据，main 与完整退休尚未通过。** `687dea37` 的 [run 48922484601](https://github.com/cyllor/CyxiaOS/actions/runs/48922484601) 实际进入原始 loader，并发起 libc mmap，但在 120 秒截止时尚未完成。随后 `d70641b` 合入页读取接续与剩余 Recovery 准入，宿主及构建通过；其 [run 48925198345](https://github.com/cyllor/CyxiaOS/actions/runs/48925198345) 在首次可记录 dispatch 之前进入提前退役，最终被动态清理守卫拒绝，本轮没有运行到 loader 或 FILE 读入阶段。此前失败分别保留原始身份，不能用 host、构建、仅进入 loader 或其它 native 用例移作本动态 SDK 的 Guest PASS。
 
 目标是让固定的真实 AArch64 C ELF 经批准的原始 `ld.so` 加载真实 `libc.so.6`，进入 `main`，产生精确 stdout，以 0 退出，并完成 VM、FILE 和调度上下文退休。本用例仅覆盖这个有限闭包；不构成 `content_shell`、Chromium、V8 JIT、浏览器 B2/B3、生产 BrowserProfile 或独立 TLS 测试通过。C 源码声明了一个 `_Thread_local` 值，但没有独立的 TLS 初始化、隔离、多线程或动态模块断言。
 
@@ -292,3 +292,26 @@ FILE 观察记录 issued 10,363、ADMIT / COMPLETE / client ACK 各 10,362；com
 新增 13 个生产源码 Rust host 用例通过；原完整 Recovery 准入的 7 个用例仍通过。确定 RED 用旧完整 grant 路径实跑：已有 2 ms 扣账时，首次准入采样从 2,000,001 ns 等到 100,000,000 ns；新路径在原窗真实授予剩余 6 ms。覆盖余额不足不进入媒体、跨窗拒绝、partial→full 正常续租、真实结算、一次尝试、角色补排、Coordination 超额与 Unknown/fence 保管。时钟与设备 seam 不提供原生耗时证明。合成后的 signed catalog 配置已通过 AArch64 release `cargo check`，完整签名构建及 Guest 仍由下一轮独立 CI 核验。
 
 合成回归共 130 项 Python unittest 通过（其中部分调用生产 Rust 行为 harness，计数不重复相加），包含动态输入/oracle、原始失败保留、FILE 租约/缓存/OPEN、初始栈、唤醒、读取接续、完整/额外 Recovery、调度结算、零区扫描及当前浏览器来源绑定。验证范围与原始日志见[验证索引](evidence/v0303-dynamic-sdk-20261212/runtime-overlap-validation.json)。
+
+
+### d70641b：首个可记录派发之前提前退役
+
+[run 48925198345](https://github.com/cyllor/CyxiaOS/actions/runs/48925198345) 绑定 commit `d70641b0c3c7d61e2f36b6795bdf6915fe44026b`、tree `4070434c4edf8e0986081f2fd8ac0b4009034ac5`；3,387 个 source manifest 项逐一与 Git blob 相符。实际 kernel SHA-256 为 `d65c2baa0707c90cde0020f3b6ea875f0d70a0f316926cf709832902368f4630`，原始 artifact 的 SHA-256 为 `06d4fc9c16fa24c69a6822be00e0a1a99a88497b7198d7a9352d09a537537792`。
+
+实际动态报告保持 phase 1、first_pc 0、三个 masks 0、read_calls/map_calls 0、stdout 为空；live_fds 3/pending 1 恰好是 CPU0 prepare 阶段初始化的标准流与准备责任，不能证明 CPU2 运行过动态 continuation。FILE custody 和九项 dispatch diagnostic 均为零。外层 Linux 报告 state 4，但 exit 125、syscall/fault 计数为零，不能判成功退休。约 101.071 s 时 CPU2 发布 `BUSINESS_FAULT=0x53420001`；四核停核确认均完成，UART frames 48、lost 1、corrupt 64，捕获也不满足干净 UART 判据。
+
+精确 ELF 与原始栈共同定位了终结尾部：`finish_linux_retirement` 发布外层 state 4 后，`dynamic_finish_retirement` 发现动态内部 stage 不是 9，跳到共享 fatal 块。**更早为何进入 retire，本次旧观察没有给出原因。** 当前没有实际 reserved / before_settle / actual 数字，不能沿用 5b3e8d8 的结算超额解释，也不能因共享 fatal 块附近出现 D02 指令而归因 D02。
+
+启动媒体记录 991 批、累计真实 CPU 4,445,169,879 ns，没有任何 FILE_RUNTIME_BUDGET。因此这一轮不能测量 d706 新 FILE 接续的运行收益。[小证据包](evidence/v0303-dynamic-sdk-20261212/ci-d70641b-small-evidence.tar.gz)及[索引](evidence/v0303-dynamic-sdk-20261212/ci-d70641b-index.json)保存 35 份未经改写的相关捕获与逐项 SHA；完整原始 artifact 为 `16594948545`。原失败状态保持不变。
+
+### 首次 worker 退役观察与启动重查门
+
+新增的可选 `V0303_DYNAMIC_WORKER_OBSERVATION` 使用 16 个 u64（128 B，已加入原 KernelMetadata 计费），只由真实 CPU2 的动态 worker 写入。首条已覆盖的退役分支以 0→1→2 发布并冻结：三个 epoch 变化位置、初始 dispatch 拒绝、实际 settlement 失败和未启动 grant 取消失败分别有独立 origin。记录保留实际操作时间、Scheduler 单调时间与 recovery generation floor；读取发生在已有 owner 范围内，没有新锁。它不是全系统首次故障记录，也不构成执行或成功证据。
+
+独立的真实 Scheduler 反例证明：CPU2 的旧跨窗 Service receipt 尚未结清时，初始 dispatch 可以合法返回 Busy；原 worker 将它当作永久错误并退役。修复只让这个派发前 Busy 释放 permit 后走原 `poll_later`，保留原上下文；其余 20 类错误、失败取消、超额结算和 quarantine 行为保持不变。此反例与 d706 的具体首次退役原因没有建立因果关系，不能写成该次 Guest 失败的根因。
+
+d706 的 WaitTrace 同时确认：启动 roster 尚未输出完时，新增的无 FILE job 重查已按约 2 ms 间隔唤醒。extra Recovery 的外层条件现收紧为 `dispatch_ready && ready_record.is_none()`，位于任何 extra 余额检查及重查之前。原 FILE 主服务、角色/控制次序及所有预算保持不变。这个门消除已观测到的无效启动工作，尚不证明解决 d706 的首次退役。
+
+解码器严格检查记录身份、发布状态、六种 origin 和各字段约束；全零表示未记录，raw error 0 表示 Format。缺失、半写入或非法可选记录只进入 capture error，不会补全 mandatory SDK 报告或将 FAIL 改成 PASS。dynamic `verify_report` / `verify_execution` / `verify_extra` 及 generic process `verify_report` 与 d706 逐字相同。新增 worker、observer 与启动门的定点 RED/GREEN 行为测试已通过；组合构建与新一轮 Guest 结果分别记录，不从这些 host 测试推导 main 已执行。
+
+组合验证：141 项 Python unittest 通过（其中直接运行生产 Rust 行为 harness，计数不重复相加）；原 catalog、control-plane OFF 的 AArch64 release dynamic `cargo check` 通过。当前绑定和所有测试源摘要及原始日志列于[验证索引](evidence/v0303-dynamic-sdk-20261212/worker-observation-validation.json)。这轮没有本地 Guest PASS 声明。

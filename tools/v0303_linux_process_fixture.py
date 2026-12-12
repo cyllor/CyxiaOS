@@ -879,6 +879,18 @@ def capture_extra_reports(locations, capture, optional=frozenset()):
     return captures, errors
 
 
+def extra_capture_observations(workload, captures, location_errors, read_errors):
+    """Keep optional format failures with capture errors, outside the oracle."""
+    observations = workload.observations(captures)
+    errors = {**location_errors, **read_errors}
+    for name in getattr(workload, "optional_observation_reports", frozenset()):
+        observation = observations.get(name, {})
+        if isinstance(observation, dict) and "decode_error" in observation:
+            # Preserve the more specific missing-symbol/transport failure.
+            errors.setdefault(name, observation["decode_error"])
+    return observations, errors
+
+
 def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
         host_qmp_timing=False):
     from qmp_stdio import PipeTransport
@@ -1031,8 +1043,10 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                 # Read observations at the stopped snapshot itself: an EL0
                 # assertion may reject the protected report before the
                 # workload's success oracle is called.
-                result["native_observations"] = workload.observations(extra_captures)
-                result["native_observation_capture_errors"] = {**extra_location_errors, **capture_errors}
+                observations, observation_errors = extra_capture_observations(
+                    workload, extra_captures, extra_location_errors, capture_errors)
+                result["native_observations"] = observations
+                result["native_observation_capture_errors"] = observation_errors
             # snapshot is called only after QMP stop. This independent bounded
             # observation never replaces the report/72-byte D01 diagnostic or
             # changes any success counter, budget or conservative-close test.

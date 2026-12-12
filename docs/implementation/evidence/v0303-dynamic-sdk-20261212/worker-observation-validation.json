@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "scope": "HOST_AND_AARCH64_CHECK_ONLY",
+  "guest_execution": false,
+  "production_acceptance": false,
+  "host_python_tests": 141,
+  "host_exit": 0,
+  "aarch64_check_exit": 0,
+  "pre_validation_head": "e6b97fd02530ff3fa82414618cea06e01aab6654",
+  "tracked_changes_during_validation": true,
+  "source_identity_note": "Exact files tested in the composed working tree; the new native CI must bind its own committed tree, original runtime inputs and execution. Optional first worker retirement capture is diagnostic only.",
+  "files": [
+    {
+      "path": ".github/workflows/native-dynamic-sdk.yml",
+      "sha256": "118035b354797ef92346d18c0f2df3287540f52194838782737b482aaad14e3d"
+    },
+    {
+      "path": "crates/prototype/src/domains/tasks/scheduler.rs",
+      "sha256": "5ec4a7d1980e241dd8a81074801d2eb5768d09af6a954a7843dfb4d64ed45cb1"
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+      "sha256": "76870b0fd30d46f7a9fb416bb2cf9fe534408b07ae03777e2796a4c5f3f40bd9"
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/worker_observation.rs",
+      "sha256": "b8db6b79a36c5db42705a215a17d751872c719b62374d33da8488c8fba006fff"
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+      "sha256": "c8fe1d9b0a7e8093b4bc6a28588ade5d46ead19b07b6516d466eb0eba58134ff"
+    },
+    {
+      "path": "ports/chromium/profile_binding_candidates.json",
+      "sha256": "a98a2e9c854624aae3057a738975b1b93f267fb4929a7115b41314aef8e52eb4"
+    },
+    {
+      "path": "ports/chromium/sandbox_profiles.json",
+      "sha256": "74876e0762555ddf6b00a5d42353627ea6015507598458f909059b358f902aec"
+    },
+    {
+      "path": "ports/chromium/upstream.lock.json",
+      "sha256": "c83cbeb68bc1e55e4a6fc3b2195d1f060340e4667d6d46e464dd5fc4bdc994d3"
+    },
+    {
+      "path": "tests/host/test_dynamic_worker_observation.py",
+      "sha256": "330e4857673fb83aca7471e5342358b2477986242264018096b65d62a1dd4409"
+    },
+    {
+      "path": "tests/host/test_native_dynamic_sdk_fixture.py",
+      "sha256": "7d108431e78c850514fe47589ed3a8cbcae27d76c6f041eab40065b04b2cdde7"
+    },
+    {
+      "path": "tests/host/test_signed_runtime_recovery.py",
+      "sha256": "d6865a5fa28256513c6a8fb362d3ca114f324a7c3d01329a3f3213f17f2aefe0"
+    },
+    {
+      "path": "tests/host/test_signed_worker_dispatch.py",
+      "sha256": "69d7a5d7ca25070c2405edbae6b1c906ab5f7b33d2fcefb329b0cc87140f6019"
+    },
+    {
+      "path": "tools/native_dynamic_sdk_fixture.py",
+      "sha256": "4d235c17119259b9f45b0bec862871094d96941fd5c47e15d23da639fbde2f7f"
+    },
+    {
+      "path": "tools/v0303_linux_process_fixture.py",
+      "sha256": "46ab8ebbeb28bca942eb9cecde56b2f234f4a6cd84cd78121b041dd9372cabad"
+    }
+  ],
+  "logs": [
+    {
+      "path": "worker-observation-host.log",
+      "sha256": "e94b7913f7f7f20f52e11e435f163e54e17e2c7ffe90a2ef943549141d5d714c",
+      "bytes": 34827
+    },
+    {
+      "path": "worker-observation-aarch64.log",
+      "sha256": "c9d063d0a6d4592b8e34a19a0887c6e61e785c3a9ee61e3ac5383731bbbe6747",
+      "bytes": 26627
+    },
+    {
+      "path": "runtime-roster-gate-red.log",
+      "sha256": "7f6f18a2ee4f289ac8b8e6ce1bf009421e7d1cdd68f1302d9700198e0262406d",
+      "bytes": 589
+    }
+  ]
+}
