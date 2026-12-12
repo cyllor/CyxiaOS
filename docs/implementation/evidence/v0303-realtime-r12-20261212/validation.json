@@ -1,0 +1,215 @@
+{
+  "date": "2026-12-12",
+  "worktree_base": "90981489e99b849447cd7c916066ccfb93aa9350",
+  "design_commit": "9277fc98139ba4196b86e775a112e63625ab9830",
+  "scope": "RT_SOFT closed EL0 selftest",
+  "stage": "RT-PAR0 / bounded RT-PAR1 experiment",
+  "formal_verdict": false,
+  "hardware_timing": "NOT_RUN",
+  "mixed_load": "NOT_RUN",
+  "strict_support": "NOT_CLAIMED",
+  "toolchain": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "platform": "virt-10.2 GICv2 Cortex-A53 x4 MTTCG",
+  "qemu_sha256": "e5be7d6a2383d7ba75553e22579f1717675ed37f82be259ac8a42235bf0877b7",
+  "qemu_commit": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+  "qemu_patch_sha256": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+  "trial_elf_sha256": "7b5a5cb8479025b68f7572a04b61690824783c4da773ff88783c4a3b19506b1c",
+  "default_elf_sha256": "566e7f80579917023490d4da3029cf1da7faaa5e3fbe61cfb966d038597e1224",
+  "oracle_sha256": "d467b803c39060699473eb381af5c132ef96128aa4193d41a05721a38b5a1414",
+  "plan_sha256": "1fcc7672156dc2edb804be0ff4b7ec0fd7ae196960f52861b74f843fd6eb371d",
+  "archive_sha256": "cbf650e371bd2ca1a1e2691aa209758ece6bd6cde51b343b1bfd2b2ee4a90df0",
+  "job_order": [
+    "DAG",
+    "DAG_STOP",
+    "SERIAL"
+  ],
+  "preemptions_order": [
+    "dag_left",
+    "dag_right",
+    "dag_join",
+    "serial"
+  ],
+  "checked_result": 64000008000001,
+  "summary": {
+    "total_released": 15,
+    "total_completed": 10,
+    "controlled_stops": 5,
+    "dag_faster": 4,
+    "median_response_ns": {
+      "dag": 21604992,
+      "serial": 26288992
+    },
+    "min_overlap_lower_ns": 4654998,
+    "max_stop_ns": 5250000
+  },
+  "runs": [
+    {
+      "run": 1,
+      "cpu_ns": [
+        19361865,
+        4996081,
+        18622290
+      ],
+      "response_ns": {
+        "dag": 21604992,
+        "serial": 26374000
+      },
+      "preemptions": [
+        2,
+        1,
+        0,
+        3
+      ],
+      "cpu0_aux_ns": [
+        2556522,
+        3022874,
+        971166
+      ],
+      "stop_ns": 5242000,
+      "overlap_lower_ns": 4714088,
+      "released": 3,
+      "completed": 2,
+      "stopped": 1,
+      "formal_verdict": false,
+      "evidence_kind": "QEMU_NATIVE",
+      "uart_sha256": "c981f0c50ecd88334f802d9bcf3b78b10c90b231717852dda43c52ef38990042",
+      "inputs_sha256": "40b84d2eb949d6cb5680f21c4af75d7e76ae3fa27404cca9aeddf5cf2d5d3813"
+    },
+    {
+      "run": 2,
+      "cpu_ns": [
+        20513072,
+        4877917,
+        18608624
+      ],
+      "response_ns": {
+        "dag": 19716000,
+        "serial": 22432000
+      },
+      "preemptions": [
+        2,
+        2,
+        0,
+        3
+      ],
+      "cpu0_aux_ns": [
+        3101844,
+        2995609,
+        963952
+      ],
+      "stop_ns": 5250000,
+      "overlap_lower_ns": 4666786,
+      "released": 3,
+      "completed": 2,
+      "stopped": 1,
+      "formal_verdict": false,
+      "evidence_kind": "QEMU_NATIVE",
+      "uart_sha256": "115416be8621c52432362021664d9519851c5f15d7998d9868443aabbc954e23",
+      "inputs_sha256": "40b84d2eb949d6cb5680f21c4af75d7e76ae3fa27404cca9aeddf5cf2d5d3813"
+    },
+    {
+      "run": 3,
+      "cpu_ns": [
+        40958882,
+        4941583,
+        18761500
+      ],
+      "response_ns": {
+        "dag": 43684000,
+        "serial": 26288992
+      },
+      "preemptions": [
+        3,
+        4,
+        0,
+        3
+      ],
+      "cpu0_aux_ns": [
+        7145118,
+        3006307,
+        940174
+      ],
+      "stop_ns": 5149008,
+      "overlap_lower_ns": 4732832,
+      "released": 3,
+      "completed": 2,
+      "stopped": 1,
+      "formal_verdict": false,
+      "evidence_kind": "QEMU_NATIVE",
+      "uart_sha256": "f8cdb4289c8f03ca2def380ae38a8bb377b6d356f04c3e9f4b29f2f015f8278e",
+      "inputs_sha256": "40b84d2eb949d6cb5680f21c4af75d7e76ae3fa27404cca9aeddf5cf2d5d3813"
+    },
+    {
+      "run": 4,
+      "cpu_ns": [
+        21179505,
+        5000166,
+        18646335
+      ],
+      "response_ns": {
+        "dag": 23150000,
+        "serial": 26174000
+      },
+      "preemptions": [
+        2,
+        1,
+        0,
+        3
+      ],
+      "cpu0_aux_ns": [
+        2498613,
+        2982637,
+        930100
+      ],
+      "stop_ns": 5098000,
+      "overlap_lower_ns": 4827091,
+      "released": 3,
+      "completed": 2,
+      "stopped": 1,
+      "formal_verdict": false,
+      "evidence_kind": "QEMU_NATIVE",
+      "uart_sha256": "59f91b03dd5ec64890f2cd09b876e7c6ab1de35b0ae6f6794f829eff134adcfa",
+      "inputs_sha256": "40b84d2eb949d6cb5680f21c4af75d7e76ae3fa27404cca9aeddf5cf2d5d3813"
+    },
+    {
+      "run": 5,
+      "cpu_ns": [
+        20700950,
+        4762752,
+        25018539
+      ],
+      "response_ns": {
+        "dag": 19571008,
+        "serial": 34684000
+      },
+      "preemptions": [
+        1,
+        2,
+        0,
+        5
+      ],
+      "cpu0_aux_ns": [
+        3597629,
+        3110705,
+        2010715
+      ],
+      "stop_ns": 5190992,
+      "overlap_lower_ns": 4654998,
+      "released": 3,
+      "completed": 2,
+      "stopped": 1,
+      "formal_verdict": false,
+      "evidence_kind": "QEMU_NATIVE",
+      "uart_sha256": "99de77820553cc18860bb138d6b9032ea20883f430b086d5ae1f9b3e24f671d0",
+      "inputs_sha256": "40b84d2eb949d6cb5680f21c4af75d7e76ae3fa27404cca9aeddf5cf2d5d3813"
+    }
+  ],
+  "public_archive": {
+    "path_substitutions": [
+      "${QEMU_SOURCE}/build/qemu-system-aarch64",
+      "${RT_ELF}"
+    ],
+    "original_inputs_sha256": "5e7c36283c07364800b54e603a2b1b364e71d6f1cb82cf90fd82b2d059ef29ad",
+    "uart_and_measurements_unchanged": true
+  }
+}
