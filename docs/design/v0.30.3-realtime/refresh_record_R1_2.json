@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "integration_revision": "realtime-design-refresh-r1.2",
+  "design_revision": "R1.2",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "repository": "cyllor/CyxiaOS",
+  "target_branch": "work/v0302-unified-cpu-refactor",
+  "integration_parent_commit": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+  "document_input_commit": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+  "design_analysis_input_commit": "b45cf85c8d79dab7247d9f9ac6194d29b5344e22",
+  "operation": "scoped_realtime_design_refresh",
+  "canonical_snapshot": "r1.2",
+  "canonical_manifest": "r1.2/manifest.json",
+  "previous_snapshot": "r1.1",
+  "previous_snapshot_preserved_byte_for_byte": true,
+  "previous_snapshot_files": 23,
+  "initial_sync_record": "sync_record.json",
+  "initial_sync_history_preserved": true,
+  "counts": {
+    "requirements": 28,
+    "adrs": 10,
+    "cases": 66,
+    "evidence_obligations": 278,
+    "retained_serial_obligations": 134,
+    "parallel_extension_obligations": 47,
+    "parallel_foundation_obligations": 97,
+    "parallel_total_obligations": 144,
+    "unbound_fields_by_profile": {
+      "SERIAL_V1": 77,
+      "PARALLEL_DAG_V1": 118
+    },
+    "parallel_foundation_case_handling": {
+      "INDEPENDENT_PARALLEL_INSTANTIATION": 37,
+      "PARALLEL_SPECIFIC_REPLACEMENT": 11,
+      "OUTSIDE_FIRST_PARALLEL_CAPABILITY": 2
+    }
+  },
+  "implementation_record": "../../implementation/v0303-realtime-design-refresh-r12.md",
+  "static_validation_reference": "r1.2/artifact_validation.json",
+  "focused_review_reference": "r1.2/design_review.md",
+  "status": "Proposed",
+  "runtime_validation": "NOT_RUN",
+  "runtime_tests_executed": false,
+  "kernel_code_changed": false,
+  "ci_workflows_changed": false,
+  "software_version_changed": false,
+  "formal_test_registry_changed": false,
+  "machine_encodings_assigned": false,
+  "original_main_package_files_preserved": 192,
+  "navigation_files": [
+    "README.md",
+    "docs/README.md",
+    "docs/design/README.md"
+  ],
+  "git_attributes_scope": "Only r1.2 reviewed Markdown/CSV and text bytes",
+  "result_commit_rule": "The Git commit introducing this refresh record identifies the result; no self-referential commit SHA is embedded."
+}

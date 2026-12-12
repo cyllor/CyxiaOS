@@ -1,6 +1,6 @@
 # CyxiaOS
 
-[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md) · [Linux 应用兼容专章](docs/design/v0.30.3/04_Linux应用兼容/README.md) · [浏览器移植专章](docs/design/v0.30.3/05_浏览器移植/README.md) · [实时能力增补 R1.1](docs/design/v0.30.3-realtime/README.md)
+[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md) · [Linux 应用兼容专章](docs/design/v0.30.3/04_Linux应用兼容/README.md) · [浏览器移植专章](docs/design/v0.30.3/05_浏览器移植/README.md) · [实时能力增补 R1.2](docs/design/v0.30.3-realtime/README.md)
 
 ## V0.30.3 设计与验证准备
 
@@ -30,11 +30,11 @@ python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/
 
 主包修订为 `browser-port-integration-r1`，同步 Markdown/Word、相关分册、治理附件、合订本及清单；合入前快照和原审计保留，静态校验不提升正式工程门。[浏览器方案](docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [验证计划](docs/design/v0.30.3/05_浏览器移植/verification_plan.json) · [合入与复现](docs/implementation/v0303-browser-port-integration.md)
 
-## V0.30.3 实时能力设计增补（R1.1）
+## V0.30.3 实时能力设计增补（R1.2）
 
-实时设计及六项复核修订以独立增补纳入代码目录，保留统一 CPU 调度、F02 派发与 F12 预算权威。首版限定单 CPU 作业、固定优先级，并补充过渡期准入、持续保管容量、跨 CPU 共享域、完成终点及截止裁决。20 项需求、50 个 case、134 项独立证据义务和 77 个 UNBOUND 单独追踪；设计 `Proposed`，产品运行 `NOT_RUN`。
+基础串行实时配置 `SERIAL_V1` 保持单作业并行度 1，多个任务仍可跨核并行；新增 `PARALLEL_DAG_V1` 多核作业扩展合同，分别约束图结构、真实供给、跨核预算、停止和结果发布。28 项需求、66 个 case 与独立证据义务单独追踪；设计 `Proposed`，产品运行 `NOT_RUN`。
 
-[设计增补索引](docs/design/v0.30.3-realtime/README.md) · [R1.1 主方案](docs/design/v0.30.3-realtime/r1.1/CyxiaOS_V0.30.3_Realtime_Design_R1_20261212.md) · [复核报告](docs/design/v0.30.3-realtime/r1.1/CyxiaOS_RT_Reaudit_R1_1_20261212.md) · [同步与校验说明](docs/implementation/v0303-realtime-design-sync.md)
+[设计增补索引](docs/design/v0.30.3-realtime/README.md) · [R1.2 主方案](docs/design/v0.30.3-realtime/r1.2/CyxiaOS_V0.30.3_Realtime_Design_R1_2_20261212.md) · [并行合同](docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Parallel_Contract_R1_2.md) · [修订与同步说明](docs/implementation/v0303-realtime-design-refresh-r12.md) · [R1.1 历史复核](docs/design/v0.30.3-realtime/r1.1/CyxiaOS_RT_Reaudit_R1_1_20261212.md)
 
 ## V0.30.2 单机开发候选
 

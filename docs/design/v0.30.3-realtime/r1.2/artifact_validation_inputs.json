@@ -1,0 +1,131 @@
+{
+  "document_id": "CYX-RT-R1.2-ARTIFACT-INVENTORY-INPUTS",
+  "revision": "R1.2",
+  "classification": "STRUCTURAL_INVENTORY_INPUT_NOT_EXECUTION_RESULT",
+  "status": "Proposed",
+  "runtime_validation": "NOT_RUN",
+  "baseline_commit": "b45cf85c8d79dab7247d9f9ac6194d29b5344e22",
+  "document_input_commit": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+  "counts": {
+    "requirements": 28,
+    "cases": 66,
+    "evidence_obligations": 278,
+    "inherited_cases": 50,
+    "inherited_obligations": 134,
+    "new_parallel_cases": 16,
+    "new_parallel_obligations": 47,
+    "new_parallel_foundation_obligations": 97,
+    "parallel_total_obligations": 144,
+    "serial_unbound_fields": 77,
+    "parallel_unbound_fields": 118
+  },
+  "unbound_count_rule": "The SERIAL and PARALLEL inventories are separate Profile bindings. Copied common definitions require separate applicability/identity checks; do not sum these counts as unique implementation defects.",
+  "profile_models": {
+    "CyxiaOS_RT_Profile_Candidate_R1_2.json": "SERIAL_V1",
+    "CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json": "PARALLEL_DAG_V1"
+  },
+  "source_artifacts": [
+    {
+      "path": "CyxiaOS_RT_Profile_Candidate_R1.json",
+      "bytes": 34774,
+      "sha256": "28cf6fedeb0cba22911f709e0a8dde3a4727b7846dd6395dd0da360443d640cc"
+    },
+    {
+      "path": "CyxiaOS_RT_Verification_Matrix_R1.csv",
+      "bytes": 29246,
+      "sha256": "6e6fb7c8a40429cd48ebbf8670a9fc962099eea7c28f28bd9610dc97ebe33cc1"
+    },
+    {
+      "path": "CyxiaOS_RT_Evidence_Plan_R1.json",
+      "bytes": 136945,
+      "sha256": "76e4fbba694ccd9edebc8ad675bff32b4250b2c1e6e0cf8c1db72fbcd83a9b0d"
+    }
+  ],
+  "generated_artifacts": [
+    {
+      "path": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "bytes": 37084,
+      "sha256": "154a6bf86803bb6f43a16c3695874857573c893abc0166e2fb1c249861f7bbaa"
+    },
+    {
+      "path": "CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json",
+      "bytes": 84484,
+      "sha256": "ef458db385c5a1a40b1c020de92610215b0fda304d3dafac4bd2cc5a024835da"
+    },
+    {
+      "path": "CyxiaOS_RT_Verification_Matrix_R1_2.csv",
+      "bytes": 48404,
+      "sha256": "141eb6589aed1199cd73dff067c07e0a12d268dbfc6d622f5f7d186d5e1b1f35"
+    },
+    {
+      "path": "CyxiaOS_RT_Evidence_Plan_R1_2.json",
+      "bytes": 411180,
+      "sha256": "7e148a6609ffb6ffa0d7d67479b51a1bbc4646b959fe35c7e5dd69bd609c6467"
+    }
+  ],
+  "new_requirement_case_mapping": {
+    "RT-R21": [
+      "RT-T51",
+      "RT-T53",
+      "RT-T63",
+      "RT-T66"
+    ],
+    "RT-R22": [
+      "RT-T52",
+      "RT-T53",
+      "RT-T59"
+    ],
+    "RT-R23": [
+      "RT-T54",
+      "RT-T55",
+      "RT-T65"
+    ],
+    "RT-R24": [
+      "RT-T56",
+      "RT-T57"
+    ],
+    "RT-R25": [
+      "RT-T57",
+      "RT-T58",
+      "RT-T59",
+      "RT-T60"
+    ],
+    "RT-R26": [
+      "RT-T55",
+      "RT-T61",
+      "RT-T62",
+      "RT-T64"
+    ],
+    "RT-R27": [
+      "RT-T52",
+      "RT-T53",
+      "RT-T58",
+      "RT-T60",
+      "RT-T61",
+      "RT-T63"
+    ],
+    "RT-R28": [
+      "RT-T51",
+      "RT-T54",
+      "RT-T64",
+      "RT-T65",
+      "RT-T66"
+    ]
+  },
+  "expected_validation_rules": [
+    "original r1.1 bytes unchanged",
+    "original 77 SERIAL unbound JSON pointers and their null values retained",
+    "old 50 case criteria and 134 obligation IDs preserved with explicit result scope",
+    "all rows/obligations NOT_RUN",
+    "every NULL configuration leaf has one valid UNBOUND owner/consumer entry",
+    "case_index exactly matches obligations",
+    "all original50 criteria have exactly one PAR handling-ledger entry",
+    "independent PAR foundation records do not consume SERIAL result slots",
+    "no future strict-deployment producer is consumed by an earlier prototype gate",
+    "all scope/gate/requirement/file references resolve"
+  ],
+  "product_tests_executed": false,
+  "not_a_validation_result": "This file enumerates inputs and counts for the integrating reviewer. It does not confer PASS, READY, formal gate closure or real-time capability.",
+  "source_artifacts_root": "../r1.1",
+  "generated_artifacts_root": "."
+}

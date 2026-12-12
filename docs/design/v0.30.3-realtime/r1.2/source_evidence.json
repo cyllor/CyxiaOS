@@ -1,0 +1,145 @@
+{
+  "document_id": "CYX-RT-SOURCE-EVIDENCE-R1-2",
+  "revision": "R1.2",
+  "status": "Proposed",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "repository": "cyllor/CyxiaOS",
+  "branch": "work/v0302-unified-cpu-refactor",
+  "source_commit": "b45cf85c8d79dab7247d9f9ac6194d29b5344e22",
+  "document_input_commit": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+  "source_identity_rule": "The fixed R1.1 code/specification analysis input remains b45. All 12 inherited source blobs are identical at document input ea23. New documentation revision does not imply reimplementation or new timing evidence.",
+  "runtime_tests_executed": false,
+  "scope": "Document refresh: SERIAL_V1 scope and PARALLEL_DAG_V1 extension contract, planned verification and phased activation.",
+  "inherited_evidence_file": "../r1.1/source_evidence.json",
+  "inherited_evidence_sha256": "b19ef993ca1288de60350ec8a62fc8e2b10e2d819c373d894ff892af99a04c7e",
+  "sources": [
+    {
+      "id": "S01",
+      "path": "docs/design/v0.30.3/SAD-00_总体架构设计.md",
+      "git_blob_sha": "a426d948dc0f825d4609170909842a106d7eda1e",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S02",
+      "path": "docs/design/v0.30.3/01_功能设计/F02_CPU调度与进程管理.md",
+      "git_blob_sha": "497dec6f40b91d5c7749020bfad318882a6fcce0",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S03",
+      "path": "docs/design/v0.30.3/01_功能设计/F09_时钟与定时器.md",
+      "git_blob_sha": "20292bb005605f0cb90288c5f794a2645498809c",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S04",
+      "path": "docs/design/v0.30.3/01_功能设计/F12_并发机制与分片资源账本.md",
+      "git_blob_sha": "a9d84efc717256c44255776059438b0c0d5523d1",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S05",
+      "path": "crates/kernel-core/src/v0302/budget.rs",
+      "git_blob_sha": "ec3f3cb7c20636f022f38f3a4cf1a065e52a7442",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S06",
+      "path": "crates/kernel-core/src/v0302/time.rs",
+      "git_blob_sha": "c9b9576a4201b9bf857571fc9446b9308813d3b7",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S07",
+      "path": "crates/kernel-core/src/v0302/scheduling.rs",
+      "git_blob_sha": "8034cbec7d74d522b7456cb9658c08a0e9f93133",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S08",
+      "path": "kernel/src/desktop/user/parallel.rs",
+      "git_blob_sha": "042fbe2bdf7d299583c3633b9b5b27b117e16e92",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S09",
+      "path": "crates/ai-runtime/src/lib.rs",
+      "git_blob_sha": "0af30c31b873269147a00c7af58a512111b08a12",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S10a",
+      "path": "docs/design/v0.30.3/01_功能设计/F03_内存管理与地址空间.md",
+      "git_blob_sha": "9fe52291d5d23173a1c8034011d479428901a2b9",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S10b",
+      "path": "docs/design/v0.30.3/01_功能设计/F04_系统调用与IPC.md",
+      "git_blob_sha": "5bf2564fe8b9006d492f9eeab6666105fb384eb1",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    },
+    {
+      "id": "S10c",
+      "path": "docs/design/v0.30.3/01_功能设计/F08_设备驱动中断与IO.md",
+      "git_blob_sha": "ecfebf7fa96d1db6602755e288bb1ea3b169020e",
+      "byte_identity_checked_at": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+      "original_source_read_status": "READ",
+      "scope": "inherited source at b45; blob identity rechecked at R1.2 document input; no new implementation or runtime claim"
+    }
+  ],
+  "method_references": [
+    {
+      "id": "E01",
+      "url": "https://www.cs.york.ac.uk/rts/static/papers/R%3ADavis%3A2008a.pdf",
+      "title": "Response Time Upper Bounds for Fixed Priority Real-Time Systems",
+      "scope": "Sections 2-3; method reference, not a CyxiaOS proof"
+    },
+    {
+      "id": "E02",
+      "url": "https://docs.kernel.org/scheduler/sched-deadline.html",
+      "scope": "EDF/CBS and admission-control comparison"
+    },
+    {
+      "id": "E03",
+      "url": "https://docs.kernel.org/core-api/real-time/theory.html",
+      "scope": "Preemption/PI/IRQ design reference"
+    },
+    {
+      "id": "E04",
+      "url": "https://www.cse.wustl.edu/~lu/papers/ecrts14.pdf",
+      "title": "Analysis of Federated and Global Scheduling for Parallel Real-Time Tasks",
+      "scope": "DAG work/span and parallel scheduling method comparison; ideal greedy bounds do not apply to fixed mapping or discontinuous supply without a matching proof. Not a CyxiaOS proof."
+    },
+    {
+      "id": "E05",
+      "url": "https://arxiv.org/abs/1712.05040",
+      "title": "Reservation-Based Federated Scheduling for Parallel Real-Time Tasks",
+      "scope": "Alternative reservation-based parallel scheduling method; no automatic adoption or product support claim."
+    }
+  ],
+  "formal_gate_promotion": false
+}

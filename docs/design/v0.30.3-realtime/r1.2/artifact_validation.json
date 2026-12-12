@@ -1,0 +1,125 @@
+{
+  "document_id": "CYX-RT-R1.2-ARTIFACT-VALIDATION",
+  "revision": "R1.2",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "classification": "STATIC_ARTIFACT_CHECK_ONLY",
+  "checks_passed": true,
+  "counts": {
+    "requirements": 28,
+    "adrs": 10,
+    "cases": 66,
+    "evidence_obligations": 278,
+    "retained_serial_obligations": 134,
+    "parallel_extension_obligations": 47,
+    "parallel_foundation_obligations": 97,
+    "parallel_total_obligations": 144,
+    "unbound_fields_by_profile": {
+      "SERIAL_V1": 77,
+      "PARALLEL_DAG_V1": 118
+    },
+    "parallel_foundation_case_handling": {
+      "INDEPENDENT_PARALLEL_INSTANTIATION": 37,
+      "PARALLEL_SPECIFIC_REPLACEMENT": 11,
+      "OUTSIDE_FIRST_PARALLEL_CAPABILITY": 2
+    }
+  },
+  "checks": {
+    "json_csv_parse_and_requirement_case_mapping": true,
+    "unbound_pointer_owner_consumer_and_null_inventory": true,
+    "case_obligation_index_unique_ids_counts_and_scopes": true,
+    "producer_and_consumer_stages_have_no_future_dependency": true,
+    "new_result_field_stage_semantics_independently_reviewed": true,
+    "original_case_criteria_and_serial_obligation_identities_preserved": true,
+    "parallel_foundation_handling_complete_and_independent": true,
+    "registered_input_and_output_digests_match": true,
+    "legacy_v0303_sync_validator_passed": true,
+    "legacy_navigation_local_links_checked": 91,
+    "source_blob_identity_rechecks": 12,
+    "historical_bytes": {
+      "r11_snapshot": {
+        "file_count": 23,
+        "byte_identity_preserved": true
+      },
+      "original_main_package": {
+        "file_count": 192,
+        "byte_identity_preserved": true
+      }
+    },
+    "realtime_package_and_refresh_record_local_links_checked": 93,
+    "local_links_resolve": true
+  },
+  "checked_content_inputs": [
+    {
+      "path": "CyxiaOS_RT_ADR_R1_2.md",
+      "bytes": 14767,
+      "sha256": "538ccb629a79e654e6bbbf57895b2c0aaa96a46a439b0648f8a65ba7975c644d"
+    },
+    {
+      "path": "CyxiaOS_RT_Evidence_Plan_R1_2.json",
+      "bytes": 411180,
+      "sha256": "7e148a6609ffb6ffa0d7d67479b51a1bbc4646b959fe35c7e5dd69bd609c6467"
+    },
+    {
+      "path": "CyxiaOS_RT_Parallel_Contract_R1_2.md",
+      "bytes": 22005,
+      "sha256": "6c4ca8c247b8042bfb47e8e814811f85331b21591c0e548fc2fe0fd8b6be266c"
+    },
+    {
+      "path": "CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json",
+      "bytes": 84484,
+      "sha256": "ef458db385c5a1a40b1c020de92610215b0fda304d3dafac4bd2cc5a024835da"
+    },
+    {
+      "path": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "bytes": 37084,
+      "sha256": "154a6bf86803bb6f43a16c3695874857573c893abc0166e2fb1c249861f7bbaa"
+    },
+    {
+      "path": "CyxiaOS_RT_Verification_Matrix_R1_2.csv",
+      "bytes": 48404,
+      "sha256": "141eb6589aed1199cd73dff067c07e0a12d268dbfc6d622f5f7d186d5e1b1f35"
+    },
+    {
+      "path": "CyxiaOS_V0.30.3_Realtime_Design_R1_2_20261212.md",
+      "bytes": 70555,
+      "sha256": "f647979091d69225d8a26d4ed7e0a8c84cc2b2f7dde980fbb2391ad9758e1e44"
+    },
+    {
+      "path": "README.md",
+      "bytes": 3235,
+      "sha256": "5229b10ed0c26930d28a5d4e8b2315132815c4d72dc0bfabe9285a2891048323"
+    },
+    {
+      "path": "artifact_validation_inputs.json",
+      "bytes": 4079,
+      "sha256": "86048b0e86ac0e5b2dbf413f657471c9af40e4cc393c3651b64be59d5f6217fa"
+    },
+    {
+      "path": "design_review.md",
+      "bytes": 4160,
+      "sha256": "f9433ced7fd3135a129c4ee70e66a0243a399aa819d1a4d044dddc08416f8204"
+    },
+    {
+      "path": "revision_notes.md",
+      "bytes": 3996,
+      "sha256": "218bd14e773818f35f20ecf320eff8dc8515d76d4a15b8a33223f92ce4dc35ea"
+    },
+    {
+      "path": "source_evidence.json",
+      "bytes": 7318,
+      "sha256": "e2c2e43d6dcac7cdb355a00542b6fbe8ffbd03fbd6bc506c9755ab7a1698c854"
+    }
+  ],
+  "self_reference_exclusions": [
+    "artifact_validation.json",
+    "manifest.json",
+    "SHA256SUMS.txt"
+  ],
+  "focused_review_reference": "design_review.md",
+  "runtime_tests_executed": false,
+  "runtime_validation": "NOT_RUN",
+  "profile_activation": "NOT_ACTIVE",
+  "formal_gate_promotion": false,
+  "scope_limit": "Static consistency, references and artifact identities only. No product execution, model-check run, QEMU execution, hardware timing or real-time-support claim."
+}

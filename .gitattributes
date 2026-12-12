@@ -25,3 +25,7 @@ docs/design/v0.30.3-realtime/r1.1/*.md whitespace=-blank-at-eol
 docs/design/v0.30.3-realtime/r1.1/review_input_R1/*.md whitespace=-blank-at-eol
 docs/design/v0.30.3-realtime/r1.1/*.csv whitespace=cr-at-eol
 docs/design/v0.30.3-realtime/r1.1/review_input_R1/*.csv whitespace=cr-at-eol
+# Preserve reviewed R1.2 design text and CSV bytes.
+docs/design/v0.30.3-realtime/r1.2/** -text
+docs/design/v0.30.3-realtime/r1.2/*.md whitespace=-blank-at-eol
+docs/design/v0.30.3-realtime/r1.2/*.csv whitespace=cr-at-eol

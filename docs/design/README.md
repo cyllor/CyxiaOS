@@ -32,11 +32,11 @@ python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/
 
 SAD-00、F01/F02/F03/F04/F13/F15、总览及 ICD/TM/AVP/ACM 同步责任，Word 与完整合订同步。原方案与审计保留，文档响应属于 `STATIC_CLOSURE_CANDIDATE`，不把未运行风险登记为正式关闭。[专章索引](v0.30.3/05_浏览器移植/README.md) · [方案 0.2](v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [主包同步记录](../implementation/v0303-browser-port-integration.md)
 
-## V0.30.3 实时能力设计增补 R1.1
+## V0.30.3 实时能力设计增补 R1.2
 
-实时方案作为同级独立增补保存，完整保留已复核的 23 份文件及原 R1 输入。固定设计分析基线为 `b45cf85c8d79dab7247d9f9ac6194d29b5344e22`；20 项需求、50 个 case、134 项独立证据义务、77 个 UNBOUND 与主包原 199+8、LAC 和浏览器目录分别计数。六项设计修订已定点复核，产品运行仍为 `NOT_RUN`。
+当前实时方案为 R1.2：`SERIAL_V1` 的并行度 1 是基础配置边界，`PARALLEL_DAG_V1` 提供有界静态 DAG 的多核扩展合同。统一 F02 派发与 F12 账本，补充并行供给分析、子租约、待入核票据/运行集合停止、结果发布和跨配置过渡期。28 项需求、66 个 case 及独立证据义务分别记录；候选仍为 `Proposed / NOT_ACTIVE / NOT_RUN`。
 
-统一调度器内固定优先级、单作业并行度 1 的首版范围保持；在线切换、共享域和持续容量另有准入条件。原主包、Word、合订本及历史审计维持原字节身份，本增补的索引与清单独立登记。[增补入口](v0.30.3-realtime/README.md) · [方案 R1.1](v0.30.3-realtime/r1.1/CyxiaOS_V0.30.3_Realtime_Design_R1_20261212.md) · [复核与处置](v0.30.3-realtime/r1.1/CyxiaOS_RT_Reaudit_R1_1_20261212.md) · [同步与校验](../implementation/v0303-realtime-design-sync.md)
+原 R1.1 的 23 份文件和六项复核修订保持追溯。原源码分析输入 `b45cf85c8d79dab7247d9f9ac6194d29b5344e22` 与本次文档输入 `ea23e84021a18737b76373f2b07a4e683d9dab58` 分别登记；主包 Word、合订本、原 199+8 目录及历史审计维持原身份。[增补入口](v0.30.3-realtime/README.md) · [方案 R1.2](v0.30.3-realtime/r1.2/CyxiaOS_V0.30.3_Realtime_Design_R1_2_20261212.md) · [并行合同](v0.30.3-realtime/r1.2/CyxiaOS_RT_Parallel_Contract_R1_2.md) · [刷新与校验](../implementation/v0303-realtime-design-refresh-r12.md) · [R1.1 历史](v0.30.3-realtime/r1.1/README.md)
 
 ## V0.30.2 设计草案
 
