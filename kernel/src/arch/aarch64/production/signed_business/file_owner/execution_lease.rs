@@ -9,23 +9,16 @@
 
 use sha2::{Digest, Sha256};
 
-#[cfg(any(feature = "v0303-dynamic-runtime-trial", test))]
-pub(super) const SLOTS: usize = if cfg!(feature = "v0303-browser-image-trial") {
-    8
-} else if cfg!(feature = "v0303-browser-runtime-trial") {
-    6
-} else {
-    3
-};
-#[cfg(not(any(feature = "v0303-dynamic-runtime-trial", test)))]
-const SLOTS: usize = 0;
-// 416 is the smallest 32-byte multiple that finishes a 4 KiB page in ten
-// receipts and still fits the existing IPC frame with its work header.
-pub(super) const READ_BYTES: usize = if cfg!(feature = "v0303-browser-image-trial") {
-    416
-} else {
-    256
-};
+// The FILE owner must size signed browser input from the same profile
+// that authenticates the bundle. Legacy FILE-only builds have no SDK.
+#[cfg(feature = "v0303-browser-runtime-trial")]
+pub(super) const SLOTS: usize = cyxia_kernel_core::security::dynamic_runtime::ACTIVE_OBJECTS;
+#[cfg(feature = "v0303-browser-runtime-trial")]
+pub(super) const READ_BYTES: usize = cyxia_kernel_core::security::dynamic_runtime::ACTIVE_READ_BYTES as usize;
+#[cfg(not(feature = "v0303-browser-runtime-trial"))]
+pub(super) const SLOTS: usize = if cfg!(any(feature = "v0303-dynamic-runtime-trial", test)) { 3 } else { 0 };
+#[cfg(not(feature = "v0303-browser-runtime-trial"))]
+pub(super) const READ_BYTES: usize = 256;
 #[cfg(feature = "v0303-segmented-runtime-trial")]
 use cyxia_kernel_core::security::dynamic_runtime::MAX_SEGMENTED_BYTES as MAX_CONTAINER_BYTES;
 #[cfg(not(feature = "v0303-segmented-runtime-trial"))]

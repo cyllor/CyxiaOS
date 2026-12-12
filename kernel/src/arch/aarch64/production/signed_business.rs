@@ -1827,8 +1827,19 @@ pub(crate) fn worker(slot: usize) -> ! {
                         grant
                     }
                 });
+                // A full-image leaf scan or BBM preparation must fit before
+                // the task-service exit margin. Do not start that owner in a
+                // residual slice. Return the unstarted grant through the
+                // scheduler so time and context stay in the original window.
+                let short_grant = dispatch.is_some_and(|grant| {
+                    #[cfg(all(cyxia_business_task_services, feature = "v0303-browser-image-trial"))]
+                    if slot == GROUP_CPU && grant.thread == thread {
+                        return grant.reserved_ns < MAX_SLICE_NS;
+                    }
+                    grant.reserved_ns <= exit_margin
+                });
                 if let Some(grant) = dispatch
-                    && grant.reserved_ns <= exit_margin
+                    && short_grant
                 {
                     rejected_sequence = grant.sequence;
                     #[cfg(feature = "v0303-dynamic-runtime-trial")]

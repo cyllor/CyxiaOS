@@ -1,4 +1,16 @@
 #![allow(dead_code, unused_imports)]
+// Standalone FILE test supplies the independently expected signed bounds.
+// The kernel build links the actual verified runtime profile.
+#[cfg(feature = "v0303-browser-image-trial")]
+extern crate self as cyxia_kernel_core;
+#[cfg(feature = "v0303-browser-image-trial")]
+mod security {
+    pub mod dynamic_runtime {
+        pub const ACTIVE_OBJECTS: usize = 8;
+        pub const ACTIVE_READ_BYTES: u32 = 416;
+    }
+}
+
 // Cost seam only: all hash values and incremental verification still use the
 // real sha2 implementation. Only one-shot digest invocations are counted.
 mod counted_sha2 {

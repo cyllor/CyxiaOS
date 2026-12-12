@@ -123,6 +123,34 @@ TESTS = r'''
         }
 
         #[test]
+        fn jit_tombstone_final_gc_can_close_only_its_own_lazy_tail() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let empty = jit::Ticket::default();
+            let page = PAGE as u64;
+            let ticket = jit_many_ticket(&mut v, jit_request(1, jit::Command::BeginWrite, empty, 0, 0));
+            let base = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 2, Protection::ReadWrite, false)));
+            let other = complete(v.linux_vm(SPACE, 123, 2, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert_eq!(other, base + 2 * page);
+            tombstone_map_page(&mut v, base);
+            jit_many_ticket(&mut v, jit_request(2, jit::Command::RegisterObject, ticket, base, 64));
+            jit_many_ticket(&mut v, jit_request(3, jit::Command::EndWrite, ticket, 0, 0));
+            jit_many_ticket(&mut v, jit_request(4, jit::Command::RetireObject, empty, base, 64));
+            assert!(v.jit_tombstone_covers(base, page));
+            assert!(!v.jit_tombstone_covers(base, 2 * page));
+            for (start, len) in [(base, 3 * page), (other, page)] {
+                let invalid = jit_request(5, jit::Command::RetireRange, empty, start, len);
+                assert_eq!(v.jit(SPACE, 123, invalid), Err(Errno::Stale));
+            }
+            let gc = jit_request(6, jit::Command::RetireRange, empty, base, 2 * page);
+            jit_many_ticket(&mut v, gc);
+            jit_many_ticket(&mut v, gc);
+            assert!(v.jit_tombstone_covers(base, 2 * page));
+            assert!(!v.jit_tombstone_covers(other, page));
+            assert!(!v.fault(SPACE, &current_fault(&v, base + page, true)));
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 1));
+        }
+
+        #[test]
         fn jit_tombstone_v8_whole_page_gc_after_individual_objects() {
             let count = MAX_PAGES + 1;
             let (mut v, address, _, next) = jit_many_pages(count);
@@ -363,7 +391,7 @@ class NativeJitTombstoneTests(unittest.TestCase):
                           "v0303-browser-capacity-trial"),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("11 passed", result.stdout)
+        self.assertIn("12 passed", result.stdout)
 
     def test_negative_control_mapping_without_a_leaf_is_not_a_ready_jit_page(self):
         actual = retirement_source()

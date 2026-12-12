@@ -1025,7 +1025,6 @@ impl Vm<'_> {
             objects += 1;
             generation = generation.max(object.generation);
         }
-        if objects == 0 { return Err(Errno::Stale); }
         // V8 can unregister individual allocations before UnregisterJitPage.
         // A containing range may subsume their page guards. Never split a
         // guard or consume it until every live page has finished retirement.
@@ -1039,6 +1038,23 @@ impl Vm<'_> {
             }
             generation = generation.max(old.generation);
             covered = Some(index);
+        }
+        if objects == 0 {
+            // The last registered allocation may have gone before V8 drops
+            // the page. Only seal untouched holes in that same reservation.
+            // A guard is never authority to free an unregistered live frame
+            // or to consume a neighbouring reservation.
+            if covered.is_none() { return Err(Errno::Stale); }
+            let page = (start - self.header.base) / PAGE as u64;
+            let (slot, region) = self.regions.iter().enumerate()
+                .find_map(|(i, r)| r.filter(|r| r.owns(page)).map(|r| (i, r)))
+                .ok_or(Errno::Stale)?;
+            let offset = (page - region.start()) * PAGE as u64;
+            let range = region.range(offset, length / PAGE as u64, PAGE as u64)
+                .map_err(|_| Errno::Stale)?;
+            if self.regions.backing(slot).is_some()
+                || self.states.iter().any(|(owner, at, _)| owner == slot && range.contains(&at))
+            { return Err(Errno::Stale); }
         }
         let tombstone_slot = covered.or_else(|| self.header.jit.tombstones.iter().position(Option::is_none))
             .ok_or(Errno::Capacity)?;

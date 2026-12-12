@@ -50,13 +50,15 @@ def source(historical=False):
     return code
 
 
-def execute(historical=False, selected=()):
+def execute(historical=False, selected=(), image=False):
     with tempfile.TemporaryDirectory(prefix="cyx-worker-dispatch-") as temporary:
         directory = Path(temporary)
         code, binary = directory / "worker.rs", directory / "worker"
         code.write_text(source(historical))
         built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                                 "--cfg", 'feature="v0303-dynamic-runtime-trial"',
+                                *(["--cfg", 'feature="v0303-browser-image-trial"',
+                                   "--cfg", "cyxia_business_task_services"] if image else []),
                                 str(code), "-o", str(binary)], text=True, capture_output=True, timeout=60)
         if built.returncode:
             raise AssertionError(built.stdout + built.stderr)
@@ -69,6 +71,12 @@ class SignedWorkerDispatchTests(unittest.TestCase):
         result = execute()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         print(result.stdout)
+
+    def test_large_image_requires_a_complete_slice_only_for_the_owner(self):
+        for image in (False, True):
+            result = execute(selected=("residual_dispatch",), image=image)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("1 passed", result.stdout)
 
     def test_historical_busy_retirement_control(self):
         result = execute(historical=True, selected=("busy_keeps_receipt_then_legally_dispatches",))
@@ -118,7 +126,7 @@ fn native_settle(scheduler:&mut Scheduler,dispatch:Dispatch,cost:u64,finished:u6
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]enum Route{Retry,Retire,Granted(Dispatch)}
 static DROPPED:AtomicU64=AtomicU64::new(0);
 struct Permit;impl Drop for Permit{fn drop(&mut self){DROPPED.fetch_add(1,Ordering::AcqRel);}}
-fn retire(_:usize,_:ObjectKey,_:*mut (),_:&mut ())->!{
+fn retire(_:usize,_:ObjectKey,_:*mut (),_:&mut (),#[cfg(cyxia_business_task_services)] _:&mut ())->!{
  assert_eq!(DROPPED.load(Ordering::Acquire),1);std::panic::panic_any(Route::Retire)
 }
 fn poll_later()->!{assert_eq!(DROPPED.load(Ordering::Acquire),1);std::panic::panic_any(Route::Retry)}
@@ -127,7 +135,8 @@ fn route(dispatched:Option<Result<Option<Dispatch>,Error>>)->Route{
  let result=std::panic::catch_unwind(||{
   let slot=2;let thread=key(258);let storage=core::ptr::null_mut();let context=&mut ();let permit=Permit;
   loop{
-   // ACTUAL_ROUTE
+   #[cfg(cyxia_business_task_services)] let mut group=();
+  // ACTUAL_ROUTE
    drop(permit);return Route::Granted(dispatch);
   }
  });
@@ -170,6 +179,28 @@ mod file_worker_observation {
  assert_eq!(route(Some(Ok(Some(next)))),Route::Granted(next));assert_eq!(s.active(2),Some(next));
  s.settle_dispatch(next,80_000,RunState::Runnable,CPU_ACCOUNTING_WINDOW_NS+100_003,true).unwrap();
  assert_eq!(s.stats().dispatches,2);assert_eq!(s.stats().overruns,0);assert_eq!(s.stats().actual_ns,180_000);
+}
+#[test]fn residual_dispatch_retains_the_original_account_and_resumes_next_window(){
+ for actor in [258,259] {
+  let mut s=Scheduler::new();let group=key(0x2000);s.register_group(group).unwrap();
+  let thread=key(actor);
+  s.admit(ThreadSpec{key:thread,group,cpu:2,allowed_mask:4,minimum_ns:0,
+      budget_ns:MAX_SLICE_NS+702_948},placement(),1).unwrap();
+  let first=native_dispatch(&mut s,100,101,500_000).unwrap().unwrap();
+  s.settle_dispatch(first,MAX_SLICE_NS,RunState::Runnable,MAX_SLICE_NS+100,true).unwrap();
+  let tail=native_dispatch(&mut s,MAX_SLICE_NS+101,MAX_SLICE_NS+102,500_000).unwrap();
+  if cfg!(feature="v0303-browser-image-trial") && actor==258 {
+   assert_eq!(tail,None);
+   assert_eq!(s.active(2),None);
+   assert_eq!(s.cpu_spent_ns(2),Ok(MAX_SLICE_NS));
+  }else{
+   let grant=tail.unwrap();assert_eq!(grant.reserved_ns,702_948);
+   s.cancel_unstarted(grant,MAX_SLICE_NS+103).unwrap();
+  }
+  let next=native_dispatch(&mut s,CPU_ACCOUNTING_WINDOW_NS+1,CPU_ACCOUNTING_WINDOW_NS+2,500_000).unwrap().unwrap();
+  assert_eq!((next.thread,next.reserved_ns),(thread,MAX_SLICE_NS));
+  assert_eq!(s.stats().overruns,0);
+ }
 }
 #[test]fn every_other_error_still_retires_after_dropping_permit(){
  for error in [Error::Format,Error::Auth,Error::Schema,Error::Stale,Error::Capacity,Error::Budget,
