@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "scope": "HOST_AND_AARCH64_CHECK_ONLY",
+  "guest_execution": false,
+  "production_acceptance": false,
+  "host_python_tests": 130,
+  "host_exit": 0,
+  "aarch64_check_exit": 0,
+  "pre_validation_head": "df6886916b55476f9afad0c7505c511112109855",
+  "tracked_changes_during_validation": true,
+  "source_identity_note": "Hashes identify the tested production changes, current source bindings and new regression sources; no native runtime claim is made for this working-tree check. Full native CI must bind its own committed tree, signed inputs and run.",
+  "files": [
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+      "sha256": "6f0aa77aca0e4fe0dd833de4014453d7695d76b6879a344b17b8397c9f928a77"
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+      "sha256": "883d16e528a3cbdf9afd2796eca95530a9a82de8380a757f23a5e48405aae5d4"
+    },
+    {
+      "path": "tests/host/test_native_dynamic_read_submit.py",
+      "sha256": "60cdcb88639ac42e14ed409757f0abc3414f08e5421792ffa1c601cee25f3adb"
+    },
+    {
+      "path": "tests/host/test_signed_runtime_recovery.py",
+      "sha256": "2534463abffcccd0da5ee64c176c5c136c1847606291b0b7a85e0a154ec2598a"
+    },
+    {
+      "path": "ports/chromium/sandbox_profiles.json",
+      "sha256": "9a5ef57f114deb2320bb1eb268506b3e712bd4a2d17e4c9364c57569fb558667"
+    },
+    {
+      "path": "ports/chromium/upstream.lock.json",
+      "sha256": "e5a17fa4e05b0507b3f7e6cccc72e523e014598c5aa025624bc2603016984893"
+    },
+    {
+      "path": "ports/chromium/profile_binding_candidates.json",
+      "sha256": "a3019a622d5432e23b4efd3855166cedb596829fe2f2d99b69d292706ffb9b18"
+    }
+  ],
+  "logs": [
+    {
+      "path": "runtime-overlap-host.log",
+      "sha256": "723148010187745e3c4a59d66f0b6615ba2c32ac08e3361b72e7f2fa70dc3ed5",
+      "bytes": 31266
+    },
+    {
+      "path": "runtime-overlap-aarch64.log",
+      "sha256": "80024807cd4aecfc10b2ecee8c789367750db8ffdf984f24db1a1304983bbb86",
+      "bytes": 28403
+    },
+    {
+      "path": "runtime-recovery-red.log",
+      "sha256": "b4694b8cf904951a3683a13dfbbeb79a1be95769e3474e899da6d96a97d13a87",
+      "bytes": 859
+    }
+  ]
+}

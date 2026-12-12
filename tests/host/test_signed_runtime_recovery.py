@@ -1,0 +1,283 @@
+"""Exercise runtime FILE admission using the actual ledger and native helpers.
+
+The clock seam supplies CPU/wall observations; it does not predict native
+timing. Production RecoveryBatches executes admission, partial settlement,
+full refills and failures. The driver custody test executes drive_metered
+with an inert device so an exhausted meter cannot become a normal Busy yield.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+from tests.host.test_signed_recovery_admission import source_program as full_admission_source
+from tests.host.test_signed_startup_wait import function
+
+
+ROOT = Path(os.environ.get("CYXIA_TEST_ROOT", Path(__file__).resolve().parents[2]))
+
+
+def source_program():
+    resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
+    scratch = (ROOT / "kernel/src/arch/aarch64/scratch_blk.rs").read_text()
+    # Reuse the existing harness's real ledger declarations, not its clock
+    # seam or cases. The native full-grant admission remains in this harness.
+    ledger = full_admission_source().split(
+        "#[derive(Clone,Copy,Debug,PartialEq,Eq)] struct Sample", 1)[0]
+    constants = [re.search(r"const " + name + r":.*?;", resident, re.S)[0]
+                 for name in ("STARTUP_OPERATION_MARGIN_NS", "FILE_RECOVERY_RETRY_NS")]
+    methods = "\n".join(function(resident, signature) for signature in
+                        ("fn reserve_recovery(", "fn try_reserve_runtime_recovery("))
+    native = "\n".join(function(resident, signature) for signature in
+                       ("fn next_boundary(", "struct RecoveryBatches<'a>",
+                        "impl<'a> RecoveryBatches<'a>", "struct RecoverySchedule {",
+                        "impl RecoverySchedule {"))
+    return (ledger + "\n".join(constants) + SEAM.replace("// BUDGET_METHODS", methods)
+            + native + DEVICE + function(scratch, "fn drive_metered(") + CASES)
+
+
+SEAM = r'''
+#[derive(Clone,Copy,Debug,PartialEq,Eq)] struct Sample { wall:u64, cpu_tick:u64 }
+#[derive(Debug,PartialEq,Eq)] enum Fault {
+    Operation(Error), Coordination(u64), Budget(u64,u64), Deadline,
+}
+impl From<Error> for Fault { fn from(e:Error)->Self { Self::Operation(e) } }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)] enum SvcError { Busy, Unknown }
+type SecurityError=SvcError;
+thread_local! { static CLOCK:std::cell::Cell<Sample>=const {
+    std::cell::Cell::new(Sample{wall:1,cpu_tick:1})
+}; }
+fn clock()->Sample { CLOCK.with(|c|c.get()) }
+fn advance(wall:u64,cpu:u64) { CLOCK.with(|c| {
+    let s=c.get();c.set(Sample{wall:s.wall+wall,cpu_tick:s.cpu_tick+cpu});
+}); }
+fn now_ns()->u64 { clock().wall }
+mod timer {
+    pub fn cpu_ticks()->u64 { super::clock().cpu_tick }
+    pub fn cpu_ns(ticks:u64)->u64 {ticks}
+}
+mod cpu { pub fn slot()->usize {0} }
+struct CountedLedger { inner:Cpu0BudgetLedger, attempts:usize }
+impl core::ops::Deref for CountedLedger {
+    type Target=Cpu0BudgetLedger;
+    fn deref(&self)->&Self::Target {&self.inner}
+}
+impl CountedLedger {
+    fn reserve_kernel_with_wall(&mut self,cpu:usize,class:Class,amount:u64,wall:u64,now:u64)->Result<Turn,Error> {
+        self.attempts+=1;
+        self.inner.reserve_kernel_with_wall(cpu,class,amount,wall,now)
+    }
+}
+struct Budget {
+    ledger:CountedLedger, continuous:Option<()>, cursor:Sample,
+    gap_costs:std::collections::VecDeque<u64>, waits:Vec<u64>,
+    settled:Vec<(Turn,Sample,u64)>,
+}
+impl Budget {
+    fn seeded(spent:u64)->Self {
+        let mut inner=Cpu0BudgetLedger::new();let mut now=1;
+        inner.start_continuous(0,now,||Ok(())).unwrap();
+        if spent!=0 {
+            let grant=inner.reserve_kernel_with_wall(0,Class::Recovery,RECOVERY_NS,MAX_WALL_NS,now).unwrap();
+            now+=spent;
+            inner.settle(0,grant,spent,now).unwrap();
+        }
+        let cursor=Sample{wall:now,cpu_tick:now};CLOCK.with(|c|c.set(cursor));
+        Self{ledger:CountedLedger{inner,attempts:0},continuous:Some(()),cursor,
+             gap_costs:Default::default(),waits:Vec::new(),settled:Vec::new()}
+    }
+    fn sample_gap(&mut self)->Result<Sample,Fault> {
+        let cpu=self.gap_costs.pop_front().unwrap_or(0);advance(cpu,cpu);
+        let end=clock();
+        let elapsed=end.cpu_tick.checked_sub(self.cursor.cpu_tick).ok_or(Error::Clock)?;
+        let receipt=self.ledger.inner.account_coordination_gap(0,self.cursor.wall,end.wall,elapsed)?;
+        self.cursor=end;
+        if receipt.overrun {return Err(Fault::Coordination(receipt.actual_ns));}
+        Ok(end)
+    }
+    fn idle_until(&mut self,deadline:u64)->Result<(),Fault> {
+        self.sample_gap()?;
+        self.waits.push(deadline);
+        CLOCK.with(|c|c.set(Sample{wall:deadline,..c.get()}));
+        self.sample_gap()?;
+        Ok(())
+    }
+    fn settle(&mut self,grant:Turn,start:Sample,_returned:u64)->Result<u64,Fault> {
+        let end=clock();let actual=end.cpu_tick.checked_sub(start.cpu_tick).ok_or(Error::Clock)?;
+        let receipt=self.ledger.inner.settle(0,grant,actual,end.wall)?;
+        self.cursor=end;self.settled.push((grant,start,actual));
+        if actual>grant.reserved_ns() {return Err(Fault::Budget(actual,grant.reserved_ns()));}
+        if receipt.overrun || receipt.crossed_window {return Err(Fault::Deadline);}
+        Ok(actual)
+    }
+    // BUDGET_METHODS
+}
+'''
+
+
+DEVICE = r'''
+#[derive(Default)] struct ScratchBlock { fenced:bool, retained:bool, finished:usize }
+impl ScratchBlock { fn fence_for_recovery(&mut self) {self.fenced=true;} }
+fn retain_for_recovery(device:&mut ScratchBlock) {device.retained=true;}
+fn finish_io(device:&mut ScratchBlock,result:Result<(),SecurityError>,
+             _checkpoint:&mut dyn FnMut()->Result<(),SecurityError>)->Result<(),SecurityError> {
+    device.finished+=1;result
+}
+mod budget_observation {
+    pub fn enter() {}
+    pub fn checkpoint_enter(_:()) {}
+    pub fn checkpoint_exit(_:(),_:Option<super::SecurityError>) {}
+    pub fn leave(_:()) {}
+}
+'''
+
+
+CASES = r'''
+#[test] fn remaining_credit_is_reserved_without_waiting_and_keeps_original_sample() {
+    let mut b=Budget::seeded(2_000_000);let original=clock();
+    let mut work=RecoveryBatches::try_runtime(&mut b,0).unwrap().unwrap();
+    let (start,grant)=work.active.unwrap();assert_eq!(start,original);
+    assert_eq!(grant.reserved_ns(),6_000_000);
+    advance(500_000,500_000);work.checkpoint().unwrap();
+    advance(250_000,250_000);assert_eq!(work.finish(),Ok((1,750_000)));
+    assert_eq!(b.ledger.attempts,1);assert!(b.waits.is_empty());
+    assert_eq!(b.ledger.spent(Class::Recovery),2_750_000);
+    assert_eq!(b.settled[0].1,original);
+}
+#[test] fn insufficient_or_negative_credit_refuses_before_media_and_never_idles() {
+    for spent in [4_000_001,6_000_000,7_999_999,8_000_000,8_000_001] {
+        let mut b=Budget::seeded(spent);let mut calls=0;
+        if let Some(work)=RecoveryBatches::try_runtime(&mut b,0).unwrap() {
+            calls+=1;work.finish().unwrap();
+        }
+        assert_eq!(calls,0);assert_eq!(b.ledger.attempts,0);assert!(b.waits.is_empty());
+        assert_eq!(b.ledger.lifetime_spent(Class::Recovery),spent);
+    }
+}
+#[test] fn exact_two_margin_floor_retains_checkpoint_headroom() {
+    let mut b=Budget::seeded(4_000_000);
+    let mut work=RecoveryBatches::try_runtime(&mut b,0).unwrap().unwrap();
+    assert_eq!(work.active.unwrap().1.reserved_ns(),4_000_000);
+    advance(1_999_999,1_999_999);work.checkpoint().unwrap();
+    assert_eq!(work.finish(),Ok((1,1_999_999)));assert!(b.waits.is_empty());
+}
+#[test] fn accepted_partial_batch_uses_original_paid_full_refill() {
+    let mut b=Budget::seeded(2_000_000);
+    let mut work=RecoveryBatches::try_runtime(&mut b,0).unwrap().unwrap();
+    advance(4_200_000,4_200_000);work.checkpoint().unwrap();
+    assert_eq!(work.active.unwrap().1.reserved_ns(),RECOVERY_NS);
+    assert_eq!(work.active.unwrap().0.wall,WINDOW_NS);
+    advance(750_000,750_000);assert_eq!(work.finish(),Ok((2,4_950_000)));
+    assert_eq!(b.waits,vec![WINDOW_NS]);assert_eq!(b.ledger.attempts,2);
+    assert_eq!(b.settled[0].0.reserved_ns(),6_000_000);
+    assert_eq!(b.settled[0].2,4_200_000);
+    assert_eq!(b.ledger.spent(Class::Recovery),750_000);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),6_950_000);
+}
+#[test] fn wall_headroom_and_sample_crossing_refuse_the_new_window() {
+    let mut b=Budget::seeded(0);advance(WINDOW_NS-40_000_001,0);
+    assert_eq!(b.try_reserve_runtime_recovery(0),Ok(None));
+    assert_eq!(b.ledger.attempts,0);assert!(b.waits.is_empty());
+    let mut b=Budget::seeded(0);advance(WINDOW_NS-2,0);b.gap_costs.push_back(2);
+    assert_eq!(b.try_reserve_runtime_recovery(0),Ok(None));
+    assert_eq!(b.ledger.attempts,0);assert!(b.waits.is_empty());
+    assert_eq!(b.ledger.aligned_window(),Some(1));
+    assert_eq!(b.ledger.lifetime_spent(Class::Coordination),2);
+}
+#[test] fn old_window_debits_do_not_hide_new_credit_after_roles_are_served() {
+    let mut b=Budget::seeded(8_000_000);advance(WINDOW_NS-now_ns()+1,0);
+    let (start,grant)=b.try_reserve_runtime_recovery(1).unwrap().unwrap();
+    assert_eq!(start.wall,WINDOW_NS+1);assert_eq!(grant.reserved_ns(),RECOVERY_NS);
+    advance(1,1);b.settle(grant,start,0).unwrap();
+}
+#[test] fn early_file_return_still_settles_the_initial_grant() {
+    let mut b=Budget::seeded(2_000_000);
+    let work=RecoveryBatches::try_runtime(&mut b,0).unwrap().unwrap();
+    advance(123,123);assert_eq!(work.finish(),Ok((1,123)));
+    assert_eq!(b.ledger.spent(Class::Recovery),2_000_123);
+    assert!(b.ledger.inner.active.is_none());
+}
+#[test] fn coordination_overrun_is_charged_and_propagated_before_media() {
+    let mut b=Budget::seeded(2_000_000);b.gap_costs.push_back(2_082_767);
+    assert_eq!(b.try_reserve_runtime_recovery(0),Err(Fault::Coordination(2_082_767)));
+    assert_eq!(b.ledger.spent(Class::Coordination),2_082_767);
+    assert_eq!(b.ledger.attempts,0);assert!(b.waits.is_empty());
+    assert!(b.ledger.ordinary_closed());
+}
+#[test] fn clock_and_live_grant_errors_are_not_normalized_to_no_credit() {
+    let mut b=Budget::seeded(0);CLOCK.with(|c|c.set(Sample{wall:0,cpu_tick:1}));
+    assert_eq!(b.try_reserve_runtime_recovery(0),Err(Fault::Operation(Error::Clock)));
+    let mut b=Budget::seeded(0);let _=b.reserve_recovery().unwrap();
+    assert_eq!(b.try_reserve_runtime_recovery(0),Err(Fault::Operation(Error::Busy)));
+}
+#[test] fn in_flight_overrun_keeps_unknown_fence_custody_and_actual_debit() {
+    let mut b=Budget::seeded(2_000_000);
+    let mut work=RecoveryBatches::try_runtime(&mut b,0).unwrap().unwrap();
+    advance(6_000_001,6_000_001);
+    let mut device=ScratchBlock::default();
+    let result=drive_metered(&mut device,&mut||work.checkpoint(),|_,checkpoint|checkpoint());
+    assert_eq!(result,Err(SvcError::Unknown));assert_ne!(result,Err(SvcError::Busy));
+    assert!(device.fenced&&device.retained);assert_eq!(device.finished,0);
+    assert_eq!(work.finish(),Err(Fault::Budget(6_000_001,6_000_000)));
+    assert_eq!(b.ledger.spent(Class::Recovery),8_000_001);
+    assert!(b.ledger.ordinary_closed());assert!(b.waits.is_empty());
+}
+#[test] fn extra_crossing_defers_recovery_election_but_not_role_first_turns() {
+    let mut schedule=RecoverySchedule::new(0);let next_role_window=1;
+    schedule.roles_completed(0);schedule.attempt_extra(0);
+    schedule.extra_completed(1,750_000);
+    assert!(!schedule.election_due(1));assert!(1>=next_role_window);
+    assert!(!schedule.extra_eligible(WINDOW_NS+1,2,7_250_000,false));
+    assert!(schedule.election_due(2));
+    // A later wall sample alone cannot spend an uncharged window.
+    let mut schedule=RecoverySchedule::new(0);schedule.roles_completed(0);
+    schedule.attempt_extra(0);schedule.extra_completed(1,0);
+    assert!(schedule.election_due(1));
+}
+#[test] fn competition_roles_wall_and_one_attempt_bound_extra_work() {
+    let mut s=RecoverySchedule::new(0);let now=20_000_000;
+    assert!(!s.extra_eligible(now,0,RECOVERY_NS,false));
+    s.roles_completed(0);
+    assert!(s.extra_eligible(now,1,6_000_000,false));
+    assert!(!s.extra_eligible(now,1,6_000_000,true));
+    assert!(!s.extra_eligible(now,1,3_999_999,false));
+    assert!(!s.extra_eligible(50_000_001,1,6_000_000,false));
+    s.attempt_extra(0);assert!(!s.extra_eligible(now,1,6_000_000,false));
+    assert!(!s.extra_eligible(WINDOW_NS+1,1,RECOVERY_NS,false));
+    assert!(s.extra_eligible(WINDOW_NS+1,2,RECOVERY_NS,false));
+}
+#[test] fn missing_job_polls_advance_and_stop_at_the_original_wall_margin() {
+    let mut s=RecoverySchedule::new(0);s.roles_completed(0);
+    let mut now=1;let mut polls=0;
+    while s.extra_eligible(now,1,6_000_000,false) {
+        s.poll_again(now).unwrap();assert!(s.next_poll_ns>now);
+        now=s.next_poll_ns;polls+=1;
+    }
+    assert_eq!(polls,25);assert!(!s.election_due(0));
+    assert_eq!(s.extra_after,0,"observing no queued command is not an admission attempt");
+}
+'''
+
+
+class SignedRuntimeRecoveryTests(unittest.TestCase):
+    def test_native_admission_refill_scheduling_and_custody(self):
+        with tempfile.TemporaryDirectory(prefix="cyx-runtime-recovery-") as temporary:
+            directory = Path(temporary)
+            source, binary = directory / "runtime.rs", directory / "runtime"
+            source.write_text(source_program())
+            built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "-O",
+                                    "--cfg", "cyxia_file_read_client",
+                                    "--cfg", 'feature="v0303-dynamic-runtime-trial"',
+                                    "--test", str(source), "-o", str(binary)],
+                                   text=True, capture_output=True, timeout=60)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            ran = subprocess.run([str(binary), "--nocapture"], text=True,
+                                 capture_output=True, timeout=20)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            print(ran.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

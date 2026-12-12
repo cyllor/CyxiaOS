@@ -44,3 +44,10 @@ FILE 字段是可能跨回合的非权威快照，计数及累计字节仅说明
 
 
 [本地 R5/R6 捕获包](local-r5-r6-captures.tar.gz) 与[索引](local-r5-r6-index.json)保留两次启动阶段 FAIL，以及对应的原始观察和构建回执。两次均未初始化动态入口；R6 来自 d16 基线加格式化前的预取候选，索引只记录实际已有的源码摘要，不伪造完整源码快照，也不重标为后续提交。原 ELF 及大输入未收入小捕获包。
+
+
+## 687dea37：ld.so 已进入，120 秒内未完成 libc 映射
+
+[run 48922484601](https://github.com/cyllor/CyxiaOS/actions/runs/48922484601) 的原结论为 **FAIL**。`first_pc == loader_entry == 0x200201b280`，dynamic phase 2，原始 loader 正在执行 libc `mmap`，stdout 仍为空且资源未退休。[捕获包](ci-687dea3-captures.tar.gz)与[索引](ci-687dea3-index.json)保留 26 个原始小文件，逐字节匹配 artifact `16593934092`；没有重新执行 Guest，也未改变原判据。mapped mask 7 只表明三个对象各有映射，不能把当时的 181 次 page map 解释为完整 libc 已装完。
+
+[调度修复输入失败包](scheduling-input-failures-20261212.tar.gz)及[索引](scheduling-input-failures-20261212-index.json)另存 5b3e8d8 的 CPU2 D01 超额、本地基线/组合候选启动失败与相关 host 验证。687 的 loader 进展没有覆盖或撤销这些失败。

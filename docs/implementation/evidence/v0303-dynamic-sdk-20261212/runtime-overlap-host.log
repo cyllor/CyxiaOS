@@ -1,0 +1,318 @@
+test_cpu2_linux_file_grant_has_its_own_wire_domain_and_exact_identity (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_cpu2_linux_file_grant_has_its_own_wire_domain_and_exact_identity) ... ok
+test_digest_and_signed_manifest_do_not_authorize_changed_container (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_digest_and_signed_manifest_do_not_authorize_changed_container) ... ok
+test_file_custody_capture_is_optional_and_cannot_change_the_verdict (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_file_custody_capture_is_optional_and_cannot_change_the_verdict) ... ok
+test_file_custody_decoder_preserves_bounded_non_authoritative_progress (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_file_custody_decoder_preserves_bounded_non_authoritative_progress) ... ok
+test_manifest_cannot_substitute_another_signed_bootstrap (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_manifest_cannot_substitute_another_signed_bootstrap) ... ok
+test_manifest_has_exact_offsets_paths_and_finite_geometry (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_manifest_has_exact_offsets_paths_and_finite_geometry) ... ok
+test_manifest_rejects_unknown_path_overlap_overscope_and_unbound (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_manifest_rejects_unknown_path_overlap_overscope_and_unbound) ... ok
+test_oracle_requires_real_output_interpreter_and_full_retirement (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_oracle_requires_real_output_interpreter_and_full_retirement) ... ok
+test_public_signature_binds_policy_and_raw_manifest (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_public_signature_binds_policy_and_raw_manifest) ... ok
+test_raw_report_requires_captured_bytes_exact_extents_and_retired_root (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_raw_report_requires_captured_bytes_exact_extents_and_retired_root) ... ok
+test_seed_serialization_is_finite_read_only_and_refuses_existing_objects (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_seed_serialization_is_finite_read_only_and_refuses_existing_objects) ... ok
+test_untrusted_materialization_cannot_create_signed_outputs (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_untrusted_materialization_cannot_create_signed_outputs) ... ok
+test_current_cargo_artifact_and_dynamic_feature_are_both_required (tests.host.test_native_dynamic_sdk_ci.DynamicBuildIdentityTests.test_current_cargo_artifact_and_dynamic_feature_are_both_required) ... ok
+test_failed_actual_launch_stays_executed_and_preserves_observations (tests.host.test_native_dynamic_sdk_ci.DynamicFailureRetentionTests.test_failed_actual_launch_stays_executed_and_preserves_observations) ... ok
+test_stale_checkout_and_existing_target_refuse_before_tools_or_guest (tests.host.test_native_dynamic_sdk_ci.DynamicFailureRetentionTests.test_stale_checkout_and_existing_target_refuse_before_tools_or_guest) ... ok
+test_timeout_stops_a_term_ignoring_descendant_before_return (tests.host.test_native_dynamic_sdk_ci.DynamicFailureRetentionTests.test_timeout_stops_a_term_ignoring_descendant_before_return) ... ok
+test_foreign_inputs_builds_and_incomplete_execution_cannot_pass (tests.host.test_native_dynamic_sdk_ci.DynamicRunIdentityTests.test_foreign_inputs_builds_and_incomplete_execution_cannot_pass) ... ok
+test_recheck_is_not_execution_and_terminal_failure_cannot_be_erased (tests.host.test_native_dynamic_sdk_ci.DynamicRunIdentityTests.test_recheck_is_not_execution_and_terminal_failure_cannot_be_erased) ... ok
+test_absent_profile_adds_no_block_observation_or_error (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_absent_profile_adds_no_block_observation_or_error) ... ok
+test_bounded_zero_read_accepts_eight_parts_only_at_read_transfer_boundaries (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_bounded_zero_read_accepts_eight_parts_only_at_read_transfer_boundaries) ... ok
+test_explicit_drain_boundaries_are_not_poll_ordinals_or_publication_proof (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_explicit_drain_boundaries_are_not_poll_ordinals_or_publication_proof) ... ok
+test_malformed_record_retains_raw_hash_and_original_terminal_failure (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_malformed_record_retains_raw_hash_and_original_terminal_failure) ... ok
+test_missing_prior_return_and_uncertain_clocks_never_become_zero_cost (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_missing_prior_return_and_uncertain_clocks_never_become_zero_cost) ... ok
+test_partial_sequence_invalid_domain_and_extent_are_diagnostic_errors (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_partial_sequence_invalid_domain_and_extent_are_diagnostic_errors) ... ok
+test_refusal_splits_work_and_callback_without_promoting_custody (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_refusal_splits_work_and_callback_without_promoting_custody) ... ok
+test_actual_owner_lease_lifecycle (tests.host.test_file_execution_lease.FileExecutionLeaseTests.test_actual_owner_lease_lifecycle) ... ok
+test_digest_negative_control (tests.host.test_file_execution_lease.FileExecutionLeaseTests.test_digest_negative_control) ... ok
+test_pending_retirement_negative_control (tests.host.test_file_execution_lease.FileExecutionLeaseTests.test_pending_retirement_negative_control) ... ok
+test_uncollected_open_negative_control (tests.host.test_file_execution_lease.FileExecutionLeaseTests.test_uncollected_open_negative_control) ... ok
+test_real_cache_and_bridge_continuations (tests.host.test_file_execution_cache.FileExecutionCacheTests.test_real_cache_and_bridge_continuations) ... ok
+test_actual_open_ack_and_next_read (tests.host.test_file_execution_open.FileExecutionOpenTests.test_actual_open_ack_and_next_read) ... ok
+test_stage6_actual_route_and_historical_red (tests.host.test_native_dynamic_stack_copy.NativeDynamicStackCopyTests.test_stage6_actual_route_and_historical_red) ... ok
+test_actual_dynamic_file_wait_and_other_retained_work (tests.host.test_native_dynamic_wake.NativeDynamicWakeTests.test_actual_dynamic_file_wait_and_other_retained_work) ... ok
+test_historical_pending_only_wake_is_red (tests.host.test_native_dynamic_wake.NativeDynamicWakeTests.test_historical_pending_only_wake_is_red) ... ok
+test_actual_page_receipt_and_submission (tests.host.test_native_dynamic_read_submit.NativeDynamicReadSubmitTests.test_actual_page_receipt_and_submission) ... ok
+test_historical_empty_mailbox_control (tests.host.test_native_dynamic_read_submit.NativeDynamicReadSubmitTests.test_historical_empty_mailbox_control) ... ok
+test_native_control_flow_and_actual_ledger_quotas (tests.host.test_signed_recovery_admission.SignedRecoveryAdmissionTests.test_native_control_flow_and_actual_ledger_quotas) ... ok
+test_native_admission_refill_scheduling_and_custody (tests.host.test_signed_runtime_recovery.SignedRuntimeRecoveryTests.test_native_admission_refill_scheduling_and_custody) ... 
+running 17 tests
+test production::owner::client::a_pending_read_or_verifier_cannot_be_reported_drained ... ok
+test production::owner::client::all_bytes_are_required_before_execution ... ok
+test production::owner::client::cancel_pending_keeps_object_pinned_until_completion ... ok
+test production::owner::client::cleanup_never_consumes_the_callers_release_or_close_completion ... ok
+test production::owner::client::completed_read_is_discarded_only_after_ack_state_is_clear ... ok
+test production::owner::client::duplicate_read_ack_cannot_count_bytes_twice ... ok
+test production::owner::client::every_authority_and_file_identity_dimension_is_bound ... ok
+test production::owner::client::failed_cleanup_keeps_the_reference_and_error_visible ... ok
+test production::owner::client::fixed_metadata_budget_is_separate_and_bounded ... execution lease metadata: 1328 / 2048 bytes
+bridge static metadata: 795 bytes; combined new static metadata: 2123 bytes
+ok
+test production::owner::client::invalid_ranges_and_unbound_objects_fail_closed ... ok
+test production::owner::client::mappings_keep_custody_after_execution_is_closed ... ok
+test production::owner::client::nonsequential_and_unrelated_reads_do_not_verify_gaps ... ok
+test production::owner::client::oversized_or_empty_ack_never_advances_verification ... ok
+test production::owner::client::three_slots_are_bounded_and_reuse_does_not_resurrect_tokens ... ok
+test production::owner::client::uncollected_mapping_keeps_its_exact_reference_until_cleanup ... ok
+test production::owner::client::uncollected_open_is_transferred_to_real_cleanup ... ok
+test production::owner::client::wrong_content_never_mints_execution_and_keeps_pin ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 16 tests
+test owner::client::cross_page_miss_preserves_its_already_cached_first_page ... ok
+test owner::client::cross_page_read_keeps_both_needed_pages_until_one_read_job ... ok
+test owner::client::eof_tail_is_bounded_and_uncached_tail_bytes_are_zero ... ok
+test owner::client::failed_version_check_never_installs_a_clean_page_or_read_job ... ok
+test owner::client::invalid_internal_page_spans_refuse_before_media_or_copyout ... ok
+test owner::client::ordinary_read_route_keeps_its_existing_range_fetch_behavior ... ok
+test owner::client::pending_fetch_has_no_cache_publication_or_owner_job ... ok
+test owner::client::pending_result_cannot_install_into_changed_epoch_acl_or_version ... ok
+test owner::client::second_page_error_publishes_neither_page_nor_owner_job ... ok
+test owner::client::second_page_rechecks_the_same_file_version_before_its_data_read ... ok
+test owner::client::second_page_unknown_retains_mailbox_pin_and_all_cleanup_paths ... ok
+test owner::client::sixteen_real_read_jobs_share_one_fetched_clean_page ... ok
+test owner::client::thirty_two_read_jobs_share_one_adjacent_page_turn ... ok
+test owner::client::trusted_cache_route_requires_readonly_manifest_and_current_frozen_binding ... ok
+test owner::client::two_slots_keep_recent_pages_and_replacement_returns_correct_bytes ... ok
+test owner::client::unknown_fetch_keeps_pin_and_pending_custody_without_cache_or_retry ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 9 tests
+test owner::client::ack_admits_exactly_one_next_read_in_same_turn ... ok
+test owner::client::cancellation_during_ack_prevents_next_read_or_token ... ok
+test owner::client::final_ack_finishes_real_digest_in_same_turn ... ok
+test owner::client::incomplete_receipt_or_credit_never_admits_successor ... ok
+test owner::client::outstanding_work_defers_new_verifier ... ok
+test owner::client::pending_next_fetch_keeps_pin_without_forged_job ... ok
+test owner::client::sixteen_chunks_keep_sixteen_owner_lifecycles ... ok
+test owner::client::stale_caller_cannot_ack_existing_receipt ... ok
+test owner::client::wrong_digest_never_mints_execution_or_admits_next ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+historical copy_out_pool RED: real fixed-stack route returned EFAULT; no copy
+
+running 5 tests
+test tests::busy_registration_preserves_stage_input_and_context_without_writing ... ok
+test tests::canonical_pool_actor_root_and_asid_must_match_registration ... ok
+test tests::fixed_guard_outside_span_and_readonly_image_are_rejected_without_copy ... ok
+test tests::fixed_stack_stage6_copies_both_pages_and_publishes_only_after_copy ... ok
+test tests::readonly_stack_leaf_and_bad_ancestor_refuse_before_any_write ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 17 tests
+test all_boot_file_waits_sleep_but_local_preparation_still_runs ... ok
+test broken_binding_or_phase_wakes_for_the_real_failure_path ... ok
+test child_sleep_consumes_deadline_only_after_real_readiness_transition ... ok
+test completed_dynamic_state_has_no_new_wake_intent ... ok
+test completed_wait_replies_survive_busy_until_both_exact_grants_settle ... ok
+test endpoint_pending_keeps_complete_request_and_context_for_each_actor ... ok
+test exits_cancellation_and_existing_linux_vm_work_are_not_suppressed ... ok
+test join_keeps_original_reply_and_unready_state_until_parent_wakes ... ok
+test lock_miss_retains_every_persistent_pending_record ... ok
+test missing_exited_and_stale_clock_objects_are_still_fatal ... ok
+test no_intent_or_unexpired_wait_cannot_make_a_thread_runnable ... ok
+test only_file_dependent_syscalls_wait_for_the_mailbox ... ok
+test peer_wake_preserves_active_parent_dispatch_and_linux_request ... ok
+test query_checks_exact_cpu_epoch_actor_root_and_asid ... ok
+test queued_file_wait_does_not_create_dispatch ... ok
+test queued_ready_and_empty_are_hints_without_custody_transfer ... ok
+test ready_race_and_scheduler_busy_keep_the_original_continuation ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+historical unconditional dynamic_pending wake RED: QUEUED created a D01 dispatch
+
+running 8 tests
+test production::native::abandoned_successor_stays_owned_until_ack_then_drains ... ok
+test production::native::boot_page_uses_the_same_bounded_submission_route ... ok
+test production::native::first_receipt_submits_only_the_next_chunk ... ok
+test production::native::full_page_keeps_sixteen_receipts_and_seventeen_cpu2_steps ... ok
+test production::native::partial_eof_and_last_chunk_never_submit_past_object ... ok
+test production::native::pending_receipt_keeps_exact_range_and_staging_unpublished ... ok
+test production::native::short_reply_fails_before_any_successor ... ok
+test production::native::wrong_binding_or_generation_never_consumes_or_submits ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+historical RED: consumed first 256 B but left mailbox EMPTY
+
+running 7 tests
+test empty_recovery_class_and_other_class_debits_still_take_real_admission ... ok
+test missing_continuous_validation_keeps_the_original_ledger_path ... ok
+test positive_recovery_debit_waits_without_a_futile_full_quota_request ... ok
+test original_wall_margin_still_waits_before_admission ... ok
+test splitting_coordination_samples_does_not_refill_the_same_window ... ok
+test idle_entry_coordination_overrun_still_charges_and_refuses ... ok
+test previous_window_recovery_cannot_cause_an_extra_wait ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 13 tests
+test clock_and_live_grant_errors_are_not_normalized_to_no_credit ... ok
+test accepted_partial_batch_uses_original_paid_full_refill ... ok
+test competition_roles_wall_and_one_attempt_bound_extra_work ... ok
+test coordination_overrun_is_charged_and_propagated_before_media ... ok
+test early_file_return_still_settles_the_initial_grant ... ok
+test extra_crossing_defers_recovery_election_but_not_role_first_turns ... ok
+test exact_two_margin_floor_retains_checkpoint_headroom ... ok
+test in_flight_overrun_keeps_unknown_fence_custody_and_actual_debit ... ok
+test insufficient_or_negative_credit_refuses_before_media_and_never_idles ... ok
+test missing_job_polls_advance_and_stop_at_the_original_wall_margin ... ok
+test old_window_debits_do_not_hide_new_credit_after_roles_are_served ... ok
+test remaining_credit_is_reserved_without_waiting_and_keeps_original_sample ... ok
+test wall_headroom_and_sample_crossing_refuse_the_new_window ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+ok
+test_actual_gate_races_and_original_d01_accounting (tests.host.test_signed_scheduler_settlement.SignedSchedulerSettlementTests.test_actual_gate_races_and_original_d01_accounting) ... 
+
+running 14 tests
+test actual_worker_charges_wait_cost_from_the_original_cpu_sample ... ok
+test impossible_waiter_capacity_fails_without_wrapping_or_releasing_obligations ... ok
+test multiple_waiters_all_finish_without_replaying_a_closure ... ok
+test ordinary_acquisition_cannot_barge_before_a_registered_settlement ... ok
+test r3_actual_overrun_still_fails_and_quarantines_the_real_scheduler ... ok
+test release_after_held_observation_before_wfe_leaves_a_sticky_event ... ok
+test release_after_registration_is_acquired_without_sleeping ... ok
+test release_after_wfe_wakes_the_exact_pending_closure_once ... ok
+test release_before_waiter_registration_retries_without_sleeping ... ok
+test retries_keep_one_registration_and_ordinary_access_waits_for_all_settlements ... ok
+test terminal_after_registration_is_checked_before_sleeping ... ok
+test terminal_before_registration_preserves_the_grant_without_an_ack ... ok
+test terminal_wakes_an_already_sleeping_waiter_without_unlocking_or_settling ... ok
+test uncontended_settlement_has_no_waiter_registration ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+ok
+test_native_wait_stays_masked_and_terminal_wake_is_only_a_hint (tests.host.test_signed_scheduler_settlement.SignedSchedulerSettlementTests.test_native_wait_stays_masked_and_terminal_wake_is_only_a_hint) ... ok
+test_actual_native_zero_batch_and_disk_error_routes (tests.host.test_scratch_zero_batch.ScratchZeroBatchTests.test_actual_native_zero_batch_and_disk_error_routes) ... ok
+test_bad_postimage_never_publishes_success (tests.host.test_chromium_port.ChromiumPortTests.test_bad_postimage_never_publishes_success) ... ok
+test_build_plan_retains_sandbox_and_reports_missing_runtime (tests.host.test_chromium_port.ChromiumPortTests.test_build_plan_retains_sandbox_and_reports_missing_runtime) ... ok
+test_canonical_gitiles_urls_are_supported (tests.host.test_chromium_port.ChromiumPortTests.test_canonical_gitiles_urls_are_supported) ... ok
+test_changed_source_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_changed_source_is_rejected) ... ok
+test_deps_must_select_the_locked_v8_commit (tests.host.test_chromium_port.ChromiumPortTests.test_deps_must_select_the_locked_v8_commit) ... ok
+test_duplicate_v8_revision_in_deps_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_duplicate_v8_revision_in_deps_is_rejected) ... ok
+test_existing_output_is_preserved (tests.host.test_chromium_port.ChromiumPortTests.test_existing_output_is_preserved) ... ok
+test_explicit_github_mirror_is_bound_and_records_its_origin (tests.host.test_chromium_port.ChromiumPortTests.test_explicit_github_mirror_is_bound_and_records_its_origin) ... ok
+test_extra_dirty_file_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_extra_dirty_file_is_rejected) ... ok
+test_fetch_hash_failure_does_not_publish (tests.host.test_chromium_port.ChromiumPortTests.test_fetch_hash_failure_does_not_publish) ... ok
+test_fetch_uses_fixed_gitiles_text_and_validates_bytes (tests.host.test_chromium_port.ChromiumPortTests.test_fetch_uses_fixed_gitiles_text_and_validates_bytes) ... ok
+test_fetch_validates_jit_anchors (tests.host.test_chromium_port.ChromiumPortTests.test_fetch_validates_jit_anchors) ... ok
+test_git_blob_identity_is_checked (tests.host.test_chromium_port.ChromiumPortTests.test_git_blob_identity_is_checked) ... ok
+test_inventory_digest_is_rechecked (tests.host.test_chromium_port.ChromiumPortTests.test_inventory_digest_is_rechecked) ... ok
+test_jit_bad_wasm_scope_decision_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_bad_wasm_scope_decision_is_rejected) ... ok
+test_jit_branch_anchor_is_verified (tests.host.test_chromium_port.ChromiumPortTests.test_jit_branch_anchor_is_verified) ... ok
+test_jit_branch_text_mismatch_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_branch_text_mismatch_is_rejected) ... ok
+test_jit_digest_is_rechecked (tests.host.test_chromium_port.ChromiumPortTests.test_jit_digest_is_rechecked) ... ok
+test_jit_duplicate_id_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_duplicate_id_is_rejected) ... ok
+test_jit_frozen_status_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_frozen_status_is_rejected) ... ok
+test_jit_inventory_extends_verify_report (tests.host.test_chromium_port.ChromiumPortTests.test_jit_inventory_extends_verify_report) ... ok
+test_jit_inventory_report_requires_bound_inventory (tests.host.test_chromium_port.ChromiumPortTests.test_jit_inventory_report_requires_bound_inventory) ... ok
+test_jit_inventory_report_structure_and_source_modes (tests.host.test_chromium_port.ChromiumPortTests.test_jit_inventory_report_structure_and_source_modes) ... ok
+test_jit_line_drift_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_line_drift_is_rejected) ... ok
+test_jit_line_out_of_range_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_line_out_of_range_is_rejected) ... ok
+test_jit_missing_lifecycle_row_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_missing_lifecycle_row_is_rejected) ... ok
+test_jit_missing_wasm_scope_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_missing_wasm_scope_is_rejected) ... ok
+test_jit_symbol_mismatch_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_symbol_mismatch_is_rejected) ... ok
+test_jit_unbound_file_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_unbound_file_is_rejected) ... ok
+test_jit_unknown_file_is_rejected_at_load (tests.host.test_chromium_port.ChromiumPortTests.test_jit_unknown_file_is_rejected_at_load) ... ok
+test_jit_wrong_commit_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_jit_wrong_commit_is_rejected) ... ok
+test_malformed_profile_reference_rejected_before_default_selection (tests.host.test_chromium_port.ChromiumPortTests.test_malformed_profile_reference_rejected_before_default_selection) ... ok
+test_output_ancestor_alias_cannot_mutate_input_closure (tests.host.test_chromium_port.ChromiumPortTests.test_output_ancestor_alias_cannot_mutate_input_closure) ... ok
+test_patch_cannot_address_undeclared_files (tests.host.test_chromium_port.ChromiumPortTests.test_patch_cannot_address_undeclared_files) ... ok
+test_patch_digest_is_rechecked (tests.host.test_chromium_port.ChromiumPortTests.test_patch_digest_is_rechecked) ... ok
+test_path_traversal_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_path_traversal_is_rejected) ... ok
+test_prepare_applies_real_patch_and_publishes_correct_receipt (tests.host.test_chromium_port.ChromiumPortTests.test_prepare_applies_real_patch_and_publishes_correct_receipt) ... ok
+test_prepare_inside_parent_git_worktree_still_applies_patch (tests.host.test_chromium_port.ChromiumPortTests.test_prepare_inside_parent_git_worktree_still_applies_patch) ... ok
+test_prepare_keeps_jit_on_unpatched_files (tests.host.test_chromium_port.ChromiumPortTests.test_prepare_keeps_jit_on_unpatched_files) ... ok
+test_prepare_keeps_upstream_config_evidence_on_patched_files (tests.host.test_chromium_port.ChromiumPortTests.test_prepare_keeps_upstream_config_evidence_on_patched_files) ... ok
+test_prepare_rejects_patch_that_rewrites_a_junction_line (tests.host.test_chromium_port.ChromiumPortTests.test_prepare_rejects_patch_that_rewrites_a_junction_line) ... ok
+test_symlink_source_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_symlink_source_is_rejected) ... ok
+test_verifies_actual_source_bytes_without_build_claim (tests.host.test_chromium_port.ChromiumPortTests.test_verifies_actual_source_bytes_without_build_claim) ... ok
+test_without_jit_inventory_reports_omit_jit_fields (tests.host.test_chromium_port.ChromiumPortTests.test_without_jit_inventory_reports_omit_jit_fields) ... ok
+test_wrong_commit_is_rejected (tests.host.test_chromium_port.ChromiumPortTests.test_wrong_commit_is_rejected) ... ok
+test_arena_default_selector_cannot_inherit_old_capacity (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_arena_default_selector_cannot_inherit_old_capacity) ... ok
+test_ba05_duplicate_hook_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_ba05_duplicate_hook_rejected) ... ok
+test_ba05_missing_hook_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_ba05_missing_hook_rejected) ... ok
+test_bound_status_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_bound_status_rejected) ... ok
+test_candidate_with_null_value_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_candidate_with_null_value_rejected) ... ok
+test_cli_check_exit_codes (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_cli_check_exit_codes) ... ok
+test_default_capacity_source_binding_is_required (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_default_capacity_source_binding_is_required) ... ok
+test_default_capacity_source_drift_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_default_capacity_source_drift_rejected) ... ok
+test_denominator_mismatch_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_denominator_mismatch_rejected) ... ok
+test_evidence_drift_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_evidence_drift_rejected) ... ok
+test_expanded_default_selector_cannot_inherit_old_capacity (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_expanded_default_selector_cannot_inherit_old_capacity) ... ok
+test_frozen_profile_drift_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_frozen_profile_drift_rejected) ... ok
+test_frozen_value_assigned_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_frozen_value_assigned_rejected) ... ok
+test_gate_claim_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_gate_claim_rejected) ... ok
+test_geometry_mismatch_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_geometry_mismatch_rejected) ... ok
+test_missing_key_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_missing_key_rejected) ... ok
+test_negative_limit_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_negative_limit_rejected) ... ok
+test_null_leaf_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_null_leaf_rejected) ... ok
+test_owner_reassignment_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_owner_reassignment_rejected) ... ok
+test_rebound_default_capacity_change_cannot_inherit_old_candidate (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_rebound_default_capacity_change_cannot_inherit_old_candidate) ... ok
+test_summary_mismatch_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_summary_mismatch_rejected) ... ok
+test_unbound_without_reason_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_unbound_without_reason_rejected) ... ok
+test_unknown_key_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_unknown_key_rejected) ... ok
+test_unlimited_fill_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_unlimited_fill_rejected) ... ok
+test_zero_fill_rejected (tests.host.test_chromium_profile_bindings.NegativeFixtureTests.test_zero_fill_rejected) ... ok
+test_bool_flag_allowed (tests.host.test_chromium_profile_bindings.NullSemanticsUnitTests.test_bool_flag_allowed) ... ok
+test_float_rejected (tests.host.test_chromium_profile_bindings.NullSemanticsUnitTests.test_float_rejected) ... ok
+test_justified_zero_passes (tests.host.test_chromium_profile_bindings.NullSemanticsUnitTests.test_justified_zero_passes) ... ok
+test_negative_rejected (tests.host.test_chromium_profile_bindings.NullSemanticsUnitTests.test_negative_rejected) ... ok
+test_null_candidate_value_rejected (tests.host.test_chromium_profile_bindings.NullSemanticsUnitTests.test_null_candidate_value_rejected) ... ok
+test_null_leaf_rejected (tests.host.test_chromium_profile_bindings.NullSemanticsUnitTests.test_null_leaf_rejected) ... ok
+test_unjustified_zero_rejected (tests.host.test_chromium_profile_bindings.NullSemanticsUnitTests.test_unjustified_zero_rejected) ... ok
+test_unlimited_sentinel_rejected (tests.host.test_chromium_profile_bindings.NullSemanticsUnitTests.test_unlimited_sentinel_rejected) ... ok
+test_ba05_hooks_cover_five_contexts (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_ba05_hooks_cover_five_contexts) ... ok
+test_cli_report_lists_38_keys (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_cli_report_lists_38_keys) ... ok
+test_default_capacity_is_separate_from_the_expanded_trial (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_default_capacity_is_separate_from_the_expanded_trial) ... ok
+test_denominator_matches_frozen_plan (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_denominator_matches_frozen_plan) ... ok
+test_derivable_keys_are_candidates (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_derivable_keys_are_candidates) ... ok
+test_every_unbound_has_reason_and_evidence (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_every_unbound_has_reason_and_evidence) ... ok
+test_frozen_package_stays_all_null_unbound (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_frozen_package_stays_all_null_unbound) ... ok
+test_key_set_equals_frozen (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_key_set_equals_frozen) ... ok
+test_no_gate_claims (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_no_gate_claims) ... ok
+test_owner_and_rule_copied_verbatim (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_owner_and_rule_copied_verbatim) ... ok
+test_thirty_eight_keys_classified (tests.host.test_chromium_profile_bindings.RealArtifactTests.test_thirty_eight_keys_classified) ... ok
+
+----------------------------------------------------------------------
+Ran 130 tests in 17.027s
+
+OK
+
+running 12 tests
+test disk_partial_io_error_does_not_become_content_or_zero_success ... ok
+test disk_rejects_nonzero_after_quiescence_and_counts_completed_blocks ... ok
+test every_completion_byte_is_checked_and_nonzero_finishes_all_acks ... ok
+test every_refused_checkpoint_retains_unacknowledged_tokens_without_reset ... ok
+test every_slice_refusal_keeps_exact_prefix_and_completed_token_in_custody ... ok
+test four_blocks_use_eight_existing_slots_and_one_metered_explicit_drain ... ok
+test invalid_range_or_nonquiescent_owner_has_no_new_io_or_charge ... ok
+test io_and_ambiguous_begin_errors_preserve_partial_custody ... ok
+test out_of_order_and_short_tail_keep_exact_coverage ... ok
+test scan_renews_each_256_bytes_and_before_releasing_completed_dma ... ok
+test smaller_queues_split_without_growing_dma_or_request_extent ... ok
+test unknown_duplicate_and_wrong_operation_completion_is_not_acknowledged ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+

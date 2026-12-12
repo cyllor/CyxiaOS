@@ -1,8 +1,8 @@
 # V0.30.3 原生动态 SDK：C、ld.so、libc 与资源退休
 
-日期：2026-12-12。实现起点：`c9c4dc82ea1c59527984c9a350dd67e6546ec6da`，分支 `work/v0303-content-shell-milestone-20261212`。本次新增实现尚未由该起点提交的既有 CI 覆盖。
+日期：2026-12-12。实现起点：`c9c4dc82ea1c59527984c9a350dd67e6546ec6da`，分支 `work/v0303-content-shell-milestone-20261212`。各轮构建、Guest 运行和失败捕获分别绑定实际 source commit，不能互相替代。
 
-**当前状态：IMPLEMENTED_CANDIDATE；原生动态执行尚未通过。** 独立 CI `89c04827` 已完成三个真实 ELF 的内容校验、主程序及解释器 48 页装载，在 stage 6 初始栈复制时返回 EFAULT，随后实际回收全部 VM、FILE、FD 和 pending 责任；尚未进入 `ld.so` 或 C `main`。后续 `b05d626b` 与 `d16ba3c0` 两轮实际运行均在原定 120 秒截止时仍校验 libc，未进入 EL0；`d16ba3c0` 的 Foundation 三个 job 全部通过，但该轮 Guest 未执行到固定栈修复。两页预取及 ACK 后续发已进入 `5b3e8d8` 的原生 CI；该轮约 76.39 秒在 CPU2 的 D01 结算区间超额，仍未进入 EL0。本轮修复结算等待者被新请求插队，以及 FILE 未完成时动态任务的无效唤醒；保留原计时、额度与 120 秒判据，组合后的原生结果另行记录。此前失败继续保留各自身份，不用后续结果覆盖。本记录不会将宿主测试、成功构建或旧 native-owner 用例移作本用例的 Guest PASS。
+**当前状态：IMPLEMENTED_CANDIDATE；原始 ld.so 已真实进入，main 与退休尚未通过。** 独立 CI `687dea37` 的 [run 48922484601](https://github.com/cyllor/CyxiaOS/actions/runs/48922484601) 首次记录 `first_pc == loader_entry == 0x200201b280`。原始 loader 已发起 libc 的真实 `mmap`；三个 ELF 完整内容校验通过，但 120 秒截止时仍在文件映射续执行，stdout 为空，资源尚未退休。此前初始栈 EFAULT、内容校验超时、D01 结算超额和本地启动预算失败分别保留原始身份。本记录不会将宿主测试、成功构建、仅进入 loader 或旧 native-owner 用例移作本用例的 Guest PASS。
 
 目标是让固定的真实 AArch64 C ELF 经批准的原始 `ld.so` 加载真实 `libc.so.6`，进入 `main`，产生精确 stdout，以 0 退出，并完成 VM、FILE 和调度上下文退休。本用例仅覆盖这个有限闭包；不构成 `content_shell`、Chromium、V8 JIT、浏览器 B2/B3、生产 BrowserProfile 或独立 TLS 测试通过。C 源码声明了一个 `_Thread_local` 值，但没有独立的 TLS 初始化、隔离、多线程或动态模块断言。
 
@@ -259,3 +259,36 @@ R6 实际 QEMU 结果仍为 FAIL：启动 FILE journal 路径出现 `SECURE_DEGR
 本地精确 `5b3e8d8` 基线另在启动恢复阶段 `SECURE_DEGRADED`，原 8,000,000 ns Recovery 实测 11,574,182 ns；动态报告尚未初始化。原始 block 观察将约 9.563 ms 增量定位于 poll 入口的时间采样区间，其墙钟括号约 9.644 ms，回调本体仅 16,654 ns。该观察不能区分采样、同步 helper 与其间执行，不据此更改启动代码、模拟器或原预算，也不作为动态候选的成功或失败证据。
 
 本切片对应 LA-T02 与 LA-T19 的 main 前子场景，并消费 LA-T06/08/09/11/12 的有限前置能力。C probe 是固定 SDK 重新编译的应用，loader/libc 是原始认证包字节。未映射真实 vDSO、未验证首次线程/join/取消/信号，因此即使本探针成功，也不自动提升 LA-T19 整组、完整 L3、任意原始 Linux 应用或 Chromium 的运行状态。
+
+
+### 687dea37：原始 ld.so 实际执行，libc 文件映射仍超时
+
+[独立动态 SDK run 48922484601](https://github.com/cyllor/CyxiaOS/actions/runs/48922484601) 使用 source commit `687dea3707cb4ab35b9cc7fff101c81ae0e48c38`、tree `1a0d306c51cd50705a60da1d995348be35969c2f`；实际 signed kernel SHA-256 为 `b2b1335c8883cbb2224f4cb44fe8e9af1d1c65c8847990a0775328e2e2c53972`。其 3,385 项已跟踪源码输入与本地同一 tree 逐项相符。QEMU 仍为锁定的 10.2.2 / MTTCG / 四个 Cortex-A53，沿用原 PMU 与 CNTPCT 补丁；Recovery、D01、FILE owner 和 120 秒截止均未放宽。
+
+实际动态报告为 phase 2，`first_pc == loader_entry == 0x200201b280`，应用入口 `0x2001010800`。verified/read/mapped masks 为 7/7/7，表示三个对象都已发生相应操作，**不表示全部 libc 页已装完**。原 loader 的最后 syscall 为 222 (`mmap`)，参数为地址 `0x2003000000`、长度 1,826,832 B、权限 5、flags `0x812`、FD 3、offset 0。截止时 `read_calls=2837`、`map_calls=181`；没有 C main 的精确 stdout，也没有完成退出/退休。failure stage 与 errno 均为零，只表示未记录动态错误，不能将这轮超时改为 PASS。
+
+FILE 观察记录 issued 10,363、ADMIT / COMPLETE / client ACK 各 10,362；command 为 Read，last_error 为零。动态 FD 4、lease 6、reservation 3、pending 1。计数可能跨回合，不是事务完成或资源归零凭证。UART 951 frames，lost / corrupt / pending bytes 均为零，未捕获 terminal 终结记录。
+
+该轮 CPU0 的 332 个 FILE Recovery 批次实际 CPU 总计 673,448,605 ns，最高单批 2,972,100 ns；原额度仍为每窗口 8,000,000 ns。运行日志中的 FILE 服务约在第 455 个 100 ms 窗口附近开始，说明总 120 秒还包含启动开销。源码另确认：`run_tasks` 主恢复选择每窗口一次，`reserve_recovery` 在同窗口已有扣账后只能等待下窗再申请完整 8 ms；动态每个 256 B 分块在消费完成后也会先返回，下一次 CPU2 派发才提交后继读取。这些是后续待修复的多余等待，不是修改预算或截止的理由。
+
+[原始小捕获](evidence/v0303-dynamic-sdk-20261212/ci-687dea3-captures.tar.gz) 与[逐项索引](evidence/v0303-dynamic-sdk-20261212/ci-687dea3-index.json)保存 26 个未经改写的报告、UART/QMP、源码清单、lifecycle 消息和 QEMU 来源。原始 artifact `16593934092` 的 ZIP SHA-256 为 `545da7153cee49ee597c9d7068338b77ff6d78d42b984905c188ad5b11168f2c`。该轮只证明本固定闭包已经通过原始 ld.so 入口并开始加载 libc；LA-T02、LA-T19 前置子项及其他部分证据仍不能提升为完整 L3、main、Chromium 或正式验收。
+
+
+### 后继页读取接续
+
+`Source::poll_page` 仅在本次真正消费一个 `Reply::Read` 后、该页仍未准备完整时，最多再调用一次现有分页读取。单生产者 mailbox 此时为 EMPTY，第二次调用只发布精确后继块并返回 Pending；不会在同一 D01 回合消费第二条回执。stage 5 的主程序/解释器页与 stage 7 的 libc file Map 使用该入口；metadata 和普通 Work::Read 保留原路径。
+
+实际 production Source、bridge poll/auth/drain、PageRead/OwnedPageRead 及两个调用点组成的 host 回归保留旧单次 poll 的确定 RED。新实现 8 个 Rust 行为用例通过：一个 4 KiB 完整页的 CPU2 提交/消费步骤由 32 次减少为 17 次，仍需 16 条最多 256 B 的真实 READ 回复；prepared 页重试、末块/EOF、Pending、身份和对象代次错误、取消/drain 均保留原责任。这里的 CPU3 完成发布是显式测试 seam；该结果不证明原生吞吐、owner 实际运行或 main 通过。既有 D01、FILE owner Sleep/预算和捕获截止未修改。
+
+
+### 同窗口额外 FILE Recovery 准入
+
+新增路径仅在 `v0303-dynamic-runtime-trial + cyxia_file_read_client` 启用。CPU0 在该窗口的角色、控制和 console 获得原有服务机会后，若没有 audit、role、arena 或 snapshot 待办，可为 FILE 增加一次使用真实 Recovery 剩余余额的机会。开工前先执行 `sample_gap`，拒绝跨入尚未安排角色首轮的新窗口，保留原 50 ms wall headroom，并要求剩余余额至少为原 2 ms operation margin 的两倍，即 4 ms。真正的 grant 仍由原 ledger 授予，原每 100 ms 窗口 8 ms 上限不变。
+
+首次准入额度不足或 ledger Exhausted 时返回未准入，不进入媒体操作，也不等待下个窗口。其他账本错误保持错误。准入后原 Sample / Turn 直接成为 `RecoveryBatches.active`，后续仍用未修改的 checkpoint、真实结算以及必要时完整 grant 的跨窗续租。不能将整条 I/O 描述为非阻塞；本次只消除了首次准入中的必然等待，没有新增深层 Busy yield，也没有修改 drive_metered 的 Unknown / fence / retain 语义。
+
+每窗口最多一次额外准入尝试；尚无 FILE job 时最多每 2 ms 重查，并在原 50 ms headroom 边界停止。所有 gap、轮询和等待仍计入原 Coordination。额外操作不推进 `RecoveryOrder` 轮转；如果已经接纳的操作跨窗，只依据最后实际结算的 Recovery 窗口暂停该窗重复的完整 Recovery 选举，角色 `next_window` 仍按原路径补排，不能再次因无足额 grant 把角色推迟一窗。
+
+新增 13 个生产源码 Rust host 用例通过；原完整 Recovery 准入的 7 个用例仍通过。确定 RED 用旧完整 grant 路径实跑：已有 2 ms 扣账时，首次准入采样从 2,000,001 ns 等到 100,000,000 ns；新路径在原窗真实授予剩余 6 ms。覆盖余额不足不进入媒体、跨窗拒绝、partial→full 正常续租、真实结算、一次尝试、角色补排、Coordination 超额与 Unknown/fence 保管。时钟与设备 seam 不提供原生耗时证明。合成后的 signed catalog 配置已通过 AArch64 release `cargo check`，完整签名构建及 Guest 仍由下一轮独立 CI 核验。
+
+合成回归共 130 项 Python unittest 通过（其中部分调用生产 Rust 行为 harness，计数不重复相加），包含动态输入/oracle、原始失败保留、FILE 租约/缓存/OPEN、初始栈、唤醒、读取接续、完整/额外 Recovery、调度结算、零区扫描及当前浏览器来源绑定。验证范围与原始日志见[验证索引](evidence/v0303-dynamic-sdk-20261212/runtime-overlap-validation.json)。

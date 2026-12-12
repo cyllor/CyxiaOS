@@ -1,0 +1,18 @@
+Behavioral RED: only the first runtime admission delegates to unchanged production reserve_recovery; ledger and RecoveryBatches remain production source.
+
+running 1 test
+test remaining_credit_is_reserved_without_waiting_and_keeps_original_sample ... FAILED
+
+failures:
+
+failures:
+    remaining_credit_is_reserved_without_waiting_and_keeps_original_sample
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+
+thread 'remaining_credit_is_reserved_without_waiting_and_keeps_original_sample' (30) panicked at /workspace/scratch/cac7e1d6ff40/evidence/runtime-recovery/full-grant-baseline.rs:774:44:
+assertion `left == right` failed
+  left: Sample { wall: 100000000, cpu_tick: 2000001 }
+ right: Sample { wall: 2000001, cpu_tick: 2000001 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

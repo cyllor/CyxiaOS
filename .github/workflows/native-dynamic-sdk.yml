@@ -64,7 +64,9 @@ jobs:
               tests.host.test_file_execution_open \
               tests.host.test_native_dynamic_stack_copy \
               tests.host.test_native_dynamic_wake \
+              tests.host.test_native_dynamic_read_submit \
               tests.host.test_signed_recovery_admission \
+              tests.host.test_signed_runtime_recovery \
               tests.host.test_signed_scheduler_settlement \
               tests.host.test_scratch_zero_batch \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/host-tests.log

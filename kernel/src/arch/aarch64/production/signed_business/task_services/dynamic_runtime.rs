@@ -210,6 +210,27 @@ struct Source<'a> {
     space: Space,
     object: VerifiedRuntimeObject,
     token: &'a file::ExecutableToken,
+    received: bool,
+}
+impl Source<'_> {
+    fn poll_page(
+        &mut self,
+        page: &mut OwnedPageRead,
+    ) -> Result<Option<executable::Page>, paged::Error> {
+        self.received = false;
+        let ready = page.poll_step(self)?;
+        if ready.is_some() || !self.received {
+            return Ok(ready);
+        }
+        // This turn consumed one real READ reply, leaving the single-producer
+        // mailbox EMPTY. Submit at most one successor for this same page now:
+        // the bridge's EMPTY branch publishes QUEUED and returns Pending, so
+        // this second poll cannot consume another receipt. CPU3 still owns
+        // every admission, completion and ACK; a prepared page or pending
+        // source never schedules an extra read. All work stays in this D01.
+        self.received = false;
+        page.poll_step(self)
+    }
 }
 impl paged::AsyncSource for Source<'_> {
     fn identity(&self) -> paged::Identity {
@@ -252,6 +273,7 @@ impl paged::AsyncSource for Source<'_> {
         ) {
             Ok(false) => Ok(paged::ReadStatus::Pending),
             Ok(true) => {
+                self.received = true;
                 add(10, 1);
                 bit(8, self.object.role() as usize - 1);
                 Ok(paged::ReadStatus::Complete)
@@ -537,6 +559,7 @@ impl Group {
                     space,
                     object: proof,
                     token: self.dynamic.tokens[object].as_ref().unwrap(),
+                    received: false,
                 };
                 let mut output = [0u8; 256];
                 let count = (bytes - cursor).min(256);
@@ -694,13 +717,10 @@ impl Group {
                         space,
                         object: proof,
                         token: self.dynamic.tokens[object].as_ref().unwrap(),
+                        received: false,
                     };
-                    if self
-                        .dynamic
-                        .page
-                        .as_mut()
-                        .unwrap()
-                        .poll_step(&mut source)
+                    if source
+                        .poll_page(self.dynamic.page.as_mut().unwrap())
                         .map_err(|_| -5)?
                         .is_none()
                     {
@@ -1317,6 +1337,7 @@ impl Group {
                     space,
                     object,
                     token: self.dynamic.tokens[index].as_ref().unwrap(),
+                    received: false,
                 };
                 if self.dynamic.metadata.is_none() {
                     let identity = paged::AsyncSource::identity(&source);
@@ -1436,13 +1457,10 @@ impl Group {
                     space,
                     object: proof,
                     token: self.dynamic.tokens[index].as_ref().unwrap(),
+                    received: false,
                 };
-                if self
-                    .dynamic
-                    .page
-                    .as_mut()
-                    .unwrap()
-                    .poll_step(&mut source)
+                if source
+                    .poll_page(self.dynamic.page.as_mut().unwrap())
                     .map_err(|_| -5)?
                     .is_none()
                 {

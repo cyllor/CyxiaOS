@@ -149,6 +149,8 @@ const CONTROL_STARTUP_NS: u64 = 2_000_000_000;
 const STARTUP_OPERATION_MARGIN_NS: u64 = 2_000_000;
 #[cfg(cyxia_startup_catalog)]
 const MEDIA_OPERATION_MARGIN_NS: u64 = 3_500_000;
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+const FILE_RECOVERY_RETRY_NS: u64 = 2_000_000;
 const FATAL_ROLE_CONTEXT: u64 = 0x5731_1340;
 const NO_MEDIA: &[u8] =
     b"V020_STARTUP state=SECURE_DEGRADED reason=signed_media_unavailable command=status\n";
@@ -1103,6 +1105,43 @@ impl Budget {
         }
     }
 
+    /// Only the first admission is nonblocking. Once admitted, a runtime
+    /// batch retains the ordinary checkpoint, settlement and full-grant
+    /// refill path, including its existing in-flight I/O custody rules.
+    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    fn try_reserve_runtime_recovery(
+        &mut self,
+        expected_window: u64,
+    ) -> Result<Option<(Sample, Turn)>, Fault> {
+        let start = self.sample_gap()?;
+        // The scheduler has already served the roles and control/console
+        // work in expected_window. Sampling must not steal a new window's
+        // first turns if this gap crossed its boundary.
+        if start.wall / WINDOW_NS != expected_window
+            || next_boundary(start.wall)? - start.wall < MAX_WALL_NS
+        {
+            return Ok(None);
+        }
+        let remaining = RECOVERY_NS.saturating_sub(self.ledger.spent(Class::Recovery));
+        // Keep one original operation margin beyond the checkpoint guard.
+        // This is an admission floor, not a WCET claim for a whole FILE
+        // command. Later checkpoints may still perform the normal refill.
+        if remaining < 2 * STARTUP_OPERATION_MARGIN_NS {
+            return Ok(None);
+        }
+        match self.ledger.reserve_kernel_with_wall(
+            cpu::slot(),
+            Class::Recovery,
+            remaining,
+            MAX_WALL_NS,
+            start.wall,
+        ) {
+            Ok(grant) => Ok(Some((start, grant))),
+            Err(Error::Exhausted) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn sample_gap(&mut self) -> Result<Sample, Fault> {
         let Some(continuous) = self.continuous.as_mut() else {
             return Ok(Sample::now()?);
@@ -1263,6 +1302,18 @@ impl<'a> RecoveryBatches<'a> {
             charged: 0,
             operation_margin_ns: STARTUP_OPERATION_MARGIN_NS,
         }
+    }
+
+    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    fn try_runtime(budget: &'a mut Budget, window: u64) -> Result<Option<Self>, Fault> {
+        let Some(active) = budget.try_reserve_runtime_recovery(window)? else {
+            return Ok(None);
+        };
+        let mut work = Self::new(budget);
+        // Retain the original sample: construction and media-entry checks
+        // after admission belong to this grant, even if FILE returns early.
+        work.active = Some(active);
+        Ok(Some(work))
     }
 
     fn settle_batch(&mut self) -> Result<(), Fault> {
@@ -2640,6 +2691,68 @@ fn await_deterministic_control(
     }
 }
 
+/// Extra FILE work may carry an already admitted operation into a later
+/// Recovery window. Keep that paid window separate from role dispatch:
+/// roles still receive their first turns there before another full Recovery
+/// election is allowed to wait for fresh credit.
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+struct RecoverySchedule {
+    next_election: u64,
+    extra_after: u64,
+    next_poll_ns: u64,
+}
+
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+impl RecoverySchedule {
+    fn new(window: u64) -> Self {
+        Self {
+            next_election: window,
+            extra_after: window,
+            next_poll_ns: 0,
+        }
+    }
+
+    fn election_due(&self, window: u64) -> bool {
+        window >= self.next_election
+    }
+
+    fn roles_completed(&mut self, window: u64) {
+        self.next_election = self.next_election.max(window + 1);
+    }
+
+    fn extra_eligible(
+        &self,
+        now: u64,
+        next_role_window: u64,
+        remaining: u64,
+        competing: bool,
+    ) -> bool {
+        let window = now / WINDOW_NS;
+        !competing
+            && window + 1 == next_role_window
+            && window >= self.extra_after
+            && remaining >= 2 * STARTUP_OPERATION_MARGIN_NS
+            && WINDOW_NS - now % WINDOW_NS >= MAX_WALL_NS
+    }
+
+    fn poll_again(&mut self, now: u64) -> Result<(), Error> {
+        self.next_poll_ns = now.checked_add(FILE_RECOVERY_RETRY_NS).ok_or(Error::Clock)?;
+        Ok(())
+    }
+
+    fn attempt_extra(&mut self, window: u64) {
+        // A refused first admission also spends this window's one attempt.
+        self.extra_after = window + 1;
+    }
+
+    fn extra_completed(&mut self, settled_window: u64, spent: u64) {
+        if spent != 0 {
+            self.next_election = self.next_election.max(settled_window + 1);
+            self.extra_after = self.extra_after.max(settled_window + 1);
+        }
+    }
+}
+
 fn run_tasks(
     info: &BootInfo,
     boot: &mut media_staging::SignedResidentBoot,
@@ -2663,6 +2776,8 @@ fn run_tasks(
     let mut recovery_cursor = 0;
     #[cfg(cyxia_startup_catalog)]
     let mut recovery_order = RecoveryOrder::default();
+    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    let mut recovery_schedule = RecoverySchedule::new(next_window);
     #[cfg(cyxia_startup_catalog)]
     let standalone_load =
         LOAD_EVIDENCE && services.snapshots.is_none() && !cfg!(cyxia_file_read_client);
@@ -2687,8 +2802,18 @@ fn run_tasks(
             let arena_pending = signed_business::arena_recovery_pending();
             #[cfg(not(feature = "v0303-group-arena-trial"))]
             let arena_pending = false;
+            #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+            let recovery_ready = recovery_schedule.election_due(window);
+            #[cfg(all(
+                cyxia_startup_catalog,
+                not(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))
+            ))]
+            let recovery_ready = true;
             #[cfg(cyxia_startup_catalog)]
-            if (!standalone_load || arena_pending) && next_boundary(now)? - now >= MAX_WALL_NS {
+            if recovery_ready
+                && (!standalone_load || arena_pending)
+                && next_boundary(now)? - now >= MAX_WALL_NS
+            {
                 let role_pending = arena_pending || tasks.iter().any(|task| task.recovery.pending());
                 let audit_pending = recovery::has_pending_persistence();
                 let snapshot_pending = services
@@ -2775,6 +2900,8 @@ fn run_tasks(
             // Schedule the roles for the actual window of their grants.
             let role_window = now_ns() / WINDOW_NS;
             next_window = role_window + 1;
+            #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+            recovery_schedule.roles_completed(role_window);
             let mut continuations = [false; ROLE_COUNT];
             for (index, task) in tasks.iter_mut().enumerate() {
                 #[cfg(cyxia_business_package)]
@@ -2933,6 +3060,63 @@ fn run_tasks(
             }
             if signed_control::native_pending() {
                 wake = wake.min(control_poll_ns);
+            }
+        }
+        #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+        if dispatch_ready {
+            let extra_now = now_ns();
+            let extra_window = extra_now / WINDOW_NS;
+            let remaining = if budget.ledger.aligned_window() == Some(extra_window) {
+                RECOVERY_NS.saturating_sub(budget.ledger.spent(Class::Recovery))
+            } else {
+                0
+            };
+            #[cfg(feature = "v0303-group-arena-trial")]
+            let arena_pending = signed_business::arena_recovery_pending();
+            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            let arena_pending = false;
+            let competing = arena_pending
+                || tasks.iter().any(|task| task.recovery.pending())
+                || recovery::has_pending_persistence()
+                || services
+                    .snapshots
+                    .as_mut()
+                    .is_some_and(|s| s.pending(boot, extra_now));
+            // Primary Recovery selection and the roles, control and console
+            // have already had their opportunities. Do not advance the
+            // normal owner rotation for this uncontested use of real slack.
+            if recovery_schedule.extra_eligible(extra_now, next_window, remaining, competing) {
+                if extra_now >= recovery_schedule.next_poll_ns {
+                    recovery_schedule.poll_again(extra_now)?;
+                    if signed_business::file_runtime_pending() {
+                        recovery_schedule.attempt_extra(extra_window);
+                        if let Some(mut work) = RecoveryBatches::try_runtime(budget, extra_window)? {
+                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint());
+                            let (batches, used) = work.finish()?;
+                            // Use the ledger's last real settlement, not a
+                            // later clock read that might already be in an
+                            // unspent window. The role gate stays unchanged.
+                            recovery_schedule.extra_completed(
+                                budget.ledger.aligned_window().ok_or(Error::Clock)?,
+                                budget.ledger.spent(Class::Recovery),
+                            );
+                            if batches != 0 {
+                                report_recovery(
+                                    "V020_G1_FILE_RUNTIME_BUDGET",
+                                    batches,
+                                    used,
+                                    RECOVERY_NS,
+                                );
+                            }
+                        }
+                    }
+                }
+                if extra_window >= recovery_schedule.extra_after {
+                    // Revisit a newly queued cold read after CPU3 consumes
+                    // the prior result. Every wake and foreground gap keeps
+                    // the original Coordination accounting and 2 ms limit.
+                    wake = wake.min(recovery_schedule.next_poll_ns);
+                }
             }
         }
         // Role dispatch and new console polls are once per aligned window.
