@@ -1,23 +1,8 @@
-name: Complete AArch64 Chromium content_shell
+name: AArch64 content_shell resume 3d694279 -j10
 
 on:
   push:
-    branches: ['work/v0303-content-shell-milestone-*']
-    paths:
-      - 'ports/chromium/**'
-      - 'tools/chromium_*.py'
-      - 'tests/host/test_chromium_*.py'
-      - '.github/workflows/chromium-content-shell.yml'
-  workflow_dispatch:
-    inputs:
-      resume_run_id:
-        description: 'Optional prior run containing a checkpoint for this exact source SHA'
-        required: false
-        type: string
-      resume_artifact_name:
-        description: 'Optional exact checkpoint name; otherwise select the newest matching source SHA'
-        required: false
-        type: string
+    branches: ['ci/resume-content-shell-3d694279-j10']
 
 permissions:
   contents: read
@@ -32,12 +17,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
-      EXPECTED_SOURCE: ${{ github.sha }}
+      EXPECTED_SOURCE: 3d694279935ca95bd19c6c737695d00a75ddc588
       PYTHONDONTWRITEBYTECODE: '1'
+      CHECKPOINT_RUN: '48927992132'
+      CHECKPOINT_ID: '16611670733'
+      CHECKPOINT_SHA256: 'b33ae5b8cecf1cde160fe545eec45da6a22771ad9c662dad33850b800bd6dc21'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.EXPECTED_SOURCE }}
           persist-credentials: false
       - name: Prepare the standard ephemeral Linux build host
         run: |
@@ -67,78 +55,146 @@ jobs:
             tests.host.test_chromium_content_shell_host \
             tests.host.test_chromium_runtime_package \
             2>&1 | tee artifacts/content-shell-contract-tests.log
-      - name: Select an exact-source incremental checkpoint
-        id: checkpoint
+      - name: Verify original run and exact checkpoint on GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUESTED_RUN: ${{ inputs.resume_run_id }}
-          REQUESTED_ARTIFACT: ${{ inputs.resume_artifact_name }}
         run: |
-          python3 - <<'PY'
-          import json, os, re, urllib.request
-          from tools.chromium_content_shell_ci import require_checkpoint_run
-          run = os.environ.get('REQUESTED_RUN') or (
-              os.environ['GITHUB_RUN_ID'] if int(os.environ['GITHUB_RUN_ATTEMPT']) > 1 else '')
-          if run:
-              if not re.fullmatch(r'[0-9]+', run):
-                  raise ValueError('Checkpoint run must be numeric')
-              run_url = 'https://api.github.com/repos/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' + run
-              headers = {
-                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
-                  'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
-              with urllib.request.urlopen(urllib.request.Request(run_url, headers=headers), timeout=30) as response:
-                  provenance = json.load(response)
-              require_checkpoint_run(provenance, run, os.environ['EXPECTED_SOURCE'])
-              request = urllib.request.Request(run_url + '/artifacts?per_page=100', headers=headers)
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  records = json.load(response)['artifacts']
-              prefix = 'content-shell-incremental-' + os.environ['EXPECTED_SOURCE'] + '-'
-              requested = os.environ.get('REQUESTED_ARTIFACT')
-              records = [row for row in records if not row['expired'] and row['name'].startswith(prefix)
-                         and (not requested or row['name'] == requested)]
-              if not records and os.environ.get('REQUESTED_RUN'):
-                  raise ValueError('No retained checkpoint matches this exact source SHA')
-              if records:
-                  selected = max(records, key=lambda row: (row['created_at'], row['id']))
-                  with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-                      output.write('run_id=' + run + '\nartifact_id=' + str(selected['id']) + '\n')
-                  print('Selected exact-source checkpoint', selected['name'])
-              else:
-                  print('No checkpoint was published by the earlier attempt; preparing fresh sources')
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CHECKPOINT_RUN" > "$RUNNER_TEMP/origin.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CHECKPOINT_ID" > "$RUNNER_TEMP/artifact.json"
+          python3 -B - <<'PY'
+          import json, os
+          from pathlib import Path
+          from tools.chromium_content_shell_ci import require_checkpoint_run, source_identity
+          env = os.environ
+          tmp = Path(env["RUNNER_TEMP"])
+          run = json.loads((tmp/"origin.json").read_text())
+          artifact = json.loads((tmp/"artifact.json").read_text())
+          source = source_identity(env["EXPECTED_SOURCE"])
+          require_checkpoint_run(run, env["CHECKPOINT_RUN"], source["commit"])
+          if not (run["head_repository"]["full_name"] == env["GITHUB_REPOSITORY"]
+                  and artifact["workflow_run"]["id"] == run["id"]
+                  and artifact["workflow_run"]["head_sha"] == source["commit"]
+                  and str(artifact["id"]) == env["CHECKPOINT_ID"] and not artifact["expired"]
+                  and artifact["name"] == "content-shell-incremental-" + source["commit"] + "-1"
+                  and artifact["digest"] == "sha256:60b5464693a3b0591085a30f0cdc7b8924c5bf4b2aa7259bce7f0cc8a6ce143b"):
+              raise SystemExit("Checkpoint identity mismatch")
+          print(source, artifact["name"], artifact["digest"])
           PY
-      - name: Download the selected checkpoint
-        if: steps.checkpoint.outputs.artifact_id != ''
+      - name: Download 3d694279 attempt 1 only
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          artifact-ids: ${{ steps.checkpoint.outputs.artifact_id }}
-          run-id: ${{ steps.checkpoint.outputs.run_id }}
+          artifact-ids: ${{ env.CHECKPOINT_ID }}
+          run-id: ${{ env.CHECKPOINT_RUN }}
           github-token: ${{ github.token }}
           merge-multiple: true
           path: ${{ runner.temp }}/content-shell-checkpoint
-      - name: Build the complete target and verify its runtime package
-        timeout-minutes: 340
+      - name: Check the archive and prepare the identical SDK
         run: |
           set -euo pipefail
-          checkpoint=()
-          if [ -f "$RUNNER_TEMP/content-shell-checkpoint/checkpoint.json" ]; then
-            checkpoint=(--checkpoint "$RUNNER_TEMP/content-shell-checkpoint")
-          fi
-          python3 -B tools/chromium_content_shell_ci.py \
-            --expected-commit "$EXPECTED_SOURCE" \
-            --work "$RUNNER_TEMP/chromium-content-shell" \
-            --output "$GITHUB_WORKSPACE/artifacts/content-shell" \
-            --jobs 2 --build-seconds 18000 "${checkpoint[@]}"
+          python3 -B - <<'PY'
+          import os, shutil, subprocess
+          from pathlib import Path
+          from tools import chromium_content_shell_ci as ci
+          tmp = Path(os.environ["RUNNER_TEMP"])
+          work = tmp / "chromium-content-shell"
+          checkpoint = tmp / "content-shell-checkpoint"
+          record = ci.sdk.document(checkpoint / "checkpoint.json")
+          digest = ci.identity(checkpoint / "incremental.tar.gz", ci.MAX_CHECKPOINT_ARCHIVE_BYTES)
+          source = ci.source_identity(os.environ["EXPECTED_SOURCE"])
+          binding = record["binding"]
+          ci.sdk.require(digest == record["archive"] and digest["sha256"] == os.environ["CHECKPOINT_SHA256"]
+                         and binding["source"] == source and binding["sdk_root"] == str(work/"sdk")
+                         and binding["build_root"] == str(work/"build/src")
+                         and binding["source_lock_sha256"] == ci.port.load_contract().lock_sha256,
+                         "Original checkpoint, source or paths changed")
+          ci.sdk.require(shutil.disk_usage(tmp).free >= ci.MIN_FREE_BYTES, "Insufficient disk")
+          print("Verified checkpoint", digest, "members", record["file_count"], flush=True)
+          # A freshly unpacked SDK would date all its headers after the cached objects.
+          # Only normalize the reverified SDK inputs. Do not touch the Ninja output.
+          archives = ci.sdk.fetch(work / "inputs")["archives"]
+          ci.sdk.assemble(work / "sdk", archives["clang"], archives["sysroot"])
+          receipt = ci.sdk.verify_sdk(work / "sdk")
+          epoch = int(subprocess.check_output(["git", "show", "-s", "--format=%ct", "HEAD"]))
+          for name, tree in receipt["trees"].items():
+              for relative, row in tree["files"].items():
+                  if row["kind"] == "file":
+                      os.utime(work / "sdk" / name / relative, (epoch, epoch), follow_symlinks=False)
+          ci.sdk.verify_sdk(work / "sdk")
+          PY
+      - name: Restore with the original driver and observe Ninja -j10
+        id: start
+        run: |
+          set -euo pipefail
+          # Leave the driver running on this runner while publishing the initial receipt.
+          # Its own group shutdown, timeout, retention and final status remain authoritative.
+          setsid bash -c '
+            python3 -B tools/chromium_content_shell_ci.py \
+              --expected-commit "$EXPECTED_SOURCE" \
+              --work "$RUNNER_TEMP/chromium-content-shell" \
+              --output "$GITHUB_WORKSPACE/artifacts/content-shell" \
+              --checkpoint "$RUNNER_TEMP/content-shell-checkpoint" \
+              --jobs 10 --build-seconds 18000
+            result=$?
+            echo "$result" > "$RUNNER_TEMP/driver.rc.tmp"
+            mv "$RUNNER_TEMP/driver.rc.tmp" "$RUNNER_TEMP/driver.rc"
+          ' </dev/null >artifacts/content-shell-driver.log 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/driver.pid"
+          build="$RUNNER_TEMP/chromium-content-shell/build"
+          while ! grep -qE '^\[[0-9]+/[0-9]+\]' "$build/ninja.log" 2>/dev/null; do
+            if test -s "$RUNNER_TEMP/driver.rc" || ! kill -0 "$(cat "$RUNNER_TEMP/driver.pid")" 2>/dev/null; then
+              tail -n 50 artifacts/content-shell-driver.log
+              exit 1
+            fi
+            sleep 5
+          done
+          mkdir artifacts/start
+          cp artifacts/content-shell/summary.json "$build/build-receipt.json" artifacts/start/
+          head -n 20 "$build/ninja.log" | tee artifacts/start/ninja-start.log
+          python3 -B - <<'PY'
+          import json, os
+          from pathlib import Path
+          folder = Path("artifacts/start")
+          summary = json.loads((folder/"summary.json").read_text())
+          receipt = json.loads((folder/"build-receipt.json").read_text())
+          cmd = receipt["commands"][-1]
+          if not (summary["source"]["commit"] == os.environ["EXPECTED_SOURCE"]
+                  and summary["restored_checkpoint"]["sha256"] == os.environ["CHECKPOINT_SHA256"]
+                  and cmd[-3:] == ["-j", "10", "content_shell"]
+                  and json.dumps(cmd) in (folder/"ninja-start.log").read_text()):
+              raise SystemExit("Missing checkpoint or unexpected Ninja invocation")
+          print(summary["restored_checkpoint"], cmd)
+          PY
+      - name: Publish the observed resume before waiting for the build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: content-shell-start-3d694279-j10-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: error
+          path: artifacts/start/
+      - name: Wait for Ninja, verify target and package, preserve driver exit status
+        if: ${{ !cancelled() && steps.start.outcome != 'skipped' }}
+        run: |
+          set -euo pipefail
+          until test -s "$RUNNER_TEMP/driver.rc"; do
+            kill -0 "$(cat "$RUNNER_TEMP/driver.pid")"
+            tail -n 1 "$RUNNER_TEMP/chromium-content-shell/build/ninja.log" || true
+            sleep 45
+          done
+          tail -n 50 artifacts/content-shell-driver.log
+          exit "$(cat "$RUNNER_TEMP/driver.rc")"
       - name: Retain exact target bytes, package and failure evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: content-shell-aarch64-${{ github.sha }}-${{ github.run_attempt }}
+          name: content-shell-aarch64-${{ env.EXPECTED_SOURCE }}-${{ github.run_attempt }}
           retention-days: 14
           compression-level: 0
           if-no-files-found: error
           path: |
             artifacts/content-shell-*.txt
             artifacts/content-shell-contract-tests.log
+            artifacts/content-shell-driver.log
             artifacts/content-shell/summary.json
             artifacts/content-shell/build.log
             artifacts/content-shell/evidence/
@@ -148,7 +204,7 @@ jobs:
         if: ${{ always() && hashFiles('artifacts/content-shell/checkpoint/checkpoint.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: content-shell-incremental-${{ github.sha }}-${{ github.run_attempt }}
+          name: content-shell-incremental-${{ env.EXPECTED_SOURCE }}-${{ github.run_attempt }}
           retention-days: 3
           compression-level: 0
           if-no-files-found: error
