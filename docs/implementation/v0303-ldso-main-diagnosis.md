@@ -500,3 +500,51 @@ leaf coverage optimization are not part of this observation-only baseline.
 The existing 120-second gate, 2 ms CPU2 grant, 8 ms Recovery grant, frozen
 probe output, real loader/libc and complete retirement requirements remain
 unchanged. Native timing and main entry require a new exact-source run.
+
+## R6 local first fault and R7 Journal zero-tail batching
+
+The exact published R6 source `501425a2e1f9393c93ddbf557b9a5c6ec02d68e8`
+built and started locally, but fenced in startup before reaching the Linux
+process. The first recorded fault is CPU0 Recovery wall deadline, not CPU
+budget: PMU delta 596,221 ns against an 8,000,000 ns reservation; wall interval
+57,194,768 ns against a 50,000,000 ns deadline. The raw settlement is late
+by 7,194,768 ns. The preceding FrameMeta line reports 28,445,360 ns across
+five successful batches, not one over-budget turn. All five individual CPU
+charges remain below 8 ms. Dynamic SDK, worker and both unmap records remain
+zero. This sample supplies no munmap phase measurement and does not qualify
+for an extended replay. `r6-local-first-fault.zip` retains the original
+failed receipt, small raw captures, source manifest and exact first-fault
+analysis. The wall/CPU difference has no established host or device cause.
+
+R7 addresses a separate observed startup cost: the final resident
+`Journal::inspect` suffix scan was still reading one block at a time. Its
+private helper now uses the existing `EpochBlockIo::check_zero_blocks`
+contract in groups of at most four. All four suffix starts, record/header
+authentication, authored-extent checks, COMMIT checks and error propagation
+remain unchanged. A successful group checks every byte before advancing.
+The observed 4,089-block suffix is covered by 1,023 calls without skipping
+any block or reusing a proof from before BootEpoch mutation.
+
+The default backend keeps serial first-error behavior. The unchanged native
+backend may encounter later I/O uncertainty or meter refusal within an
+already submitted group; it must report that uncertainty and retain the
+original token/ACK obligations rather than downgrade it to content-only
+Conflict. Existing tests cover that distinction. No DMA pool, admission,
+Recovery checkpoint, budget, runtime limit, or success oracle changes.
+
+Six new tests run the actual Journal inspector and cover exact logical
+ranges, empty/full log, final short groups, first/middle/last corruption,
+pre-batch/partial-read errors, no fallback or writes, and original committed
+image authentication. The whole recovery module passes 18 tests on both
+the original host configuration and the integrated dynamic-runtime CI
+feature configuration. The existing backend seam/default regressions pass
+12 and seven Rust cases. Independent review found no blocker. The native
+dynamic CI workflow now runs the recovery module with its existing feature
+set; original gates remain. `r7-journal-zero-host.zip` retains RED/GREEN
+logs, exact source hashes, patch, review limitations and integrated results.
+
+This routing reduction does not establish a measured native speedup or fix
+R6's earlier startup deadline. The forthcoming combined native experiment
+will also include the separately reviewed VM leaf-coverage optimization;
+its timing cannot apportion a speedup between those two changes. Standard
+120-second completion and the fixed real main/retirement oracle remain open.

@@ -83,6 +83,9 @@ jobs:
           cargo test --locked --offline -p cyxia-kernel-core \
             --features v0303-dynamic-runtime-trial --lib security::dynamic_runtime \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/authority-tests.log
+          cargo test --locked --offline -p cyxia-kernel-core \
+            --features v0303-dynamic-runtime-trial --lib security::recovery_v1:: \
+            2>&1 | tee artifacts/native-dynamic-sdk/tools/journal-tests.log
           python3 -B tools/cdcf_dpt.py prelink \
             --target aarch64-unknown-none-softfloat --rustc "$(rustup which rustc)" \
             --output artifacts/native-dynamic-sdk/tools/cdcf-prelink.bin

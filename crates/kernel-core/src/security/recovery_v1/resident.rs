@@ -7,6 +7,7 @@ use super::{
     read_record_with_preparation, same_superblocks, u16at, u32at, u64at, verify_commit,
 };
 use crate::security::{
+    epoch_redo_v0199::MAX_ZERO_READ_BLOCKS,
     file_index_v0199::{FileStreamIndexV4, STREAMS_PER_GROUP},
     file_media_v0199::{BLOCK_COUNT, FileReceiptV4, RECEIPT_BYTES, probe_snapshot_media_pair},
     file_receipt_store_v0199::{RECEIPT_STORE_BYTES, home_closure},
@@ -161,7 +162,7 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
                 if authored_end.is_some() {
                     return Err(Error::Conflict);
                 }
-                require_zero(io, at + 1, (&mut work.raw[..BLOCK]).try_into().unwrap())?;
+                require_zero(io, at + 1)?;
                 break;
             };
             if begin.kind != 1 || begin.txid != txid || last_lsn.checked_add(1) != Some(begin.lsn) {
@@ -212,7 +213,7 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
                         work.obsolete[(pos + 1 - FIRST) as usize] = OLD_CONTINUATION;
                     }
                     extent_end = if has_tail { pos + 2 } else { pos };
-                    require_zero(io, pos + 2, tail)?;
+                    require_zero(io, pos + 2)?;
                     preparation = Some(at);
                     observe(Record::End { committed: false })?;
                     break 'chain;
@@ -238,7 +239,7 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
                     // survive. There is no complete image to authorize.
                     work.obsolete[(pos - FIRST) as usize] = OLD_RECORD;
                     extent_end = pos + 1;
-                    require_zero(io, pos + 2, (&mut work.raw[..BLOCK]).try_into().unwrap())?;
+                    require_zero(io, pos + 2)?;
                     preparation = Some(at);
                     observe(Record::End { committed: false })?;
                     break 'chain;
@@ -260,11 +261,7 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
                 if authored_end.is_some() {
                     return Err(Error::Conflict);
                 }
-                require_zero(
-                    io,
-                    commit_at + 1,
-                    (&mut work.raw[..BLOCK]).try_into().unwrap(),
-                )?;
+                require_zero(io, commit_at + 1)?;
                 extent_end = commit_at;
                 preparation = Some(at);
                 observe(Record::End { committed: false })?;
@@ -709,16 +706,13 @@ fn exact_record(
     }
 }
 
-fn require_zero(
-    io: &mut impl EpochBlockIo,
-    first: u32,
-    raw: &mut [u8; BLOCK],
-) -> Result<(), Error> {
-    for block in first..END {
-        io.read(block, raw)?;
-        if raw.iter().any(|&byte| byte != 0) {
-            return Err(Error::Conflict);
-        }
+fn require_zero(io: &mut impl EpochBlockIo, mut first: u32) -> Result<(), Error> {
+    while first < END {
+        let blocks = (END - first).min(MAX_ZERO_READ_BLOCKS as u32);
+        // The I/O owner checks every byte and retains any partial requests
+        // on error. Only its complete zero result advances this suffix.
+        io.check_zero_blocks(first, blocks as usize)?;
+        first += blocks;
     }
     Ok(())
 }

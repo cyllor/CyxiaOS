@@ -1184,6 +1184,231 @@ mod tests {
         d
     }
 
+    struct ZeroTailDisk {
+        disk: Disk,
+        reads: Vec<u32>,
+        checks: Vec<(u32, usize)>,
+        fail_read: Option<(u32, Error)>,
+        fail_check: Option<(usize, Error)>,
+    }
+
+    impl ZeroTailDisk {
+        fn new(disk: Disk) -> Self {
+            Self {
+                disk,
+                reads: Vec::new(),
+                checks: Vec::new(),
+                fail_read: None,
+                fail_check: None,
+            }
+        }
+
+        fn assert_read_only(&self) {
+            assert!(self.disk.events.is_empty());
+            assert_eq!(self.disk.flushes, 0);
+        }
+    }
+
+    // This adapter deliberately keeps EpochBlockIo's default ordered scan.
+    // The observing override below delegates to it, so the test does not
+    // implement a second zero-byte oracle or simulate native DMA custody.
+    struct DefaultZeroTail<'a>(&'a mut ZeroTailDisk);
+
+    impl EpochBlockIo for DefaultZeroTail<'_> {
+        fn read(&mut self, block: u32, out: &mut [u8; BLOCK]) -> Result<(), Error> {
+            self.0.read(block, out)
+        }
+        fn write(&mut self, block: u32, data: &[u8; BLOCK]) -> Result<(), Error> {
+            self.0.write(block, data)
+        }
+        fn flush(&mut self) -> Result<(), Error> {
+            self.0.flush()
+        }
+    }
+
+    impl EpochBlockIo for ZeroTailDisk {
+        fn read(&mut self, block: u32, out: &mut [u8; BLOCK]) -> Result<(), Error> {
+            self.reads.push(block);
+            if let Some((failed, error)) = self.fail_read
+                && failed == block
+            {
+                return Err(error);
+            }
+            self.disk.read(block, out)
+        }
+        fn check_zero_blocks(&mut self, first: u32, blocks: usize) -> Result<(), Error> {
+            let index = self.checks.len();
+            self.checks.push((first, blocks));
+            if let Some((failed, error)) = self.fail_check
+                && failed == index
+            {
+                return Err(error);
+            }
+            DefaultZeroTail(self).check_zero_blocks(first, blocks)
+        }
+        fn write(&mut self, block: u32, data: &[u8; BLOCK]) -> Result<(), Error> {
+            self.disk.write(block, data)
+        }
+        fn flush(&mut self) -> Result<(), Error> {
+            self.disk.flush()
+        }
+    }
+
+    fn zero_tail_disk(images: usize) -> ZeroTailDisk {
+        let mut disk = blank_disk();
+        if images != 0 {
+            let homes: Vec<_> = (0..images).map(|i| (7000 + i as u32, 1)).collect();
+            append(&mut disk, FIRST, 1, 1, &homes, true);
+        }
+        ZeroTailDisk::new(disk)
+    }
+
+    fn inspect_zero_tail(
+        disk: &mut impl EpochBlockIo,
+        work: &mut RecoveryWorkspace,
+    ) -> Result<RecoveryEvidence, Error> {
+        let checkpoint = SuperblockV1::decode(&superblock()).unwrap();
+        resident::Journal::inspect(disk, work, checkpoint, None, |_| Ok(()))
+            .map(|journal| journal.evidence())
+    }
+
+    #[test]
+    fn resident_zero_tail_uses_bounded_io_and_exact_logical_coverage() {
+        use crate::security::epoch_redo_v0199::MAX_ZERO_READ_BLOCKS;
+        let mut disk = zero_tail_disk(2);
+        let mut work = RecoveryWorkspace::new();
+        let evidence = inspect_zero_tail(&mut disk, &mut work).unwrap();
+        assert_eq!((evidence.transactions, evidence.last_commit_lsn), (1, 4));
+        assert_eq!(disk.checks.first(), Some(&(9, 4)));
+        assert_eq!(disk.checks.last(), Some(&(END - 1, 1)));
+        assert_eq!(disk.checks.len(), 1023);
+        let covered: Vec<_> = disk
+            .checks
+            .iter()
+            .flat_map(|&(first, count)| {
+                assert!((1..=MAX_ZERO_READ_BLOCKS).contains(&count));
+                first..first + count as u32
+            })
+            .collect();
+        assert_eq!(covered, (9..END).collect::<Vec<_>>());
+        // Both selected superblocks, every committed byte and the next empty
+        // header are still independently read before the bounded suffix.
+        assert_eq!(disk.reads, (0..END).collect::<Vec<_>>());
+        disk.assert_read_only();
+    }
+
+    #[test]
+    fn resident_zero_tail_handles_empty_log_partial_batch_and_full_extent() {
+        for (images, first, batches) in [(0, 3, 1024), (1, 7, 1023)] {
+            let mut disk = zero_tail_disk(images);
+            let mut work = RecoveryWorkspace::new();
+            inspect_zero_tail(&mut disk, &mut work).unwrap();
+            assert_eq!(disk.checks.first(), Some(&(first, 4)));
+            assert_eq!(disk.checks.last(), Some(&(END - 3, 3)));
+            assert_eq!(disk.checks.len(), batches);
+            assert_eq!(disk.reads, (0..END).collect::<Vec<_>>());
+            disk.assert_read_only();
+        }
+        let mut raw = blank_disk();
+        let (mut first, mut txid, mut lsn) = (FIRST, 1, 1);
+        while first < END {
+            let count = ((END - first) / 2 - 1).min(MAX_REDO as u32);
+            let homes: Vec<_> = (0..count).map(|i| (7000 + i, 1)).collect();
+            first = append(&mut raw, first, txid, lsn, &homes, true);
+            lsn += u64::from(count) + 2;
+            txid += 1;
+        }
+        assert_eq!(first, END);
+        let mut disk = ZeroTailDisk::new(raw);
+        let mut work = RecoveryWorkspace::new();
+        let evidence = inspect_zero_tail(&mut disk, &mut work).unwrap();
+        assert_eq!(u64::from(evidence.transactions), txid - 1);
+        assert!(disk.checks.is_empty());
+        assert_eq!(disk.reads, (0..END).collect::<Vec<_>>());
+        disk.assert_read_only();
+    }
+
+    #[test]
+    fn resident_zero_tail_rejects_first_middle_last_block_and_byte() {
+        for block in [9, 2053, END - 1] {
+            for offset in [0, BLOCK / 2, BLOCK - 1] {
+                let mut disk = zero_tail_disk(2);
+                let mut bytes = [0; BLOCK];
+                bytes[offset] = 1;
+                disk.disk.blocks.insert(block, Box::new(bytes));
+                let mut work = RecoveryWorkspace::new();
+                assert_eq!(
+                    inspect_zero_tail(&mut disk, &mut work),
+                    Err(Error::Conflict)
+                );
+                assert!(work.evidence.is_none());
+                assert_eq!(disk.reads.last(), Some(&block));
+                assert!(disk.checks.last().is_some_and(|&(first, count)| {
+                    (first..first + count as u32).contains(&block)
+                }));
+                disk.assert_read_only();
+            }
+        }
+    }
+
+    #[test]
+    fn resident_zero_tail_propagates_backend_refusal_without_retry_or_fallback() {
+        for error in [Error::Busy, Error::Unknown, Error::Conflict] {
+            for failed in [0, 2] {
+                let mut disk = zero_tail_disk(2);
+                disk.fail_check = Some((failed, error));
+                let mut work = RecoveryWorkspace::new();
+                assert_eq!(inspect_zero_tail(&mut disk, &mut work), Err(error));
+                assert!(work.evidence.is_none());
+                assert_eq!(disk.checks.len(), failed + 1);
+                assert_eq!(disk.reads, (0..9 + failed as u32 * 4).collect::<Vec<_>>());
+                disk.assert_read_only();
+            }
+        }
+    }
+
+    #[test]
+    fn resident_zero_tail_preserves_partial_read_error_and_default_ordering() {
+        for error in [Error::Busy, Error::Unknown] {
+            let mut disk = zero_tail_disk(2);
+            disk.fail_read = Some((11, error));
+            let mut work = RecoveryWorkspace::new();
+            assert_eq!(inspect_zero_tail(&mut disk, &mut work), Err(error));
+            assert!(work.evidence.is_none());
+            assert_eq!(disk.checks, [(9, 4)]);
+            assert_eq!(disk.reads, (0..=11).collect::<Vec<_>>());
+            disk.assert_read_only();
+        }
+        // The unmodified default backend returns an earlier nonzero result
+        // before reaching a later failed read, including through the override.
+        for use_override in [false, true] {
+            let mut disk = zero_tail_disk(2);
+            disk.disk.blocks.insert(10, Box::new([1; BLOCK]));
+            disk.fail_read = Some((11, Error::Unknown));
+            let mut work = RecoveryWorkspace::new();
+            let result = if use_override {
+                inspect_zero_tail(&mut disk, &mut work)
+            } else {
+                inspect_zero_tail(&mut DefaultZeroTail(&mut disk), &mut work)
+            };
+            assert_eq!(result, Err(Error::Conflict));
+            assert!(work.evidence.is_none());
+            assert_eq!(disk.reads, (0..=10).collect::<Vec<_>>());
+            disk.assert_read_only();
+        }
+    }
+
+    #[test]
+    fn resident_zero_tail_keeps_committed_image_authentication_before_scan() {
+        let mut disk = zero_tail_disk(2);
+        disk.disk.blocks.get_mut(&3).unwrap()[64] ^= 1;
+        let mut work = RecoveryWorkspace::new();
+        assert!(inspect_zero_tail(&mut disk, &mut work).is_err());
+        assert!(work.evidence.is_none());
+        assert!(disk.checks.is_empty());
+        disk.assert_read_only();
+    }
+
     #[test]
     fn restore_cut_accepts_only_exact_later_committed_home() {
         let mut disk = disk();
