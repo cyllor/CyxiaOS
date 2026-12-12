@@ -11,7 +11,10 @@ use cyxia_kernel_core::{
         capability::{AdmissionScope, FamilyRecord, ObjectAuthority, check_admission},
         page_transfer::{Custody, FreePool},
         pages::Owner,
-        quota::{GroupDelegation, LocalQuota, PageAdmissionRequest, PrepareError},
+        quota::{
+            AuthorizedPageRequest, GroupDelegation, LocalQuota, PageAdmissionRequest,
+            PageRequestLedger, PrepareError,
+        },
     },
 };
 
@@ -92,7 +95,15 @@ fn memory_ledger(rows: &mut [FrameMeta]) -> Ledger<'_> {
     .unwrap()
 }
 
-fn delegated_page(rows: &mut [FrameMeta]) -> (Ledger<'_>, FreePool<2>, LocalQuota, LocalQuota) {
+fn delegated_page(
+    rows: &mut [FrameMeta],
+) -> (
+    Ledger<'_>,
+    FreePool<2>,
+    LocalQuota,
+    LocalQuota,
+    PageRequestLedger<4>,
+) {
     let ledger = memory_ledger(rows);
     let mut custody = Custody::<4>::new(1).unwrap();
     let mut root = custody
@@ -117,13 +128,24 @@ fn delegated_page(rows: &mut [FrameMeta]) -> (Ledger<'_>, FreePool<2>, LocalQuot
             }],
         )
         .unwrap();
-    (ledger, cpu, pages, credits)
+    let requests = custody.take_page_request_ledger::<4>().unwrap();
+    (ledger, cpu, pages, credits, requests)
+}
+
+fn authorize<'a, const N: usize>(
+    requests: &PageRequestLedger<N>,
+    family: &'a [FamilyRecord],
+    request: PageAdmissionRequest,
+) -> AuthorizedPageRequest<'a> {
+    requests
+        .authorize(check_admission(family, SCOPE, &OBJECT).unwrap(), request)
+        .unwrap()
 }
 
 #[test]
 fn denied_or_busy_admission_does_not_consume_the_page_or_group_allowance() {
     let mut rows = vec![FrameMeta::ZERO; COUNT];
-    let (mut ledger, mut pool, mut pages, mut credits) = delegated_page(&mut rows);
+    let (mut ledger, mut pool, mut pages, mut credits, mut requests) = delegated_page(&mut rows);
     let occupied = credits.prepare(0, 0, 1, 1, 1).unwrap();
     let record = [FAMILY];
     assert_eq!(
@@ -132,8 +154,8 @@ fn denied_or_busy_admission_does_not_consume_the_page_or_group_allowance() {
                 &mut credits,
                 &mut pool,
                 &mut ledger,
-                check_admission(&record, SCOPE, &OBJECT).unwrap(),
-                REQUEST,
+                authorize(&requests, &record, REQUEST),
+                &mut requests,
             )
             .err(),
         Some(PrepareError::Quota(Error::Busy))
@@ -144,16 +166,13 @@ fn denied_or_busy_admission_does_not_consume_the_page_or_group_allowance() {
         ..REQUEST
     };
     assert_eq!(
-        pages
-            .admit_page_with_credit(
-                &mut credits,
-                &mut pool,
-                &mut ledger,
+        requests
+            .authorize(
                 check_admission(&record, SCOPE, &OBJECT).unwrap(),
-                wrong_target,
+                wrong_target
             )
             .err(),
-        Some(PrepareError::Quota(Error::Denied))
+        Some(Error::Denied)
     );
     assert_eq!(
         (
@@ -164,20 +183,35 @@ fn denied_or_busy_admission_does_not_consume_the_page_or_group_allowance() {
         (2, Ok(2), Ok(2))
     );
     assert_eq!(ledger.exact_free(ID + 1), Ok(true));
+    let mut accepted = pages
+        .admit_page_with_credit(
+            &mut credits,
+            &mut pool,
+            &mut ledger,
+            authorize(&requests, &record, REQUEST),
+            &mut requests,
+        )
+        .unwrap();
+    ledger.quarantine(accepted.handle().unwrap()).unwrap();
+    pages
+        .reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut accepted, |_| {
+            Ok(())
+        })
+        .unwrap();
 }
 
 #[test]
 fn active_and_unknown_requests_keep_both_charges_until_proved_completion() {
     let mut rows = vec![FrameMeta::ZERO; COUNT];
-    let (mut ledger, mut pool, mut pages, mut credits) = delegated_page(&mut rows);
+    let (mut ledger, mut pool, mut pages, mut credits, mut requests) = delegated_page(&mut rows);
     let mut family = [FAMILY];
     let mut accepted = pages
         .admit_page_with_credit(
             &mut credits,
             &mut pool,
             &mut ledger,
-            check_admission(&family, SCOPE, &OBJECT).unwrap(),
-            REQUEST,
+            authorize(&requests, &family, REQUEST),
+            &mut requests,
         )
         .unwrap();
     let frame = accepted.handle().unwrap();
@@ -201,8 +235,8 @@ fn active_and_unknown_requests_keep_both_charges_until_proved_completion() {
                 &mut credits,
                 &mut pool,
                 &mut ledger,
-                check_admission(&family, SCOPE, &OBJECT).unwrap(),
-                duplicate,
+                authorize(&requests, &family, duplicate),
+                &mut requests,
             )
             .err(),
         Some(PrepareError::Quota(Error::Busy))
@@ -255,6 +289,267 @@ fn active_and_unknown_requests_keep_both_charges_until_proved_completion() {
 }
 
 #[test]
+fn settled_page_authorization_cannot_be_consumed_again() {
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let (mut ledger, mut pool, mut pages, mut credits, mut requests) = delegated_page(&mut rows);
+    let family = [FAMILY];
+    let mut accepted = pages
+        .admit_page_with_credit(
+            &mut credits,
+            &mut pool,
+            &mut ledger,
+            authorize(&requests, &family, REQUEST),
+            &mut requests,
+        )
+        .unwrap();
+    ledger.quarantine(accepted.handle().unwrap()).unwrap();
+    pages
+        .reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut accepted, |_| {
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(pool.free(), 2);
+    assert_eq!(
+        pages
+            .admit_page_with_credit(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                authorize(&requests, &family, REQUEST),
+                &mut requests,
+            )
+            .err(),
+        Some(PrepareError::Quota(Error::Stale))
+    );
+    assert_eq!(
+        (
+            pool.free(),
+            pages.group_free(0, 1),
+            credits.group_free(0, 1)
+        ),
+        (2, Ok(2), Ok(2)),
+    );
+}
+
+#[test]
+fn request_consumption_is_shared_across_shards_and_retained_at_capacity() {
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let mut ledger = memory_ledger(&mut rows);
+    let mut custody = Custody::<4>::new(1).unwrap();
+    assert_eq!(
+        custody.take_page_request_ledger::<2>().err(),
+        Some(Error::NotReady)
+    );
+    let mut root = custody
+        .register::<2>(&ledger, Owner::Root, 1, &[ID, ID + 1])
+        .unwrap();
+    let mut first = custody.register::<1>(&ledger, Owner::Cpu1, 1, &[]).unwrap();
+    let mut second = custody.register::<1>(&ledger, Owner::Cpu2, 1, &[]).unwrap();
+    for (id, pool) in [(1, &mut first), (2, &mut second)] {
+        let batch = root.tail(1).unwrap();
+        custody
+            .export(&ledger, id, &mut root, pool.identity(), batch)
+            .unwrap();
+        custody.import(&ledger, id, pool).unwrap();
+    }
+    custody.bind_group_quota(0, 1, 2, 2).unwrap();
+    let grant = GroupDelegation {
+        group: 0,
+        generation: 1,
+        pages: 1,
+        credits: 1,
+    };
+    let (mut first_pages, mut first_credits) =
+        custody.register_shard_quotas(&first, 1, &[grant]).unwrap();
+    let (mut second_pages, mut second_credits) =
+        custody.register_shard_quotas(&second, 2, &[grant]).unwrap();
+    assert_eq!(
+        custody.take_page_request_ledger::<0>().err(),
+        Some(Error::Exhausted)
+    );
+    let mut requests = custody.take_page_request_ledger::<2>().unwrap();
+    assert_eq!(
+        custody.take_page_request_ledger::<3>().err(),
+        Some(Error::Busy)
+    );
+
+    let family = [FAMILY];
+    let high = PageAdmissionRequest {
+        request_id: 9,
+        ..REQUEST
+    };
+    let copied = authorize(
+        &requests,
+        &family,
+        PageAdmissionRequest {
+            completion_slot: 1,
+            ..high
+        },
+    );
+    let mut accepted = first_pages
+        .admit_page_with_credit(
+            &mut first_credits,
+            &mut first,
+            &mut ledger,
+            authorize(&requests, &family, high),
+            &mut requests,
+        )
+        .unwrap();
+    first_pages
+        .mark_admission_unknown(&mut first_credits, &accepted)
+        .unwrap();
+    assert_eq!(
+        second_pages
+            .admit_page_with_credit(
+                &mut second_credits,
+                &mut second,
+                &mut ledger,
+                copied,
+                &mut requests
+            )
+            .err(),
+        Some(PrepareError::Quota(Error::Stale))
+    );
+    assert_eq!((second.free(), second_credits.physical_free()), (1, 1));
+    assert_eq!((first.free(), first_credits.physical_free()), (0, 0));
+    ledger.quarantine(accepted.handle().unwrap()).unwrap();
+    first_pages
+        .reclaim_admission(
+            &mut first_credits,
+            &mut first,
+            &mut ledger,
+            &mut accepted,
+            |_| Ok(()),
+        )
+        .unwrap();
+
+    let different_target = Identity {
+        id: 8,
+        generation: 2,
+    };
+    let replacement_family = [FamilyRecord {
+        record: CapRecordV3 {
+            target: different_target,
+            record_generation: 4,
+            ..FAMILY.record
+        },
+        ..FAMILY
+    }];
+    let replacement_scope = AdmissionScope {
+        target: different_target,
+        record_generation: 4,
+        ..SCOPE
+    };
+    let replacement_object = ObjectAuthority {
+        target: different_target,
+        ..OBJECT
+    };
+    let altered = requests
+        .authorize(
+            check_admission(&replacement_family, replacement_scope, &replacement_object).unwrap(),
+            PageAdmissionRequest {
+                target: different_target,
+                completion_slot: 1,
+                ..high
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        second_pages
+            .admit_page_with_credit(
+                &mut second_credits,
+                &mut second,
+                &mut ledger,
+                altered,
+                &mut requests
+            )
+            .err(),
+        Some(PrepareError::Quota(Error::Stale))
+    );
+
+    // The issuer's distinct original ID is allowed even when it arrives late.
+    let low = PageAdmissionRequest {
+        completion_slot: 1,
+        ..REQUEST
+    };
+    let mut low_receipt = second_pages
+        .admit_page_with_credit(
+            &mut second_credits,
+            &mut second,
+            &mut ledger,
+            authorize(&requests, &family, low),
+            &mut requests,
+        )
+        .unwrap();
+    let new_request = PageAdmissionRequest {
+        request_id: 10,
+        ..REQUEST
+    };
+    assert_eq!(
+        first_pages
+            .admit_page_with_credit(
+                &mut first_credits,
+                &mut first,
+                &mut ledger,
+                authorize(&requests, &family, new_request),
+                &mut requests,
+            )
+            .err(),
+        Some(PrepareError::Quota(Error::Exhausted))
+    );
+    assert_eq!((first.free(), first_credits.physical_free()), (1, 1));
+    ledger.quarantine(low_receipt.handle().unwrap()).unwrap();
+    second_pages
+        .reclaim_admission(
+            &mut second_credits,
+            &mut second,
+            &mut ledger,
+            &mut low_receipt,
+            |_| Ok(()),
+        )
+        .unwrap();
+    assert_eq!((second.free(), second_credits.physical_free()), (1, 1));
+    assert_eq!(
+        second_pages
+            .admit_page_with_credit(
+                &mut second_credits,
+                &mut second,
+                &mut ledger,
+                authorize(&requests, &family, low),
+                &mut requests,
+            )
+            .err(),
+        Some(PrepareError::Quota(Error::Stale))
+    );
+}
+
+#[test]
+fn authorization_from_another_physical_root_cannot_be_submitted() {
+    let mut unrelated_rows = vec![FrameMeta::ZERO; COUNT];
+    let (_, _, _, _, unrelated_requests) = delegated_page(&mut unrelated_rows);
+    let family = [FAMILY];
+    let wrong_issuer = authorize(&unrelated_requests, &family, REQUEST);
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let (mut ledger, mut pool, mut pages, mut credits, mut requests) = delegated_page(&mut rows);
+    assert_eq!(
+        pages
+            .admit_page_with_credit(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                wrong_issuer,
+                &mut requests,
+            )
+            .err(),
+        Some(PrepareError::Quota(Error::Stale))
+    );
+    assert_eq!(
+        (pool.free(), pages.group_free(0, 1), credits.physical_free()),
+        (2, Ok(2), 2)
+    );
+}
+
+#[test]
 fn boot_root_partitions_real_credit_slots_and_group_limits_across_shards() {
     let mut rows = vec![FrameMeta::ZERO; COUNT];
     let ledger = memory_ledger(&mut rows);
@@ -302,7 +597,7 @@ fn registered_ordinary_credit_slots_reject_nonunit_physical_charges_before_callb
     use core::cell::Cell;
 
     let mut rows = vec![FrameMeta::ZERO; COUNT];
-    let (_ledger, pool, mut pages, mut credits) = delegated_page(&mut rows);
+    let (_ledger, pool, mut pages, mut credits, _requests) = delegated_page(&mut rows);
     let calls = Cell::new(0);
     for physical in [0, 2, u32::MAX] {
         let result = credits.prepare_with(0, 0, 1, physical, 1, || {

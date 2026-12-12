@@ -216,6 +216,147 @@ fn migration_revalidates_target_and_never_exposes_two_owners() {
     assert!(placement.permits_dispatch(new_owner, &topology, DEFAULT_REQUIREMENTS));
 }
 
+#[test]
+fn unused_target_can_be_withdrawn_without_reopening_an_unknown_source() {
+    let (topology, zero, other) = pair();
+    let source = sched::Owner {
+        task: TaskId::new(4).unwrap(),
+        task_generation: Generation::new(10).unwrap(),
+        owner_epoch: FIRST,
+        cpu: zero,
+    };
+    let mut placement = sched::TaskPlacement::new(source, &topology, DEFAULT_REQUIREMENTS).unwrap();
+    let target = sched::TargetReservation {
+        cpu: other,
+        receipt: FIRST,
+    };
+    let migration = placement
+        .begin_migration(target, &topology, DEFAULT_REQUIREMENTS)
+        .unwrap();
+    let stopped = sched::SourceStopped {
+        migration,
+        context_saved: true,
+        execution_retired: true,
+    };
+    let unknown = sched::SourceStopped {
+        execution_retired: false,
+        ..stopped
+    };
+
+    let mut held_at_target = Some(target);
+    assert_eq!(
+        placement.finish_target_withdrawal(stopped),
+        Err(sched::Error::Stale)
+    );
+    assert_eq!(
+        placement.withdraw_target(migration, |checked| {
+            assert_eq!(checked, migration);
+            assert_eq!(held_at_target, Some(checked.target));
+            Err(sched::Error::Unproven)
+        }),
+        Err(sched::Error::Unproven)
+    );
+    assert_eq!(held_at_target, Some(target));
+    let wrong_target = [
+        sched::TargetReservation {
+            cpu: CpuRef::new(other.id(), other.generation().checked_add(1).unwrap()),
+            ..target
+        },
+        sched::TargetReservation {
+            receipt: target.receipt.checked_add(1).unwrap(),
+            ..target
+        },
+    ];
+    for target in wrong_target {
+        let mut mismatched = migration;
+        mismatched.target = target;
+        assert_eq!(
+            placement.withdraw_target(mismatched, |_| panic!(
+                "obsolete target reached the verifier"
+            )),
+            Err(sched::Error::Stale)
+        );
+    }
+    assert_eq!(
+        placement.cancel_migration(unknown),
+        Err(sched::Error::Unproven)
+    );
+    assert_eq!(
+        placement.withdraw_target(migration, |checked| {
+            assert_eq!(checked.source, source);
+            assert_eq!(held_at_target, Some(checked.target));
+            held_at_target = None;
+            Ok(())
+        }),
+        Ok(())
+    );
+    assert_eq!(held_at_target, None);
+    assert_eq!(placement.owner(), source);
+    assert!(!placement.permits_dispatch(source, &topology, DEFAULT_REQUIREMENTS));
+    assert!(!placement.permits_dispatch(
+        sched::Owner {
+            cpu: other,
+            ..source
+        },
+        &topology,
+        DEFAULT_REQUIREMENTS
+    ));
+    assert_eq!(
+        placement.begin_migration(target, &topology, DEFAULT_REQUIREMENTS),
+        Err(sched::Error::Busy)
+    );
+    assert_eq!(
+        placement.withdraw_target(migration, |_| panic!("a retry returned the target twice")),
+        Ok(())
+    );
+    assert_eq!(
+        placement.commit_migration(stopped, &topology, DEFAULT_REQUIREMENTS),
+        Err(sched::Error::Stale)
+    );
+    assert_eq!(
+        placement.cancel_migration(stopped),
+        Err(sched::Error::Stale)
+    );
+    assert_eq!(
+        placement.finish_target_withdrawal(unknown),
+        Err(sched::Error::Unproven)
+    );
+    assert!(!placement.permits_dispatch(source, &topology, DEFAULT_REQUIREMENTS));
+
+    let returned_source = placement.finish_target_withdrawal(stopped).unwrap();
+    assert_eq!(
+        returned_source,
+        sched::Owner {
+            owner_epoch: source.owner_epoch.checked_add(1).unwrap(),
+            ..source
+        }
+    );
+    assert!(!placement.permits_dispatch(source, &topology, DEFAULT_REQUIREMENTS));
+    assert!(placement.permits_dispatch(returned_source, &topology, DEFAULT_REQUIREMENTS));
+    let new_attempt = placement
+        .begin_migration(target, &topology, DEFAULT_REQUIREMENTS)
+        .unwrap();
+    assert_eq!(
+        placement.withdraw_target(migration, |_| panic!("old attempt reached verifier")),
+        Err(sched::Error::Stale)
+    );
+    assert_eq!(
+        placement.finish_target_withdrawal(stopped),
+        Err(sched::Error::Stale)
+    );
+    assert_eq!(
+        placement.withdraw_target(new_attempt, |_| Err(sched::Error::Unproven)),
+        Err(sched::Error::Unproven)
+    );
+    assert_eq!(
+        placement.cancel_migration(sched::SourceStopped {
+            migration: new_attempt,
+            ..stopped
+        }),
+        Ok(target)
+    );
+}
+
 fn instant(ns: u64) -> time::Instant {
     time::Instant {
         timebase: FIRST,
