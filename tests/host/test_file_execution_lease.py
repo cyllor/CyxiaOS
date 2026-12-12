@@ -32,7 +32,7 @@ def bridge_items(source=None):
     items = ["use core::mem::MaybeUninit; use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64};",
         "#[derive(Clone,Copy,Eq,PartialEq)] struct Identity { id:u64, generation:u64 }",
         "const E_CONFLICT:i64=-5; const E_FORMAT:i64=-2; const E_STALE:i64=-4; const E_AUTH:i64=-1; const EAGAIN:i64=-13; const READ_BYTES:usize=256;",
-        "enum IpcError { Capacity = -8 }",
+        "const BLOCK:usize=4096; enum IpcError { Capacity = -8 }",
         "#[derive(Clone,Copy,Eq,PartialEq)] " + rust_item(proof, "pub enum Role"),
         "#[derive(Clone,Copy,Eq,PartialEq)] " + rust_item(proof, "pub struct VerifiedRuntimeObject")]
     for declaration in ["struct Caller", "struct Registration", "enum Command"]:

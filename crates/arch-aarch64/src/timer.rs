@@ -6,6 +6,7 @@
 //! unified runtime uses it only to debit actual execution. Mixing the clocks
 //! would charge time spent descheduled, translating code, servicing the QEMU
 //! event loop, or running another vCPU to the current task.
+pub use crate::accounting::wall_ns_from_ticks;
 use core::arch::asm;
 
 /// Frequency of the generic physical timer used for monotonic time.

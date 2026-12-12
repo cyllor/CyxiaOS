@@ -862,6 +862,61 @@ mod dynamic {
             }
         }
 
+        impl paged::AsyncPageSource for DeferredFile<'_> {
+            fn poll_file_page_at(
+                &mut self,
+                offset: u64,
+                out: &mut [u8],
+            ) -> Result<paged::ReadStatus, ReadError> {
+                self.polls += 1;
+                let range = (offset, out.len());
+                if let Some(pending) = self.pending.take() {
+                    assert_eq!(pending, range);
+                    for (n, chunk) in out.chunks_mut(paged::READ_BYTES).enumerate() {
+                        self.file
+                            .read_exact_at(offset + (n * paged::READ_BYTES) as u64, chunk)?;
+                    }
+                    Ok(paged::ReadStatus::Complete)
+                } else {
+                    self.pending = Some(range);
+                    Ok(paged::ReadStatus::Pending)
+                }
+            }
+        }
+
+        #[test]
+        fn mapped_page_fails_closed_on_replacement_or_io_error_after_submission() {
+            let data = [0x5a; PAGE_SIZE as usize];
+            let permissions = crate::executable::Permissions {
+                read: true,
+                write: false,
+                execute: true,
+            };
+            for replace_object in [false, true] {
+                let mut source = DeferredFile::new(&data);
+                let mut page = paged::OwnedPageRead::new_file(
+                    source.file.identity,
+                    IMAGE_BASE,
+                    0,
+                    permissions,
+                )
+                .unwrap();
+                assert_eq!(page.poll_file_page(&mut source), Ok(None));
+                assert!(page.prepared_bytes().is_none());
+                let expected = if replace_object {
+                    source.file.replace_at = Some(16);
+                    paged::Error::Changed
+                } else {
+                    source.file.fail_at = Some(8);
+                    paged::Error::Source(ReadError::Io)
+                };
+                assert_eq!(page.poll_file_page(&mut source), Err(expected));
+                assert!(page.prepared_bytes().is_none());
+                assert_eq!(page.poll_file_page(&mut source), Err(paged::Error::Changed));
+                assert_eq!(source.polls, 2);
+            }
+        }
+
         #[test]
         fn paged_async_metadata_and_pages_preserve_pending_read_identity() {
             for bytes in [dynamic_exec(3), interpreter_with_property(3)] {

@@ -17,7 +17,8 @@ def actual_bridge(source=None):
     items = ["#[derive(Clone,Copy,Eq,PartialEq)] " + rust_item(source, item)
              for item in ("struct Caller", "enum Command")]
     items += [rust_item(source, item) for item in
-              ("enum Reply", "struct Mail", "fn lease_errno", "fn drive_one", "fn drive_read")]
+              ("enum Reply", "struct Mail", "fn lease_errno", "fn valid_page", "fn drive_one", "fn drive_read",
+               "fn poll(", "fn poll_read_execution_page", "fn drive(")]
     return "\n".join(items)
 
 
@@ -60,6 +61,8 @@ class FileExecutionOpenTests(unittest.TestCase):
 HARNESS = r'''
 #![allow(dead_code)]
 mod owner { mod client {
+use core::{mem::MaybeUninit,ptr::addr_of_mut,sync::atomic::AtomicU8};
+const BLOCK:usize=4096;static mut PAGE_STAGING:[u8;BLOCK]=[0;BLOCK];
 use core::sync::atomic::{AtomicBool,AtomicU64,Ordering};
 use sha2::{Digest,Sha256};
 // LEASE
@@ -83,6 +86,16 @@ impl VerifiedRuntimeObject{
 }
 static CANCEL:AtomicBool=AtomicBool::new(false);
 static ACTIVE:[AtomicU64;3]=[const{AtomicU64::new(0)};3];
+const EMPTY:u8=0;const QUEUED:u8=1;const READY:u8=2;
+static PHASE:AtomicU8=AtomicU8::new(EMPTY);
+static mut MAILBOX:MaybeUninit<Mail>=MaybeUninit::uninit();
+static REPORT:[AtomicU64;16]=[const{AtomicU64::new(0)};16];
+fn report(_: &ReadState,_: &Mail,_: Option<i64>){}
+fn caller(epoch:u64,actor:Identity,root:u64,asid:u8)->Result<Caller,i64>{Ok(Caller{epoch,actor,root,asid})}
+mod durable{use super::*;
+ pub static TERMINAL:AtomicBool=AtomicBool::new(false);
+ pub fn receive_fetch()->Option<()>{TERMINAL.swap(false,Ordering::AcqRel).then_some(())}
+}
 fn word(b:&[u8],at:usize)->u64{u64::from_le_bytes(b[at..at+8].try_into().unwrap())}
 fn errno(_:())->i64{E_FORMAT}
 struct Request<'a>{request_id:u64,op:u16,payload:&'a[u8]}
@@ -130,8 +143,79 @@ fn fixture(bytes:usize)->(ReadState,Mail){
  let s=ReadState{binding,cap:binding.cap,runtime_manifest:Some(object.manifest),execution:Leases::new(),job:None,
   fetching:None,work_credit:false,queue:Some(Queue{pending:0}),client:Some(StoppedStack),volatile_hi:0,data,counts:[0;4],cache_ready:true,cancel_on_retire:false};
  let m=Mail{caller:Caller{epoch:7,actor:Identity{id:258,generation:7},root:binding.root,asid:binding.asid},
-  command:Command::Open(object),verifier:None,read_id:None,failure:None,reply:None};(s,m)}
+  command:Command::Open(object),verifier:None,read_id:None,copied:0,failure:None,reply:None};(s,m)}
 fn prime(s:&mut ReadState,m:&mut Mail){assert!(matches!(drive_one(s,m),Ok(None)));assert_eq!(s.counts,[1,0,0,0]);assert_eq!(m.read_id,Some(1));}
+fn opened(bytes:usize)->(ReadState,Caller,ExecutableToken){
+ let(mut s,mut m)=fixture(bytes);prime(&mut s,&mut m);
+ for _ in 0..bytes.div_ceil(READ_BYTES){s.complete_work();match drive_one(&mut s,&mut m){
+  Ok(Some(Reply::Open(token)))=>{assert_eq!(s.counts,[bytes.div_ceil(READ_BYTES);4]);
+   s.counts=[0;4];PHASE.store(EMPTY,Ordering::Release);return(s,m.caller,token);}
+  Ok(None)=>(),_=>panic!("unexpected Open result")}}
+ panic!("verification did not complete")
+}
+fn page(c:Caller,t:&ExecutableToken,offset:u64,out:&mut[u8])->Result<bool,i64>{
+ poll_read_execution_page(c.epoch,c.actor,c.root,c.asid,t,offset,out)
+}
+#[test]fn mapped_page_matches_every_real_read_and_ack_without_cpu2_between_chunks(){
+ for len in [1usize,255,256,257,530,4095,4096]{
+  let(mut s,c,t)=opened(BLOCK+len);let mut out=vec![0xcc;len];let chunks=len.div_ceil(READ_BYTES);
+  assert_eq!(page(c,&t,4096,&mut out),Ok(false));drive(&mut s);
+  for n in 0..chunks{
+   assert_eq!(PHASE.load(Ordering::Acquire),QUEUED);assert_eq!(s.counts,[n+1,n,n,n]);
+   let j=s.job.as_ref().unwrap();assert_eq!(word(&j.frame,REQUEST_HEADER),4096+(n*READ_BYTES)as u64);
+   assert_eq!(j.response_len,REPLY_HEADER+(len-n*READ_BYTES).min(READ_BYTES));
+   s.complete_work();drive(&mut s);}
+  assert_eq!(PHASE.load(Ordering::Acquire),READY);assert_eq!(s.counts,[chunks;4]);assert!(s.job.is_none()&&!s.work_credit);
+  assert_eq!(page(c,&t,4096,&mut out),Ok(true));assert_eq!(PHASE.load(Ordering::Acquire),EMPTY);
+  assert_eq!(&out,&s.data[BLOCK..]);}
+}
+#[test]fn mapped_page_rejects_bad_range_and_conflicting_receipt(){
+ let(mut s,c,t)=opened(8192);let mut out=[0xcc;BLOCK+1];
+ for (offset,len) in [(0,0),(1,BLOCK),(0,256),(0,BLOCK+1),(8192,1),(u64::MAX,1)]{
+  assert_eq!(page(c,&t,offset,&mut out[..len]),Err(E_FORMAT));assert_eq!(PHASE.load(Ordering::Acquire),EMPTY);}
+ let out=&mut out[..BLOCK];assert_eq!(page(c,&t,0,out),Ok(false));drive(&mut s);
+ for _ in 0..16{s.complete_work();drive(&mut s);}
+ assert_eq!(page(c,&t,4096,out),Err(E_CONFLICT));assert_eq!(PHASE.load(Ordering::Acquire),READY);
+ assert_eq!(out,&[0xcc;BLOCK]);assert_eq!(page(c,&t,0,out),Ok(true));assert_eq!(out,&s.data[..BLOCK]);
+}
+#[test]fn mapped_page_waits_for_complete_credit_and_fetch_before_resuming(){
+ let(mut s,c,t)=opened(512);let mut out=[0xcc;512];
+ assert_eq!(page(c,&t,0,&mut out),Ok(false));drive(&mut s);
+ for _ in 0..3{drive(&mut s);assert_eq!(s.counts,[1,0,0,0]);}
+ s.complete_work();s.work_credit=true;
+ for _ in 0..3{drive(&mut s);assert_eq!(s.counts,[1,1,1,0]);}
+ s.work_credit=false;s.cache_ready=false;
+ for _ in 0..3{drive(&mut s);assert_eq!(s.counts,[1;4]);assert!(s.fetching.is_some()&&s.job.is_none());
+  assert_eq!(page(c,&t,0,&mut out),Ok(false));assert_eq!(out,[0xcc;512]);}
+ s.cache_ready=true;drive(&mut s);assert_eq!(s.counts,[2,1,1,1]);s.complete_work();drive(&mut s);
+ assert_eq!(page(c,&t,0,&mut out),Ok(true));assert_eq!(&out[..],s.data);assert_eq!(s.counts,[2;4]);
+}
+#[test]fn mapped_page_cancellation_retires_pending_read_and_stops_before_successor(){
+ for len in [256usize,512]{for during_ack in [false,true]{
+  let(mut s,c,t)=opened(len);let mut out=vec![0xcc;len];
+  assert_eq!(page(c,&t,0,&mut out),Ok(false));drive(&mut s);
+  if during_ack{s.cancel_on_retire=true;}else{CANCEL.store(true,Ordering::Release);}
+  drive(&mut s);assert_eq!(PHASE.load(Ordering::Acquire),QUEUED);assert_eq!(s.counts,[1,0,0,0]);
+  s.complete_work();drive(&mut s);assert_eq!(s.counts,[1;4]);assert!(s.job.is_none());
+  assert_eq!(page(c,&t,0,&mut out),Err(E_CONFLICT));assert_eq!(out,vec![0xcc;len]);}}
+}
+#[test]fn mapped_page_failed_fetch_stays_queued_until_durable_terminal(){
+ let(mut s,c,t)=opened(512);let mut out=[0xcc;512];
+ assert_eq!(page(c,&t,0,&mut out),Ok(false));drive(&mut s);s.complete_work();s.cache_ready=false;
+ drive(&mut s);CANCEL.store(true,Ordering::Release);
+ for _ in 0..3{drive(&mut s);assert!(s.fetching.is_some());assert_eq!(PHASE.load(Ordering::Acquire),QUEUED);
+  assert_eq!(s.counts,[1;4]);assert_eq!(page(c,&t,0,&mut out),Ok(false));}
+ durable::TERMINAL.store(true,Ordering::Release);drive(&mut s);assert!(s.fetching.is_none());
+ assert_eq!(page(c,&t,0,&mut out),Err(E_CONFLICT));assert_eq!(s.counts,[1;4]);assert_eq!(out,[0xcc;512]);
+}
+#[test]fn mapped_page_stale_binding_keeps_read_until_cleanup_and_never_publishes_bytes(){
+ let(mut s,c,t)=opened(768);let mut out=[0xcc;768];
+ assert_eq!(page(c,&t,0,&mut out),Ok(false));drive(&mut s);s.complete_work();drive(&mut s);
+ assert_eq!(s.counts,[2,1,1,1]);s.binding.acl_generation+=1;drive(&mut s);
+ assert_eq!(PHASE.load(Ordering::Acquire),QUEUED);assert!(s.job.is_some());assert_eq!(s.counts,[2,1,1,1]);
+ s.binding.acl_generation-=1;s.complete_work();drive(&mut s);
+ assert_eq!(page(c,&t,0,&mut out),Err(E_STALE));assert_eq!(s.counts,[2;4]);assert_eq!(out,[0xcc;768]);
+}
 #[test]fn ack_admits_exactly_one_next_read_in_same_turn(){
  let(mut s,mut m)=fixture(768);prime(&mut s,&mut m);s.complete_work();assert!(matches!(drive_one(&mut s,&mut m),Ok(None)));
  assert_eq!(s.counts,[2,1,1,1],"ACK caused an empty turn instead of one successor READ");assert_eq!(m.read_id,Some(2));

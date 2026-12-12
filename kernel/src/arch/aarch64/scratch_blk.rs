@@ -518,7 +518,7 @@ fn read_zero_batch(
     device: &mut ScratchBlock,
     first: u64,
     blocks: usize,
-    nonzero: &mut u8,
+    nonzero: &mut u64,
     completed_blocks: &mut u64,
     checkpoint: &mut (impl FnMut() -> Result<(), SecurityError> + ?Sized),
 ) -> Result<(), SecurityError> {
@@ -551,21 +551,37 @@ fn read_zero_batch(
     let mut remaining = count;
     // The ordinary path already uses one TRANSFER_BYTES completion buffer.
     // Do not add a four-block staging array or another resident DMA pool.
-    let mut bytes = [0; TRANSFER_BYTES];
+    // Align the ordinary completion copy for wide loads on strict-align
+    // targets. The driver's volatile DMA accesses are unchanged.
+    #[repr(align(8))]
+    struct CompletionBytes([u8; TRANSFER_BYTES]);
+    const _: () = assert!(TRANSFER_BYTES.is_multiple_of(256));
+    let mut bytes = CompletionBytes([0; TRANSFER_BYTES]);
+    let mut last_empty = false;
     while remaining != 0 {
         checkpoint()?;
         budget_observation::before(budget_observation::Work::Poll, u64::MAX);
         let polled = device
-            .poll_with_checkpoint(&mut bytes, &Board, checkpoint)
+            .poll_with_checkpoint(&mut bytes.0, &Board, checkpoint)
             .map_err(|error| match error {
                 PollError::Driver(error) => driver(first, KIND_READ, PHASE_POLL)(error),
                 PollError::Checkpoint(error) => error,
             });
         budget_observation::after(budget_observation::Work::Poll);
         let Some(completion) = polled? else {
-            core::hint::spin_loop();
+            if last_empty {
+                // Between polls (Poll after), renew before the bounded
+                // used-index hint. The loop head renews again before the
+                // next full poll. Neither hint nor wait certifies a result.
+                checkpoint()?;
+                device.wait_for_read_progress(&Board);
+            } else {
+                last_empty = true;
+                core::hint::spin_loop();
+            }
             continue;
         };
+        last_empty = false;
         let Some(i) = tokens[..count]
             .iter()
             .position(|t| *t == Some(completion.token))
@@ -581,9 +597,13 @@ fn read_zero_batch(
         // The driver still owns this completed token until acknowledge. Renew
         // before each bounded scan slice, so a refusal preserves that custody
         // together with every other submitted token for recovery.
-        for slice in bytes.chunks(256) {
+        for slice in bytes.0.as_chunks::<256>().0 {
             checkpoint()?;
-            *nonzero |= slice.iter().fold(0, |seen, byte| seen | byte);
+            // Only zero versus nonzero matters. OR all 32 words without
+            // short-circuiting or folding each word back down to a byte.
+            for &word in slice.as_chunks::<8>().0 {
+                *nonzero |= u64::from_ne_bytes(word);
+            }
         }
         budget_observation::after(budget_observation::Work::Copy);
         // Account for the final slice before releasing the completed DMA slot.

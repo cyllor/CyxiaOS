@@ -1,0 +1,9 @@
+{
+  "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+  "mutation": "misclassify_owner_exit",
+  "selected": "cpu3_owner_exit_does_not_retire_worker",
+  "returncode": 101,
+  "source_sha256": "5f76611d38e3911b6362573099a1a54cdd3d38fe14acaf169c1ac7271c1ac9eb",
+  "binary_sha256": "231fe3b28501c196b1688d165aeaa594060562a19585ef49b4e956d6f0ce39e8",
+  "binary_size": 7177208
+}

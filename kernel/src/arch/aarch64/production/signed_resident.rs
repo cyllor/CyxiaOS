@@ -91,7 +91,8 @@ const fn kernel_metadata_charge() -> usize {
     let bytes = bytes + signed_business::LOCK_TICKET_PROTECTED_BYTES
         + signed_business::OWNER_CONTEXT_METADATA_BYTES;
     #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial"))]
-    let bytes = bytes + signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES;
+    let bytes = bytes + signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES
+        + signed_business::FILE_WORKER_OBSERVATION_BYTES;
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     let bytes = bytes + fence_observation::METADATA_BYTES;
     #[cfg(cyxia_business_package)]

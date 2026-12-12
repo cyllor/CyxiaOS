@@ -1,0 +1,9 @@
+{
+  "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+  "mutation": "overwrite_first",
+  "selected": "cpu3_first_record_survives_fallback",
+  "returncode": 101,
+  "source_sha256": "872cf49afc30c7ac7be0d95cd9b99148c776e002d759ab0fff4926e2137cd912",
+  "binary_sha256": "fdccfb373716c300ce871664ae00dc864cc3689211e3f3cc94d124255a684a35",
+  "binary_size": 7177520
+}

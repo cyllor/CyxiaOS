@@ -92,6 +92,7 @@ REFERENCE_SOURCES = frozenset((
     "kernel/build/startup_catalog.rs",
     "kernel/src/arch/aarch64/production/signed_business.rs",
     "kernel/src/arch/aarch64/production/signed_business/worker_observation.rs",
+    "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs",

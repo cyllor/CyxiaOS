@@ -1,0 +1,228 @@
+{
+  "kind": "INDEPENDENT_READ_ONLY_V2_OBSERVER_REVIEW",
+  "review_date": "2026-12-12",
+  "worktree": "/workspace/scratch/dab3c6bfbb1d/worktrees/cpu3-cost-breakdown",
+  "base_commit": "3927876e09ddbd9978d0c17d94048b9ce8157c73",
+  "source_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business.rs": "d81f95b2b5a59979eaaf636561d4e892267b84915429337a4c3c7beef60c197d",
+    "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs": "b3d29648832303ba1685ba92052930884b3fb43974d6f39fb52428c056508574",
+    "kernel/src/arch/aarch64/production/signed_resident.rs": "b79618a99623f1d592181824047c96e602bc63ce0cfce19a31f99beb3764386b",
+    "kernel/src/arch/aarch64/production/signed_business/worker_observation.rs": "b8db6b79a36c5db42705a215a17d751872c719b62374d33da8488c8fba006fff",
+    "tools/file_worker_observation.py": "af6ecb97f077073a5485ad713b5a2aa37f14fc9e9299979ee35e1fc76eb8bcec",
+    "tools/native_dynamic_sdk_fixture.py": "fba35ccd84e06b155ee8dba82f2f819b3cf933aa7e92ff17a1a08d1aba9f5726",
+    "tools/v0303_linux_process_fixture.py": "e8a6b1420f8f572991460ebbcb8de9d22d0e51d9aface7ec91b4302234b71bdb",
+    "tests/host/native_file_worker_observation_harness.rs.in": "132b9eb24e26ed22967986025a31a85c1deca87317f5fbb63e3ac34a70376faa",
+    "tests/host/test_file_worker_observation_writer.py": "ebf697152c0409e47c0688af0ab146a322de80c18065f191438573d8e0804806",
+    "tests/host/test_file_worker_observation.py": "c11fdb5ebd648db5a901757f25f5210b839efe4168535e8f9383a54611120a5c",
+    "tests/host/test_signed_worker_dispatch.py": "25cb9ae63acc44a99a175458612035ec2a6cdf5d189dffd19e852a0651469c78",
+    "tests/host/test_signed_resident_fence.py": "208c7ffa289e4e24f3fb8657b73bae3c3d0cce015ba027cf8cf4d9de40d14022"
+  },
+  "conclusion": "NO_BLOCKING_DEFECT_FOUND_IN_FROZEN_PRODUCTION_WRITER_DECODER_AND_HOST_SCOPE",
+  "production_changes": [
+    "37 words / 296 bytes, version 2; original 32-word field order retained",
+    "existing setup and before-settlement cumulative CPU samples retained; no extra clock read",
+    "actual typed return/branch path supplied; old ESR does not determine turn_path",
+    "40 additional static bytes charged through existing actual metadata path"
+  ],
+  "unchanged_cpu_elapsed_ns_started_site_count": 7,
+  "new_optional_capture_bytes": 12128,
+  "publication": "CPU3-only compare_exchange 0->1; data relaxed stores; state 2 Release; no retry or new lock",
+  "v1_compatibility": {
+    "path": "/workspace/scratch/dab3c6bfbb1d/evidence/ci-r10-dynamic-48955209683/extracted/extended-diagnostic/native-file-worker-observation.bin",
+    "sha256": "9fc4d4d0f3348d60406d97e55c3bb9995c7d76c853e180b34a80d109c0f00d71",
+    "bytes": 256,
+    "all_previous_decoded_fields_equal": true,
+    "original_fields": 32,
+    "timing_status": "NOT_RECORDED_IN_V1",
+    "cpu_phases_ns": null
+  },
+  "host_goldens": [
+    {
+      "path": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/actual-writer-v2-timer-record.bin",
+      "bytes": 296,
+      "sha256": "82a142b0c3f16f53857f404400da08faacb5fe0253710572db1b3a6a6aa09c61",
+      "dispatch_thread_id": 259,
+      "turn_path": 5,
+      "turn_path_name": "timer",
+      "cpu_phases_ns": {
+        "setup": 111111,
+        "turn_body": 1689000,
+        "settlement_phase": 454904
+      },
+      "wall_budget_ns": 1388889,
+      "exit_margin_ns": 500000
+    },
+    {
+      "path": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/actual-writer-v2-owner-record.bin",
+      "bytes": 296,
+      "sha256": "2cec6426247f39329b547621b956162272f1fd2c70d9ee6d1141d6bf1b7ca351",
+      "dispatch_thread_id": 61443,
+      "turn_path": 2,
+      "turn_path_name": "file_owner",
+      "cpu_phases_ns": {
+        "setup": 100,
+        "turn_body": 100,
+        "settlement_phase": 1999801
+      },
+      "wall_budget_ns": 1499900,
+      "exit_margin_ns": 500000
+    }
+  ],
+  "writer_receipts": [
+    {
+      "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+      "mutation": null,
+      "selected": "cpu3_cases",
+      "returncode": 0,
+      "source_sha256": "8da0556c0dc84c08454f8f321c2384dfde927356284935c40e6498b7649b3655",
+      "binary_sha256": "ea902136a214be646ce7deb7f9a4be9d3f37993e804b000afcaeabeb4c1aa7b2",
+      "binary_size": 7177608,
+      "directory": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/actual",
+      "regenerated_source_matches": true,
+      "stdout_sha256": "6ed44ff39e7e27e2d74d0dc4ec3c699567f1268d4d840f5e5a33a085d22a294e",
+      "stderr_sha256": "fa62310d4f08c3e0f4fb82c51b70e9de3bf6fa5c9579539126b8aaf9816f5d3c"
+    },
+    {
+      "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+      "mutation": "drop_settlement_record",
+      "selected": "cpu3_settlement_preserves_owner_actor",
+      "returncode": 101,
+      "source_sha256": "13abf6ede3fad7715b4ac00890972f5edaf121ff5d38a3ff5258adc281e3264c",
+      "binary_sha256": "e4a630c64008ac8e4db1b7452f31c9b7fed6af6ce06fefedaa7eae46357425b9",
+      "binary_size": 7175664,
+      "directory": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/drop_settlement_record",
+      "regenerated_source_matches": true,
+      "stdout_sha256": "97baad30aa1dca7945559a3aabbd5d476fd859f0a7efdf5fc2fd4836f67491f2",
+      "stderr_sha256": "798345b80215e5061fe75927b79e828a76e86016513e18ab3c2b4191c4cf3fb3"
+    },
+    {
+      "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+      "mutation": "early_before_settlement_sample",
+      "selected": "cpu3_actual_phase_samples_and_return_paths",
+      "returncode": 101,
+      "source_sha256": "80f55abd2bb8569bcc63ea52fed352bb68e69870d20b1c4b76e8819a689faa5b",
+      "binary_sha256": "52f7dad5b24be131627cab1f638d19236b072a5038a568877ce0c9ede3e15879",
+      "binary_size": 7177608,
+      "directory": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/early_before_settlement_sample",
+      "regenerated_source_matches": true,
+      "stdout_sha256": "6f2f6b0d0c25b78718f770a5dff82d454f283871f266be9cdd63ccb4f3351bef",
+      "stderr_sha256": "4fd0ca2b4f4867ff598df874b0ad2d5c5a8adc427995ad00d1b8c472c4eed4a3"
+    },
+    {
+      "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+      "mutation": "late_setup_sample",
+      "selected": "cpu3_actual_phase_samples_and_return_paths",
+      "returncode": 101,
+      "source_sha256": "759a98d8f099c11d8e8aada6b078fddb2edfd8cf21fbe90aa8f70eec18beb233",
+      "binary_sha256": "6708d7f2e1c1336383f7f63a2a77b7ab09c44386483d596cd454f75ab440c610",
+      "binary_size": 7177608,
+      "directory": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/late_setup_sample",
+      "regenerated_source_matches": true,
+      "stdout_sha256": "6f2f6b0d0c25b78718f770a5dff82d454f283871f266be9cdd63ccb4f3351bef",
+      "stderr_sha256": "e5b47f9bf6a0fd2b4565b3a54bec37ba30233efa7ec8e02cf4f92a11343eb9a1"
+    },
+    {
+      "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+      "mutation": "misclassify_owner_exit",
+      "selected": "cpu3_owner_exit_does_not_retire_worker",
+      "returncode": 101,
+      "source_sha256": "5f76611d38e3911b6362573099a1a54cdd3d38fe14acaf169c1ac7271c1ac9eb",
+      "binary_sha256": "231fe3b28501c196b1688d165aeaa594060562a19585ef49b4e956d6f0ce39e8",
+      "binary_size": 7177208,
+      "directory": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/misclassify_owner_exit",
+      "regenerated_source_matches": true,
+      "stdout_sha256": "c6f0cec0dce76308df147eb0b5b11b851465c9b70d24e412791d6bbd7fd1eb1e",
+      "stderr_sha256": "bec68904428a816b7ddc9a2d525ae8b2f898f1489b6fa217c4a9ccbb11ba7cf1"
+    },
+    {
+      "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+      "mutation": "overwrite_first",
+      "selected": "cpu3_first_record_survives_fallback",
+      "returncode": 101,
+      "source_sha256": "872cf49afc30c7ac7be0d95cd9b99148c776e002d759ab0fff4926e2137cd912",
+      "binary_sha256": "fdccfb373716c300ce871664ae00dc864cc3689211e3f3cc94d124255a684a35",
+      "binary_size": 7177520,
+      "directory": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/overwrite_first",
+      "regenerated_source_matches": true,
+      "stdout_sha256": "62eef2065c2693ac4caed92ef622445e29359b9aa844aab2249c23863a1577c9",
+      "stderr_sha256": "977d0928fbfde5593bc71e422edaa4f3cd5645f6f23b0d422ed271f1387a31a1"
+    },
+    {
+      "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+      "mutation": "replace_dispatch_actor",
+      "selected": "cpu3_settlement_preserves_owner_actor",
+      "returncode": 101,
+      "source_sha256": "50361aaccca554ffbf0667a3106d9db6dc82d5f8adc15dcd83a16342de337b71",
+      "binary_sha256": "f993dc39e30e27c8a5982e5184fbf4a287d9adbab6c6646cb30242a1a461b50e",
+      "binary_size": 7177656,
+      "directory": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/replace_dispatch_actor",
+      "regenerated_source_matches": true,
+      "stdout_sha256": "dc9156f266e4316fbbfc01530dcd769ac2366229d9cb5894cb4b36d337938ee7",
+      "stderr_sha256": "7b3059b640c639e2edc188ab98d6d8c3e1626c88d0c9080653cba850f4361c5c"
+    },
+    {
+      "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+      "mutation": "swap_timing_fields",
+      "selected": "cpu3_settlement_preserves_owner_actor",
+      "returncode": 101,
+      "source_sha256": "01aa87977291748a3ea9e166ddaf2f1ff113bd018834710dab63cafee702e5ca",
+      "binary_sha256": "19db91ccfacea15f1d56dcfb18b8d7fc92eba69caf99eb820d4ff4fcc36b6e16",
+      "binary_size": 7177608,
+      "directory": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/swap_timing_fields",
+      "regenerated_source_matches": true,
+      "stdout_sha256": "2da600b4a6f09d32959d45ad300a2a54f47431d1d929b060673badad80aa3d0d",
+      "stderr_sha256": "644dabb1c2b2f6303e613560da97b363f6fa1e6bfcf8b9cb70474c1aa1296832"
+    },
+    {
+      "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+      "mutation": "timer_mislabeled_syscall",
+      "selected": "cpu3_actual_phase_samples_and_return_paths",
+      "returncode": 101,
+      "source_sha256": "cf12853e8a10e1a31a2b3897cf8933cb178245064f8db31c473cfc108dfefe97",
+      "binary_sha256": "c60f6d51a3d1f99db8fb3f6eb632358510e12ae5e9cb0c83e2dd1b0f66ff03d0",
+      "binary_size": 7177608,
+      "directory": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/timer_mislabeled_syscall",
+      "regenerated_source_matches": true,
+      "stdout_sha256": "fe67ea5d1e2584566a7c53a454bd940c57cff76ba41b47da166043dbeb79da0f",
+      "stderr_sha256": "a4051bcf6546958f57119e2f3e368be58b7cf6f7ddf2934c997eacf3f60060aa"
+    },
+    {
+      "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+      "mutation": "wrong_cpu_guard",
+      "selected": "cpu3_wrong_cpu_and_partial_are_not_claimed",
+      "returncode": 101,
+      "source_sha256": "342cd357d038cf4f072a069185ade5ec4f72e509c2987b6b05069ef35aaeb885",
+      "binary_sha256": "0f9e63c88a1112518c0191ba48d5088a36a0efedec4f1804096a99ea22a99d5f",
+      "binary_size": 7177608,
+      "directory": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/wrong_cpu_guard",
+      "regenerated_source_matches": true,
+      "stdout_sha256": "bf086a378bdbe01d99ad2d8a62ad546646d8c3578ef46df712dcf1109ebc9b59",
+      "stderr_sha256": "da772d7fd06f6e5d187c07c9f9525bfa4abcc84c80358fb7b34467555442969f"
+    }
+  ],
+  "evidence_reviewed_not_rerun": {
+    "cpu3_actual_rust_cases": 14,
+    "cpu3_compiled_runtime_negative_controls": 9,
+    "cpu2_actual_rust_cases": 12,
+    "cpu2_historical_busy_negative_control": 1,
+    "host_log": "/workspace/scratch/dab3c6bfbb1d/evidence/cpu3-cost-v2-writer/final-host-gates.log",
+    "host_log_sha256": "28e5e73a2517cf86a9250774e10e00c8c62d790ad8966e16d7067e6ad1adb750"
+  },
+  "independently_executed_checks": [
+    "regenerated and hashed all 10 current harness variants against stored receipts",
+    "decoded both actual-writer 296-byte golden outputs and checked duration partition sum",
+    "decoded real R10 v1 raw with base and current decoder; compared every previous decoded field",
+    "checked unchanged CPU2 writer bytes and CPU sample site count",
+    "git diff --check"
+  ],
+  "limits": [
+    "Host clocks, CPU identity, context, service execution, native entry, gate acquisition, FILE cleanup and retirement are explicit seams.",
+    "Only the sampled body maps the service cfg to host_turn_services; FILE client syscall service body is not executed.",
+    "The production changes affect path markers/sample liveness for all dynamic workers, so no zero-overhead or unchanged-code-generation claim.",
+    "turn_body includes kernel entry/return and service handling, not only EL0; settlement_phase includes work before final sample and is not pure lock wait.",
+    "wall_budget_ns and exit_margin_ns are computed entry envelope fields, not measured wall duration.",
+    "FailStop/fatal may not publish; an absent first-stop record does not establish progress or absence of failure.",
+    "No v2 native execution or timing result is reviewed here. Prior R10 remains v1 and has no subphase data.",
+    "Documentation/source-binding refresh is outside this frozen-code checkpoint; parent performs it after writer freeze."
+  ]
+}

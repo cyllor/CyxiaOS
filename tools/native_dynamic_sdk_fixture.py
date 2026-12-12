@@ -28,6 +28,7 @@ if __package__:
     from . import package_v020_file_owner as file_owner
     from . import v020_g1_genesis as genesis
     from . import v0303_linux_process_fixture as process_fixture
+    from . import file_worker_observation
 else:
     import chromium_runtime_closure as closure
     from elf64 import decode as decode_elf, require
@@ -37,6 +38,7 @@ else:
     import package_v020_file_owner as file_owner
     import v020_g1_genesis as genesis
     import v0303_linux_process_fixture as process_fixture
+    import file_worker_observation
 
 
 FEATURE = "v0303-dynamic-runtime-trial"
@@ -535,9 +537,12 @@ class DynamicWorkload:
     extra_sources = (Path(__file__).resolve(), OWNER_SOURCE,
                      ROOT / "user/v0199-control/audit_hash.rs", ROOT / "user/v0199-control/linker.ld",
                      ROOT / "tools/native_owner_runtime_fixture.py", ROOT / "tools/package_v020_file_owner.py",
-                     ROOT / "tools/v020_g1_genesis.py", ROOT / "tools/linux_process_native_ci.py")
+                     ROOT / "tools/v020_g1_genesis.py", ROOT / "tools/linux_process_native_ci.py",
+                     ROOT / "tools/file_worker_observation.py")
     optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation",
-                                               "resident-fence-observation", "unmap-preflight-observation"))
+                                               "resident-fence-observation", "unmap-preflight-observation")) | frozenset(file_worker_observation.REPORTS)
+    failure_only_observation_reports = frozenset(file_worker_observation.REPORTS)
+    failure_register_cpus = (3,)
 
     def __init__(self, inputs, *, generation=1):
         self.inputs, self.generation = dict(inputs), generation
@@ -549,6 +554,7 @@ class DynamicWorkload:
                                                              RESIDENT_FENCE_BYTES),
                               "unmap-preflight-observation": (UNMAP_PREFLIGHT_SYMBOL,
                                                               UNMAP_PREFLIGHT_BYTES)}
+        self.extra_reports.update(file_worker_observation.REPORTS)
         self.manifest = None
 
     def contract(self, raw, parsed):
@@ -694,6 +700,7 @@ class DynamicWorkload:
         except ValueError as error:
             unmap = {"authoritative": False, "decode_error": str(error)}
         result["unmap-preflight-observation"] = unmap
+        result.update(file_worker_observation.observations(captures))
         return result
 
     def read_extra_captures(self, directory):
