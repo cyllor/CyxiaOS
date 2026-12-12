@@ -380,6 +380,28 @@ br x27""".splitlines()
         with self.assertRaisesRegex(ValueError, "exception_software_stop"):
             checker.check_stack_gate(instructions, symbols, read_literal)
 
+    def test_terminal_publication_requires_ordered_event_wake(self):
+        for software_pan in (False, True):
+            instructions, _, _, symbols, read_literal = self.layout(software_pan=software_pan)
+            begin = symbols["exception_emergency_with_reason"]
+            end = symbols["exception_unregistered"]
+            seal = next(pc for pc in range(begin, end, 4)
+                        if instructions[pc] == "stlr x3,[x2]")
+            self.assertEqual([instructions[seal + offset] for offset in (4, 8, 12)],
+                             ["dsb ishst", "sev", "mov x0,x1"])
+            checker.check_stack_gate(instructions, symbols, read_literal)
+            mutations = {
+                "missing-publication-barrier": {seal + 4: "nop"},
+                "missing-wake-event": {seal + 8: "nop"},
+                "event-before-publication-barrier": {seal + 4: "sev", seal + 8: "dsb ishst"},
+            }
+            for name, replacements in mutations.items():
+                with self.subTest(software_pan=software_pan, mutation=name):
+                    changed = dict(instructions)
+                    changed.update(replacements)
+                    with self.assertRaisesRegex(ValueError, "exception_emergency_with_reason"):
+                        checker.check_stack_gate(changed, symbols, read_literal)
+
     def test_pan_orders_the_asid_and_root_writes_at_entry_and_return(self):
         instructions, _, _, symbols, read_literal = self.layout(software_pan=True)
         checker.check_stack_gate(instructions, symbols, read_literal)

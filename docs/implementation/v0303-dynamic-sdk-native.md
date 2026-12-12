@@ -201,3 +201,11 @@ cargo run --locked --offline -p cyxia-posix --example check_async_runtime \
 ```
 
 证据归档字段与每轮独立目录要求见 [动态 SDK 证据目录说明](evidence/v0303-dynamic-sdk-20261212/README.md)。其中已有 R1、R1-repeat、R2、R3 的 82 份失败捕获包及逐项摘要索引；大体积内核、QEMU 和磁盘不包含在该诊断包中。原始工作树身份及失败结论保持不变，后续 CI 另行绑定自己的实际提交、构建和运行，不填入尚未产生的 Guest PASS。
+
+### 浏览器原生源码绑定更新
+
+`89c04827008615004c53535821568ed2b5352adb` 的 [Chromium foundation 运行 48916701632](https://github.com/cyllor/CyxiaOS/actions/runs/48916701632/job/150445357255) 在 source-and-host 步骤保留为失败：三个用例由 `Native reference changed: crates/arch-aarch64/src/vectors.S` 拒绝，完整核对发现 `sandbox_profiles.json` 中 11 个源码 SHA 仍为本轮实现前的身份。后续修订仅以实际源码重算这 11 个 SHA，并更新 `upstream.lock.json` 对该 profile 的唯一摘要引用；几何、容量、`native_ready` 和状态等语义字段保持原值。旧绑定在本地同样使原三个用例失败，更新后这三个用例通过，其中篡改源码绑定及缺失后端文件的负对照继续拒绝。此更新恢复来源一致性，不代表原生容量或浏览器运行验收；原提交的失败记录及正在运行的其他证据不被覆盖。
+
+同一运行的 [native-build job 150445357213](https://github.com/cyllor/CyxiaOS/actions/runs/48916701632/job/150445357213) 完成各项 AArch64 编译后，在 WP-05 linked terminal checker 仍要求旧的 `STLR → MOV` 尾序列时失败。后续 checker 严格要求已经发布的 `STLR → DSB ISHST → SEV → MOV → terminal handoff` 顺序；普通与 software PAN 布局均新增缺 DSB、缺 SEV、交换 DSB/SEV 三类拒绝控制，不通过跳过指令来接受新 ELF。原 job 的失败身份保持不变；host checker 回归通过不代替下一提交的 linked ELF / Guest 检查。
+
+更新后的 checker 已另行检查本地真实 R4 ELF（SHA-256 `a1556baa90ec1e47a087b099d17f7a2d2fbcff54cedefdc479630c58ac2ee7b9`），其 linked vectors / stack gate 检查通过。该 ELF 的原生动态用例仍保留前述启动失败结果；静态 linked 检查没有改变它的 Guest 结论。
