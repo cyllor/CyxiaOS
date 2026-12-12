@@ -118,6 +118,7 @@ pub(super) struct State {
     failed: bool,
     library_placeholder: bool,
     library_loaded: bool,
+    exit_started: Option<u8>,
     exit_drained: bool,
     first_entry: Option<u64>,
 }
@@ -148,6 +149,7 @@ impl State {
             failed: false,
             library_placeholder: false,
             library_loaded: false,
+            exit_started: None,
             exit_drained: false,
             first_entry: None,
         }
@@ -438,15 +440,30 @@ impl Group {
         }
         Ok(0)
     }
+    pub(super) fn dynamic_thread_exit_complete(&self) -> bool {
+        self.dynamic.exit_started.is_some()
+    }
     /// FILE pins outlive real PTE/TLB/frame retirement. Every asynchronous
     /// release remains under the original paid exit continuation.
     pub(super) fn dynamic_exit_step(&mut self, context: &user::Context) -> Result<bool, Errno> {
         if self.dynamic.stage == 9 {
             return Ok(true);
         }
-        self.dynamic.stage = 8;
-        observe(2, 3);
-        observe(14, context.regs[0] & 255);
+        let code = (context.regs[0] & 255) as u8;
+        if let Some(original) = self.dynamic.exit_started {
+            if self.dynamic.stage != 8 || original != code {
+                return Err(Errno::Conflict);
+            }
+        } else {
+            // The sole root caller has completed thread cleanup. Retain its
+            // exit code and closed continuation before any VM/FILE work;
+            // the next paid turn resumes without another EL0 entry.
+            self.dynamic.stage = 8;
+            observe(2, 3);
+            observe(14, u64::from(code));
+            self.dynamic.exit_started = Some(code);
+            return Ok(false);
+        }
         if self.dynamic.pending.is_some() {
             return Err(Errno::Again);
         }

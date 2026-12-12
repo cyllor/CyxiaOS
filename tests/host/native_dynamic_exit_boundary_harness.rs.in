@@ -1,0 +1,292 @@
+#![allow(dead_code,unused_variables,unused_imports)]
+use std::{cell::{Cell,RefCell},collections::VecDeque,sync::Mutex};
+const PAGE:usize=4096; const OBJECTS:usize=3; const FDS:usize=8; const OUTPUT:usize=256;
+const HEAP_BASE:u64=0x2008000000; const BUSINESS_FAULT:u32=1;
+fn fatal(_:u32)->!{panic!("retirement precondition failed")}
+fn count(_:usize,_:u64){} fn continuation_count(_:usize){}
+static REPORT:Mutex<[u64;96]>=Mutex::new([0;96]);
+fn observe(index:usize,value:u64){REPORT.lock().unwrap()[index]=value;}
+fn report(index:usize)->u64{REPORT.lock().unwrap()[index]}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Identity{id:u64,generation:u64}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Space{actor:Identity,root_pa:u64,asid:u8}
+impl Space{fn root(self)->u64{self.root_pa}}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum RunState{Runnable,Blocked,Exited}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum Errno{Again,Conflict,Stale}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum RuntimeError{Rejected(i64),Retained}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum Mode{Thread,Fork}
+struct Child{mode:Mode,released:bool}
+#[derive(Clone,Copy)]struct Receipt{terminal:Option<(i32,u64)>}
+mod user{// ACTUAL_CONTEXT
+}
+mod signed_exec_trap{pub enum Return{Syscall}}
+mod linux_vm{#[derive(Clone,Copy)]pub enum Call{Mprotect}}
+mod paged{
+ pub struct Plan<T>(pub core::marker::PhantomData<T>);
+ pub struct MetadataRead<T>(pub core::marker::PhantomData<T>);
+}
+type VerifiedRuntimeBundle=u64; type Region=u64; type Fd=u8;
+#[derive(Clone,Copy)]struct ImageReservation(u64);
+struct OwnedPageRead{complete:bool}
+impl OwnedPageRead{fn prepared_bytes(&self)->Option<&[u8]>{self.complete.then_some(&[])}}
+// ACTUAL_DYNAMIC_RECORDS
+// ACTUAL_DYNAMIC_STATE
+
+mod file{
+ use super::*;
+ pub struct ExecutableToken(pub usize); pub struct ExecutionMapping(pub usize);
+ #[derive(Default)]pub struct Fixture{
+  pub calls:Vec<&'static str>,pub drain:VecDeque<Result<bool,i64>>,
+  pub release:VecDeque<Result<bool,i64>>,pub close:VecDeque<Result<bool,i64>>,
+  pub custody:[u64;11],
+ }
+ thread_local!{pub static F:RefCell<Fixture>=RefCell::new(Fixture::default());}
+ fn check(epoch:u64,actor:Identity,root:u64,asid:u8){
+  assert_eq!((epoch,actor,root,asid),(7,Identity{id:258,generation:7},0x44000000,21),
+   "FILE cleanup must retain the original owner binding");
+ }
+ pub fn poll_drain_execution_after_vm_retirement(e:u64,a:Identity,r:u64,s:u8)->Result<bool,i64>{
+  check(e,a,r,s);F.with(|f|{let mut f=f.borrow_mut();f.calls.push("drain");f.drain.pop_front().unwrap_or(Ok(true))})
+ }
+ pub fn poll_release_execution_mapping(e:u64,a:Identity,r:u64,s:u8,_:&mut ExecutionMapping)->Result<bool,i64>{
+  check(e,a,r,s);F.with(|f|{let mut f=f.borrow_mut();f.calls.push("mapping");f.release.pop_front().unwrap_or(Ok(true))})
+ }
+ pub fn poll_close_execution(e:u64,a:Identity,r:u64,s:u8,_:&ExecutableToken)->Result<bool,i64>{
+  check(e,a,r,s);F.with(|f|{let mut f=f.borrow_mut();f.calls.push("token");f.close.pop_front().unwrap_or(Ok(true))})
+ }
+ pub fn execution_continuation_ready(e:u64,a:Identity,r:u64,s:u8)->Result<bool,i64>{check(e,a,r,s);Ok(true)}
+ pub fn dynamic_custody_report()->[u64;11]{F.with(|f|f.borrow().custody)}
+ pub fn calls()->usize{F.with(|f|f.borrow().calls.len())}
+}
+fn file_errno(error:i64)->i64{error}
+mod signal{pub enum Delivery{Terminate(u8)}}
+struct Signals;
+impl Signals{fn new()->Self{Self}fn next(&mut self,_:&())->Option<signal::Delivery>{None}}
+struct Lease{held:bool}
+impl Lease{fn finish(&mut self,pipes:&mut usize)->Result<(),Errno>{if self.held{*pipes+=1;self.held=false;}Ok(())}}
+struct PipeOperation{lease:Lease,actor:Identity}
+struct ContextRuntime{
+ pipe_operation:Option<PipeOperation>,wait:Option<u64>,wake_result:Option<i64>,retained:bool,
+ robust_list:u64,clear_tid:u64,signals:Signals,signal_resume:bool,signal_stopped:bool,exit_pending:bool,
+}
+impl ContextRuntime{fn empty()->Self{Self{pipe_operation:None,wait:None,wake_result:None,retained:false,
+ robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,signal_stopped:false,exit_pending:false}}}
+struct ProcessRuntime{actions:()}
+struct Exec{caller:usize}
+struct Runtime{
+ current:usize,contexts:[ContextRuntime;2],pipes:usize,processes:[ProcessRuntime;2],
+ exec:Option<Exec>,exec_in_progress:Option<usize>,parent_exited:bool,exit_code:u8,child:Option<Child>,terminate_group:bool,
+}
+struct Vm{calls:usize,work:usize,batches:usize,retired:bool,error:Option<Errno>,usage:(u64,u64)}
+impl Vm{
+ fn try_retire_step(&mut self)->Result<(),Errno>{
+  self.calls+=1;if let Some(error)=self.error{return Err(error);}if self.retired{return Ok(());}
+  self.work+=1;if self.batches!=0{self.batches-=1;return Err(Errno::Again);}
+  self.retired=true;Ok(())
+ }
+ fn linux_retirement_usage(&self)->(u64,u64){self.usage}
+}
+struct VmPool{vm:Vm}
+impl VmPool{
+ fn root_key(&self)->u64{17}
+ fn with_space<T>(&mut self,key:u64,f:impl FnOnce(&mut Vm)->Result<T,Errno>)->Result<T,Errno>{
+  assert_eq!(key,17,"exit must use the original registered root key");f(&mut self.vm)
+ }
+}
+struct Linux{exit_calls:usize}
+impl Linux{fn resume(&mut self,_:Space,_:&mut user::Context,_:&mut Vm,_:u64)->Option<RunState>{None}}
+struct Group{
+ owner:Space,child:Space,dynamic:State,runtime:Runtime,vm:VmPool,linux:Linux,receipt:Option<Receipt>,
+ memory:[u8;128],write_busy:bool,writes:usize,thread_calls:Cell<usize>,wake_calls:usize,
+}
+impl Group{
+ // Authority, memory and scheduler producer seams: production authorization
+ // is unchanged by the candidate. Actual cleanup/continuation bodies follow.
+ fn runtime_space_for(&self,index:usize)->Space{self.thread_calls.set(self.thread_calls.get()+1);
+  if index==0{self.owner}else{self.child}}
+ fn runtime_futex_key(&self,_:Space,address:u64,private:bool)->Result<(u64,bool),RuntimeError>{Ok((address,private))}
+ fn runtime_wake_futex(&mut self,_:(u64,bool),_:u64,_:u32){self.wake_calls+=1;}
+ fn runtime_user_write(&mut self,space:Space,address:u64,bytes:&[u8])->Result<(),RuntimeError>{
+  assert_eq!(space,self.owner);if self.write_busy{return Err(RuntimeError::Rejected(-11));}
+  let out=self.memory.get_mut(address as usize..address as usize+bytes.len()).ok_or(RuntimeError::Rejected(-14))?;
+  out.copy_from_slice(bytes);self.writes+=1;Ok(())
+ }
+ fn runtime_read_u64(&self,_:Space,address:u64)->Result<u64,RuntimeError>{
+  let bytes=self.memory.get(address as usize..address as usize+8).ok_or(RuntimeError::Rejected(-14))?;
+  Ok(u64::from_le_bytes(bytes.try_into().unwrap()))
+ }
+ fn runtime_read_u32(&self,_:Space,address:u64)->Result<u32,RuntimeError>{
+  let bytes=self.memory.get(address as usize..address as usize+4).ok_or(RuntimeError::Rejected(-14))?;
+  Ok(u32::from_le_bytes(bytes.try_into().unwrap()))
+ }
+ fn has_child(&self)->bool{self.runtime.child.is_some()}
+ fn runtime_vm_retire_step(&mut self,space:Space)->Result<(),Errno>{assert_eq!(space,self.owner);self.vm.vm.try_retire_step()}
+ fn runtime_linux_syscall(&mut self,c:&mut user::Context,root:u64,_:u64)->RunState{
+  assert_eq!(root,self.owner.root()|u64::from(self.owner.asid)<<48);
+  assert!(self.vm.vm.retired);assert_eq!(self.dynamic.stage,9);
+  self.linux.exit_calls+=1;RunState::Exited
+ }
+ fn runtime_resume_exec(&mut self,_:&mut user::Context)->Option<RunState>{None}
+ fn runtime_current_actor(&self)->Identity{if self.runtime.current==0{self.owner.actor}else{self.child.actor}}
+ fn runtime_table(&self)->usize{0}
+ fn runtime_pipe_io(&mut self,_:&[u64;31],_:bool)->Result<Option<i64>,RuntimeError>{panic!("unexpected pipe resume")}
+ fn runtime_clone(&mut self,_:&mut user::Context)->Result<u64,RuntimeError>{panic!("unexpected clone")}
+ fn runtime_current_space(&self)->Space{self.owner}
+ fn runtime_syscall(&mut self,_:&mut user::Context,_:u64,_:u64)->Option<RunState>{panic!("unexpected new syscall")}
+ fn runtime_parent_turn(&mut self){assert_eq!(self.runtime.current,0);}
+ fn resume_native_owner(&mut self,_:&mut user::Context,_:u64)->Option<RunState>{None}
+ fn runtime_deliver_signal(&mut self,_:&mut user::Context)->Option<RunState>{None}
+ fn dynamic_work(&mut self,_:u64)->Result<Option<i64>,i64>{panic!("unexpected dynamic work")}
+ fn dynamic_boot_step(&mut self,_:&mut user::Context,_:u64)->Result<bool,i64>{panic!("unexpected boot")}
+ fn dynamic_fail(&mut self,_:&mut user::Context,_:i64)->RunState{panic!("unexpected dynamic failure")}
+ fn syscall(&mut self,c:&mut user::Context,_:&mut Option<u64>,deadline:u64,root:u64)->RunState{
+  assert_eq!(root,self.owner.root()|u64::from(self.owner.asid)<<48);
+  // The initial protected runtime_syscall has already authenticated this seam.
+  self.runtime_finish_exit(c,deadline)
+ }
+ // ACTUAL_METHODS
+}
+mod wait_diagnostic{pub fn delivered(_:super::Identity,_:u64,_:i64){}}
+fn lifecycle_syscall(_:&mut user::Context,_:&mut Option<u64>)->RunState{panic!("wrong ABI route")}
+
+// These outer control-flow bodies are copied unchanged from signed_business.
+// Grants are host fixture turn boundaries, not simulated native timing.
+fn first_paid_turn(g:&mut Group,context:&mut user::Context)->RunState{
+ struct Returned{root_asid:u64}
+ let returned=Returned{root_asid:g.owner.root()|u64::from(g.owner.asid)<<48};
+ let mut group=Some(g);let mut sleeping_until=None;
+ let now=10u64;let wall=2_000_000u64;let latest=now+wall;
+ 'turn:{match signed_exec_trap::Return::Syscall{// ACTUAL_SYSCALL_ARM
+ }}
+}
+fn continuation_paid_turn(g:&mut Group,context:&mut user::Context,turn:u64)->RunState{
+ let mut group=Some(g);let now=turn*100_000_000;let wall=2_000_000u64;
+ let mut linux_continued=false;let mut entered=true;
+ let state='turn:{
+ // ACTUAL_RESUME_BRANCH
+ panic!("retained exit must not re-enter EL0");
+ };
+ assert!(linux_continued);assert!(!entered);state
+}
+fn setup()->(Group,user::Context){
+ REPORT.lock().unwrap().fill(0);file::F.with(|f|*f.borrow_mut()=file::Fixture::default());
+ let owner=Space{actor:Identity{id:258,generation:7},root_pa:0x44000000,asid:21};
+ let mut state=State::empty();state.stage=8;state.fds[0]=Some(0);state.fds[1]=Some(1);state.fds[2]=Some(2);
+ for i in 0..OBJECTS{state.tokens[i]=Some(file::ExecutableToken(i));state.mappings[i]=Some(file::ExecutionMapping(i));
+  state.reservations[i]=Some(ImageReservation(i as u64));}
+ let mut g=Group{owner,child:Space{actor:Identity{id:259,generation:7},..owner},dynamic:state,
+  runtime:Runtime{current:0,contexts:std::array::from_fn(|_|ContextRuntime::empty()),pipes:0,
+   processes:std::array::from_fn(|_|ProcessRuntime{actions:()}),exec:None,exec_in_progress:None,
+   parent_exited:false,exit_code:0,child:None,terminate_group:false},
+  vm:VmPool{vm:Vm{calls:0,work:0,batches:2,retired:false,error:None,usage:(0,0)}},
+  linux:Linux{exit_calls:0},receipt:None,memory:[0;128],write_busy:false,writes:0,thread_calls:Cell::new(0),wake_calls:0};
+ g.runtime.contexts[0].clear_tid=64;g.memory[64..68].copy_from_slice(&258u32.to_le_bytes());
+ let mut c=user::Context::empty();c.regs[0]=37;c.regs[8]=94;c.regs[1]=0xabcde;
+ c.esr=0x5600_0000;c.pc=0x200201b280;c.sp=0x4000;
+ (g,c)
+}
+
+#[test]
+fn first_exit_turn_retains_context_without_vm_or_file_work(){
+ let(mut g,mut c)=setup();let regs=c.regs;let owner=g.owner;
+ let state=first_paid_turn(&mut g,&mut c);
+ assert_eq!(g.vm.vm.calls,0,"first exit turn must not invoke VM retirement");
+ assert_eq!(state,RunState::Blocked,"initial exit must remain blocked");
+ assert_eq!(file::calls(),0);assert_eq!(g.linux.exit_calls,0);
+ assert!(g.runtime.contexts[0].exit_pending);assert_eq!(g.thread_calls.get(),1);
+ assert_eq!(g.writes,1);assert_eq!(g.runtime.contexts[0].clear_tid,0);
+ assert_eq!((report(2),report(14)),(3,37));assert_eq!(c.regs,regs);assert_eq!(g.owner,owner);
+ assert!(g.dynamic_pending());assert!(g.dynamic_wake_ready());
+ assert_eq!(g.dynamic.tokens.iter().flatten().count(),3);assert_eq!(g.dynamic.mappings.iter().flatten().count(),3);
+ assert_eq!(g.dynamic.reservations.iter().flatten().count(),3);
+}
+
+#[test]
+fn fresh_paid_turns_resume_same_exit_without_el0_or_repeated_thread_cleanup(){
+ let(mut g,mut c)=setup();let regs=c.regs;
+ assert_eq!(first_paid_turn(&mut g,&mut c),RunState::Blocked);
+ for turn in 1..=2{
+  assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);
+  assert_eq!(g.vm.vm.calls,turn as usize);assert_eq!(file::calls(),0);
+  assert_eq!(g.thread_calls.get(),1,"completed thread cleanup must not run again");
+  assert_eq!(g.writes,1);assert_eq!(c.regs,regs);assert!(g.runtime.contexts[0].exit_pending);
+ }
+ // The original VM completion precedes FILE drain; each turn then releases
+ // at most one mapping or one token, exactly as the unchanged owner loop.
+ for turn in 3..=8{
+  let before=file::calls();assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);
+  assert!(g.vm.vm.retired);assert!(file::calls()-before<=if turn==3{2}else{1});
+  assert_eq!(g.thread_calls.get(),1);assert_eq!(c.regs,regs);assert_eq!(g.linux.exit_calls,0);
+ }
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,9),RunState::Exited);
+ assert_eq!(g.linux.exit_calls,1);assert_eq!(g.dynamic.stage,9);
+ assert!(!g.runtime.contexts[0].exit_pending);assert_eq!(c.regs,regs);
+ g.dynamic_finish_retirement();assert_eq!(report(2),4);
+}
+
+#[test]
+fn busy_thread_cleanup_does_not_mark_the_boundary_completed(){
+ let(mut g,mut c)=setup();g.write_busy=true;
+ assert_eq!(first_paid_turn(&mut g,&mut c),RunState::Blocked);
+ assert_eq!(g.vm.vm.calls,0);assert_eq!(g.writes,0);assert_eq!(g.runtime.contexts[0].clear_tid,64);
+ assert_eq!(report(2),0);assert_eq!(g.thread_calls.get(),1);
+ g.write_busy=false;
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,1),RunState::Blocked);
+ assert_eq!(g.vm.vm.calls,0,"first successful thread cleanup still needs its own boundary");
+ assert_eq!(g.thread_calls.get(),2);assert_eq!(g.writes,1);assert_eq!(report(2),3);
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,2),RunState::Blocked);
+ assert_eq!(g.vm.vm.calls,1);assert_eq!(g.thread_calls.get(),2);assert_eq!(g.writes,1);
+}
+
+#[test]
+fn completed_root_phase_does_not_skip_a_different_context(){
+ let(mut g,mut c)=setup();first_paid_turn(&mut g,&mut c);
+ g.runtime.current=1;g.runtime.child=Some(Child{mode:Mode::Thread,released:true});
+ c.regs[8]=93;g.runtime.contexts[1].pipe_operation=Some(PipeOperation{lease:Lease{held:true},actor:g.child.actor});
+ assert_eq!(g.runtime_finish_exit(&mut c,1),RunState::Exited);
+ assert_eq!(g.thread_calls.get(),2);assert_eq!(g.runtime.pipes,1);assert_eq!(g.vm.vm.calls,0);
+}
+
+#[test]
+fn retained_exit_code_cannot_be_replaced_before_vm_retirement(){
+ let(mut g,mut c)=setup();first_paid_turn(&mut g,&mut c);c.regs[0]=38;
+ assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||continuation_paid_turn(&mut g,&mut c,1))).is_err(),
+  "retained exit code must reject replacement");
+ assert_eq!(g.vm.vm.calls,0);assert_eq!(file::calls(),0);assert_eq!(g.linux.exit_calls,0);
+ assert_eq!((report(2),report(14)),(3,37));assert_eq!(g.thread_calls.get(),1);
+}
+
+#[test]
+fn pending_vm_or_file_never_publishes_terminal_success(){
+ let(mut g,mut c)=setup();first_paid_turn(&mut g,&mut c);
+ g.dynamic.pending=Some(Pending{context:user::Context::empty(),work:Work::Vm{request:14,call:linux_vm::Call::Mprotect,brk:None,reply:None}});
+ for turn in 1..=3{assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);}
+ assert_eq!(g.vm.vm.calls,0);assert_eq!(g.linux.exit_calls,0);assert_eq!(g.thread_calls.get(),1);
+ g.dynamic.pending=None;g.vm.vm.batches=0;
+ file::F.with(|f|f.borrow_mut().drain=VecDeque::from([Ok(false),Err(-11),Ok(true)]));
+ for turn in 4..=5{assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);
+  assert_eq!(g.dynamic.mappings.iter().flatten().count(),3);assert_eq!(g.dynamic.tokens.iter().flatten().count(),3);}
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,6),RunState::Blocked);
+ assert_eq!(g.dynamic.mappings.iter().flatten().count(),2);assert_eq!(g.linux.exit_calls,0);
+}
+
+#[test]
+fn vm_refusal_and_live_usage_cannot_cross_file_retirement_gate(){
+ for wrong_usage in [false,true]{
+  let(mut g,mut c)=setup();first_paid_turn(&mut g,&mut c);g.vm.vm.batches=0;
+  if wrong_usage{g.vm.vm.usage=(1,0);}else{g.vm.vm.error=Some(Errno::Stale);}
+  assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||continuation_paid_turn(&mut g,&mut c,1))).is_err());
+  assert_eq!(file::calls(),0);assert_eq!(g.linux.exit_calls,0);assert_eq!(report(2),3);
+  assert_eq!(g.dynamic.tokens.iter().flatten().count(),3);assert_eq!(g.dynamic.mappings.iter().flatten().count(),3);
+ }
+}
+
+#[test]
+fn retirement_report_still_requires_original_state_and_file_custody_gates(){
+ let(mut g,mut c)=setup();first_paid_turn(&mut g,&mut c);
+ assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.dynamic_finish_retirement())).is_err());
+ for turn in 1..=9{let _=continuation_paid_turn(&mut g,&mut c,turn);}
+ for index in [1,3,4,6,7,8,9,10]{file::F.with(|f|f.borrow_mut().custody[index]=1);
+  assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.dynamic_finish_retirement())).is_err());
+  file::F.with(|f|f.borrow_mut().custody[index]=0);assert_eq!(report(2),3);}
+ g.dynamic_finish_retirement();assert_eq!(report(2),4);
+}
