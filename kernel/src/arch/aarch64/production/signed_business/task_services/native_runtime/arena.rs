@@ -473,6 +473,8 @@ impl Group {
             hash.update(identity.to_le_bytes());
             if descriptor.kind==4{continue;}
             let destination=if fork||descriptor.kind!=0{descriptor.source}else{i32::try_from(descriptor.destination).map_err(|_|RuntimeError::Rejected(-9))?};
+            #[cfg(feature="v0303-native-ipc-trial")]
+            if !(0..i32::from(child_role.max_fds())).contains(&destination){return Err(RuntimeError::Rejected(-9));}
             mappings[mapped]=Mapping{source:descriptor.source,destination,description:identity};mapped+=1;
         }
         let digest:[u8;32]=hash.finalize().into();
@@ -508,7 +510,14 @@ impl Group {
                 reservation:None,lease:None,prepared:None,registration:None,charge:None,phase:ConstructionPhase::Root,
                 page:0,pending:None,admission:None,receipt:None,failure:-12};
             match self.runtime.processes[table].descriptors.as_ref().unwrap().prepare_child(actor.id as u32,&mappings[..mapped],fork){
-                Ok(descriptors)=>self.runtime.processes[process_slot].descriptors=Some(descriptors),
+                Ok(descriptors)=>{
+                    self.runtime.processes[process_slot].descriptors=Some(descriptors);
+                    #[cfg(feature="v0303-native-ipc-trial")]
+                    if self.runtime.processes[process_slot].descriptors.as_mut().unwrap()
+                        .restrict_fds(usize::from(child_role.max_fds())).is_err(){
+                        txn.failure=-13;txn.phase=ConstructionPhase::Abort;
+                    }
+                },
                 Err(error)=>{txn.failure=match RuntimeError::from(error){RuntimeError::Rejected(code)=>code,_=>-11};txn.phase=ConstructionPhase::Abort;}
             }
             self.runtime.processes[process_slot].actions=if fork{self.runtime.processes[table].actions.for_fork()}else{Actions::new()};
@@ -579,7 +588,11 @@ impl Group {
                     let registration=Registration::new(package,txn.actor,space.root()|u64::from(space.asid)<<48).map_err(|_|RuntimeError::Retained)?;
                     if !txn.fork{self.runtime.contexts[txn.context.slot()].saved=Some(txn.lease.as_ref().unwrap().initial_context(&image).map_err(|_|RuntimeError::Retained)?);}
                     self.runtime.contexts[txn.context.slot()].saved.as_mut().unwrap().regs[0]=0;
-                    self.vm.install_space(txn.destination,space,None,&mut txn.lease,self.grant.owned_pages).map_err(RuntimeError::from)?;
+                    self.vm.install_space(txn.destination,space,None,&mut txn.lease,self.grant.owned_pages,
+                        #[cfg(feature = "v0303-browser-runtime-trial")]
+                        cyxia_kernel_core::security::memory::browser_layout::ProcessClass::for_runtime_role(txn.role)
+                            .map_err(|_|RuntimeError::Rejected(-13))?,
+                    ).map_err(RuntimeError::from)?;
                     self.runtime.processes[txn.process.slot()].record.attach_space(txn.process,txn.destination).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
                     self.runtime.processes[txn.process.slot()].linux=Some(linux);
                     self.runtime.processes[txn.process.slot()].sandbox=Some(sandbox);
@@ -750,7 +763,10 @@ impl Group {
         let space=txn.lease.as_ref().ok_or(RuntimeError::Retained)?.space().map_err(|_|RuntimeError::Retained)?;
         if space.actor!=txn.actor{return Err(RuntimeError::Retained);}
         owner_context::with_prepared(txn.prepared.as_ref().unwrap(),||{
-            self.vm.install_space(txn.destination,space,None,&mut txn.lease,0)
+            self.vm.install_space(txn.destination,space,None,&mut txn.lease,0,
+                #[cfg(feature = "v0303-browser-runtime-trial")]
+                cyxia_kernel_core::security::memory::browser_layout::ProcessClass::Service,
+            )
         }).map_err(|_|RuntimeError::Retained)?.map_err(|_|RuntimeError::Retained)?;
         self.runtime.processes[txn.process.slot()].record.attach_space(txn.process,txn.destination)
             .unwrap_or_else(|_|fatal(BUSINESS_FAULT));

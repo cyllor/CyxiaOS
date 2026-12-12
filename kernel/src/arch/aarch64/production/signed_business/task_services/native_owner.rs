@@ -191,6 +191,15 @@ impl Group {
         vm_key: u64, deadline_ns: u64,
     ) -> Result<bool, (bool, i64)> {
         if !self.runtime_is_installed() { return Err((false,-13)); }
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if self.grant.dynamic.as_ref().is_none_or(|bundle| bundle.version() != 2)
+            || !self.runtime_memory_owner() || self.runtime_role() > 2
+            || !matches!(message[2], 1 | 2 | 4..=10)
+        {
+            // The dynamic browser trial binds session/role, VM and JIT only.
+            // Launch (3) cannot inherit a bootstrap process/child capability.
+            return Err((false,-13));
+        }
         match message[2] {
             1 => { self.owner_message_session(message); Ok(false) }
             2 => {
@@ -278,10 +287,20 @@ impl Group {
         };
         let call=match message[22] {
             0=>{
-                if message[25]!=PAGE as u64 || message[28]&1!=0 || message[27]!=0
-                    || message[26]!=u64::MAX {return Err((false,-95));}
+                if message[28]&1!=0 || message[27]!=0 || message[26]!=u64::MAX {
+                    return Err((false,-95));
+                }
+                #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+                if message[25]!=PAGE as u64 {return Err((false,-95));}
                 Call::Mmap {hint:message[19],length:message[20],protection:permission,
-                    fixed_noreplace:message[28]&2!=0,backing:LinuxBacking::Anonymous}
+                    fixed_noreplace:message[28]&2!=0,
+                    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+                    backing:LinuxBacking::Anonymous,
+                    #[cfg(feature = "v0303-browser-runtime-trial")]
+                    backing:LinuxBacking::ProcessPrivate {
+                        alignment:message[25], jit:matches!(message[23],4|5),
+                    },
+                }
             }
             1=>Call::Munmap {address:message[19],length:message[20]},
             2|3=>Call::Mprotect {address:message[19],length:message[20],protection:permission},

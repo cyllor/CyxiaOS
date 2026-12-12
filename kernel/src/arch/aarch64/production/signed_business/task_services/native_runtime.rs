@@ -22,6 +22,9 @@ use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
 #[cfg(feature = "v0303-group-arena-trial")]
 #[path="native_runtime/arena.rs"]
 mod arena;
+#[cfg(feature = "v0303-native-ipc-trial")]
+#[path="native_runtime/ipc.rs"]
+pub(in super::super) mod ipc;
 #[cfg(feature = "v0303-group-arena-trial")]
 pub(super) use arena::{ContextKey, ProcessKey};
 
@@ -317,6 +320,12 @@ impl StaticSandbox {
     fn allows(self,nr:u64)->bool{
         match nr {
             25|29|57|59|63|64|93|94|96|98|99|124|129|130|131|132|134|135|136|139|172|173|178|221=>true,
+            // Only signed launchers may originate local channels. Renderer
+            // may use the streams its constructor explicitly transferred.
+            #[cfg(feature="v0303-native-ipc-trial")]
+            199=>self.role<=1 && self.may_derive,
+            #[cfg(feature="v0303-native-ipc-trial")]
+            73|211|212=>self.role<=2,
             220|260=>self.may_derive,
             214|215|216|222|226=>self.memory_owner,
             _=>false,
@@ -350,7 +359,7 @@ struct Child {
 struct Admission { started: d02::Started, outcome: d02::Outcome, completed_ns: u64 }
 
 #[derive(Clone, Copy)]
-enum PipePhase { Waiting, Deliver(usize), Release(i64) }
+enum PipePhase { CopyInput, Waiting, Deliver(usize), Release(i64) }
 
 /// The blocked syscall owns the real OFD reference and a bounded input/output
 /// snapshot. A later FD close, integer reuse or user-buffer edit cannot change
@@ -571,7 +580,11 @@ impl State {
 // their only subsequent accessor. IRQ handlers never touch these resources.
 static mut STATE: State = State::empty();
 static mut OBJECTS: OpenDescriptions = OpenDescriptions::new();
-pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CONTINUATION_REPORT) + core::mem::size_of_val(&ADMISSION_DIAGNOSTIC) + wait_diagnostic::METADATA_BYTES + ARENA_PUBLICATION_BYTES;
+pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CONTINUATION_REPORT) + core::mem::size_of_val(&ADMISSION_DIAGNOSTIC) + wait_diagnostic::METADATA_BYTES + ARENA_PUBLICATION_BYTES + IPC_REPORT_BYTES;
+#[cfg(feature="v0303-native-ipc-trial")]
+const IPC_REPORT_BYTES:usize=ipc::REPORT_BYTES;
+#[cfg(not(feature="v0303-native-ipc-trial"))]
+const IPC_REPORT_BYTES:usize=0;
 
 #[cfg(feature="v0303-group-arena-trial")]
 const ARENA_PUBLICATION_BYTES:usize=arena::PUBLICATION_BYTES;
@@ -615,6 +628,9 @@ pub(super) fn prepare(profile: VerifiedNativeOwnerRuntime, owner: Space,
     #[cfg(feature = "v0303-group-arena-trial")]
     if let Some(group) = profile.group_policy() {
         let role = group.role(profile.initial_role()).ok_or(Error::Denied)?;
+        #[cfg(feature = "v0303-native-ipc-trial")]
+        state.processes[0].descriptors.as_mut().ok_or(Error::Denied)?
+            .restrict_fds(usize::from(role.max_fds())).map_err(|_|Error::Denied)?;
         let process = state.processes[0].record.reserve(0, owner.actor, None, role.role())
             .map_err(|_| Error::Denied)?;
         state.processes[0].record.attach_space(process, root_key).map_err(|_| Error::Denied)?;
@@ -1584,18 +1600,37 @@ impl Group {
             let fd=i32::try_from(regs[0]).map_err(|_|RuntimeError::Rejected(-9))?;
             let requested=usize::try_from(regs[2]).unwrap_or(usize::MAX);
             let length=requested.min(PAGE);let mut bytes=[0u8;PAGE];
-            if length!=0 {
+            // IPC claims the OFD before the first fallible user access.
+            // A busy VM window can then yield with a resumable operation.
+            // The older trials retain their original preflight order.
+            let ipc = cfg!(feature = "v0303-native-ipc-trial");
+            if length!=0 && !ipc {
                 if write{self.runtime_user_read(space,regs[1],&mut bytes[..length])?;}
                 else{self.runtime_validate_write(space,regs[1],length)?;}
             }
             let lease=self.runtime.processes[self.runtime_table()].descriptors.as_ref().unwrap().lease_pipe(fd,write)?;
             self.runtime.contexts[index].pipe_operation=Some(PipeOperation{
-                actor:self.runtime_current_actor(),lease,address:regs[1],requested,length,bytes,write,phase:PipePhase::Waiting,
+                actor:self.runtime_current_actor(),lease,address:regs[1],requested,length,bytes,write,
+                phase:if ipc && write && length!=0 { PipePhase::CopyInput } else { PipePhase::Waiting },
             });
         }
         let mut operation=self.runtime.contexts[index].pipe_operation.take().unwrap();
         if operation.actor!=self.runtime_current_actor() || operation.write!=write {
             self.runtime.contexts[index].pipe_operation=Some(operation);return Err(RuntimeError::Retained);
+        }
+        if matches!(operation.phase, PipePhase::CopyInput) {
+            match self.runtime_user_read(space, operation.address, &mut operation.bytes[..operation.length]) {
+                Ok(()) => operation.phase = PipePhase::Waiting,
+                Err(RuntimeError::Rejected(-11) | RuntimeError::Retained) => {
+                    // Discard any prefix from a partial walk. Nothing has
+                    // reached the pipe yet. After success the bytes freeze.
+                    operation.bytes[..operation.length].fill(0);
+                    self.runtime.contexts[index].pipe_operation = Some(operation);
+                    self.runtime.contexts[index].retained = true;
+                    return Err(RuntimeError::Retained);
+                }
+                Err(RuntimeError::Rejected(error)) => operation.phase = PipePhase::Release(error),
+            }
         }
         if matches!(operation.phase,PipePhase::Waiting){
             // Revalidate output before consuming bytes. The actual page may
@@ -1625,6 +1660,7 @@ impl Group {
                 Err(PosixError::Again)=>{
                     match operation.lease.flags(){
                         Ok(flags) if flags & cyxia_posix::O_NONBLOCK==0=>{
+                            self.runtime.contexts[index].retained=false;
                             self.runtime.contexts[index].wait=Some(Wait::Pipe);
                             self.runtime.contexts[index].pipe_operation=Some(operation);
                             continuation_count(2);return Ok(None);
@@ -1664,7 +1700,7 @@ impl Group {
         if let Some(operation)=self.runtime.contexts[index].pipe_operation.as_mut(){
             // Only a not-yet-effective backend wait is interruptible. A read
             // already consumed bytes and keeps its frozen copy-out obligation.
-            if !matches!(operation.phase,PipePhase::Waiting){return false;}
+            if !matches!(operation.phase,PipePhase::CopyInput|PipePhase::Waiting){return false;}
             operation.phase=PipePhase::Release(result);
             continuation_count(4);
         }
@@ -1984,10 +2020,14 @@ impl Group {
         }
         if context.esr!=0x5600_0000 {context.regs[0]=(-22i64) as u64;return Some(RunState::Runnable);}
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
-        if let Some(state) = self.dynamic_syscall(context, _deadline) { return Some(state); }
+        if let Some(state) = self.dynamic_syscall(context, captured_root, _deadline) { return Some(state); }
         let nr=context.regs[8];let regs=context.regs;let index=self.runtime.current;let table=self.runtime_table();
         self.runtime_linux().observe_native_runtime(0x100,nr);
-        if !self.runtime_sandbox().allows(nr){context.regs[0]=(-38i64) as u64;return Some(RunState::Runnable);}
+        if !self.runtime_sandbox().allows(nr){
+            #[cfg(feature="v0303-native-ipc-trial")]
+            if nr==199 && self.runtime_arena() && self.runtime_role()==2 {ipc::renderer_pair_denied();}
+            context.regs[0]=(-38i64) as u64;return Some(RunState::Runnable);
+        }
         let mut blocked=false;
         let result:Result<i64,RuntimeError>=match nr {
             172=>Ok(self.runtime_process_identity().id as i64),
@@ -2004,6 +2044,10 @@ impl Group {
             221=>self.runtime_exec(context),
             132|134|135|136|139=>self.runtime_signal_state(context),
             129|130|131=>self.runtime_send_signal(&regs),
+            #[cfg(feature="v0303-native-ipc-trial")]
+            73|199|211|212=>self.runtime_local_ipc(&regs),
+            #[cfg(feature="v0303-native-ipc-trial")]
+            63|64 if self.runtime_socket_io(regs[0])=>self.runtime_local_ipc(&regs),
             59=>self.runtime_pipe2(regs[0],regs[1]),
             57=>match i32::try_from(regs[0]) {
                 Ok(fd)=>self.runtime.processes[table].descriptors.as_mut().unwrap().close(&mut self.runtime.pipes,fd).map(|()|0).map_err(Into::into),

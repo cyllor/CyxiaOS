@@ -756,6 +756,8 @@ fn complete(
     let mut done = [false; CHAINS_PER_BLOCK];
     let mut remaining = tokens.len();
     let mut bytes = [0; TRANSFER_BYTES];
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let mut last_empty_read = false;
     while remaining != 0 {
         checkpoint()?;
         budget_observation::before(budget_observation::Work::Poll, u64::MAX);
@@ -767,9 +769,25 @@ fn complete(
             });
         budget_observation::after(budget_observation::Work::Poll);
         let Some(c) = polled? else {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            if !write {
+                // Ordinary boot metadata and runtime page reads drain two
+                // chains. As in the zero scan, check the used index only
+                // between paid full polls, never in place of a completion.
+                if last_empty_read {
+                    checkpoint()?;
+                    device.wait_for_read_progress(&Board);
+                    continue;
+                }
+                last_empty_read = true;
+            }
             core::hint::spin_loop();
             continue;
         };
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        {
+            last_empty_read = false;
+        }
         let Some(i) = tokens.iter().position(|t| *t == Some(c.token)) else {
             return Err(record(0, first, kind, PHASE_MISMATCH));
         };
@@ -783,6 +801,12 @@ fn complete(
             out[i * TRANSFER_BYTES..(i + 1) * TRANSFER_BYTES].copy_from_slice(&bytes);
         }
         budget_observation::after(budget_observation::Work::Copy);
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        if !write {
+            // A long poll/host stall must still pass the recovery meter
+            // before ownership of this completed DMA token is released.
+            checkpoint()?;
+        }
         budget_observation::before(budget_observation::Work::Acknowledge, i as u64);
         let acknowledged = device
             .acknowledge(c.token)

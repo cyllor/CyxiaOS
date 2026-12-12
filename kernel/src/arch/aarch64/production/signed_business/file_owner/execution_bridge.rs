@@ -62,7 +62,10 @@ struct Mail {
 static REGISTERED: AtomicBool = AtomicBool::new(false);
 static PHASE: AtomicU8 = AtomicU8::new(EMPTY);
 static CANCEL: AtomicBool = AtomicBool::new(false);
-static ACTIVE: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+static ACTIVE: [AtomicU64; execution_lease::SLOTS] =
+    [const { AtomicU64::new(0) }; execution_lease::SLOTS];
+const _: () =
+    assert!(execution_lease::SLOTS == cyxia_kernel_core::security::dynamic_runtime::ACTIVE_OBJECTS);
 static mut REGISTRATION: MaybeUninit<Registration> = MaybeUninit::uninit();
 #[unsafe(link_section = ".bss.sec_n")]
 static mut MAILBOX: MaybeUninit<Mail> = MaybeUninit::uninit();
@@ -85,7 +88,7 @@ pub(super) const METADATA_BYTES: usize = core::mem::size_of::<MaybeUninit<Mail>>
     + core::mem::size_of::<MaybeUninit<Registration>>()
     + core::mem::size_of::<AtomicBool>() * 2
     + core::mem::size_of::<AtomicU8>()
-    + core::mem::size_of::<[AtomicU64; 3]>()
+    + core::mem::size_of::<[AtomicU64; execution_lease::SLOTS]>()
     + core::mem::size_of::<[AtomicU64; 16]>();
 const _: () = assert!(core::mem::size_of::<Mail>() <= BLOCK);
 
@@ -705,8 +708,13 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 );
             }
             let verifier = mail.verifier.as_ref().ok_or(E_CONFLICT)?;
-            if CANCEL.load(Ordering::Acquire) && mail.read_id.is_none() && state.fetching.is_none()
-            {
+            if CANCEL.load(Ordering::Acquire) && mail.read_id.is_none() {
+                if state.fetching.is_some() {
+                    // Unknown retains the grant, staging and verifier. A
+                    // terminal fetch is discarded without publishing bytes.
+                    let _terminal = durable::receive_fetch().ok_or(EAGAIN)?;
+                    state.fetching = None;
+                }
                 state
                     .execution
                     .cancel(verifier, binding, false)
@@ -727,6 +735,9 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 Err(error) => return Err(lease_errno(error)),
             };
             if cursor.len == 0 {
+                if state.fetching.is_some() {
+                    return Err(E_CONFLICT);
+                }
                 let token = state
                     .execution
                     .finish(verifier, binding)
@@ -736,17 +747,38 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 mail.verifier = None;
                 return Ok(Some(Reply::Open(token)));
             }
-            if drive_read(state, binding, cursor.offset, cursor.len, &mut mail.read_id)?.is_none() {
+            let read = |state: &mut ReadState, offset: u64, len: usize, id: &mut Option<u64>| {
+                let starting = id.is_none();
+                let data = drive_read(state, binding, offset, len, id)?;
+                if starting
+                    && id.is_some()
+                    && offset.is_multiple_of(BLOCK as u64)
+                    && !CANCEL.load(Ordering::Acquire)
+                {
+                    let end = object
+                        .file_offset()
+                        .checked_add(object.object_bytes())
+                        .ok_or(E_FORMAT)?;
+                    state.prefetch_open(binding, offset, end);
+                }
+                Ok::<_, i64>(data)
+            };
+            if read(state, cursor.offset, cursor.len, &mut mail.read_id)?.is_none() {
                 return Ok(None);
             }
             // The actual client ACK has retired this READ and advanced SHA.
             // Enqueue at most one successor before the owner polls its queue,
             // avoiding an artificial empty-queue sleep after every 256 bytes.
             // No second receipt can exist: CPU3 has not re-entered its owner.
-            if mail.read_id.is_some() || state.fetching.is_some() {
+            if mail.read_id.is_some() {
                 return Err(E_CONFLICT);
             }
             if CANCEL.load(Ordering::Acquire) {
+                if state.fetching.is_some() {
+                    // The next poll drains the pending prefetch before
+                    // releasing the pin. Do not admit a successor READ.
+                    return Ok(None);
+                }
                 state
                     .execution
                     .cancel(verifier, binding, false)
@@ -767,6 +799,9 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 Err(error) => return Err(lease_errno(error)),
             };
             if next.len == 0 {
+                if state.fetching.is_some() {
+                    return Err(E_CONFLICT);
+                }
                 let token = state
                     .execution
                     .finish(verifier, binding)
@@ -776,7 +811,7 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 mail.verifier = None;
                 return Ok(Some(Reply::Open(token)));
             }
-            let _ = drive_read(state, binding, next.offset, next.len, &mut mail.read_id)?;
+            let _ = read(state, next.offset, next.len, &mut mail.read_id)?;
             Ok(None)
         }
         Command::Read(reference, offset, len) => {

@@ -181,10 +181,15 @@ impl Grant {
     pub(super) fn qualify_dynamic(&mut self, config: &VerifiedOfflineConfig<'_>) -> Result<(), Error> {
         let bundle = startup_catalog::qualify_dynamic_runtime(config, self.owner_runtime)
             .map_err(|_| Error::Denied)?;
-        // Version one of the native SDK slice implements this exact envelope.
-        // A smaller signed budget cannot inherit the compiled maximum.
-        if bundle.vm_page_budget() != 1024 || u32::from(self.vm_pages) != 1024
-            || bundle.fd_budget() != 16 || bundle.max_read_bytes() != 256
+        // V2 authorizes its own immutable FILE descriptors. It never enlarges
+        // the native owner's inherited pipe table or the signed VM grant.
+        let envelope = if cfg!(feature = "v0303-browser-runtime-trial") {
+            bundle.version() == 2 && bundle.vm_page_budget() == u32::from(self.vm_pages)
+        } else {
+            bundle.version() == 1 && bundle.vm_page_budget() == 1024
+                && u32::from(self.vm_pages) == 1024 && bundle.fd_budget() == 16
+        };
+        if !envelope || bundle.max_read_bytes() != 256
             || bundle.max_output_bytes() != 256 || self.dynamic.is_some() {
             return Err(Error::Denied);
         }

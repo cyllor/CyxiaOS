@@ -7,6 +7,10 @@ use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::LOCK_TICKET_PA
 use cyxia_kernel_core::frame_meta_v0199::{Handle, Ledger, Owner, Reference};
 use cyxia_kernel_core::security::linux_vm::{self, Permissions, Protection};
 use cyxia_kernel_core::security::memory::browser_layout::{BrowserLayout, Purpose};
+#[cfg(feature = "v0303-browser-runtime-trial")]
+use cyxia_kernel_core::security::memory::browser_layout::{
+    ProcessClass, ProcessLayout, V8_RESERVATION_BYTES,
+};
 use cyxia_kernel_core::security::memory::mapped_backing::{Kind as BackingKind, MappingLease};
 use cyxia_kernel_core::security::memory::process_owner::{ExecutionSet, OwnerBinding};
 use cyxia_kernel_core::security::memory::table_budget::{SlotLimit, TableBudget};
@@ -258,6 +262,8 @@ pub(super) struct VmState {
     last_memory_request: u64,
     base: u64,
     region: placement::AnonymousRegion,
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    browser_class: ProcessClass,
     owner: Owner,
     owner_binding: OwnerBinding,
     execution: ExecutionSet<VM_EXECUTION_CPUS>,
@@ -325,7 +331,7 @@ pub(super) const METADATA_BYTES: usize =
 #[unsafe(export_name = "V0303_VM_CAPACITY_REPORT")]
 static CAPACITY_REPORT: [u64; 13] = [
     0x4359_5856_4d43_4150,
-    CAPACITY_PROFILE.revision as u64,
+    VmPool::implementation_profile().revision as u64,
     MAX_PAGES as u64,
     SPARSE_PAGE_SLOTS as u64,
     REGION_SLOTS as u64,
@@ -1197,7 +1203,7 @@ impl Vm<'_> {
     }
 
     fn browser_trial(&self) -> bool {
-        self.header.region.geometry() == placement::AnonymousGeometry::BrowserTrial256GiBV1
+        self.header.region.geometry().sparse_browser()
     }
 
     fn usage(&self) -> Result<VmUsage, Errno> {
@@ -1262,6 +1268,10 @@ impl Vm<'_> {
     }
 
     fn check_mapping_range(&self, address: u64, length: u64) -> Result<(), Errno> {
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if let Some(layout) = self.process_layout() {
+            return managed(layout.check_process_mapping(address, length));
+        }
         if self.browser_trial() {
             managed(BrowserLayout::trial_v1().check_mapping(
                 Purpose::V8Reservation,
@@ -1412,6 +1422,14 @@ impl Vm<'_> {
                 ..VmUsage::ZERO
             })?;
             let region = self.regions.free_slot().ok_or(Errno::Capacity)?;
+            #[cfg(feature = "v0303-browser-runtime-trial")]
+            let hint = if self.process_layout().is_some() && permissions.is_none() {
+                // Native Reserve has no backing intent and cannot claim an
+                // executable or FILE class by supplying an arbitrary VA.
+                self.process_reserve_address(hint, pages, flags)?
+            } else {
+                hint
+            };
             let start = self.choose(hint, pages)?;
             let descriptor = managed(Region::new(start, pages))?;
             if flags == 1 {

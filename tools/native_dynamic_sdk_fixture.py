@@ -451,21 +451,30 @@ def _seed_pages(blocks, container, principal):
     """Serialize only; the caller must authenticate all input bytes first."""
     require(type(container) is bytes and len(container) == CONTAINER_BYTES
             and principal == (2, 1), "invalid bounded dynamic FILE seed input")
+    return _single_file_pages(blocks, container, principal, b"sdk-runtime.bundle")
+
+
+def _single_file_pages(blocks, container, principal, name):
+    """Serialize an authenticated page-aligned G1 object in a fresh test image."""
+    require(type(container) is bytes and 0 < len(container) <= MAX_CONTAINER_BYTES
+            and len(container) % PAGE_BYTES == 0 and principal == (2, 1)
+            and name in (b"sdk-runtime.bundle", b"browser-runtime.bundle"),
+            "invalid read-only G1 execution file")
+    count = len(container) // PAGE_BYTES
     blocks = dict(blocks)
-    require(all(FILE_FIRST_BLOCK + index not in blocks for index in range(FILE_BLOCKS)),
+    require(all(FILE_FIRST_BLOCK + index not in blocks for index in range(count)),
             "dynamic bundle overlaps an existing genesis object")
     inode_page = bytearray(blocks[genesis.INODE_START])
     require(inode_page[256:512] == genesis._inode(), "dynamic FILE inode is already live")
-    inode_page[256:512] = genesis._inode(1, CONTAINER_BYTES, FILE_FIRST_BLOCK, FILE_BLOCKS)
+    inode_page[256:512] = genesis._inode(1, len(container), FILE_FIRST_BLOCK, count)
     blocks[genesis.INODE_START] = bytes(inode_page)
-    name = b"sdk-runtime.bundle"
     entry = genesis._seal(struct.pack("<IHHQ", FILE_INODE, len(name), 0, FILE_GENERATION) + name, 128, 124)
     blocks[genesis.ROOT] = entry + blocks[genesis.ROOT][128:]
     acl_page = bytearray(blocks[genesis.ACL])
     acl_page[64:128] = genesis._seal(struct.pack("<II3QIIQ", FILE_INODE, 1,
         FILE_GENERATION, *principal, 1 << 8, 0, FILE_GENERATION), 64, 60)
     blocks[genesis.ACL] = bytes(acl_page)
-    for index in range(FILE_BLOCKS):
+    for index in range(count):
         block = FILE_FIRST_BLOCK + index
         bitmap_home = genesis.BITMAP_START + (block // 8) // PAGE_BYTES
         bitmap = bytearray(blocks[bitmap_home])
@@ -501,6 +510,10 @@ def generate_seed(path, *, catalog, public_key):
     """Publish a new fully checked sparse seed; never rewrite a user volume."""
     path = Path(path)
     blocks, report = seed_inputs(catalog, public_key)
+    return _publish_verified_seed(path, blocks, report)
+
+
+def _publish_verified_seed(path, blocks, report):
     with tempfile.TemporaryDirectory(prefix="cyx-dynamic-seed-", dir=path.parent) as directory:
         staged = Path(directory) / "seed.raw"
         with staged.open("xb") as stream:

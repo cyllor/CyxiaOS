@@ -1703,6 +1703,66 @@ impl ReadState {
                 .mutation_allowed(self.view.committed.inode, self.view.committed.generation)
     }
 
+    /// While role12 verifies this resident page, CPU0 can fetch the next
+    /// cold run into its existing staging slot. Only OPEN walks every byte
+    /// in order. No response, page metadata or digest is published here.
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    fn prefetch_open(&mut self, binding: execution_lease::Binding, offset: u64, object_end: u64) {
+        if self.fetching.is_some()
+            || self.job.is_none()
+            || !offset.is_multiple_of(BLOCK as u64)
+            || object_end > binding.file_bytes
+            || !self.immutable_execution_view()
+            || self.execution_binding(self.cap) != Ok(binding)
+        {
+            return;
+        }
+        let Ok(logical) = u32::try_from(offset / BLOCK as u64) else {
+            return;
+        };
+        if self.view.cached(logical).is_none() {
+            return;
+        }
+        let mut first = logical;
+        // At most two clean slots plus the one version-bound lookahead.
+        for _ in 0..=CACHE_PAGES {
+            if self.view.cached(first).is_none() && self.lookahead.key != Some((binding, first)) {
+                break;
+            }
+            let Some(next) = first.checked_add(1) else {
+                return;
+            };
+            first = next;
+        }
+        let start = u64::from(first) * BLOCK as u64;
+        // A gap would make the demand-side slot choice differ. Let that
+        // path issue the request itself. Never start a run for another ELF.
+        if start >= object_end
+            || self
+                .view
+                .cache
+                .iter()
+                .any(|p| p.logical != NO_PAGE && p.logical >= first)
+            || self
+                .lookahead
+                .key
+                .is_some_and(|(key, page)| key != binding || page >= first)
+        {
+            return;
+        }
+        let count = (binding.file_bytes - start).div_ceil(BLOCK as u64).min(3) as u8;
+        let source = Fetch::ExecutionPages { first, count };
+        if durable::send(durable::Command::Fetch {
+            version: self.view.committed,
+            source,
+            bytes: [0; BLOCK],
+        })
+        .is_ok()
+        {
+            self.fetching = Some(source);
+        }
+    }
+
     /// Fill the existing clean slots for a private, frozen runtime READ.
     /// One queued command may fetch two adjacent pages while CPU0 holds
     /// the same metered writer. Each 256-byte request still uses the full
@@ -1743,7 +1803,10 @@ impl ReadState {
             .ok_or(E_CONFLICT)?;
         // A cross-page READ must have both pieces resident before starting
         // its job. If neither is present, fetch the pair together as usual.
-        if self.fetching.is_none()
+        // A later OPEN run can already own CPU0's staging. The lookahead
+        // below remains private to CPU3 and belongs to the preceding run.
+        if (self.fetching.is_none()
+            || matches!(self.fetching, Some(Fetch::ExecutionPages { first, .. }) if first > last))
             && self.lookahead.key == Some((binding, logical))
             && needed
                 .clone()

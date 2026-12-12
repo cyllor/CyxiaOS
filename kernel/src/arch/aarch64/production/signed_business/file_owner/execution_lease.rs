@@ -10,7 +10,11 @@
 use sha2::{Digest, Sha256};
 
 #[cfg(any(feature = "v0303-dynamic-runtime-trial", test))]
-const SLOTS: usize = 3;
+pub(super) const SLOTS: usize = if cfg!(feature = "v0303-browser-runtime-trial") {
+    6
+} else {
+    3
+};
 #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", test)))]
 const SLOTS: usize = 0;
 const READ_BYTES: usize = 256;
@@ -171,9 +175,13 @@ pub(super) struct Leases {
     incarnation: u64,
 }
 
-/// Separate fixed metadata grant for the optional three-object runtime. The
+/// Fixed metadata guard for the optional runtime. The
 /// existing 16 KiB FILE read/cache/admission owner budget is unchanged.
-pub(super) const METADATA_BYTES: usize = 2048;
+pub(super) const METADATA_BYTES: usize = if cfg!(feature = "v0303-browser-runtime-trial") {
+    4096
+} else {
+    2048
+};
 const _: () = assert!(core::mem::size_of::<Leases>() <= METADATA_BYTES);
 
 impl Leases {

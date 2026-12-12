@@ -388,7 +388,9 @@ pub(super) fn addresses(
             #[cfg(cyxia_business_task_services)]
             anonymous: (index + 1 == GROUP_CPU)
                 .then(|| {
-                    let geometry = if cfg!(feature = "v0303-browser-vm-trial") {
+                    let geometry = if cfg!(feature = "v0303-browser-runtime-trial") {
+                        placement::AnonymousGeometry::BrowserProcess352GiBV2
+                    } else if cfg!(feature = "v0303-browser-vm-trial") {
                         placement::AnonymousGeometry::BrowserTrial256GiBV1
                     } else if cfg!(feature = "v0303-vm-table-trial") {
                         placement::AnonymousGeometry::Trial2GiBV1
@@ -1413,6 +1415,10 @@ fn retire(
             TURNS[slot - 1].load(Ordering::Acquire),
         );
     }
+    #[cfg(feature = "v0303-native-ipc-trial")]
+    if slot == GROUP_CPU || slot == GROUP_CPU + 1 {
+        task_services::native_runtime::ipc::worker_retired(slot, task, context);
+    }
     #[cfg(feature = "v0303-group-arena-trial")]
     if slot == GROUP_CPU + 1 {
         // This executor also owns every admitted arena child. Publish the
@@ -1909,6 +1915,12 @@ pub(crate) fn worker(slot: usize) -> ! {
                     // A peer may remove this last Context as soon as the
                     // scheduler unlocks. Latch failure and close custody
                     // first; this handoff performs scalar atomics only.
+                    #[cfg(feature = "v0303-native-ipc-trial")]
+                    if let Err(error) = settled {
+                        task_services::native_runtime::ipc::settlement_failed(
+                            dispatch, error, cost, finished, deadline_ns, &turn,
+                        );
+                    }
                     task_services::parallel::request_retirement(epoch);
                 }
                 (settled, cost, finished)
@@ -2013,7 +2025,11 @@ pub(crate) fn worker(slot: usize) -> ! {
             if owner_turn {
                 #[cfg(feature = "v0303-dynamic-runtime-trial")]
                 { turn_path = file_worker_observation::TurnPath::FileOwner; }
-                let (state, ran) = file_owner::drive(slot, epoch, exec, deadline);
+                let (state, ran) = file_owner::drive(
+                    slot, epoch, exec, deadline,
+                    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                    (started, &dispatch),
+                );
                 entered = ran;
                 break 'turn state;
             }
