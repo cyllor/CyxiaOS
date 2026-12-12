@@ -502,6 +502,21 @@ jobs:
               write("capture-receipt.json",receipt)
               print(json.dumps(receipt,indent=2))
           PY
+      - name: Independently replay x86 active-root capture identity and physical aliases
+        if: github.base_ref == 'work/v0303-unified-integration' || github.ref == 'refs/heads/work/v0303-unified-integration'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B tools/verify_x86_active_root.py artifacts/v0302-registers \
+            --commit "$GITHUB_SHA" --tree "$(git rev-parse HEAD^{tree})" \
+            | tee artifacts/v0302-registers/ap-alias-capture/independent-replay.json
+          PYTHONPATH=tools python3 -B - <<'PY'
+          from verify_x86_active_root import physical_summary, require
+          # Separate virtual aliases to one physical frame must not hide W^X.
+          require(physical_summary([(0,4096,True,False,False),(0,4096,False,True,False)])["physical_wx_units"] == 1, "split W^X")
+          require(physical_summary([(0,4096,False,True,False),(0,4096,False,True,False)])["physical_wx_units"] == 0, "read-only alias")
+          require(physical_summary([(0,1<<30,True,False,False),(4096,4096,False,True,False)])["physical_wx_units"] == 1, "mixed leaf sizes")
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
