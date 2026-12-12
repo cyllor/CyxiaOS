@@ -1,10 +1,11 @@
 from pathlib import Path
+import json
 import struct
 import tempfile
 import unittest
 import zlib
 
-from verify_v020_panic_stop import read_mmio32
+from verify_v020_panic_stop import read_mmio32, validate_device_registers
 
 from verify_cdcf_devices import (EVENT_IDX, QUEUE_ADDRESSES, check_accepted_ring, check_rejected_ring,
                                  check_serial, rng_completions, rng_writes, zero_queue)
@@ -45,6 +46,60 @@ class CdcfEvidence(unittest.TestCase):
                 self.assertEqual(qmp.calls, [
                     ("human-monitor-command", {"command-line": f"xp /1wx {address:#x}"})
                 ])
+
+    def test_terminal_mmio_observations_preserve_exact_attempted_prefix(self):
+        class QmpStub:
+            def __init__(self, replies):
+                self.replies = iter(replies)
+                self.calls = []
+
+            def execute(self, name, arguments):
+                self.calls.append((name, arguments))
+                reply = next(self.replies)
+                if isinstance(reply, Exception):
+                    raise reply
+                return reply
+
+        for case in ("valid", "wrong_address", "transport", "nontext", "wrong_value"):
+            with self.subTest(case=case):
+                rows = [{"mmio_pa": base, "device_id": dev}
+                        for base, dev in ((0x1000, 1), (0x2000, 2), (0x3000, 4))]
+                addresses = [row["mmio_pa"] + offset for row in rows
+                             for offset in (8, 0x70, 0x44)]
+                values = [value for row in rows for value in (row["device_id"], 0, 0)]
+                replies = [f"{a:016x}: 0x{v:08x}\n" for a, v in zip(addresses, values)]
+                expected_error, count = None, 9
+                if case == "wrong_address":
+                    replies[4], expected_error, count = "0000000000002074: 0x00000000", ValueError, 5
+                elif case == "transport":
+                    replies[4], expected_error, count = RuntimeError("transport lost"), RuntimeError, 5
+                elif case == "nontext":
+                    replies[4], expected_error, count = {"unexpected": 0}, ValueError, 5
+                elif case == "wrong_value":
+                    replies[4], expected_error, count = "0000000000002070: 0x0000000f", ValueError, 6
+
+                qmp = QmpStub(replies)
+                report = {"confirmed_mask": 15, "expected_mask": 15}
+                if expected_error is None:
+                    validate_device_registers(qmp, report, rows)
+                else:
+                    with self.assertRaises(expected_error):
+                        validate_device_registers(qmp, report, rows)
+                observations = report["device_mmio_read_observations"]
+                self.assertEqual(len(observations), count)
+                self.assertEqual(len(qmp.calls), count)
+                for i, observation in enumerate(observations):
+                    self.assertEqual(observation["address"], addresses[i])
+                    self.assertEqual((observation["command"], observation["arguments"]), qmp.calls[i])
+                    self.assertEqual(observation["arguments"],
+                                     {"command-line": f"xp /1wx {addresses[i]:#x}"})
+                    if isinstance(replies[i], Exception):
+                        self.assertFalse(observation["response_received"])
+                        self.assertNotIn("response", observation)
+                    else:
+                        self.assertTrue(observation["response_received"])
+                        self.assertEqual(observation["response"], replies[i])
+                self.assertEqual(json.loads(json.dumps(observations)), observations)
 
     def test_failed_status_does_not_hide_an_earlier_queue_or_doorbell_write(self):
         rejected = [(0x70, 0), (0x70, 3), (0x14, 1), (0x14, 0), (0x70, 0x83)]

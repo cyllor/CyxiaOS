@@ -180,8 +180,16 @@ def validate_dma_record(data, stop, with_dma):
             "complete": result == 1, "start_ticks": began, "finish_ticks": ended, "devices": rows}
 
 
-def read_mmio32(qmp, address):
-    reply = qmp.execute("human-monitor-command", {"command-line": f"xp /1wx {address:#x}"})
+def read_mmio32(qmp, address, *, observations=None):
+    arguments = {"command-line": f"xp /1wx {address:#x}"}
+    if observations is not None:
+        observation = {"address": address, "command": "human-monitor-command",
+                       "arguments": arguments, "response_received": False}
+        observations.append(observation)
+    reply = qmp.execute("human-monitor-command", arguments)
+    if observations is not None:
+        observation.update(response_received=True, response=reply)
+    require(isinstance(reply, str), f"non-text device MMIO response at {address:#x}")
     value = re.fullmatch(r"([0-9a-f]+):\s+0x([0-9a-f]{8})\s*", reply, re.IGNORECASE)
     require(value is not None, f"failed to observe device MMIO register at {address:#x}")
     require(int(value[1], 16) == address, f"MMIO response address differs from request at {address:#x}")
@@ -190,9 +198,12 @@ def read_mmio32(qmp, address):
 
 def validate_device_registers(qmp, stop, rows):
     stopped = stop["confirmed_mask"] == stop["expected_mask"]
+    observations = []
+    stop["device_mmio_read_observations"] = observations
     for row in rows:
         address = row["mmio_pa"]
-        device_id, status, ready = (read_mmio32(qmp, address + offset) for offset in (8, 0x70, 0x44))
+        device_id, status, ready = (read_mmio32(qmp, address + offset, observations=observations)
+                                    for offset in (8, 0x70, 0x44))
         require(device_id == row["device_id"] and (status, ready) == ((0, 0) if stopped else (15, 1)),
                 "QEMU MMIO disagrees with the kernel's device cessation witness")
         row.update(device_status=status, last_selected_queue_ready=ready)
