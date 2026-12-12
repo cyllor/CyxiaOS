@@ -436,10 +436,12 @@ pub(super) fn thread(slot: usize, epoch: u64) -> Option<ObjectKey> {
 
 pub(super) fn wake(slot: usize, epoch: u64) {
     with_owner(slot, epoch, |owner| {
-        let now = now_ns();
-        if owner.sleeping_until.is_some_and(|until| until <= now)
+        // The outer sample only establishes that sleep is due. Another CPU
+        // can advance Scheduler::time before we acquire the gate, so stamp
+        // the runnable transition inside it, just like the base worker.
+        if owner.sleeping_until.is_some_and(|until| until <= now_ns())
             && matches!(
-                try_scheduler(|sched| sched.set_runnable(owner.key(), true, now)),
+                try_scheduler(|sched| sched.set_runnable(owner.key(), true, now_ns())),
                 Some(Ok(()))
             )
         {

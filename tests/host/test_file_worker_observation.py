@@ -1,10 +1,10 @@
-"""Stopped CPU3 decoding keeps incomplete/failing evidence outside the oracle."""
+"""Stopped CPU1/CPU3 decoding keeps incomplete/failing evidence outside the oracle."""
 import struct
 import unittest
 
-from tools import file_worker_observation as observer
-from tools import native_dynamic_sdk_fixture as fixture
-from tests.host.test_native_dynamic_sdk_fixture import manifest, raw_report
+from tests.host.test_native_dynamic_sdk_fixture import fixture, manifest, raw_report
+
+observer = fixture.file_worker_observation
 
 
 def worker_record(**changes):
@@ -42,6 +42,51 @@ def windows_record(*, sequence=2, invalid=1, closed=1, omitted=12):
 
 
 class WorkerDecodeTests(unittest.TestCase):
+    def test_cpu1_and_cpu3_first_stops_are_independent_and_bound_to_their_symbols(self):
+        cpu1 = "cpu1-worker-observation"
+        cpu3 = "file-worker-observation"
+        self.assertEqual(observer.REPORTS[cpu1], ("V0303_CPU1_WORKER_OBSERVATION", 296))
+        first = worker_record_v2(magic=0x43595831574F4231, cpu=1, base_thread_id=257,
+                                 dispatch_thread_id=257, dispatch_thread_generation=1,
+                                 scheduler_quarantine_mask=2, actual_ns=2_000_001)
+        third = worker_record_v2()
+        result = observer.observations({cpu1: first, cpu3: third})
+        self.assertEqual(result[cpu1]["cpu"], 1)
+        self.assertEqual(result[cpu1]["dispatch_thread_id"], 257)
+        self.assertEqual(result[cpu1]["scheduler_quarantine_mask"], 2)
+        self.assertEqual(result[cpu1]["origin_name"], "settlement_failed")
+        self.assertEqual(result[cpu1]["interpretation"], "FIRST_CPU1_WORKER_STOP_OBSERVATION_NOT_A_VERDICT")
+        self.assertTrue(result[cpu1]["actual_exceeds_reserved"])
+        self.assertFalse(result[cpu1]["authoritative"])
+        self.assertEqual(result[cpu3], observer.decode_worker(third))
+        self.assertIn("decode_error", observer.observations({cpu3: first})[cpu3])
+        for malformed in (third, first[:256], bytes(256), worker_record_v2(magic=0x43595831574F4231),
+                          worker_record_v2(cpu=1, base_thread_id=257),
+                          worker_record_v2(magic=0x43595831574F4231, cpu=1)):
+            with self.subTest(length=len(malformed)):
+                result = observer.observations({cpu1: malformed, cpu3: third})
+                self.assertIn("decode_error", result[cpu1])
+                self.assertEqual(result[cpu3], observer.decode_worker(third))
+        for raw, state in ((bytes(296), "empty"), (struct.pack("<Q", 1) + first[8:], "incomplete")):
+            row = observer.observations({cpu1: raw})[cpu1]
+            self.assertEqual(row["state_name"], state)
+            self.assertNotIn("origin_name", row)
+
+    def test_first_interval_past_cpu_reservation_requires_monotonic_overrun(self):
+        for setup, before, actual, phase in ((201, 210, 300, "setup"),
+                                             (200, 201, 300, "turn_body"),
+                                             (100, 200, 201, "settlement_phase"),
+                                             (100, 150, 200, None),
+                                             (201, 150, 300, None),
+                                             (100, 150, observer.UNOBSERVED, None)):
+            with self.subTest(setup=setup, before=before, actual=actual):
+                row = observer.decode_worker(worker_record_v2(
+                    dispatch_reserved_ns=200, actual_ns=actual, timing=(setup, before, 9, 50, 20)))
+                self.assertEqual(row["cpu_budget_crossing_phase"], phase)
+        row = observer.decode_worker(worker_record(actual_ns=2_255_015))
+        self.assertTrue(row["actual_exceeds_reserved"])
+        self.assertIsNone(row["cpu_budget_crossing_phase"])
+
     def test_v2_partitions_existing_samples_without_calling_it_pure_lock_wait(self):
         row = observer.decode_worker(worker_record_v2(actual_ns=2_255_015))
         self.assertTrue(row["actual_exceeds_reserved"])
@@ -191,6 +236,21 @@ class StoppedFileSnapshotTests(unittest.TestCase):
         self.assertEqual(row["header"]["omitted"], 1000)
         self.assertIsNone(row["publication_complete"])
 
+    def test_retirement_bits_and_missing_first_stop_records_are_independent(self):
+        first, third = "cpu1-worker-observation", "file-worker-observation"
+        captures = {"business-retired": struct.pack("<Q", 2), first: bytes(296),
+                    third: worker_record_v2()}
+        workers = observer.observations(captures)["business-retired"]["workers"]
+        self.assertEqual(workers["cpu1"], {"retired_bit": True, "first_stop": "empty"})
+        self.assertEqual(workers["cpu3"], {"retired_bit": False, "first_stop": "frozen"})
+        partial = struct.pack("<Q", 1) + bytes(288)
+        for raw, status in ((partial, "incomplete"), (b"bad", "malformed")):
+            result = observer.observations({third: raw})["business-retired"]
+            self.assertEqual(result["workers"]["cpu1"], {"retired_bit": None, "first_stop": "not_captured"})
+            self.assertEqual(result["workers"]["cpu3"], {"retired_bit": None, "first_stop": status})
+            self.assertIn("decode_error", result)
+            self.assertFalse(result["authoritative"])
+
     def test_independent_custody_and_retirement_bits_remain_observations(self):
         custody = observer.decode_snapshot("file-read-custody", struct.pack("<4Q", 2904, 2904, 2904, 2903))
         self.assertEqual(custody["admissions"], 2904)
@@ -213,7 +273,7 @@ class DynamicIntegrationTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(workload.extra_reports[name], location)
                 self.assertIn(name, workload.optional_observation_reports)
-        self.assertEqual(sum(extent for _, extent in observer.REPORTS.values()), 12128)
+        self.assertEqual(sum(extent for _, extent in observer.REPORTS.values()), 12424)
         self.assertEqual(workload.failure_register_cpus, (3,))
         self.assertEqual(workload.failure_only_observation_reports, frozenset(observer.REPORTS))
         self.assertIn(fixture.ROOT / "tools/file_worker_observation.py", workload.extra_sources)

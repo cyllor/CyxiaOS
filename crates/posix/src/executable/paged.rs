@@ -9,6 +9,7 @@
 //!
 //! Reads are at most one existing FILE payload (256 bytes). `PageRead::step`
 //! performs at most one such read, so a loader can yield between FILE requests.
+//! A true file mmap may delegate one page's sequence to an AsyncPageSource.
 //! Parsing reads only bounded ELF metadata; it never scans LOAD data or BSS.
 //! The original EL0 interpreter still owns relocation and symbol resolution.
 
@@ -69,6 +70,13 @@ pub trait AsyncSource {
     /// resume the original accepted operation, including its acknowledgement.
     /// Complete fills every requested byte; short reads are errors.
     fn poll_read_exact_at(&mut self, offset: u64, out: &mut [u8]) -> Result<ReadStatus, ReadError>;
+}
+
+/// A source that can retain a single mmap page request across dispatches.
+/// Each underlying FILE read still requires its own authorization and ACK.
+/// Pending leaves `out` unchanged; Complete fills the exact range through EOF.
+pub trait AsyncPageSource: AsyncSource {
+    fn poll_file_page_at(&mut self, offset: u64, out: &mut [u8]) -> Result<ReadStatus, ReadError>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -415,6 +423,53 @@ impl OwnedPageRead {
 
     pub fn prepared_bytes(&self) -> Option<&[u8; PAGE_SIZE as usize]> {
         self.complete.then_some(&self.staging)
+    }
+
+    /// Submit or resume a single aligned file page. The caller must use this
+    /// path for the entire operation. A VM retry reuses the completed bytes.
+    pub fn poll_file_page(
+        &mut self,
+        source: &mut impl AsyncPageSource,
+    ) -> Result<Option<Page>, Error> {
+        let result = (|| {
+            if self.failed || source.identity() != self.identity {
+                return Err(Error::Changed);
+            }
+            if self.complete {
+                return Ok(Some(self.page));
+            }
+            if self.copied != 0
+                || self.destination != 0
+                || self.bytes == 0
+                || !self.file_offset.is_multiple_of(PAGE_SIZE)
+                || self.bytes
+                    != self
+                        .identity
+                        .bytes
+                        .saturating_sub(self.file_offset)
+                        .min(PAGE_SIZE) as usize
+            {
+                return Err(super::Error::Invalid.into());
+            }
+            let status = source
+                .poll_file_page_at(self.file_offset, &mut self.staging[..self.bytes])
+                .map_err(Error::Source)?;
+            if source.identity() != self.identity {
+                return Err(Error::Changed);
+            }
+            if status == ReadStatus::Pending {
+                return Ok(None);
+            }
+            self.copied = self.bytes;
+            self.complete = true;
+            Ok(Some(self.page))
+        })();
+        if result.is_err() {
+            self.staging.fill(0);
+            self.failed = true;
+            self.complete = false;
+        }
+        result
     }
 
     pub fn poll_step(&mut self, source: &mut impl AsyncSource) -> Result<Option<Page>, Error> {

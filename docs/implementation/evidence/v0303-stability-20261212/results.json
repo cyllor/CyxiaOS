@@ -1,0 +1,2763 @@
+{
+  "schema": "v0303-local-stability-v1",
+  "date": "2026-12-12",
+  "base": "615e818d550f49a66a0a45ead6646457ed8a3402",
+  "environment": "macOS arm64, local QEMU MTTCG, control plane off",
+  "acceptance": "LOCAL_DIAGNOSTIC_ONLY",
+  "ci": "NOT_RUN",
+  "chromium": "NOT_RUN",
+  "source_files": {
+    ".github/workflows/native-dynamic-sdk.yml": "02dc46823bd20c836d30d0f29a21870db37ef8c09d611b1790e0ea5144910b44",
+    "crates/arch-aarch64/src/accounting.rs": "b70fec767832f85304ba104a55724ede4441f597526e272e5dacc1d826a7b95c",
+    "crates/arch-aarch64/src/timer.rs": "a25c5099f2337150e2a65ea099489a5a49eba21204c28a9b13405b2444a3f9ad",
+    "crates/driver-virtio/src/block/batched.rs": "87132a8f9ed37ac2e5fa3c27800394d1053eb4851dcf862a24439637382c4cf6",
+    "crates/driver-virtio/src/queue.rs": "50cfd8a0a0f9eb9723a09a04c69988816b6192492592cc45abadb5387d8b9fda",
+    "crates/prototype/src/domains/tasks/scheduler.rs": "388f227e600f8b8bf8b0e8127f926da5b0f9de8542e5f33f46c60642c77a4d2a",
+    "kernel/build/cdcf-policy.json": "7d2a2c1ea07cbfb2ebfa715a437675d2c382fa7efeb3a36a12ac554483b869d3",
+    "kernel/src/arch/aarch64/production/role_loader.rs": "9677e329d6f6a0128d7eeeb1d793e0cd1bd981d42b938333a0c7204d7be413a5",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "919138158aa0214515cc2159c4ca0b2df31c1b69ad1c2aa715b255bb37ab40a6",
+    "kernel/src/arch/aarch64/production/signed_business/file_owner.rs": "7e6f1907b2c5a1e3ad3f21ad747e41367c34488e6c12245a632f4e5c7d36022f",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs": "686b07b9500365b4cd58c77ff2e9da26f0245a50a87f4318865ab201e5e3b309",
+    "kernel/src/arch/aarch64/scratch_blk.rs": "1ec944c4bdb5d922efc3b298bda03121f6da0e4c93ffedc2a69287d49f586a60",
+    "kernel/src/platform/virt/virtio_platform.rs": "614ae6677261846f79f9f483c561b44d0a0bf9c548c78b55bd0b1728aae5111f",
+    "ports/chromium/profile_binding_candidates.json": "0c747bc51f1f2d552f7b3cfcc6bb9a5e148466501ba62fbfcb45e1dd289c654b",
+    "ports/chromium/sandbox_profiles.json": "816db838a63f19b5fb401334ea948edac264580d1f31b3d98905fe019e289cf0",
+    "ports/chromium/upstream.lock.json": "6e7467bee8b213464a879ac688e98eca17649e29c42705ebd4363fc375e31ed2",
+    "tests/host/chromium_page_tables_harness.rs.in": "492adeca669903f936c9c2cb5e316e23c00eefe406ebf679e24e35e1db946144",
+    "tests/host/test_file_worker_observation.py": "15d5cb9e8088a7b29f5bfa033ddee00933247f00af7c31fd7fd8e4f63ad25f42",
+    "tests/host/test_native_dynamic_read_submit.py": "518751f9dd18a699ebfa2c517a949951742a22ba4df47daac8b280c1dcba017c",
+    "tests/host/test_scratch_block_observation.py": "b1726d9579d65d76b22777d7d98a1f0edafea255b4bf40009d644b5ac6afd42e",
+    "tests/host/test_scratch_zero_batch.py": "65864b03a3cc30c90012a41e234d5d13455cc23a6380ff4254ac322b25b37af5",
+    "tests/host/test_signed_scheduler_settlement.py": "2a2cbbb7a6a328ab3e1b44b90e0364b519785e97e81369fb374328c9dde5f7a7",
+    "tools/file_worker_observation.py": "8c624bdb0897c62d99fc3a9f75d8a9ae0cef610233201494688bfb8fd54d83b0",
+    "tests/host/test_native_dynamic_output.py": "ed263a99fdc0000cc2210ccdbd747a457ba0c097564b60140801e600430d3886"
+  },
+  "native_inputs": 2972,
+  "manifests": {
+    "base": "091211abd015c26fedd4a058b0ac5097bcebb080389ad3ac9c556f00c7f5360d",
+    "clock": "98193abdfe9f46124c5d55961a85eb02735aa4ea7d1e91621c584b6c86ab668b",
+    "one": "7cd68d180b2a1324d30975d81c4327a8ac24be9cde1c31092e1cb6c0871c49bd",
+    "two": "33dbe0d321f3503b1fddd7cffa26a353f6af7d21aa6b0a10c625f7d2989ac30a",
+    "three": "cc30dedb1ff7beb499a14b67f157d28bb972d8b8cd9ea46d2ed9d52f80ef5d66",
+    "four": "d504694db97bbdfb5f2456564e55b63c2f925841076de22d3c8cb4fd655e1c0d"
+  },
+  "changed_inputs_vs_final": {
+    "base": [
+      "crates/arch-aarch64/src/accounting.rs",
+      "crates/arch-aarch64/src/timer.rs",
+      "crates/driver-virtio/src/block/batched.rs",
+      "crates/driver-virtio/src/queue.rs",
+      "crates/prototype/src/domains/tasks/scheduler.rs",
+      "kernel/build/cdcf-policy.json",
+      "kernel/src/arch/aarch64/production/role_loader.rs",
+      "kernel/src/arch/aarch64/production/signed_business.rs",
+      "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
+      "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+      "kernel/src/arch/aarch64/scratch_blk.rs",
+      "kernel/src/platform/virt/virtio_platform.rs",
+      "ports/chromium/profile_binding_candidates.json",
+      "ports/chromium/sandbox_profiles.json",
+      "ports/chromium/upstream.lock.json",
+      "tools/file_worker_observation.py"
+    ],
+    "clock": [
+      "crates/arch-aarch64/src/timer.rs",
+      "crates/driver-virtio/src/block/batched.rs",
+      "crates/driver-virtio/src/queue.rs",
+      "crates/prototype/src/domains/tasks/scheduler.rs",
+      "kernel/build/cdcf-policy.json",
+      "kernel/src/arch/aarch64/production/signed_business.rs",
+      "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
+      "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+      "kernel/src/arch/aarch64/scratch_blk.rs",
+      "kernel/src/platform/virt/virtio_platform.rs",
+      "ports/chromium/profile_binding_candidates.json",
+      "ports/chromium/sandbox_profiles.json",
+      "ports/chromium/upstream.lock.json",
+      "tools/file_worker_observation.py"
+    ],
+    "one": [
+      "crates/arch-aarch64/src/timer.rs",
+      "kernel/src/arch/aarch64/production/signed_business.rs",
+      "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
+      "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+      "kernel/src/platform/virt/virtio_platform.rs",
+      "ports/chromium/profile_binding_candidates.json",
+      "ports/chromium/sandbox_profiles.json",
+      "ports/chromium/upstream.lock.json"
+    ],
+    "two": [
+      "kernel/src/arch/aarch64/production/signed_business.rs",
+      "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+      "ports/chromium/profile_binding_candidates.json",
+      "ports/chromium/sandbox_profiles.json",
+      "ports/chromium/upstream.lock.json"
+    ],
+    "three": [
+      "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs"
+    ],
+    "four": []
+  },
+  "local_runs": [
+    {
+      "id": "base-run/dynamic/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 120,
+      "kernel_sha256": "4437ee8b6da1410a4ba3b39275a1304940ed9243b4079f2e8494630fcfa69fa5",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "75b5052b45ba3cb5c8275a739866efa1c7b1dca58af7b327ef13bf75bf14fce2",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "4701e776c1d53ae8e803bc27cacf7409f6e63940dabdad8bdcbbeb8c5986d743",
+      "serial_text_sha256": "f1992e4998c174c8f5bfd47ec2d590d44ed16117491f7605c1bd96000616687f",
+      "transport": {
+        "frames": 911,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 119015660992,
+      "media": [
+        452,
+        2018434755,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        9395
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1787,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        101920,
+        2130,
+        391
+      ],
+      "file_runtime_reports": 319,
+      "progress_samples": 178,
+      "final_equal_samples_cpu1_cpu3": [
+        61,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "4bc88eb23a507353ba96fce76265236c8ab7cb6df893c65c93adfac96f987dc1",
+      "sdk_phase": 4,
+      "sdk_reads_maps_stdout": [
+        7488,
+        486,
+        14
+      ],
+      "sdk_last_syscall": 94,
+      "sdk_last_result": 14,
+      "custody_counts": [
+        15013,
+        15013,
+        15013,
+        15013
+      ],
+      "stdout_hex": "63797869616f732d73646b3a370a",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "clock-run/dynamic/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 120,
+      "kernel_sha256": "cd703e3e075133a7885bbebdf0c3c696fa3bbb661eef6ae4ee28b56927d8f7c6",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "77a397cf58c5b17165ea5f2576ee9b0979a884409483b73576d14437cac6a058",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "a56c97acf470be82445286f5752a2cd8dab3b23677d8a4755db4915469965b4e",
+      "serial_text_sha256": "5a89816637f45cb45dcb832f4e0ada99adc96267d703e349a3ac1bd0e4e97bf4",
+      "transport": {
+        "frames": 878,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 97682370000,
+      "media": [
+        286,
+        1269022665,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        8819
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1196,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        101530,
+        612,
+        141
+      ],
+      "file_runtime_reports": 319,
+      "progress_samples": 167,
+      "final_equal_samples_cpu1_cpu3": [
+        104,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "c4dfca2650ded0449822510c0de7da0ffb333c8109eba6a73a1feb9219fcd0f7",
+      "sdk_phase": 4,
+      "sdk_reads_maps_stdout": [
+        7488,
+        486,
+        14
+      ],
+      "sdk_last_syscall": 94,
+      "sdk_last_result": 14,
+      "custody_counts": [
+        15013,
+        15013,
+        15013,
+        15013
+      ],
+      "stdout_hex": "63797869616f732d73646b3a370a",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "one-run/dynamic/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 120,
+      "kernel_sha256": "f2645dbcb8fc522dd6a6a65cae22cf14a9a728d9d529d6bd38e3a7a9bbd0cbac",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "79df019dfc617b56463a4e20e28aa9e2aebb16532219d59df9fd077adf58f39e",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "f41e99122adefbbe0ce57dd9fff871fd41dd43782dd51d4cccce22e8eaa91b27",
+      "serial_text_sha256": "594539e4e55adc614a8f56e79f1867c15d4d8aa521e5e875581db8d8ed2cfd61",
+      "transport": {
+        "frames": 905,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 92164478000,
+      "media": [
+        199,
+        864732077,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        8495
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        759,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        99628,
+        2354,
+        140
+      ],
+      "file_runtime_reports": 319,
+      "progress_samples": 176,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "f45734bbef6e4a06cb796cbffdfa1ff9980d03ff3c5643e7431c137f7d6f523b",
+      "sdk_phase": 4,
+      "sdk_reads_maps_stdout": [
+        7488,
+        486,
+        14
+      ],
+      "sdk_last_syscall": 94,
+      "sdk_last_result": 14,
+      "custody_counts": [
+        15013,
+        15013,
+        15013,
+        15013
+      ],
+      "stdout_hex": "63797869616f732d73646b3a370a",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "one-run/dynamic/guest2",
+      "status": "FAIL",
+      "error": "protected Linux process did not retire before the capture deadline",
+      "timeout_seconds": 120,
+      "kernel_sha256": "f2645dbcb8fc522dd6a6a65cae22cf14a9a728d9d529d6bd38e3a7a9bbd0cbac",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "c7d8ee257f076199171d53e600bc471e9509e8cf40b95a5bd66ac22d69dea237",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "702acc046e8c9c5d3cc6f0c1f7342397e4a8d17a067c1fb020bed88e6c0bae80",
+      "serial_text_sha256": "15a98fd861e0f729d90cec5385194e328a89c8a468a1e165445edab8755c093c",
+      "transport": {
+        "frames": 805,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 73314238992,
+      "media": [
+        397,
+        1762854253,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        9140
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1624,
+        2,
+        0
+      ],
+      "peak_latency_us": [
+        104918,
+        87956,
+        404
+      ],
+      "file_runtime_reports": 162,
+      "progress_samples": 195,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        116
+      ],
+      "retired_mask": 8,
+      "capture_files_sha256": "b5a75b85f1d46f3ab415573c4bdc2a274a5ad349b8241f2129ff6e3becd78792",
+      "file-worker-observation": {
+        "cpu": 3,
+        "dispatch_thread_id": 12,
+        "origin_name": "settlement_failed",
+        "raw_error_name": "Budget",
+        "dispatch_sequence": 812391,
+        "dispatch_reserved_ns": 2000000,
+        "actual_ns": 4270624,
+        "wall_elapsed_ns": 8372992,
+        "turn_path_name": "file_owner",
+        "cpu_phases_ns": {
+          "setup": 6625,
+          "turn_body": 114624,
+          "settlement_phase": 4149375
+        },
+        "cpu_budget_crossing_phase": "settlement_phase",
+        "dispatch_window": 733,
+        "before_settlement_cpu_ns": 121249,
+        "wall_budget_ns": 1494625,
+        "exit_margin_ns": 500000,
+        "scheduler_quarantine_mask": 8
+      },
+      "owner_window": {
+        "window": 733,
+        "first_dispatch_sequence": 811589,
+        "last_dispatch_sequence": 812389,
+        "owner_turns": 56,
+        "owner_charged_ns": 3148172,
+        "owner_carry_ns": 0,
+        "peer_charged_ns": 9015798
+      },
+      "owner_window_sealed": true,
+      "sdk_phase": 1,
+      "sdk_reads_maps_stdout": [
+        18,
+        0,
+        0
+      ],
+      "sdk_last_syscall": 0,
+      "sdk_last_result": 0,
+      "custody_counts": [
+        7543,
+        7543,
+        7543,
+        7543
+      ],
+      "last_report": {
+        "state": 1,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 6792,
+        "reserved_ns": 2000000,
+        "before_settle_ns": 6334,
+        "finished_ns": 73314238992,
+        "settled": 1
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "acknowledge_after",
+        "driver_stage_name": "none",
+        "first_sector": 37880,
+        "active": 0,
+        "frozen": 0
+      },
+      "startup": []
+    },
+    {
+      "id": "one-run/dynamic/guest3",
+      "status": "FAIL",
+      "error": "protected Linux process did not retire before the capture deadline",
+      "timeout_seconds": 120,
+      "kernel_sha256": "f2645dbcb8fc522dd6a6a65cae22cf14a9a728d9d529d6bd38e3a7a9bbd0cbac",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "4e4edd8409f7e5e02113fea49df39ca310648784c2eed286e23b4aae5586a65a",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "e5f51d5b64413a8c602bd7573105d50fe8dd5661721d479c1e46187f16a80448",
+      "serial_text_sha256": "5218d2bc83a68974cb4d3adfa087b0f15ab2af187123fed4980705ce7a3f31f3",
+      "transport": {
+        "frames": 807,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 119928100992,
+      "media": [
+        580,
+        2597909781,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        9750
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        2390,
+        2,
+        0
+      ],
+      "peak_latency_us": [
+        106616,
+        90430,
+        364
+      ],
+      "file_runtime_reports": 302,
+      "progress_samples": 149,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": 0,
+      "capture_files_sha256": "3f19c9349ab4ba52d17da522978b147e3903a358335907ef9d4ef03bf029f686",
+      "sdk_phase": 2,
+      "sdk_reads_maps_stdout": [
+        6670,
+        421,
+        0
+      ],
+      "sdk_last_syscall": 222,
+      "sdk_last_result": 137489285120,
+      "custody_counts": [
+        14210,
+        14209,
+        14209,
+        14209
+      ],
+      "last_report": {
+        "state": 2,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 6
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 21375,
+        "reserved_ns": 2000000,
+        "before_settle_ns": 20958,
+        "finished_ns": 119928100992,
+        "settled": 1
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "acknowledge_after",
+        "driver_stage_name": "none",
+        "first_sector": 37568,
+        "active": 0,
+        "frozen": 0
+      },
+      "startup": []
+    },
+    {
+      "id": "one-run/runtime-arena/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "37a9e8d2cba8bcabe520961bcb56cf5e630ae0b76001680d5bcfdf6bbadd9ddf",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "7af138618c87e6923cf35e3b330f7ee034fdf28129ae93a14455b69d5aa70fd0",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "3c114d93a3a01166f802bdaa39731c2ccaf05cf5eaa882057fc440a6de513d0f",
+      "serial_text_sha256": "f509bca83f3e065d10374ec269f8b70fbc19e34da8700c9cd70c795beb92ce9b",
+      "transport": {
+        "frames": 59,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 13542480000,
+      "media": [
+        112,
+        488371728,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4398
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        423,
+        1,
+        0
+      ],
+      "peak_latency_us": [
+        104670,
+        85943,
+        210
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 1,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "e28bd7203059af69a588ad8a333ceb463d07409046ad3e17ee99d782a2d8a9b0",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "one-run/runtime-continuation/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "fae39d8635b91a1a9a7721cc73b0067b748a54296eb281056f66946e8d8d8af8",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "5e9277191eac29a2d21fc15844974781c0037be0fab2a21f8801d86dc8fd07c5",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "e7ae845612102e1c0dcf5585414ae8dc17140c78fe06e9de2feb0fc2c8fd53ca",
+      "serial_text_sha256": "3ee0fc73b6ceb11fefd58dfdfa2d697b3e61790b6ac8fcfbce27c854afa9af0a",
+      "transport": {
+        "frames": 55,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 29310550992,
+      "media": [
+        275,
+        1229849264,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4986
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1222,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        104177,
+        633,
+        150
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "b47e153d1b811f52253c90c3cfc0457a99e169a8a48d9739f75ca64134e761bd",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "one-run/runtime-fork-vm/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "22e9c01896d443ec7df18959134a07eaeed8b7b3b991e370286bec46eb950462",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "b55addab3a7c3a29cdedccd4f5169ec546d89574ce12af2ce405e8654497d2dd",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "3279d02034fd6b79276d7ca2974ca110d2e2e2247211dbe740c3420ad0233893",
+      "serial_text_sha256": "35c00df4da8596d3918f170818d5fe5958cf603bc17e0a3a02fb00833fedf6d0",
+      "transport": {
+        "frames": 56,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 12116490000,
+      "media": [
+        102,
+        439371181,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4341
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        388,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        104328,
+        934,
+        153
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "3c5e6c7140c0ed455bd67454bf4e71a5e40c4512b63c517948c249dd4136ed55",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "one-run/runtime-thread/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "b80290ae07db1d70eb907dd1c3ccec06823394e1db50a6c638777a4aa494d79d",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "cae51cd7fac76403a9fbb7ee6c860328b64567fe2b59f67b3aadbe1e5016cd22",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "423dbba8866417f939b64baa42170816739ac49effa39f63b48b7e21eec034fa",
+      "serial_text_sha256": "178d7a15357fea31cd29b05d9ca57c5d630da23f80744c983c044180d107650a",
+      "transport": {
+        "frames": 55,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 13633166992,
+      "media": [
+        116,
+        503693342,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4413
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        429,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        104266,
+        856,
+        144
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "d99a8006a126666c23f3423453346c0b29d75bdf80237fe722420f7235de9c6d",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "volume-run/dynamic/guest",
+      "status": "FAIL",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "timeout_seconds": 120,
+      "kernel_sha256": "f2645dbcb8fc522dd6a6a65cae22cf14a9a728d9d529d6bd38e3a7a9bbd0cbac",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "aab5306401f82a2b3ca70bac25c138acfb9f2710822d409276cdb3e526121dd3",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "ac5ee1a1db622e2ad9fe71a8dcd2156a8990da1dfd01775e9e4d1fb87d4f07f6",
+      "serial_text_sha256": "17ceb3bb7e94e4effe628e731977a577deea2fb0a2bba0106362f8dda7798edd",
+      "transport": {
+        "frames": 33,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 0,
+      "media": null,
+      "io": [
+        81,
+        0,
+        0
+      ],
+      "queue": [
+        164,
+        162,
+        83
+      ],
+      "io_error": [
+        6,
+        33568,
+        13
+      ],
+      "slow_50ms": [
+        18,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        294616,
+        0,
+        0
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": 0,
+      "capture_files_sha256": "5e33c08af16d1c1ae789226a913bfcb1e8372a80f178967ab5c8b75b67844e71",
+      "sdk_phase": 0,
+      "sdk_reads_maps_stdout": [
+        0,
+        0,
+        0
+      ],
+      "sdk_last_syscall": 0,
+      "sdk_last_result": 0,
+      "custody_counts": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "last_report": {
+        "state": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 0,
+        "reserved_ns": 0,
+        "before_settle_ns": 0,
+        "finished_ns": 0,
+        "settled": 0
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "poll_after",
+        "driver_stage_name": "none",
+        "first_sector": 33568,
+        "active": 0,
+        "frozen": 0
+      },
+      "startup": [
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_media_unavailable command=status"
+      ]
+    },
+    {
+      "id": "two-run/dynamic/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 120,
+      "kernel_sha256": "28ceb5d93074d15bfd40d3c8ba0c11b7dee7389315e1813e075de21b9490a95c",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "55e289bd1bf65b8e59a0de87d103dadcec5a55ee20b1c15727b776e3fa730ced",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "84e52d9e9044593b5d1f47aae2124edb4d3ba58df3e30f5dcd5daee68401e5a0",
+      "serial_text_sha256": "0035f1eafaa2d88195b217ae6f41d0900a27c460a0579ea93ad6fe32266e4fc8",
+      "transport": {
+        "frames": 863,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 87348320992,
+      "media": [
+        204,
+        890822923,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        8537
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        804,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        99661,
+        2114,
+        140
+      ],
+      "file_runtime_reports": 319,
+      "progress_samples": 162,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "3e44921ae932285207e54c88473c8fa1b4f136d858357a186e4d6475647a0136",
+      "sdk_phase": 4,
+      "sdk_reads_maps_stdout": [
+        7488,
+        486,
+        14
+      ],
+      "sdk_last_syscall": 94,
+      "sdk_last_result": 14,
+      "custody_counts": [
+        15013,
+        15013,
+        15013,
+        15013
+      ],
+      "stdout_hex": "63797869616f732d73646b3a370a",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "two-run/dynamic/guest2",
+      "status": "FAIL",
+      "error": "dynamic root exited unsuccessfully or retains VM obligations",
+      "timeout_seconds": 120,
+      "kernel_sha256": "28ceb5d93074d15bfd40d3c8ba0c11b7dee7389315e1813e075de21b9490a95c",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "10fb3d922029fced6bcfc3417b1512e9797f31805f90945b0704e3d0e7dd58e6",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "678b7b49d7befb84e4e8a95950ff99da9b5060d7df47d5ba62cc55e73e8cc017",
+      "serial_text_sha256": "e2d927c99166d17a5a62201da785affc0d3c9e20a581639ef7ef27ee334f95de",
+      "transport": {
+        "frames": 496,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 84056688992,
+      "media": [
+        469,
+        2093160571,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        9476
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        2042,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        117316,
+        1910,
+        139
+      ],
+      "file_runtime_reports": 177,
+      "progress_samples": 87,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": 8,
+      "capture_files_sha256": "df7f519638d0099850dfdbfbec876d60e8ee5a7b44b44220ae8468b5202c4523",
+      "file-worker-observation": {
+        "cpu": 3,
+        "dispatch_thread_id": 12,
+        "origin_name": "settlement_failed",
+        "raw_error_name": "Budget",
+        "dispatch_sequence": 921893,
+        "dispatch_reserved_ns": 2000000,
+        "actual_ns": 2530205,
+        "wall_elapsed_ns": 4695008,
+        "turn_path_name": "file_owner",
+        "cpu_phases_ns": {
+          "setup": 13792,
+          "turn_body": 66663,
+          "settlement_phase": 2449750
+        },
+        "cpu_budget_crossing_phase": "settlement_phase",
+        "dispatch_window": 840,
+        "before_settlement_cpu_ns": 80455,
+        "wall_budget_ns": 1487875,
+        "exit_margin_ns": 500000,
+        "scheduler_quarantine_mask": 12
+      },
+      "owner_window": {
+        "window": 840,
+        "first_dispatch_sequence": 920421,
+        "last_dispatch_sequence": 921891,
+        "owner_turns": 97,
+        "owner_charged_ns": 5509640,
+        "owner_carry_ns": 0,
+        "peer_charged_ns": 11348020
+      },
+      "owner_window_sealed": true,
+      "sdk_phase": 1,
+      "sdk_reads_maps_stdout": [
+        696,
+        46,
+        0
+      ],
+      "sdk_last_syscall": 0,
+      "sdk_last_result": 0,
+      "custody_counts": [
+        8221,
+        8221,
+        8221,
+        8221
+      ],
+      "last_report": {
+        "state": 4,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 3
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 2050334,
+        "reserved_ns": 2000000,
+        "before_settle_ns": 45084,
+        "finished_ns": 84056688992,
+        "settled": 2
+      },
+      "cpu2_stop": {
+        "origin_name": "settlement_failed",
+        "raw_error_name": "Budget",
+        "failed_dispatch_sequence": 921892,
+        "scheduler_quarantine_mask": 4,
+        "operation_now_ns": 84056688992
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "acknowledge_after",
+        "driver_stage_name": "none",
+        "first_sector": 34560,
+        "active": 0,
+        "frozen": 0
+      },
+      "startup": []
+    },
+    {
+      "id": "two-run/dynamic/guest3",
+      "status": "FAIL",
+      "error": "protected Linux process did not retire before the capture deadline",
+      "timeout_seconds": 120,
+      "kernel_sha256": "28ceb5d93074d15bfd40d3c8ba0c11b7dee7389315e1813e075de21b9490a95c",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "126d8ce3539014562b9257cc4f677eabe6f39c85ef2997ca2bc0f993d30a9ecc",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "164278ca0e5699dceac26639602d1e0510d57b51132dd3a9a0143f184fe80885",
+      "serial_text_sha256": "4c0a8e6364cd22ca8fb0e202f59239ba0fce5761ecdb90141749b6e032b8e958",
+      "transport": {
+        "frames": 708,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 91651634000,
+      "media": [
+        541,
+        2415117632,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        9833
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        2268,
+        2,
+        0
+      ],
+      "peak_latency_us": [
+        119190,
+        93721,
+        536
+      ],
+      "file_runtime_reports": 176,
+      "progress_samples": 158,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        70
+      ],
+      "retired_mask": 8,
+      "capture_files_sha256": "3be8eb0ebf6353a1d69c7655e79669853ec02ba1808519e347c98eef6116ad94",
+      "file-worker-observation": {
+        "cpu": 3,
+        "dispatch_thread_id": 259,
+        "origin_name": "settlement_failed",
+        "raw_error_name": "Budget",
+        "dispatch_sequence": 905761,
+        "dispatch_reserved_ns": 2000000,
+        "actual_ns": 3317711,
+        "wall_elapsed_ns": 3459008,
+        "turn_path_name": "syscall",
+        "cpu_phases_ns": {
+          "setup": 7999,
+          "turn_body": 54170,
+          "settlement_phase": 3255542
+        },
+        "cpu_budget_crossing_phase": "settlement_phase",
+        "dispatch_window": 917,
+        "before_settlement_cpu_ns": 62169,
+        "wall_budget_ns": 1496125,
+        "exit_margin_ns": 500000,
+        "scheduler_quarantine_mask": 8
+      },
+      "owner_window": {
+        "window": 917,
+        "first_dispatch_sequence": 905565,
+        "last_dispatch_sequence": 905759,
+        "owner_turns": 9,
+        "owner_charged_ns": 2442501,
+        "owner_carry_ns": 0,
+        "peer_charged_ns": 2437380
+      },
+      "owner_window_sealed": true,
+      "sdk_phase": 1,
+      "sdk_reads_maps_stdout": [
+        642,
+        42,
+        0
+      ],
+      "sdk_last_syscall": 0,
+      "sdk_last_result": 0,
+      "custody_counts": [
+        8176,
+        8175,
+        8175,
+        8175
+      ],
+      "last_report": {
+        "state": 1,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 3
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 26417,
+        "reserved_ns": 2000000,
+        "before_settle_ns": 26167,
+        "finished_ns": 91651634000,
+        "settled": 1
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "acknowledge_after",
+        "driver_stage_name": "none",
+        "first_sector": 34488,
+        "active": 0,
+        "frozen": 0
+      },
+      "startup": []
+    },
+    {
+      "id": "two-run/runtime-arena/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "c26c29256aa091128bb2060b919e6496ad690a7cebc081ec69896d1bbd208262",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "15a093b8f7c7b6b9dcb69e8c92ca3cea0678a1d6463d4a941c1202156b2a4c39",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "a5686d5f042a57885c6e53e0a0fe586220cb66794090312ce032d585dda7bac9",
+      "serial_text_sha256": "9a55728f6955d5463d5c2f625e6f2907a5b7527a495af036bf34256ccc7004df",
+      "transport": {
+        "frames": 59,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 28156894992,
+      "media": [
+        255,
+        1136531194,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4868
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        976,
+        2,
+        0
+      ],
+      "peak_latency_us": [
+        99570,
+        92531,
+        308
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 1,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "9a90f0c76d3a6b8eda9a18c71eed365de94f8f67352dc05db3afa2b1fd97144b",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "two-run/runtime-continuation/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "412ce45dd437831c6a74e2b2616e321d362a5171bec980685aa633313f56aedc",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "a47617c8c5b71561eaa93616f2c405266ee450d88b23b799ce95f6e5c3b933d3",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "8607c753910bce102c8865b5c41b82991784670e8255c4a66db98875fcae27ce",
+      "serial_text_sha256": "a771363ec9dc3b36fb6d732a6955d70939ec691621adbbd7032a0a7755909582",
+      "transport": {
+        "frames": 51,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 30301822992,
+      "media": [
+        280,
+        1252531067,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        5072
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1140,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        101184,
+        433,
+        140
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "9d89f9491f3fcdd9f8971936e98ee8061c55e98469386640f063a118480d9d01",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "two-run/runtime-fork-vm/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "b8b5c4fd86856d90c28773b5848140f7261e6103bfcebb8afebea6510f5a1b97",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "a892249c0f9c1b96659a7646935aaefb0d8c5c08d26b7f26e2d3df916363a19f",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "3d1e2f2ab7b6afdb4b7bca3ab62895aaa4043830f35015c0bba54b4c9d69f001",
+      "serial_text_sha256": "f291a6e75e43747b64c76ae9ca15664a2dfb71a0db7e586094a03a054164a0b7",
+      "transport": {
+        "frames": 56,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 20593504000,
+      "media": [
+        184,
+        819448959,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4648
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        709,
+        2,
+        0
+      ],
+      "peak_latency_us": [
+        100314,
+        86614,
+        146
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "7950fe5242ef62286373e812bb6cb0072f5c055997252fe27b7baf9cf1d0cf53",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "two-run/runtime-thread/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "bcef82af90cc59e08ed3283a9774b243b13a35f508d9da59eae95e5709a5290e",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "e0a86357f371242dac42f668473cd91cba55158d50500899df04f95bcc3e534e",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "c5f3c860ebc954d0a42082c6396f50544581fe1ba3cec72cbaafd0cf62414021",
+      "serial_text_sha256": "7073820266583d4a97862bf6974889cc30abae4dc923c6d0d398d8ff10ccc274",
+      "transport": {
+        "frames": 55,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 25814546000,
+      "media": [
+        236,
+        1053230280,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4852
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        986,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        100050,
+        1253,
+        402
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "ed85db7e7ad8b82bc70b1764fbede49c721f54517ef117b5e0295c576e90185d",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "cache-two-run/dynamic/guest",
+      "status": "FAIL",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "timeout_seconds": 120,
+      "kernel_sha256": "28ceb5d93074d15bfd40d3c8ba0c11b7dee7389315e1813e075de21b9490a95c",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "203ef7dcb158b93ee9df1abe861783f3c395cf1d86230e42078741784a9c8158",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "2ae11d0d8fc4f36671ea4551356f9d1440bae6a0fd3cd6578e1253e0b3ddb9b7",
+      "serial_text_sha256": "f8ebc40b9c391fdab05bb59064ad4c31a5808d552b51433cf2d778ad83133998",
+      "transport": {
+        "frames": 25,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 0,
+      "media": null,
+      "io": null,
+      "queue": null,
+      "io_error": null,
+      "slow_50ms": null,
+      "peak_latency_us": null,
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": 0,
+      "capture_files_sha256": "8bf183d555ea7cb299892a7e116ad63f9314bfdf74266cb2a295a6aed8ac4bad",
+      "sdk_phase": 0,
+      "sdk_reads_maps_stdout": [
+        0,
+        0,
+        0
+      ],
+      "sdk_last_syscall": 0,
+      "sdk_last_result": 0,
+      "custody_counts": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "last_report": {
+        "state": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 0,
+        "reserved_ns": 0,
+        "before_settle_ns": 0,
+        "finished_ns": 0,
+        "settled": 0
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "poll_after",
+        "driver_stage_name": "none",
+        "first_sector": 32960,
+        "active": 0,
+        "frozen": 0
+      },
+      "startup": [
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "recovery_ns": {
+        "actual": 166456,
+        "wall": 1058594000,
+        "reserved": 8000000,
+        "limit": 50000000
+      }
+    },
+    {
+      "id": "three-run/dynamic/guest",
+      "status": "FAIL",
+      "error": "actual SDK stdout/stderr differs or was truncated",
+      "timeout_seconds": 120,
+      "kernel_sha256": "016d63726ad5ff4861a1bf3c847bced1726b2da5146e36fa53726d6dce11ac23",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "9eec28e6c5f07431fc5d6930ef2b0ce70bdeff5611f2a3a553ed7861ac627a4d",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "236df451b826d71fb064e52e4c9d5cbe70531d4669f125e9532ab9563b01cc76",
+      "serial_text_sha256": "649046b30fc7f79a99ac6692337afdbf125a9af8215f409308fcb65a4bf16e0c",
+      "transport": {
+        "frames": 1091,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 119808860992,
+      "media": [
+        225,
+        981113470,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        8632
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        932,
+        2,
+        0
+      ],
+      "peak_latency_us": [
+        123184,
+        95736,
+        143
+      ],
+      "file_runtime_reports": 319,
+      "progress_samples": 238,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": 4,
+      "capture_files_sha256": "17c6d661c47c8131d8da7215639d4bdb5ceffa0d2ea075807fcc771744217cf0",
+      "sdk_phase": 4,
+      "sdk_reads_maps_stdout": [
+        7488,
+        486,
+        0
+      ],
+      "sdk_last_syscall": 94,
+      "sdk_last_result": -11,
+      "custody_counts": [
+        15013,
+        15013,
+        15013,
+        15013
+      ],
+      "last_report": {
+        "state": 4,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 14
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 73376,
+        "reserved_ns": 2000000,
+        "before_settle_ns": 73043,
+        "finished_ns": 119808860992,
+        "settled": 1
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "acknowledge_after",
+        "driver_stage_name": "none",
+        "first_sector": 37920,
+        "active": 0,
+        "frozen": 0
+      },
+      "startup": []
+    },
+    {
+      "id": "three-run/dynamic/guest2",
+      "status": "FAIL",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "timeout_seconds": 120,
+      "kernel_sha256": "016d63726ad5ff4861a1bf3c847bced1726b2da5146e36fa53726d6dce11ac23",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "78bc6a686dd08f104ef3a35971a093012d24d00ed59e3b673aee01ed672bded7",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "84a3f2e7b97dd0442b104f6fac06e3c73486f31ba2aa51de9ce4d3a0e71525c3",
+      "serial_text_sha256": "eb6a405aeb88d1a1b845e4ffb62acb099f84ee96d9a14f962498842a4746a7d9",
+      "transport": {
+        "frames": 44,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 0,
+      "media": null,
+      "io": null,
+      "queue": null,
+      "io_error": null,
+      "slow_50ms": null,
+      "peak_latency_us": null,
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": 0,
+      "capture_files_sha256": "3979c34c5592c13fadd6c2c9370c06c7580c545efcce5c8bcc978eea0620afb1",
+      "sdk_phase": 0,
+      "sdk_reads_maps_stdout": [
+        0,
+        0,
+        0
+      ],
+      "sdk_last_syscall": 0,
+      "sdk_last_result": 0,
+      "custody_counts": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "last_report": {
+        "state": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 0,
+        "reserved_ns": 0,
+        "before_settle_ns": 0,
+        "finished_ns": 0,
+        "settled": 0
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "poll_before",
+        "driver_stage_name": "queue_status",
+        "first_sector": 20232,
+        "active": 0,
+        "frozen": 1
+      },
+      "startup": [
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "recovery_ns": {
+        "actual": 3534807,
+        "wall": 74923008,
+        "reserved": 8000000,
+        "limit": 50000000
+      }
+    },
+    {
+      "id": "three-run/dynamic/guest3",
+      "status": "FAIL",
+      "error": "protected Linux process did not retire before the capture deadline",
+      "timeout_seconds": 120,
+      "kernel_sha256": "016d63726ad5ff4861a1bf3c847bced1726b2da5146e36fa53726d6dce11ac23",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "36d8cc2457c433f50314a85d5a445defbf8a6e0e11c98ad76a465ff1a9d7b5fe",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "bee264d4d49cb40673da769b7656da6f0453772da489ac01e76b5c149979a3a8",
+      "serial_text_sha256": "f0aff6cdaf0d25ad15fdb1acfdf03f4355da60006c3a9fd328214df6419027c4",
+      "transport": {
+        "frames": 699,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 43507158992,
+      "media": [
+        360,
+        1599997766,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        8944
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1471,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        104599,
+        1986,
+        292
+      ],
+      "file_runtime_reports": 29,
+      "progress_samples": 204,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        181
+      ],
+      "retired_mask": 8,
+      "capture_files_sha256": "29905505bc190e1c81b56261a10886b0b8f55ee5ee9fbe946c8aeccdf7d24d64",
+      "file-worker-observation": {
+        "cpu": 3,
+        "dispatch_thread_id": 12,
+        "origin_name": "settlement_failed",
+        "raw_error_name": "Budget",
+        "dispatch_sequence": 181575,
+        "dispatch_reserved_ns": 590048,
+        "actual_ns": 598667,
+        "wall_elapsed_ns": 802000,
+        "turn_path_name": "file_owner",
+        "cpu_phases_ns": {
+          "setup": 6874,
+          "turn_body": 590167,
+          "settlement_phase": 1626
+        },
+        "cpu_budget_crossing_phase": "turn_body",
+        "dispatch_window": 474,
+        "before_settlement_cpu_ns": 597041,
+        "wall_budget_ns": 84632,
+        "exit_margin_ns": 500000,
+        "scheduler_quarantine_mask": 8
+      },
+      "owner_window": {
+        "window": 474,
+        "first_dispatch_sequence": 180299,
+        "last_dispatch_sequence": 181574,
+        "owner_turns": 67,
+        "owner_charged_ns": 11409952,
+        "owner_carry_ns": 0,
+        "peer_charged_ns": 11508579
+      },
+      "owner_window_sealed": true,
+      "sdk_phase": 1,
+      "sdk_reads_maps_stdout": [
+        0,
+        0,
+        0
+      ],
+      "sdk_last_syscall": 0,
+      "sdk_last_result": 0,
+      "custody_counts": [
+        1384,
+        1383,
+        1383,
+        1383
+      ],
+      "last_report": {
+        "state": 1,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 6334,
+        "reserved_ns": 2000000,
+        "before_settle_ns": 6001,
+        "finished_ns": 43507158992,
+        "settled": 1
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "acknowledge_after",
+        "driver_stage_name": "none",
+        "first_sector": 34856,
+        "active": 0,
+        "frozen": 0
+      },
+      "startup": []
+    },
+    {
+      "id": "three-run/runtime-arena/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "a0e37daf3d5ffa25799a5c7bc4a5b1fcd32ac25dce8f59bad6ebf8d293ef7f28",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "dd083f2e8ff9cf41533b22eedbdcf62b1261cde118c27c73a84db8b537675207",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "3ff1f05e352e28cfa6266d08072391d89814074d90e30df3ebfc5c33319b2bbc",
+      "serial_text_sha256": "534f17b97e35c72ccc07533a0aea01e36436c14280088ca02a9c590dc76c9e60",
+      "transport": {
+        "frames": 59,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 26567948000,
+      "media": [
+        240,
+        1068921219,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4781
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1061,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        111218,
+        783,
+        151
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 1,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "2a4848c6f81007aa38d81f239cc0f1ea6e1c0f8ad0ff7a9488b63be58e7f9a38",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "three-run/runtime-continuation/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "48ca694c95036e477103c3efe93388206d1b608de06adf17c18cd77ba62011eb",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "3fa7da8c0e641214885adfb3a51341eff508a37c218f313ded45cc4b515f8a70",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "57269a3943501275d5a55ef99dc5f283888386682e3c06c8f98bec8cd31d5fdf",
+      "serial_text_sha256": "01061c70cbb23e4550c32c0328cb3da9d9864c53b17e039d77510463d8d13c1f",
+      "transport": {
+        "frames": 55,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 25705714992,
+      "media": [
+        237,
+        1055562197,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4759
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        932,
+        2,
+        0
+      ],
+      "peak_latency_us": [
+        134206,
+        90008,
+        231
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "077c383bd172f32d28e3632b79b28ba9eb8743e9c093bcad453fbe06844a5f4d",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "three-run/runtime-fork-vm/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "adf8b91ea80799d544c4a3f652a159b2fb0d2792d31403e537d423f7432ed3cb",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "bf08219ad6a4cb7e43bac73f566ee2146d4a590e433d2e4c9c8ab099f287cba0",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "f76e91fb9c9b57fdc0e6fece20ab0cf904f3745def47d1d1405f3eaaf527aa3d",
+      "serial_text_sha256": "b381008e79a9f8ffe4a21d8c9dbb32d2684a997f4a204ae2795988b36f7402dd",
+      "transport": {
+        "frames": 56,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 28319670992,
+      "media": [
+        262,
+        1169620732,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4832
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1024,
+        2,
+        0
+      ],
+      "peak_latency_us": [
+        134527,
+        95975,
+        312
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "0686cab64c0f3a55d0dc2cce0c062d575a06d18c0855cbf0162493ec2b0b445d",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "three-run/runtime-thread/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "f35d9fb226865950536061e509245a5ed431a42061925419033ecb02c65aea0a",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "b10fedf6947e5d50f0d83f253fca764fe6b56cb7aac503a462acce509202d129",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "78636ebab23d549e60fa1942ba96aa9b2858833597ddbfaa7d951d3d3688b27a",
+      "serial_text_sha256": "514fb499fb66cbbabfb6c6d894cc20b8c8edafd9c3bb7207cf67b204a611e34a",
+      "transport": {
+        "frames": 55,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 32906526000,
+      "media": [
+        308,
+        1378596996,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        5138
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1235,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        107635,
+        3161,
+        370
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "2b7033837242911c81058f333565f279a28fc3ff80c84a5456f5b6f3911a7ab4",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "cache-three-run/dynamic/guest",
+      "status": "FAIL",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "timeout_seconds": 120,
+      "kernel_sha256": "016d63726ad5ff4861a1bf3c847bced1726b2da5146e36fa53726d6dce11ac23",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "be361e43c76baef5c6b648b7a376b59c3d6747428549c6b2b4cdd9e47b331930",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "44869eede66932f830e1a05c33ebfb404c0ce5adae9fd34b4d0e1d04f2293012",
+      "serial_text_sha256": "b0c1ccda733ab306dc2cceefdeb3640e4a8a77698ea3d3eed6ba47e24bbe0800",
+      "transport": {
+        "frames": 25,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 0,
+      "media": null,
+      "io": null,
+      "queue": null,
+      "io_error": null,
+      "slow_50ms": null,
+      "peak_latency_us": null,
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": 0,
+      "capture_files_sha256": "3b609269671b2435538d2761cfbb42a5df4ad36603287836c9d158f72326157d",
+      "sdk_phase": 0,
+      "sdk_reads_maps_stdout": [
+        0,
+        0,
+        0
+      ],
+      "sdk_last_syscall": 0,
+      "sdk_last_result": 0,
+      "custody_counts": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "last_report": {
+        "state": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 0,
+        "reserved_ns": 0,
+        "before_settle_ns": 0,
+        "finished_ns": 0,
+        "settled": 0
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "poll_after",
+        "driver_stage_name": "none",
+        "first_sector": 32960,
+        "active": 0,
+        "frozen": 0
+      },
+      "startup": [
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "recovery_ns": {
+        "actual": 173082,
+        "wall": 1026237008,
+        "reserved": 8000000,
+        "limit": 50000000
+      }
+    },
+    {
+      "id": "four-run/dynamic/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 120,
+      "kernel_sha256": "40f1d44e1a628bb2df8757277d24e4b201f17a2503f2d1104eb4082d74e56196",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "cbf6c53d70bd80c4a289dc222f54afd587240f067ee7a7033e570b6ec4278529",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "0d50f7507e96b897e2a3c9f4eef74f597c3762a3cbab493af6f58c5fc84a4745",
+      "serial_text_sha256": "d8bc2b078388b660dc0ded5af25206bf00bdf2278de637d86e3c42895ec7d230",
+      "transport": {
+        "frames": 857,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 107980470000,
+      "media": [
+        418,
+        1861147001,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        9281
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1680,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        113650,
+        1847,
+        385
+      ],
+      "file_runtime_reports": 319,
+      "progress_samples": 160,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "2ba2a581b2382d5b92ef5d3728a9012978cd4737a710f1d2845ac17d27c4621a",
+      "sdk_phase": 4,
+      "sdk_reads_maps_stdout": [
+        7488,
+        486,
+        14
+      ],
+      "sdk_last_syscall": 94,
+      "sdk_last_result": 14,
+      "custody_counts": [
+        15013,
+        15013,
+        15013,
+        15013
+      ],
+      "stdout_hex": "63797869616f732d73646b3a370a",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "four-run/dynamic/guest2",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 120,
+      "kernel_sha256": "40f1d44e1a628bb2df8757277d24e4b201f17a2503f2d1104eb4082d74e56196",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "1d5326a667a751debc5ed7573f958da23bf771b43e93206840f96956e368610a",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "7b27573d037a8ee8f318f9d85ccc59e246620b4adc620e325e9035d58876b7a1",
+      "serial_text_sha256": "33b6d3835aab128ce4c41fb0a8a9ef4313e68519f6f0525202808961fb6bb3f7",
+      "transport": {
+        "frames": 878,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 94708766992,
+      "media": [
+        258,
+        1132078380,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        8661
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1079,
+        2,
+        0
+      ],
+      "peak_latency_us": [
+        100588,
+        91970,
+        144
+      ],
+      "file_runtime_reports": 319,
+      "progress_samples": 167,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "f39601b0fccc83bef8bf317288455d7342ab41355d01b6e498c9f8cd729f65ac",
+      "sdk_phase": 4,
+      "sdk_reads_maps_stdout": [
+        7488,
+        486,
+        14
+      ],
+      "sdk_last_syscall": 94,
+      "sdk_last_result": 14,
+      "custody_counts": [
+        15013,
+        15013,
+        15013,
+        15013
+      ],
+      "stdout_hex": "63797869616f732d73646b3a370a",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "four-run/dynamic/guest3",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 120,
+      "kernel_sha256": "40f1d44e1a628bb2df8757277d24e4b201f17a2503f2d1104eb4082d74e56196",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "03a540627c98e43b6046441916bdb5626a337dd55bd358d410445f4bc8197799",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "78e933e70720f99e6b37ade5b7d6d8e908df9d6ec11a0bd5574c1d97fee836e9",
+      "serial_text_sha256": "fde4b7877ada7d90e777bccb9f2e177ac82d65aa60f0bf07b48e36fa7404964a",
+      "transport": {
+        "frames": 962,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 113920778000,
+      "media": [
+        336,
+        1488443344,
+        8000000
+      ],
+      "io": [
+        8414,
+        6,
+        2
+      ],
+      "queue": [
+        16842,
+        16842,
+        8943
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1382,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        101385,
+        1141,
+        181
+      ],
+      "file_runtime_reports": 319,
+      "progress_samples": 195,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "a01b29a26f1a633a3212e628242e86f4777bef7871344707916db86bc12def5a",
+      "sdk_phase": 4,
+      "sdk_reads_maps_stdout": [
+        7488,
+        486,
+        14
+      ],
+      "sdk_last_syscall": 94,
+      "sdk_last_result": 14,
+      "custody_counts": [
+        15013,
+        15013,
+        15013,
+        15013
+      ],
+      "stdout_hex": "63797869616f732d73646b3a370a",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "four-run/runtime-arena/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "d64c7f1b99fe4fea556244689a3243a68def5ba3076ef3cc4069246db937f610",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "07c1874950e0301caf43c3c68713a61538879676fd64b03a8f7ff59652efcab7",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "926e813430389c46052cd9f7d038608c5400c35afcba4c4ef32b4dd162c8f3c2",
+      "serial_text_sha256": "910d7c478a439ba970155e7b90abe7ed807aae310d35a96dc204cc8640c9c84e",
+      "transport": {
+        "frames": 59,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 29066620992,
+      "media": [
+        264,
+        1179518657,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4886
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1031,
+        2,
+        0
+      ],
+      "peak_latency_us": [
+        102436,
+        87186,
+        452
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 1,
+      "final_equal_samples_cpu1_cpu3": [
+        1,
+        1
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "7fbf2ba221e2111f0a110879c9cdebf7b66b47a89387dedfaed7a7a80e044670",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "four-run/runtime-continuation/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "26acfa796df48fed61c6dcc0f370ffecf6964f01af0e3ec5b3da1a5e7d451c8b",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "b2e90c4450de0edfc66725b17e3615b86b027bca53dc7843387c76b941b07bba",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "c39678ab2eed2f3201c94fafaa811f2d2f29236c855dc9281f6cd55a93d99d95",
+      "serial_text_sha256": "a15e0c9a241fe74c627802d2540fa1f165bca0a3a1f3a40441fa3d258b9570b3",
+      "transport": {
+        "frames": 53,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 27202502000,
+      "media": [
+        253,
+        1130045809,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4860
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        1066,
+        1,
+        0
+      ],
+      "peak_latency_us": [
+        113622,
+        89890,
+        385
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "7c93138e66b0f2ec069e90152fdd4bf7cf240ed760517c9a1e062ac7ff99b39d",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "four-run/runtime-fork-vm/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "e01819ca94ea73ee8cf3016686b374ee2e230e65b7c34afcc50e5e69cb16ccb3",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "dd950ff41a5c7e96255108eafd39cb90f5faf6e08cd2e6303415f34d8fe09fee",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "a3a41785551661e7f27c1c074b47fff0063a21c0aab51df3cf8439b6d3de3107",
+      "serial_text_sha256": "00f72b5d2976bbe30efced98574ba14efce76dcce2c9800290ec6aacd18e2d28",
+      "transport": {
+        "frames": 53,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 17238676992,
+      "media": [
+        151,
+        666305302,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4455
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        583,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        99855,
+        876,
+        162
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "167694b6de83a30ededddda2670cbb0651a0ddbfd1b7bda13ed8b6de5e5678b3",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "four-run/runtime-thread/guest",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "a78dddcc5e5e7c32cca4402e0832d5f1ac3e5363f24b6b1df83972d5f1944cd4",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "run_sha256": "a1455610317ce3f76ca475513f9dc639ad2fec05ddda818f887c3f00f2f97dcb",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "4fe59dcbd74c53c81c56ca2ae356bf2c57aa92fbba6de81288356a62553fbe27",
+      "serial_text_sha256": "aef35a28f3d5725abb3f46d75c6e9d3314b0249457b5be8f7aa23c61f74114aa",
+      "transport": {
+        "frames": 51,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 25428156992,
+      "media": [
+        232,
+        1036266543,
+        8000000
+      ],
+      "io": [
+        4301,
+        6,
+        2
+      ],
+      "queue": [
+        8616,
+        8616,
+        4725
+      ],
+      "io_error": null,
+      "slow_50ms": [
+        927,
+        0,
+        0
+      ],
+      "peak_latency_us": [
+        99864,
+        1588,
+        302
+      ],
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": null,
+      "capture_files_sha256": "436700cf8bc5079ed52a6819d0fafd660016bc2db70ab351c266f4eb8f94ad48",
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0
+    },
+    {
+      "id": "cache-four-run/dynamic/guest",
+      "status": "FAIL",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "timeout_seconds": 120,
+      "kernel_sha256": "40f1d44e1a628bb2df8757277d24e4b201f17a2503f2d1104eb4082d74e56196",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "run_sha256": "4f0ac3c1f43fd4879e0bc4fb71f99ade19af38240832ca1ee851080d05ba906f",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "8b7a4221f8aa0a4867ed8484e3e801e66ae6985cf4f2c368da7d39df062419cc",
+      "serial_text_sha256": "f435f5a7bfd71fafbb9682b3dc2c1ec619bec3d112fd71c85359449b224ae0c8",
+      "transport": {
+        "frames": 25,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "last_settlement_ns": 0,
+      "media": null,
+      "io": null,
+      "queue": null,
+      "io_error": null,
+      "slow_50ms": null,
+      "peak_latency_us": null,
+      "file_runtime_reports": 0,
+      "progress_samples": 0,
+      "final_equal_samples_cpu1_cpu3": [
+        0,
+        0
+      ],
+      "retired_mask": 0,
+      "capture_files_sha256": "23823a58d0f500bbdbd019b0b0d5dd2de5bcae8c609abd9af88e39f3b1a30bc9",
+      "sdk_phase": 0,
+      "sdk_reads_maps_stdout": [
+        0,
+        0,
+        0
+      ],
+      "sdk_last_syscall": 0,
+      "sdk_last_result": 0,
+      "custody_counts": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "last_report": {
+        "state": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "cpu2_diagnostic": {
+        "actual_ns": 0,
+        "reserved_ns": 0,
+        "before_settle_ns": 0,
+        "finished_ns": 0,
+        "settled": 0
+      },
+      "block_probe": {
+        "version": 3,
+        "outer_phase_name": "poll_after",
+        "driver_stage_name": "none",
+        "first_sector": 32928,
+        "active": 0,
+        "frozen": 0
+      },
+      "startup": [
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "recovery_ns": {
+        "actual": 227495,
+        "wall": 549809008,
+        "reserved": 8000000,
+        "limit": 50000000
+      }
+    }
+  ],
+  "summary": {
+    "base-run/dynamic": {
+      "pass": 1,
+      "attempts": 1
+    },
+    "clock-run/dynamic": {
+      "pass": 1,
+      "attempts": 1
+    },
+    "one-run/dynamic": {
+      "pass": 1,
+      "attempts": 3
+    },
+    "one-run/owner": {
+      "pass": 4,
+      "attempts": 4
+    },
+    "volume-run/dynamic": {
+      "pass": 0,
+      "attempts": 1
+    },
+    "two-run/dynamic": {
+      "pass": 1,
+      "attempts": 3
+    },
+    "two-run/owner": {
+      "pass": 4,
+      "attempts": 4
+    },
+    "cache-two-run/dynamic": {
+      "pass": 0,
+      "attempts": 1
+    },
+    "three-run/dynamic": {
+      "pass": 0,
+      "attempts": 3
+    },
+    "three-run/owner": {
+      "pass": 4,
+      "attempts": 4
+    },
+    "cache-three-run/dynamic": {
+      "pass": 0,
+      "attempts": 1
+    },
+    "four-run/dynamic": {
+      "pass": 3,
+      "attempts": 3
+    },
+    "four-run/owner": {
+      "pass": 4,
+      "attempts": 4
+    },
+    "cache-four-run/dynamic": {
+      "pass": 0,
+      "attempts": 1
+    }
+  },
+  "host": {
+    "python": {
+      "run": 375,
+      "passed": 374,
+      "skipped": 1,
+      "skip": "POSIX process-group probe requires /proc"
+    },
+    "rust": {
+      "arch": 6,
+      "virtio": 176,
+      "prototype_lib": 52,
+      "prototype_domains": 85,
+      "virtio_all_features_separate": 178
+    },
+    "dispatch_equivalence": {
+      "pairs": 4032,
+      "snapshots": 28224,
+      "digest": "ffb4042e6d01b3a6",
+      "scheduler_bytes": 41680
+    },
+    "loader_replay": {
+      "pages": 44,
+      "mailbox_before": 664,
+      "mailbox_after": 64,
+      "reads": 664,
+      "sha256": "ad820d8b90244253951283e1263f2326cb568b7fa90cbf6fedab946678cd02dd"
+    },
+    "observer_equivalence": {
+      "endpoints": 212992,
+      "sha256": "d20cdfe85bef814eee4309c37effcb05877b11640f853f20abdff71b0132b19e"
+    },
+    "storage_control": {
+      "method": "macOS F_NOCACHE read-only pread, 50 s observation limit",
+      "sector": 32768,
+      "bytes_per_read": 2048,
+      "rows": [
+        {
+          "volume": "ssd",
+          "count": 256,
+          "peak_ns": 482500,
+          "peak_at_sector": 32776,
+          "over_50ms": 0,
+          "sha256": "0ef190079c9fb5dff5f2862565893cc2f75f609b0275d8ad7030c5548e6ebdd6"
+        },
+        {
+          "volume": "apfs-image",
+          "count": 256,
+          "peak_ns": 205368208,
+          "peak_at_sector": 32768,
+          "over_50ms": 184,
+          "sha256": "0ef190079c9fb5dff5f2862565893cc2f75f609b0275d8ad7030c5548e6ebdd6"
+        },
+        {
+          "volume": "apfs-image",
+          "count": 256,
+          "peak_ns": 177475625,
+          "peak_at_sector": 32780,
+          "over_50ms": 184,
+          "sha256": "0ef190079c9fb5dff5f2862565893cc2f75f609b0275d8ad7030c5548e6ebdd6"
+        },
+        {
+          "volume": "ssd",
+          "count": 256,
+          "peak_ns": 500375,
+          "peak_at_sector": 32776,
+          "over_50ms": 0,
+          "sha256": "0ef190079c9fb5dff5f2862565893cc2f75f609b0275d8ad7030c5548e6ebdd6"
+        },
+        {
+          "volume": "ssd",
+          "count": 256,
+          "peak_ns": 10503000,
+          "peak_at_sector": 33400,
+          "over_50ms": 0,
+          "sha256": "0ef190079c9fb5dff5f2862565893cc2f75f609b0275d8ad7030c5548e6ebdd6"
+        },
+        {
+          "volume": "apfs-image",
+          "count": 143,
+          "peak_ns": 179588500,
+          "peak_at_sector": 32780,
+          "over_50ms": 143,
+          "sha256": "db5e6a57ca49c0d312b1a4e032e12b00aeb2762b52795d26c1060f21cbd857be"
+        }
+      ]
+    },
+    "output_retry": {
+      "cases": 6,
+      "prior_failed": 6,
+      "repaired_passed": 6,
+      "repeat_runs": 3
+    },
+    "settlement": {
+      "generic": 15,
+      "dynamic": 18
+    },
+    "workflow_subset": {
+      "python_run": 185,
+      "python_skipped": 1,
+      "dynamic_runtime": 3,
+      "recovery_v1": 18,
+      "prelink_sha256": "281b6a6f21712b51f69d3c1405583283e0c8a7769cb515a1dc3cf563c229920b"
+    }
+  },
+  "profile": {
+    "checks_passed": true,
+    "candidate": 9,
+    "still_unbound": 29,
+    "gate_claims": "NONE",
+    "capacity_status": "BLOCKED_NATIVE_RUNTIME"
+  },
+  "limits": {
+    "dispatch_ns": 2000000,
+    "recovery_ns": 8000000,
+    "file_ns": 12000000,
+    "recovery_wall_ns": 50000000,
+    "device_ms": 250,
+    "dynamic_seconds": 120,
+    "owner_seconds": 60
+  },
+  "ordering": [
+    "dynamic/guest",
+    "runtime-thread/guest",
+    "runtime-arena/guest",
+    "runtime-continuation/guest",
+    "runtime-fork-vm/guest",
+    "dynamic/guest2",
+    "dynamic/guest3",
+    "secondary volume dynamic/guest"
+  ]
+}

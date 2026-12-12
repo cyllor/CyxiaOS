@@ -108,7 +108,7 @@ fn native_settle(scheduler:&mut Scheduler,dispatch:Dispatch,cost:u64,finished:u6
  let slot=2;let epoch=7;let thread=key(258);let placement=placement();let started=0;
  let index=slot-1;let context=&Context{esr:0x15000000,far:0,pc:0x80000};
  let next=RunState::Runnable;let entered=true;let failed=false;
- // CPU2 never publishes this CPU3-only timing seam; the real closure keeps its guard.
+ // CPU2 never publishes this CPU1/CPU3 timing seam; the real closure keeps its guard.
  let linux_setup_ns=100;let linux_before_settle_ns=200;
  let turn_path=file_worker_observation::TurnPath::Timer;let wall=1_499_900;let exit_margin=500_000;
  CPU_NS.store(cost,Ordering::Release);WALL_NS.store(finished,Ordering::Release);NEXT_WALL_NS.store(finished,Ordering::Release);
@@ -149,11 +149,14 @@ fn busy_fixture()->(Scheduler,Dispatch,ObjectKey,Result<Option<Dispatch>,Error>)
 mod file_worker_observation {
 // ACTUAL_FILE_OBSERVER
 #[cfg(test)]pub(crate) fn test_reset(slot:usize){
- for word in &REPORT{word.store(0,Ordering::Release);}
+ for word in REPORT.iter().chain(&CPU1_REPORT){word.store(0,Ordering::Release);}
  cpu::SLOT.store(slot as u64,Ordering::Release);
 }
 #[cfg(test)]pub(crate) fn test_snapshot()->[u64;37]{
  core::array::from_fn(|i|REPORT[i].load(Ordering::Acquire))
+}
+#[cfg(test)]pub(crate) fn test_cpu1_snapshot()->[u64;37]{
+ core::array::from_fn(|i|CPU1_REPORT[i].load(Ordering::Acquire))
 }
 #[cfg(test)]pub(crate) fn test_claim_without_publish(){REPORT[0].store(1,Ordering::Release);}
 }

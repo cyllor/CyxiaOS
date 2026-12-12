@@ -333,10 +333,10 @@ class StoppedWorkerRegisterRunTests(unittest.TestCase):
                 self.assertAlmostEqual(elapsed, 6.0)
                 self.assertNotIn("cont", [call[0] for call in calls])
 
-    def test_success_skips_all_six_failure_only_reads_and_labels_them_unrequested(self):
+    def test_success_skips_all_seven_failure_only_reads_and_labels_them_unrequested(self):
         result, _, calls, _ = self.run_fixture(passed=True, include_failure_only=True)
         self.assertEqual(result["status"], "PASS")
-        self.assertEqual(len(file_worker_observation.REPORTS), 6)
+        self.assertEqual(len(file_worker_observation.REPORTS), 7)
         filenames = [Path(args["filename"]).name for command, args, *_ in calls if command == "pmemsave"]
         for name in file_worker_observation.REPORTS:
             self.assertNotIn("native-" + name + ".bin", filenames)
@@ -347,7 +347,7 @@ class StoppedWorkerRegisterRunTests(unittest.TestCase):
         for name in ("report.bin", "diagnostic.bin", "unmap-diagnostic.bin", "native-original-mandatory.bin"):
             self.assertIn(name, filenames)
 
-    def test_failed_snapshot_captures_six_optional_and_original_mandatory_reads(self):
+    def test_failed_snapshot_captures_seven_optional_and_original_mandatory_reads(self):
         result, _, calls, _ = self.run_fixture(include_failure_only=True)
         self.assertEqual(result["status"], "FAIL")
         self.assertEqual(result["error"], "protected Linux process did not retire before the capture deadline")
@@ -367,7 +367,8 @@ class StoppedWorkerRegisterRunTests(unittest.TestCase):
 
     def test_optional_read_and_format_errors_preserve_original_failed_verdict(self):
         for options in ({"fail_optional": "file-read-custody"},
-                        {"malformed_optional": "file-worker-observation"}):
+                        {"malformed_optional": "file-worker-observation"},
+                        {"malformed_optional": "cpu1-worker-observation"}):
             name = next(iter(options.values()))
             with self.subTest(options=options):
                 result, _, calls, _ = self.run_fixture(include_failure_only=True, **options)
