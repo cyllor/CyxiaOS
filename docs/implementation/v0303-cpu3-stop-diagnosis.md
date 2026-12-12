@@ -109,7 +109,9 @@ runtime/blocking states and formal gates remain unchanged. Design input is
 the repository's V0.30.3 `browser-lac-candidate-integration-r2` package, not the
 older attachment snapshot.
 
-Native results are pending at this source checkpoint. Keep the standard
+Native results were pending when the observer source checkpoint was frozen.
+The R10 result below was subsequently obtained from that exact checkpoint.
+Keep the standard
 120-second gate, CPU2's 2,000,000 ns grant and Recovery's 8,000,000 ns grant.
 An independent 360-second diagnostic is allowed only after the original clean
 standard timeout and cannot qualify standard CI. Preserve exact C/loader/libc
@@ -121,3 +123,84 @@ retired bits, independent FILE custody and stopped PC. `Budget` can mean CPU
 cost above reservation or failed completion-window charging; inspect the
 measured values before selecting a repair. An empty record alone proves
 neither progress nor absence of retirement.
+
+## R10 native result: an earlier qualification failure
+
+The standard local AArch64 QEMU trial built and executed source
+`8ea223ae9d74915aadf060a701a6c7b156a19afc`, tree
+`6e903dc143ad0f72eafba391e81f6716cfa896ab`. The signed kernel SHA-256 is
+`33d16d70f99604a2c13d7f2e6d9f3d35702034d063dfba4dcb9dde79ebc71872`.
+The evidence in `evidence/v0303-cpu3-stop-20261212/native-r10/` retains the
+original source manifest, build configuration, run receipts, UART/QMP records
+and stopped observations. Later documentation-only commits are not the tested
+source identity.
+
+SDK/runtime validation, C cross-linking, fixture preparation and both unsigned
+and signed native builds completed. The guest result is **FAIL**: a validated
+`SECURE_DEGRADED` UART frame terminated the standard trial. The QEMU process
+exit code 0 is only the orderly shutdown of the emulator, not a guest PASS.
+No independent 360-second trial was run, because this was a terminal guest
+failure rather than the clean standard timeout that permits that diagnostic.
+
+The first published fence is CPU0 Recovery actor 0 with **10,471,031 ns of CPU
+cost against an 8,000,000 ns grant**. The raw CPU0 trace is an unfinished startup
+prefix: its sealed header is still zero. Under the actual signed-build cfg,
+`qualify_startup_packages` followed by `signed_business::authorize` makes seven
+separate signature prepayments after `media_start = 31`. Their completed
+grant records map to the following source order:
+
+| Raw trace row | Qualification batch | CPU cost (ns) |
+| --- | --- | ---: |
+| 35 | Lifecycle packages | 505,549 |
+| 40 | Business package | 517,107 |
+| 45 | Linux package | 684,482 |
+| 50 | FILE owner | 2,889,405 |
+| 55 | FILE client | 1,713,515 |
+| 60 | Task services / native owner | 1,407,807 |
+| 65 | Dynamic runtime bundle | 10,471,031 |
+
+The seventh grant's wall interval is 1,348,900,624–1,377,583,984 ns
+(28,683,360 ns), ending before its 1,398,900,624 ns deadline and without crossing
+the 100 ms accounting window. Correlating this prefix, the immutable build cfg,
+the fence and the source ordering localizes this run's failure to settlement of
+the dynamic runtime qualification batch. This is an inference from those
+independent records, not a new stage tag written by the guest. The unfinished
+trace cannot certify a complete startup accounting history.
+
+The charged span includes `Grant::qualify_dynamic` and its bounded caller
+return work. It does not isolate the cost of `verify_strict`, manifest parsing,
+hashing, copies or interrupts. The source checks the final Recovery settlement
+before inspecting the qualification result, so this record does not establish
+that qualification returned `Ok`. A follow-up measurement, if this early
+failure recurs on the canonical runner, should first distinguish signature
+verification from the remaining qualification work while preserving the
+original grant and settlement.
+
+These CPU measurements use the pinned QEMU backend's per-vCPU TCG execution
+CPU-time accounting. They are not physical Cortex-A53 latency measurements.
+
+CPU3's stopped PC is `0xffffffc0404e1240`, the resume instruction immediately
+after `wfi` in the initial `signed_business::worker` startup sleep. It is not
+the later retirement cleanup path. Because QEMU is paused, this saved PC alone
+does not prove that `wfi` returned or that the epoch is still zero at the capture
+instant. CPU3's new first-stop record, dynamic execution reports, FILE owner
+runtime reports and custody records are all uninitialized. This describes the
+execution observations; dynamic bundle qualification itself had already been
+attempted on CPU0.
+
+All six new raw captures succeeded and matched their ELF addresses and sizes.
+The 764-byte CPU3 register capture followed QMP stop and a confirmed
+`running = false`; its SHA-256 is
+`4ee51f99c46ab92a9f0ecfa32d7aeff364baf56d5f61c41b1f6a74f2e6f944a0`.
+There were no new observation/register capture errors. This validates the
+stopped collection path on a real native failure, while the actual first-stop
+writer's publication remains covered by host evidence until a native branch
+that publishes it is reached.
+
+This run neither reproduces nor resolves R9's late CPU3 stall. It also does not
+reach R6's `exit_group` overrun or qualify `main` plus full retirement. The next
+comparable run must use the frozen source and original budgets on the canonical
+CI runner. If it reaches the late CPU3 failure, correlate first-stop reason,
+actual dispatch identity, FILE custody and stopped PC before changing worker
+or retirement behavior. If it repeats the early qualification overrun, retain
+that first fault and measure its internal boundary before selecting a repair.
