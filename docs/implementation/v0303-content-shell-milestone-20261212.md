@@ -109,6 +109,14 @@ parallel 运行器现在另外采集已经存在且已计费的首个 child fail
 
 完整 `content_shell` run `48900285105` 保留 `c028d18a` 的构建身份，独立于后续内核回收修改。完整目标、运行库包和内核将按各自实际来源及产物摘要核对，不能重新标记旧产物的编译提交。较早 run `48899794185` 因源码更新被主动取消；中断时默认状态保留为 FAIL 的 driver summary 不构成构建代码失败结论。
 
+### 组合提交后的宿主观察修正
+
+退出及 FILE 修复发布为 `ec91a79d888b9634edb7b5e8598c652356081e68`，代码树为 `a659610df754d9c8d0f550f661fb4bd21f86197d`。该提交的 SDK run `48904942646`、Linux process native run `48904942556`、foundation 的 native-build/native-window 已通过。完整 Chromium 构建的重复待运行任务 `48904936374` 已取消，保留上面的 `c028d18a` 构建。
+
+foundation run `48904936469` 的 source-and-host 在两个 mapped-backing Python 入口失败，原日志保留。对相同 `ec91a79d` 源码的本地复现及逐回合观察显示：失败回合确已释放一个 Shared frame，backing custody 从 4 降至 3（另一例 2 降至 1），reclaim 从 0 增至 1；旧正向 helper 只统计 data row、table path 和 prune phase，遗漏这类有界进度。
+
+后续仅修正三个 HOST 测试文件：将初始 backing custody 纳入有限步数，`Pending` 只接纳其精确下降 1，保持原 fence、owner、receipt 和 VA 保留断言；包括 `Complete` 在内的每次 backing 清理调用都检查物理回收不超过一个。新增无 data-offset 的 phase/backing 同回合正例、no-op Pending 反例及批量回收后直接 Complete 的反例。7 个 Python 窄门禁通过，内部执行 191 次 Rust 正例；四个预期失败变异均被确切运行断言拒绝。生产代码和预算未改；这次修正不把原 CI 失败改写成通过，也不代替后续提交自己的 CI。
+
 ## 原生动态装载的下一块实际接线
 
 分页组件之后应先固定真实 SDK C probe、`ld.so` 和 `libc` 的最小闭包。这三个实体共 1,926,008 B，均小于现有 8 MiB 单文件限制；实际 LOAD 合计 478 页，不能装入当前固定的 64 KiB image/32 KiB stack 布局。

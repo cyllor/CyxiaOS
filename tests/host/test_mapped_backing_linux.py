@@ -24,6 +24,7 @@ CASES = (
     "backing_linux_generic_import_keeps_foreign_frame_owner_and_charge",
     "backing_linux_failed_mixed_permission_range_keeps_existing_writer_accounted",
     "backing_linux_failed_commit_or_snapshot_copy_keeps_unpublished_custody",
+    "backing_linux_shared_tail_without_data_yields_for_each_source_frame",
 )
 
 
@@ -51,12 +52,36 @@ class LinuxMappedBackingConsumerTests(unittest.TestCase):
         # These fixtures derive their successful leaves from returned VAs.
         # The legacy suite above retains its separate page-zero/guard-layout
         # checks; changing that geometry would not preserve those premises.
-        cases = (CASES[0], CASES[1], CASES[10])
+        cases = (CASES[0], CASES[1], CASES[10], CASES[11])
         result = execute(source.replace(setup, browser, 1), "mapped-backing-linux-browser",
                          cases, extra_inputs=(Path(__file__), TEMPLATE))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for case in cases:
             self.assertIn(case + " ... ok", result.stdout)
+
+    def test_negative_control_backing_no_progress_pending_is_rejected(self):
+        source = backing_harness_source()
+        original = block(source, "pub(super) fn retire_if_unreferenced_step(")
+        changed = original[:original.index("{") + 1] + "\nErr(SvcError::Busy)\n}"
+        result = execute(source.replace(original, changed, 1), "negative-unmap-backing-no-progress",
+                         ("--exact", "production::tests::" + CASES[1]),
+                         extra_inputs=(Path(__file__), TEMPLATE))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Pending must finish one data row, one table path, one backing custody",
+                      result.stdout + result.stderr)
+
+    def test_negative_control_unmap_backing_bulk_reclaim_is_rejected(self):
+        source = backing_harness_source()
+        original = "self.retire_if_unreferenced_inner(ledger, object, true)"
+        self.assertEqual(source.count(original), 1)
+        result = execute(source.replace(original,
+                         "self.retire_if_unreferenced_inner(ledger, object, false)", 1),
+                         "negative-unmap-backing-bulk-reclaim",
+                         ("--exact", "production::tests::" + CASES[11]),
+                         extra_inputs=(Path(__file__), TEMPLATE))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("one unmap must not reclaim a second physical backing frame",
+                      result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

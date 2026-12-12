@@ -136,6 +136,36 @@
         }
 
         #[test]
+        fn backing_linux_shared_tail_without_data_yields_for_each_source_frame() {
+            let mut v = backing_vm(None, true);
+            let first = complete(v.linux_vm(SPACE, 123, 1,
+                backing_map(4, 0, 2, Protection::ReadWrite, true)));
+            let last = complete(v.linux_vm(SPACE, 123, 2,
+                backing_map(4, 0, 2, Protection::None, true)));
+            for offset in [0, PAGE as u64] {
+                assert!(v.fault(SPACE, &current_fault(&v, first + offset, true)));
+            }
+            v.header.backings.close(SPACE.actor, 4).unwrap();
+            finish_unmap(&mut v, 3, linux_vm::Call::Munmap {
+                address: first, length: 2 * PAGE as u64,
+            });
+            assert!(v.states.is_empty() && v.tables.paths.is_empty());
+            assert_eq!(v.header.backings.custody_count(), 3);
+            assert_eq!(v.header.backings.committed_pages(), 2);
+            assert_eq!(v.active_pages(), 2);
+            assert_eq!(v.receipts.completed().count(), 3);
+            EFFECTS.with(|e| assert!(e.borrow().reclaimed.is_empty()));
+            let call = linux_vm::Call::Munmap { address: last, length: 2 * PAGE as u64 };
+            // No sparse offsets remain, so the first real backing frame
+            // completes in the same turn as the no-work data/prune phase.
+            // The shared helper checks this Pending and every later turn.
+            assert_eq!(finish_unmap(&mut v, 4, call), 0);
+            assert_eq!(v.header.backings.custody_count(), 0);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 2));
+            v.retire(); backing_assert_empty(&v);
+        }
+
+        #[test]
         fn backing_linux_lease_rollback_and_receipt_replay_are_exact() {
             let mut v = backing_vm(Some(true), true);
             let file = backing_map(3, 0, 1, Protection::Read, false);

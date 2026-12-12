@@ -1486,7 +1486,7 @@ mod production {
             value
         }
 
-        // Drain only explicit data/table/phase progress, never arbitrary Busy.
+        // Drain only explicit data/table/backing/phase progress, never arbitrary Busy.
         // Every Pending retains the owner/key and original VA reservation.
         fn finish_unmap(v: &mut Vm, id: u64, call: linux_vm::Call) -> u64 {
             finish_unmap_before(v, 123, id, call)
@@ -1496,14 +1496,23 @@ mod production {
             let owner = v.owner_binding;
             let targets = v.execution.generations();
             let mut fence = None;
-            let turns = v.states.len() + v.tables.paths.len() + 2;
+            let turns = v.states.len() + v.tables.paths.len() + v.backings.custody_count() + 2;
             for _ in 0..turns {
                 let before = v.states.len();
                 let paths = v.tables.paths.len();
+                let backing = v.backings.custody_count();
+                let reclaimed = EFFECTS.with(|e| e.borrow().reclaimed.len());
                 let retired = v.pending_unmap.is_some_and(|pending| pending.data_retired);
                 let active = v.active_pages();
                 let receipts = v.used;
-                match v.linux_vm(SPACE, deadline, id, call).unwrap() {
+                let result = v.linux_vm(SPACE, deadline, id, call).unwrap();
+                let backing_progress = backing.checked_sub(v.backings.custody_count())
+                    .expect("unmap increased backing custody");
+                if backing_progress != 0 {
+                    assert!(EFFECTS.with(|e| e.borrow().reclaimed.len()) - reclaimed <= 1,
+                        "one unmap must not reclaim a second physical backing frame");
+                }
+                match result {
                     linux::Outcome::Complete(value) => return value,
                     linux::Outcome::Refused(error) => panic!("unmap refused: {error:?}"),
                     linux::Outcome::Pending => {
@@ -1511,9 +1520,20 @@ mod production {
                         let data_progress = before - v.states.len();
                         let path_progress = paths - v.tables.paths.len();
                         let phase_progress = !retired && pending.data_retired;
-                        assert!(matches!((data_progress, path_progress, phase_progress),
-                            (1, 0, false) | (0, 1, false) | (0, 0, true)),
-                            "Pending must finish one data row, one table path, or the prune phase");
+                        assert!(matches!((data_progress, path_progress, backing_progress, phase_progress),
+                            (1, 0, 0, false) | (0, 1, 0, false) | (0, 0, 0, true)
+                            | (0, 0, 1, false) | (0, 0, 1, true)),
+                            "Pending must finish one data row, one table path, one backing custody, or the prune phase");
+                        if backing_progress != 0 {
+                            assert!(pending.data_retired && pending.remaining.active_pages() == 0);
+                            assert!(pending.released_backing.is_some());
+                            assert!(v.regions.backing(pending.receipt.region).is_none(),
+                                "source cleanup cannot precede release of its mapping lease");
+                            if phase_progress {
+                                assert!(pending.offsets.iter().all(Option::is_none),
+                                    "only a no-data unmap can prune and release backing in one turn");
+                            }
+                        }
                         assert_eq!(pending.receipt.id, id);
                         assert!(pending.receipt.operation == Operation::Linux(call));
                         assert_eq!(*fence.get_or_insert(pending.fence), pending.fence);
@@ -1527,7 +1547,7 @@ mod production {
                     }
                 }
             }
-            panic!("unmap exceeded its finite data/table/phase continuation bound");
+            panic!("unmap exceeded its finite data/table/backing/phase continuation bound");
         }
 
         #[test]
