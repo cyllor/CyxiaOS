@@ -2,6 +2,21 @@ name: Native dynamic SDK
 
 on:
   workflow_dispatch:
+  push:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'kernel/**'
+      - 'crates/**'
+      - 'user/**'
+      - 'vendor/**'
+      - 'ports/chromium/**'
+      - 'tools/**'
+      - 'tests/host/**'
+      - '.github/workflows/native-dynamic-sdk.yml'
   pull_request:
     paths:
       - 'Cargo.toml'
@@ -31,15 +46,15 @@ env:
 
 jobs:
   dynamic-sdk:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-'))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - name: Bind the exact source and install pinned Rust
         run: |
@@ -276,7 +291,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: native-dynamic-sdk-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          name: native-dynamic-sdk-${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}-${{ github.run_attempt }}
           path: |
             artifacts/native-dynamic-sdk/
             !artifacts/native-dynamic-sdk/**/*.raw
