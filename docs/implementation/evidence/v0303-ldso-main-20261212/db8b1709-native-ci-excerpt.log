@@ -1,0 +1,13 @@
+2026-12-12T05:04:13.2358426Z   "status": "FAIL",
+2026-12-12T05:04:13.2359607Z   "guest_execution": false,
+2026-12-12T05:04:13.2389692Z   "source_commit": "db8b170900d6f90afffcdf01650f98c4e97c77f6",
+2026-12-12T05:04:13.2474370Z   "error": "unsigned-build failed; see retained command logs"
+2026-12-12T05:04:13.3662153Z Traceback (most recent call last):
+2026-12-12T05:04:13.3662525Z   File "<stdin>", line 3, in <module>
+2026-12-12T05:04:13.3662909Z   File "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_dynamic_sdk_ci.py", line 22, in <module>
+2026-12-12T05:04:13.3663531Z     from . import native_dynamic_sdk_fixture as fixture
+2026-12-12T05:04:13.3663945Z   File "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_dynamic_sdk_fixture.py", line 27, in <module>
+2026-12-12T05:04:13.3664404Z     from . import native_owner_runtime_fixture as native_owner
+2026-12-12T05:04:13.3664818Z   File "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_owner_runtime_fixture.py", line 17, in <module>
+2026-12-12T05:04:13.3665191Z     from elf64 import decode, require
+2026-12-12T05:04:13.3665434Z ModuleNotFoundError: No module named 'elf64'

@@ -77,6 +77,9 @@ jobs:
           cargo test --locked --offline -p cyxia-kernel-core \
             --features v0303-dynamic-runtime-trial --lib security::dynamic_runtime \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/authority-tests.log
+          python3 -B tools/cdcf_dpt.py prelink \
+            --target aarch64-unknown-none-softfloat --rustc "$(rustup which rustc)" \
+            --output artifacts/native-dynamic-sdk/tools/cdcf-prelink.bin
       - name: Authenticate the fixed SDK and real runtime closure
         run: |
           set -euo pipefail
@@ -166,7 +169,7 @@ jobs:
         if: failure()
         run: |
           set -euo pipefail
-          python3 -B - <<'PY'
+          PYTHONPATH=tools:. python3 -B - <<'PY'
           import json, os, sys
           from pathlib import Path
           from tools import native_dynamic_sdk_ci as ci
@@ -189,6 +192,9 @@ jobs:
                      'extended diagnostic source differs from the failed standard trial')
           sources = json.loads((trial / 'source-inputs.json').read_text())
           ci.require(ci.source_inputs() == sources, 'source changed after the standard trial')
+          qemu_source = Path(os.environ['RUNNER_TEMP']) / 'native-dynamic-sdk-qemu'
+          qemu_binary = qemu_source / 'build/qemu-system-aarch64'
+          ci.check_extended_inputs(receipt, kernel=trial / 'kernel.elf', qemu=qemu_binary)
           destination = root / 'extended-diagnostic'
           context = {'schema_version': 1, 'kind': 'EXTENDED_DIAGNOSTIC_CONTEXT',
                      'source_commit': expected, 'original_ci_status': original['status'],
@@ -199,9 +205,8 @@ jobs:
                      'purpose': 'Distinguish slow startup from a stalled real ld.so/libc closure'}
           context_file = root / 'extended-diagnostic-context.json'
           ci.build_ci.write_json(context_file, context)
-          qemu_source = Path(os.environ['RUNNER_TEMP']) / 'native-dynamic-sdk-qemu'
           command = [sys.executable, '-B', str(ci.DRIVER), 'diagnose',
-                     '--qemu', str(qemu_source / 'build/qemu-system-aarch64'),
+                     '--qemu', str(qemu_binary),
                      '--qemu-source', str(qemu_source), '--kernel', str(trial / 'kernel.elf'),
                      '--fixture', str(trial / 'fixture'), '--output', str(destination),
                      '--timeout', '360']
@@ -214,6 +219,12 @@ jobs:
           ci.require(ci.build_ci.digest(summary_file) == context['original_summary_sha256']
                      and ci.build_ci.digest(receipt_file) == context['original_run_sha256'],
                      'extended diagnosis must preserve the failed standard trial')
+          diagnostic_file = destination / 'run.json'
+          if diagnostic_file.is_file():
+              ci.check_extended_run(json.loads(diagnostic_file.read_text()), receipt)
+              context['diagnostic_run_sha256'] = ci.build_ci.digest(diagnostic_file)
+          else:
+              ci.require(context['returncode'] != 0, 'successful diagnostic omitted its receipt')
           ci.build_ci.write_json(context_file, context)
           print(json.dumps(context, indent=2))
           PY

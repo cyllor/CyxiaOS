@@ -87,6 +87,44 @@ def check_run(result, verified, *, workload, kernel_sha, qemu_sha, judge_sha, pr
     require(not result.get("terminal_failure"), "dynamic terminal failure cannot pass")
 
 
+def _check_extended_origin(original):
+    require(original.get("kind") == fixture.DynamicWorkload.run_kind
+            and original.get("status") == "FAIL" and original.get("timeout_seconds") == 120
+            and original.get("diagnostic_only") is not True and original.get("feature") == FEATURE,
+            "extended diagnosis requires the failed standard dynamic receipt")
+
+
+def check_extended_inputs(original, *, kernel, qemu):
+    """Bind on-disk binaries to the failed 120-second run before replay."""
+    _check_extended_origin(original)
+    for name, path in (("kernel", kernel), ("qemu", qemu)):
+        expected = original.get(name, {})
+        require(fixture.process_fixture.identity(path)
+                == {field: expected.get(field) for field in ("sha256", "bytes")},
+                "extended diagnostic binary differs from the standard run: " + name)
+
+
+def check_extended_run(result, original):
+    """Check replay identity and scope without granting standard CI authority."""
+    _check_extended_origin(original)
+    require(result.get("kind") == "NATIVE_DYNAMIC_SDK_EXTENDED_DIAGNOSTIC"
+            and result.get("diagnostic_only") is True
+            and result.get("qualifies_for_standard_ci") is False
+            and result.get("standard_timeout_seconds") == 120
+            and result.get("timeout_seconds") == 360,
+            "extended diagnostic receipt has the wrong scope or deadline")
+    for name, fields in (("kernel", ("sha256", "bytes")),
+                         ("qemu", ("sha256", "bytes", "version"))):
+        actual, expected = result.get(name, {}), original.get(name, {})
+        require(all(field in actual and field in expected and actual[field] == expected[field]
+                    for field in fields),
+                "extended diagnostic identity differs from the standard run: " + name)
+    for name in ("linux_package", "offline_config", "seed", "native_inputs",
+                 "task_service_supply", "workload_contract", "feature", "judge_sha256"):
+        require(name in result and name in original and result[name] == original[name],
+                "extended diagnostic input differs from the standard run: " + name)
+
+
 def stop_command_group(process):
     """Retire every child before a failed command's disk evidence is copied."""
     for signum in (signal.SIGTERM, signal.SIGKILL):

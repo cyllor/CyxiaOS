@@ -135,3 +135,42 @@ long media startup and to establish whether the real program can complete.
 
 The next source-bound native result, including a separate diagnostic if the
 standard run times out, must be recorded before claiming `main` completion.
+
+## Driver provenance follow-up
+
+Revision `db8b170900d6f90afffcdf01650f98c4e97c77f6` passed the foundation
+source/host job, but its local and Actions AArch64 builds correctly rejected
+the changed VirtIO sources against the old CDCF input digest. No guest ran in
+the local attempt. The build refusal is preserved with this evidence.
+
+The original `cdcf_dpt.packages()` and `digest()` logic was used to review the
+exact dependency closure. Only `src/block/batched.rs`, `src/lib.rs` and
+`src/queue.rs` changed among the 17 driver source files. Cargo manifests,
+dependencies and all 15 contracts sources stayed unchanged. The single policy
+field `packages.cyxia-driver-virtio.inputs_sha256` is refreshed from
+`6a0af1f3e570affc6df259384597458551a4939cfcc55d6db0c81dc0b7d43a45` to
+`3f41bc6c5fe75389303b3c396e3abbd16756778682c7ca6f0c0d25e9dd8ed961`.
+No verifier, source-mode, license, firmware or protection-domain rule changed.
+
+Twelve existing CDCF rejection tests and the full checkout's source-map
+consistency test pass. The original AArch64 prelink command now succeeds for
+the reviewed sources; it is also run before expensive SDK/QEMU preparation in
+the native workflow. A new exact-source full native build is still required.
+
+### Bind the extended replay and repair its workflow entry
+
+The same `db8b1709` Actions run also exposed a separate diagnostic-entry error:
+its inline Python imported the fixture as a package without placing `tools` on
+the module path. The step now explicitly supplies `PYTHONPATH=tools:.`.
+Executing the actual workflow body in an empty trial directory reproduces the
+old `elf64` import refusal, while the corrected body reaches the intended
+no-receipt skip. Neither invocation starts a guest.
+
+Before any eligible replay, the current signed kernel and QEMU binary must
+match the standard run's SHA-256 and byte counts. The completed diagnostic
+receipt must also preserve the QEMU version, runtime/package, offline config,
+seed, workload, resource supply, feature and judge identities. Binary paths and
+execution progress may differ; the original failed summary and run bytes must
+remain unchanged. The diagnostic scope is exactly the separately requested
+360 seconds and cannot qualify for standard CI. Twenty-two fixture/CI tests
+pass, including changed-binary, changed-input and invalid-scope rejection.

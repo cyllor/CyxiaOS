@@ -61,6 +61,34 @@
     "source-binding-host.log": {
       "bytes": 11398,
       "sha256": "8691a10b264d796c10d87d9aae88cab61f26e5f1f94038e595598eacac04d5f6"
+    },
+    "cdcf-binding-refresh.json": {
+      "bytes": 2577,
+      "sha256": "568974b18a5c8a6684346321cd95ee5ab11f5be952684da04f1752948dd153b4"
+    },
+    "cdcf-guard-tests.log": {
+      "bytes": 2213,
+      "sha256": "baf102db831db8294fae7c31b8460be799ddcc2135951c8d3601b1039bb3f5af"
+    },
+    "cdcf-full-source-closure.log": {
+      "bytes": 281,
+      "sha256": "46fda930c336b54cc668c960e00f59fa1fe60d71d6251de2d9d2263f6c3621e3"
+    },
+    "db8b1709-unsigned-build-refusal.log": {
+      "bytes": 3853,
+      "sha256": "d7a8b487585683b7de3cd0ae1f1de660f2aae0edfe6d6bd1bd9ece970cd51f6b"
+    },
+    "extended-identity-tests.log": {
+      "bytes": 4628,
+      "sha256": "d66eccd8835c5eceda5cfc4b7f12e58a09ac46d51b83a2170bb23618c16659e4"
+    },
+    "extended-workflow-entry.log": {
+      "bytes": 663,
+      "sha256": "a0d5c167c06c04ee38c39237e18302db2fbc60f29e2143e18d73a4d21870b7b1"
+    },
+    "db8b1709-native-ci-excerpt.log": {
+      "bytes": 1125,
+      "sha256": "5a806518e4d413fe46b6132bb2792d5d85da9be56edf3a4fa2c84bfeee2c5ecc"
     }
   }
 }
