@@ -137,9 +137,10 @@ pub(crate) mod block_budget_observation {
                 cell.store(0, Ordering::Relaxed);
             }
             put(0, MAGIC);
-            // Capacity retry checkpoints use explicit stages in v2; their
-            // variable count must not be decoded through v1's 13-point map.
-            put(1, 2);
+            // v3 retains v2's explicit stages and the outer wall brackets.
+            // Inner checkpoints have two CPU endpoints only. Their six
+            // reserved wall words stay cleared for this entire I/O scope.
+            put(1, 3);
             put(ACTIVE, 1);
             put(7, u64::MAX);
             put(29, timer::frequency());
@@ -199,7 +200,9 @@ pub(crate) mod block_budget_observation {
             if !owned || !writable() {
                 return false;
             }
-            let value = sample();
+            // Leave the real checkpoint's deadline and debit samples to
+            // the caller. Avoid four diagnostic wall reads per callback.
+            let cpu = timer::cpu_ticks();
             let sequence = begin_update();
             put(ORDINAL, get(ORDINAL).saturating_add(1));
             if get(PHASE) == Work::Poll as u64 * 2 {
@@ -213,11 +216,11 @@ pub(crate) mod block_budget_observation {
             if get(ORDINAL) == u64::MAX || get(POLL_ORDINAL) == u64::MAX {
                 flag(OBSERVATION_UNCERTAIN);
             }
-            if get(FLAGS) & PREVIOUS_VALID != 0 {
-                follows(PREVIOUS, value);
+            if get(FLAGS) & PREVIOUS_VALID != 0 && cpu < get(PREVIOUS + 1) {
+                flag(CLOCK_UNCERTAIN);
             }
             put(FLAGS, get(FLAGS) & !EXIT_VALID);
-            stamp(ENTRY, value);
+            put(ENTRY + 1, cpu);
             flag(ENTRY_VALID);
             end_update(sequence);
             true
@@ -226,21 +229,22 @@ pub(crate) mod block_budget_observation {
             if !observed || !writable() {
                 return;
             }
-            let value = sample();
+            let cpu = timer::cpu_ticks();
             let sequence = begin_update();
-            follows(ENTRY, value);
-            stamp(EXIT, value);
+            if cpu < get(ENTRY + 1) {
+                flag(CLOCK_UNCERTAIN);
+            }
+            put(EXIT + 1, cpu);
             flag(EXIT_VALID);
             if let Some(error) = error {
                 // Domain 1 is SecurityError, not a driver discriminant.
-                // These reads follow the refusal; they cannot enlarge or
-                // retrospectively become part of its settled CPU grant.
+                // This sample follows the refusal and cannot enlarge its grant.
                 put(27, 1);
                 put(28, error as u64);
                 put(ACTIVE, 0);
                 put(FROZEN, 1);
             } else {
-                stamp(PREVIOUS, value);
+                put(PREVIOUS + 1, cpu);
                 flag(PREVIOUS_VALID);
             }
             end_update(sequence);

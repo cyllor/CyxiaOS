@@ -50,6 +50,24 @@ OBSERVER_CASES = r'''
         timer::READS.store(0,Ordering::Relaxed);
     }
     fn snapshot() -> [u64;32] { std::array::from_fn(get) }
+    #[test] fn inner_samples_keep_both_cpu_endpoints_and_outer_wall_brackets() {
+        reset(); assert!(enter()); request(1,8); before(Work::Poll,u64::MAX);
+        let start=timer::READS.load(Ordering::Relaxed);
+        for _ in 0..15 {
+            let observed=checkpoint_enter(true);
+            checkpoint_exit(observed,None);
+        }
+        assert_eq!(timer::READS.load(Ordering::Relaxed)-start,30);
+        assert_eq!((get(1),get(ORDINAL),get(POLL_ORDINAL)),(3,15,15));
+        for at in [PREVIOUS, ENTRY, EXIT] {
+            assert_eq!((get(at),get(at+2)),(0,0));
+        }
+        assert_eq!(get(PREVIOUS+1),get(EXIT+1));
+        assert_eq!(get(EXIT+1)-get(ENTRY+1),5);
+        after(Work::Poll);
+        assert!(get(WORK_ENTRY+2)<get(WORK_EXIT));
+        assert!(get(WORK_ENTRY+1)<get(ENTRY+1) && get(EXIT+1)<get(WORK_EXIT+1));
+    }
     #[test] fn first_refusal_retains_prior_return_and_exact_inner_boundary() {
         reset(); assert_eq!(METADATA_BYTES,256); assert!(enter()); request(1,6176);
         let observed=checkpoint_enter(true); checkpoint_exit(observed,None);
@@ -222,6 +240,39 @@ def refusal_words():
 
 
 class BlockObservationDecodeTests(unittest.TestCase):
+    def test_v3_cpu_only_inner_intervals_never_fabricate_wall_times(self):
+        words = refusal_words()
+        words[1] = 3
+        words[9:12] = [34, 34, 29]
+        for at in (12, 15, 18):
+            words[at] = words[at + 2] = 0
+        decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+        self.assertEqual(decoded["poll_checkpoint_boundary"], "block_response_validated")
+        self.assertFalse(decoded["authoritative"])
+        for name, ns in (("work_since_previous_checkpoint", 40), ("checkpoint_callback", 10)):
+            interval = decoded["intervals"][name]
+            self.assertEqual(interval["cpu_ns"], ns)
+            self.assertFalse(interval["wall_observed"])
+            self.assertNotIn("wall_lower_ns", interval)
+            self.assertNotIn("wall_upper_ns", interval)
+        for at in (12, 14, 15, 17, 18, 20):
+            bad = words.copy()
+            bad[at] = 1
+            with self.assertRaises(ValueError):
+                fixture.decode_block_budget_observation(struct.pack("<32Q", *bad))
+        backwards = words.copy()
+        backwards[19] = backwards[16] - 1
+        decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *backwards))
+        self.assertTrue(decoded["clock_uncertain"])
+        self.assertNotIn("cpu_ns", decoded["intervals"]["checkpoint_callback"])
+        words[8:12] = [5, 31, 7, 0]
+        words[24:27] = [310, 90, 312]
+        words[30] |= 16
+        result = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+        outer = result["intervals"]["last_outer_operation"]
+        self.assertEqual((outer["cpu_ns"], outer["wall_lower_ns"], outer["wall_upper_ns"]),
+                         (78, 198, 202))
+
     def test_v2_retry_ordinals_decode_by_stage_including_second_capacity_check(self):
         # Seven retries at each capacity check can move the final response
         # boundary to ordinal 29. The old 1..13 map cannot describe this.
@@ -255,7 +306,7 @@ class BlockObservationDecodeTests(unittest.TestCase):
         legacy[9:12] = [20, 19, 12]
         decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *legacy))
         self.assertEqual(decoded["poll_checkpoint_boundary"], "block_capacity_rechecked")
-        for version, phase, stage, ordinal in ((3, 6, 33, 3), (1, 6, 33, 3),
+        for version, phase, stage, ordinal in ((4, 6, 33, 3), (3, 6, 33, 3), (1, 6, 33, 3),
                                                (1, 6, 18, 14), (2, 6, 33, 30),
                                                (2, 4, 32, 0), (2, 7, 35, 0)):
             words = refusal_words()

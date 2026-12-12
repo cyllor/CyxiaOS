@@ -32,6 +32,7 @@ const KIND_READ:u64=1;
 const PHASE_BEGIN:u64=1; const PHASE_DRAIN:u64=2; const PHASE_POLL:u64=3;
 const PHASE_ACK:u64=4; const PHASE_MISMATCH:u64=5;
 use std::sync::atomic::{AtomicBool,AtomicUsize,Ordering};
+use std::ops::Range;
 static SCANNING:AtomicBool=AtomicBool::new(false);
 static SCAN_CHECKS:AtomicUsize=AtomicUsize::new(0);
 #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SecurityError {Unknown,Budget,Invalid,Busy,Conflict}
@@ -44,14 +45,14 @@ struct Board;
 struct ScratchBlock {
  capacity:usize,sectors:u64,requests:Vec<Operation>,pending:[bool;8],returned:[bool;8],
  acks:Vec<Token>,drains:usize,polls:usize,stops:usize,fenced:bool,retained:bool,
- dirty:Option<(u64,usize)>,reverse:bool,fail_begin:usize,fail_drain:bool,fail_poll:usize,fail_ack:usize,
+ dirty:Option<(u64,usize)>,dirty_byte:u8,reverse:bool,fail_begin:usize,fail_drain:bool,fail_poll:usize,fail_ack:usize,
  corrupt:u8,last:Option<Completion>,
  scan_checks:Vec<usize>,
 }
 impl Default for ScratchBlock {
  fn default()->Self {Self{capacity:8,sectors:BLOCK_COUNT as u64*8,requests:Vec::new(),pending:[false;8],
   returned:[false;8],acks:Vec::new(),drains:0,polls:0,stops:0,fenced:false,retained:false,
-  dirty:None,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None,scan_checks:Vec::new()}}
+  dirty:None,dirty_byte:1,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None,scan_checks:Vec::new()}}
 }
 impl ScratchBlock {
  fn sectors(&self)->u64 {self.sectors}
@@ -59,7 +60,8 @@ impl ScratchBlock {
  fn is_quiescent(&self)->bool {!self.fenced&&!self.pending.iter().any(|v|*v)}
  fn begin(&mut self,op:Operation,_:&[u8;TRANSFER_BYTES],_:bool,_:bool,_:&Board)->Result<Token,DriverError> {
   assert!(self.pending.iter().filter(|v|**v).count()<self.capacity);
-  let token=Token(self.requests.len());self.requests.push(op);self.pending[token.0]=true;
+  let token=Token(self.requests.len()%8);assert!(!self.pending[token.0]);
+  self.requests.push(op);self.pending[token.0]=true;self.returned[token.0]=false;
   // Ambiguous publication keeps its driver-owned token even when begin fails.
   if self.fail_begin==self.requests.len() {Err(DriverError::Response)} else {Ok(token)}
  }
@@ -73,10 +75,12 @@ impl ScratchBlock {
   checkpoint().map_err(PollError::Checkpoint)?;self.polls+=1;
   if self.fail_poll==self.polls {return Err(PollError::Driver(DriverError::Response));}
   if self.corrupt==3&&self.polls==2 {return Ok(self.last);}
-  let choices=(0..self.requests.len()).filter(|i|self.pending[*i]&&!self.returned[*i]).collect::<Vec<_>>();
+  let choices=(0..8).filter(|i|self.pending[*i]&&!self.returned[*i]).collect::<Vec<_>>();
   let i=if self.reverse {*choices.last().unwrap()} else {choices[0]};
-  self.returned[i]=true;let op=self.requests[i];out.fill(0);
-  if let Some((sector,offset))=self.dirty {if op==Operation::Read(sector) {out[offset]=1;}}
+  self.returned[i]=true;
+  let last=self.requests.len()-1;
+  let op=self.requests[last-(last-i)%8];out.fill(0);
+  if let Some((sector,offset))=self.dirty {if op==Operation::Read(sector) {out[offset]=self.dirty_byte;}}
   let mut c=Completion{token:Token(i),operation:op,latency_ns:1};
   if self.corrupt==1 {c.token=Token(999);}
   if self.corrupt==2 {c.operation=Operation::Write(0);}
@@ -96,10 +100,13 @@ fn observe(_:u64,_:u64,_:u64) {SCAN_CHECKS.store(0,Ordering::Relaxed);SCANNING.s
 fn record(_:u64,_:u64,_:u64,_:u64)->SecurityError {SecurityError::Unknown}
 fn driver(_:u64,_:u64,_:u64)->impl FnOnce(DriverError)->SecurityError { |_|SecurityError::Unknown }
 struct Disk<'a> {device:&'a mut ScratchBlock,checkpoint:Option<&'a mut dyn FnMut()->Result<(),SecurityError>>,reads:u64}
+trait EpochBlockIo {
+ fn check_zero_blocks(&mut self,first:u32,blocks:usize)->Result<(),SecurityError>;
+}
 impl Disk<'_> {
  fn read(&mut self,block:u32,out:&mut [u8;BLOCK_BYTES])->Result<(),SecurityError> {
   self.reads+=1;out.fill(0);
-  if let Some((sector,offset))=self.device.dirty {if sector/8==block as u64 {out[(sector%8) as usize*512+offset]=1;}}
+  if let Some((sector,offset))=self.device.dirty {if sector/8==block as u64 {out[(sector%8) as usize*512+offset]=self.device.dirty_byte;}}
   Ok(())
  }
 }
@@ -137,11 +144,28 @@ fn scan_meter(refuse:usize)->Result<(),SecurityError> {
     let result=drive_metered(&mut d,&mut ||scan_meter(completed_slices+1),|d,checkpoint|
        read_zero_batch(d,64,4,&mut nonzero,&mut count,checkpoint));
     assert_eq!(result,Err(SecurityError::Budget),"unmetered slice {completed_slices}");
-    assert_eq!(nonzero,u8::from(dirty<completed_slices*256),"wrong scanned prefix at boundary {completed_slices}");
+    assert_eq!(nonzero!=0,dirty<completed_slices*256,"wrong scanned prefix at boundary {completed_slices}");
     assert!(d.fenced&&d.retained);assert_eq!(d.stops,0);
     assert!(d.returned[0]&&d.pending[0]);assert!(d.acks.is_empty());
     assert_eq!(d.pending.iter().filter(|v|**v).count(),8);assert_eq!(count,0);
    }
+ }
+}
+#[test] fn word_scan_keeps_every_bit_across_slice_and_completion_boundaries() {
+ // The last word of each slice is followed by another grant or the pre-ACK checkpoint.
+ for slice in 0..TRANSFER_BYTES/256 {
+  for lane in 0..8 {
+   for bit in 0..8 {
+    let offset=(slice+1)*256-8+lane;
+    let mut d=ScratchBlock{dirty:Some((64,offset)),dirty_byte:1<<bit,..ScratchBlock::default()};
+    let mut count=0;let mut nonzero=0;
+    drive_metered(&mut d,&mut ||Ok(()),|d,checkpoint|
+       read_zero_batch(d,64,4,&mut nonzero,&mut count,checkpoint)).unwrap();
+    let mut word=[0;8];word[lane]=1<<bit;
+    assert_eq!(u64::from(nonzero),u64::from_ne_bytes(word),"slice {slice} lane {lane} bit {bit}");
+    assert_eq!((d.acks.len(),count),(8,4));
+   }
+  }
  }
 }
 #[test] fn four_blocks_use_eight_existing_slots_and_one_metered_explicit_drain() {
@@ -222,6 +246,22 @@ fn scan_meter(refuse:usize)->Result<(),SecurityError> {
  assert_eq!(disk.check_zero_blocks(8,4),Err(SecurityError::Unknown));
  assert_eq!(disk.reads,9);assert!(disk.device.pending.iter().any(|v|*v));
 }
+#[test] fn cold_owner_redo_tail_reuses_slots_and_rejects_a_dirty_final_bit() {
+ // Match the fresh resident boot pair's tail, including its short final batch.
+ for dirty in [None,Some((4098*8-4,TRANSFER_BYTES-1))] {
+  let mut d=ScratchBlock{dirty,dirty_byte:0x80,reverse:true,..ScratchBlock::default()};
+  SCANNING.store(false,Ordering::Relaxed);
+  let mut meter=||scan_meter(usize::MAX);
+  let mut disk=Disk{device:&mut d,checkpoint:Some(&mut meter),reads:0};
+  let expected=if dirty.is_some(){Err(SecurityError::Conflict)}else{Ok(())};
+  assert_eq!(require_zero_blocks(&mut disk,8..4098),expected);
+  assert_eq!(disk.reads,4090);
+  assert_eq!((d.drains,d.acks.len(),d.stops),(1023,8180,0));
+  assert!(d.is_quiescent());
+  assert!(d.requests.iter().copied().eq((8*8..4098*8).step_by(4).map(Operation::Read)));
+  assert!(d.scan_checks.iter().copied().eq(std::iter::repeat_n(9,8180)));
+ }
+}
 '''
 
 
@@ -231,7 +271,9 @@ class ScratchZeroBatchTests(unittest.TestCase):
         actual = "\n".join(function(source, name) for name in
                            ("check_zero_blocks_metered", "read_zero_batch", "drive_metered"))
         media = (ROOT / "kernel/src/arch/aarch64/production/media_staging.rs").read_text()
-        disk = "impl Disk<'_> {" + function(item(media, "impl EpochBlockIo for Disk<'_> {"), "check_zero_blocks") + "}"
+        disk = "impl EpochBlockIo for Disk<'_> {" + function(item(media, "impl EpochBlockIo for Disk<'_> {"), "check_zero_blocks") + "}"
+        volume = (ROOT / "kernel/src/arch/aarch64/production/media_staging/volume.rs").read_text()
+        disk += function(volume, "require_zero_blocks")
         with tempfile.TemporaryDirectory(prefix="cyx-zero-batch-") as temporary:
             directory = Path(temporary)
             program, binary = directory / "batch.rs", directory / "batch"

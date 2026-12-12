@@ -293,9 +293,14 @@ def decode_block_budget_observation(raw):
     if not any(words):
         return result
     row = dict(zip(BLOCK_BUDGET_OBSERVATION_FIELDS, words, strict=True))
-    require(row["magic"] == BLOCK_BUDGET_OBSERVATION_MAGIC and row["version"] in (1, 2),
+    require(row["magic"] == BLOCK_BUDGET_OBSERVATION_MAGIC and row["version"] in (1, 2, 3),
             "unsupported block budget observation header")
-    variable_capacity_checks = row["version"] == 2
+    variable_capacity_checks = row["version"] >= 2
+    cpu_only_callbacks = row["version"] == 3
+    if cpu_only_callbacks:
+        require(not any(words[i] for i in (12, 14, 15, 17, 18, 20)),
+                "unexpected inner wall samples in v3 block budget observation")
+        result["clock_scope"] = "per-vCPU callback endpoints, outer operations also bracketed by wall ticks"
     poll_stages = (*range(11, 21), *range(32, 36)) if variable_capacity_checks else tuple(range(11, 21))
     max_poll_checkpoints = 29 if variable_capacity_checks else 13
     require(row["sequence_begin"] == row["sequence_end"] and row["sequence_begin"] % 2 == 0,
@@ -382,6 +387,9 @@ def decode_block_budget_observation(raw):
         if uncertain:
             result["clock_uncertain"] = True
             return {"observed": True, "clock_uncertain": True}
+        if cpu_only_callbacks and start != "work_entry":
+            return {"observed": True, "clock_uncertain": False,
+                    "cpu_ns": b[1] - a[1], "wall_observed": False}
         frequency = row["wall_frequency"]
         return {"observed": True, "clock_uncertain": False, "cpu_ns": b[1] - a[1],
                 "wall_lower_ns": (b[0] - a[2]) * 1_000_000_000 // frequency,

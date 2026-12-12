@@ -1333,7 +1333,7 @@ fn retire(
     // Capture entry before FILE/root/scheduler cleanup. Earlier classified
     // termination records win; this fallback cannot turn retirement into PASS.
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
-    if slot == file_owner::CPU {
+    if file_worker_observation::observes(slot) {
         file_worker_observation::record(
             slot, file_worker_observation::Origin::RetireFallback, None,
             task.generation, EPOCH.load(Ordering::Acquire), now_ns(), task,
@@ -1603,7 +1603,7 @@ pub(crate) fn worker(slot: usize) -> ! {
             epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
         );
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
-        if slot == file_owner::CPU {
+        if file_worker_observation::observes(slot) {
             file_worker_observation::record(
                 slot, file_worker_observation::Origin::AfterTakeEpoch, None,
                 epoch, observed_epoch, now_ns(), thread, None, layout(epoch), None,
@@ -1636,7 +1636,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                 epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
             );
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
-            if slot == file_owner::CPU {
+            if file_worker_observation::observes(slot) {
                 file_worker_observation::record(
                     slot, file_worker_observation::Origin::LoopEpoch, None,
                     epoch, observed_epoch, now_ns(), thread, None, layout(epoch), None,
@@ -1660,8 +1660,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         task_services::parallel::wake(epoch);
         #[cfg(cyxia_file_owner_package)]
         file_owner::wake(slot, epoch);
-        let start_ns = now_ns();
         if let Some(wake_ns) = sleeping_until {
+            let start_ns = now_ns();
             if start_ns < wake_ns {
                 #[cfg(cyxia_resident_net)]
                 let network_ready = network_worker::running_on(slot, epoch);
@@ -1701,7 +1701,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                 epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
             );
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
-            if slot == file_owner::CPU {
+            if file_worker_observation::observes(slot) {
                 file_worker_observation::record(
                     slot, file_worker_observation::Origin::AfterPermitEpoch, None,
                     epoch, observed_epoch, now_ns(), thread, None, layout(epoch), None,
@@ -1770,7 +1770,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                     epoch, EPOCH.load(Ordering::Acquire), operation_now_ns, thread, rejected_sequence,
                     placement, Some(scheduler),
                 );
-                if slot == file_owner::CPU {
+                if file_worker_observation::observes(slot) {
                     let origin = if rejected_dispatch.is_some() {
                         file_worker_observation::Origin::UnstartedCancelFailed
                     } else {
@@ -2077,7 +2077,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                     epoch, EPOCH.load(Ordering::Acquire), finished_ns, thread,
                     dispatch.sequence, placement, Some(scheduler),
                 );
-                if slot == file_owner::CPU {
+                if file_worker_observation::observes(slot) {
                     file_worker_observation::record(
                         slot, file_worker_observation::Origin::SettlementFailed, Some(error),
                         epoch, EPOCH.load(Ordering::Acquire), finished_ns, thread,
@@ -2146,7 +2146,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                 continue;
             }
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
-            if slot == file_owner::CPU {
+            if file_worker_observation::observes(slot) {
                 let origin = if failed {
                     file_worker_observation::Origin::BaseFaulted
                 } else {

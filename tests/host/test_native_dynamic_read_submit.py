@@ -1,9 +1,9 @@
 """Exercise real page staging, Source, FILE poll/authentication and cancellation.
 
 Boot registration and signature qualification are host fixtures. The CPU3
-owner is an explicit receipt-publication seam: these tests prove CPU2 consumes
-one published reply and submits one successor, not actual owner completion,
-native dispatch timing or Guest ld.so/main execution.
+owner is an explicit receipt-publication seam. Exercise one submission per
+file mmap page and the boot loader's bounded 256-byte successor path. CPU3
+completion and native dispatch timing are outside this harness.
 """
 import json
 import os
@@ -29,7 +29,8 @@ def source(directory, historical=False):
     lease.write_text((BUSINESS / "file_owner/execution_lease.rs").read_text()
                      .replace("pub(super)", "pub"))
     source_items = "\n".join(rust_item(dynamic, item) for item in (
-        "struct Source<'a>", "impl paged::AsyncSource for Source<'_>", "fn file_errno"))
+        "struct Source<'a>", "impl paged::AsyncSource for Source<'_>",
+        "impl paged::AsyncPageSource for Source<'_>", "fn file_errno"))
     optimized = "impl Source<'_>" in dynamic
     if optimized:
         source_items += "\n" + rust_item(dynamic, "impl Source<'_>")
@@ -39,18 +40,21 @@ def source(directory, historical=False):
     boot_poll = boot[boot.index("let mut source = Source"):]
     boot_poll = boot_poll[:boot_poll.index("                file::check_execution_object(")]
     if historical:
-        # Exact former single-poll call, retaining the current Source, actual
-        # page continuation and both production call-site branches.
+        # Exact former single-poll call for the boot page continuation.
         call = r"source\s*\.poll_page\(self\.dynamic\.page\.as_mut\(\)\.unwrap\(\)\)"
         old = "self.dynamic.page.as_mut().unwrap().poll_step(&mut source)"
-        map_poll, boot_poll = re.sub(call, old, map_poll), re.sub(call, old, boot_poll)
+        boot_poll = re.sub(call, old, boot_poll)
+        # The preceding mmap route submitted each 256-byte READ from CPU2.
+        page = r"self\s*\.dynamic\s*\.page\s*\.as_mut\(\)\s*\.unwrap\(\)\s*\.poll_file_page\(&mut source\)"
+        map_poll = re.sub(page, "source.poll_page(self.dynamic.page.as_mut().unwrap())", map_poll)
     bridge_items = "\n".join("#[derive(Clone,Copy,Eq,PartialEq)] " + rust_item(bridge, item)
                               for item in ("struct Caller", "struct Registration", "enum Command"))
     bridge_items += "\n" + "\n".join(rust_item(bridge, item) for item in (
         "enum Reply", "struct Mail", "enum DrainAction", "fn lease_errno", "fn registration",
-        "fn caller", "fn poll(", "fn drain_completed",
+        "fn caller", "fn poll(", "fn drain_completed", "fn valid_page",
         "pub(in super::super::super) fn check_execution_object",
         "pub(in super::super::super) fn poll_read_execution",
+        "pub(in super::super::super) fn poll_read_execution_page",
         "pub(in super::super::super) fn poll_drain_execution_after_vm_retirement"))
     bridge_items = bridge_items.replace("pub(in super::super::super)", "pub")
     proof_items = "\n".join("#[derive(Clone,Copy,Eq,PartialEq)] " + rust_item(proof, item)
@@ -115,10 +119,13 @@ class NativeDynamicReadSubmitTests(unittest.TestCase):
 
     def test_historical_empty_mailbox_control(self):
         result = execute(self.libs, historical=True,
-                         selected=("first_receipt_submits_only_the_next_chunk",))
+                         selected=("first_receipt_submits_only_the_next_chunk",
+                                   "mapped_file_submits_whole_page_once"))
         self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
         self.assertIn("receipt consumption left a submit-only CPU2 turn", result.stdout + result.stderr)
+        self.assertIn("mmap page still uses per-chunk CPU2 handoffs", result.stdout + result.stderr)
         print("historical RED: consumed first 256 B but left mailbox EMPTY")
+        print("historical RED: file mmap submitted just 256 B from CPU2")
 
 
 HARNESS = r'''
@@ -156,6 +163,7 @@ static LIVE_VIEW:AtomicU8=AtomicU8::new(1);static FILE_BOOT_EPOCH:AtomicU64=Atom
 pub static FILE_SERVICE_GENERATION:AtomicU64=AtomicU64::new(4);
 static mut REGISTRATION:MaybeUninit<Registration>=MaybeUninit::uninit();
 static mut MAILBOX:MaybeUninit<Mail>=MaybeUninit::uninit();
+const BLOCK:usize=4096;static mut PAGE_STAGING:[u8;BLOCK]=[0;BLOCK];
 fn live_epoch()->u64{9}
 // ACTUAL_BRIDGE
 pub fn fixture(data:&[u8])->(Leases,ExecutableToken,VerifiedRuntimeObject,Space){
@@ -182,7 +190,14 @@ pub fn fixture(data:&[u8])->(Leases,ExecutableToken,VerifiedRuntimeObject,Space)
 pub fn phase()->u8{PHASE.load(Ordering::Acquire)}
 pub fn queued()->(u64,usize){assert_eq!(phase(),QUEUED);
  let mail=unsafe{(*addr_of_mut!(MAILBOX)).assume_init_ref()};
- match mail.command{Command::Read(_,offset,len)=>(offset,len),_=>panic!("not READ")}}
+ match mail.command{Command::Read(_,offset,len)|Command::Page(_,offset,len)=>(offset,len),_=>panic!("not READ")}}
+pub fn page_reply(data:&[u8],short:bool){
+ let(offset,len)=queued();let mail=unsafe{(*addr_of_mut!(MAILBOX)).assume_init_mut()};
+ assert!(matches!(mail.command,Command::Page(..)));
+ let page=unsafe{&mut *addr_of_mut!(PAGE_STAGING)};page.fill(0xcc);
+ page[..len].copy_from_slice(&data[offset as usize..offset as usize+len]);
+ mail.reply=Some(Ok(Reply::Page(len-usize::from(short))));PHASE.store(READY,Ordering::Release);
+}
 // Explicit CPU3 boundary seam: no reply is published until the fixture has
 // supplied all three prerequisites. Native receipt machinery is tested by
 // test_file_execution_open; it is not reimplemented or claimed here.
@@ -214,7 +229,7 @@ impl Group<'_>{
   Ok(true)
  }
 }
-fn step(page:&mut OwnedPageRead,space:Space,object:VerifiedRuntimeObject,token:&file::ExecutableToken)
+fn map_step(page:&mut OwnedPageRead,space:Space,object:VerifiedRuntimeObject,token:&file::ExecutableToken)
  ->Result<Option<()>,i64>{
  let mut group=Group{dynamic:DynamicPage{page:Some(page),tokens:[Some(token)]}};
  group.map_page(space,object)
@@ -224,10 +239,59 @@ fn boot_step(page:&mut OwnedPageRead,space:Space,object:VerifiedRuntimeObject,to
  let mut group=Group{dynamic:DynamicPage{page:Some(page),tokens:[Some(token)]}};
  group.boot_page(space,object)
 }
+// The loader still uses the per-chunk route exercised by the original suite.
+fn step(page:&mut OwnedPageRead,space:Space,object:VerifiedRuntimeObject,token:&file::ExecutableToken)
+ ->Result<Option<()>,i64>{boot_step(page,space,object,token).map(|ready|ready.then_some(()))}
 fn bytes(len:usize)->Vec<u8>{(0..len).map(|i|((i*31+i/256)%251)as u8).collect()}
 fn page(object:VerifiedRuntimeObject)->OwnedPageRead{
  OwnedPageRead::new_file(paged::Identity{digest:object.object_digest(),generation:1,bytes:object.object_bytes()},
   object.window().start,0,executable::Permissions{read:true,write:false,execute:true}).unwrap()
+}
+#[test]fn mapped_file_submits_whole_page_once(){
+ let data=bytes(4096);let(_leases,token,object,space)=file::fixture(&data);let mut p=page(object);
+ assert!(map_step(&mut p,space,object,&token).unwrap().is_none());
+ assert_eq!(file::queued(),(0,4096),"mmap page still uses per-chunk CPU2 handoffs");
+ file::page_reply(&data,false);
+ assert!(map_step(&mut p,space,object,&token).unwrap().is_some());
+ assert_eq!(p.prepared_bytes().unwrap().as_slice(),data);
+ for _ in 0..3{assert!(map_step(&mut p,space,object,&token).unwrap().is_some());}
+ assert_eq!(READS.load(Ordering::Acquire),16);assert_eq!(file::phase(),0);
+}
+#[test]fn mapped_eof_keeps_exact_bounds_and_zero_tail(){
+ for len in [1usize,255,256,257,530,4095,4096]{
+  let data=bytes(4096+len);let(_leases,token,object,space)=file::fixture(&data);
+  let mut p=OwnedPageRead::new_file(paged::Identity{digest:object.object_digest(),generation:1,bytes:object.object_bytes()},
+    object.window().start,4096,executable::Permissions{read:true,write:false,execute:true}).unwrap();
+  for _ in 0..3{assert!(map_step(&mut p,space,object,&token).unwrap().is_none());
+   assert!(p.prepared_bytes().is_none());assert_eq!(file::queued(),(4096,len));assert_eq!(READS.load(Ordering::Acquire),0);}
+  file::page_reply(&data,false);assert!(map_step(&mut p,space,object,&token).unwrap().is_some());
+  let prepared=p.prepared_bytes().unwrap();assert_eq!(&prepared[..len],&data[4096..]);
+  assert!(prepared[len..].iter().all(|b|*b==0));assert_eq!(READS.load(Ordering::Acquire),len.div_ceil(256)as u64);
+  assert_eq!(file::phase(),0);}
+}
+#[test]fn short_mapped_reply_is_terminal_and_never_published(){
+ let data=bytes(4096);let(_leases,token,object,space)=file::fixture(&data);let mut p=page(object);
+ map_step(&mut p,space,object,&token).unwrap();file::page_reply(&data,true);
+ for _ in 0..2{assert!(map_step(&mut p,space,object,&token).is_err());
+  assert!(p.prepared_bytes().is_none());assert_eq!(file::phase(),0);assert_eq!(READS.load(Ordering::Acquire),0);}
+}
+#[test]fn stale_mapped_reply_remains_owned_until_drain(){
+ for variant in 0..4{let data=bytes(4096);let(_leases,token,mut object,space)=file::fixture(&data);let mut p=page(object);
+  map_step(&mut p,space,object,&token).unwrap();file::page_reply(&data,false);
+  match variant{0=>file::FILE_SERVICE_GENERATION.store(5,Ordering::Release),1=>object.generation+=1,
+   2=>object.digest[0]^=1,_=>object.offset+=4096}
+  assert!(map_step(&mut p,space,object,&token).is_err());assert_eq!(file::phase(),2);
+  assert!(p.prepared_bytes().is_none());assert_eq!(READS.load(Ordering::Acquire),0);
+  assert!(file::poll_drain_execution_after_vm_retirement(7,space.actor,space.root(),space.asid).unwrap());
+  assert_eq!(file::phase(),0);}
+}
+#[test]fn abandoned_mapped_page_stays_owned_until_reply(){
+ let data=bytes(4096);let(_leases,token,object,space)=file::fixture(&data);let mut p=page(object);
+ map_step(&mut p,space,object,&token).unwrap();drop(p);
+ assert!(!file::poll_drain_execution_after_vm_retirement(7,space.actor,space.root(),space.asid).unwrap());
+ assert!(file::cancelled());assert_eq!(file::queued(),(0,4096));file::page_reply(&data,false);
+ assert!(file::poll_drain_execution_after_vm_retirement(7,space.actor,space.root(),space.asid).unwrap());
+ assert_eq!(file::phase(),0);assert_eq!(READS.load(Ordering::Acquire),0);
 }
 #[test]fn first_receipt_submits_only_the_next_chunk(){
  let data=bytes(4096);let(_leases,token,object,space)=file::fixture(&data);let mut p=page(object);

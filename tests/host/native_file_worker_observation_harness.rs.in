@@ -25,7 +25,7 @@ fn native_dispatch(scheduler:&mut Scheduler,now:u64,next_now:u64,exit_margin:u64
  ;operation(scheduler)
 }
 fn native_settle(scheduler:&mut Scheduler,dispatch:Dispatch,cost:u64,finished:u64)->(Result<(),Error>,u64,u64){
- let slot=3;let epoch=7;let thread=key(259);let placement=placement();let started=0;
+ let slot=usize::from(dispatch.cpu);let epoch=7;let thread=key(256+slot as u64);let placement=placement();let started=0;
  let index=slot-1;let context=&context();let next=RunState::Runnable;let entered=true;let failed=false;
  let linux_setup_ns=100;let linux_before_settle_ns=200;let wall=1_499_900;let exit_margin=500_000;
  let turn_path=if dispatch.thread==thread{file_worker_observation::TurnPath::Timer}
@@ -70,6 +70,34 @@ fn epoch_record(origin:u64){
   _=>panic!("bad epoch origin"),
  }
 }
+#[test]fn cpu1_first_settlement_survives_fallback_and_cpu3_claim(){
+ reset();cpu::SLOT.store(1,Ordering::Release);
+ let mut s=Scheduler::new();let group=key(0x3000);s.register_group(group).unwrap();
+ s.admit(ThreadSpec{key:key(257),group,cpu:1,allowed_mask:2,minimum_ns:0,
+  budget_ns:20_000_000},placement(),1).unwrap();
+ let dispatch=s.dispatch_with_window_headroom(1,placement(),100,2_000_000,5_000_000).unwrap().unwrap();
+ let cost=dispatch.reserved_ns+1;let finished=3_000_100;
+ assert_eq!(native_settle(&mut s,dispatch,cost,finished),(Err(Error::Budget),cost,finished));
+ let first=file_worker_observation::test_cpu1_snapshot();
+ assert_eq!(first[0],2,"missing CPU1 settlement record");
+ assert_eq!(&first[1..8],&[0x4359_5831_574f_4231,2,5,Error::Budget as u64,1,7,7]);
+ assert_eq!(&first[9..16],&[257,7,257,7,dispatch.sequence,dispatch.reserved_ns,cost]);
+ assert_eq!(&first[19..24],&[0,finished,2,0,15]);assert_eq!(&first[27..30],&[0x56000000,0x11220000,0x2040]);
+ assert_eq!(&first[32..],&[100,200,5,1_499_900,500_000]);assert_eq!(s.cpu_spent_ns(1),Ok(cost));
+ assert_eq!(snapshot(),[0;37]);println!("CPU1_WRITER_RECORD={first:?}");
+ let _=std::panic::catch_unwind(||retire(1,key(257),core::ptr::null_mut(),&mut context()));
+ cpu::SLOT.store(3,Ordering::Release);epoch_record(2);assert_eq!(snapshot()[0],2);
+ assert_eq!(file_worker_observation::test_cpu1_snapshot(),first);
+}
+#[test]fn cpu1_only_accepts_its_own_fallback(){
+ reset();let _=std::panic::catch_unwind(||retire(1,key(257),core::ptr::null_mut(),&mut context()));
+ assert_eq!(file_worker_observation::test_cpu1_snapshot(),[0;37]);
+ cpu::SLOT.store(1,Ordering::Release);
+ let _=std::panic::catch_unwind(||retire(1,key(257),core::ptr::null_mut(),&mut context()));
+ let first=file_worker_observation::test_cpu1_snapshot();
+ assert_eq!(first[0],2);assert_eq!(first[3],10);assert_eq!(first[5],1);assert_eq!(first[13],0);
+ assert_eq!(&first[32..],&[NONE;5]);assert_eq!(snapshot(),[0;37]);
+}
 #[test]fn cpu3_epoch_paths_are_distinct_and_do_not_claim_scheduler(){
  for origin in 1..=3{
   reset();epoch_record(origin);let r=snapshot();
@@ -89,7 +117,11 @@ fn epoch_record(origin:u64){
  reset();file_worker_observation::record(2,file_worker_observation::Origin::LoopEpoch,None,
   7,8,10,key(258),None,placement(),None,None,0);
  assert_eq!(snapshot(),[0;37],"wrong CPU claimed the CPU3 record");
- cpu::SLOT.store(2,Ordering::Release);epoch_record(2);assert_eq!(snapshot(),[0;37]);
+ cpu::SLOT.store(2,Ordering::Release);epoch_record(2);
+ assert_eq!(snapshot(),[0;37],"wrong CPU claimed the CPU3 record");
+ file_worker_observation::record(2,file_worker_observation::Origin::LoopEpoch,None,
+  7,8,10,key(258),None,placement(),None,None,0);
+ assert_eq!(snapshot(),[0;37]);assert_eq!(file_worker_observation::test_cpu1_snapshot(),[0;37]);
  cpu::SLOT.store(3,Ordering::Release);file_worker_observation::test_claim_without_publish();
  epoch_record(2);assert_eq!(snapshot()[0],1);assert_eq!(&snapshot()[1..],&[0;36]);
 }
@@ -97,7 +129,7 @@ fn epoch_record(origin:u64){
  reset();let s=Scheduler::new();
  file_worker_observation::record(3,file_worker_observation::Origin::DispatchRejected,Some(Error::Format),
   7,7,10,key(259),None,placement(),Some(&s),None,0);
- assert_eq!(snapshot()[4],0);assert_eq!(file_worker_observation::METADATA_BYTES,296);
+ assert_eq!(snapshot()[4],0);assert_eq!(file_worker_observation::METADATA_BYTES,592);
  assert_eq!(&snapshot()[1..3],&[0x4359_5846_574f_4231,2]);
  assert_eq!(&snapshot()[32..],&[NONE;5]);
  assert_eq!(s.stats().dispatches,0);assert_eq!(s.quarantine_mask(),0);
@@ -165,6 +197,48 @@ fn epoch_record(origin:u64){
  let r=snapshot();assert_eq!(r[3],10);assert_eq!(r[4],NONE);assert_eq!(r[13],0);
  assert_eq!(&r[19..23],&[NONE;4]);assert_eq!(&r[24..27],&[NONE;3]);
  assert_eq!(&r[32..],&[NONE;5]);
+}
+
+// Count calls around the actual pre-admission wake branch, outside the
+// metered dispatch. Supply wall time and FILE readiness independently.
+mod wake_probe {
+use super::*;
+const POLL_NS:u64=2_000_000;
+const BUSINESS_FAULT:u64=1;
+static SAMPLES:AtomicU64=AtomicU64::new(0);
+static WAKES:AtomicU64=AtomicU64::new(0);
+static SLEPT:AtomicU64=AtomicU64::new(0);
+static OWNER:AtomicU64=AtomicU64::new(0);
+fn now_ns()->u64{100+SAMPLES.fetch_add(1,Ordering::Relaxed)}
+fn sleep_until(until:u64){SLEPT.store(until,Ordering::Relaxed)}
+fn fatal(_:u64)->!{panic!("unexpected fault")}
+fn poll_later(){panic!("unexpected retry")}
+fn try_scheduler(f:impl FnOnce(&mut Scheduler)->Result<(),Error>)->Option<Result<(),Error>>{
+ let mut s=scheduler(key(259),20_000_000);let result=f(&mut s);
+ assert_eq!(s.last_now_ns(),101);Some(result)
+}
+mod file_owner {
+ use super::*;
+ pub fn wake(slot:usize,epoch:u64){assert_eq!((slot,epoch),(3,7));WAKES.fetch_add(1,Ordering::Relaxed);}
+ pub fn thread(_:usize,_:u64)->Option<ObjectKey>{(OWNER.load(Ordering::Relaxed)!=0).then_some(key(12))}
+}
+fn probe(mut sleeping_until:Option<u64>,owner:bool)->(u64,u64,bool,Option<u64>){
+ for counter in [&SAMPLES,&WAKES,&SLEPT]{counter.store(0,Ordering::Relaxed);}
+ OWNER.store(u64::from(owner),Ordering::Relaxed);
+ let slot=3;let epoch=7;let thread=key(259);let mut proceeds=false;
+ for _ in 0..1{
+  // ACTUAL_WAKE
+  proceeds=true;
+ }
+ assert_eq!(WAKES.load(Ordering::Relaxed),1,"FILE wake skipped");
+ (SAMPLES.load(Ordering::Relaxed),SLEPT.load(Ordering::Relaxed),proceeds,sleeping_until)
+}
+#[test]fn cpu3_yield_needs_no_sleep_clock_and_keeps_file_wake(){
+ for owner in [false,true]{assert_eq!(probe(None,owner),(0,0,true,None),"unused sleep clock read");}
+ assert_eq!(probe(Some(120),false),(1,120,false,Some(120)));
+ assert_eq!(probe(Some(120),true),(1,0,true,Some(120)));
+ assert_eq!(probe(Some(100),false),(2,0,true,None));
+}
 }
 
 mod sampled_turn {

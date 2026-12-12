@@ -1,4 +1,4 @@
-//! Optional first CPU3 worker-retirement record, never execution authority.
+//! Independent optional CPU1 and CPU3 first-retirement records, never execution authority.
 //!
 //! State 0 is unclaimed, 1 is an incomplete one-shot publication, and 2
 //! publishes all 37 words. No path retries, waits, allocates, or takes a lock.
@@ -9,11 +9,28 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use cyxia_prototype::domains::{Error, tasks::Dispatch};
 
 const MAGIC: u64 = 0x4359_5846_574f_4231;
+const CPU1_MAGIC: u64 = 0x4359_5831_574f_4231;
 const UNOBSERVED: u64 = u64::MAX;
 #[used]
 #[unsafe(export_name = "V0303_FILE_WORKER_OBSERVATION")]
 static REPORT: [AtomicU64; 37] = [const { AtomicU64::new(0) }; 37];
-pub(super) const METADATA_BYTES: usize = core::mem::size_of::<[AtomicU64; 37]>();
+#[used]
+#[unsafe(export_name = "V0303_CPU1_WORKER_OBSERVATION")]
+static CPU1_REPORT: [AtomicU64; 37] = [const { AtomicU64::new(0) }; 37];
+pub(super) const METADATA_BYTES: usize =
+    core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CPU1_REPORT);
+
+fn target(slot: usize) -> Option<(&'static [AtomicU64; 37], u64)> {
+    match slot {
+        1 => Some((&CPU1_REPORT, CPU1_MAGIC)),
+        file_owner::CPU => Some((&REPORT, MAGIC)),
+        _ => None,
+    }
+}
+
+pub(super) fn observes(slot: usize) -> bool {
+    target(slot).is_some()
+}
 
 #[derive(Clone, Copy)]
 #[repr(u64)]
@@ -93,9 +110,11 @@ pub(super) fn record(
     context: Option<[u64; 3]>,
     base_turns: u64,
 ) {
-    if slot != file_owner::CPU
-        || cpu::registered_slot() != Some(file_owner::CPU)
-        || REPORT[0]
+    let Some((report, magic)) = target(slot) else {
+        return;
+    };
+    if cpu::registered_slot() != Some(slot)
+        || report[0]
             .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
     {
@@ -129,7 +148,7 @@ pub(super) fn record(
     // The original 32-word prefix retains its order. Missing values are UNOBSERVED;
     // no dispatch has sequence 0. RunState is frozen as 1/2/3, not its Rust ABI.
     let fields = [
-        MAGIC,
+        magic,
         2,
         origin as u64,
         error.map_or(UNOBSERVED, |error| error as u64),
@@ -173,8 +192,8 @@ pub(super) fn record(
         timing.map_or(UNOBSERVED, |timing| timing.wall_budget_ns),
         timing.map_or(UNOBSERVED, |timing| timing.exit_margin_ns),
     ];
-    for (cell, value) in REPORT[1..].iter().zip(fields) {
+    for (cell, value) in report[1..].iter().zip(fields) {
         cell.store(value, Ordering::Relaxed);
     }
-    REPORT[0].store(2, Ordering::Release);
+    report[0].store(2, Ordering::Release);
 }

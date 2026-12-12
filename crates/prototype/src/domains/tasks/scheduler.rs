@@ -176,6 +176,8 @@ pub struct SchedulerStats {
     pub quarantine_mask: u64,
     pub maximum_wait_ns: u64,
 }
+const _: () = assert!(MAX_THREADS <= u8::MAX as usize);
+
 pub struct Scheduler {
     groups: [Option<Group>; MAX_GROUPS],
     // Groups are append-only. Keep their identities contiguous so control
@@ -183,6 +185,9 @@ pub struct Scheduler {
     // current and exact-lookahead target queries.
     group_keys: [ObjectKey; MAX_GROUPS],
     group_count: u8,
+    // Exclusive upper bound on slots ever admitted. Removal leaves holes,
+    // so reusing a low slot must never hide a later thread or its carry.
+    thread_extent: u8,
     threads: [Option<Thread>; MAX_THREADS],
     cpus: [Cpu; 64],
     sequence: u64,
@@ -200,6 +205,7 @@ impl Scheduler {
             groups: [None; MAX_GROUPS],
             group_keys: [EMPTY_KEY; MAX_GROUPS],
             group_count: 0,
+            thread_extent: 0,
             threads: [None; MAX_THREADS],
             cpus: [Cpu::EMPTY; 64],
             sequence: 0,
@@ -290,8 +296,7 @@ impl Scheduler {
                 c.carry_control_spent = 0;
                 c.carry_groups = [0; MAX_GROUPS];
             }
-            for t in self
-                .threads
+            for t in self.threads[..usize::from(self.thread_extent)]
                 .iter_mut()
                 .flatten()
                 .filter(|t| usize::from(t.spec.cpu) == cpu && t.carry_window == window)
@@ -328,8 +333,7 @@ impl Scheduler {
             c.carry_control_spent = 0;
             c.carry_groups = [0; MAX_GROUPS];
         }
-        for t in self
-            .threads
+        for t in self.threads[..usize::from(self.thread_extent)]
             .iter_mut()
             .flatten()
             .filter(|t| usize::from(t.spec.cpu) == cpu)
@@ -577,10 +581,10 @@ impl Scheduler {
         {
             return Ok(Admission::Deferred(Error::Budget));
         }
-        let Some(slot) = self.threads.iter_mut().find(|t| t.is_none()) else {
+        let Some(i) = self.threads.iter().position(Option::is_none) else {
             return Ok(Admission::Deferred(Error::Capacity));
         };
-        *slot = Some(Thread {
+        self.threads[i] = Some(Thread {
             spec,
             group,
             state: RunState::Runnable,
@@ -591,6 +595,7 @@ impl Scheduler {
             actual: 0,
             last_dispatch: 0,
         });
+        self.thread_extent = self.thread_extent.max((i + 1) as u8);
         Ok(Admission::Reserved(ThreadReservation {
             key: spec.key,
             cpu: spec.cpu,
@@ -680,8 +685,7 @@ impl Scheduler {
         // Preserve the same strict tiers and tie breaks without separate
         // scans to discover whether any minimum or overdue thread exists.
         let mut chosen: Option<(usize, u8)> = None;
-        for (i, t) in self
-            .threads
+        for (i, t) in self.threads[..usize::from(self.thread_extent)]
             .iter()
             .enumerate()
             .filter_map(|(i, t)| t.as_ref().map(|t| (i, t)))
@@ -1587,6 +1591,40 @@ impl Scheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn thread_extent_tracks_admission_and_never_shrinks_on_hole_reuse() {
+        #[cfg(target_pointer_width = "64")]
+        assert!(core::mem::size_of::<Scheduler>() <= 41_680);
+        let mut s = Scheduler::new();
+        let layout = CpuLayout {
+            business_mask: 2,
+            healthy_mask: 2,
+            generation: 1,
+        };
+        let key = |id| ObjectKey { id, generation: 1 };
+        let spec = |id| ThreadSpec {
+            key: key(id),
+            group: key(1),
+            cpu: 1,
+            allowed_mask: 2,
+            minimum_ns: 0,
+            budget_ns: 100,
+        };
+        s.register_group(key(1)).unwrap();
+        assert_eq!(s.thread_extent, 0);
+        s.admit(spec(10), layout, 0).unwrap();
+        assert_eq!(s.thread_extent, 1);
+        assert_eq!(s.admit(spec(10), layout, 0), Err(Error::Exists));
+        assert_eq!(s.thread_extent, 1);
+        s.prepare_admission(spec(11), layout, 0).unwrap().unwrap();
+        assert_eq!(s.thread_extent, 2);
+        s.remove(key(10)).unwrap();
+        s.admit(spec(12), layout, 0).unwrap();
+        assert_eq!(s.thread_extent, 2);
+        assert_eq!(s.thread(key(12)), Ok(0));
+        assert_eq!(s.thread(key(11)), Ok(1));
+    }
+
     #[test]
     fn window_splits_into_ninety_ms_business_and_ten_ms_reserve() {
         assert_eq!(WINDOW_NS, 100_000_000);

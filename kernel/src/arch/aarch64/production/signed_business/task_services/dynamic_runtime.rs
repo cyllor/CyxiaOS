@@ -213,6 +213,19 @@ struct Source<'a> {
     received: bool,
 }
 impl Source<'_> {
+    fn check(&self) -> Result<(), paged::ReadError> {
+        file::check_execution_object(
+            self.space.actor.generation,
+            self.space.actor,
+            self.space.root(),
+            self.space.asid,
+            self.token,
+            &self.object,
+        )
+        .map(|_| ())
+        .map_err(|_| paged::ReadError::Denied)
+    }
+
     fn poll_page(
         &mut self,
         page: &mut OwnedPageRead,
@@ -253,15 +266,7 @@ impl paged::AsyncSource for Source<'_> {
         {
             return Err(paged::ReadError::Denied);
         }
-        file::check_execution_object(
-            self.space.actor.generation,
-            self.space.actor,
-            self.space.root(),
-            self.space.asid,
-            self.token,
-            &self.object,
-        )
-        .map_err(|_| paged::ReadError::Denied)?;
+        self.check()?;
         match file::poll_read_execution(
             self.space.actor.generation,
             self.space.actor,
@@ -275,6 +280,35 @@ impl paged::AsyncSource for Source<'_> {
             Ok(true) => {
                 self.received = true;
                 add(10, 1);
+                bit(8, self.object.role() as usize - 1);
+                Ok(paged::ReadStatus::Complete)
+            }
+            Err(error) if file_errno(error) == -11 => Ok(paged::ReadStatus::Pending),
+            Err(_) => Err(paged::ReadError::Io),
+        }
+    }
+}
+impl paged::AsyncPageSource for Source<'_> {
+    fn poll_file_page_at(
+        &mut self,
+        offset: u64,
+        out: &mut [u8],
+    ) -> Result<paged::ReadStatus, paged::ReadError> {
+        self.check()?;
+        match file::poll_read_execution_page(
+            self.space.actor.generation,
+            self.space.actor,
+            self.space.root(),
+            self.space.asid,
+            self.token,
+            offset,
+            out,
+        ) {
+            Ok(false) => Ok(paged::ReadStatus::Pending),
+            Ok(true) => {
+                self.check()?;
+                // Each chunk was independently ACKed before page publication.
+                add(10, out.len().div_ceil(paged::READ_BYTES) as u64);
                 bit(8, self.object.role() as usize - 1);
                 Ok(paged::ReadStatus::Complete)
             }
@@ -719,8 +753,12 @@ impl Group {
                         token: self.dynamic.tokens[object].as_ref().unwrap(),
                         received: false,
                     };
-                    if source
-                        .poll_page(self.dynamic.page.as_mut().unwrap())
+                    if self
+                        .dynamic
+                        .page
+                        .as_mut()
+                        .unwrap()
+                        .poll_file_page(&mut source)
                         .map_err(|_| -5)?
                         .is_none()
                     {

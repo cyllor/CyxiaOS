@@ -30,6 +30,8 @@ mod production { pub mod owner { pub mod client {
     // ACTUAL_BRIDGE_ITEMS
     #[test] fn fixed_metadata_budget_is_separate_and_bounded() {
         assert!(core::mem::size_of::<Leases>() <= METADATA_BYTES);
+        assert!(core::mem::size_of::<Mail>() <= BLOCK);
+        assert!(BRIDGE_METADATA_BYTES >= BLOCK + core::mem::size_of::<Mail>());
         println!("execution lease metadata: {} / {} bytes", core::mem::size_of::<Leases>(), METADATA_BYTES);
         println!("bridge static metadata: {} bytes; combined new static metadata: {} bytes",
             BRIDGE_METADATA_BYTES, BRIDGE_METADATA_BYTES + core::mem::size_of::<Leases>());
@@ -59,7 +61,7 @@ mod production { pub mod owner { pub mod client {
     }
     fn mail(command:Command, reply:Result<Reply,i64>)->Mail {
         Mail { caller:Caller { epoch:7,actor:Identity{id:15,generation:7},root:0x4400_0000,asid:21 },
-            command,verifier:None,read_id:None,failure:None,reply:Some(reply) }
+            command,verifier:None,read_id:None,copied:0,failure:None,reply:Some(reply) }
     }
     #[test] fn uncollected_open_is_transferred_to_real_cleanup() {
         let mut leases=Leases::new();let exec=executable(&mut leases,b"valid");
