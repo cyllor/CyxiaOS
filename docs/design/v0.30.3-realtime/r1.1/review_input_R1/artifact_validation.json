@@ -1,0 +1,29 @@
+{
+  "document_id": "CYX-RT-ARTIFACT-CHECK-R1",
+  "date": "2026-12-12",
+  "scope": "Artifact structure, JSON parsing, internal links and requirement/case traceability only",
+  "status": "STRUCTURE_VALIDATED",
+  "runtime_validation": "NOT_RUN",
+  "checks": {
+    "requirement_count": 20,
+    "verification_case_count": 40,
+    "all_requirements_mapped": true,
+    "all_new_cases_not_run": true,
+    "profile_semantic_constraints_consistent": true,
+    "unbound_field_references_valid": true,
+    "unbound_field_count": 60,
+    "source_file_count": 12,
+    "source_refs_pinned_to_commit": true,
+    "markdown_fences_balanced": true,
+    "internal_links_checked": true
+  },
+  "not_claimed": [
+    "code compilation",
+    "host behavior tests",
+    "QEMU native execution",
+    "hardware measurements",
+    "WCET proof",
+    "formal model checking",
+    "hard realtime support"
+  ]
+}

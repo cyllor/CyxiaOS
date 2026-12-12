@@ -32,6 +32,12 @@ python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/
 
 SAD-00、F01/F02/F03/F04/F13/F15、总览及 ICD/TM/AVP/ACM 同步责任，Word 与完整合订同步。原方案与审计保留，文档响应属于 `STATIC_CLOSURE_CANDIDATE`，不把未运行风险登记为正式关闭。[专章索引](v0.30.3/05_浏览器移植/README.md) · [方案 0.2](v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [主包同步记录](../implementation/v0303-browser-port-integration.md)
 
+## V0.30.3 实时能力设计增补 R1.1
+
+实时方案作为同级独立增补保存，完整保留已复核的 23 份文件及原 R1 输入。固定设计分析基线为 `b45cf85c8d79dab7247d9f9ac6194d29b5344e22`；20 项需求、50 个 case、134 项独立证据义务、77 个 UNBOUND 与主包原 199+8、LAC 和浏览器目录分别计数。六项设计修订已定点复核，产品运行仍为 `NOT_RUN`。
+
+统一调度器内固定优先级、单作业并行度 1 的首版范围保持；在线切换、共享域和持续容量另有准入条件。原主包、Word、合订本及历史审计维持原字节身份，本增补的索引与清单独立登记。[增补入口](v0.30.3-realtime/README.md) · [方案 R1.1](v0.30.3-realtime/r1.1/CyxiaOS_V0.30.3_Realtime_Design_R1_20261212.md) · [复核与处置](v0.30.3-realtime/r1.1/CyxiaOS_RT_Reaudit_R1_1_20261212.md) · [同步与校验](../implementation/v0303-realtime-design-sync.md)
+
 ## V0.30.2 设计草案
 
 当前设计入口包含总体架构、15份功能分册及复核附件，Word与Markdown同步。`attachment-r2`（2026-12-05）根据架构审核补齐本地底座与可选接入、原生统一调度、恢复及验收边界；所有合格CPU可跑业务，容量由能力与部署配置约束。状态为`DRAFT`，G1为`NOT_READY`，运行验收均`NOT_RUN`。 [V0.30.2 文档索引](v0.30.2/README_设计文档索引.md)

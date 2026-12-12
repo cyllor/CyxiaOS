@@ -1,0 +1,94 @@
+{
+  "evidence_label": "ABSTRACT_CALCULATION",
+  "scope": "One hand-constructed finite task-set transition counterexample",
+  "not_a_formal_verification_result": true,
+  "not_an_os_or_performance_test": true,
+  "product_test_status": "NOT_RUN",
+  "units": "abstract integer time units, not platform timing values",
+  "assumptions": {
+    "release_jitter": 0,
+    "blocking": 0,
+    "stop_overrun": 0,
+    "irq_and_scheduler_overhead": 0,
+    "cpu_count": 1,
+    "execution_model": "preemptive fixed priority, independent jobs"
+  },
+  "contracts": {
+    "H1": {
+      "Q": 4,
+      "T": 10,
+      "D": 4,
+      "phase": 0
+    },
+    "L": {
+      "Q": 3,
+      "T": 20,
+      "D": 8,
+      "phase": 0
+    },
+    "H2": {
+      "Q": 4,
+      "T": 10,
+      "D": 4,
+      "phase": 4
+    }
+  },
+  "old_steady_response_bounds": {
+    "H1": 4,
+    "L": 7
+  },
+  "new_steady_response_bounds": {
+    "H2": 4,
+    "L": 7
+  },
+  "both_steady_sets_satisfy_their_deadline_inequalities": true,
+  "transition_snapshot_at_t4": {
+    "H1": {
+      "release": 0,
+      "remaining": 0,
+      "deadline": 4,
+      "priority": 3
+    },
+    "L": {
+      "release": 0,
+      "remaining": 3,
+      "deadline": 8,
+      "priority": 1
+    },
+    "H2": {
+      "release": 4,
+      "remaining": 4,
+      "deadline": 8,
+      "priority": 2
+    }
+  },
+  "demand_before_t8": 7,
+  "capacity_in_half_open_window_4_8": 4,
+  "remaining_L_at_deadline_t8": 3,
+  "hypothetical_trace_without_deadline_fence": [
+    {
+      "task": "H1",
+      "start": 0,
+      "end": 4
+    },
+    {
+      "task": "H2",
+      "start": 4,
+      "end": 8
+    },
+    {
+      "task": "L",
+      "start": 8,
+      "end": 11
+    }
+  ],
+  "hypothetical_completion_times_without_deadline_fence": {
+    "H1": 4,
+    "H2": 8,
+    "L": 11
+  },
+  "r11_documented_common_quiescent_predicate_at_t4": false,
+  "r11_predicate_reason": "Existing L is READY with 3 units remaining and original deadline 8",
+  "rule_application_scope": "Arithmetic evaluation of the written condition; no admission implementation invoked",
+  "conclusion": "COUNTEREXAMPLE_CONFIRMED; t=4 activation must be deferred or rejected"
+}

@@ -1,0 +1,39 @@
+{
+  "document_id": "CYX-RT-ARTIFACT-CHECK-R1",
+  "revision": "R1.1",
+  "date": "2026-12-12",
+  "scope": "Artifact structure, references, evidence separation and exact byte identity; no product behavior test",
+  "status": "STRUCTURE_VALIDATED",
+  "runtime_validation": "NOT_RUN",
+  "checks": {
+    "requirement_count": 20,
+    "verification_case_count": 50,
+    "original_40_case_ids_preserved": true,
+    "all_requirements_mapped": true,
+    "all_product_cases_not_run": true,
+    "evidence_obligation_count": 134,
+    "all_evidence_obligations_not_run": true,
+    "obligation_case_kind_stage_scope_and_gate_references_valid": true,
+    "no_future_producer_stage_blocks_earlier_gate": true,
+    "profile_unbound_count": 77,
+    "unbound_registry_exact_null_coverage": true,
+    "unbound_owner_and_consumer_gate_present": true,
+    "source_file_count": 12,
+    "fixed_source_identity_preserved": true,
+    "original_input_files_preserved_exactly": 9,
+    "review_findings_count": 6,
+    "all_six_design_dispositions_recorded": true,
+    "markdown_fences_balanced": true,
+    "internal_file_links_checked": 33,
+    "abstract_calculation_separate_from_product_results": true
+  },
+  "not_claimed": [
+    "product compilation",
+    "host product behavior tests",
+    "QEMU native execution",
+    "hardware measurements",
+    "WCET proof",
+    "formal model checking",
+    "hard realtime support"
+  ]
+}

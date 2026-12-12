@@ -1,0 +1,3635 @@
+{
+  "document_id": "CYX-RT-EVIDENCE-PLAN-R1",
+  "revision": "R1.1",
+  "status": "Proposed",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "baseline_commit": "b45cf85c8d79dab7247d9f9ac6194d29b5344e22",
+  "schema_status": "DOCUMENT_CANDIDATE_NOT_RUNTIME_SCHEMA",
+  "matrix_file": "CyxiaOS_RT_Verification_Matrix_R1.csv",
+  "case_count": 50,
+  "runtime_validation": "NOT_RUN",
+  "new_runtime_tests_executed": false,
+  "purpose": "独立规划和记录每个case、证据类别、产生阶段、消费门及配置范围的证据义务；不把设计覆盖、结构校验或review反例当运行验收。",
+  "record_granularity": "one case_id + one evidence_kind + one producer_stage + one scope_profile_id per obligation; each executed configuration has its own result record",
+  "consumer_gates": {
+    "RT-P0_SLICE_METHOD_INPUT": {
+      "stage": "RT-P0",
+      "purpose": "本实施切片直接消费的模型、合同与方法条件；不要求未来运行和实体证明先完成。"
+    },
+    "RT-P1_NATIVE_SEMANTICS": {
+      "stage": "RT-P1",
+      "purpose": "选定切片的host/模型与QEMU原生语义，明确各自支持范围。"
+    },
+    "RT-P2_SOFT_PROFILE": {
+      "stage": "RT-P2",
+      "purpose": "选定模拟或实体环境的统计及混合负载行为；不要求RT-P3严格证明。"
+    },
+    "RT-P3_STRICT_SUPPORT": {
+      "stage": "RT-P3",
+      "purpose": "具体冻结配置的严格支持，消费对应语义、分析和实体界证据。"
+    },
+    "RT-P4_OPTIONAL_EXTENSION": {
+      "stage": "RT-P4",
+      "purpose": "被选择的Linux接口/新平台等扩展，不反向阻断首版原生切片。"
+    }
+  },
+  "stage_dependency_rules": [
+    "义务选择按本次实施切片/声明实际消费的能力及配置进行；不能把本包所有case同时列为每个阶段入口。选定义务清单与N/A理由在消费前冻结。",
+    "RT-P0/RT-P1有界原型只绑定其直接依赖的实验参数/容量/停止条件；未完成RT-P3硬件或部署解析义务不阻断这些原型。",
+    "producer_stage是该项证据的计划产生阶段，consumer_gate是授权消费点；未选择该能力的门不能隐式消费，也不能因同一CSV行列出后续阶段而等待。",
+    "ANALYTIC_MODEL_METHOD验证抽象fixture；ANALYTIC_DEPLOYMENT_BOUND另在RT-P3消费冻结部署输入。前者不得自动升级为后者。",
+    "RT-P2可选择模拟或实体统计配置，两个配置各自有记录；未选择的环境需明确N/A范围，不能把模拟结果呈现为实体结果。",
+    "支持声明必须闭合当前配置实际消费的义务及输入证据依赖；后续证据未齐仅限制后续声明，不回溯否认已在明确范围完成的原型。"
+  ],
+  "scope_profiles": {
+    "MODEL_SEMANTICS": {
+      "claim_scope": "已冻结抽象模型/输入上的方法或状态语义；不证明被测内核已执行。",
+      "required_identity_fields": [
+        "case_id",
+        "obligation_id",
+        "evidence_kind",
+        "scope_profile_id",
+        "subject_identity",
+        "configuration_identity",
+        "workload_or_fixture_digest",
+        "criterion_revision",
+        "preregistered_thresholds_digest",
+        "raw_evidence_digest",
+        "model_digest",
+        "tool_version",
+        "assumption_set_digest"
+      ],
+      "forbidden_promotions": [
+        "不能替代HOST_CODE_SEMANTICS、QEMU_NATIVE或实体时间界"
+      ]
+    },
+    "HOST_CODE_SEMANTICS": {
+      "claim_scope": "绑定被测实现闭包及host harness的语义结果；不证明原生抢占或实体时间界。",
+      "required_identity_fields": [
+        "case_id",
+        "obligation_id",
+        "evidence_kind",
+        "scope_profile_id",
+        "subject_identity",
+        "configuration_identity",
+        "workload_or_fixture_digest",
+        "criterion_revision",
+        "preregistered_thresholds_digest",
+        "raw_evidence_digest",
+        "source_commit",
+        "implementation_closure_digest",
+        "host_build_digest",
+        "harness_digest",
+        "host_environment_identity"
+      ],
+      "forbidden_promotions": [
+        "代码静态阅读或独立抽象review不等于host用例已运行",
+        "不能替代QEMU原生执行或实体界"
+      ]
+    },
+    "QEMU_NATIVE_EXPERIMENT": {
+      "claim_scope": "指定QEMU映像/机器与预登记实验参数下的原生功能、错误路径和统计；实验值不是实体证明值。",
+      "required_identity_fields": [
+        "case_id",
+        "obligation_id",
+        "evidence_kind",
+        "scope_profile_id",
+        "subject_identity",
+        "configuration_identity",
+        "workload_or_fixture_digest",
+        "criterion_revision",
+        "preregistered_thresholds_digest",
+        "raw_evidence_digest",
+        "source_commit",
+        "build_options_digest",
+        "binary_image_digest",
+        "qemu_version",
+        "qemu_machine_config_digest",
+        "clock_identity_and_generation",
+        "seed_or_explicit_na"
+      ],
+      "forbidden_promotions": [
+        "不能替代HARDWARE_TIMING或ANALYTIC_DEPLOYMENT_BOUND",
+        "QEMU设备事实仅属于被模拟设备"
+      ]
+    },
+    "ANALYTIC_MODEL_METHOD": {
+      "claim_scope": "指定抽象任务/资源模型、公式或分析器的可判定fixture；支持方法验证，不是实体平台参数证明。",
+      "required_identity_fields": [
+        "case_id",
+        "obligation_id",
+        "evidence_kind",
+        "scope_profile_id",
+        "subject_identity",
+        "configuration_identity",
+        "workload_or_fixture_digest",
+        "criterion_revision",
+        "preregistered_thresholds_digest",
+        "raw_evidence_digest",
+        "analyzer_or_derivation_identity",
+        "model_digest",
+        "assumption_set_digest",
+        "input_value_provenance"
+      ],
+      "forbidden_promotions": [
+        "示例参数/手算反例不得升级为部署上界或产品用例PASS"
+      ]
+    },
+    "ANALYTIC_DEPLOYMENT_BOUND": {
+      "claim_scope": "冻结部署身份、任务集、共享域与服务区间的保守解析上界；每个输入界有对应证据和不确定性处理。",
+      "required_identity_fields": [
+        "case_id",
+        "obligation_id",
+        "evidence_kind",
+        "scope_profile_id",
+        "subject_identity",
+        "configuration_identity",
+        "workload_or_fixture_digest",
+        "criterion_revision",
+        "preregistered_thresholds_digest",
+        "raw_evidence_digest",
+        "source_commit",
+        "implementation_closure_digest",
+        "build_options_digest",
+        "binary_image_digest",
+        "platform_identity",
+        "clock_identity_and_generation",
+        "analyzer_or_derivation_identity",
+        "analyzer_validation_evidence",
+        "assumption_set_digest",
+        "all_consumed_bound_evidence_refs",
+        "task_set_and_shared_domain_generations",
+        "service_horizon_and_retention_contract_digest"
+      ],
+      "forbidden_promotions": [
+        "未知输入不得置零",
+        "实验最大值不得无论证充作最坏界",
+        "旧配置分析不得因case ID相同自动继承"
+      ]
+    },
+    "HARDWARE_STATISTICS_EXPERIMENT": {
+      "claim_scope": "冻结实体平台和窗口内的统计观察；报告全分母、失败/丢失和误差，不声明绝对最坏界。",
+      "required_identity_fields": [
+        "case_id",
+        "obligation_id",
+        "evidence_kind",
+        "scope_profile_id",
+        "subject_identity",
+        "configuration_identity",
+        "workload_or_fixture_digest",
+        "criterion_revision",
+        "preregistered_thresholds_digest",
+        "raw_evidence_digest",
+        "source_commit",
+        "build_options_digest",
+        "binary_image_digest",
+        "platform_identity",
+        "device_and_firmware_identity",
+        "clock_identity_and_generation",
+        "measurement_setup_and_calibration_identity",
+        "measurement_error_bound_ref",
+        "window_and_denominator_digest",
+        "raw_trace_loss_report"
+      ],
+      "forbidden_promotions": [
+        "p99、最大观测值和零观察超期不能替代最坏界证明"
+      ]
+    },
+    "HARDWARE_BOUND_INPUT": {
+      "claim_scope": "冻结实体平台/路径及观测方法的测量与保守界输入；是否足以支持严格界须与解析证据合并判定。",
+      "required_identity_fields": [
+        "case_id",
+        "obligation_id",
+        "evidence_kind",
+        "scope_profile_id",
+        "subject_identity",
+        "configuration_identity",
+        "workload_or_fixture_digest",
+        "criterion_revision",
+        "preregistered_thresholds_digest",
+        "raw_evidence_digest",
+        "source_commit",
+        "implementation_closure_digest",
+        "build_options_digest",
+        "binary_image_digest",
+        "platform_identity",
+        "device_and_firmware_identity",
+        "clock_identity_and_generation",
+        "measurement_setup_and_calibration_identity",
+        "measurement_error_bound_ref",
+        "path_and_interference_coverage_digest",
+        "raw_trace_loss_report",
+        "bound_construction_justification_ref"
+      ],
+      "forbidden_promotions": [
+        "有限观测最大值单独不证明最坏界",
+        "不得把ACK到达时间无依据倒填成物理完成时间"
+      ]
+    }
+  },
+  "configuration_identity_contract": {
+    "configuration_identity_fields": [
+      "contract_set_digest",
+      "deployment_profile_id_revision_digest",
+      "time_safety_profile_id_revision_digest",
+      "completion_binding_digest",
+      "transition_boundary_or_analyzer_identity",
+      "shared_domain_envelopes_and_reservation_generations",
+      "retention_capacity_and_horizon_digest",
+      "workload_envelope_digest"
+    ],
+    "platform_identity_fields": [
+      "ISA",
+      "machine_and_CPU_model",
+      "CPU_topology_and_placement",
+      "firmware_HAL_driver_identities",
+      "SMT_NUMA_power_frequency_configuration",
+      "device_configuration_and_firmware"
+    ],
+    "binding_rule": "NOT_RUN时身份可为null；任何PASS前必须冻结本scope所需身份字段及阈值来源。确实不适用者逐字段给出N/A理由；null从不表示N/A、零或匹配。",
+    "experimental_vs_final": "同名Profile的实验值和严格证明值使用不同scope/不可变摘要；后续测得数值不得回写前次执行阈值，也不得不重验就把实验scope标为严格。",
+    "exact_match_default": "消费时case/义务/类别/scope/版本/构建/平台/配置/时基与代际/负载/阈值摘要必须匹配目标；每个被消费证据引用也须匹配。",
+    "reuse_rule": "重用须显式影响分析及经认可的等价性/未受影响证明，连同来源结果身份保存；不能仅靠相同case ID、文件名、分支或旧PASS。",
+    "changes_invalidate": "相关实现、构建、时基、固件、平台、任务/共享域代际、horizon、终点或负载变化时，相应结果对新目标标为MISMATCH/INVALIDATED，旧结果保留其原范围。"
+  },
+  "result_rules": {
+    "result_statuses": [
+      "NOT_RUN",
+      "PASS",
+      "FAIL",
+      "INCONCLUSIVE",
+      "INVALIDATED",
+      "NOT_APPLICABLE"
+    ],
+    "initial_status": "NOT_RUN",
+    "pass_requirements": [
+      "实际执行或完成本义务指定解析工作",
+      "结果身份完整并与消费目标匹配",
+      "相应判定准则、预登记阈值和输入证据齐全",
+      "原始证据可追溯且无未处理的时基/终点/丢失问题"
+    ],
+    "negative_case_rule": "负面用例的PASS只表示被测实现正确拒绝/降级/保管；被故意损坏的轨迹或合成PASS fixture本身不能成为期限达标证据。外层验证用例也须有可信完整观测。",
+    "not_applicable_rule": "只允许对当前配置确实不消费的能力作带责任方/理由/范围的N/A决定；不能用N/A绕过严格声明直接依赖。",
+    "multiple_configurations": "下面result是尚未执行的占位。执行后按配置和run_id另存不可变结果；不得覆盖另一平台/时基/构建的记录。",
+    "abstract_review_exclusion": "独立review的抽象反例核算另存review记录；没有运行指定产品/模型harness与满足本记录身份要求，就不能导入本计划PASS。",
+    "csv_rule": "CSV runtime_status只读派生快照，evidence_reference保持UNBOUND直到有实际证据；CSV行PASS无消费授权，不得手工填写或替代原子记录。"
+  },
+  "aggregation_rules": {
+    "query_key": [
+      "consumer_gate",
+      "target_configuration_identity",
+      "selected_capabilities_and_scope",
+      "frozen_applicable_obligation_ids"
+    ],
+    "case_stage_ready": "仅当该门/目标实际消费的每个原子义务有匹配PASS或合法N/A时才为READY；NOT_RUN、FAIL、INCONCLUSIVE、INVALIDATED、MISMATCH或未知适用性均不得算PASS。",
+    "no_cross_kind_inheritance": true,
+    "no_row_pass_inheritance": true,
+    "no_future_gate_dependency": "P1和P2聚合不得要求producer_stage=P3的义务；严格声明在P3另算。",
+    "scope_limit": "某门READY仅支持列出的环境、能力和证据范围；原型/QEMU/model/软统计READY不产生RT_STRICT实体期限声明。",
+    "snapshot": "本交付所有原子义务未运行，CSV全部NOT_RUN；没有任何门被声明READY。"
+  },
+  "finding_to_cases": {
+    "A01": [
+      "RT-T41",
+      "RT-T42"
+    ],
+    "A02": [
+      "RT-T43",
+      "RT-T44"
+    ],
+    "A03": [
+      "RT-T45",
+      "RT-T46"
+    ],
+    "A04": [
+      "RT-T50"
+    ],
+    "A05": [
+      "RT-T47"
+    ],
+    "A06": [
+      "RT-T48",
+      "RT-T49"
+    ]
+  },
+  "abstract_counterexample_fixture": {
+    "case_id": "RT-T41",
+    "classification": "SPECIFICATION_FIXTURE_NOT_EXECUTION_RESULT",
+    "time_unit": "abstract",
+    "assumptions": {
+      "J": 0,
+      "B": 0,
+      "E_stop": 0,
+      "IRQ": 0,
+      "K": 0
+    },
+    "tasks": {
+      "H1": {
+        "C": 4,
+        "Q": 4,
+        "T": 10,
+        "D": 4,
+        "initial_release": 0
+      },
+      "L": {
+        "C": 3,
+        "Q": 3,
+        "T": 20,
+        "D": 8,
+        "initial_release": 0
+      },
+      "H2": {
+        "C": 4,
+        "Q": 4,
+        "T": 10,
+        "D": 4,
+        "proposed_initial_release": 4
+      }
+    },
+    "priority_relation": "H1>L before transition; H2>L after transition",
+    "snapshot_at_4": "H1 completed and exiting; L READY with remaining=3 and absolute_deadline=8; H2 pending activation with Q=4 and absolute_deadline=8",
+    "oracle": "old/new steady W_L=7; residual demand 7 in [4,8) with supply 4; reject activation at 4. An unsafe FP execution would finish L at 11.",
+    "product_runtime_status": "NOT_RUN"
+  },
+  "obligations": [
+    {
+      "obligation_id": "RT-T01-SMH-P0-MODEL_SEMANTICS",
+      "case_id": "RT-T01",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P0",
+      "consumer_gates": [
+        "RT-P0_SLICE_METHOD_INPUT",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "MODEL_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T01",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T02-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T02",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T02",
+      "criterion_revision": "R1.1",
+      "owner": "F13/F04",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T02-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T02",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T02",
+      "criterion_revision": "R1.1",
+      "owner": "F13/F04",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T03-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T03",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T03",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T03-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T03",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T03",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T04-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T04",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T04",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T04-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T04",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T04",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T04-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T04",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T04",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T05-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T05",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T05",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T05-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T05",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T05",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T06-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T06",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T06",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T06-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T06",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T06",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T07-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T07",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T07",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T07-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T07",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T07",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T08-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T08",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T08",
+      "criterion_revision": "R1.1",
+      "owner": "F02",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T08-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T08",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T08",
+      "criterion_revision": "R1.1",
+      "owner": "F02",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T09-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T09",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T09",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T09-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T09",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T09",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T09-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T09",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T09",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F12",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T10-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T10",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T10",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T10-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T10",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T10",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T11-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T11",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T11",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T11-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T11",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T11",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T12-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T12",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T12",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T12-AN-P1-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T12",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T12",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F12",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T12-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T12",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T12",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F12",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T12-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T12",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T12",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F12",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T13-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T13",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T13",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F09/F14",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T13-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T13",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T13",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F09/F14",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T14-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T14",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T14",
+      "criterion_revision": "R1.1",
+      "owner": "F09/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T14-AN-P1-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T14",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T14",
+      "criterion_revision": "R1.1",
+      "owner": "F09/F12",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T14-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T14",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T14",
+      "criterion_revision": "R1.1",
+      "owner": "F09/F12",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T14-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T14",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T14",
+      "criterion_revision": "R1.1",
+      "owner": "F09/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T15-SMH-P0-MODEL_SEMANTICS",
+      "case_id": "RT-T15",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P0",
+      "consumer_gates": [
+        "RT-P0_SLICE_METHOD_INPUT",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "MODEL_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T15",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F15",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T15-AN-P0-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T15",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P0",
+      "consumer_gates": [
+        "RT-P0_SLICE_METHOD_INPUT"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T15",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F15",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T15-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T15",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T15",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F15",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T16-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T16",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T16",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F15",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T16-AN-P1-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T16",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T16",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F15",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T16-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T16",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T16",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F15",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T16-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T16",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T16",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F15",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T17-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T17",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T17",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F14",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T17-AN-P1-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T17",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T17",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F14",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T17-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T17",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T17",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F14",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T17-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T17",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T17",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F14",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T18-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T18",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T18",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F08",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T18-AN-P2-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T18",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T18",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F08",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T18-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T18",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T18",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F08",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T18-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T18",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T18",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F08",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T19-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T19",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T19",
+      "criterion_revision": "R1.1",
+      "owner": "F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T19-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T19",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T19",
+      "criterion_revision": "R1.1",
+      "owner": "F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T19-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T19",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T19",
+      "criterion_revision": "R1.1",
+      "owner": "F12",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T20-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T20",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T20",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T20-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T20",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T20",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T20-AN-P1-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T20",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T20",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T20-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T20",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T20",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T21-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T21",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T21",
+      "criterion_revision": "R1.1",
+      "owner": "F04/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T21-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T21",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T21",
+      "criterion_revision": "R1.1",
+      "owner": "F04/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T22-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T22",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T22",
+      "criterion_revision": "R1.1",
+      "owner": "F03",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T22-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T22",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T22",
+      "criterion_revision": "R1.1",
+      "owner": "F03",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T23-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T23",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T23",
+      "criterion_revision": "R1.1",
+      "owner": "F03/F14",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T23-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T23",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T23",
+      "criterion_revision": "R1.1",
+      "owner": "F03/F14",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T24-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T24",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T24",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F03/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T24-AN-P2-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T24",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T24",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F03/F12",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T24-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T24",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T24",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F03/F12",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T24-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T24",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T24",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F03/F12",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T25-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T25",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T25",
+      "criterion_revision": "R1.1",
+      "owner": "F04/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T25-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T25",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T25",
+      "criterion_revision": "R1.1",
+      "owner": "F04/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T26-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T26",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T26",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F04/F09",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T26-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T26",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T26",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F04/F09",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T27-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T27",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T27",
+      "criterion_revision": "R1.1",
+      "owner": "F03/F08/F14",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T27-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T27",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T27",
+      "criterion_revision": "R1.1",
+      "owner": "F03/F08/F14",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T28-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T28",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T28",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F09/F15",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T28-AN-P2-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T28",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T28",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F09/F15",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T28-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T28",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T28",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F09/F15",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T28-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T28",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T28",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F09/F15",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T29-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T29",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T29",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T29-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T29",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T29",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T30-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T30",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T30",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F10",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T30-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T30",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T30",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F10",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T31-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T31",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T31",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F11/F14",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T32-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T32",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T32",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F11/F13",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T33-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T33",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T33",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F08/F12/F15",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T33-AN-P2-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T33",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T33",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F08/F12/F15",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T33-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T33",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T33",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F08/F12/F15",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T33-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T33",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T33",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F08/F12/F15",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T34-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T34",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T34",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F04",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T34-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T34",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T34",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F04",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T35-SMH-P4-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T35",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P4",
+      "consumer_gates": [
+        "RT-P4_OPTIONAL_EXTENSION"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T35",
+      "criterion_revision": "R1.1",
+      "owner": "F04/F13",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T35-QEMU-P4-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T35",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P4",
+      "consumer_gates": [
+        "RT-P4_OPTIONAL_EXTENSION"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T35",
+      "criterion_revision": "R1.1",
+      "owner": "F04/F13",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T36-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T36",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T36",
+      "criterion_revision": "R1.1",
+      "owner": "F13/F15",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T36-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T36",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T36",
+      "criterion_revision": "R1.1",
+      "owner": "F13/F15",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T37-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T37",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T37",
+      "criterion_revision": "R1.1",
+      "owner": "F15",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T37-HW-P2-HARDWARE_STATISTICS_EXPERIMENT",
+      "case_id": "RT-T37",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE"
+      ],
+      "scope_profile_id": "HARDWARE_STATISTICS_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T37",
+      "criterion_revision": "R1.1",
+      "owner": "F15",
+      "criterion_scope": "在冻结实体环境独立采集当前case统计与全部失败分母；统计范围独立，不构成最坏界证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T38-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T38",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T38",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F15",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T38-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T38",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T38",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F15",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T39-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T39",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T39",
+      "criterion_revision": "R1.1",
+      "owner": "F11/F13/F14",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T39-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T39",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T39",
+      "criterion_revision": "R1.1",
+      "owner": "F11/F13/F14",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T40-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T40",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T40",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F14/F15",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T40-AN-P2-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T40",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T40",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F14/F15",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T40-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T40",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T40",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F14/F15",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T40-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T40",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T40",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F14/F15",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T41-SMH-P0-MODEL_SEMANTICS",
+      "case_id": "RT-T41",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P0",
+      "consumer_gates": [
+        "RT-P0_SLICE_METHOD_INPUT",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "MODEL_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T41",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F15",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T41-AN-P0-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T41",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P0",
+      "consumer_gates": [
+        "RT-P0_SLICE_METHOD_INPUT"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T41",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F15",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T41-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T41",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T41",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F15",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T41-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T41",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T41",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12/F15",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T42-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T42",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T42",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T42-AN-P1-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T42",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T42",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09/F12",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T42-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T42",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T42",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09/F12",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T42-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T42",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T42",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T43-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T43",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T43",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F03/F08/F12/F14",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T43-AN-P1-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T43",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T43",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F03/F08/F12/F14",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T43-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T43",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T43",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F03/F08/F12/F14",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T43-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T43",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T43",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F03/F08/F12/F14",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T44-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T44",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T44",
+      "criterion_revision": "R1.1",
+      "owner": "F03/F08/F12/F14",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T44-AN-P1-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T44",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T44",
+      "criterion_revision": "R1.1",
+      "owner": "F03/F08/F12/F14",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T44-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T44",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T44",
+      "criterion_revision": "R1.1",
+      "owner": "F03/F08/F12/F14",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T44-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T44",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T44",
+      "criterion_revision": "R1.1",
+      "owner": "F03/F08/F12/F14",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T45-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T45",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T45",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F08/F10/F12/F15",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T45-AN-P1-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T45",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T45",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F08/F10/F12/F15",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T45-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T45",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T45",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F08/F10/F12/F15",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T45-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T45",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P2",
+      "consumer_gates": [
+        "RT-P2_SOFT_PROFILE",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T45",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F08/F10/F12/F15",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T45-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T45",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T45",
+      "criterion_revision": "R1.1",
+      "owner": "F01/F02/F08/F10/F12/F15",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T46-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T46",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T46",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T46-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T46",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T46",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F12",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T47-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T47",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T47",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F08/F09/F12/F15",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T47-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T47",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T47",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F08/F09/F12/F15",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T48-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T48",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T48",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09/F14/F15",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T48-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T48",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T48",
+      "criterion_revision": "R1.1",
+      "owner": "F02/F09/F14/F15",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T49-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T49",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T49",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F09/F14/F15",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T49-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "case_id": "RT-T49",
+      "evidence_kind": "QEMU_NATIVE",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "QEMU_NATIVE_EXPERIMENT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T49",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F09/F14/F15",
+      "criterion_scope": "在冻结QEMU配置执行当前case的原生语义/错误路径；仅消费预登记实验值。实体时间或设备上界由其他独立义务提供。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T49-AN-P1-ANALYTIC_MODEL_METHOD",
+      "case_id": "RT-T49",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS"
+      ],
+      "scope_profile_id": "ANALYTIC_MODEL_METHOD",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T49",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F09/F14/F15",
+      "criterion_scope": "对抽象/实验输入验证分析方法、边界或拒绝反例；不得将该结果作为实体参数的解析证明。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T49-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "case_id": "RT-T49",
+      "evidence_kind": "ANALYTIC_BOUND",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "ANALYTIC_DEPLOYMENT_BOUND",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T49",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F09/F14/F15",
+      "criterion_scope": "对被声明的冻结配置闭合当前case消费的上界/容量/过渡/误差条件；输入界证据及身份完整，不从模型fixture继承PASS。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T49-HW-P3-HARDWARE_BOUND_INPUT",
+      "case_id": "RT-T49",
+      "evidence_kind": "HARDWARE_TIMING",
+      "producer_stage": "RT-P3",
+      "consumer_gates": [
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HARDWARE_BOUND_INPUT",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T49",
+      "criterion_revision": "R1.1",
+      "owner": "F08/F09/F14/F15",
+      "criterion_scope": "在匹配实体平台、路径、负载和测量误差下产生当前case的界输入及原始观测；严格上界结论另消费解析论证。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    },
+    {
+      "obligation_id": "RT-T50-SMH-P1-HOST_CODE_SEMANTICS",
+      "case_id": "RT-T50",
+      "evidence_kind": "STATIC_MODEL_HOST",
+      "producer_stage": "RT-P1",
+      "consumer_gates": [
+        "RT-P1_NATIVE_SEMANTICS",
+        "RT-P3_STRICT_SUPPORT"
+      ],
+      "scope_profile_id": "HOST_CODE_SEMANTICS",
+      "matrix_case_ref": "CyxiaOS_RT_Verification_Matrix_R1.csv#RT-T50",
+      "criterion_revision": "R1.1",
+      "owner": "F15",
+      "criterion_scope": "执行指定模型或host实现的当前case判定准则；只对绑定subject提供语义资格，不能声称原生/实体计时。",
+      "result": {
+        "status": "NOT_RUN",
+        "evidence_reference": null,
+        "evidence_digest": null,
+        "result_identity": null,
+        "criterion_outcomes": null,
+        "scope_match": "NOT_EVALUATED"
+      }
+    }
+  ],
+  "case_index": {
+    "RT-T01": [
+      "RT-T01-SMH-P0-MODEL_SEMANTICS"
+    ],
+    "RT-T02": [
+      "RT-T02-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T02-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T03": [
+      "RT-T03-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T03-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T04": [
+      "RT-T04-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T04-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "RT-T04-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T05": [
+      "RT-T05-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T05-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T06": [
+      "RT-T06-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T06-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T07": [
+      "RT-T07-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "RT-T07-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T08": [
+      "RT-T08-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T08-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T09": [
+      "RT-T09-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T09-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "RT-T09-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T10": [
+      "RT-T10-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T10-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T11": [
+      "RT-T11-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T11-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T12": [
+      "RT-T12-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "RT-T12-AN-P1-ANALYTIC_MODEL_METHOD",
+      "RT-T12-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T12-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T13": [
+      "RT-T13-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T13-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T14": [
+      "RT-T14-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T14-AN-P1-ANALYTIC_MODEL_METHOD",
+      "RT-T14-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T14-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T15": [
+      "RT-T15-SMH-P0-MODEL_SEMANTICS",
+      "RT-T15-AN-P0-ANALYTIC_MODEL_METHOD",
+      "RT-T15-AN-P3-ANALYTIC_DEPLOYMENT_BOUND"
+    ],
+    "RT-T16": [
+      "RT-T16-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T16-AN-P1-ANALYTIC_MODEL_METHOD",
+      "RT-T16-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T16-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T17": [
+      "RT-T17-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T17-AN-P1-ANALYTIC_MODEL_METHOD",
+      "RT-T17-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T17-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T18": [
+      "RT-T18-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "RT-T18-AN-P2-ANALYTIC_MODEL_METHOD",
+      "RT-T18-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T18-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T19": [
+      "RT-T19-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T19-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "RT-T19-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T20": [
+      "RT-T20-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T20-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "RT-T20-AN-P1-ANALYTIC_MODEL_METHOD",
+      "RT-T20-AN-P3-ANALYTIC_DEPLOYMENT_BOUND"
+    ],
+    "RT-T21": [
+      "RT-T21-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T21-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T22": [
+      "RT-T22-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "RT-T22-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T23": [
+      "RT-T23-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T23-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T24": [
+      "RT-T24-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "RT-T24-AN-P2-ANALYTIC_MODEL_METHOD",
+      "RT-T24-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T24-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T25": [
+      "RT-T25-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T25-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T26": [
+      "RT-T26-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T26-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T27": [
+      "RT-T27-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "RT-T27-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T28": [
+      "RT-T28-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "RT-T28-AN-P2-ANALYTIC_MODEL_METHOD",
+      "RT-T28-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T28-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T29": [
+      "RT-T29-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T29-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T30": [
+      "RT-T30-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "RT-T30-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T31": [
+      "RT-T31-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T32": [
+      "RT-T32-QEMU-P2-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T33": [
+      "RT-T33-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "RT-T33-AN-P2-ANALYTIC_MODEL_METHOD",
+      "RT-T33-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T33-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T34": [
+      "RT-T34-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T34-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T35": [
+      "RT-T35-SMH-P4-HOST_CODE_SEMANTICS",
+      "RT-T35-QEMU-P4-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T36": [
+      "RT-T36-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T36-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T37": [
+      "RT-T37-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "RT-T37-HW-P2-HARDWARE_STATISTICS_EXPERIMENT"
+    ],
+    "RT-T38": [
+      "RT-T38-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T38-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T39": [
+      "RT-T39-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T39-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T40": [
+      "RT-T40-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "RT-T40-AN-P2-ANALYTIC_MODEL_METHOD",
+      "RT-T40-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T40-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T41": [
+      "RT-T41-SMH-P0-MODEL_SEMANTICS",
+      "RT-T41-AN-P0-ANALYTIC_MODEL_METHOD",
+      "RT-T41-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T41-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T42": [
+      "RT-T42-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T42-AN-P1-ANALYTIC_MODEL_METHOD",
+      "RT-T42-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T42-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T43": [
+      "RT-T43-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T43-AN-P1-ANALYTIC_MODEL_METHOD",
+      "RT-T43-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T43-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T44": [
+      "RT-T44-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T44-AN-P1-ANALYTIC_MODEL_METHOD",
+      "RT-T44-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T44-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T45": [
+      "RT-T45-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T45-AN-P1-ANALYTIC_MODEL_METHOD",
+      "RT-T45-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T45-QEMU-P2-QEMU_NATIVE_EXPERIMENT",
+      "RT-T45-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T46": [
+      "RT-T46-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T46-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T47": [
+      "RT-T47-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T47-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T48": [
+      "RT-T48-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T48-QEMU-P1-QEMU_NATIVE_EXPERIMENT"
+    ],
+    "RT-T49": [
+      "RT-T49-SMH-P1-HOST_CODE_SEMANTICS",
+      "RT-T49-QEMU-P1-QEMU_NATIVE_EXPERIMENT",
+      "RT-T49-AN-P1-ANALYTIC_MODEL_METHOD",
+      "RT-T49-AN-P3-ANALYTIC_DEPLOYMENT_BOUND",
+      "RT-T49-HW-P3-HARDWARE_BOUND_INPUT"
+    ],
+    "RT-T50": [
+      "RT-T50-SMH-P1-HOST_CODE_SEMANTICS"
+    ]
+  },
+  "obligation_count": 134,
+  "planned_counts_by_kind": {
+    "ANALYTIC_BOUND": 35,
+    "HARDWARE_TIMING": 18,
+    "QEMU_NATIVE": 45,
+    "STATIC_MODEL_HOST": 36
+  },
+  "planned_counts_by_producer_stage": {
+    "RT-P0": 5,
+    "RT-P1": 75,
+    "RT-P2": 17,
+    "RT-P3": 35,
+    "RT-P4": 2
+  },
+  "csv_stage_semantics": "stage是相关consumer阶段的显示并集，不表示全部阶段结果必须同时完成；真正消费按独立义务和gate/身份查询。"
+}

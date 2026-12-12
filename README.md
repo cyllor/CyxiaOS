@@ -1,6 +1,6 @@
 # CyxiaOS
 
-[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md) · [Linux 应用兼容专章](docs/design/v0.30.3/04_Linux应用兼容/README.md) · [浏览器移植专章](docs/design/v0.30.3/05_浏览器移植/README.md)
+[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md) · [Linux 应用兼容专章](docs/design/v0.30.3/04_Linux应用兼容/README.md) · [浏览器移植专章](docs/design/v0.30.3/05_浏览器移植/README.md) · [实时能力增补 R1.1](docs/design/v0.30.3-realtime/README.md)
 
 ## V0.30.3 设计与验证准备
 
@@ -29,6 +29,12 @@ python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/
 浏览器方案已按 CyxAudit 建议纳入主包：候选路线为 AArch64 Chromium 源码移植、同 ISA Linux/POSIX 能力与 CyxiaOS 原生沙箱，先多进程 content_shell 和软件呈现，再完整浏览器。五项关键适配契约与 28 项需求、28 个验证组、124 个候选子场景逐项关联；实际构建和 38 项配置绑定仍为 `UNBOUND`，新增运行 `NOT_RUN`。
 
 主包修订为 `browser-port-integration-r1`，同步 Markdown/Word、相关分册、治理附件、合订本及清单；合入前快照和原审计保留，静态校验不提升正式工程门。[浏览器方案](docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [验证计划](docs/design/v0.30.3/05_浏览器移植/verification_plan.json) · [合入与复现](docs/implementation/v0303-browser-port-integration.md)
+
+## V0.30.3 实时能力设计增补（R1.1）
+
+实时设计及六项复核修订以独立增补纳入代码目录，保留统一 CPU 调度、F02 派发与 F12 预算权威。首版限定单 CPU 作业、固定优先级，并补充过渡期准入、持续保管容量、跨 CPU 共享域、完成终点及截止裁决。20 项需求、50 个 case、134 项独立证据义务和 77 个 UNBOUND 单独追踪；设计 `Proposed`，产品运行 `NOT_RUN`。
+
+[设计增补索引](docs/design/v0.30.3-realtime/README.md) · [R1.1 主方案](docs/design/v0.30.3-realtime/r1.1/CyxiaOS_V0.30.3_Realtime_Design_R1_20261212.md) · [复核报告](docs/design/v0.30.3-realtime/r1.1/CyxiaOS_RT_Reaudit_R1_1_20261212.md) · [同步与校验说明](docs/implementation/v0303-realtime-design-sync.md)
 
 ## V0.30.2 单机开发候选
 

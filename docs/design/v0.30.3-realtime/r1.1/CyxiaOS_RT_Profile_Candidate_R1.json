@@ -1,0 +1,778 @@
+{
+  "document_id": "CYX-RT-PROFILE-CANDIDATE-R1",
+  "revision": "R1.1",
+  "status": "Proposed",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "baseline_commit": "b45cf85c8d79dab7247d9f9ac6194d29b5344e22",
+  "schema_status": "DOCUMENT_CANDIDATE_NOT_RUNTIME_SCHEMA",
+  "machine_encodings_assigned": false,
+  "activation_state": "NOT_ACTIVE",
+  "runtime_enable_requested": false,
+  "runtime_validation": "NOT_RUN",
+  "mode_candidate": "RT_STRICT",
+  "unbound_value_semantics": "null means UNBOUND, never zero, infinite, disabled or accepted",
+  "inherited_constraints": {
+    "unified_cpu_scheduler": true,
+    "single_resource_authority": "F12",
+    "cpu_number_grants_authority": false,
+    "dedicated_control_cpu_required": false,
+    "control_plane_optional": true,
+    "model_in_dispatch_path": false
+  },
+  "platform": {
+    "isa": null,
+    "machine": null,
+    "firmware_identity": null,
+    "hal_identity": null,
+    "physical_cpu_topology": null,
+    "clock_source": null,
+    "clock_error_ns": null,
+    "allowed_frequency_power_states": null,
+    "smt_policy": null,
+    "guest_supply_evidence": null,
+    "irq_ipi_arrival_envelope": null,
+    "max_irq_off_ns": null,
+    "max_preempt_disabled_ns": null,
+    "cache_tlb_dma_interference_bounds": null,
+    "hardware_timing_evidence": null
+  },
+  "implementation_limits": {
+    "rt_task_slots": null,
+    "priority_levels": null,
+    "grant_slots": null,
+    "dispatch_slots": null,
+    "timer_slots": null,
+    "max_simultaneous_releases": null,
+    "ipc_slots": null,
+    "completion_slots": null,
+    "recovery_slots": null,
+    "trace_records": null,
+    "admission_analysis_work_limit": null
+  },
+  "scheduler": {
+    "owner": "F02",
+    "policy_candidate": "partitioned_fixed_priority_preemptive",
+    "placement_rule": "choose any eligible CPU at admission; fixed placement within a job",
+    "max_parallelism_per_task": 1,
+    "max_unfinished_jobs_per_task": 1,
+    "migration_point": "common_quiescent_boundary_of_complete_timing_affected_set_with_source_stop_and_target_readmission",
+    "dynamic_priority_model": false,
+    "parent_supply_rule": "pre-reserved child supply; additional throttling requires explicit supply-bound analysis",
+    "existing_guarantees_preserved": true,
+    "priority_order": null,
+    "base_analysis_model": "FP_DIRECT_CPU_SINGLE_RELEASE_R1",
+    "secondary_parent_runtime_throttle_in_first_strict_profile": false,
+    "hierarchical_supply_extension": "not covered by base recurrence; validated supply-bound analyzer required before strict activation",
+    "base_analysis_scope": "fixed task set steady state only; online change additionally requires transition admission",
+    "max_unfinished_workflows_per_bound_periodic_workflow": 1
+  },
+  "task_template": {
+    "task_identity": null,
+    "contract_revision": null,
+    "authorized_scope": null,
+    "release_kind": null,
+    "period_or_min_interval_ns": null,
+    "phase_ns": null,
+    "relative_deadline_ns": null,
+    "max_release_jitter_ns": null,
+    "wcet_cpu_ns": null,
+    "job_budget_cpu_ns": null,
+    "job_reserved_supply_ns": null,
+    "max_stop_overrun_cpu_ns": null,
+    "max_blocking_ns": null,
+    "base_priority": null,
+    "allowed_cpus": null,
+    "placement_cpu": null,
+    "code_closure_identity": null,
+    "memory_preparation_proof": null,
+    "path_eligibility_proof": null,
+    "application_output_policy": null,
+    "input_age_limit_ns": null,
+    "rt_device_contract": null,
+    "accepted_event_burst": 1,
+    "completion_endpoint_semantics": "RtTaskContract and base RTA concern CPU_JOB only; end-to-end device workflow is a separate contract and completion counter",
+    "completion_endpoint_binding": {
+      "kind": "CPU_JOB",
+      "owner": "F02",
+      "event_ref": null,
+      "linearization_point_ref": null,
+      "clock_domain_and_generation_ref": null,
+      "timestamp_uncertainty_rule_ref": null,
+      "unfinished_count_scope": "CPU jobs of this RtTaskContract; not device workflow or retirement records"
+    },
+    "workflow_contract_binding": null
+  },
+  "time_contract": {
+    "job_deadline_origin": "nominal periodic release or trusted external input event",
+    "job_deadline_refresh_on_retry_migration": false,
+    "cpu_waiting_time_charged_as_execution": false,
+    "dispatch_lease_separate_from_job_budget": true,
+    "legacy_turn_semantics_preserved": true,
+    "grant_authority": "F12",
+    "budget_replenishment": "once per admissible job, no carryover; no next-period grant for unfinished old job",
+    "unknown_measurement_action": "withdraw affected ACTIVE strict eligibility; stop new releases, dispatch and side effects; use independently trusted stop/recovery; retain UNKNOWN without proof",
+    "release_coordinator": "F02 advances JobKey from F09 trusted event; F09 never creates budget",
+    "grant_mutation_authority": "F12 alone creates, reserves, debits, settles and revokes consumable grants",
+    "activation_commit": "F02 consumes F12 protected unique grant receipt; unknown partial commit keeps original identity",
+    "completion_deadline_verdict": {
+      "trusted_point_rule": "completion_at <= original absolute_deadline is on time, including equality",
+      "interval_rule": "upper <= deadline: ON_TIME; lower > deadline: MISS; interval overlaps deadline or incompatible clock/generation: UNKNOWN",
+      "states": [
+        "PENDING",
+        "ON_TIME",
+        "MISS",
+        "UNKNOWN"
+      ],
+      "callback_processing_order_may_change_fact": false,
+      "deadline_fence_independent_of_remaining_cpu_budget": true,
+      "new_effect_gate_checks_absolute_deadline": true,
+      "deadline_fence_alone_proves_miss": false,
+      "late_notification_rule": "separate occurrence, receipt and callback time; without trusted physical timestamp or bounded observation do not backdate device completion",
+      "equal_time_release_rule": "resolve protected old completion/slot fact before new release; unknown old state retains its slot and must not shift the existing phase"
+    }
+  },
+  "memory_contract": {
+    "owner": "F03",
+    "prefault_actual_access_permissions": true,
+    "physical_commit_alone_sufficient": false,
+    "no_cow_in_active_working_set": true,
+    "stable_mapping_generation": true,
+    "ordinary_allocation_in_job": false,
+    "dynamic_loading_jit_in_job": false,
+    "unexpected_page_fault": "contract violation; fence new job effects; preserve resource obligations"
+  },
+  "synchronization": {
+    "cross_domain_synchronous_ipc_in_first_profile": false,
+    "cross_cpu_synchronous_locks_in_first_profile": false,
+    "ordinary_user_mutex_in_first_profile": false,
+    "local_gate_candidate": "same-CPU non-nested bounded immediate-priority-ceiling gate",
+    "local_gate_requires_registered_accessors": true,
+    "budget_preflight_before_acquire": true,
+    "local_gate_bound_ns": null,
+    "nonblocking_channel_operations": true,
+    "max_message_bytes": null,
+    "max_operation_steps": null,
+    "unbounded_cas_retry_allowed": false
+  },
+  "required_services": {
+    "candidate": "periodic_polling_tasks",
+    "must_participate_in_admission": true,
+    "ordinary_rt_may_borrow_recovery_reserve": false,
+    "period_budget_deadline_and_priority": null,
+    "arrival_and_fault_envelope": null,
+    "queue_wait_bound": null,
+    "worst_case_poll_phase_included": true,
+    "unused_poll_budget_reactivated_in_same_period": false
+  },
+  "mixed_load": {
+    "allowed_workflows": null,
+    "jit_ipi_tlb_admission_envelope": null,
+    "ordinary_tasks_may_consume_rt_reservations": false,
+    "required_jit_ack_may_be_omitted": false,
+    "emergency_revocation_may_be_suppressed": false,
+    "control_plane_modes_to_verify": [
+      "cold_OFF_no_optional_package",
+      "DETACHED",
+      "enabled_saturated"
+    ]
+  },
+  "failure_contract": {
+    "deadline_miss_action": "on deadline without trusted timely completion, fence new effects and initiate bounded stop independently of Q remaining; adjudicate confirmed MISS separately from PENDING/UNKNOWN facts",
+    "budget_exhaustion_action": "no ordinary re-dispatch; bounded stop and original-debt accounting",
+    "timeout_proves_dma_stop": false,
+    "unknown_result_auto_replay": false,
+    "application_safe_output": null,
+    "fault_reaction_deadline_ns": null,
+    "independent_stop_mechanism": null
+  },
+  "admission_requirements": [
+    "C_wc <= Q_job",
+    "R_job = Q_job for first strict profile",
+    "0 < D <= T",
+    "J + W_bound <= D",
+    "Q_job + E_stop used as interference envelope",
+    "all existing guarantees and necessary services included",
+    "all resources finite and prepared",
+    "unknown required bounds reject strict activation",
+    "each cost attributed exactly once",
+    "configuration, permission and generation rechecked at commit",
+    "first strict event burst=1 and accepted nominal events separated by at least T",
+    "base recurrence only when no additional parent runtime throttling or unmodeled supply gaps",
+    "CPU completion endpoint explicitly bound; separately analyzed workflow binding required for end-to-end claim",
+    "target steady state and actual transition boundary both proved",
+    "all CPU and shared-domain affected contracts included or covered by enforceable reserved existing envelope",
+    "common commit revalidates taskset/shared-domain generations and shared capacity exactly once",
+    "all retained resources have conservative occupancy bounds within reserved capacity over entire declared service horizon",
+    "deadline decision uses trusted occurrence interval and compatible clock generation, independently of CPU budget balance"
+  ],
+  "evidence_required": [
+    "STATIC_MODEL_HOST",
+    "QEMU_NATIVE",
+    "ANALYTIC_BOUND",
+    "HARDWARE_TIMING"
+  ],
+  "results": {
+    "new_runtime_tests_executed": false,
+    "cases_status": "NOT_RUN",
+    "support_claim": "NO_NEW_RUNTIME_SUPPORT_CLAIM"
+  },
+  "unbound_fields": [
+    {
+      "json_pointer": "/platform/isa",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/machine",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/firmware_identity",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/hal_identity",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/physical_cpu_topology",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/clock_source",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/clock_error_ns",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/allowed_frequency_power_states",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/smt_policy",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/guest_supply_evidence",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/irq_ipi_arrival_envelope",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/max_irq_off_ns",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/max_preempt_disabled_ns",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/cache_tlb_dma_interference_bounds",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/platform/hardware_timing_evidence",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-P3 before platform timing claim; experimental values before corresponding run"
+    },
+    {
+      "json_pointer": "/implementation_limits/rt_task_slots",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/implementation_limits/priority_levels",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/implementation_limits/grant_slots",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/implementation_limits/dispatch_slots",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/implementation_limits/timer_slots",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/implementation_limits/max_simultaneous_releases",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/implementation_limits/ipc_slots",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/implementation_limits/completion_slots",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/implementation_limits/recovery_slots",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/implementation_limits/trace_records",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/implementation_limits/admission_analysis_work_limit",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/scheduler/priority_order",
+      "owner": "F02",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/task_identity",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/contract_revision",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/authorized_scope",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/release_kind",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/period_or_min_interval_ns",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/phase_ns",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/relative_deadline_ns",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/max_release_jitter_ns",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/wcet_cpu_ns",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/job_budget_cpu_ns",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/job_reserved_supply_ns",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/max_stop_overrun_cpu_ns",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/max_blocking_ns",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/base_priority",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/allowed_cpus",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/placement_cpu",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/code_closure_identity",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/memory_preparation_proof",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/path_eligibility_proof",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/application_output_policy",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/input_age_limit_ns",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/rt_device_contract",
+      "owner": "Application/F02/F03/F08",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/synchronization/local_gate_bound_ns",
+      "owner": "F04/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/synchronization/max_message_bytes",
+      "owner": "F04/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/synchronization/max_operation_steps",
+      "owner": "F04/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "before corresponding implementation/prototype activation; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/required_services/period_budget_deadline_and_priority",
+      "owner": "F02/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "before first dependent I/O or fault experiment; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/required_services/arrival_and_fault_envelope",
+      "owner": "F02/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "before first dependent I/O or fault experiment; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/required_services/queue_wait_bound",
+      "owner": "F02/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "before first dependent I/O or fault experiment; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/mixed_load/allowed_workflows",
+      "owner": "F01/F03/F11/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "before RT-P2 mixed-load experiment; bound before RT-P3"
+    },
+    {
+      "json_pointer": "/mixed_load/jit_ipi_tlb_admission_envelope",
+      "owner": "F01/F03/F11/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "before RT-P2 mixed-load experiment; bound before RT-P3"
+    },
+    {
+      "json_pointer": "/failure_contract/application_safe_output",
+      "owner": "Application/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "before first dependent I/O or fault experiment; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/failure_contract/fault_reaction_deadline_ns",
+      "owner": "Application/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "before first dependent I/O or fault experiment; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/failure_contract/independent_stop_mechanism",
+      "owner": "Application/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "before first dependent I/O or fault experiment; proof before RT-P3"
+    },
+    {
+      "json_pointer": "/task_template/completion_endpoint_binding/event_ref",
+      "owner": "F02/F09/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before activation of the dependent CPU contract; experimental binding before a bounded prototype; proved bound before strict claim"
+    },
+    {
+      "json_pointer": "/task_template/completion_endpoint_binding/linearization_point_ref",
+      "owner": "F02/F09/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before activation of the dependent CPU contract; experimental binding before a bounded prototype; proved bound before strict claim"
+    },
+    {
+      "json_pointer": "/task_template/completion_endpoint_binding/clock_domain_and_generation_ref",
+      "owner": "F02/F09/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before activation of the dependent CPU contract; experimental binding before a bounded prototype; proved bound before strict claim"
+    },
+    {
+      "json_pointer": "/task_template/completion_endpoint_binding/timestamp_uncertainty_rule_ref",
+      "owner": "F02/F09/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "before activation of the dependent CPU contract; experimental binding before a bounded prototype; proved bound before strict claim"
+    },
+    {
+      "json_pointer": "/transition_admission/affected_contract_set",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "before the dependent activation/migration/configuration commit; validate again at actual effective boundary"
+    },
+    {
+      "json_pointer": "/transition_admission/taskset_generation",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "before the dependent activation/migration/configuration commit; validate again at actual effective boundary"
+    },
+    {
+      "json_pointer": "/transition_admission/shared_domain_reservation_snapshot",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "before the dependent activation/migration/configuration commit; validate again at actual effective boundary"
+    },
+    {
+      "json_pointer": "/transition_admission/preserved_proof_dependencies",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "before the dependent activation/migration/configuration commit; validate again at actual effective boundary"
+    },
+    {
+      "json_pointer": "/transition_admission/activation_boundary_contract",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "before the dependent activation/migration/configuration commit; validate again at actual effective boundary"
+    },
+    {
+      "json_pointer": "/transition_admission/first_release_plan",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "before the dependent activation/migration/configuration commit; validate again at actual effective boundary"
+    },
+    {
+      "json_pointer": "/transition_admission/steady_state_proof_ref",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "before the dependent activation/migration/configuration commit; validate again at actual effective boundary"
+    },
+    {
+      "json_pointer": "/transition_admission/transition_proof_ref",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "before the dependent activation/migration/configuration commit; validate again at actual effective boundary"
+    },
+    {
+      "json_pointer": "/retirement_capacity_contract/service_horizon_binding",
+      "owner": "F03/F04/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "finite assumptions before creating dependent obligations; proved whole-horizon capacity before sustained strict claim"
+    },
+    {
+      "json_pointer": "/retirement_capacity_contract/resource_classes",
+      "owner": "F03/F04/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "finite assumptions before creating dependent obligations; proved whole-horizon capacity before sustained strict claim"
+    },
+    {
+      "json_pointer": "/retirement_capacity_contract/backlog_analysis_evidence",
+      "owner": "F03/F04/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "finite assumptions before creating dependent obligations; proved whole-horizon capacity before sustained strict claim"
+    },
+    {
+      "json_pointer": "/retirement_capacity_contract/unknown_watermark_stop_plan",
+      "owner": "F03/F04/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "finite assumptions before creating dependent obligations; proved whole-horizon capacity before sustained strict claim"
+    },
+    {
+      "json_pointer": "/task_template/workflow_contract_binding",
+      "owner": "F02/F08/F09/application owner",
+      "status": "UNBOUND",
+      "consumer_gate": "before activation of a claimed end-to-end device workflow; explicit N/A decision for CPU-only scope"
+    }
+  ],
+  "unbound_field_applicability": {
+    "rule": "Only a consuming capability requires a bound field. Nonapplicable fields require an explicit N/A decision and reason before freezing; null never means N/A. A binding may explicitly describe an empty affected/retained set with proof; null cannot stand for that proof.",
+    "conditional_fields": {
+      "/platform/guest_supply_evidence": "when deployed as guest or physical supply depends on a VMM",
+      "/task_template/rt_device_contract": "when the contract claims bounded device work or end-to-end I/O",
+      "/task_template/input_age_limit_ns": "when sampled/external data freshness is part of the contract",
+      "/failure_contract/application_safe_output": "when application or physical outputs require an explicit safe response",
+      "/task_template/workflow_contract_binding": "when claiming an end-to-end device deadline; CPU-only scope must record explicit N/A with reason"
+    }
+  },
+  "workflow_binding_requirements": {
+    "required_when": "an end-to-end device deadline is claimed",
+    "fields_to_bind": [
+      "workflow identity and revision",
+      "trusted input and release origin",
+      "CPU stage contracts and request/obligation key relations",
+      "physical output endpoint and trusted occurrence-time observation",
+      "deadline, arrival envelope and compatible clock/error/generation",
+      "separate unfinished-workflow counter, first profile limit 1",
+      "retirement-capacity obligations that survive logical completion"
+    ],
+    "cpu_complete_implies_workflow_complete": false,
+    "software_submit_implies_physical_complete": false,
+    "device_wait_may_be_inserted_into_base_cpu_recurrence": false
+  },
+  "transition_admission": {
+    "owner": "F02",
+    "resource_authority": "F12",
+    "first_strict_policy": "COMMON_QUIESCENT_BOUNDARY",
+    "general_carry_in_analyzer_supported_by_this_candidate": false,
+    "applies_to": [
+      "new contract",
+      "exit and reservation reuse",
+      "parameter/service replacement",
+      "migration",
+      "rollback"
+    ],
+    "affected_contract_set": null,
+    "taskset_generation": null,
+    "shared_domain_reservation_snapshot": null,
+    "preserved_proof_dependencies": null,
+    "activation_boundary_contract": null,
+    "first_release_plan": null,
+    "steady_state_proof_ref": null,
+    "transition_proof_ref": null,
+    "shared_domains": [
+      "LLC",
+      "DRAM/NUMA controller",
+      "DMA",
+      "IRQ/IPI/broadcast maintenance",
+      "power/thermal",
+      "clock"
+    ],
+    "shared_proof_rule": "retain an existing proof only under a frozen enforceable reserved interference envelope; otherwise revalidate all affected contracts across CPUs",
+    "commit_rule": "atomically recheck task-set/shared-domain/reservation generations and actual boundary conditions in the same original admission transaction; no ACTIVE on stale proof",
+    "quiescent_rule": "all timing-affected guaranteed CPU jobs complete; no in-flight or delayed-ready jobs, accepted pending release, or unmodeled residual execution; remaining obligations retain proved unchanged supply",
+    "existing_release_may_be_paused_to_manufacture_boundary": false,
+    "old_deadline_phase_or_consumed_debt_may_be_reset": false,
+    "first_release_plan_rule": "bind the new first promised release before activation; preserve existing future releases, service phases and budget windows",
+    "absent_safe_boundary_action": "DEFER_OR_REJECT",
+    "future_extension_requirement": "validated carry-in/residual demand and supply/phase analysis until a proved new steady state; not enabled by steady-state PASS alone"
+  },
+  "retirement_capacity_contract": {
+    "capacity_authority": "F12",
+    "retirement_fact_owners": [
+      "F03",
+      "F04",
+      "F08",
+      "original specialized owner"
+    ],
+    "recovery_coordinator": "F14",
+    "service_horizon_binding": null,
+    "resource_classes": null,
+    "backlog_analysis_evidence": null,
+    "unknown_watermark_stop_plan": null,
+    "resource_record_required_fields": [
+      "resource class and unit",
+      "reserved capacity and initial occupancy",
+      "creation envelope including accepted work and stop latency",
+      "all safe-retirement conditions and responsible fact owner",
+      "bounded residence or validated guaranteed-retirement service, or explicit unbounded retention covered by full finite-horizon reservation",
+      "conservative maximum occupancy over the declared service horizon",
+      "normal and fault assumptions; original key/generation for late results"
+    ],
+    "invariant": "O_x(t0) + cumulative_created_x(t0,t) - cumulative_safely_retired_x(t0,t) <= reserved_N_x for every t in the promised horizon",
+    "unbounded_retention_with_positive_arrivals_and_finite_capacity_supports_indefinite_strict_service": false,
+    "retirement_worker_cpu_budget_alone_proves_external_ack_progress": false,
+    "finite_service_rule": "bind finite job count or horizon and reserve all retained obligations; end of admission horizon does not cancel accepted deadlines or retirement",
+    "unknown_watermark_rule": "reserve capacity for all accepted and stop-latency arrivals; stop new work before exhaustion and record withdrawal; do not count lost promised releases as success",
+    "timeout_ttl_or_generation_change_proves_retirement": false,
+    "within_envelope_inevitable_exhaustion_rule": "reject indefinite strict claim or reduce promised service horizon/fault scope before activation"
+  },
+  "evidence_plan_reference": "CyxiaOS_RT_Evidence_Plan_R1.json",
+  "evidence_result_rule": "independent obligation per case/kind/producer/consumer/config identity; CSV is a derived index and cannot confer PASS on unexecuted kinds or platforms"
+}
