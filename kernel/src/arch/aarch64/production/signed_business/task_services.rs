@@ -22,6 +22,12 @@ pub(super) mod native_runtime;
 #[cfg(feature = "v0303-native-owner-trial")]
 #[path = "task_services/native_owner.rs"]
 mod native_owner;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[path = "task_services/dynamic_runtime.rs"]
+mod dynamic_runtime;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[path = "task_services/dynamic_image.rs"]
+mod dynamic_image;
 #[cfg(feature = "v0303-native-owner-trial")]
 #[path = "task_services/stop_requests.rs"]
 pub(super) mod stop_requests;
@@ -55,7 +61,16 @@ pub(in super::super) const OWNER_CONTEXT_METADATA_BYTES: usize = owner_context::
     + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>()
     + NATIVE_OWNER_METADATA_BYTES;
 #[cfg(feature = "v0303-native-owner-trial")]
-const NATIVE_OWNER_METADATA_BYTES: usize = native_runtime::METADATA_BYTES + native_owner::METADATA_BYTES + vm::jit::METADATA_BYTES + stop_requests::METADATA_BYTES + core::mem::size_of::<AtomicU64>() + PARALLEL_METADATA_BYTES;
+const NATIVE_OWNER_METADATA_BYTES: usize = native_runtime::METADATA_BYTES + native_owner::METADATA_BYTES + vm::jit::METADATA_BYTES + stop_requests::METADATA_BYTES + core::mem::size_of::<AtomicU64>() + PARALLEL_METADATA_BYTES + DYNAMIC_METADATA_BYTES;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+const DYNAMIC_METADATA_BYTES: usize = dynamic_runtime::METADATA_BYTES
+    + file_owner::client_read::DYNAMIC_METADATA_BYTES;
+#[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
+const DYNAMIC_METADATA_BYTES: usize = 0;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub(super) fn stage_dynamic_entropy(epoch: u64, bytes: &[u8; 272]) -> Result<(), Error> {
+    dynamic_runtime::stage_entropy(epoch, bytes)
+}
 #[cfg(feature = "v0303-group-parallel-trial")]
 const PARALLEL_METADATA_BYTES: usize = parallel::METADATA_BYTES;
 #[cfg(not(feature = "v0303-group-parallel-trial"))]
@@ -99,6 +114,8 @@ pub(super) struct Grant {
     vm_pages: u16,
     #[cfg(feature = "v0303-native-owner-trial")]
     owner_runtime: cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime,
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    dynamic: Option<cyxia_kernel_core::security::dynamic_runtime::VerifiedRuntimeBundle>,
 }
 
 pub(super) fn qualify(
@@ -136,6 +153,8 @@ pub(super) fn qualify(
                 .map_err(|_| Error::Denied)?,
             LINUX_PACKAGE,
         ).map_err(|_| Error::Denied)?,
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        dynamic: None,
     })
 }
 
@@ -158,6 +177,26 @@ fn check_selector(cap: u64, epoch: u64, slot: u32) -> Result<(), Errno> {
 }
 
 impl Grant {
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    pub(super) fn qualify_dynamic(&mut self, config: &VerifiedOfflineConfig<'_>) -> Result<(), Error> {
+        let bundle = startup_catalog::qualify_dynamic_runtime(config, self.owner_runtime)
+            .map_err(|_| Error::Denied)?;
+        // Version one of the native SDK slice implements this exact envelope.
+        // A smaller signed budget cannot inherit the compiled maximum.
+        if bundle.vm_page_budget() != 1024 || u32::from(self.vm_pages) != 1024
+            || bundle.fd_budget() != 16 || bundle.max_read_bytes() != 256
+            || bundle.max_output_bytes() != 256 || self.dynamic.is_some() {
+            return Err(Error::Denied);
+        }
+        self.dynamic = Some(bundle);
+        Ok(())
+    }
+
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    pub(super) fn dynamic_profile(self) -> Result<cyxia_kernel_core::security::dynamic_runtime::VerifiedRuntimeBundle, Error> {
+        self.dynamic.ok_or(Error::Denied)
+    }
+
     #[cfg(feature = "v0303-native-owner-trial")]
     pub(super) fn native_owner_profile(self) -> cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime {
         self.owner_runtime
@@ -428,6 +467,8 @@ pub(super) struct Group {
     linux: linux_process::Process,
     #[cfg(feature = "v0303-native-owner-trial")]
     runtime: &'static mut native_runtime::State,
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    dynamic: &'static mut dynamic_runtime::State,
 }
 
 #[unsafe(link_section = ".bss.sec_n")]
@@ -560,7 +601,7 @@ pub(super) fn prepare(
     #[cfg(feature = "v0303-group-arena-trial")]
     vm.bind_group_policy(grant.owner_runtime.group_policy().ok_or(Error::Denied)?.vm_quota())
         .map_err(|_| Error::Denied)?;
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(all(feature = "v0303-linux-process-trial", not(feature = "v0303-dynamic-runtime-trial")))]
     {
         // Only this already-authenticated package is exposed as immutable
         // non-executable file bytes. Private writes allocate private copies.
@@ -606,6 +647,8 @@ pub(super) fn prepare(
             return Err(error);
         }
     };
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let dynamic = dynamic_runtime::prepare(grant.dynamic_profile()?, owner)?;
     // SAFETY: the Vm field is fully initialized above and no reference to the
     // enclosing Group exists. Initialize every remaining field in the same
     // charged static storage; publication follows the final write.
@@ -630,6 +673,8 @@ pub(super) fn prepare(
         addr_of_mut!((*group_storage).linux).write(linux);
         #[cfg(feature = "v0303-native-owner-trial")]
         addr_of_mut!((*group_storage).runtime).write(runtime);
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        addr_of_mut!((*group_storage).dynamic).write(dynamic);
     }
     GROUP_PREPARED.store(true, Ordering::Release);
     Ok(())
@@ -814,7 +859,10 @@ impl Group {
             return Err(SvcError::Stale);
         }
         self.vm.with_space(self.vm.root_key(), |vm| Ok(vm.observe_enter(cpu, generation)))
-            .map_err(vm_service_error)?
+            .map_err(vm_service_error)??;
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        self.dynamic_on_enter(context);
+        Ok(())
     }
 
     pub(super) fn observe_owner_stopped(
@@ -827,7 +875,10 @@ impl Group {
         if !expected_context { return Err(SvcError::Stale); }
         let (_, cpu, generation) = owner_context::authorize(self.owner.actor)?;
         self.vm.with_space(self.vm.root_key(), |vm| Ok(vm.observe_stopped(cpu, generation)))
-            .map_err(vm_service_error)?
+            .map_err(vm_service_error)??;
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        self.dynamic_on_stopped();
+        Ok(())
     }
 
     pub(super) fn release_foreground(&mut self) {
@@ -872,6 +923,7 @@ impl Group {
         #[cfg(feature = "v0303-native-owner-trial")]
         {
             self.runtime_parent_turn();
+            #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
             if let Some(state) = self.native_owner_call(context, captured_root, deadline_ns) {
                 return state;
             }
@@ -1235,6 +1287,10 @@ impl Group {
     }
 
     pub(super) fn wake(&mut self) {
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        if self.dynamic_pending() {
+            self.wake_retained(thread(GROUP_CPU, self.owner.actor.generation));
+        }
         #[cfg(feature = "v0303-native-owner-trial")]
         {
             self.runtime_wake();
@@ -1272,6 +1328,8 @@ impl Group {
     /// Settle pending VM reclamation and authorize any deferred join reply
     /// on the owner's next D01 credit.
     pub(super) fn finish_owner_work(&mut self, owner: &mut user::Context) {
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        if self.dynamic_pending() { return; }
         #[cfg(feature = "v0303-linux-process-trial")]
         if self.linux.pending() {
             // Only resume_linux may consume this request's completion and
@@ -1363,6 +1421,8 @@ impl Group {
         context: &mut user::Context,
         deadline_ns: u64,
     ) -> Option<RunState> {
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        if let Some(state) = self.dynamic_resume(context, deadline_ns) { return Some(state); }
         #[cfg(feature = "v0303-native-owner-trial")]
         {
             self.runtime_parent_turn();
@@ -1387,6 +1447,8 @@ impl Group {
     #[cfg(feature = "v0303-linux-process-trial")]
     pub(super) fn finish_linux_retirement(&self) {
         self.linux.finish_retirement(self.owner);
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        self.dynamic_finish_retirement();
     }
 
     #[cfg(feature = "v0303-linux-process-trial")]

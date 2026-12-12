@@ -1,0 +1,195 @@
+name: Native dynamic SDK
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'kernel/**'
+      - 'crates/**'
+      - 'user/**'
+      - 'vendor/**'
+      - 'ports/chromium/**'
+      - 'tools/**'
+      - 'tests/host/**'
+      - '.github/workflows/native-dynamic-sdk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-dynamic-sdk-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  dynamic-sdk:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Bind the exact source and install pinned Rust
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/native-dynamic-sdk/tools
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          git rev-parse HEAD HEAD^{tree} > artifacts/native-dynamic-sdk/tools/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update \
+            --component llvm-tools-preview --target aarch64-unknown-none-softfloat \
+            --target aarch64-unknown-none
+          rustc -vV > artifacts/native-dynamic-sdk/tools/rustc.txt
+          cargo fetch --locked
+      - name: Verify dynamic authority, raw-report and CI rejection paths
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. \
+            python3 -B -m unittest -v tests.host.test_native_dynamic_sdk_fixture \
+              tests.host.test_native_dynamic_sdk_ci \
+              tests.host.test_scratch_block_observation.BlockObservationDecodeTests \
+              tests.host.test_file_execution_lease \
+              tests.host.test_file_execution_cache \
+              tests.host.test_signed_recovery_admission \
+              tests.host.test_signed_scheduler_settlement \
+              tests.host.test_scratch_zero_batch \
+            2>&1 | tee artifacts/native-dynamic-sdk/tools/host-tests.log
+          cargo test --locked --offline -p cyxia-kernel-core \
+            --features v0303-dynamic-runtime-trial --lib security::dynamic_runtime \
+            2>&1 | tee artifacts/native-dynamic-sdk/tools/authority-tests.log
+      - name: Authenticate the fixed SDK and real runtime closure
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import json, os, shutil
+          from pathlib import Path
+          from tools import chromium_sdk as sdk
+          from tools import chromium_debian_runtime as runtime
+          root = Path(os.environ['RUNNER_TEMP']) / 'native-dynamic-sdk-inputs'
+          cache = root / 'inputs'
+          cache.mkdir(parents=True)
+          records = {'sdk': sdk.fetch(cache), 'runtime': runtime.fetch(cache)}
+          evidence = Path('artifacts/native-dynamic-sdk/tools')
+          (evidence / 'fetch-receipt.json').write_text(json.dumps(records, indent=2) + '\n')
+          sdk.assemble(root / 'sdk', records['sdk']['archives']['clang'], records['sdk']['archives']['sysroot'])
+          runtime.assemble(cache, root / 'runtime')
+          shutil.copyfile(root / 'sdk/sdk-receipt.json', evidence / 'sdk-receipt.json')
+          shutil.copyfile(root / 'runtime/runtime-receipt.json', evidence / 'runtime-receipt.json')
+          PY
+      - name: Build pinned QEMU with the existing PMU and CNTPCT patches
+        run: |
+          set -euo pipefail
+          # This job only: do not consult optional Microsoft/other image
+          # repositories. Ubuntu Release/package signatures remain required.
+          sdk_apt_sources="$RUNNER_TEMP/native-dynamic-sdk-ubuntu.sources"
+          sdk_apt_lists="$RUNNER_TEMP/native-dynamic-sdk-apt-lists"
+          test -s /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          mkdir -p "$sdk_apt_lists/partial"
+          cat > "$sdk_apt_sources" <<'SOURCES'
+          Types: deb
+          URIs: https://archive.ubuntu.com/ubuntu
+          Suites: noble noble-updates noble-backports
+          Components: main universe
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: https://security.ubuntu.com/ubuntu
+          Suites: noble-security
+          Components: main universe
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          SOURCES
+          sdk_apt_options=(-o "Dir::Etc::sourcelist=$sdk_apt_sources" \
+                           -o 'Dir::Etc::sourceparts=-' -o "Dir::State::lists=$sdk_apt_lists" \
+                           -o 'Acquire::AllowInsecureRepositories=false')
+          sudo apt-get "${sdk_apt_options[@]}" update -qq
+          sudo apt-get "${sdk_apt_options[@]}" install -y --no-install-recommends \
+            make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev python3-venv openssl
+          sdk_qemu_source="$RUNNER_TEMP/native-dynamic-sdk-qemu"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$sdk_qemu_source"
+          test "$(git -C "$sdk_qemu_source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          for sdk_qemu_patch in tools/qemu/cyxia-per-vcpu-pmu.patch tools/qemu/cyxia-mttcg-cntpct.patch; do
+            git -C "$sdk_qemu_source" apply --check "$GITHUB_WORKSPACE/$sdk_qemu_patch"
+            git -C "$sdk_qemu_source" apply "$GITHUB_WORKSPACE/$sdk_qemu_patch"
+          done
+          git -C "$sdk_qemu_source" diff --check
+          git -C "$sdk_qemu_source" diff --binary > artifacts/native-dynamic-sdk/tools/qemu-applied.patch
+          git -C "$sdk_qemu_source" rev-parse HEAD > artifacts/native-dynamic-sdk/tools/qemu-upstream.txt
+          sha256sum tools/qemu/cyxia-per-vcpu-pmu.patch tools/qemu/cyxia-mttcg-cntpct.patch \
+            > artifacts/native-dynamic-sdk/tools/qemu-patches.sha256
+          (
+            cd "$sdk_qemu_source"
+            ./configure --target-list=aarch64-softmmu --disable-docs --disable-gtk \
+              --disable-sdl --disable-opengl --disable-werror \
+              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/native-dynamic-sdk/tools/qemu-configure.log"
+            ninja -C build qemu-system-aarch64 \
+              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/native-dynamic-sdk/tools/qemu-build.log"
+          )
+          cp "$sdk_qemu_source/build/qemu-system-aarch64" artifacts/native-dynamic-sdk/tools/qemu-system-aarch64
+          sha256sum artifacts/native-dynamic-sdk/tools/qemu-system-aarch64 \
+            > artifacts/native-dynamic-sdk/tools/qemu-binary.sha256
+      - name: Cross-link, PUBLIC-sign and run the real dynamic SDK
+        run: |
+          set -euo pipefail
+          python3 -B tools/native_dynamic_sdk_ci.py run \
+            --output artifacts/native-dynamic-sdk/trial \
+            --target-dir "$RUNNER_TEMP/native-dynamic-sdk-target" \
+            --sdk "$RUNNER_TEMP/native-dynamic-sdk-inputs/sdk" \
+            --runtime "$RUNNER_TEMP/native-dynamic-sdk-inputs/runtime" \
+            --rustc "$(rustup which rustc)" --cargo "$(rustup which cargo)" \
+            --qemu-source "$RUNNER_TEMP/native-dynamic-sdk-qemu" \
+            --qemu "$RUNNER_TEMP/native-dynamic-sdk-qemu/build/qemu-system-aarch64" \
+            --expected-commit "$EXPECTED_SOURCE" \
+            2>&1 | tee artifacts/native-dynamic-sdk/tools/driver.log
+      - name: Preserve failed-run disks after command cleanup
+        if: failure()
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import gzip, hashlib, json
+          from pathlib import Path
+          root = Path('artifacts/native-dynamic-sdk')
+          root.mkdir(parents=True, exist_ok=True)
+          disks = []
+          for source in sorted(root.rglob('*.raw')):
+              before = source.stat()
+              destination = source.with_suffix(source.suffix + '.gz')
+              digest, size = hashlib.sha256(), 0
+              with source.open('rb') as original, destination.open('xb') as output:
+                  with gzip.GzipFile(filename='', fileobj=output, mode='wb', compresslevel=1, mtime=0) as packed:
+                      while chunk := original.read(1024 * 1024):
+                          digest.update(chunk)
+                          size += len(chunk)
+                          packed.write(chunk)
+              after = source.stat()
+              if size != before.st_size or (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                  raise ValueError('Failed-run disk changed during capture: ' + str(source))
+              disks.append({'path': str(source.relative_to(root)), 'bytes': size,
+                            'sha256': digest.hexdigest(), 'gzip_path': str(destination.relative_to(root)),
+                            'gzip_bytes': destination.stat().st_size,
+                            'gzip_sha256': hashlib.sha256(destination.read_bytes()).hexdigest()})
+              (root / 'failure-disks.json').write_text(json.dumps({'schema_version': 1, 'disks': disks}, indent=2) + '\n')
+          if not disks:
+              (root / 'failure-disks.json').write_text('{"schema_version": 1, "disks": []}\n')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-dynamic-sdk-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          path: |
+            artifacts/native-dynamic-sdk/
+            !artifacts/native-dynamic-sdk/**/*.raw
+          if-no-files-found: error
+          retention-days: 14

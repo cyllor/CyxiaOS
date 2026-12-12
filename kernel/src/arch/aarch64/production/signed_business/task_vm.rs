@@ -43,6 +43,9 @@ pub(in super::super) mod jit;
 pub(super) mod linux;
 #[path = "task_vm/protect.rs"]
 mod protect;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[path = "task_vm/runtime_image.rs"]
+pub(super) mod runtime_image;
 #[path = "task_vm/tables.rs"]
 mod tables;
 use crate::machine::table_window::Entry;

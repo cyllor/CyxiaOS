@@ -31,6 +31,9 @@ const EMPTY_INPUT:[u8;TRANSFER_BYTES]=[0;TRANSFER_BYTES];
 const KIND_READ:u64=1;
 const PHASE_BEGIN:u64=1; const PHASE_DRAIN:u64=2; const PHASE_POLL:u64=3;
 const PHASE_ACK:u64=4; const PHASE_MISMATCH:u64=5;
+use std::sync::atomic::{AtomicBool,AtomicUsize,Ordering};
+static SCANNING:AtomicBool=AtomicBool::new(false);
+static SCAN_CHECKS:AtomicUsize=AtomicUsize::new(0);
 #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SecurityError {Unknown,Budget,Invalid,Busy,Conflict}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum DriverError {Response}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum PollError<E> {Driver(DriverError),Checkpoint(E)}
@@ -43,11 +46,12 @@ struct ScratchBlock {
  acks:Vec<Token>,drains:usize,polls:usize,stops:usize,fenced:bool,retained:bool,
  dirty:Option<(u64,usize)>,reverse:bool,fail_begin:usize,fail_drain:bool,fail_poll:usize,fail_ack:usize,
  corrupt:u8,last:Option<Completion>,
+ scan_checks:Vec<usize>,
 }
 impl Default for ScratchBlock {
  fn default()->Self {Self{capacity:8,sectors:BLOCK_COUNT as u64*8,requests:Vec::new(),pending:[false;8],
   returned:[false;8],acks:Vec::new(),drains:0,polls:0,stops:0,fenced:false,retained:false,
-  dirty:None,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None}}
+  dirty:None,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None,scan_checks:Vec::new()}}
 }
 impl ScratchBlock {
  fn sectors(&self)->u64 {self.sectors}
@@ -80,6 +84,7 @@ impl ScratchBlock {
  }
  fn acknowledge(&mut self,t:Token)->Result<(),DriverError> {
   if self.fail_ack==self.acks.len()+1 {return Err(DriverError::Response);}
+  self.scan_checks.push(SCAN_CHECKS.load(Ordering::Relaxed));SCANNING.store(false,Ordering::Relaxed);
   assert!(self.pending[t.0]&&self.returned[t.0]);self.pending[t.0]=false;self.acks.push(t);Ok(())
  }
  fn fence_for_recovery(&mut self) {self.fenced=true;}
@@ -87,7 +92,7 @@ impl ScratchBlock {
 fn retain_for_recovery(device:&mut ScratchBlock) {device.retained=true;}
 fn finish_io(device:&mut ScratchBlock,r:Result<(),SecurityError>,_:&mut dyn FnMut()->Result<(),SecurityError>)
  ->Result<(),SecurityError> {device.stops+=usize::from(r.is_err());r}
-fn observe(_:u64,_:u64,_:u64) {}
+fn observe(_:u64,_:u64,_:u64) {SCAN_CHECKS.store(0,Ordering::Relaxed);SCANNING.store(true,Ordering::Relaxed);}
 fn record(_:u64,_:u64,_:u64,_:u64)->SecurityError {SecurityError::Unknown}
 fn driver(_:u64,_:u64,_:u64)->impl FnOnce(DriverError)->SecurityError { |_|SecurityError::Unknown }
 struct Disk<'a> {device:&'a mut ScratchBlock,checkpoint:Option<&'a mut dyn FnMut()->Result<(),SecurityError>>,reads:u64}
@@ -107,6 +112,38 @@ mod scratch_blk {
 '''
 
 CASES = r'''
+fn scan_meter(refuse:usize)->Result<(),SecurityError> {
+ if SCANNING.load(Ordering::Relaxed) {
+  let checkpoint=SCAN_CHECKS.fetch_add(1,Ordering::Relaxed)+1;
+  if checkpoint==refuse {return Err(SecurityError::Budget);}
+ }
+ Ok(())
+}
+#[test] fn scan_renews_each_256_bytes_and_before_releasing_completed_dma() {
+ SCANNING.store(false,Ordering::Relaxed);
+ let mut d=ScratchBlock::default();let mut count=0;
+ assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||scan_meter(usize::MAX)),Ok(true));
+ assert_eq!(d.scan_checks,vec![9;8],"2048-byte zero scan lacks eight 256-byte grants plus the pre-ACK boundary");
+ assert_eq!((d.acks.len(),count),(8,4));assert!(d.is_quiescent());
+}
+#[test] fn every_slice_refusal_keeps_exact_prefix_and_completed_token_in_custody() {
+ for completed_slices in 0usize..=8 {
+   // Check the last byte of the scanned prefix and the first unscanned byte.
+   let end=completed_slices*256;
+   for dirty in [end.saturating_sub(1).min(TRANSFER_BYTES-1),end.min(TRANSFER_BYTES-1)] {
+    SCANNING.store(false,Ordering::Relaxed);
+    let mut d=ScratchBlock{dirty:Some((64,dirty)),..ScratchBlock::default()};
+    let mut nonzero=0;let mut count=0;
+    let result=drive_metered(&mut d,&mut ||scan_meter(completed_slices+1),|d,checkpoint|
+       read_zero_batch(d,64,4,&mut nonzero,&mut count,checkpoint));
+    assert_eq!(result,Err(SecurityError::Budget),"unmetered slice {completed_slices}");
+    assert_eq!(nonzero,u8::from(dirty<completed_slices*256),"wrong scanned prefix at boundary {completed_slices}");
+    assert!(d.fenced&&d.retained);assert_eq!(d.stops,0);
+    assert!(d.returned[0]&&d.pending[0]);assert!(d.acks.is_empty());
+    assert_eq!(d.pending.iter().filter(|v|**v).count(),8);assert_eq!(count,0);
+   }
+ }
+}
 #[test] fn four_blocks_use_eight_existing_slots_and_one_metered_explicit_drain() {
  let mut d=ScratchBlock::default();let mut count=0;
  assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||Ok(())),Ok(true));

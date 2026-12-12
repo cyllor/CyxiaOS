@@ -1,0 +1,626 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-12",
+  "status": "NOT_PASSED",
+  "scope": "LOCAL_NATIVE_CANDIDATE_FAILURES",
+  "source_baseline": "c9c4dc82ea1c59527984c9a350dd67e6546ec6da",
+  "source_commit_for_tested_working_tree": null,
+  "notes": [
+    "Each run binds its actual kernel SHA and input identities. These local kernels were built before this implementation was committed.",
+    "Original failures are retained; no prior or host-only result is promoted to dynamic SDK execution PASS."
+  ],
+  "runs": {
+    "r1": {
+      "status": "FAIL",
+      "guest_execution": true,
+      "kernel_sha256": "c50a9359ba4b1d801a7a15b4fdad7c932ea7e367c83bfc0def4579d646197d05",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "files": {
+        "diagnostic.bin": {
+          "raw_source": "diagnostic.bin",
+          "raw_bytes": 72,
+          "raw_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "stored_bytes": 72,
+          "stored_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+        },
+        "failure-block-budget-observation.bin": {
+          "raw_source": "failure-block-budget-observation.bin",
+          "raw_bytes": 256,
+          "raw_sha256": "5738c58b993844805378e0bb588672088aaa83f91a512efce5683740ed6475ed",
+          "stored_bytes": 256,
+          "stored_sha256": "5738c58b993844805378e0bb588672088aaa83f91a512efce5683740ed6475ed"
+        },
+        "failure-cpu0-budget-trace.bin.gz": {
+          "raw_source": "failure-cpu0-budget-trace.bin",
+          "raw_bytes": 266240,
+          "raw_sha256": "e2cf5ef5e79a37de251af405ad770b1cd60977b8f55720bf37d9f2ebd7f3f9d3",
+          "stored_bytes": 20250,
+          "stored_sha256": "a79da6d2b1463463cf924981efdd5d58f941a3a3599f29ba74cf5a2bf9c0a684"
+        },
+        "failure-irq-timing.bin": {
+          "raw_source": "failure-irq-timing.bin",
+          "raw_bytes": 1536,
+          "raw_sha256": "4c82a359911f5add962281271d34bd20d777bcd126c450bcc22b7209cf22c238",
+          "stored_bytes": 1536,
+          "stored_sha256": "4c82a359911f5add962281271d34bd20d777bcd126c450bcc22b7209cf22c238"
+        },
+        "failure-startup-wait-trace.bin": {
+          "raw_source": "failure-startup-wait-trace.bin",
+          "raw_bytes": 328,
+          "raw_sha256": "75cf1684a09166a8993b3f0d462fd652d6637ab8813c0c7f4a9fdc9082138f86",
+          "stored_bytes": 328,
+          "stored_sha256": "75cf1684a09166a8993b3f0d462fd652d6637ab8813c0c7f4a9fdc9082138f86"
+        },
+        "native-dynamic-sdk.bin": {
+          "raw_source": "native-dynamic-sdk.bin",
+          "raw_bytes": 768,
+          "raw_sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+          "stored_bytes": 768,
+          "stored_sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8"
+        },
+        "qemu-source.json": {
+          "raw_source": "qemu-source.json",
+          "raw_bytes": 1072,
+          "raw_sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1",
+          "stored_bytes": 1072,
+          "stored_sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1"
+        },
+        "qemu-stderr.log": {
+          "raw_source": "qemu-stderr.log",
+          "raw_bytes": 0,
+          "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stored_bytes": 0,
+          "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "qmp.jsonl": {
+          "raw_source": "qmp.jsonl",
+          "raw_bytes": 642464,
+          "raw_sha256": "e190ce01777ed5b94b96366e15fb76d639b2fd8253913ea5ef83835905d958ec",
+          "stored_bytes": 642464,
+          "stored_sha256": "e190ce01777ed5b94b96366e15fb76d639b2fd8253913ea5ef83835905d958ec"
+        },
+        "report-latest.bin": {
+          "raw_source": "report-latest.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+          "stored_bytes": 96,
+          "stored_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+        },
+        "report.bin": {
+          "raw_source": "report.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+          "stored_bytes": 96,
+          "stored_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+        },
+        "run.json": {
+          "raw_source": "run.json",
+          "raw_bytes": 25529,
+          "raw_sha256": "109c3c4170942b63bd6cdf942b6af8e5defcaf2fd7615dedbb7c73554f0f3f28",
+          "stored_bytes": 25529,
+          "stored_sha256": "109c3c4170942b63bd6cdf942b6af8e5defcaf2fd7615dedbb7c73554f0f3f28"
+        },
+        "serial.bin.gz": {
+          "raw_source": "serial.bin",
+          "raw_bytes": 2076,
+          "raw_sha256": "37d43efe790e7851ea887e6fdb8aee6ba851b4b9f11434999bc26549684e9c9e",
+          "stored_bytes": 899,
+          "stored_sha256": "57a6edf954c20ea87329f30dd05bf5b2107e9ce965622566260dd27a865a680a"
+        },
+        "serial.txt.gz": {
+          "raw_source": "serial.txt",
+          "raw_bytes": 1293,
+          "raw_sha256": "51b8a8e0f057ff8968fce782207ad6dc8a4008ba0a08cb138249088ad106e3b4",
+          "stored_bytes": 529,
+          "stored_sha256": "6229da5e2ddf253d182a6bf6eab18ab7b97686f0799712ebaadb8c023c4e7a42"
+        },
+        "terminal-cpu-0.bin": {
+          "raw_source": "terminal-cpu-0.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-1.bin": {
+          "raw_source": "terminal-cpu-1.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-2.bin": {
+          "raw_source": "terminal-cpu-2.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-3.bin": {
+          "raw_source": "terminal-cpu-3.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-stop.bin": {
+          "raw_source": "terminal-stop.bin",
+          "raw_bytes": 4096,
+          "raw_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9",
+          "stored_bytes": 4096,
+          "stored_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+        },
+        "unmap-diagnostic.bin": {
+          "raw_source": "unmap-diagnostic.bin",
+          "raw_bytes": 320,
+          "raw_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "stored_bytes": 320,
+          "stored_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+        }
+      }
+    },
+    "r1-repeat": {
+      "status": "FAIL",
+      "guest_execution": true,
+      "kernel_sha256": "c50a9359ba4b1d801a7a15b4fdad7c932ea7e367c83bfc0def4579d646197d05",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "files": {
+        "diagnostic.bin": {
+          "raw_source": "diagnostic.bin",
+          "raw_bytes": 72,
+          "raw_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "stored_bytes": 72,
+          "stored_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+        },
+        "failure-block-budget-observation.bin": {
+          "raw_source": "failure-block-budget-observation.bin",
+          "raw_bytes": 256,
+          "raw_sha256": "879eb0d6528fc33e6d60818351f4c53f6f18cc13c66cfd6ec85495a21e4fffd1",
+          "stored_bytes": 256,
+          "stored_sha256": "879eb0d6528fc33e6d60818351f4c53f6f18cc13c66cfd6ec85495a21e4fffd1"
+        },
+        "failure-cpu0-budget-trace.bin.gz": {
+          "raw_source": "failure-cpu0-budget-trace.bin",
+          "raw_bytes": 266240,
+          "raw_sha256": "208ada3143ce3e2203657b659c58f2065ff0b4891f79bc14420f2811434adbc6",
+          "stored_bytes": 8505,
+          "stored_sha256": "1a4a808b27ce18125985be650f6b488b5e7af7fe9d0c45b2167d339294ca75cb"
+        },
+        "failure-irq-timing.bin": {
+          "raw_source": "failure-irq-timing.bin",
+          "raw_bytes": 1536,
+          "raw_sha256": "5431e96a985f0dfabe08a0c047bd3482a8c3f9f8a8d22ad82781bf2941183586",
+          "stored_bytes": 1536,
+          "stored_sha256": "5431e96a985f0dfabe08a0c047bd3482a8c3f9f8a8d22ad82781bf2941183586"
+        },
+        "failure-startup-wait-trace.bin": {
+          "raw_source": "failure-startup-wait-trace.bin",
+          "raw_bytes": 328,
+          "raw_sha256": "c0be4a3b17793126f05370bd0e2cba85ec31a364a47827f1a2e2bd802e8913cd",
+          "stored_bytes": 328,
+          "stored_sha256": "c0be4a3b17793126f05370bd0e2cba85ec31a364a47827f1a2e2bd802e8913cd"
+        },
+        "native-dynamic-sdk.bin": {
+          "raw_source": "native-dynamic-sdk.bin",
+          "raw_bytes": 768,
+          "raw_sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+          "stored_bytes": 768,
+          "stored_sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8"
+        },
+        "qemu-source.json": {
+          "raw_source": "qemu-source.json",
+          "raw_bytes": 1072,
+          "raw_sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1",
+          "stored_bytes": 1072,
+          "stored_sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1"
+        },
+        "qemu-stderr.log": {
+          "raw_source": "qemu-stderr.log",
+          "raw_bytes": 0,
+          "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stored_bytes": 0,
+          "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "qmp.jsonl": {
+          "raw_source": "qmp.jsonl",
+          "raw_bytes": 255834,
+          "raw_sha256": "336eb804e33482f54164296ad8ff494207d0c72bde639937b51f27bda860617e",
+          "stored_bytes": 255834,
+          "stored_sha256": "336eb804e33482f54164296ad8ff494207d0c72bde639937b51f27bda860617e"
+        },
+        "report-latest.bin": {
+          "raw_source": "report-latest.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+          "stored_bytes": 96,
+          "stored_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+        },
+        "report.bin": {
+          "raw_source": "report.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+          "stored_bytes": 96,
+          "stored_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+        },
+        "run.json": {
+          "raw_source": "run.json",
+          "raw_bytes": 25536,
+          "raw_sha256": "e786ef99fb93ce567882480840315bd1b21022e539798619f4d2cb0518a243aa",
+          "stored_bytes": 25536,
+          "stored_sha256": "e786ef99fb93ce567882480840315bd1b21022e539798619f4d2cb0518a243aa"
+        },
+        "serial.bin.gz": {
+          "raw_source": "serial.bin",
+          "raw_bytes": 2664,
+          "raw_sha256": "2319c0fde33981c4a7c2168f30b2f18891b54321a34589baee62d7239b7821db",
+          "stored_bytes": 1008,
+          "stored_sha256": "c06c64435fe4c018d9c358db094a82eff5fc23da4e955dc264b7e15cf67b565c"
+        },
+        "serial.txt.gz": {
+          "raw_source": "serial.txt",
+          "raw_bytes": 1665,
+          "raw_sha256": "98a83e17e42902141de80044f8bf734823914fc09821a0129e2c0dbb1c24dde7",
+          "stored_bytes": 566,
+          "stored_sha256": "4267b3d93f267ac09c5e1d8cd2e03449fc05c89de3659eb54166b1b44ac95f6b"
+        },
+        "terminal-cpu-0.bin": {
+          "raw_source": "terminal-cpu-0.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-1.bin": {
+          "raw_source": "terminal-cpu-1.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-2.bin": {
+          "raw_source": "terminal-cpu-2.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-3.bin": {
+          "raw_source": "terminal-cpu-3.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-stop.bin": {
+          "raw_source": "terminal-stop.bin",
+          "raw_bytes": 4096,
+          "raw_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9",
+          "stored_bytes": 4096,
+          "stored_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+        },
+        "unmap-diagnostic.bin": {
+          "raw_source": "unmap-diagnostic.bin",
+          "raw_bytes": 320,
+          "raw_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "stored_bytes": 320,
+          "stored_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+        }
+      }
+    },
+    "r2": {
+      "status": "FAIL",
+      "guest_execution": true,
+      "kernel_sha256": "3ff583fc1a439a289b3a7b700318fa22b13302f94f92fa099bc80f15ab2abfab",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "files": {
+        "diagnostic.bin": {
+          "raw_source": "diagnostic.bin",
+          "raw_bytes": 72,
+          "raw_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "stored_bytes": 72,
+          "stored_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+        },
+        "failure-block-budget-observation.bin": {
+          "raw_source": "failure-block-budget-observation.bin",
+          "raw_bytes": 256,
+          "raw_sha256": "933f2d48472102f1415722ae2b33a31fc1f5886d270f5bccb85548356871d0ab",
+          "stored_bytes": 256,
+          "stored_sha256": "933f2d48472102f1415722ae2b33a31fc1f5886d270f5bccb85548356871d0ab"
+        },
+        "failure-cpu0-budget-trace.bin.gz": {
+          "raw_source": "failure-cpu0-budget-trace.bin",
+          "raw_bytes": 266240,
+          "raw_sha256": "26da130ede1579f4e890429d1d422a6f95df32265dd7f2acd75919409e13eb64",
+          "stored_bytes": 12818,
+          "stored_sha256": "1021de5e54af84dd19b417704704d48ca6982b3f1219c8b40a4877622c7b213f"
+        },
+        "failure-irq-timing.bin": {
+          "raw_source": "failure-irq-timing.bin",
+          "raw_bytes": 1536,
+          "raw_sha256": "357699626b791fbd8a0455657ba2023c67517ba7f41bcd046246b5399fc3f960",
+          "stored_bytes": 1536,
+          "stored_sha256": "357699626b791fbd8a0455657ba2023c67517ba7f41bcd046246b5399fc3f960"
+        },
+        "failure-startup-wait-trace.bin": {
+          "raw_source": "failure-startup-wait-trace.bin",
+          "raw_bytes": 328,
+          "raw_sha256": "62bacb008008515a19df0e673b4651426ec7b6b82729de081216c1e008d19f45",
+          "stored_bytes": 328,
+          "stored_sha256": "62bacb008008515a19df0e673b4651426ec7b6b82729de081216c1e008d19f45"
+        },
+        "native-dynamic-file-custody.bin": {
+          "raw_source": "native-dynamic-file-custody.bin",
+          "raw_bytes": 128,
+          "raw_sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+          "stored_bytes": 128,
+          "stored_sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+        },
+        "native-dynamic-sdk.bin": {
+          "raw_source": "native-dynamic-sdk.bin",
+          "raw_bytes": 768,
+          "raw_sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+          "stored_bytes": 768,
+          "stored_sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8"
+        },
+        "qemu-source.json": {
+          "raw_source": "qemu-source.json",
+          "raw_bytes": 1072,
+          "raw_sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1",
+          "stored_bytes": 1072,
+          "stored_sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1"
+        },
+        "qemu-stderr.log": {
+          "raw_source": "qemu-stderr.log",
+          "raw_bytes": 0,
+          "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stored_bytes": 0,
+          "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "qmp.jsonl": {
+          "raw_source": "qmp.jsonl",
+          "raw_bytes": 396738,
+          "raw_sha256": "fbcc33a001c108728b55fedff0f5ec8de8a9179256d8b302317e9c0d2a7ecce6",
+          "stored_bytes": 396738,
+          "stored_sha256": "fbcc33a001c108728b55fedff0f5ec8de8a9179256d8b302317e9c0d2a7ecce6"
+        },
+        "report-latest.bin": {
+          "raw_source": "report-latest.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+          "stored_bytes": 96,
+          "stored_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+        },
+        "report.bin": {
+          "raw_source": "report.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+          "stored_bytes": 96,
+          "stored_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+        },
+        "run.json": {
+          "raw_source": "run.json",
+          "raw_bytes": 28585,
+          "raw_sha256": "d5de2e1d3973b5e5dbe098671ee55d8b73ddd357dc3a47a9142bd17a9c45ff9d",
+          "stored_bytes": 28585,
+          "stored_sha256": "d5de2e1d3973b5e5dbe098671ee55d8b73ddd357dc3a47a9142bd17a9c45ff9d"
+        },
+        "serial.bin.gz": {
+          "raw_source": "serial.bin",
+          "raw_bytes": 1791,
+          "raw_sha256": "93cba5f2825191d888606f6340560213ad5e0f4358c620f278bcab86b17990d3",
+          "stored_bytes": 834,
+          "stored_sha256": "1256ee148cc7e080a7c7beed3c665b345c49186a771e29bc9744be30b650c3ea"
+        },
+        "serial.txt.gz": {
+          "raw_source": "serial.txt",
+          "raw_bytes": 1116,
+          "raw_sha256": "0132e08c252851a2ff5bd431153b0acaaaf3151bc2d5c15bd0392c48c42bb98d",
+          "stored_bytes": 523,
+          "stored_sha256": "8e1008604b7dfa50844d045762ebb0fc4e8af84331e33ecb9ce29cac2d44c5b5"
+        },
+        "terminal-cpu-0.bin": {
+          "raw_source": "terminal-cpu-0.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-1.bin": {
+          "raw_source": "terminal-cpu-1.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-2.bin": {
+          "raw_source": "terminal-cpu-2.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-3.bin": {
+          "raw_source": "terminal-cpu-3.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+          "stored_bytes": 56,
+          "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-stop.bin": {
+          "raw_source": "terminal-stop.bin",
+          "raw_bytes": 4096,
+          "raw_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9",
+          "stored_bytes": 4096,
+          "stored_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+        },
+        "unmap-diagnostic.bin": {
+          "raw_source": "unmap-diagnostic.bin",
+          "raw_bytes": 320,
+          "raw_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "stored_bytes": 320,
+          "stored_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+        }
+      }
+    },
+    "r3": {
+      "status": "FAIL",
+      "guest_execution": true,
+      "kernel_sha256": "bbb6cecfd07ae8cc09f274acee7a6ecb0238a51d67b872291398a5b0e40bb245",
+      "error": "guest reported PANIC_STOP during before_linux_retirement",
+      "files": {
+        "diagnostic.bin": {
+          "raw_source": "diagnostic.bin",
+          "raw_bytes": 72,
+          "raw_sha256": "b944308b69217bb6a53e88e44fe3530c32257833d412da2ae7ddc28092e09b00",
+          "stored_bytes": 72,
+          "stored_sha256": "b944308b69217bb6a53e88e44fe3530c32257833d412da2ae7ddc28092e09b00"
+        },
+        "failure-block-budget-observation.bin": {
+          "raw_source": "failure-block-budget-observation.bin",
+          "raw_bytes": 256,
+          "raw_sha256": "ac36e5cc4cb77bf190e0e4ef9a5709c6284519389e73a15ccd132c890b6cd673",
+          "stored_bytes": 256,
+          "stored_sha256": "ac36e5cc4cb77bf190e0e4ef9a5709c6284519389e73a15ccd132c890b6cd673"
+        },
+        "failure-cpu0-budget-trace.bin.gz": {
+          "raw_source": "failure-cpu0-budget-trace.bin",
+          "raw_bytes": 266240,
+          "raw_sha256": "699562020709d02d1d07a932f2a4cb334ec8c352a0ff9d4a5c12abc4a1738e8a",
+          "stored_bytes": 44141,
+          "stored_sha256": "a4aec42c414b8751995ba87ff3fcbd9b993c10e03c31d4e00f82fa13b1892960"
+        },
+        "failure-irq-timing.bin": {
+          "raw_source": "failure-irq-timing.bin",
+          "raw_bytes": 1536,
+          "raw_sha256": "15bd7188f26bac10ceb5ef61183d7bad9726f7b10736e54d1c542f0651a16e5f",
+          "stored_bytes": 1536,
+          "stored_sha256": "15bd7188f26bac10ceb5ef61183d7bad9726f7b10736e54d1c542f0651a16e5f"
+        },
+        "failure-startup-wait-trace.bin": {
+          "raw_source": "failure-startup-wait-trace.bin",
+          "raw_bytes": 328,
+          "raw_sha256": "8833cc613d5db2840d7edb66800d500e570e83fec68fb0cac05b26f61b43e186",
+          "stored_bytes": 328,
+          "stored_sha256": "8833cc613d5db2840d7edb66800d500e570e83fec68fb0cac05b26f61b43e186"
+        },
+        "native-dynamic-file-custody.bin": {
+          "raw_source": "native-dynamic-file-custody.bin",
+          "raw_bytes": 128,
+          "raw_sha256": "365a23e77b8e9847be0f6fdfac2b49caf749615069e78a1c239b5e658338da72",
+          "stored_bytes": 128,
+          "stored_sha256": "365a23e77b8e9847be0f6fdfac2b49caf749615069e78a1c239b5e658338da72"
+        },
+        "native-dynamic-sdk.bin": {
+          "raw_source": "native-dynamic-sdk.bin",
+          "raw_bytes": 768,
+          "raw_sha256": "19c5458bd85a8483b3d1bcb56e6bcc6338ac08437fd0351e3306dfd0e626cbfa",
+          "stored_bytes": 768,
+          "stored_sha256": "19c5458bd85a8483b3d1bcb56e6bcc6338ac08437fd0351e3306dfd0e626cbfa"
+        },
+        "qemu-source.json": {
+          "raw_source": "qemu-source.json",
+          "raw_bytes": 1072,
+          "raw_sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1",
+          "stored_bytes": 1072,
+          "stored_sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1"
+        },
+        "qemu-stderr.log": {
+          "raw_source": "qemu-stderr.log",
+          "raw_bytes": 0,
+          "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stored_bytes": 0,
+          "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "report-latest.bin": {
+          "raw_source": "report-latest.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+          "stored_bytes": 96,
+          "stored_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd"
+        },
+        "report.bin": {
+          "raw_source": "report.bin",
+          "raw_bytes": 96,
+          "raw_sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5",
+          "stored_bytes": 96,
+          "stored_sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5"
+        },
+        "run.json": {
+          "raw_source": "run.json",
+          "raw_bytes": 30552,
+          "raw_sha256": "21309880a02e2cfb0e7ed73e65590602ddd077838cd1922d6ac5f4f45c869ad6",
+          "stored_bytes": 30552,
+          "stored_sha256": "21309880a02e2cfb0e7ed73e65590602ddd077838cd1922d6ac5f4f45c869ad6"
+        },
+        "serial.bin.gz": {
+          "raw_source": "serial.bin",
+          "raw_bytes": 4551,
+          "raw_sha256": "6794d3ef76fcbf84abbdd44f6015d687af8a5b0780b9fa0660a8a75ea34ef78f",
+          "stored_bytes": 1584,
+          "stored_sha256": "f2901deacef062ec89eab0221a62238295cce525262409c57b9073fd99b9b2f1"
+        },
+        "serial.txt.gz": {
+          "raw_source": "serial.txt",
+          "raw_bytes": 2850,
+          "raw_sha256": "adc8af3972fa54ef92d85ed777d41553a6e578d3ea7590c69aae71e091022b7a",
+          "stored_bytes": 876,
+          "stored_sha256": "4bb8a683e435ab0491e599b339659539e471d148f10aa3bb805754cd3899a9f3"
+        },
+        "terminal-cpu-0.bin": {
+          "raw_source": "terminal-cpu-0.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "e0ed3ec8d77fe93d9a71e2f228905158edde6e660c37d5bc24136db62777a18b",
+          "stored_bytes": 56,
+          "stored_sha256": "e0ed3ec8d77fe93d9a71e2f228905158edde6e660c37d5bc24136db62777a18b"
+        },
+        "terminal-cpu-1.bin": {
+          "raw_source": "terminal-cpu-1.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "3cbfecce8d42dfcfdac441b60a78192ad769bca68ae53599cd39b7ab05f732e2",
+          "stored_bytes": 56,
+          "stored_sha256": "3cbfecce8d42dfcfdac441b60a78192ad769bca68ae53599cd39b7ab05f732e2"
+        },
+        "terminal-cpu-2.bin": {
+          "raw_source": "terminal-cpu-2.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "f9b0fc9f2e789315f606c4322809d5aa6b3d599655a808e5837b9cedabe8acab",
+          "stored_bytes": 56,
+          "stored_sha256": "f9b0fc9f2e789315f606c4322809d5aa6b3d599655a808e5837b9cedabe8acab"
+        },
+        "terminal-cpu-3.bin": {
+          "raw_source": "terminal-cpu-3.bin",
+          "raw_bytes": 56,
+          "raw_sha256": "f2d0a47417192e0ce672ddc7142ca7decb4583098fe3f71164b446836f166ae6",
+          "stored_bytes": 56,
+          "stored_sha256": "f2d0a47417192e0ce672ddc7142ca7decb4583098fe3f71164b446836f166ae6"
+        },
+        "terminal-stack-cpu-2.bin": {
+          "raw_source": "terminal-stack-cpu-2.bin",
+          "raw_bytes": 128,
+          "raw_sha256": "c3eb86689c27fbfb661d6a6e119434427e8dd03d8979d24f9dc263549cba9c7d",
+          "stored_bytes": 128,
+          "stored_sha256": "c3eb86689c27fbfb661d6a6e119434427e8dd03d8979d24f9dc263549cba9c7d"
+        },
+        "terminal-stop.bin": {
+          "raw_source": "terminal-stop.bin",
+          "raw_bytes": 4096,
+          "raw_sha256": "b6fc1a6910da9ca9d0d780389ac2e69beed4bd640a25f6eec4a74e489808afd2",
+          "stored_bytes": 4096,
+          "stored_sha256": "b6fc1a6910da9ca9d0d780389ac2e69beed4bd640a25f6eec4a74e489808afd2"
+        },
+        "unmap-diagnostic.bin": {
+          "raw_source": "unmap-diagnostic.bin",
+          "raw_bytes": 320,
+          "raw_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "stored_bytes": 320,
+          "stored_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+        }
+      }
+    }
+  },
+  "archive": {
+    "file": "local-r1-r3-captures.tar.gz",
+    "bytes": 158135,
+    "sha256": "17220eda568b37f7d744feb2245fd18b0fde01c61355d9927a81d79d3595160b",
+    "paths": "run-name/stored-file-name"
+  }
+}

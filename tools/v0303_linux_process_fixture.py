@@ -240,8 +240,13 @@ def decode_block_budget_observation(raw):
             "incomplete block budget observation")
     require(row["active"] in (0, 1) and row["frozen"] in (0, 1)
             and not (row["active"] and row["frozen"]), "invalid block observation state")
+    # A bounded zero-check READ can own four blocks / eight 2 KiB chains.
+    # Only its begin/copy/ACK boundaries carry the additional part ordinals;
+    # drain/poll use MAX, and writes/flushes keep their existing bounds.
     require(row["operation_kind"] in (0, 1, 2, 3)
-            and row["part_ordinal"] in (0, 1, (1 << 64) - 1)
+            and (row["part_ordinal"] in (0, 1, (1 << 64) - 1)
+                 or (row["operation_kind"] == 1 and 2 <= row["part_ordinal"] <= 7
+                     and row["outer_phase"] in (2, 3, 8, 9, 10, 11)))
             and row["outer_phase"] in (0, *range(2, 12))
             and row["driver_stage"] in (0, *range(11, 21), 29, 30, 31)
             and row["poll_checkpoint_ordinal"] <= min(13, row["checkpoint_ordinal"])
@@ -693,8 +698,10 @@ def prepare(output, clang, rustc, *, workload=None):
             (catalog / "linux-process.sig").write_bytes(sign("linux-process", LINUX_LABEL + binding))
             task_supply = prepare_task_services(catalog, binding, sign, workload=workload)
             extra_inputs = {} if workload is None else workload.prepare_catalog(catalog)
-        genesis_report = genesis.generate_image(output / "seed.raw", catalog=catalog,
-                                                public_key=output / "bootstrap-public.bin")
+        seed_generator = (genesis.generate_image if workload is None
+                          or not hasattr(workload, "generate_seed") else workload.generate_seed)
+        genesis_report = seed_generator(output / "seed.raw", catalog=catalog,
+                                        public_key=output / "bootstrap-public.bin")
     finally:
         for name, value in previous.items():
             if value is None:
@@ -926,8 +933,10 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
     extra_locations, extra_location_errors = extra_report_locations(elf, parsed, workload)
     terminal_locations, terminal_location_errors = terminal_report_locations(elf, parsed)
     stack_bounds, stack_bound_errors = terminal_stack_bounds(elf, parsed)
-    seed_report = genesis.verify_image(fixture / "seed.raw", catalog=catalog,
-                                       public_key=fixture / "bootstrap-public.bin")
+    seed_verifier = (genesis.verify_image if workload is None
+                     or not hasattr(workload, "verify_seed") else workload.verify_seed)
+    seed_report = seed_verifier(fixture / "seed.raw", catalog=catalog,
+                               public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
     # Clone only this disposable, verified genesis; no user disk is modified.
     subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--no-clobber",

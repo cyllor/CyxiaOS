@@ -1,0 +1,210 @@
+#![allow(dead_code, unused_imports)]
+mod production { pub mod owner { pub mod client {
+    use sha2::{Digest, Sha256};
+    // ACTUAL_MODULE
+    use execution_lease::*;
+    // Actual bridge ownership transfer code and exact object layouts. The
+    // proof-shaped value below is only a mailbox discriminant in these tests;
+    // real signature admission is exercised by kernel-core grant tests.
+    // ACTUAL_BRIDGE_ITEMS
+    #[test] fn fixed_metadata_budget_is_separate_and_bounded() {
+        assert!(core::mem::size_of::<Leases>() <= METADATA_BYTES);
+        println!("execution lease metadata: {} / {} bytes", core::mem::size_of::<Leases>(), METADATA_BYTES);
+        println!("bridge static metadata: {} bytes; combined new static metadata: {} bytes",
+            BRIDGE_METADATA_BYTES, BRIDGE_METADATA_BYTES + core::mem::size_of::<Leases>());
+    }
+    fn binding() -> Binding {
+        Binding { boot_epoch:7, live_view_epoch:9, actor:(15,7), root:0x4400_0000, asid:21,
+            principal:(1,2), service:(12,4), fs_uuid:[3;16], cap:0xf211, inode:5,
+            inode_generation:3, acl_generation:8, file_bytes:8192, write_seq:2 }
+    }
+    fn object(data:&[u8], offset:u64)->TrustedObject {
+        TrustedObject { manifest:[11;32], generation:1, digest:Sha256::digest(data).into(),
+            offset, bytes:data.len() as u64, container_bytes:8192 }
+    }
+    fn observe(table:&mut Leases, key:&VerificationToken, data:&[u8]) {
+        let cursor=table.cursor(key,binding()).unwrap();
+        table.observe_ack(binding(),cursor.verified/256+1,cursor.offset,data).unwrap();
+    }
+    fn executable(table:&mut Leases,data:&[u8])->ExecutableToken {
+        let key=table.acquire(binding(),object(data,4096)).unwrap();
+        for chunk in data.chunks(256) { observe(table,&key,chunk); }
+        table.finish(&key,binding()).unwrap()
+    }
+    fn proof_shape()->VerifiedRuntimeObject {
+        VerifiedRuntimeObject { manifest:[11;32],generation:1,container_bytes:8192,
+            offset:4096,bytes:5,bias:0,base:0,span:4096,digest:[9;32],role:Role::Executable,
+            path:[0;64],path_len:0 }
+    }
+    fn mail(command:Command, reply:Result<Reply,i64>)->Mail {
+        Mail { caller:Caller { epoch:7,actor:Identity{id:15,generation:7},root:0x4400_0000,asid:21 },
+            command,verifier:None,read_id:None,failure:None,reply:Some(reply) }
+    }
+    #[test] fn uncollected_open_is_transferred_to_real_cleanup() {
+        let mut leases=Leases::new();let exec=executable(&mut leases,b"valid");
+        let mut mail=mail(Command::Open(proof_shape()),Ok(Reply::Open(exec)));
+        let action=drain_completed(&mut mail).unwrap();
+        let reference=match action {
+            DrainAction::Retry(Command::AbandonOpen(reference))=>reference,
+            _=>panic!("uncollected execution token was lost"),
+        };
+        assert_eq!(leases.diagnostic_counts()[0],1);
+        leases.close_reference(reference,binding(),false).unwrap();
+        assert!(leases.is_empty());
+        mail.command=Command::AbandonOpen(reference);mail.reply=Some(Ok(Reply::Done));
+        assert!(matches!(drain_completed(&mut mail),Ok(DrainAction::Done)));
+    }
+    #[test] fn uncollected_mapping_keeps_its_exact_reference_until_cleanup() {
+        let mut leases=Leases::new();let exec=executable(&mut leases,b"valid");
+        let mapping=leases.retain_mapping(&exec,binding()).unwrap();
+        let mut mail=mail(Command::Retain(exec.reference()),Ok(Reply::Retain(mapping)));
+        let reference=match drain_completed(&mut mail).unwrap() {
+            DrainAction::Retry(Command::AbandonRetain(reference))=>reference,
+            _=>panic!("uncollected mapping was lost"),
+        };
+        assert_eq!(leases.diagnostic_counts()[1],1);
+        leases.release_reference_after_vm_retirement(reference,binding()).unwrap();
+        assert_eq!(leases.diagnostic_counts()[1],0);
+        assert!(leases.identity(&exec,binding()).is_ok());
+        leases.close(&exec,binding(),false).unwrap();assert!(leases.is_empty());
+    }
+    #[test] fn cleanup_never_consumes_the_callers_release_or_close_completion() {
+        let mut leases=Leases::new();let exec=executable(&mut leases,b"valid");
+        for command in [Command::Release(exec.reference()),Command::Close(exec.reference())] {
+            let mut mail=mail(command,Ok(Reply::Done));
+            assert!(matches!(drain_completed(&mut mail),Err(E_CONFLICT)));
+            assert!(matches!(mail.reply,Some(Ok(Reply::Done))));
+        }
+        leases.close(&exec,binding(),false).unwrap();
+    }
+    #[test] fn a_pending_read_or_verifier_cannot_be_reported_drained() {
+        let mut leases=Leases::new();let key=leases.acquire(binding(),object(b"valid",4096)).unwrap();
+        let mut mail=mail(Command::Open(proof_shape()),Err(E_AUTH));
+        mail.verifier=Some(key);
+        assert!(matches!(drain_completed(&mut mail),Err(E_CONFLICT)));
+        assert!(mail.reply.is_some());assert!(!leases.is_empty());
+        leases.cancel(mail.verifier.as_ref().unwrap(),binding(),false).unwrap();mail.verifier=None;
+        mail.read_id=Some(1);
+        assert!(matches!(drain_completed(&mut mail),Err(E_CONFLICT)));
+        mail.read_id=None;
+        assert!(matches!(drain_completed(&mut mail),Ok(DrainAction::Done)));
+        assert!(leases.is_empty());
+    }
+    #[test] fn failed_cleanup_keeps_the_reference_and_error_visible() {
+        let mut leases=Leases::new();let exec=executable(&mut leases,b"valid");
+        let reference=exec.reference();
+        let mut mail=mail(Command::AbandonOpen(reference),Err(-10));
+        assert!(matches!(drain_completed(&mut mail),Err(-10)));
+        assert!(matches!(mail.reply,Some(Err(-10))));assert!(!leases.is_empty());
+        leases.close_reference(reference,binding(),false).unwrap();
+    }
+    #[test] fn completed_read_is_discarded_only_after_ack_state_is_clear() {
+        let mut leases=Leases::new();let exec=executable(&mut leases,b"valid");
+        let mut mail=mail(Command::Read(exec.reference(),0,5),Ok(Reply::Read([1;256],5)));
+        mail.read_id=Some(9);
+        assert!(matches!(drain_completed(&mut mail),Err(E_CONFLICT)));
+        mail.read_id=None;
+        assert!(matches!(drain_completed(&mut mail),Ok(DrainAction::Done)));
+        assert!(leases.identity(&exec,binding()).is_ok());
+        leases.close(&exec,binding(),false).unwrap();
+    }
+    #[test] fn all_bytes_are_required_before_execution() {
+        let mut leases=Leases::new(); let data=[0x5a;273];
+        let key=leases.acquire(binding(),object(&data,4096)).unwrap();
+        assert!(matches!(leases.finish(&key,binding()),Err(LeaseError::Pending)));
+        observe(&mut leases,&key,&data[..256]);
+        assert_eq!(leases.cursor(&key,binding()).unwrap().offset,4352);
+        assert!(matches!(leases.finish(&key,binding()),Err(LeaseError::Pending)));
+        observe(&mut leases,&key,&data[256..]);
+        let exec=leases.finish(&key,binding()).unwrap();
+        assert_eq!(leases.identity(&exec,binding()).unwrap().bytes(),273);
+        assert!(matches!(leases.finish(&key,binding()),Err(LeaseError::Stale)));
+    }
+    #[test] fn wrong_content_never_mints_execution_and_keeps_pin() {
+        let mut leases=Leases::new();
+        let key=leases.acquire(binding(),object(b"approved",4096)).unwrap();
+        observe(&mut leases,&key,b"modified");
+        assert!(matches!(leases.finish(&key,binding()),Err(LeaseError::Denied)),"wrong digest became executable");
+        assert!(!leases.mutation_allowed(5,3)); assert!(leases.mutation_allowed(6,3));
+        leases.cancel(&key,binding(),false).unwrap(); assert!(leases.mutation_allowed(5,3));
+    }
+    #[test] fn duplicate_read_ack_cannot_count_bytes_twice() {
+        let mut leases=Leases::new();let data=[1;512];
+        let key=leases.acquire(binding(),object(&data,4096)).unwrap();
+        leases.observe_ack(binding(),1,4096,&data[..256]).unwrap();
+        leases.observe_ack(binding(),1,4096,&data[..256]).unwrap();
+        assert_eq!(leases.cursor(&key,binding()).unwrap().verified,256);
+        assert!(matches!(leases.observe_ack(binding(),1,4096,&[2;256]),Err(LeaseError::Conflict)));
+        assert!(matches!(leases.finish(&key,binding()),Err(LeaseError::Pending)));
+        leases.observe_ack(binding(),2,4352,&data[256..]).unwrap();leases.finish(&key,binding()).unwrap();
+    }
+    #[test] fn nonsequential_and_unrelated_reads_do_not_verify_gaps() {
+        let mut leases=Leases::new();let data=[4;512];
+        let key=leases.acquire(binding(),object(&data,4096)).unwrap();
+        leases.observe_ack(binding(),1,4352,&data[256..]).unwrap();
+        leases.observe_ack(binding(),2,0,&[0;256]).unwrap();
+        assert_eq!(leases.cursor(&key,binding()).unwrap().verified,0);
+        leases.observe_ack(binding(),3,4096,&data[..256]).unwrap();
+        leases.observe_ack(binding(),4,4352,&data[256..]).unwrap();leases.finish(&key,binding()).unwrap();
+    }
+    #[test] fn every_authority_and_file_identity_dimension_is_bound() {
+        let mut leases=Leases::new();let exec=executable(&mut leases,b"hello");
+        for dimension in 0..17 {
+            let mut c=binding();match dimension {
+                0=>c.boot_epoch+=1,1=>c.live_view_epoch+=1,2=>c.actor.0+=1,3=>c.actor.1+=1,
+                4=>c.root+=4096,5=>c.asid+=1,6=>c.principal.0+=1,7=>c.principal.1+=1,
+                8=>c.service.0+=1,9=>c.service.1+=1,10=>c.fs_uuid[0]^=1,11=>c.cap+=1,
+                12=>c.inode+=1,13=>c.inode_generation+=1,14=>c.acl_generation+=1,
+                15=>c.write_seq+=1,16=>c.file_bytes+=1,_=>unreachable!() }
+            assert!(matches!(leases.identity(&exec,c),Err(LeaseError::Stale)),"identity dimension {dimension}");
+            assert!(!leases.mutation_allowed(5,3));
+        }
+        assert!(leases.identity(&exec,binding()).is_ok());
+    }
+    #[test] fn cancel_pending_keeps_object_pinned_until_completion() {
+        let mut leases=Leases::new();let key=leases.acquire(binding(),object(b"approved",4096)).unwrap();
+        assert!(matches!(leases.cancel(&key,binding(),true),Err(LeaseError::Pending)),"pending read lost its lease");
+        assert!(!leases.is_empty());assert!(!leases.mutation_allowed(5,3));
+        assert!(matches!(leases.cursor(&key,binding()),Err(LeaseError::Stale)));
+        leases.observe_ack(binding(),1,4096,b"approved").unwrap();
+        assert!(matches!(leases.finish(&key,binding()),Err(LeaseError::Stale)));
+        leases.cancel(&key,binding(),false).unwrap();assert!(leases.is_empty());
+    }
+    #[test] fn mappings_keep_custody_after_execution_is_closed() {
+        let mut leases=Leases::new();let exec=executable(&mut leases,b"valid");
+        let mut mapping=leases.retain_mapping(&exec,binding()).unwrap();
+        assert!(matches!(leases.close(&exec,binding(),false),Err(LeaseError::Pending)));
+        assert!(!leases.mutation_allowed(5,3));
+        assert!(matches!(leases.identity(&exec,binding()),Err(LeaseError::Stale)));
+        leases.release_mapping_after_vm_retirement(&mut mapping,binding()).unwrap();
+        assert!(matches!(leases.release_mapping_after_vm_retirement(&mut mapping,binding()),Err(LeaseError::Stale)));
+        leases.close(&exec,binding(),false).unwrap();assert!(leases.is_empty());
+    }
+    #[test] fn three_slots_are_bounded_and_reuse_does_not_resurrect_tokens() {
+        let mut leases=Leases::new();
+        let a=leases.acquire(binding(),object(b"a",0)).unwrap();
+        let b=leases.acquire(binding(),object(b"b",4096)).unwrap();
+        let c=leases.acquire(binding(),object(b"c",4097)).unwrap();
+        assert!(matches!(leases.acquire(binding(),object(b"d",4098)),Err(LeaseError::Capacity)));
+        leases.cancel(&a,binding(),false).unwrap();
+        let d=leases.acquire(binding(),object(b"d",4098)).unwrap();
+        assert!(matches!(leases.cursor(&a,binding()),Err(LeaseError::Stale)));
+        leases.cancel(&b,binding(),false).unwrap();leases.cancel(&c,binding(),false).unwrap();
+        assert!(!leases.mutation_allowed(5,3));leases.cancel(&d,binding(),false).unwrap();
+        assert!(leases.mutation_allowed(5,3));
+    }
+    #[test] fn invalid_ranges_and_unbound_objects_fail_closed() {
+        for invalid in 0..6 {
+            let mut leases=Leases::new();let mut proof=object(b"a",4096);
+            match invalid {0=>proof.offset=u64::MAX,1=>proof.bytes=0,2=>proof.digest=[0;32],
+                3=>proof.manifest=[0;32],4=>proof.generation=0,5=>proof.container_bytes=4096,_=>unreachable!()}
+            assert!(leases.acquire(binding(),proof).is_err());assert!(leases.is_empty());
+        }
+    }
+    #[test] fn oversized_or_empty_ack_never_advances_verification() {
+        let mut leases=Leases::new();let key=leases.acquire(binding(),object(&[1;512],4096)).unwrap();
+        assert!(matches!(leases.observe_ack(binding(),1,4096,&[1;257]),Err(LeaseError::Invalid)));
+        assert!(matches!(leases.observe_ack(binding(),1,4096,&[]),Err(LeaseError::Invalid)));
+        assert_eq!(leases.cursor(&key,binding()).unwrap().verified,0);
+    }
+}}}

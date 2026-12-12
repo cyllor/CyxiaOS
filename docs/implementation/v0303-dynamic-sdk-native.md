@@ -1,0 +1,203 @@
+# V0.30.3 原生动态 SDK：C、ld.so、libc 与资源退休
+
+日期：2026-12-12。实现起点：`c9c4dc82ea1c59527984c9a350dd67e6546ec6da`，分支 `work/v0303-content-shell-milestone-20261212`。本次新增实现尚未由该起点提交的既有 CI 覆盖。
+
+**当前状态：IMPLEMENTED_CANDIDATE；原生动态执行尚未通过。** 本地 R1、R2 实际启动原生内核，在 FILE 冷启动预算路径被保守关闭。R3 已越过启动，进入 dynamic phase 1，并完成 20 次真实 FILE owner READ/ACK、累计校验 5,120 B；随后 CPU2 D01 结算触发 `PANIC_STOP`。三轮均未进入 `ld.so` 或 C `main`。后续运行必须保留自己的构建和原始报告身份。本记录不会将宿主测试、成功构建或旧 native-owner 用例移作本用例的 Guest PASS。
+
+目标是让固定的真实 AArch64 C ELF 经批准的原始 `ld.so` 加载真实 `libc.so.6`，进入 `main`，产生精确 stdout，以 0 退出，并完成 VM、FILE 和调度上下文退休。本用例仅覆盖这个有限闭包；不构成 `content_shell`、Chromium、V8 JIT、浏览器 B2/B3、生产 BrowserProfile 或独立 TLS 测试通过。C 源码声明了一个 `_Thread_local` 值，但没有独立的 TLS 初始化、隔离、多线程或动态模块断言。
+
+## 1. 独立特性与真实输入
+
+新增 `v0303-dynamic-runtime-trial`，依赖现有 browser capacity/native owner、受保护 Linux process/VM 和 `cyxia-posix/linux-elf`。这条独立试验有自己的签名 RuntimeBundle、CPU2 FILE client 格式和执行报告，不扩大已有静态 native-owner 的授权。现有十个 native-owner case 保持原有矩阵。
+
+实际程序由已有 `tools/chromium_sdk.py probe` 编译：
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+static _Thread_local int tls_value = 7;
+int main(void) { void *p = malloc(32); if (!p) return 2; printf("cyxiaos-sdk:%d\n", tls_value); free(p); return 0; }
+```
+
+源文件为 196 B，SHA-256 为 `450cae6c208d70129946c5e64ad341f601a662cd4086b0860ab4e8313d4b05e8`。应用使用锁定 Chromium Clang 24 与 arm64 sysroot；执行库来自 `runtime_sources.lock.json` 认证的真实 Debian arm64 软件包，不能使用 SDK 中的链接桩。
+
+| 对象及签名路径 | 实际长度 | container offset | 固定 load bias | 签名窗口大小 | 实际 PT_LOAD 页 |
+| --- | ---: | ---: | --- | ---: | ---: |
+| executable `/app/sdk-probe` | 8,048 B | 0 | `0x2001000000` | 200,704 B / 49 页 | 4 |
+| interpreter `/lib/ld-linux-aarch64.so.1` | 201,344 B | 8,192 | `0x2002000000` | 270,336 B / 66 页 | 44 |
+| library `/lib/aarch64-linux-gnu/libc.so.6` | 1,716,616 B | 212,992 | `0x2003000000` | 1,830,912 B / 447 页 | 430 |
+
+窗口合计 562 页，包含 LOAD 之间的空洞；实际 LOAD 合计 478 页。固定地址是本试验的布局，不是 ASLR 或生产布局承诺。libc 自带 PT_INTERP 是实际输入事实：分页解析的 library 模式接纳它，interpreter 模式仍拒绝嵌套 PT_INTERP。
+
+| 输入 | SHA-256 |
+| --- | --- |
+| C executable | `cdb3b6f21e317442123d17e383442db5321f40181d67cf718f4432682ed98c56` |
+| 原始 loader | `8839358cf3489b3399256c8ad6daff5147e61023cc3dd584966dfb3eb1928035` |
+| 原始 libc | `8ca3645e66bacafe8f1f0d3a1919ec2b1f3931ec99015beec432a88ec5a4704e` |
+| 1,933,312 B / 472 页 `sdk-runtime.bundle` | `a41df018a8c6f4f67b28423d8a77a75a5a1430281addc981e17d7ab2f5912d00` |
+| r5 的 608 B manifest，generation 1 | `49f3e2e8592deb0c5c04ba64a031fd74154c408d505921a8666b1422820794ee` |
+| 已签 Linux bootstrap ELF，6,240 B | `49e7893b13f0cffa37cd590ec97b4860947903782172e100dd0d91916d5dc4f0` |
+| role 12 FILE owner ELF，69,808 B | `1639d715509cb392301bab522e832593e11166488b1b0c39d8fdfedac1b37294` |
+| signed offline config，588 B | `4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5` |
+| 512 MiB fresh seed | `86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86` |
+
+bootstrap 复用 `tools/fixtures/v0303-linux-process.S` 作为已签名的固定 root 载体。其指令及静态 fixture 成功计数不是动态用例判据。动态入口必须是 loader 的真实地址 **`0x200201b280`**；应用入口为 **`0x2001010800`**。
+
+## 2. 权限、内容身份与预算
+
+`crates/kernel-core/src/security/dynamic_runtime.rs` 只在独立签名验证后返回字段私有的 `VerifiedRuntimeBundle` / `VerifiedRuntimeObject`。manifest 为 128 B header 加三条 160 B record，明确角色、路径、container 子范围、对象摘要、load bias、窗口、全局 runtime generation 和预算。保留字节必须为零；对象范围不可重叠，也不能越过有限 container 或签名 VM 窗口。
+
+签名消息为以下原始拼接，manifest 不再套一层摘要：
+
+```text
+b"CYXIA-DYNAMIC-SDK-BUNDLE-V1\0"
+    || SHA256(完整 signed offline config)
+    || 原始 608 B manifest
+```
+
+header 另绑定已签 Linux bootstrap 的 SHA-256。对象摘要、磁盘 bundle 内的内容或自述构建回执都不能独立授予执行权限。试验工具只接受 RFC 8032 section 7.1 vector 1 的公开测试签名密钥；它不提供生产授权。
+
+| 约束 | 当前精确准入值 |
+| --- | --- |
+| runtime owner | role 0；1 process、1 thread、1 context；child roles 0 |
+| VM grant | 1,024 页；另保留已有 1 个 owned page，task 总 committed limit 1,025 |
+| FD / IPC | FD 16；IPC endpoint 8 |
+| 单次 FILE 源读取 | 最多 256 B |
+| stdout / stderr 捕获 | 每个流最多 256 B，溢出不通过 |
+| FILE 单对象格式上限 | 仍为 8 MiB；本 container 约 1.84 MiB |
+| heap | 固定试验地址 `0x2004000000` 起，最多 128 页，并继续受真实 VM 总额度约束 |
+
+native `Grant::qualify_dynamic` 要求这组精确预算，较小的已签预算不能继承编译时最大值。Recovery、Coordination、FILE owner 和调度派发的原预算没有因这条用例而放宽。
+
+新 FILE client 是 64 B `CYXFCL04`，绑定 CPU2、AArch64 machine 183、inode 1 / generation 1 / ACL generation 1、principal `(2, 1)`，仅授予 READ。其独立签名域为 `CYX/DYNAMIC-SDK-FILE-CLIENT/v1`，消息还绑定 config、Linux bootstrap、真实 FILE owner 三者摘要。旧 CPU3 / ABI3 client wire 及验签入口不被重新解释。
+
+seed 的 inode 1 覆盖 blocks `4270..4742`，root 目录项为 `sdk-runtime.bundle`。readonly ACL 不授予写入、创建或通用路径执行能力。三个 ELF 从同一 FILE 的有界子范围取得独立执行租约；任何活动租约/映射引用继续阻止对应 inode 代次的修改。
+
+## 3. 实际执行链的接线
+
+### FILE owner 与异步内容读取
+
+CPU0 在启动签名和配置准入后，将真实 CPU2 Linux actor、generation、root/ASID 与已授权只读 FILE grant 绑定。CPU2 不借用 CPU3 的 `ReadState`；固定单槽 mailbox 使用 release/acquire 转交有界请求及回复责任。
+
+CPU3 校验实际 capability、lineage、ACL、committed FILE 版本、manifest 和对象范围，再在真实读取中累计对象 SHA。`tools/fixtures/native_dynamic_file_owner.rs` 是 role 12 的通用 READ owner：接收真实 work，执行实际 ADMIT / COMPLETE / work ACK；client ACK 由 CPU2 bridge 的实际完成路径协调。它支持 0..256 B 的真实复制长度，不保留旧 fixture 的六次八字节请求或固定 used 长度假设。
+
+`Pending` 保留原 read ID、verifier 和回执，不能重启为新请求；取消也必须清理已完成但未领取的 token/mapping 或未完成读取，不能用一个摘要替代 FILE 授权。
+
+### 按页发布与真实初始入口
+
+`task_services/dynamic_runtime.rs` 通过 `paged::AsyncSource` 读取元数据。metadata cursor 与 `OwnedPageRead` 在暂停期间保留；每次最多完成一个有界源读取，整个 4 KiB staging page 在可取得前必须准备完成。主程序和解释器由该路径装入；libc 先建立已签窗口，随后由 EL0 loader 的实际 syscall 加载。
+
+`task_vm/runtime_image.rs` 使用既有 VM、FrameMeta 和受保护页表编辑入口，按真实 LOAD/文件范围和 W/X 权限发布页面。匿名 BSS 清零，空洞保持不可访问；替换页遵守原 break-before-make / TLB / cache 规则和真实配额。只有 VM 和 FILE 两边的私有授权都有效时才能安装可执行页。
+
+生产 `build_initial_stack` 构造 AArch64 SysV 的 argc/argv/env/auxv，提供应用 `AT_PHDR` / `AT_PHNUM` / `AT_ENTRY` 与解释器 `AT_BASE`，SP 保持 16 B 对齐。首次 EL0 Context 的 PC 指向真实 `ld.so`，初始 TLS 为零；原 loader 负责重定位、符号解析及其 libc/TLS 初始化。内核不模拟动态链接完成，也不从 bootstrap 跳出一条伪成功输出。
+
+### loader 的有限 syscall 范围
+
+动态 FD provider 只暴露三个清单路径与有界标准流。实际 `openat`、`read`、`pread64`、`fstat`、有限 `fcntl/lseek/readlinkat`、`write/writev`、`brk`、`getrandom` 和批准的 file mapping 由该闭包实现；匿名 VM、信号、futex 和生命周期继续复用已认证的原 owner。
+
+glibc 的 64 KiB 对齐 NOACCESS 占位申请产生真实有限 reservation；后续固定 file LOAD 和 BSS 映射继续受签名 libc 窗口约束。读取大于 256 B 的 loader 请求由有界续执行拆分，例如 728 B `pread`，不缩短返回值来伪造成功。随机数据来自启动时独立 DRBG draw，不使用固定数据、时间戳或地址充当随机性。
+
+本版本拒绝从这个 bootstrap 派生 fork/clone/exec 或不属于本闭包的执行映射。它不提供任意程序运行库发现、通用 `dlopen`、完整 Linux ABI、多进程浏览器沙箱或网络。
+
+### 退出与失败保管
+
+退出先在仍映射的 libc/TLS 用户页上执行有界 robust-list、clear_child_tid 和唤醒；随后在原付费 exit continuation 中分步完成实际 PTE/TLB/frame 退休。VM 余额归零后先 drain 被放弃的 FILE ingress 完成，再逐个释放 mapping 引用、关闭执行 token。失败后同样保管既有请求及已发生的效果。
+
+最终 dynamic phase 4 只能在实际 VM、FILE、FD、reservation 和 pending 责任全部归零且 outer Linux root 已完成其原生退休链后发布。失败路径保留 errno / failure stage，最终报告使用 phase 255；不会因完成了一部分回收而变为成功。
+
+## 4. 精确放行判据
+
+`tools/native_dynamic_sdk_fixture.py run` 使用原生 QEMU driver；`verify-capture` 重新核对签名输入、seed、kernel 内实际绑定与 raw reports，但单独运行后者只产生 `DYNAMIC_SDK_CAPTURE_ORACLE_ONLY`，不声明重新执行了 Guest。
+
+成功必须同时满足：
+
+1. 本次签名内核、fixture、判定器、QEMU 二进制及固定补丁来源绑定，Guest 实际启动，正常关闭 QEMU，控制面为 off；UART 无 lost/corrupt/pending bytes，且无终结失败标记。
+2. 受保护 outer Linux report `state=4`、实际 task/generation 非零、syscalls 非零、exit 0、VM live pages 和 reservations 为零。
+3. `V0303_DYNAMIC_SDK_REPORT` 为完整 768 B，magic/version/reserved 和输出长度/尾部合法；phase 4，bundle generation 对应已签 manifest。
+4. `first_pc == loader_entry == 0x200201b280`，`app_entry == 0x2001010800`；verified/read/mapped masks 均为 7；真实 `read_calls` 在 `1..65536`、`map_calls` 在 `1..1024`。
+5. stdout 精确为 14 B `cyxiaos-sdk:7\n`，hex `63797869616f732d73646b3a370a`；stderr 空，exit code 0，无 output overflow，failure stage 与 errno 为零。
+6. live FDs、live leases、live VM pages、reservations、pending 全为零。只能用实际退休状态通过，不能用相应配置预算或宿主分配计数替代。
+
+`V0303_DYNAMIC_FILE_CUSTODY` 为独立 optional 128 B 观察：phase、command、pins、mappings、verified bytes、read/job ID、fetching、terminal/work credit、sticky errno 和 issued/admitted/completed/client ACK counters。逐个原子字段的快照可能跨回合；缺失或解码失败不改变成功判据，合法的观察也不能拯救错误的主报告。
+
+## 5. 已执行的核对与原生失败
+
+本记录编写时，动态 fixture / oracle 的 12 项、独立 CI 身份与失败保留的 6 项、block observation decoder 的 7 项宿主测试合计 25 项通过。CI 测试包括真实产生一个忽略 SIGTERM 的子进程，在超时后确认整个命令进程组停止，再允许复制磁盘；回读成功、替代 kernel/QEMU/judge/seed、缺少原生执行或终结失败都不能通过。诊断新增项有修复前 RED 对照，验证 optional 数据无法改变主报告结论。FILE owner 自身的两个 Rust host 用例验证有界请求、实际 payload 摘要和无效 work 拒绝；它们不证明 role 12 已在 Guest 执行。
+
+真实 bundle 经 `check_async_runtime` 的生产分页/启动栈 helper 核对为 `HOST_STRUCTURE`：实际 LOAD 4/44/430 页，metadata 分别读取 775/628/891 B，所有源请求最多 256 B。另一个只读 scratch harness 直接引用生产 `reopen::recover_resident_for_layout`，对 r3 seed 和 R1 disposable 各执行 4,277 次 READ、0 次 WRITE/FLUSH，通过 inode、extent、bitmap、DIR、ACL 及系统对象验证；四种坏结构/ACL 注入均拒绝。这些结果限定在宿主执行的结构验证。
+
+| 本地样本 | 内核 SHA-256 | 实际结果及边界 |
+| --- | --- | --- |
+| R1 | `c50a9359ba4b1d801a7a15b4fdad7c932ea7e367c83bfc0def4579d646197d05` | `BOOT_RECONCILE_REFUSED`，security `Unknown=6`；redo 全零扫描中的 READ part 3 / ACK 后检查点，随后 9,435,987 ns 超过原 8,000,000 ns resident grant；`SECURE_DEGRADED`，动态报告未初始化 |
+| R2 | `3ff583fc1a439a289b3a7b700318fa22b13302f94f92fa099bc80f15ab2abfab` | 同为启动阶段 `BOOT_RECONCILE_REFUSED`；first sector 16320、READ part 6、copy-before；原始观察的前一 checkpoint 到 callback CPU 2,476 ns，callback CPU 2,109,782 ns；`COORD_OVERRUN` 2,082,767 ns，随后 `SECURE_DEGRADED`；动态及 FILE custody 均未初始化 |
+| R3 | `bbb6cecfd07ae8cc09f274acee7a6ecb0238a51d67b872291398a5b0e40bb245` | dynamic phase 1 / generation 1，真实 FILE OPEN 校验过程中 pins 1、verified bytes 5,120、issued/admitted/completed/client ACK 均 20；CPU2 `PANIC_STOP`，D01 reserved 2,000,000 ns、actual 4,193,665 ns，而 before-settle 5,795 ns；首次 PC、LOAD/map 及 stdout 仍为零 |
+
+三次 QEMU 均为 10.2.2，二进制 SHA-256 `346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8`。R1 的旧诊断 decoder 没接纳零区批量读取的 part 2..7；r5 仅对 READ 的 begin/copy/ACK 扩展这组合法序号，原始捕获和原失败记录保持不变。R2 已使用新的有界零扫描切片，仍在启动路径失败；其短前置工作与较长 callback 观察不能被写成 loader 或 C 程序执行失败，也不能仅凭观察归因到单一硬件操作。
+
+R3 另使用 `signed_resident.rs::reserve_recovery`，避免当前余额必然不足时重复发起最终会被 `Exhausted` 拒绝的申请；它减少冗余准入工作，不扩大原预算，也没有证明 R2 的约 2.08 ms callback 峰值已经消失。新增 host harness 直接编译生产 source 的 7 项 Rust 断言通过。R3 的 FILE 数据是失败时的诊断快照，不是完整租约验证成功；当时 `verified_mask=0`、`first_pc=0`、`mapped_mask=0`，故只记录到达真实读取链，不宣称原 loader 已执行。
+
+R4 候选针对 R3 的结算争用路径：before-settle 5,795 ns 到最终 4,193,665 ns 的差额为 4,187,870 ns，位于 gate 结算段。CPU2 最近一次 IRQ 的 2.607872 ms 是墙钟观察；未记录 gate miss 次数或 IRQ 的 CPU 时钟括号，因此不能把整个峰值归因于它。`signed_business` 在原有一个字节 gate 中记录 held / waiting；持有 active grant 的结算等待继续屏蔽 IRQ，使用 WFE 等待，去掉已确认可避免的开 IRQ 等待路径，gate 释放后 DSB + SEV 唤醒。正常 terminal closure 在 seal 后同样发布 DSB + SEV，仅作唤醒提示，不代替终结 ACK；waiter 检查既有 closed latch 后进入原 fatal trampoline。原 Dispatch、开始计时值和 PMU 计费保持不变。`test_signed_scheduler_settlement` 的 10 项实际源码 host 行为断言、arena latch 正/负回归和 AArch64 release dynamic `cargo check` 已通过；这项候选尚未完成新的原生执行，不能由这些结果推导峰值已消失或 SDK 已通过。
+
+R4 另对真实 FILE 读取续执行复用已有双槽干净页缓存：`client_read` 仅对私有、冻结且已授权的只读 execution view 使用 `Fetch::Page`，普通 READ 保留原来的 `Fetch::Range` 路径。`test_file_execution_cache` 直接编译生产源码的 9 项 host 断言通过；顺序 16 次 256 B 请求的旧 `drive_read` 需要 16 次 Range fetch，RED 对照失败，新路径只 fetch 一次 Page，仍保留 16 个 READ 协议模型回合。这些测试覆盖跨页、双槽换出、EOF、Pending、版本校验、Unknown 和授权前提。Unknown 保留原 fetching / pin 责任，不安装新 cache metadata，也不重新发起读取。该改动不新增缓存槽位，不放宽授权、工作量或预算；host 模型结果不能替代 Guest 中实际 FILE owner 的运行。独立 CI 已加入两个新测试模块。
+
+当前 r5 的实际 catalog 与 r4 逐字节相同，generation 1；source bindings 已更新。`prepare.json` 保留准备时 `lifecycle_signature=NOT_CREATED` 的事实；后续真正构建产生的 `lifecycle.json` 与 `catalog/lifecycle-packages.sig` 单独记录签名，不回写或伪造旧 preparation receipt。
+
+R4 原生复跑使用内核 `a1556baa90ec1e47a087b099d17f7a2d2fbcff54cedefdc479630c58ac2ee7b9`，再次在启动媒体扫描阶段失败：`V020_SIGNED_RESIDENT_OVERRUN` 的实际 CPU 为 15,606,609 ns，原额度为 8,000,000 ns，随后 `SECURE_DEGRADED`。动态报告未初始化，因此本轮没有验证结算等待和执行缓存在 Guest 中的效果。原始捕获另存为 `local-r4-captures.tar.gz` 及逐项摘要索引，原 R1–R3 归档保持不变。独立 CI 将在相同预算与判据下重新构建并执行；当前仍未取得原 loader / main 的运行通过证据。
+
+## 6. 复现入口
+
+以下命令从仓库根执行。`$SDK_ROOT`、`$RUNTIME_ROOT`、`$FIXTURE_DIR`、`$NATIVE_QEMU_SOURCE`、`$SIGNED_KERNEL` 和 `$CAPTURE_DIR` 指向调用者实际保存的输入/输出；新 prepare、target 和 capture 目录必须不存在。
+
+先用已有 SDK/runtime 工具验证材料并重建真实 C probe：
+
+```bash
+python3 -B tools/chromium_sdk.py verify --sdk "$SDK_ROOT"
+python3 -B tools/chromium_debian_runtime.py verify --runtime "$RUNTIME_ROOT"
+python3 -B tools/chromium_sdk.py probe --sdk "$SDK_ROOT" \
+  --runtime "$RUNTIME_ROOT" --output "$C_PROBE_DIR"
+python3 -B tools/native_dynamic_sdk_fixture.py prepare \
+  --output "$FIXTURE_DIR" --clang "$SDK_ROOT/clang/bin/clang" \
+  --rustc "$(rustup which rustc)" --image "$C_PROBE_DIR/sdk-probe" \
+  --loader "$RUNTIME_ROOT/rootfs/lib/ld-linux-aarch64.so.1" \
+  --libc "$RUNTIME_ROOT/rootfs/lib/aarch64-linux-gnu/libc.so.6"
+```
+
+fixture 严格检查上述三份固定 ELF 身份，替代构建需要单独评审 fixture 修订。准备后先编译该配置的 unsigned 内核，从此次 Cargo JSON 中唯一匹配 kernel 的 build-script OUT_DIR 取得 `lifecycle-packages-to-sign.bin`，使用已有 `v0303_linux_process_fixture.py sign-lifecycle --fixture ... --message ...` 验证并签署，再重新编译 signed 内核。新独立 CI driver 自动完成这两次构建、来源核对及真实运行：
+
+```bash
+python3 -B tools/native_dynamic_sdk_ci.py run \
+  --output "$SDK_NATIVE_OUTPUT" --target-dir "$SDK_NATIVE_TARGET" \
+  --sdk "$SDK_ROOT" --runtime "$RUNTIME_ROOT" \
+  --rustc "$(rustup which rustc)" --cargo "$(rustup which cargo)" \
+  --qemu-source "$NATIVE_QEMU_SOURCE" \
+  --qemu "$NATIVE_QEMU_SOURCE/build/qemu-system-aarch64" \
+  --expected-commit "$(git rev-parse HEAD)"
+```
+
+driver 要求干净、已跟踪的精确提交和新 target，保留两个构建的 JSON、roster、签名、实际 kernel、原始 Guest 捕获以及来源清单。它不会把宿主未执行 Guest 的错误标成原生失败，也不会把启动后的失败改成 NOT_RUN。独立 workflow 仅增加一条新 job，不改变旧 native-owner 矩阵。QEMU 构建依赖使用仅属于本 job 的 Ubuntu 官方 source-list 与 lists 目录，保留 Ubuntu keyring / Release / 包签名检查，避免 runner 镜像中的无关第三方 apt 源阻断；不修改系统原有源配置。
+
+已有 signed kernel 的直接原生运行与单独回读入口：
+
+```bash
+python3 -B tools/native_dynamic_sdk_fixture.py run \
+  --qemu "$NATIVE_QEMU_SOURCE/build/qemu-system-aarch64" \
+  --qemu-source "$NATIVE_QEMU_SOURCE" --kernel "$SIGNED_KERNEL" \
+  --fixture "$FIXTURE_DIR" --output "$CAPTURE_DIR" --timeout 120
+python3 -B tools/native_dynamic_sdk_fixture.py verify-capture \
+  --kernel "$SIGNED_KERNEL" --fixture "$FIXTURE_DIR" --capture "$CAPTURE_DIR"
+```
+
+有界 host 验证命令：
+
+```bash
+python3 -B -m unittest -v tests.host.test_native_dynamic_sdk_fixture \
+  tests.host.test_native_dynamic_sdk_ci \
+  tests.host.test_scratch_block_observation.BlockObservationDecodeTests
+cargo test --locked --offline -p cyxia-kernel-core \
+  --features v0303-dynamic-runtime-trial --lib security::dynamic_runtime
+cargo run --locked --offline -p cyxia-posix --example check_async_runtime \
+  --features linux-elf -- "$FIXTURE_DIR/catalog/dynamic-sdk-manifest.bin" \
+  "$FIXTURE_DIR/catalog/sdk-runtime.bundle"
+```
+
+证据归档字段与每轮独立目录要求见 [动态 SDK 证据目录说明](evidence/v0303-dynamic-sdk-20261212/README.md)。其中已有 R1、R1-repeat、R2、R3 的 82 份失败捕获包及逐项摘要索引；大体积内核、QEMU 和磁盘不包含在该诊断包中。原始工作树身份及失败结论保持不变，后续 CI 另行绑定自己的实际提交、构建和运行，不填入尚未产生的 Guest PASS。

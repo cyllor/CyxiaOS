@@ -13,8 +13,8 @@
 //! The original EL0 interpreter still owns relocation and symbol resolution.
 
 use super::{
-    DynamicRole, Header, MAX_HEADERS, MAX_INTERP_PATH, MAX_LOADS, PAGE_SIZE, Page, Permissions,
-    Region, biased_aligned, number, validate_interp_path, wide, word,
+    Header, MAX_HEADERS, MAX_INTERP_PATH, MAX_LOADS, PAGE_SIZE, Page, Permissions, Region,
+    biased_aligned, number, validate_interp_path, wide, word,
 };
 use crate::ImageAbi;
 
@@ -23,6 +23,13 @@ pub use super::{plans_disjoint, region_disjoint_from_plan};
 pub const READ_BYTES: usize = 256;
 pub const MAX_METADATA_BYTES: usize = 64 * 1024;
 const MAX_NOTE_RECORDS: usize = 256;
+
+#[derive(Clone, Copy)]
+enum DynamicRole {
+    Executable,
+    Interpreter,
+    Library,
+}
 
 /// Content identity supplied by an already authorized immutable source.
 /// The generation prevents reusing a plan after a runtime view is replaced.
@@ -46,6 +53,22 @@ pub trait Source {
     /// A native adapter must validate content/freshness against its frozen view;
     /// hashing metadata alone does not authenticate the executable's pages.
     fn read_exact_at(&mut self, offset: u64, out: &mut [u8]) -> Result<(), ReadError>;
+}
+
+/// One bounded native read may remain in the FILE owner's custody across
+/// dispatches. Pending is not an I/O error and must not discard that request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadStatus {
+    Pending,
+    Complete,
+}
+
+pub trait AsyncSource {
+    fn identity(&self) -> Identity;
+    /// Pending leaves `out` unchanged. Repeated calls for the same range must
+    /// resume the original accepted operation, including its acknowledgement.
+    /// Complete fills every requested byte; short reads are errors.
+    fn poll_read_exact_at(&mut self, offset: u64, out: &mut [u8]) -> Result<ReadStatus, ReadError>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,6 +290,42 @@ impl PageRead<'_> {
         }
         result
     }
+
+    /// Perform at most one real read while retaining this exact page buffer
+    /// and offset on Pending. Neither a pending source nor a successful
+    /// metadata parse is an executable-page authorization.
+    pub fn poll_step(&mut self, source: &mut impl AsyncSource) -> Result<Option<Page>, Error> {
+        let result = (|| {
+            if self.failed || source.identity() != self.identity {
+                return Err(Error::Changed);
+            }
+            if self.copied != self.bytes {
+                let count = READ_BYTES.min(self.bytes - self.copied);
+                let at = self.destination + self.copied;
+                let status = source
+                    .poll_read_exact_at(
+                        self.file_offset + self.copied as u64,
+                        &mut self.staging[at..at + count],
+                    )
+                    .map_err(Error::Source)?;
+                if source.identity() != self.identity {
+                    return Err(Error::Changed);
+                }
+                if status == ReadStatus::Pending {
+                    return Ok(None);
+                }
+                self.copied += count;
+            }
+            self.complete = self.copied == self.bytes;
+            Ok(self.complete.then_some(self.page))
+        })();
+        if result.is_err() {
+            self.staging.fill(0);
+            self.failed = true;
+            self.complete = false;
+        }
+        result
+    }
 }
 
 impl Drop for PageRead<'_> {
@@ -274,6 +333,282 @@ impl Drop for PageRead<'_> {
         if !self.complete {
             self.staging.fill(0);
         }
+    }
+}
+
+/// A movable page continuation with its own staging buffer. This has the same
+/// read/identity contract as PageRead but can live in a native operation record
+/// without a self-reference. Moving it cannot substitute its staged contents.
+pub struct OwnedPageRead {
+    staging: [u8; PAGE_SIZE as usize],
+    identity: Identity,
+    page: Page,
+    file_offset: u64,
+    destination: usize,
+    bytes: usize,
+    copied: usize,
+    failed: bool,
+    complete: bool,
+}
+
+impl OwnedPageRead {
+    pub fn new<P>(plan: &Plan<P>, address: u64) -> Result<Self, Error> {
+        let mut staging = [0; PAGE_SIZE as usize];
+        let (identity, page, file_offset, destination, bytes) = {
+            let read = plan.begin_page(address, &mut staging)?;
+            (
+                read.identity,
+                read.page,
+                read.file_offset,
+                read.destination,
+                read.bytes,
+            )
+        };
+        Ok(Self {
+            staging,
+            identity,
+            page,
+            file_offset,
+            destination,
+            bytes,
+            copied: 0,
+            failed: false,
+            complete: false,
+        })
+    }
+
+    /// Prepare the bytes of one true file mmap page, including a zero-filled
+    /// partial EOF tail. The caller's FILE lease and native VM still decide
+    /// whether this immutable file may be mapped at this VA/permissions. A
+    /// wholly beyond-EOF page is not silently turned into anonymous memory.
+    pub fn new_file(
+        identity: Identity,
+        address: u64,
+        offset: u64,
+        permissions: Permissions,
+    ) -> Result<Self, Error> {
+        if identity.digest == [0; 32]
+            || identity.generation == 0
+            || !address.is_multiple_of(PAGE_SIZE)
+            || !offset.is_multiple_of(PAGE_SIZE)
+            || offset >= identity.bytes
+            || !permissions.read
+            || permissions.write && permissions.execute
+        {
+            return Err(super::Error::Invalid.into());
+        }
+        Ok(Self {
+            staging: [0; PAGE_SIZE as usize],
+            identity,
+            page: Page {
+                address,
+                permissions,
+            },
+            file_offset: offset,
+            destination: 0,
+            bytes: (identity.bytes - offset).min(PAGE_SIZE) as usize,
+            copied: 0,
+            failed: false,
+            complete: false,
+        })
+    }
+
+    pub fn prepared_bytes(&self) -> Option<&[u8; PAGE_SIZE as usize]> {
+        self.complete.then_some(&self.staging)
+    }
+
+    pub fn poll_step(&mut self, source: &mut impl AsyncSource) -> Result<Option<Page>, Error> {
+        // This temporary borrows the owned buffer only for this call. Its
+        // ordinary Drop must not clear a still-pending owned continuation;
+        // OwnedPageRead remains responsible for clearing on error or drop.
+        let mut read = core::mem::ManuallyDrop::new(PageRead {
+            staging: &mut self.staging,
+            identity: self.identity,
+            page: self.page,
+            file_offset: self.file_offset,
+            destination: self.destination,
+            bytes: self.bytes,
+            copied: self.copied,
+            failed: self.failed,
+            complete: self.complete,
+        });
+        let result = read.poll_step(source);
+        self.copied = read.copied;
+        self.failed = read.failed;
+        self.complete = read.complete;
+        result
+    }
+}
+
+impl Drop for OwnedPageRead {
+    fn drop(&mut self) {
+        self.staging.fill(0);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct MetadataRecord {
+    offset: u64,
+    start: usize,
+    bytes: usize,
+}
+
+/// Bounded asynchronous metadata acquisition. The parser is replayed only
+/// against already authenticated cached bytes; a missing range schedules one
+/// real source read. The pending range is retained until the original native
+/// request completes. This avoids carrying an EL1 stack across a FILE wait.
+///
+/// Cache limits are explicit admission limits, independent of the parser's
+/// 64-KiB total metadata bound. One instance can be reused serially for a
+/// runtime's objects. Its bytes remain content evidence, never FILE authority.
+pub struct MetadataRead<P, const BYTES: usize = 8192, const READS: usize = 64> {
+    identity: Identity,
+    abi: ImageAbi,
+    profile: P,
+    bias: u64,
+    role: DynamicRole,
+    bytes: [u8; BYTES],
+    records: [Option<MetadataRecord>; READS],
+    used: usize,
+    count: usize,
+    pending: Option<MetadataRecord>,
+    failed: bool,
+    complete: bool,
+}
+
+impl<P: Copy + Into<Region>, const BYTES: usize, const READS: usize> MetadataRead<P, BYTES, READS> {
+    pub fn executable(identity: Identity, abi: ImageAbi, profile: P, bias: u64) -> Self {
+        Self::new(identity, abi, profile, bias, DynamicRole::Executable)
+    }
+
+    pub fn interpreter(identity: Identity, abi: ImageAbi, profile: P, bias: u64) -> Self {
+        Self::new(identity, abi, profile, bias, DynamicRole::Interpreter)
+    }
+
+    /// A library may carry a PT_INTERP for its separate executable form (for
+    /// example glibc). Its path is validated but grants no interpreter launch.
+    pub fn library(identity: Identity, abi: ImageAbi, profile: P, bias: u64) -> Self {
+        Self::new(identity, abi, profile, bias, DynamicRole::Library)
+    }
+
+    fn new(identity: Identity, abi: ImageAbi, profile: P, bias: u64, role: DynamicRole) -> Self {
+        Self {
+            identity,
+            abi,
+            profile,
+            bias,
+            role,
+            bytes: [0; BYTES],
+            records: [None; READS],
+            used: 0,
+            count: 0,
+            pending: None,
+            failed: false,
+            complete: false,
+        }
+    }
+
+    pub fn poll(&mut self, source: &mut impl AsyncSource) -> Result<Option<Plan<P>>, Error> {
+        let result = self.poll_inner(source);
+        if result.is_err() {
+            self.bytes.fill(0);
+            self.records.fill(None);
+            self.pending = None;
+            self.failed = true;
+        }
+        result
+    }
+
+    fn poll_inner(&mut self, source: &mut impl AsyncSource) -> Result<Option<Plan<P>>, Error> {
+        if self.failed || self.complete || source.identity() != self.identity {
+            return Err(Error::Changed);
+        }
+        if let Some(request) = self.pending {
+            let status = source
+                .poll_read_exact_at(
+                    request.offset,
+                    &mut self.bytes[request.start..request.start + request.bytes],
+                )
+                .map_err(Error::Source)?;
+            if source.identity() != self.identity {
+                return Err(Error::Changed);
+            }
+            if status == ReadStatus::Pending {
+                return Ok(None);
+            }
+            self.records[self.count] = Some(request);
+            self.count += 1;
+            self.used += request.bytes;
+            self.pending = None;
+        }
+        let mut replay = MetadataReplay {
+            identity: self.identity,
+            bytes: &self.bytes,
+            records: &self.records[..self.count],
+            missing: None,
+        };
+        let parsed = parse(&mut replay, self.abi, self.profile, self.bias, self.role);
+        if source.identity() != self.identity {
+            return Err(Error::Changed);
+        }
+        match (parsed, replay.missing) {
+            (Ok(plan), None) => {
+                self.complete = true;
+                Ok(Some(plan))
+            }
+            (Err(Error::Source(ReadError::Unavailable)), Some((offset, bytes))) => {
+                let end = self.used.checked_add(bytes).ok_or(Error::MetadataLimit)?;
+                if bytes == 0
+                    || bytes > READ_BYTES
+                    || end > BYTES
+                    || end > MAX_METADATA_BYTES
+                    || self.count == READS
+                {
+                    return Err(Error::MetadataLimit);
+                }
+                self.pending = Some(MetadataRecord {
+                    offset,
+                    start: self.used,
+                    bytes,
+                });
+                Ok(None)
+            }
+            (Err(error), _) => Err(error),
+            _ => Err(super::Error::Invalid.into()),
+        }
+    }
+}
+
+impl<P, const BYTES: usize, const READS: usize> Drop for MetadataRead<P, BYTES, READS> {
+    fn drop(&mut self) {
+        self.bytes.fill(0);
+    }
+}
+
+struct MetadataReplay<'a> {
+    identity: Identity,
+    bytes: &'a [u8],
+    records: &'a [Option<MetadataRecord>],
+    missing: Option<(u64, usize)>,
+}
+
+impl Source for MetadataReplay<'_> {
+    fn identity(&self) -> Identity {
+        self.identity
+    }
+    fn read_exact_at(&mut self, offset: u64, out: &mut [u8]) -> Result<(), ReadError> {
+        let end = offset
+            .checked_add(out.len() as u64)
+            .ok_or(ReadError::Denied)?;
+        for record in self.records.iter().flatten() {
+            if offset >= record.offset && end <= record.offset + record.bytes as u64 {
+                let start = record.start + (offset - record.offset) as usize;
+                out.copy_from_slice(&self.bytes[start..start + out.len()]);
+                return Ok(());
+            }
+        }
+        self.missing = Some((offset, out.len()));
+        Err(ReadError::Unavailable)
     }
 }
 
@@ -375,6 +710,18 @@ pub fn parse_interpreter<P: Copy + Into<Region>>(
     parse(source, abi, profile, bias, DynamicRole::Interpreter)
 }
 
+/// Parse an approved ET_DYN library. Unlike the actual interpreter, a library
+/// may also contain a validated PT_INTERP for its independently executable
+/// form. This does not cause that interpreter to run when the DSO is mapped.
+pub fn parse_shared_library<P: Copy + Into<Region>>(
+    source: &mut impl Source,
+    abi: ImageAbi,
+    profile: P,
+    bias: u64,
+) -> Result<Plan<P>, Error> {
+    parse(source, abi, profile, bias, DynamicRole::Library)
+}
+
 fn parse<P: Copy + Into<Region>>(
     source: &mut impl Source,
     abi: ImageAbi,
@@ -420,7 +767,8 @@ fn parse<P: Copy + Into<Region>>(
     }
     match (role, image_type) {
         (DynamicRole::Executable, 2) if bias != 0 => return Err(super::Error::Invalid.into()),
-        (DynamicRole::Executable, 2 | 3) | (DynamicRole::Interpreter, 3) => {}
+        (DynamicRole::Executable, 2 | 3) | (DynamicRole::Interpreter | DynamicRole::Library, 3) => {
+        }
         _ => return Err(super::Error::Invalid.into()),
     }
     if image_type == 3 && (bias == 0 || !bias.is_multiple_of(PAGE_SIZE)) {

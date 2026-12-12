@@ -578,8 +578,16 @@ fn read_zero_batch(
         }
         budget_observation::before(budget_observation::Work::Copy, i as u64);
         observe(KIND_READ, sector, completion.latency_ns);
-        *nonzero |= bytes.iter().fold(0, |seen, byte| seen | byte);
+        // The driver still owns this completed token until acknowledge. Renew
+        // before each bounded scan slice, so a refusal preserves that custody
+        // together with every other submitted token for recovery.
+        for slice in bytes.chunks(256) {
+            checkpoint()?;
+            *nonzero |= slice.iter().fold(0, |seen, byte| seen | byte);
+        }
         budget_observation::after(budget_observation::Work::Copy);
+        // Account for the final slice before releasing the completed DMA slot.
+        checkpoint()?;
         budget_observation::before(budget_observation::Work::Acknowledge, i as u64);
         let acknowledged = device
             .acknowledge(completion.token)

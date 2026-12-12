@@ -1,0 +1,192 @@
+#![allow(dead_code)]
+mod owner { mod client {
+use sha2::{Digest,Sha256};
+use std::cell::RefCell;
+// ACTUAL_LEASE
+use execution_lease::{Binding,Leases,LeaseError,TrustedObject,VerificationToken};
+const BLOCK:usize=4096;const CACHE_PAGES:usize=2;const NO_PAGE:u32=u32::MAX;
+const READ_BYTES:usize=256;const REQUEST_HEADER:usize=32;const IO_PREFIX:usize=44;
+const REPLY_HEADER:usize=128;const REQUEST_MAGIC:u32=0x43594651;const REQUEST_VERSION:u16=4;
+const READ:u16=3;const FILE_READ:u64=1<<8;
+const EAGAIN:i64=-13;const E_STALE:i64=-4;const E_CONFLICT:i64=-5;const E_FORMAT:i64=-2;const E_AUTH:i64=-1;
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SecurityError {Stale,Unknown,Busy,Invalid}
+fn errno(e:SecurityError)->i64 {match e {SecurityError::Stale=>E_STALE,SecurityError::Invalid=>E_FORMAT,_=>EAGAIN}}
+fn word(b:&[u8],at:usize)->u64 {u64::from_le_bytes(b[at..at+8].try_into().unwrap())}
+fn live_epoch()->u64 {9}
+#[derive(Clone,Copy)] struct Identity {id:u64,generation:u64}
+#[derive(Clone,Copy)] struct StoppedStack {actor:Identity,root:u64,asid:u8}
+struct Grant {writable:bool,directory:bool,principal:Identity,fs_uuid:[u8;16]}
+struct Request<'a> {request_id:u64,op:u16,payload:&'a[u8]}
+impl<'a> Request<'a> {
+ fn decode(b:&'a[u8],_:u64)->Result<Self,SecurityError> {
+  if b.len()!=IO_PREFIX||u32::from_le_bytes(b[..4].try_into().unwrap())!=REQUEST_MAGIC {return Err(SecurityError::Invalid);}
+  Ok(Self{request_id:word(b,16),op:u16::from_le_bytes(b[8..10].try_into().unwrap()),payload:&b[REQUEST_HEADER..]})
+ }
+}
+struct Job {request_id:u64,operation:u16,cap:u64,frame:[u8;IO_PREFIX],response:[u8;REPLY_HEADER+READ_BYTES],
+ response_len:usize,terminal_evidence:Option<[u8;32]>,admitted:bool}
+struct ReadState {
+ epoch:u64,owner:Identity,client:Option<StoppedStack>,grant:Grant,cap:u64,runtime_manifest:Option<[u8;32]>,
+ view:ReadView,execution:Leases,fetching:Option<Fetch>,volatile_hi:u64,job:Option<Job>,work_credit:bool,
+ owner_counts:[usize;4],
+}
+struct Backend {data:Vec<u8>,version:FileVersion,request:Option<(FileVersion,Fetch)>,ready:Option<Result<[u8;BLOCK],SecurityError>>,sent:Vec<Fetch>}
+thread_local! {static BACKEND:RefCell<Option<Backend>>=const {RefCell::new(None)};}
+mod durable {
+ use super::*;
+ pub enum Command {Fetch{version:FileVersion,source:Fetch,bytes:[u8;BLOCK]}}
+ pub fn reset(data:Vec<u8>,version:FileVersion) {BACKEND.with(|s|*s.borrow_mut()=Some(Backend{data,version,request:None,ready:None,sent:Vec::new()}));}
+ pub fn send(command:Command)->Result<(),SecurityError> {
+  BACKEND.with(|s|{let mut s=s.borrow_mut();let s=s.as_mut().unwrap();
+   if s.request.is_some()||s.ready.is_some(){return Err(SecurityError::Busy);}
+   let Command::Fetch{version,source,..}=command;s.request=Some((version,source));s.sent.push(source);Ok(())})
+ }
+ pub fn complete(error:Option<SecurityError>) {
+  BACKEND.with(|s|{let mut s=s.borrow_mut();let s=s.as_mut().unwrap();
+   let Some((version,source))=s.request.take() else{return};
+   s.ready=Some(if let Some(error)=error {Err(error)} else if version!=s.version {Err(SecurityError::Stale)} else {
+    let (offset,len)=match source {Fetch::Page(page)=>(page as usize*BLOCK,BLOCK),Fetch::Range{offset,len}=>(offset as usize,len)};
+    let mut bytes=[0;BLOCK];let count=s.data.len().saturating_sub(offset).min(len);
+    if count!=0 {bytes[..count].copy_from_slice(&s.data[offset..offset+count]);}Ok(bytes)});})
+ }
+ pub fn receive_fetch()->Option<Result<[u8;BLOCK],SecurityError>> {BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().ready.take())}
+ pub fn receive()->Option<Result<(),SecurityError>> {receive_fetch().map(|r|r.map(|_|()))}
+ pub fn sent()->Vec<Fetch> {BACKEND.with(|s|s.borrow().as_ref().unwrap().sent.clone())}
+}
+impl ReadState {
+ // Explicit owner seam: cache success still has to create a READ job. No
+ // page fetch is treated as an admitted/COMPLETE/ACKed FILE receipt.
+ fn start_volatile(&mut self,_:StoppedStack,_:usize,request:Request<'_>,frame:&[u8])->Result<(),i64> {
+  let offset=word(request.payload,0) as usize;
+  let len=u32::from_le_bytes(request.payload[8..12].try_into().unwrap()) as usize;
+  let mut data=[0;READ_BYTES];self.read(offset,&mut data[..len])?;
+  let mut response=[0;REPLY_HEADER+READ_BYTES];response[REPLY_HEADER..REPLY_HEADER+len].copy_from_slice(&data[..len]);
+  response[80..112].copy_from_slice(&Sha256::digest(&data[..len]));
+  self.job=Some(Job{request_id:request.request_id,operation:request.op,cap:self.view.cap,frame:frame.try_into().unwrap(),
+    response,response_len:REPLY_HEADER+len,terminal_evidence:None,admitted:false});
+  self.volatile_hi=request.request_id;self.work_credit=true;self.owner_counts[0]+=1;Err(EAGAIN)
+ }
+ fn complete_work(&mut self) {
+  if let Some(job)=self.job.as_mut() {
+   assert!(!job.admitted&&job.terminal_evidence.is_none());job.admitted=true;self.owner_counts[1]+=1;
+   job.terminal_evidence=Some([7;32]);self.owner_counts[2]+=1;self.work_credit=false;
+  }
+ }
+ fn retire_volatile(&mut self,id:u64,digest:[u8;32])->Result<(),i64> {
+  let job=self.job.as_ref().unwrap();assert_eq!(job.request_id,id);assert_eq!(job.response[80..112],digest);
+  assert!(job.admitted&&job.terminal_evidence.is_some()&&!self.work_credit);
+  self.execution.observe_ack(self.execution_binding(self.cap)?,id,word(&job.frame,REQUEST_HEADER),
+      &job.response[REPLY_HEADER..job.response_len]).map_err(|_|E_CONFLICT)?;
+  self.owner_counts[3]+=1;self.job=None;Ok(())
+ }
+}
+// ACTUAL_CACHE_BRIDGE
+fn data()->Vec<u8> {(0..6*BLOCK+17).map(|i|((i*37+i/BLOCK*11)%251) as u8).collect()}
+fn fixture(object_offset:usize,object_bytes:usize)->(ReadState,Binding,VerificationToken,Vec<u8>) {
+ let data=data();let version=FileVersion{inode:1,generation:3,size:data.len() as u64,write_seq:2};
+ durable::reset(data.clone(),version);
+ let mut page=[0;BLOCK];page.copy_from_slice(&data[..BLOCK]);
+ let mut state=ReadState{epoch:7,owner:Identity{id:12,generation:4},
+  client:Some(StoppedStack{actor:Identity{id:258,generation:7},root:0x44000000,asid:21}),
+  grant:Grant{writable:false,directory:false,principal:Identity{id:2,generation:1},fs_uuid:[3;16]},
+  cap:0xf211,runtime_manifest:Some([11;32]),
+  view:ReadView{cap:0xf211,acl_generation:8,rights:FILE_READ as u32,
+    cache:[CachedPage{logical:0,dirty:false,bytes:page},CachedPage::EMPTY],len:data.len(),write_seq:2,committed:version},
+  execution:Leases::new(),fetching:None,volatile_hi:0,job:None,work_credit:false,owner_counts:[0;4]};
+ let binding=state.execution_binding(state.cap).unwrap();
+ let object=TrustedObject{manifest:[11;32],generation:1,
+  digest:Sha256::digest(&data[object_offset..object_offset+object_bytes]).into(),
+  offset:object_offset as u64,bytes:object_bytes as u64,container_bytes:data.len() as u64};
+ let verifier=state.execution.acquire(binding,object).unwrap();(state,binding,verifier,data)
+}
+fn read(state:&mut ReadState,binding:Binding,offset:usize,len:usize)->Vec<u8> {
+ let mut id=None;
+ for _ in 0..12 {
+  match drive_read(state,binding,offset as u64,len,&mut id) {
+   Ok(Some(bytes))=>{assert!(id.is_none());return bytes[..len].to_vec()},
+   Ok(None)|Err(EAGAIN)=>{if state.job.is_some(){state.complete_work();}durable::complete(None);},
+   Err(error)=>panic!("READ rejected: {error}"),
+  }
+ }
+ panic!("bounded read did not complete")
+}
+#[test] fn sixteen_real_read_jobs_share_one_fetched_clean_page() {
+ let (mut state,binding,verifier,data)=fixture(BLOCK,BLOCK);
+ for offset in (BLOCK..2*BLOCK).step_by(READ_BYTES) {
+  assert_eq!(read(&mut state,binding,offset,READ_BYTES),data[offset..offset+READ_BYTES]);
+ }
+ assert_eq!(durable::sent(),vec![Fetch::Page(1)],"sequential 256-byte READs repeatedly fetched the same page");
+ assert_eq!(state.owner_counts,[16;4],"a cached page bypassed real READ job custody");
+ assert_eq!(state.execution.cursor(&verifier,binding).unwrap().len,0);
+ assert!(state.execution.finish(&verifier,binding).is_ok());
+}
+#[test] fn cross_page_read_keeps_both_needed_pages_until_one_read_job() {
+ let offset=2*BLOCK-128;let (mut state,binding,_,data)=fixture(offset,256);
+ assert_eq!(read(&mut state,binding,offset,256),data[offset..offset+256]);
+ assert_eq!(durable::sent(),vec![Fetch::Page(1),Fetch::Page(2)]);
+ assert!(state.view.cached(1).is_some()&&state.view.cached(2).is_some());assert_eq!(state.owner_counts,[1;4]);
+}
+#[test] fn two_slots_keep_recent_pages_and_replacement_returns_correct_bytes() {
+ let (mut state,binding,_,data)=fixture(0,4*BLOCK);
+ for page in [1,2,3,2,3,1] {
+  assert_eq!(read(&mut state,binding,page*BLOCK+31,128),data[page*BLOCK+31..page*BLOCK+159]);
+ }
+ assert_eq!(durable::sent(),vec![Fetch::Page(1),Fetch::Page(2),Fetch::Page(3),Fetch::Page(1)]);
+ assert_eq!(state.owner_counts,[6;4]);
+}
+#[test] fn eof_tail_is_bounded_and_uncached_tail_bytes_are_zero() {
+ let (mut state,binding,_,data)=fixture(6*BLOCK,17);
+ assert_eq!(read(&mut state,binding,6*BLOCK,17),data[6*BLOCK..]);
+ assert_eq!(durable::sent(),vec![Fetch::Page(6)]);
+ let at=state.view.cached(6).unwrap();assert!(state.view.cache[at].bytes[17..].iter().all(|b|*b==0));
+}
+#[test] fn pending_fetch_has_no_cache_publication_or_owner_job() {
+ let (mut state,binding,verifier,_)=fixture(BLOCK,256);let mut id=None;
+ for _ in 0..4 {
+  assert!(matches!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Ok(None)|Err(EAGAIN)));
+  assert_eq!(state.fetching,Some(Fetch::Page(1)));assert!(state.view.cached(1).is_none());
+  assert!(id.is_none()&&state.job.is_none());assert_eq!(state.owner_counts,[0;4]);
+ }
+ assert_eq!(durable::sent(),vec![Fetch::Page(1)]);
+ assert_eq!(state.execution.cancel(&verifier,binding,state.fetching.is_some()),Err(LeaseError::Pending));
+ assert!(!state.execution.mutation_allowed(binding.inode,binding.inode_generation));
+}
+#[test] fn failed_version_check_never_installs_a_clean_page_or_read_job() {
+ let (mut state,binding,_,_)=fixture(BLOCK,256);let mut id=None;
+ let _=drive_read(&mut state,binding,BLOCK as u64,256,&mut id);durable::complete(Some(SecurityError::Stale));
+ assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(E_STALE));
+ assert!(state.view.cached(1).is_none()&&state.job.is_none()&&id.is_none());assert_eq!(state.owner_counts,[0;4]);
+}
+#[test] fn unknown_fetch_keeps_pin_and_pending_custody_without_cache_or_retry() {
+ let (mut state,binding,verifier,_)=fixture(BLOCK,256);let mut id=None;
+ let _=drive_read(&mut state,binding,BLOCK as u64,256,&mut id);durable::complete(Some(SecurityError::Unknown));
+ for _ in 0..4 {
+  assert!(matches!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Ok(None)|Err(EAGAIN)));
+  assert_eq!(state.fetching,Some(Fetch::Page(1)),"UNKNOWN fetch responsibility was discarded");
+  assert!(state.view.cached(1).is_none()&&state.job.is_none());
+ }
+ assert_eq!(durable::sent(),vec![Fetch::Page(1)]);assert_eq!(state.owner_counts,[0;4]);
+ assert_eq!(state.execution.cancel(&verifier,binding,state.fetching.is_some()),Err(LeaseError::Pending));
+ assert!(!state.execution.mutation_allowed(binding.inode,binding.inode_generation));
+}
+#[test] fn trusted_cache_route_requires_readonly_manifest_and_current_frozen_binding() {
+ for bad in 0..9 {
+  let (mut state,binding,_,_)=fixture(BLOCK,256);let mut id=None;
+  match bad {
+   0=>state.grant.writable=true,1=>state.grant.directory=true,2=>state.runtime_manifest=None,
+   3=>state.execution=Leases::new(),4=>state.view.cap+=1,5=>state.view.cache[0].dirty=true,
+   6=>state.view.write_seq+=1,7=>state.view.acl_generation+=1,_=>state.view.rights=0,
+  }
+  assert!(matches!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(E_STALE)|Err(E_AUTH)),"unsafe cache precondition {bad}");
+  assert!(durable::sent().is_empty()&&state.job.is_none());
+ }
+}
+#[test] fn ordinary_read_route_keeps_its_existing_range_fetch_behavior() {
+ let (mut state,_,_,data)=fixture(BLOCK,BLOCK);state.runtime_manifest=None;state.execution=Leases::new();
+ for offset in (BLOCK..2*BLOCK).step_by(READ_BYTES) {
+  let mut out=[0;READ_BYTES];assert_eq!(state.read(offset,&mut out),Err(EAGAIN));
+  durable::complete(None);assert_eq!(state.read(offset,&mut out),Ok(()));assert_eq!(out,data[offset..offset+READ_BYTES]);
+ }
+ assert_eq!(durable::sent().len(),16);assert!(durable::sent().iter().all(|f|matches!(f,Fetch::Range{len:256,..})));
+}
+}}

@@ -1078,7 +1078,14 @@ impl Budget {
         loop {
             let start = self.sample_gap()?;
             let next = next_boundary(start.wall)?;
-            if next - start.wall < MAX_WALL_NS {
+            // After a validated continuous gap, any Recovery debit in this
+            // same window makes another full CLASS_LIMIT grant impossible.
+            // Take the existing metered wait without a known-to-fail reserve;
+            // the next real grant still passes every ledger admission check.
+            let recovery_debited = self.continuous.is_some()
+                && self.ledger.aligned_window() == Some(start.wall / WINDOW_NS)
+                && self.ledger.spent(Class::Recovery) != 0;
+            if next - start.wall < MAX_WALL_NS || recovery_debited {
                 self.idle_until(next)?;
                 continue;
             }

@@ -70,6 +70,16 @@ use super::super::super::{E_AUTH, EFAULT};
 mod namespace;
 use namespace::{Namespace, NamespaceJob};
 
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[path = "execution_bridge.rs"]
+mod execution_bridge;
+#[path = "execution_lease.rs"]
+mod execution_lease;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub(in super::super) use execution_bridge::*;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub(in super::super) use execution_lease::{ExecutableToken, ExecutionMapping, ObjectIdentity};
+
 const E_FORMAT: i64 = IpcError::Format as i64;
 const EAGAIN: i64 = IpcError::Again as i64;
 const E_STALE: i64 = -4;
@@ -214,6 +224,12 @@ struct ReadState {
     root_rights: u32,
     namespace: Namespace,
     view: ReadView,
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    execution: &'static mut execution_lease::Leases,
+    #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
+    execution: execution_lease::Leases,
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    runtime_manifest: Option<[u8; 32]>,
     issuer: AuthContextIssuerV1,
     ledger: AdmissionLedgerV1,
     queue: Option<DirectionalEndpoint<1>>,
@@ -238,6 +254,17 @@ struct ReadState {
 static mut GRANT: Option<FileClientGrant> = None;
 #[unsafe(link_section = ".bss.sec_n")]
 static mut STATE: MaybeUninit<ReadState> = MaybeUninit::uninit();
+// This optional, separately capped 2 KiB metadata owner has no payload pages.
+// Its sole mutable reference moves into ReadState before task publication.
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[unsafe(link_section = ".bss.sec_n")]
+static mut EXECUTION_LEASES: MaybeUninit<execution_lease::Leases> = MaybeUninit::uninit();
+/// All additional static execution-owner/bridge storage. The pointer and
+/// signed-manifest binding embedded in ReadState remain charged to its
+/// existing 16 KiB grant; token values held by Group are in Group's own state.
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub(in super::super) const DYNAMIC_METADATA_BYTES: usize =
+    core::mem::size_of::<MaybeUninit<execution_lease::Leases>>() + execution_bridge::METADATA_BYTES;
 static STAGED: AtomicBool = AtomicBool::new(false);
 // Two resident data pages and bounded custody metadata for this CPU3
 // owner. The CPU0 transaction and recovery workspace keeps its own cap.
@@ -563,6 +590,9 @@ pub(in super::super::super) fn stage(
     if super::cpu::registered_slot() != Some(0) {
         return Err(SecurityError::Unauthorized);
     }
+    if STAGED.load(Ordering::Acquire) {
+        return Err(SecurityError::Conflict);
+    }
     // SAFETY: only CPU0 reads the already authenticated boot grant.
     let grant = unsafe { addr_of_mut!(GRANT).read() }.ok_or(SecurityError::Unauthorized)?;
     let epoch = committed.last_boot_epoch;
@@ -612,6 +642,20 @@ pub(in super::super::super) fn stage(
             write_seq: inode.durable_write_seq,
             committed: file_version(grant, inode),
         },
+        execution: {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            // SAFETY: this once-only CPU0 boot handoff gives the CPU3 owner
+            // the only mutable reference; CPU2 never accesses this storage.
+            {
+                unsafe { (*addr_of_mut!(EXECUTION_LEASES)).write(execution_lease::Leases::new()) }
+            }
+            #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
+            {
+                execution_lease::Leases::new()
+            }
+        },
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        runtime_manifest: None,
         issuer: AuthContextIssuerV1::new(epoch)?,
         ledger: AdmissionLedgerV1::new(epoch)?,
         queue: None,
@@ -917,16 +961,13 @@ fn with_state<T>(
     if !STAGED.load(Ordering::Acquire) {
         return Err(E_STALE);
     }
-    let state = unsafe { (*addr_of_mut!(STATE)).assume_init_mut() };
-    if state.epoch != epoch || state.fenced {
-        return Err(E_STALE);
-    }
     let view = LIVE_VIEW.load(Ordering::Acquire);
     let _borrow = if view == 0 {
         None
     } else {
         if view & FENCED != 0 {
-            if matches!(turn, ViewTurn::Poll(actor) if actor == state.owner)
+            if matches!(turn, ViewTurn::Poll(actor) if actor.id == FILE_SERVICE_ROLE
+                && actor.generation == FILE_SERVICE_GENERATION.load(Ordering::Relaxed))
                 && !durable::is_fenced()
             {
                 return Err(EAGAIN);
@@ -943,6 +984,12 @@ fn with_state<T>(
             .map_err(|_| EAGAIN)?;
         Some(ViewBorrow)
     };
+    // Construct the exclusive reference only after the shared view gate is
+    // acquired. CPU0 maintenance never aliases this CPU3 owner reference.
+    let state = unsafe { (*addr_of_mut!(STATE)).assume_init_mut() };
+    if state.epoch != epoch || state.fenced {
+        return Err(E_STALE);
+    }
     let result = action(state);
     if _borrow.is_some() {
         QUIESCENT.store(state.ready_for_restore(), Ordering::Relaxed);
@@ -1057,8 +1104,37 @@ fn reply_header(id: u64, generation: u64, result: i32) -> [u8; REPLY_HEADER] {
 }
 
 impl ReadState {
+    fn execution_binding(&self, cap: u64) -> Result<execution_lease::Binding, i64> {
+        let stack = self.client.ok_or(E_STALE)?;
+        if self.view.cap != cap
+            || self.view.rights & FILE_READ as u32 == 0
+            || self.view.dirty()
+            || self.view.len as u64 != self.view.committed.size
+            || self.view.write_seq != self.view.committed.write_seq
+        {
+            return Err(E_STALE);
+        }
+        Ok(execution_lease::Binding {
+            boot_epoch: self.epoch,
+            live_view_epoch: live_epoch(),
+            actor: (stack.actor.id, stack.actor.generation),
+            root: stack.root,
+            asid: stack.asid,
+            principal: (self.grant.principal.id, self.grant.principal.generation),
+            service: (self.owner.id, self.owner.generation),
+            fs_uuid: self.grant.fs_uuid,
+            cap,
+            inode: self.view.committed.inode,
+            inode_generation: self.view.committed.generation,
+            acl_generation: self.view.acl_generation,
+            file_bytes: self.view.committed.size,
+            write_seq: self.view.committed.write_seq,
+        })
+    }
+
     fn ready_for_restore(&self) -> bool {
         !self.fenced
+            && self.execution.is_empty()
             && !self.work_credit
             && self
                 .queue
@@ -1171,6 +1247,13 @@ impl ReadState {
                     return self.replay(stack, output, reply as usize, cap, request, frame);
                 }
                 self.select_file(cap, request.op)?;
+                if request.op != READ
+                    && !self
+                        .execution
+                        .mutation_allowed(self.view.committed.inode, self.view.committed.generation)
+                {
+                    return Err(namespace::E_BUSY);
+                }
                 if request.op != READ && !writes_open() {
                     return Err(EAGAIN);
                 }
@@ -1522,6 +1605,13 @@ impl ReadState {
         if let Some(queued) = self.fetching {
             if queued == source {
                 let result = durable::receive_fetch().ok_or(EAGAIN)?;
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                if matches!(result, Err(SecurityError::Unknown)) && self.immutable_execution_view() {
+                    // The CPU0 I/O owner still owes recovery for an unknown
+                    // result. Keep this fetch and its execution pin retained;
+                    // cancellation must not mistake it for completed work.
+                    return Err(EAGAIN);
+                }
                 self.fetching = None;
                 return result.map_err(errno);
             }
@@ -1570,6 +1660,60 @@ impl ReadState {
                 dirty: false,
                 bytes,
             };
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    fn immutable_execution_view(&self) -> bool {
+        self.runtime_manifest.is_some()
+            && !self.grant.writable
+            && !self.grant.directory
+            && self.view.cap == self.cap
+            && self.execution_binding(self.cap).is_ok()
+            && !self.execution.mutation_allowed(
+                self.view.committed.inode,
+                self.view.committed.generation,
+            )
+    }
+
+    /// Fill only the existing two clean slots for a private, frozen runtime
+    /// READ. CPU0 still verifies FileVersion through the ordinary Fetch path;
+    /// each 256-byte request subsequently uses the full FILE owner lifecycle.
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    fn prepare_execution_read(
+        &mut self,
+        binding: execution_lease::Binding,
+        offset: u64,
+        len: usize,
+    ) -> Result<(), i64> {
+        let end = offset.checked_add(len as u64).ok_or(E_FORMAT)?;
+        if len == 0 || len > READ_BYTES || end > binding.file_bytes {
+            return Err(E_FORMAT);
+        }
+        if !self.immutable_execution_view() || self.execution_binding(self.cap)? != binding {
+            return Err(E_STALE);
+        }
+        let first = u32::try_from(offset / BLOCK as u64).map_err(|_| E_FORMAT)?;
+        let last = u32::try_from((end - 1) / BLOCK as u64).map_err(|_| E_FORMAT)?;
+        let needed = first..=last;
+        for logical in needed.clone() {
+            if self.view.cached(logical).is_some() {
+                continue;
+            }
+            // A direct slot preference keeps both sequential pages without
+            // another replacement counter. Never evict a page needed by this
+            // same cross-page READ or an independently owned dirty page.
+            let preferred = logical as usize % CACHE_PAGES;
+            let slot = (0..CACHE_PAGES)
+                .map(|step| (preferred + step) % CACHE_PAGES)
+                .find(|&slot| {
+                    let page = &self.view.cache[slot];
+                    !page.dirty && !needed.contains(&page.logical)
+                })
+                .ok_or(E_CONFLICT)?;
+            let bytes = self.fetch(Fetch::Page(logical))?;
+            self.view.cache[slot] = CachedPage { logical, dirty: false, bytes };
         }
         Ok(())
     }
@@ -1718,7 +1862,7 @@ impl ReadState {
         if job.namespace.is_some() && !job.client_copied {
             return Err(EAGAIN);
         }
-        let Some(evidence) = job.terminal_evidence else {
+        let Some(_) = job.terminal_evidence else {
             if request.op == ACK_VOLATILE {
                 return Err(EAGAIN);
             }
@@ -1736,15 +1880,47 @@ impl ReadState {
         if self.work_credit {
             return Err(EAGAIN);
         }
+        stack.copy_out(output, &reply)?;
+        self.retire_volatile(id, digest)
+    }
+
+    /// Common ACK custody transition for the existing ABI and its trusted
+    /// stopped-runtime bridge. Bytes become verifier input only here, after
+    /// the real owner admission, COMPLETE and work ACK all succeeded.
+    fn retire_volatile(&mut self, id: u64, digest: [u8; 32]) -> Result<(), i64> {
+        let job = self
+            .job
+            .as_ref()
+            .filter(|job| job.request_id == id && !persistent_op(job.operation))
+            .ok_or(E_STALE)?;
+        let evidence = job.terminal_evidence.ok_or(EAGAIN)?;
+        if self.work_credit {
+            return Err(EAGAIN);
+        }
+        if job.response[80..112] != digest {
+            return Err(E_CONFLICT);
+        }
+        let binding = if job.operation == READ && !self.execution.is_empty() {
+            Some(self.execution_binding(job.cap)?)
+        } else {
+            None
+        };
         let (id_admission, _) = job.admission.ok_or(E_STALE)?;
         let key = LedgerKey {
             auth_context_id: job.context.auth_context_id,
             request_seq: id,
         };
-        stack.copy_out(output, &reply)?;
         self.ledger
             .retire_terminal(id_admission, key, evidence)
             .map_err(errno)?;
+        if let Some(binding) = binding {
+            let bytes = &job.response[REPLY_HEADER..job.response_len];
+            if !bytes.is_empty() {
+                self.execution
+                    .observe_ack(binding, id, word(&job.frame, REQUEST_HEADER), bytes)
+                    .map_err(|_| E_CONFLICT)?;
+            }
+        }
         self.retired = Some((id, digest));
         self.job = None;
         CUSTODY[3].fetch_add(1, Ordering::Release);
@@ -1860,6 +2036,8 @@ pub(super) fn receive(epoch: u64, stack: StoppedStack, args: [u64; 6]) -> Result
             return Err(E_AUTH);
         }
         if flags == 1 && len as usize == FRAME_BYTES {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            execution_bridge::drive(state);
             state.offer_durable_terminal()?;
         }
         let queue = state.queue.as_mut().ok_or(E_STALE)?;

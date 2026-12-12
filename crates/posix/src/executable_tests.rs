@@ -822,6 +822,247 @@ mod dynamic {
             }
         }
 
+        struct DeferredFile<'a> {
+            file: File<'a>,
+            pending: Option<(u64, usize)>,
+            polls: usize,
+        }
+        impl<'a> DeferredFile<'a> {
+            fn new(data: &'a [u8]) -> Self {
+                Self {
+                    file: File::new(data),
+                    pending: None,
+                    polls: 0,
+                }
+            }
+        }
+        impl paged::AsyncSource for DeferredFile<'_> {
+            fn identity(&self) -> Identity {
+                self.file.identity
+            }
+            fn poll_read_exact_at(
+                &mut self,
+                offset: u64,
+                out: &mut [u8],
+            ) -> Result<paged::ReadStatus, ReadError> {
+                self.polls += 1;
+                let range = (offset, out.len());
+                if let Some(pending) = self.pending {
+                    assert_eq!(
+                        pending, range,
+                        "accepted FILE request changed while pending"
+                    );
+                    self.file.read_exact_at(offset, out)?;
+                    self.pending = None;
+                    Ok(paged::ReadStatus::Complete)
+                } else {
+                    self.pending = Some(range);
+                    Ok(paged::ReadStatus::Pending)
+                }
+            }
+        }
+
+        #[test]
+        fn paged_async_metadata_and_pages_preserve_pending_read_identity() {
+            for bytes in [dynamic_exec(3), interpreter_with_property(3)] {
+                let main = bytes[64 + 2 * 56] == 3;
+                let mut source = DeferredFile::new(&bytes);
+                let mut metadata = if main {
+                    paged::MetadataRead::<_, 8192, 64>::executable(
+                        source.file.identity,
+                        AARCH64,
+                        LEGACY,
+                        IMAGE_BASE,
+                    )
+                } else {
+                    paged::MetadataRead::<_, 8192, 64>::interpreter(
+                        source.file.identity,
+                        AARCH64,
+                        LEGACY,
+                        IMAGE_BASE,
+                    )
+                };
+                let plan = loop {
+                    let before = source.polls;
+                    let result = metadata.poll(&mut source).unwrap();
+                    assert!(source.polls - before <= 1);
+                    if let Some(plan) = result {
+                        break plan;
+                    }
+                    assert!(source.polls < 128);
+                };
+                assert!(source.pending.is_none());
+                let borrowed = if main {
+                    parse_dynamic_executable(&bytes, AARCH64, LEGACY, IMAGE_BASE)
+                        .unwrap()
+                        .image
+                } else {
+                    parse_interpreter(&bytes, AARCH64, LEGACY, IMAGE_BASE).unwrap()
+                };
+                assert_eq!(plan.entry(), borrowed.entry);
+                assert_eq!(plan.phdr_address(), borrowed.phdr_address);
+                for page in plan.pages() {
+                    let mut staging = [0xa5; PAGE_SIZE as usize];
+                    let mut read = plan.begin_page(page.address, &mut staging).unwrap();
+                    let mut turns = 0;
+                    loop {
+                        let before = source.polls;
+                        let result = read.poll_step(&mut source).unwrap();
+                        assert!(source.polls - before <= 1);
+                        turns += 1;
+                        if let Some(actual) = result {
+                            assert_eq!(actual, page);
+                            break;
+                        }
+                        assert!(turns <= 2 * PAGE_SIZE as usize / paged::READ_BYTES);
+                    }
+                    let mut expected = [0; PAGE_SIZE as usize];
+                    for load in borrowed.loads() {
+                        let from = page.address.max(load.address);
+                        let to =
+                            (page.address + PAGE_SIZE).min(load.address + load.data.len() as u64);
+                        if from < to {
+                            expected[(from - page.address) as usize..(to - page.address) as usize]
+                                .copy_from_slice(
+                                    &load.data[(from - load.address) as usize
+                                        ..(to - load.address) as usize],
+                                );
+                        }
+                    }
+                    assert_eq!(read.prepared_bytes(), Some(&expected));
+                }
+            }
+        }
+
+        #[test]
+        fn paged_async_stale_pending_page_is_cleared_without_completing_old_read() {
+            let bytes = interpreter_with_property(3);
+            let mut source = DeferredFile::new(&bytes);
+            let plan =
+                paged::parse_interpreter(&mut source.file, AARCH64, LEGACY, IMAGE_BASE).unwrap();
+            let address = plan.pages().next().unwrap().address;
+            let mut staging = [0xa5; PAGE_SIZE as usize];
+            {
+                let mut read = plan.begin_page(address, &mut staging).unwrap();
+                assert_eq!(read.poll_step(&mut source), Ok(None));
+                assert!(source.pending.is_some());
+                source.file.identity.generation += 1;
+                let before = source.polls;
+                assert_eq!(read.poll_step(&mut source), Err(paged::Error::Changed));
+                assert_eq!(source.polls, before);
+                assert!(read.prepared_bytes().is_none());
+            }
+            assert!(staging.iter().all(|byte| *byte == 0));
+        }
+
+        #[test]
+        fn paged_async_metadata_cache_limit_is_a_terminal_bounded_refusal() {
+            let bytes = interpreter_with_property(3);
+            let mut source = DeferredFile::new(&bytes);
+            let mut metadata = paged::MetadataRead::<_, 64, 1>::interpreter(
+                source.file.identity,
+                AARCH64,
+                LEGACY,
+                IMAGE_BASE,
+            );
+            let result = loop {
+                match metadata.poll(&mut source) {
+                    Ok(None) => (),
+                    result => break result,
+                }
+            };
+            assert!(matches!(result, Err(paged::Error::MetadataLimit)));
+            assert_eq!(source.file.reads.len(), 1);
+            let before = source.polls;
+            assert!(matches!(
+                metadata.poll(&mut source),
+                Err(paged::Error::Changed)
+            ));
+            assert_eq!(source.polls, before);
+        }
+
+        #[test]
+        fn paged_owned_page_moves_across_pending_and_zero_fills_file_eof() {
+            let bytes = interpreter_with_property(3);
+            let mut source = DeferredFile::new(&bytes);
+            let plan =
+                paged::parse_interpreter(&mut source.file, AARCH64, LEGACY, IMAGE_BASE).unwrap();
+            let address = plan.pages().next().unwrap().address;
+            let mut read = paged::OwnedPageRead::new(&plan, address).unwrap();
+            loop {
+                let before = source.polls;
+                if let Some(page) = read.poll_step(&mut source).unwrap() {
+                    assert_eq!(page.address, address);
+                    break;
+                }
+                assert!(source.polls - before <= 1);
+                read = std::hint::black_box(read);
+            }
+            assert_eq!(&read.prepared_bytes().unwrap()[..64], &bytes[..64]);
+            let file: Vec<u8> = (0..PAGE_SIZE as usize + 117)
+                .map(|index| (index % 251) as u8)
+                .collect();
+            let mut source = DeferredFile::new(&file);
+            let permissions = crate::executable::Permissions {
+                read: true,
+                write: false,
+                execute: true,
+            };
+            let mut read = paged::OwnedPageRead::new_file(
+                source.file.identity,
+                IMAGE_BASE,
+                PAGE_SIZE,
+                permissions,
+            )
+            .unwrap();
+            assert_eq!(read.poll_step(&mut source), Ok(None));
+            assert_eq!(
+                read.poll_step(&mut source).unwrap().unwrap().permissions,
+                permissions
+            );
+            let output = read.prepared_bytes().unwrap();
+            assert_eq!(&output[..117], &file[PAGE_SIZE as usize..]);
+            assert!(output[117..].iter().all(|byte| *byte == 0));
+            assert!(
+                paged::OwnedPageRead::new_file(
+                    source.file.identity,
+                    IMAGE_BASE,
+                    2 * PAGE_SIZE,
+                    permissions
+                )
+                .is_err()
+            );
+        }
+
+        #[test]
+        fn paged_library_accepts_validated_optional_interp_without_widening_interpreter() {
+            let bytes = dynamic_exec(3);
+            let mut file = File::new(&bytes);
+            let library =
+                paged::parse_shared_library(&mut file, AARCH64, LEGACY, IMAGE_BASE).unwrap();
+            assert!(library.interpreter_path().is_some());
+            assert!(paged::parse_interpreter(&mut file, AARCH64, LEGACY, IMAGE_BASE).is_err());
+            let mut source = DeferredFile::new(&bytes);
+            let mut metadata = paged::MetadataRead::<_, 8192, 64>::library(
+                source.file.identity,
+                AARCH64,
+                LEGACY,
+                IMAGE_BASE,
+            );
+            let streamed = loop {
+                if let Some(plan) = metadata.poll(&mut source).unwrap() {
+                    break plan;
+                }
+            };
+            assert_eq!(streamed.interpreter_path(), library.interpreter_path());
+            assert_eq!(streamed.entry(), library.entry());
+            let executable = dynamic_exec(2);
+            assert!(
+                paged::parse_shared_library(&mut File::new(&executable), AARCH64, LEGACY, 0)
+                    .is_err()
+            );
+        }
+
         #[test]
         fn paged_metadata_matches_borrowed_dynamic_plans_and_real_page_bytes() {
             for bytes in [dynamic_exec(3), interpreter_with_property(3)] {
