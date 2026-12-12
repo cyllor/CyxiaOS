@@ -210,7 +210,12 @@ impl PageTable {
         for index in Self::indices(&self.dirty) {
             let address = base.checked_add(index as u64 * 4096).ok_or(Errno::Inval)?;
             let desired = self.pages[index];
-            let old = space.root()?.translate(address);
+            // A failed walk cannot prove that a desired-absent entry is reconciled.
+            // Return before clearing dirty state or publishing further mappings.
+            let old = space
+                .root()?
+                .translate_checked(address)
+                .map_err(|_| Errno::Io)?;
             let matches = match old {
                 Some(old) => {
                     desired & 7 != 0
