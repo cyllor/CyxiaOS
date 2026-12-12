@@ -57,6 +57,7 @@ def check_run(result, verified, *, workload, kernel_sha, qemu_sha, judge_sha, pr
             and verified.get("production_authority") is False,
             "dynamic raw recheck has the wrong evidence scope")
     require(result.get("kind") == workload.run_kind and result.get("status") == "PASS"
+            and result.get("timeout_seconds") == 120 and result.get("diagnostic_only") is not True
             and result.get("guest_execution") is True and result.get("qemu_started") is True
             and result.get("production_acceptance") is False and result.get("control_plane") == "off"
             and result.get("feature") == FEATURE and result.get("qemu_exit") == 0,

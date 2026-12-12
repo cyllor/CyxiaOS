@@ -53,6 +53,27 @@ class DynamicBuildIdentityTests(unittest.TestCase):
             check(rows, signed=True)
 
 
+class DynamicObservationScopeTests(unittest.TestCase):
+    def test_standard_deadline_cannot_use_extended_diagnostic_scope(self):
+        process = ci.fixture.process_fixture
+        workload = ci.fixture.DynamicWorkload({})
+        self.assertEqual(process.execution_scope(120, workload), {"kind": workload.run_kind})
+        for timeout in (0, -1, 120.01, 360, float("inf"), float("nan")):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                process.execution_scope(timeout, workload)
+        diagnostic = process.execution_scope(360, workload, True)
+        self.assertEqual(diagnostic["kind"], "NATIVE_DYNAMIC_SDK_EXTENDED_DIAGNOSTIC")
+        self.assertTrue(diagnostic["diagnostic_only"])
+        self.assertFalse(diagnostic["qualifies_for_standard_ci"])
+        self.assertEqual(diagnostic["standard_timeout_seconds"], 120)
+        for timeout in (0, 120, 360.01, float("inf"), float("nan")):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                process.execution_scope(timeout, workload, True)
+        for foreign in (None, SimpleNamespace(feature="v0303-native-runtime-trial")):
+            with self.subTest(workload=foreign), self.assertRaises(ValueError):
+                process.execution_scope(360, foreign, True)
+
+
 class DynamicRunIdentityTests(unittest.TestCase):
     def data(self):
         workload = ci.fixture.DynamicWorkload({})
@@ -71,6 +92,7 @@ class DynamicRunIdentityTests(unittest.TestCase):
                     "workload_contract": {"expected_stdout_hex": ci.fixture.EXPECTED_STDOUT.hex()},
                     "genesis": {"image_sha256": "actual-seed", "file_blocks": 472}}
         result = {"kind": workload.run_kind, "status": "PASS", "guest_execution": True,
+                  "timeout_seconds": 120,
                   "qemu_started": True, "production_acceptance": False, "control_plane": "off",
                   "feature": ci.FEATURE, "qemu_exit": 0, "kernel": {"sha256": "kernel"},
                   "qemu": {"sha256": "qemu"}, "judge_sha256": "judge",
@@ -90,6 +112,8 @@ class DynamicRunIdentityTests(unittest.TestCase):
     def test_foreign_inputs_builds_and_incomplete_execution_cannot_pass(self):
         self.check(*self.data())
         changes = ({"kind": "NATIVE_QEMU_PROTECTED_LINUX_PROCESS"}, {"feature": "other"},
+                   {"kind": "NATIVE_DYNAMIC_SDK_EXTENDED_DIAGNOSTIC"},
+                   {"timeout_seconds": 360}, {"diagnostic_only": True},
                    {"guest_execution": False}, {"qemu_started": False}, {"qemu_exit": -15},
                    {"production_acceptance": True}, {"control_plane": "on"}, {"status": "FAIL"},
                    {"kernel": {"sha256": "old"}}, {"qemu": {"sha256": "stock"}},

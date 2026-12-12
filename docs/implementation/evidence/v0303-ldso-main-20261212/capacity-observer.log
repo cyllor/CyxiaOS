@@ -1,0 +1,59 @@
+..............
+----------------------------------------------------------------------
+Ran 14 tests in 1.414s
+
+OK
+
+running 3 tests
+test explicit_drain_forwards_each_inner_refusal_without_poll_ack_or_reset ... ok
+test explicit_drain_success_and_real_driver_failure_keep_original_routes ... ok
+test first_post_drain_checkpoint_still_refuses_before_any_completion_or_ack ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 11 tests
+test budget_observation::enabled::tests::clock_regression_is_recorded_without_changing_callback_error ... ok
+test budget_observation::enabled::tests::drain_return_retains_last_stage_until_next_outer_work ... ok
+test budget_observation::enabled::tests::drain_scalar_boundaries_freeze_without_inventing_a_poll_or_completed_work ... ok
+test budget_observation::enabled::tests::every_outer_operation_has_separate_before_and_after_brackets ... ok
+test budget_observation::enabled::tests::first_refusal_retains_prior_return_and_exact_inner_boundary ... ok
+test budget_observation::enabled::tests::inactive_and_other_cpus_cannot_write_or_sample ... ok
+test budget_observation::enabled::tests::scopes_reset_previous_success_ordinals_and_queue_labels ... ok
+test driver_error_keeps_its_distinct_existing_cleanup_route ... ok
+test inner_flush_refusal_is_returned_unchanged_and_never_acknowledged ... ok
+test inner_transfer_refusal_retains_custody_before_any_ack_or_reset ... ok
+test renewed_grants_complete_both_transfers_and_flush ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 5 tests
+test disabled_observer_has_no_clock_cost ... ok
+test driver_error_keeps_its_distinct_existing_cleanup_route ... ok
+test inner_flush_refusal_is_returned_unchanged_and_never_acknowledged ... ok
+test inner_transfer_refusal_retains_custody_before_any_ack_or_reset ... ok
+test renewed_grants_complete_both_transfers_and_flush ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 4 tests
+test driver_error_keeps_its_distinct_existing_cleanup_route ... ok
+test inner_flush_refusal_is_returned_unchanged_and_never_acknowledged ... ok
+test inner_transfer_refusal_retains_custody_before_any_ack_or_reset ... ok
+test renewed_grants_complete_both_transfers_and_flush ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 3 tests
+test explicit_drain_forwards_each_inner_refusal_without_poll_ack_or_reset ... ok
+test explicit_drain_success_and_real_driver_failure_keep_original_routes ... ok
+test first_post_drain_checkpoint_still_refuses_before_any_completion_or_ack ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

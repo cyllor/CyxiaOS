@@ -137,7 +137,9 @@ pub(crate) mod block_budget_observation {
                 cell.store(0, Ordering::Relaxed);
             }
             put(0, MAGIC);
-            put(1, 1);
+            // Capacity retry checkpoints use explicit stages in v2; their
+            // variable count must not be decoded through v1's 13-point map.
+            put(1, 2);
             put(ACTIVE, 1);
             put(7, u64::MAX);
             put(29, timer::frequency());

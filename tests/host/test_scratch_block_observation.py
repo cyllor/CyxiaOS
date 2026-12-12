@@ -222,6 +222,48 @@ def refusal_words():
 
 
 class BlockObservationDecodeTests(unittest.TestCase):
+    def test_v2_retry_ordinals_decode_by_stage_including_second_capacity_check(self):
+        # Seven retries at each capacity check can move the final response
+        # boundary to ordinal 29. The old 1..13 map cannot describe this.
+        boundaries = ((0, 1, "block_entry_before_capacity"),
+                      (32, 2, "block_status_checked_before_capacity"),
+                      (33, 3, "complete_capacity_snapshot_checked"),
+                      (33, 10, "complete_capacity_snapshot_checked"),
+                      (11, 11, "queue_status_checked"),
+                      (14, 14, "empty_irq_ack_done"),
+                      (17, 16, "used_element_validated"),
+                      (35, 17, "zero_length_payload_sync_skipped"),
+                      (18, 17, "payload_acquired"),
+                      (19, 18, "queue_completion_published"),
+                      (20, 19, "completion_irq_ack_done"),
+                      (32, 20, "block_status_checked_before_capacity"),
+                      (33, 28, "complete_capacity_snapshot_checked"),
+                      (34, 29, "block_response_validated"))
+        for stage, ordinal, boundary in boundaries:
+            words = refusal_words()
+            words[1] = 2
+            words[9:12] = [stage, ordinal + 7, ordinal]
+            with self.subTest(stage=stage, ordinal=ordinal):
+                decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+                self.assertEqual(decoded["poll_checkpoint_boundary"], boundary)
+                self.assertFalse(decoded["authoritative"])
+                self.assertFalse(decoded["ordinals_are_request_identities"])
+                self.assertNotIn("completed", decoded)
+
+    def test_v2_does_not_reinterpret_v1_or_accept_malformed_new_boundaries(self):
+        legacy = refusal_words()
+        legacy[9:12] = [20, 19, 12]
+        decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *legacy))
+        self.assertEqual(decoded["poll_checkpoint_boundary"], "block_capacity_rechecked")
+        for version, phase, stage, ordinal in ((3, 6, 33, 3), (1, 6, 33, 3),
+                                               (1, 6, 18, 14), (2, 6, 33, 30),
+                                               (2, 4, 32, 0), (2, 7, 35, 0)):
+            words = refusal_words()
+            words[1] = version
+            words[8:12] = [phase, stage, ordinal + 7, ordinal]
+            with self.subTest(version=version, phase=phase, stage=stage, ordinal=ordinal), self.assertRaises(ValueError):
+                fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+
     def test_bounded_zero_read_accepts_eight_parts_only_at_read_transfer_boundaries(self):
         # Four 4 KiB blocks use eight 2 KiB READ chains. Begin, copy and ACK
         # retain one chain ordinal; drain and poll retain the MAX sentinel.

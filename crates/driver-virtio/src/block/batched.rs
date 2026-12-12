@@ -481,6 +481,48 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         }
         Ok(())
     }
+
+    fn require_capacity_with_checkpoint<E>(
+        &mut self,
+        p: &impl Platform,
+        checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+    ) -> Result<(), PollError<E>> {
+        if self.state != DeviceState::Live {
+            return Err(Error::Device.into());
+        }
+        if self.transport.status() != 15 {
+            self.fail(p);
+            return Err(Error::Device.into());
+        }
+        p.diagnostic_stage(DiagnosticStage::BlockPollStatusChecked as u64);
+        checkpoint().map_err(PollError::Checkpoint)?;
+        for attempt in 0..8 {
+            let capacity = match Self::capacity_snapshot(&self.transport, p) {
+                Ok(capacity) => capacity,
+                Err(_) => {
+                    self.fail(p);
+                    return Err(Error::Device.into());
+                }
+            };
+            if capacity.is_some_and(|value| value != (self.config_generation, self.sectors))
+                || (capacity.is_none() && attempt == 7)
+            {
+                // Preserve require_capacity's established device fault. A
+                // later budget refusal cannot replace it with another cause.
+                self.fail(p);
+                return Err(Error::Device.into());
+            }
+            // Keep each generation/low/high/generation snapshot indivisible.
+            // A grant may renew before the next retry or queue operation;
+            // no callback is a configuration lease or a completion proof.
+            p.diagnostic_stage(DiagnosticStage::BlockPollCapacitySnapshot as u64);
+            checkpoint().map_err(PollError::Checkpoint)?;
+            if capacity.is_some() {
+                break;
+            }
+        }
+        Ok(())
+    }
     pub fn begin(
         &mut self,
         operation: Operation,
@@ -673,8 +715,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
     ) -> Result<Option<BlockCompletion>, PollError<E>> {
         checkpoint().map_err(PollError::Checkpoint)?;
-        self.require_capacity(p)?;
-        checkpoint().map_err(PollError::Checkpoint)?;
+        self.require_capacity_with_checkpoint(p, checkpoint)?;
         // Sample the deadline before acquiring the used ring. An empty
         // observation made before the deadline cannot justify timing out after
         // a slow IRQ ACK/deschedule: the device may have completed meanwhile.
@@ -699,8 +740,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             // The queue acquires DMA and acknowledges the interrupt after its
             // initial status check. A reset in that interval cannot certify a
             // block result or authorize releasing its pinned buffers.
-            self.require_capacity(p)?;
-            checkpoint().map_err(PollError::Checkpoint)?;
+            self.require_capacity_with_checkpoint(p, checkpoint)?;
             let Some((token, operation, _)) = self.pending[usize::from(c.token.slot)] else {
                 self.fail(p);
                 return Err(Error::Queue.into());
@@ -725,6 +765,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             self.last_completed = self.last_completed.max(c.version);
             // Only a fully checked block result may survive a later grant
             // refusal as completed=true; its buffers still await explicit ACK.
+            p.diagnostic_stage(DiagnosticStage::BlockResponseValidated as u64);
             checkpoint().map_err(PollError::Checkpoint)?;
             return Ok(Some(BlockCompletion {
                 token,
@@ -1997,6 +2038,288 @@ mod tests {
         }
     }
 
+    // Exercise the real Transport reads. Each pair of platform barriers is
+    // one complete generation/low/high/generation snapshot; the callback
+    // must never run between the two halves. This deliberately changes
+    // generation to model bounded retry, not native MMIO timing.
+    struct CapacityHost<'a> {
+        inner: &'a Host,
+        stage: Cell<u64>,
+        barriers: Cell<usize>,
+        check_barriers: Cell<usize>,
+        unstable: usize,
+        zero_capacity_retries: bool,
+        refused: Cell<bool>,
+    }
+    impl<'a> CapacityHost<'a> {
+        fn new(inner: &'a Host, unstable: usize) -> Self {
+            Self {
+                inner,
+                stage: Cell::new(0),
+                barriers: Cell::new(0),
+                check_barriers: Cell::new(0),
+                unstable,
+                zero_capacity_retries: false,
+                refused: Cell::new(false),
+            }
+        }
+        fn live(&self) {
+            assert!(!self.refused.get(), "capacity work continued after refusal");
+        }
+    }
+    unsafe impl Platform for CapacityHost<'_> {
+        fn physical(&self, address: usize, len: usize) -> Result<u64, Error> {
+            self.live();
+            self.inner.physical(address, len)
+        }
+        unsafe fn sync(&self, address: usize, len: usize) {
+            self.live();
+            unsafe { self.inner.sync(address, len) };
+        }
+        fn diagnostic_stage(&self, stage: u64) {
+            self.live();
+            self.stage.set(stage);
+            if stage == 32 {
+                self.check_barriers.set(0);
+            }
+            self.inner.diagnostic_stage(stage);
+        }
+        fn barrier(&self) {
+            self.live();
+            // Stage zero also runs the pre-fix initial capacity path, so the
+            // regression is a behavioral failure rather than a missing API.
+            if matches!(self.stage.get(), 0 | 32 | 33) {
+                let count = self.barriers.get() + 1;
+                self.barriers.set(count);
+                let within_check = self.check_barriers.get() + 1;
+                self.check_barriers.set(within_check);
+                if self.zero_capacity_retries && !within_check.is_multiple_of(2) {
+                    let sectors = if within_check / 2 < self.unstable {
+                        0
+                    } else {
+                        4096
+                    };
+                    unsafe { write_volatile((self.inner.mmio + 0x100) as *mut u32, sectors) };
+                } else if !self.zero_capacity_retries
+                    && count.is_multiple_of(2)
+                    && count / 2 <= self.unstable
+                {
+                    let generation = (self.inner.mmio + 0xfc) as *mut u32;
+                    unsafe { write_volatile(generation, read_volatile(generation) + 1) };
+                }
+            }
+            self.inner.barrier();
+        }
+        fn now_ms(&self) -> u64 {
+            self.live();
+            self.inner.now_ms()
+        }
+        fn now_ns(&self) -> u64 {
+            self.live();
+            self.inner.now_ns()
+        }
+    }
+
+    #[test]
+    fn metered_poll_capacity_refusal_stops_before_the_next_snapshot_or_queue_access() {
+        // Refuse after status, after each inconclusive snapshot, or after
+        // the eighth matching snapshot. Published DMA custody stays exact.
+        for refused_snapshot in 0..=8 {
+            let (mut block, platform, memory) = fixture();
+            platform.clock.set(5_000_000);
+            let token = block
+                .begin(Operation::Read(0), &[0; 512], true, true, &platform)
+                .unwrap();
+            unsafe { complete(memory, token.slot, true, 0) };
+            let original = block.pending;
+            let chains = block.queue.retained_chains();
+            block.config_generation = 7;
+            let meter = CapacityHost::new(&platform, 7);
+            let mut out = [0xaa; 512];
+            let result = block.poll_with_checkpoint(&mut out, &meter, &mut || {
+                assert!(meter.barriers.get().is_multiple_of(2));
+                let at_refusal = if refused_snapshot == 0 {
+                    meter.stage.get() == 32
+                } else {
+                    meter.stage.get() == 33 && meter.barriers.get() == 2 * refused_snapshot
+                };
+                if at_refusal {
+                    meter.refused.set(true);
+                    Err("capacity grant refused")
+                } else {
+                    Ok(())
+                }
+            });
+            assert_eq!(result, Err(PollError::Checkpoint("capacity grant refused")));
+            assert_eq!(meter.barriers.get(), 2 * refused_snapshot);
+            assert!(matches!(block.state, DeviceState::RecoveryFenced));
+            assert_eq!(block.transport.status(), 15);
+            assert_eq!(block.reset, None);
+            assert_eq!(block.pending, original);
+            assert_eq!(block.queue.retained_chains(), chains);
+            assert_eq!(block.retained_requests(), (1, 0));
+            assert_eq!(out, [0xaa; 512]);
+            assert!(block.acknowledge(token).is_err());
+        }
+    }
+
+    #[test]
+    fn metered_poll_capacity_eighth_match_can_resume_without_restarting_the_request() {
+        let (mut block, platform, memory) = fixture();
+        platform.clock.set(5_000_000);
+        let token = block
+            .begin(Operation::Read(0), &[0; 512], true, true, &platform)
+            .unwrap();
+        let original = block.pending[usize::from(token.slot)];
+        unsafe { complete(memory, token.slot, true, 0) };
+        block.config_generation = 7;
+        let meter = CapacityHost::new(&platform, 7);
+        let mut capacity_checks = std::vec::Vec::new();
+        let mut out = [0xaa; 512];
+        let completion = block
+            .poll_with_checkpoint(&mut out, &meter, &mut || {
+                assert!(meter.barriers.get().is_multiple_of(2));
+                if matches!(meter.stage.get(), 32 | 33) {
+                    capacity_checks.push((meter.stage.get(), meter.barriers.get()));
+                    // A renewed execution grant may cross the original
+                    // device deadline; an observed completion still wins.
+                    platform.clock.set(255_000_000);
+                }
+                Ok::<(), ()>(())
+            })
+            .unwrap()
+            .unwrap();
+        let mut expected = std::vec![(32, 0)];
+        expected.extend((1..=8).map(|snapshot| (33, 2 * snapshot)));
+        expected.extend([(32, 16), (33, 18)]);
+        assert_eq!(capacity_checks, expected);
+        assert_eq!(completion.token, token);
+        assert_eq!(completion.operation, Operation::Read(0));
+        assert_eq!(original.unwrap().2, 5);
+        assert_eq!(out, [0x5a; 512]);
+        assert_eq!(block.retained_requests(), (0, 1));
+        assert_eq!(block.free(), block.capacity() - 1);
+        block.acknowledge(token).unwrap();
+        assert!(block.is_quiescent());
+    }
+
+    #[test]
+    fn metered_poll_capacity_recheck_refusal_keeps_queue_completion_unverified() {
+        for refused_stage in [32, 33] {
+            let (mut block, platform, memory) = fixture();
+            platform.clock.set(5_000_000);
+            let token = block
+                .begin(Operation::Read(0), &[0; 512], true, true, &platform)
+                .unwrap();
+            let original = block.pending;
+            unsafe { complete(memory, token.slot, true, 0) };
+            let meter = CapacityHost::new(&platform, 0);
+            let mut seen = 0;
+            let mut out = [0xaa; 512];
+            assert_eq!(
+                block.poll_with_checkpoint(&mut out, &meter, &mut || {
+                    if meter.stage.get() == refused_stage {
+                        seen += 1;
+                        if seen == 2 {
+                            meter.refused.set(true);
+                            return Err("recheck refused");
+                        }
+                    }
+                    Ok(())
+                }),
+                Err(PollError::Checkpoint("recheck refused"))
+            );
+            assert_eq!(seen, 2);
+            assert!(matches!(block.state, DeviceState::RecoveryFenced));
+            assert_eq!(block.pending, original);
+            assert_eq!(block.retained_requests(), (1, 0));
+            assert_eq!(block.reset, None);
+            assert_eq!(block.transport.status(), 15);
+            assert_eq!(out, [0xaa; 512]);
+            assert_eq!(
+                block.queue.retained_chains()[usize::from(token.slot)]
+                    .unwrap()
+                    .state,
+                crate::queue::RetainedState::Complete
+            );
+            assert!(block.acknowledge(token).is_err());
+        }
+    }
+
+    #[test]
+    fn metered_poll_capacity_two_eighth_matches_use_at_most_twenty_nine_checkpoints() {
+        let (mut block, platform, memory) = fixture();
+        let token = block
+            .begin(Operation::Read(0), &[0; 512], true, true, &platform)
+            .unwrap();
+        unsafe { complete(memory, token.slot, true, 0) };
+        let mut meter = CapacityHost::new(&platform, 7);
+        // Seven zero-valued inconclusive snapshots per check, then the
+        // original nonzero geometry. No device generation is invented.
+        meter.zero_capacity_retries = true;
+        let mut calls = 0;
+        let mut capacity_ordinals = std::vec::Vec::new();
+        let completion = block
+            .poll_with_checkpoint(&mut [0; 512], &meter, &mut || {
+                calls += 1;
+                if matches!(meter.stage.get(), 32 | 33) {
+                    assert!(meter.barriers.get().is_multiple_of(2));
+                    capacity_ordinals.push((meter.stage.get(), calls));
+                }
+                Ok::<(), ()>(())
+            })
+            .unwrap()
+            .unwrap();
+        let mut expected = std::vec![(32, 2)];
+        expected.extend((3..=10).map(|ordinal| (33, ordinal)));
+        expected.push((32, 20));
+        expected.extend((21..=28).map(|ordinal| (33, ordinal)));
+        assert_eq!(capacity_ordinals, expected);
+        assert_eq!(calls, 29);
+        assert_eq!(meter.stage.get(), 34);
+        assert_eq!(meter.barriers.get(), 32);
+        assert_eq!(completion.token, token);
+        assert_eq!(block.retained_requests(), (0, 1));
+        block.acknowledge(token).unwrap();
+        assert!(block.is_quiescent());
+    }
+
+    #[test]
+    fn metered_poll_capacity_eighth_unstable_snapshot_is_device_fault_before_callback() {
+        let (mut block, platform, _) = fixture();
+        let token = block
+            .begin(Operation::Read(0), &[0; 512], true, true, &platform)
+            .unwrap();
+        let original = block.pending;
+        block.config_generation = 8;
+        let meter = CapacityHost::new(&platform, 8);
+        let mut snapshots_checked = 0;
+        assert_eq!(
+            block.poll_with_checkpoint(&mut [0; 512], &meter, &mut || {
+                if meter.stage.get() == 33 {
+                    snapshots_checked += 1;
+                    if snapshots_checked == 8 {
+                        return Err("later refusal must not mask device fault");
+                    }
+                }
+                Ok(())
+            }),
+            Err(PollError::Driver(Error::Device))
+        );
+        assert_eq!(snapshots_checked, 7);
+        // The failure poison may issue another platform barrier. Count
+        // snapshots from generation instead of including that fail path.
+        assert_eq!(
+            unsafe { read_volatile((platform.mmio + 0xfc) as *const u32) },
+            8
+        );
+        assert!(matches!(block.state, DeviceState::Failed));
+        assert_eq!(block.pending, original);
+        assert_eq!(block.retained_requests(), (1, 0));
+        assert_eq!(block.reset, None);
+        assert!(block.acknowledge(token).is_err());
+    }
+
     /// Model an exhausted execution grant: any later device-facing platform
     /// operation is a test failure, including poison/reset barriers and clocks.
     struct MeteredHost<'a> {
@@ -2043,7 +2366,7 @@ mod tests {
         const BYTES: usize = 4 * SECTOR_BYTES;
         // Queue status/publication/index/element/decode/validation/DMA/result,
         // plus block entry/capacity/ACK/recheck/verified-result boundaries.
-        const CHECKPOINTS: usize = 13;
+        const CHECKPOINTS: usize = 15;
         for operation in [Operation::Read(0), Operation::Write(0), Operation::Flush] {
             for refused_at in 1..=CHECKPOINTS {
                 let (mut block, platform, memory) = fixture_with_width::<BYTES>();
@@ -2118,7 +2441,7 @@ mod tests {
                 assert_eq!(queue_state.token, token);
                 assert_eq!(
                     queue_state.state,
-                    if refused_at >= 10 {
+                    if refused_at >= 11 {
                         crate::queue::RetainedState::Complete
                     } else {
                         crate::queue::RetainedState::Published
@@ -2141,7 +2464,7 @@ mod tests {
 
     #[test]
     fn metered_empty_poll_refusal_keeps_unobserved_request_and_original_start() {
-        for refused_at in 1..=6 {
+        for refused_at in 1..=7 {
             let (mut block, platform, _) = fixture();
             platform.clock.set(7_000_000);
             let token = block
@@ -2192,7 +2515,7 @@ mod tests {
                 Err(PollError::Driver(Error::Response))
             );
             assert_eq!(
-                checks, 12,
+                checks, 14,
                 "invalid response reached verified-result boundary"
             );
             assert_eq!(block.retained_requests(), (1, 0));
@@ -2222,14 +2545,14 @@ mod tests {
         assert_eq!(
             block.poll_with_checkpoint(&mut [0; 512], &platform, &mut || {
                 checks += 1;
-                if checks == 3 {
+                if checks == 4 {
                     platform.clock.set(255_000_000);
                 }
                 Ok::<(), ()>(())
             }),
             Ok(None)
         );
-        assert_eq!(checks, 6);
+        assert_eq!(checks, 7);
         assert_eq!(block.pending[usize::from(token.slot)].unwrap().2, 5);
         assert_eq!(
             block.poll_with_checkpoint(&mut [0; 512], &platform, &mut || Ok::<(), ()>(())),
@@ -2258,7 +2581,7 @@ mod tests {
             })
             .unwrap()
             .unwrap();
-        assert_eq!(checks, 13);
+        assert_eq!(checks, 15);
         assert_eq!(completion.token, token);
         assert_eq!(out, [0x5a; 512]);
         assert_eq!(block.retained_requests(), (0, 1));

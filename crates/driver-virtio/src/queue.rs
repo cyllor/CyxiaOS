@@ -815,6 +815,8 @@ impl BatchQueue {
                 )
             };
             p.barrier();
+        } else {
+            p.diagnostic_stage(Stage::QueuePayloadSkipped as u64);
         }
         // DMA cache acquisition can be the cold part of a native QEMU turn.
         // Settle it before publishing completion, while the chain is owned.

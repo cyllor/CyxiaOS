@@ -234,8 +234,11 @@ def decode_block_budget_observation(raw):
     if not any(words):
         return result
     row = dict(zip(BLOCK_BUDGET_OBSERVATION_FIELDS, words, strict=True))
-    require(row["magic"] == BLOCK_BUDGET_OBSERVATION_MAGIC and row["version"] == 1,
+    require(row["magic"] == BLOCK_BUDGET_OBSERVATION_MAGIC and row["version"] in (1, 2),
             "unsupported block budget observation header")
+    variable_capacity_checks = row["version"] == 2
+    poll_stages = (*range(11, 21), *range(32, 36)) if variable_capacity_checks else tuple(range(11, 21))
+    max_poll_checkpoints = 29 if variable_capacity_checks else 13
     require(row["sequence_begin"] == row["sequence_end"] and row["sequence_begin"] % 2 == 0,
             "incomplete block budget observation")
     require(row["active"] in (0, 1) and row["frozen"] in (0, 1)
@@ -248,12 +251,12 @@ def decode_block_budget_observation(raw):
                  or (row["operation_kind"] == 1 and 2 <= row["part_ordinal"] <= 7
                      and row["outer_phase"] in (2, 3, 8, 9, 10, 11)))
             and row["outer_phase"] in (0, *range(2, 12))
-            and row["driver_stage"] in (0, *range(11, 21), 29, 30, 31)
-            and row["poll_checkpoint_ordinal"] <= min(13, row["checkpoint_ordinal"])
+            and row["driver_stage"] in (0, *poll_stages, 29, 30, 31)
+            and row["poll_checkpoint_ordinal"] <= min(max_poll_checkpoints, row["checkpoint_ordinal"])
             and row["validity_flags"] & ~127 == 0, "invalid block observation fields")
     require((row["driver_stage"] not in (29, 30, 31)
              or (row["outer_phase"] in (4, 5) and row["poll_checkpoint_ordinal"] == 0))
-            and (row["driver_stage"] not in range(11, 21) or row["outer_phase"] == 6)
+            and (row["driver_stage"] not in poll_stages or row["outer_phase"] == 6)
             and (row["poll_checkpoint_ordinal"] == 0 or row["outer_phase"] == 6),
             "inconsistent block observation boundary")
     flags = row["validity_flags"]
@@ -274,7 +277,9 @@ def decode_block_budget_observation(raw):
         "queue_decode", "queue_validate", "queue_payload_sync", "queue_copy_publish",
         "queue_completion_ack"), 11)) | {
             29: "block_drain_status_checked", 30: "block_drain_capacity_snapshot",
-            31: "block_drain_capacity_matched"})[row["driver_stage"]]
+            31: "block_drain_capacity_matched", 32: "block_poll_status_checked",
+            33: "block_poll_capacity_snapshot", 34: "block_response_validated",
+            35: "queue_payload_skipped"})[row["driver_stage"]]
     result["clock_uncertain"] = bool(flags & 32) or row["wall_frequency"] == 0
     result["observation_uncertain"] = bool(flags & 64)
     result["callback_exit_follows_refusal"] = bool(row["frozen"])
@@ -285,7 +290,21 @@ def decode_block_budget_observation(raw):
                   9: "payload_acquired" if row["driver_stage"] == 18 else "zero_length_payload_sync_skipped",
                   10: "queue_completion_published", 11: "completion_irq_ack_done",
                   12: "block_capacity_rechecked", 13: "block_response_validated"}
-    result["poll_checkpoint_boundary"] = boundaries.get(row["poll_checkpoint_ordinal"])
+    if variable_capacity_checks:
+        # An initial check and the completion recheck may each retry seven
+        # times. Stages stay meaningful independently of those extra calls.
+        by_stage = {0: "block_entry_before_capacity", 11: "queue_status_checked",
+                    12: "queue_flush_done", 13: "used_index_acquired", 14: "empty_irq_ack_done",
+                    15: "used_element_acquired", 16: "used_element_decoded",
+                    17: "used_element_validated", 18: "payload_acquired",
+                    19: "queue_completion_published", 20: "completion_irq_ack_done",
+                    32: "block_status_checked_before_capacity",
+                    33: "complete_capacity_snapshot_checked", 34: "block_response_validated",
+                    35: "zero_length_payload_sync_skipped"}
+        result["poll_checkpoint_boundary"] = (
+            by_stage.get(row["driver_stage"]) if row["poll_checkpoint_ordinal"] else None)
+    else:
+        result["poll_checkpoint_boundary"] = boundaries.get(row["poll_checkpoint_ordinal"])
     # A last Drain marker survives after() even for a real driver error. The
     # phase5 observation means only that the call returned, never published,
     # completed, or returned Ok. before() of any next outer work clears it.
@@ -891,15 +910,28 @@ def extra_capture_observations(workload, captures, location_errors, read_errors)
     return observations, errors
 
 
+def execution_scope(timeout, workload, extended_diagnostic=False):
+    """A longer observation cannot become a standard native CI receipt."""
+    if extended_diagnostic:
+        require(workload is not None and workload.feature == "v0303-dynamic-runtime-trial",
+                "extended observation is only available for the dynamic SDK diagnostic")
+        require(120 < timeout <= 360,
+                "extended diagnostic must be finite, longer than 120 and at most 360 seconds")
+        return {"kind": "NATIVE_DYNAMIC_SDK_EXTENDED_DIAGNOSTIC", "diagnostic_only": True,
+                "qualifies_for_standard_ci": False, "standard_timeout_seconds": 120}
+    require(0 < timeout <= 120, "native trial timeout must be finite and at most 120 seconds")
+    return {"kind": "NATIVE_QEMU_PROTECTED_LINUX_PROCESS" if workload is None else workload.run_kind}
+
+
 def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
-        host_qmp_timing=False):
+        host_qmp_timing=False, extended_diagnostic=False):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
     from transport import FrameDecoder
     from v020_production_modes import rows
     from v020_production_qemu import qemu_args, shutdown
 
-    require(0 < timeout <= 120, "native trial timeout must be finite and at most 120 seconds")
+    scope = execution_scope(timeout, workload, extended_diagnostic)
     qemu_binary, kernel, fixture, output = (
         path.absolute() for path in (qemu_binary, kernel, fixture, output))
     output.mkdir()
@@ -954,8 +986,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
     subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--no-clobber",
                     str(fixture / "seed.raw"), str(disk)], check=True)
     result = {
-        "schema_version": 1, "kind": ("NATIVE_QEMU_PROTECTED_LINUX_PROCESS"
-                                        if workload is None else workload.run_kind),
+        "schema_version": 1, **scope,
         "status": "FAIL", "guest_execution": False, "production_acceptance": False,
         "qemu_started": False, "qmp_transport": "owned_stdio_pipes",
         "control_plane": "UNVERIFIED", "feature": FEATURE if workload is None else workload.feature,

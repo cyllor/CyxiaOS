@@ -1261,7 +1261,9 @@ impl Scheduler {
     /// Read the generation floor used by admission on this CPU. Invalid CPU
     /// indices are absent; observing a floor cannot renew or recover it.
     pub fn recovery_generation_floor(&self, cpu: usize) -> Option<u64> {
-        self.cpus.get(cpu).map(|state| state.recovery_generation_floor)
+        self.cpus
+            .get(cpu)
+            .map(|state| state.recovery_generation_floor)
     }
     pub fn stats(&self) -> SchedulerStats {
         let mut s = self.stats;

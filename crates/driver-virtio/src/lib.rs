@@ -59,6 +59,10 @@ pub enum DiagnosticStage {
     BlockDrainStatusChecked,
     BlockDrainCapacitySnapshot,
     BlockDrainCapacityMatched,
+    BlockPollStatusChecked,
+    BlockPollCapacitySnapshot,
+    BlockResponseValidated,
+    QueuePayloadSkipped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

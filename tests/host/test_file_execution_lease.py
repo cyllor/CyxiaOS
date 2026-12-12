@@ -63,7 +63,14 @@ def execute(directory, source=None, selected=(), bridge_source=None):
     if len(libs) != 1:
         raise AssertionError(f"expected one Cargo-emitted sha2 library, got {libs}")
     implementation = directory / "execution_lease.rs"
-    implementation.write_text(MODULE.read_text() if source is None else source)
+    implementation_source = MODULE.read_text() if source is None else source
+    # Count actual one-shot digest calls without changing lease branches or
+    # substituting hash results. The wrapper delegates every hash to sha2.
+    digest_import = "use sha2::{Digest, Sha256};"
+    if implementation_source.count(digest_import) != 1:
+        raise AssertionError("expected one FILE lease digest import")
+    implementation.write_text(implementation_source.replace(digest_import,
+        "use crate::counted_sha2::{Digest, Sha256};", 1))
     harness, binary = directory / "harness.rs", directory / "harness"
     harness.write_text(TEMPLATE.read_text().replace("// ACTUAL_MODULE",
         "#[path = " + json.dumps(str(implementation)) + "] mod execution_lease;")
@@ -96,6 +103,17 @@ class FileExecutionLeaseTests(unittest.TestCase):
                 ("wrong_content_never_mints_execution_and_keeps_pin",))
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("wrong digest became executable", result.stdout + result.stderr)
+
+    def test_eager_ack_digest_cost_negative_control(self):
+        source = MODULE.read_text()
+        old = "let mut chunk_digest: Option<[u8; 32]> = None;"
+        self.assertEqual(source.count(old), 1)
+        eager = "let mut chunk_digest: Option<[u8; 32]> = Some(Sha256::digest(bytes).into());"
+        with tempfile.TemporaryDirectory(prefix="cyx-file-digest-cost-negative-") as tmp:
+            result = execute(Path(tmp), source.replace(old, eager, 1),
+                ("executable_reads_skip_digest_but_preserve_duplicate_ack_guard",))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Executable READ calculated an unused chunk digest", result.stdout + result.stderr)
 
     def test_pending_retirement_negative_control(self):
         self.assertTrue(MODULE.is_file(), "FILE immutable execution custody is not implemented")

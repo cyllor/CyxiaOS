@@ -882,10 +882,14 @@ def main():
     for name in ("output", "clang", "rustc", "image", "loader", "libc"):
         preparation.add_argument("--" + name, type=Path, required=True)
     preparation.add_argument("--generation", type=int, default=1)
-    execution = commands.add_parser("run", help="run the signed trial in the actual pinned native QEMU")
-    for name in ("qemu", "qemu-source", "kernel", "fixture", "output"):
-        execution.add_argument("--" + name, type=Path, required=True)
-    execution.add_argument("--timeout", type=float, default=120)
+    for command, default, help_text in (
+        ("run", 120, "run the signed trial in the actual pinned native QEMU"),
+        ("diagnose", 360, "observe the same real runtime for longer; never qualifies for standard CI"),
+    ):
+        execution = commands.add_parser(command, help=help_text)
+        for name in ("qemu", "qemu-source", "kernel", "fixture", "output"):
+            execution.add_argument("--" + name, type=Path, required=True)
+        execution.add_argument("--timeout", type=float, default=default)
     recheck = commands.add_parser("verify-capture", help="recheck signed inputs and captured reports; does not run QEMU")
     for name in ("kernel", "fixture", "capture"):
         recheck.add_argument("--" + name, type=Path, required=True)
@@ -897,7 +901,7 @@ def main():
             result = process_fixture.prepare(args.output, args.clang, args.rustc, workload=workload)
             print(json.dumps({"status": "PASS", "kind": result["kind"], "guest_execution": False,
                               "production_authority": False, "receipt": str(args.output.absolute() / "prepare.json")}, indent=2))
-        elif args.command == "run":
+        elif args.command in ("run", "diagnose"):
             if __package__:
                 from .linux_process_native_ci import qemu_identity
             else:
@@ -905,7 +909,8 @@ def main():
             qemu = qemu_identity(args.qemu_source.resolve(), args.qemu.resolve())
             workload = DynamicWorkload({})
             result = process_fixture.run(args.qemu, args.kernel, args.fixture, args.output,
-                                         args.timeout, workload=workload)
+                                         args.timeout, workload=workload,
+                                         extended_diagnostic=args.command == "diagnose")
             require(qemu_identity(args.qemu_source.resolve(), args.qemu.resolve()) == qemu,
                     "QEMU bytes or patched source changed during native execution")
             prepared = json.loads((args.fixture / "prepare.json").read_text())

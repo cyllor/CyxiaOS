@@ -340,8 +340,8 @@
       },
       {
         "path": "crates/prototype/src/domains/tasks/scheduler.rs",
-        "sha256": "5ec4a7d1980e241dd8a81074801d2eb5768d09af6a954a7843dfb4d64ed45cb1",
-        "drift_reason": "2026-12-12: first explicit dependency binding for optional 128-byte worker retirement observations and pure scheduler diagnostic getters. Parent module hashes do not bind child bytes. No authority, budget, acceptance or browser qualification change."
+        "sha256": "787fe62b37dc1b4ecbbbd127e78be73f08e6715026fe6230847de2e4d6ec0411",
+        "drift_reason": "2026-12-12: first explicit dependency binding for optional 128-byte worker retirement observations and pure scheduler diagnostic getters. Parent module hashes do not bind child bytes. No authority, budget, acceptance or browser qualification change. Checkpoint intact capacity snapshots, avoid unused ACK digests, and isolate extended startup diagnosis from the unchanged standard native deadline"
       },
       {
         "path": "kernel/Cargo.toml",
