@@ -1,0 +1,11 @@
+test_actual_owner_continuation_and_retirement (__main__.LinuxProcessOwnerTests.test_actual_owner_continuation_and_retirement) ... ok
+test_negative_control_accepted_error_return_is_detected (__main__.LinuxProcessOwnerTests.test_negative_control_accepted_error_return_is_detected) ... ok
+test_negative_control_capture_is_not_acceptance (__main__.LinuxProcessOwnerTests.test_negative_control_capture_is_not_acceptance) ... ok
+test_negative_control_context_not_moved_is_detected (__main__.LinuxProcessOwnerTests.test_negative_control_context_not_moved_is_detected) ... ok
+test_negative_control_replaced_request_key_is_detected (__main__.LinuxProcessOwnerTests.test_negative_control_replaced_request_key_is_detected) ... ok
+test_negative_control_vm_work_in_capture_is_detected (__main__.LinuxProcessOwnerTests.test_negative_control_vm_work_in_capture_is_detected) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 3.432s
+
+OK

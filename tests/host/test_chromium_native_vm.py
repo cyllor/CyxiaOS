@@ -99,7 +99,7 @@ def harness_source():
         "fn begin_execution_fence(", "fn finish_execution_fence(", "fn cancel_unpublished_execution_fence(",
         "fn completion_runs(", "fn check_mapping_range(", "fn reserve_owned(",
         "pub(super) fn reserve(", "pub(super) fn map(",
-        "fn mapping(&self,", "pub(super) fn fault(", "fn retained_table_pages(&self)",
+        "fn mapping(&self,", "fn expected_leaf_table(", "pub(super) fn fault(", "fn retained_table_pages(&self)",
         "pub(super) fn unmap(", "fn unmap_owned(", "fn begin_unmap_batch(", "fn unmap_request(",
         "pub(super) fn advance_unmap(", "fn advance_unmap_inner(", "fn validate_leaves(", "fn drop_page(",
         "pub(super) fn retire(",
@@ -333,7 +333,7 @@ class ChromiumNativeVmTests(unittest.TestCase):
         source = harness_source()
         original = block(source, "fn validate_leaves(&self)")
         forward = block(original, "for (slot, offset, state) in self.states.iter()")
-        reverse = block(original, "self.tables.validate_present_leaves(") + ")"
+        reverse = re.search(r"self\.tables\s*\.validate_expected_leaves\([\s\S]*\)(?=\s*}$)", original).group(0)
         for direction, omitted, replacement, message in (
             ("forward", forward, "", "forward correspondence must detect a missing PTE"),
             ("reverse", reverse, "Ok(())", "reverse correspondence must detect an untracked PTE"),
@@ -345,6 +345,48 @@ class ChromiumNativeVmTests(unittest.TestCase):
                     ("--exact", "production::tests::native_leaf_correspondence_rejects_missing_mismatched_and_untracked_ptes"))
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(message, result.stdout + result.stderr)
+
+    def test_leaf_table_images_avoid_repeated_sparse_search_and_keep_zero_owners(self):
+        source = harness_source()
+        # Count the real sparse get predicate and real image-fill iterator.
+        # No lookup result, descriptor or ownership decision is substituted.
+        virtual = VIRTUAL.read_text()
+        get = block(virtual, "pub fn get(&self, region: usize, page: u64)")
+        predicate = ".find(|entry| entry.region == region && entry.page == page)"
+        self.assertEqual(get.count(predicate), 1)
+        counted = get.replace(predicate, ".find(|entry| { "
+            "crate::REVIEW_KEY_COMPARISONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); "
+            "entry.region == region && entry.page == page })")
+        virtual = virtual.replace(get, counted, 1)
+        self.assertEqual(source.count("pub mod virtual_ranges;"), 1)
+        source = source.replace("pub mod virtual_ranges;", "pub mod virtual_ranges {\n" + virtual + "\n}", 1)
+        fill = block(source, "fn expected_leaf_table(")
+        self.assertEqual(fill.count("self.states.iter()"), 1)
+        counted = fill.replace("self.states.iter()", "self.states.iter().inspect(|_| { "
+            "crate::REVIEW_STATE_VISITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); })")
+        source = source.replace(fill, counted, 1)
+        source += "\nstatic REVIEW_KEY_COMPARISONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
+        source += "static REVIEW_STATE_VISITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
+        filters = ("production::tests::leaf_table_", "--nocapture")
+        result = execute(source, "leaf-table-image", filters,
+                         features=("v0303-browser-capacity-trial", "leaf-validation-cost-probe"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("3 passed; 0 failed", result.stdout)
+        self.assertIn("sparse_key_comparisons=0 state_visits=936", result.stdout)
+
+        # Restore only the previous reverse walk. Real descriptor checks
+        # still succeed, but its 468 independent searches must fail the bound.
+        validation = block(source, "fn validate_leaves(&self)")
+        current = re.search(r"self\.tables\s*\.validate_expected_leaves\([\s\S]*\)(?=\s*}$)", validation).group(0)
+        previous = "self.tables.validate_present_leaves(|page| {\n" \
+            "            self.mapping(page).map_or(Ok(0), |mapping| mapping.descriptor())\n        })"
+        self.assertEqual(source.count(current), 1)
+        result = execute(source.replace(current, previous, 1), "negative-leaf-table-search",
+                         ("--exact", "production::tests::leaf_table_468_pages_scan_once_per_l3", "--nocapture"),
+                         features=("v0303-browser-capacity-trial", "leaf-validation-cost-probe"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("sparse_key_comparisons=109746 state_visits=0", result.stdout)
+        self.assertIn("reverse validation must not search sparse ownership per PTE", result.stdout + result.stderr)
 
     def test_negative_control_abandoned_fault_row_is_detected(self):
         source = harness_source()

@@ -1907,6 +1907,47 @@ impl Vm<'_> {
             .and_then(|state| state.mapping)
     }
 
+    fn expected_leaf_table(
+        &self,
+        base: u64,
+        expected: &mut [u64; tables::ENTRIES],
+    ) -> Result<(), SvcError> {
+        // A zero-descriptor PROT_NONE responsibility still owns its slot.
+        // Use a separate occupancy bit so two responsibilities cannot hide
+        // behind an equal descriptor, including two zero descriptors.
+        let mut seen = [0u64; tables::ENTRIES / u64::BITS as usize];
+        for (slot, offset, state) in self.states.iter() {
+            let region = self.regions[slot].as_ref().ok_or(SvcError::Conflict)?;
+            let page = region
+                .start()
+                .checked_add(offset)
+                .filter(|page| region.owns(*page))
+                .ok_or(SvcError::Conflict)?;
+            let address = self
+                .header
+                .region
+                .page_address(page)
+                .ok_or(SvcError::Conflict)?;
+            let Some(offset) = address
+                .checked_sub(base)
+                .filter(|offset| *offset < (tables::ENTRIES * PAGE) as u64)
+            else {
+                continue;
+            };
+            let index = (offset / PAGE as u64) as usize;
+            let word = index / u64::BITS as usize;
+            let mask = 1u64 << (index % u64::BITS as usize);
+            if seen[word] & mask != 0 {
+                return Err(SvcError::Conflict);
+            }
+            seen[word] |= mask;
+            expected[index] = state
+                .mapping
+                .map_or(Ok(0), |mapping| mapping.descriptor())?;
+        }
+        Ok(())
+    }
+
     fn validate_leaves(&self) -> Result<(), SvcError> {
         for (slot, offset, state) in self.states.iter() {
             let region = self.regions[slot].as_ref().ok_or(SvcError::Conflict)?;
@@ -1925,13 +1966,11 @@ impl Vm<'_> {
         // The forward check above detects missing PTEs and subtrees for every
         // sparse responsibility, including a zero-descriptor PROT_NONE page.
         // The reverse check authenticates all parent links and reads every
-        // allocated leaf word, resolving sparse owners only for nonzero PTEs.
-        // Together they also reject unexpected physical mappings without
-        // repeating a sparse-owner search for each empty hardware PTE slot.
-        self.tables.validate_present_leaves(|page| {
-            self.mapping(page)
-                .map_or(Ok(0), |mapping| mapping.descriptor())
-        })
+        // allocated leaf word against one bounded image of that table. Both
+        // missing and unexpected mappings remain errors, without repeating a
+        // linear sparse-owner search for each populated hardware PTE slot.
+        self.tables
+            .validate_expected_leaves(|base, expected| self.expected_leaf_table(base, expected))
     }
 
     pub(super) fn fragment(

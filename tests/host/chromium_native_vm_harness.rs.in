@@ -149,6 +149,7 @@ mod production {
     }
     mod tables {
         use super::*;
+        pub(super) const ENTRIES: usize = PAGE / core::mem::size_of::<u64>();
         // Hardware path storage remains an explicit seam; target layout is
         // measured independently by native_vm_layout and the linked gate.
         pub(super) struct Header;
@@ -207,6 +208,29 @@ mod production {
                     }
                     Ok(())
                 })
+            }
+            pub(super) fn validate_expected_leaves(&self, mut expected: impl FnMut(u64, &mut [u64; ENTRIES]) -> Result<(), SvcError>) -> Result<(), SvcError> {
+                // Retained table bytes/parent authentication remain this
+                // harness's seam; the real Tables owner runs separately.
+                let mut paths = self.paths.clone();
+                LEAVES.with(|leaves| {
+                    for &page in leaves.borrow().keys() { paths.insert(self.path(page)); }
+                });
+                for path in paths {
+                    let base = path << 21;
+                    let mut wanted = [0; ENTRIES];
+                    expected(base, &mut wanted)?;
+                    for (index, &wanted) in wanted.iter().enumerate() {
+                        let address = base + index as u64 * PAGE as u64;
+                        if !self.region.contains(address) {
+                            if wanted != 0 { return Err(SvcError::Conflict); }
+                            continue;
+                        }
+                        let actual = self.read_leaf((address - self.region.base()) / PAGE as u64)?;
+                        if actual != wanted { return Err(SvcError::Conflict); }
+                    }
+                }
+                Ok(())
             }
             pub(super) fn prune_empty(&mut self, _ledger: &mut Ledger<'_>, _budget: &mut TableBudget<2>, retained: &[u64]) -> Result<(), SvcError> {
                 EFFECTS.with(|effects| effects.borrow_mut().prunes += 1);
@@ -531,7 +555,10 @@ mod production {
         // allocate a host array proportional to the VA aperture.
         LEAVES.with(|leaves| {
             let mut leaves = leaves.borrow_mut();
-            assert!(leaves.len() < SEAM_FRAMES || leaves.contains_key(&index));
+            // Many sparse mappings may share a counted frame. Leaf words
+            // follow the admitted sparse capacity, not this ledger seam's
+            // independently bounded physical-frame array.
+            assert!(leaves.len() < SPARSE_PAGE_SLOTS.max(SEAM_FRAMES) || leaves.contains_key(&index));
             &mut **leaves.entry(index).or_insert_with(|| Box::new(0)) as *mut u64
         })
     }
@@ -1942,8 +1969,17 @@ mod production {
             let original = v.tables.read_leaf(page).unwrap();
             assert_ne!(original, 0);
             v.validate_leaves().unwrap();
+            // No reverse table walk can discover a responsibility whose
+            // entire L3 path is missing. Keep this forward-only counterexample
+            // separate from a zero word inside a retained, scanned L3.
+            let missing = LEAVES.with(|leaves| leaves.borrow_mut().remove(&page).unwrap());
+            let paths = core::mem::take(&mut v.tables.paths);
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict),
+                "forward correspondence must detect a missing PTE and subtree");
+            LEAVES.with(|leaves| { leaves.borrow_mut().insert(page, missing); });
+            v.tables.paths = paths;
             // The forward check must reject a missing physical PTE even
-            // though the reverse scan deliberately skips zero words.
+            // when its registered table remains present.
             unsafe { page_entry(page).write(0); }
             assert_eq!(v.validate_leaves(), Err(SvcError::Conflict),
                 "forward correspondence must detect a missing PTE");
@@ -1959,6 +1995,78 @@ mod production {
             v.validate_leaves().unwrap();
             assert_eq!(v.states.iter().count(), 1);
             EFFECTS.with(|e| assert!(e.borrow().reclaimed.is_empty()));
+        }
+
+        #[cfg(all(feature = "v0303-browser-capacity-trial", feature = "leaf-validation-cost-probe"))]
+        #[test]
+        fn leaf_table_468_pages_scan_once_per_l3() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let pages = 468u64;
+            let first = 510u64;
+            v.regions[0] = Some(Region::new(first, pages).unwrap());
+            let mapping = Mapping { frame: v.owned[0].unwrap(), owned: true,
+                shared: false, write: true, execute: false, present: true };
+            let descriptor = mapping.descriptor().unwrap();
+            for offset in 0..pages {
+                v.states.insert(0, offset, PageState { mapping: Some(mapping), ..PageState::default() }).unwrap();
+                let page = first + offset;
+                v.tables.paths.insert((v.base + page * PAGE as u64) >> 21);
+                unsafe { page_entry(page).write(descriptor); }
+            }
+            crate::REVIEW_KEY_COMPARISONS.store(0, Ordering::Relaxed);
+            crate::REVIEW_STATE_VISITS.store(0, Ordering::Relaxed);
+            v.validate_leaves().unwrap();
+            let comparisons = crate::REVIEW_KEY_COMPARISONS.load(Ordering::Relaxed);
+            let visits = crate::REVIEW_STATE_VISITS.load(Ordering::Relaxed);
+            println!("sparse_key_comparisons={comparisons} state_visits={visits}");
+            assert_eq!(comparisons, 0, "reverse validation must not search sparse ownership per PTE");
+            assert_eq!(visits, 2 * pages as usize, "each retained L3 needs one sparse scan");
+        }
+
+        #[test]
+        fn leaf_table_zero_descriptors_keep_slot_ownership_and_reject_duplicates() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let first = 511u64;
+            v.regions[0] = Some(Region::new(first, 2).unwrap());
+            let mapping = Mapping { frame: v.owned[0].unwrap(), owned: true,
+                shared: false, write: false, execute: false, present: false };
+            for offset in 0..2 {
+                v.states.insert(0, offset, PageState { mapping: Some(mapping), ..PageState::default() }).unwrap();
+                v.tables.paths.insert((v.base + (first + offset) * PAGE as u64) >> 21);
+            }
+            v.validate_leaves().unwrap();
+            let base = (v.base + first * PAGE as u64) & !((tables::ENTRIES * PAGE) as u64 - 1);
+            let mut expected = [0; tables::ENTRIES];
+            v.expected_leaf_table(base, &mut expected).unwrap();
+            assert!(expected.iter().all(|value| *value == 0));
+            // Two distinct sparse keys can still describe the same VA if a
+            // corrupted region overlaps. Equal zero descriptors cannot hide it.
+            v.regions[1] = Some(Region::new(first, 1).unwrap());
+            v.states.insert(1, 0, PageState { mapping: Some(mapping), ..PageState::default() }).unwrap();
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "duplicate zero-descriptor owner must be refused");
+            v.states.remove(1, 0);
+            v.regions[1] = None;
+            unsafe { page_entry(first).write(1); }
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "PROT_NONE must still reject a physical mapping");
+            unsafe { page_entry(first).write(0); }
+            v.validate_leaves().unwrap();
+        }
+
+        #[test]
+        fn leaf_table_invalid_offsets_and_missing_regions_are_refused() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let mut expected = [0; tables::ENTRIES];
+            v.regions[0] = Some(Region::new(511, 1).unwrap());
+            v.states.insert(0, 1, PageState::default()).unwrap();
+            assert_eq!(v.expected_leaf_table(v.base, &mut expected), Err(SvcError::Conflict));
+            v.states.remove(0, 1);
+            v.states.insert(0, u64::MAX, PageState::default()).unwrap();
+            assert_eq!(v.expected_leaf_table(v.base, &mut expected), Err(SvcError::Conflict));
+            v.states.remove(0, u64::MAX);
+            v.states.insert(0, 0, PageState::default()).unwrap();
+            v.regions[0] = None;
+            assert_eq!(v.expected_leaf_table(v.base, &mut expected), Err(SvcError::Conflict));
+            assert!(expected.iter().all(|value| *value == 0));
         }
 
         fn exit_step_snapshot(v: &Vm) -> (usize, usize, usize) {

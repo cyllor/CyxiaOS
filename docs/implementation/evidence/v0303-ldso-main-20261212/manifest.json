@@ -89,6 +89,76 @@
     "db8b1709-native-ci-excerpt.log": {
       "bytes": 1125,
       "sha256": "5a806518e4d413fe46b6132bb2792d5d85da9be56edf3a4fa2c84bfeee2c5ecc"
+    },
+    "ci-aefd59a1-review.md": {
+      "bytes": 7587,
+      "sha256": "b0973152e5029d7d2e9eb11abfea3c7ce68a72031ab55328b589b8a45f9a6289"
+    },
+    "ci-aefd59a1-identity-audit.json": {
+      "bytes": 2077,
+      "sha256": "def495e0c8fc10bcb3e2263fd4cda67fdda18810ee17c3191fb63b9a77d324be"
+    },
+    "ci-aefd59a1-captures.zip": {
+      "bytes": 536330,
+      "sha256": "3e48938ba5399afc0ffb007875b7732e2ab682737631628d20102d56ca241070"
+    },
+    "vm-capture-boundary-tests.json": {
+      "bytes": 3266,
+      "sha256": "fe737656e0e27c53e6b9cc269aca69c28d76c492d4b6360aafd2226992dd8301"
+    },
+    "vm-capture-boundary-green.log": {
+      "bytes": 964,
+      "sha256": "123e887c37e595f3691c96a9f9c55d3b3b7c0f5013b490a013817bca6ab29872"
+    },
+    "vm-capture-boundary-real-green.log": {
+      "bytes": 1669,
+      "sha256": "04d92e6a91aade0e278a58bad4ad765351e487766c6c6b3f2f2356fde8cbebdf",
+      "original_bytes": 1670,
+      "original_sha256": "e5cb56af2999e261b83449494ea4a5db8e361981d72190639ea312d0695256f3",
+      "normalization": "Removed terminal blank lines only; original test logs remain in the session evidence directory"
+    },
+    "vm-capture-boundary-baseline-red.log": {
+      "bytes": 767,
+      "sha256": "10f9eed5fb14c5194f45b04ea6fe7d113623d288a6cda69d6a59fa41e298226b",
+      "original_bytes": 768,
+      "original_sha256": "a3e05fb99aff996f9d6f552ecb13a6472f813da573a4f88252ec926598604098",
+      "normalization": "Removed terminal blank lines only; original test logs remain in the session evidence directory"
+    },
+    "leaf-table-validation-tests.log": {
+      "bytes": 1097,
+      "sha256": "1bcfdf57a4b62a95c5fc01c8e8bc0b812cc61b1ee7c534434ee91d73ecd52f7f"
+    },
+    "leaf-table-validation-tests.json": {
+      "bytes": 923,
+      "sha256": "b862e2b051675d4116b68880531485ed12cbfb3b4a2cc06144d596169d7b0cb9"
+    },
+    "leaf-table-validation-cost-red.log": {
+      "bytes": 719,
+      "sha256": "317c9b73f8754209b518b134dae0d114a5b042db1120c14d2ab489c442acec57"
+    },
+    "leaf-table-validation-cost-green.log": {
+      "bytes": 416,
+      "sha256": "4ab2f248955c61a063df5458444c0e14089aea3a96d09d718ed170132c0f966c",
+      "original_bytes": 417,
+      "original_sha256": "916f802dbc7e448c8d4d75baecd1e848a589eac9997600b2b7df34587b261e94",
+      "normalization": "Removed terminal blank lines only; original test logs remain in the session evidence directory"
+    },
+    "r4-source-binding-host.log": {
+      "bytes": 11398,
+      "sha256": "527b2e7db1406c90fcfc875118f6e505a696ebc36e1620ff9df0e1c90eb2808d"
     }
-  }
+  },
+  "subsequent_runs": [
+    {
+      "commit": "aefd59a196103cf713d30512b4e0d46aad03754f",
+      "tree": "871e878b8665514dc0a8c84535ee4774277c127a",
+      "ci_run": 48934837940,
+      "artifact": 16600576030,
+      "artifact_sha256": "d949811838053ca4e09f8e281b9935e805e53fc8ca3793ed0884e411faa2e6a3",
+      "standard_status": "FAIL_CAPTURE_TIMEOUT",
+      "extended_status": "FAIL_WORKER_BUDGET",
+      "main": "NOT_ESTABLISHED",
+      "archive_scope": "Stopped-guest captures, UART and receipts; excludes kernel/QEMU/seed binaries; not a standalone native execution proof"
+    }
+  ]
 }

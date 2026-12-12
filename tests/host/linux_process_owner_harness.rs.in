@@ -218,18 +218,90 @@ mod owner {
             }
 
             #[test]
+            fn every_decoded_vm_call_is_captured_before_vm_work() {
+                for number in [222, 215, 226] {
+                    let mut process = process();
+                    let mut context = context(number);
+                    let original = snapshot(&context);
+                    let mut vm = vm::Vm::scripted([Ok(Complete(0))]);
+                    let state = process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30);
+                    assert!(vm.calls.is_empty(), "captured VM syscall must wait for its next paid dispatch");
+                    assert_eq!(state, RunState::Blocked);
+                    assert_eq!((vm.admissions, vm.physical, vm.reservations), (0, 0, 0));
+                    assert_eq!(snapshot(&context), snapshot(&user::Context::empty()));
+                    let pending = process.pending.as_ref().unwrap();
+                    assert_eq!(snapshot(&pending.context), original);
+                    assert_eq!((pending.binding, pending.root_asid, pending.request_id),
+                               (process.binding, SPACE.root_asid(), 1));
+                    assert!(!pending.accepted, "capturing a call is not native VM acceptance");
+                    assert_eq!((report(5), report(7), report(11)), (1, 0, 1));
+                }
+            }
+
+            #[test]
+            fn fresh_dispatch_revalidates_saved_binding_and_root_before_vm() {
+                for corruption in 0..3 {
+                    let mut process = process();
+                    let mut context = context(222);
+                    let original = snapshot(&context);
+                    let mut vm = vm::Vm::scripted([]);
+                    assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
+                               RunState::Blocked);
+                    let mut space = SPACE;
+                    match corruption {
+                        0 => process.pending.as_mut().unwrap().root_asid ^= 4096,
+                        1 => process.pending.as_mut().unwrap().binding =
+                            AbiBinding::native_from_registry(SPACE.actor, SPACE.root_asid(), 3).unwrap(),
+                        _ => space.actor.generation += 1,
+                    }
+                    assert_eq!(process.resume(space, &mut context, &mut vm, 90), Some(RunState::Exited));
+                    assert!(vm.calls.is_empty(), "stale saved custody must fail before native VM work");
+                    assert_eq!(snapshot(&process.pending.as_ref().unwrap().context), original);
+                    assert!(!process.authenticate_stop(SPACE, SPACE.root_asid()));
+                    assert_eq!((process.request_id, report(7)), (1, 0));
+                }
+            }
+
+            #[test]
+            fn first_resumed_vm_refusal_restores_errno_without_acceptance() {
+                for outcome in [Err(LinuxError::Access), Err(LinuxError::NoMemory),
+                                Err(LinuxError::Invalid), Ok(vm::linux::Outcome::Refused(LinuxError::Access))] {
+                    let mut process = process();
+                    let mut context = context(222);
+                    let original = snapshot(&context);
+                    let mut vm = vm::Vm::scripted([outcome]);
+                    assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
+                               RunState::Blocked);
+                    assert!(!process.pending.as_ref().unwrap().accepted);
+                    assert_eq!(process.resume(SPACE, &mut context, &mut vm, 90), Some(RunState::Runnable));
+                    let error = match outcome {
+                        Err(error) | Ok(vm::linux::Outcome::Refused(error)) => error,
+                        _ => unreachable!(),
+                    };
+                    assert_result_context(&context, original, error as i64 as u64);
+                    assert!(!process.pending());
+                    assert!(process.authenticate_stop(SPACE, SPACE.root_asid()));
+                    assert_eq!(vm.calls, [vm::Invocation { space: SPACE, deadline: 90, key: 1,
+                                                           call: original_call() }]);
+                    assert_eq!((report(5), report(7)), (1, 1));
+                }
+            }
+
+            #[test]
             fn complete_call_changes_only_x0_and_records_one_key() {
                 let mut process = process();
                 let mut context = context(222);
                 let original = snapshot(&context);
                 let mut vm = vm::Vm::scripted([Ok(Complete(0x1000_0000))]);
                 assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
-                           RunState::Runnable);
+                           RunState::Blocked);
+                assert!(vm.calls.is_empty());
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 90), Some(RunState::Runnable));
                 assert_result_context(&context, original, 0x1000_0000);
-                assert_eq!(vm.calls, [vm::Invocation { space: SPACE, deadline: 30, key: 1,
+                assert_eq!(vm.calls, [vm::Invocation { space: SPACE, deadline: 90, key: 1,
                                                        call: original_call() }]);
                 assert!(!process.pending());
-                assert_eq!((process.request_id, report(5), report(7)), (1, 1, 0));
+                assert_eq!((process.request_id, report(5), report(7)), (1, 1, 1));
                 assert!(process.authenticate_stop(SPACE, SPACE.root_asid()));
             }
 
@@ -262,12 +334,12 @@ mod owner {
                 assert_eq!(snapshot(&pending.context), original);
                 assert_eq!((pending.request_id, pending.root_asid, pending.call),
                            (1, SPACE.root_asid(), original_call()));
-                assert!(pending.accepted);
+                assert!(!pending.accepted);
                 let mut later = super::tests::context(93);
                 let later_before = snapshot(&later);
                 assert_eq!(process.syscall(SPACE, 0, &mut later, &mut vm, 40), RunState::Blocked);
                 assert_eq!(snapshot(&later), later_before);
-                assert_eq!(vm.calls.len(), 1);
+                assert!(vm.calls.is_empty());
                 assert_eq!((report(5), report(7), process.request_id), (1, 0, 1));
                 assert_eq!(snapshot(&process.pending.as_ref().unwrap().context), original);
             }
@@ -282,16 +354,18 @@ mod owner {
                                                Ok(Complete(0x5678_0000))]);
                 assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
                            RunState::Blocked);
-                for deadline in [40, 50] {
+                assert!(vm.calls.is_empty());
+                for deadline in [40, 50, 60] {
                     assert_eq!(process.resume(SPACE, &mut context, &mut vm, deadline),
                                Some(RunState::Blocked));
                     assert_eq!(snapshot(&context), snapshot(&user::Context::empty()));
+                    assert!(process.pending.as_ref().unwrap().accepted);
                 }
                 // Model unrelated foreground scratch contents. Completion must
                 // restore the saved task frame, not rebuild a partial one.
                 context.simd[31] = [0xdead, 0xbeef];
                 context.tpidr_el0 = 0;
-                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 60),
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 70),
                            Some(RunState::Runnable));
                 assert_result_context(&context, original, 0x1234_0000);
                 for invocation in &vm.calls {
@@ -300,13 +374,15 @@ mod owner {
                     assert_eq!(invocation.space, SPACE, "continuation changed its root/ASID/holder");
                 }
                 assert_eq!(vm.calls.iter().map(|call| call.deadline).collect::<Vec<_>>(),
-                           [30, 40, 50, 60]);
-                assert_eq!((report(5), report(7), process.request_id), (1, 3, 1));
-                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 70), None);
+                           [40, 50, 60, 70]);
+                assert_eq!((report(5), report(7), process.request_id), (1, 4, 1));
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 80), None);
                 assert_eq!(vm.calls.len(), 4);
                 context = super::tests::context(222);
-                assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 80),
-                           RunState::Runnable);
+                assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 90),
+                           RunState::Blocked);
+                assert_eq!(vm.calls.len(), 4);
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 100), Some(RunState::Runnable));
                 assert_eq!(vm.calls[4].key, 2, "a new application call must receive a new key");
                 assert_eq!(report(5), 2);
             }
@@ -320,7 +396,9 @@ mod owner {
                 assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
                            RunState::Blocked);
                 assert!(!process.pending.as_ref().unwrap().accepted);
-                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40), Some(RunState::Runnable));
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40), Some(RunState::Blocked));
+                assert!(!process.pending.as_ref().unwrap().accepted);
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 50), Some(RunState::Runnable));
                 assert_result_context(&context, original, LinuxError::Access as i64 as u64);
                 assert!(!process.pending());
                 assert!(process.authenticate_stop(SPACE, SPACE.root_asid()));
@@ -339,12 +417,15 @@ mod owner {
                     let mut vm = vm::Vm::scripted(script);
                     assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
                                RunState::Blocked);
+                    assert!(!process.pending.as_ref().unwrap().accepted);
                     if starts_unaccepted {
                         assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40),
                                    Some(RunState::Blocked));
+                        assert!(!process.pending.as_ref().unwrap().accepted);
                     }
+                    assert_eq!(process.resume(SPACE, &mut context, &mut vm, 50), Some(RunState::Blocked));
                     assert!(process.pending.as_ref().unwrap().accepted);
-                    assert_eq!(process.resume(SPACE, &mut context, &mut vm, 50),
+                    assert_eq!(process.resume(SPACE, &mut context, &mut vm, 60),
                                Some(RunState::Exited),
                                "accepted native work must not become a retryable user return");
                     assert_eq!(snapshot(&context), snapshot(&user::Context::empty()));
@@ -363,8 +444,10 @@ mod owner {
                 let mut vm = vm::Vm::scripted([Ok(Pending)]);
                 assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
                            RunState::Blocked);
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40), Some(RunState::Blocked));
+                assert!(process.pending.as_ref().unwrap().accepted);
                 LIVE_EPOCH.store(0, Ordering::Release);
-                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40), Some(RunState::Exited));
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 50), Some(RunState::Exited));
                 assert_eq!(vm.admissions, 1, "fencing must prevent new admitted VM work");
                 assert!(vm.calls.iter().all(|call| call.key == 1 && call.call == original_call()));
                 assert_eq!(snapshot(&process.pending.as_ref().unwrap().context), original);
@@ -405,6 +488,7 @@ mod owner {
                 let original = snapshot(&context);
                 let mut vm = vm::Vm::scripted([Ok(Pending)]);
                 process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30);
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40), Some(RunState::Blocked));
                 process.close();
                 assert!(process.pending());
                 assert_eq!(snapshot(&process.pending.as_ref().unwrap().context), original);
@@ -450,13 +534,15 @@ mod owner {
                 for _ in 0..2 {
                     let mut context = context(222);
                     assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
-                               RunState::Runnable);
+                               RunState::Blocked);
+                    assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40), Some(RunState::Runnable));
                 }
                 assert_eq!(vm.calls.iter().map(|call| call.key).collect::<Vec<_>>(), [1, 2]);
                 process.request_id = u64::MAX - 1;
                 let mut context = context(222);
                 assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 40),
-                           RunState::Runnable);
+                           RunState::Blocked);
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 50), Some(RunState::Runnable));
                 assert_eq!(vm.calls[2].key, u64::MAX);
                 context = super::tests::context(222);
                 let original = snapshot(&context);

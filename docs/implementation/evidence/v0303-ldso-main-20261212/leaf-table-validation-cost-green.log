@@ -1,0 +1,8 @@
+
+running 3 tests
+test production::tests::leaf_table_468_pages_scan_once_per_l3 ... sparse_key_comparisons=0 state_visits=936
+ok
+test production::tests::leaf_table_invalid_offsets_and_missing_regions_are_refused ... ok
+test production::tests::leaf_table_zero_descriptors_keep_slot_ownership_and_reject_duplicates ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 175 filtered out; finished in 0.04s

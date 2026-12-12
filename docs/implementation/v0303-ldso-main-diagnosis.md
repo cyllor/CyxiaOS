@@ -174,3 +174,74 @@ execution progress may differ; the original failed summary and run bytes must
 remain unchanged. The diagnostic scope is exactly the separately requested
 360 seconds and cannot qualify for standard CI. Twenty-two fixture/CI tests
 pass, including changed-binary, changed-input and invalid-scope rejection.
+
+## Published aefd59a1: real loader entry, then an unmap admission overrun
+
+Exact published source `aefd59a196103cf713d30512b4e0d46aad03754f` passed the
+foundation source/host, native-build and native-window jobs. Native dynamic
+run 48934837940 passed early CDCF, SDK/runtime authentication, both AArch64
+builds and PUBLIC signing. Its standard 120-second guest reached phase 2 and
+the original loader entry `0x200201b280`, with verified/read/mapped masks all
+7, then timed out while mapping libc (2,782 read calls, 178 map calls,
+10,307 FILE ACKs). It emitted no main output and had no terminal fault.
+
+The separately scoped diagnostic kept the same kernel, QEMU, runtime, seed
+and source. At guest wall 163.025326320 seconds it stopped with CPU2 worker
+`settlement_failed / Budget`: 2,372,038 ns used against 2,000,000 ns reserved.
+The original epoch was still live and the CPU0 fence record remained empty.
+This is distinct from the earlier CPU0/Supervisor observations.
+
+The loader had progressed to syscall 215, requesting removal of its 64 KiB
+alignment slack at `0x20031bf000` with raw length `0xf010` (16 normalized
+pages). Dynamic counters reached 7,408 reads / 468 maps / 14,933 FILE ACKs.
+The protected Linux observation was `vm_stage=1, vm_result=-11`: the initial
+VM call returned Again. Its unmap continuation record was still absent;
+`last_result` retained the preceding mmap result and cannot prove unmap
+completion. The dynamic report retained four FDs, six leases and three
+reservations, with no stdout. The outer failure retirement (exit 125) is not
+a successful dynamic retirement. Main remains unproven.
+
+Current source shows a concrete cost problem before unmap admission:
+`unmap_owned` validates all sparse/PTE correspondences before entering the
+metadata gate. Its reverse pass invokes a linear sparse-owner lookup for
+each present PTE, giving quadratic lookup work as libc pages accumulate.
+The first VM syscall also performs that work in the same charged dispatch
+as the preceding EL0 execution. The captured total does not separately
+measure these subphases. The next change must reduce the redundant search
+and give the authenticated VM continuation its own existing dispatch credit,
+while retaining exact PTE checks, original request custody and all budgets.
+
+Both failed guest receipts, raw captures and UART are retained in the
+accompanying archive. Thirty-five source/input/integrity checks passed;
+those checks confer no runtime PASS. The standard receipt stays failed and
+the diagnostic is explicitly ineligible for standard CI acceptance.
+
+### Keep VM work in its own dispatch and reduce exact PTE matching cost
+
+The protected Linux syscall owner now retains each decoded VM call before
+invoking VM work: one request ID, original binding/root/arguments, the full
+stopped Context, and `accepted=false`. The existing resume path executes the
+call under the next dispatch deadline and revalidates the saved identity.
+Only actual native Pending marks acceptance. Existing accepted-error cleanup,
+ABI errno and syscall/request counters remain. No VM-stage observation is
+published for capture alone; the first real attempt now uses the existing
+resume stage 2. The actual Process harness passes 16 cases and five negative
+controls; the old implementation fails the no-effects-at-capture assertion.
+
+PTE validation keeps the complete original forward check and parent-tree
+validation. For each retained L3, a bounded descriptor image is filled from
+sparse responsibilities and compared against every hardware word. A separate
+occupancy bitmap also detects duplicate zero-descriptor responsibilities in
+that table. The scratch page is isolated in a non-inlined function frame;
+it is not new retained metadata. Actual AArch64 frame size still requires
+inspection of the next native build.
+
+In the 468-page/two-L3 host counterexample, reverse sparse-key comparisons
+fall from 109,746 to zero, replaced by 936 image-fill visits. The forward
+check separately visits all 468 pages; the result is not a claim that general
+validation is globally linear or that native elapsed time is now proven.
+The existing 177 VM behavior cases, image/zero-owner/cost cases and actual
+Ledger-backed Tables tests pass. Removing forward validation, exact reverse
+comparison or parent validation makes the corresponding negative controls
+fail. Both patches passed independent source review. Relevant tests are
+also added to the dynamic lane before expensive SDK/QEMU work.
