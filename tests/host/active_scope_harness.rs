@@ -2,7 +2,7 @@
 // Root allowance is controlled; the model CommitGate and ADMISSION are real.
 mod active_scope_fixture {
  use super::*;
- use policy::{BoundDependency,Prerequisite,ModelBinding,RegisteredSet};
+ use policy::{BoundDependency,Prerequisite,ModelBinding,PlanView,RegisteredSet};
  use cyxia_prototype::domains::{PolicyStamp,POLICY_NS};
  use cyxia_prototype::policy_wire::{Envelope,encode_plan,decode_plan,MAX_PLAN_BYTES};
  use cyxia_prototype::{policy_wire::{Plan,Decision,PlanHeader},learning::governance::CommitGate};
@@ -16,7 +16,7 @@ mod active_scope_fixture {
  // ACTUAL_ADMISSION_MODULE
  static ADMISSION:admission_view::AdmissionView=admission_view::AdmissionView::new();
  static ALLOW_ROOT:AtomicBool=AtomicBool::new(true);
- mod replay{pub fn allows_action(_:super::Action,_:super::ObjectKey)->bool{super::ALLOW_ROOT.load(super::Ordering::Acquire)}}
+ mod replay{pub fn allows_action_at(_:super::Action,_:super::ObjectKey,_:u64)->bool{super::ALLOW_ROOT.load(super::Ordering::Acquire)}}
  // ACTUAL_SCOPE_SUPPORT
  // ACTUAL_ACTIVE_SCOPE
  // ACTUAL_ACTIVE_PUBLICATION
