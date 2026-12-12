@@ -1253,6 +1253,16 @@ impl Scheduler {
     pub const fn quarantine_mask(&self) -> u64 {
         self.stats.quarantine_mask
     }
+    /// Read the existing monotonic admission bound without advancing time.
+    /// This observation grants no dispatch or recovery authority.
+    pub const fn last_now_ns(&self) -> u64 {
+        self.last_now
+    }
+    /// Read the generation floor used by admission on this CPU. Invalid CPU
+    /// indices are absent; observing a floor cannot renew or recover it.
+    pub fn recovery_generation_floor(&self, cpu: usize) -> Option<u64> {
+        self.cpus.get(cpu).map(|state| state.recovery_generation_floor)
+    }
     pub fn stats(&self) -> SchedulerStats {
         let mut s = self.stats;
         s.runnable = self

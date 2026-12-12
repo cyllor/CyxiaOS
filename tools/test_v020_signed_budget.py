@@ -105,12 +105,12 @@ class SignedBudgetTraceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "class or total window limit"):
             self.replay()
 
-    def early_boot(self, dense=False):
+    def early_boot(self, dense=False, media_debits=(300,)):
         initial_tick = self.header[4]
         prefix = []
         wall = self.origin
         tick = initial_tick
-        debits = (100, 400, 200, 300) if dense else (100, 200, 300)
+        debits = ((100, 400, 200) if dense else (100, 200)) + media_debits
         for step, used in enumerate(debits):
             if step:
                 wall = (step + 1) * WINDOW + 32
@@ -130,7 +130,7 @@ class SignedBudgetTraceTests(unittest.TestCase):
                               for end, end_tick, quota, deadline, scope, lower, actor,
                               generation in self.rows]
         self.header[1:3] = (3 if dense else 2, len(self.rows))
-        self.header[7:9] = (len(prefix) - 3, len(prefix) - 1)
+        self.header[7:9] = (len(prefix) - 1 - 2 * len(media_debits), len(prefix) - 1)
         self.header[9] += shift_wall
         self.header[10] += shift
         self.header[11] += shift
@@ -147,6 +147,22 @@ class SignedBudgetTraceTests(unittest.TestCase):
         self.assertEqual(result["early_boot_recovery_cpu_ns"], 100)
         self.assertEqual(result["boot_media_recovery_cpu_ns"], 300)
         self.assertEqual(result["budget_complete_eight_role_windows"], list(range(5, 13)))
+
+    def test_package_signature_turns_are_included_in_media_recovery(self):
+        # The FILE profile verifies the roster, business ELF, owner ELF and
+        # client grant before its first disk operation. Replay each settlement.
+        signed_units = (320, 240, 260, 210)
+        self.early_boot(dense=True, media_debits=(*signed_units, 300))
+        raw = self.evidence(SIGNED_EARLY_TRACE_BYTES, frame_span=(1, 3))
+        args = (2, self.roles, (100, 200, 1_000), self.uart)
+        frame = (1, 400, 8_000_000)
+        total = sum(signed_units) + 300
+        result = verify_signed_trace(raw, *args, frame_budget=frame,
+                                     media_budget=(5, total, 8_000_000))
+        self.assertEqual(result["boot_media_recovery_cpu_ns"], total)
+        with self.assertRaisesRegex(ValueError, "signed media PMU debits differ"):
+            verify_signed_trace(raw, *args, frame_budget=frame,
+                                media_budget=(1, total, 8_000_000))
 
     def test_requires_a_separate_frame_meta_phase_before_signed_policy(self):
         self.early_boot(dense=True)

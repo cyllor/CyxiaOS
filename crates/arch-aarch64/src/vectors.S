@@ -417,6 +417,10 @@ exception_emergency_with_reason:
  mov x3, #2
  stlr x3, [x2]
  // The normal stack is untouched and the minimal fault record is sealed.
+ // Wake foreground event waiters after publishing terminal closure. They
+ // must enter this same stop path to ACK; SEV alone proves no CPU quiescence.
+ dsb ishst
+ sev
  // The terminal coordinator cannot return or start ordinary work.
  mov x0, x1
  b exception_quiescent_stop

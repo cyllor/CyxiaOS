@@ -167,7 +167,7 @@ class NativeArenaRecoveryTests(unittest.TestCase):
         business = (ROOT / "kernel/src/arch/aarch64/production/signed_business.rs").read_text()
         tail = business[business.index("task_services::parallel::observe(dispatch.thread"):]
         failure = block(tail, "if settled.is_err() {")
-        settlement = block(business[business.index("let (settled, cost, finished) = loop"):], "|scheduler| {")
+        settlement = block(business[business.index("let (settled, cost, finished) = settle_scheduler"):], "|scheduler| {")
         self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
                          .replace("// ACTUAL_FAILED_SETTLEMENT", failure)
                          .replace("// ACTUAL_SETTLEMENT_CLOSURE", settlement))

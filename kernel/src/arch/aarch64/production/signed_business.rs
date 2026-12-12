@@ -13,7 +13,7 @@ use super::role_loader::{COPY_BUFFER, now_ns, read_clock_v3, sync_code, tlbi};
 use super::{net_entropy::Entropy, network_worker};
 use super::{recovery, signed_control, startup_catalog};
 use core::ptr::{addr_of, addr_of_mut};
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
 use cyxia_contracts::{BootInfo, PagePermissions, PhysAddr};
 use cyxia_kernel_core::{
@@ -94,6 +94,11 @@ mod file_owner;
 #[cfg(cyxia_file_owner_package)]
 #[path = "signed_business/file_owner_budget.rs"]
 mod file_owner_budget;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[path = "signed_business/worker_observation.rs"]
+mod worker_observation;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub(super) const DYNAMIC_WORKER_OBSERVATION_BYTES: usize = worker_observation::METADATA_BYTES;
 #[cfg(cyxia_file_read_client)]
 pub(super) use file_owner::client_read::{
     snapshot_fence as file_snapshot_fence, snapshot_maintenance as file_snapshot_maintenance,
@@ -146,6 +151,15 @@ pub(super) struct ApprovedPackage {
     grant: task_services::Grant,
     #[cfg(cyxia_file_owner_package)]
     file_owner: file_owner::ApprovedPackage,
+    #[cfg(cyxia_file_read_client)]
+    file_client: file_owner::client_read::ApprovedClient,
+}
+
+#[cfg(cyxia_file_read_client)]
+impl ApprovedPackage {
+    pub(super) fn install_file_client(&self) {
+        self.file_client.install();
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -215,7 +229,12 @@ static TRACKED_STOPPED: [AtomicU64; TRACKED_CPUS] = [const { AtomicU64::new(0) }
 static IDLE_ARMED: [AtomicBool; BUSINESS_CORES] =
     [const { AtomicBool::new(false) }; BUSINESS_CORES];
 static TURNS: [AtomicU64; BUSINESS_CORES] = [const { AtomicU64::new(0) }; BUSINESS_CORES];
-static SCHEDULER_HELD: AtomicBool = AtomicBool::new(false);
+// The held bit and bounded settlement-waiter count share the original byte.
+// Each business CPU can retain one active Dispatch. A registered settlement
+// must finish before a fresh ordinary operation can take this gate.
+const SCHEDULER_HELD: u8 = 1;
+const SCHEDULER_WAITING: u8 = 2;
+static SCHEDULER_GATE: AtomicU8 = AtomicU8::new(0);
 static mut SCHEDULER: Scheduler = Scheduler::new();
 
 pub(super) fn is_live_epoch(epoch: u64) -> bool {
@@ -245,17 +264,24 @@ pub(super) fn is_file_owner_identity(slot: usize, actor: Identity) -> bool {
         })
 }
 
-pub(super) fn authorize(config: &VerifiedOfflineConfig<'_>) -> Result<ApprovedPackage, Error> {
+pub(super) fn authorize(
+    config: &VerifiedOfflineConfig<'_>,
+    prepay: &mut impl FnMut() -> Result<(), Error>,
+) -> Result<ApprovedPackage, Error> {
+    prepay()?;
     let digest = Sha256::digest(PACKAGE).into();
     startup_catalog::qualify_business_package(config, digest, SIGNATURE)
         .map_err(|_| Error::Denied)?;
     #[cfg(feature = "v0303-linux-process-trial")]
-    let linux = startup_catalog::qualify_linux_package(
-        config,
-        Sha256::digest(LINUX_PACKAGE).into(),
-        LINUX_SIGNATURE,
-    )
-    .map_err(|_| Error::Denied)?;
+    let linux = {
+        prepay()?;
+        startup_catalog::qualify_linux_package(
+            config,
+            Sha256::digest(LINUX_PACKAGE).into(),
+            LINUX_SIGNATURE,
+        )
+        .map_err(|_| Error::Denied)?
+    };
     #[cfg(all(
         cyxia_business_task_services,
         not(feature = "v0303-linux-process-trial")
@@ -264,18 +290,42 @@ pub(super) fn authorize(config: &VerifiedOfflineConfig<'_>) -> Result<ApprovedPa
     #[cfg(feature = "v0303-linux-process-trial")]
     let group_digest = linux.digest();
     #[cfg(cyxia_file_owner_package)]
-    let file_owner = file_owner::qualify(config)?;
+    let file_owner = {
+        prepay()?;
+        file_owner::qualify(config)?
+    };
     #[cfg(cyxia_file_read_client)]
-    file_owner::client_read::qualify(config, digest, file_owner.image_digest())?;
+    let file_client = {
+        prepay()?;
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        let client_digest = group_digest;
+        #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
+        let client_digest = digest;
+        file_owner::client_read::qualify(config, client_digest, file_owner.image_digest())?
+    };
+    #[cfg(cyxia_business_task_services)]
+    let grant = {
+        prepay()?;
+        task_services::qualify(config, group_digest)?
+    };
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let grant = {
+        let mut grant = grant;
+        prepay()?;
+        grant.qualify_dynamic(config)?;
+        grant
+    };
     Ok(ApprovedPackage {
         config: config.digest(),
         digest,
         #[cfg(feature = "v0303-linux-process-trial")]
         linux,
         #[cfg(cyxia_business_task_services)]
-        grant: task_services::qualify(config, group_digest)?,
+        grant,
         #[cfg(cyxia_file_owner_package)]
         file_owner,
+        #[cfg(cyxia_file_read_client)]
+        file_client,
     })
 }
 
@@ -290,8 +340,10 @@ pub(super) fn addresses(
     const PAIR_DRAW_BYTES: usize = placement::MAX_RANDOM_ATTEMPTS * 16;
     const ANON_DRAW_BYTES: usize = placement::MAX_RANDOM_ATTEMPTS * 8;
     const PAIR_BYTES: usize = LAYOUTS * PAIR_DRAW_BYTES;
-    const DRAW_BYTES: usize =
+    const LAYOUT_DRAW_BYTES: usize =
         PAIR_BYTES + cfg!(cyxia_business_task_services) as usize * ANON_DRAW_BYTES;
+    const DRAW_BYTES: usize = LAYOUT_DRAW_BYTES
+        + cfg!(feature = "v0303-dynamic-runtime-trial") as usize * 272;
     let mut randomness = Zeroizing::new([0u8; DRAW_BYTES]);
     let mut standalone = || {
         super::net_entropy::startup_aslr(info, policy.boot_epoch(), &mut randomness[..], || {
@@ -309,6 +361,9 @@ pub(super) fn addresses(
     }
     #[cfg(not(cyxia_resident_net))]
     standalone().map_err(|_| Error::NotReady)?;
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    task_services::stage_dynamic_entropy(policy.boot_epoch(),
+        randomness[LAYOUT_DRAW_BYTES..].try_into().map_err(|_| Error::Invalid)?)?;
     let limits = |index| {
         let offset = index * PAIR_DRAW_BYTES;
         placement::select_image_and_stack(
@@ -336,7 +391,7 @@ pub(super) fn addresses(
                         placement::AnonymousGeometry::Legacy2MiB
                     };
                     placement::select_anonymous_region(
-                        randomness[PAIR_BYTES..].as_chunks().0,
+                        randomness[PAIR_BYTES..LAYOUT_DRAW_BYTES].as_chunks().0,
                         geometry,
                     )
                 })
@@ -597,17 +652,94 @@ fn thread(cpu: usize, epoch: u64) -> ObjectKey {
 }
 
 pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
-    if SCHEDULER_HELD
-        .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+    if SCHEDULER_GATE
+        .compare_exchange(0, SCHEDULER_HELD, Ordering::Acquire, Ordering::Relaxed)
         .is_err()
     {
         return None;
     }
+    Some(access_scheduler(access))
+}
+
+fn access_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
     // SAFETY: the lock is acquired only in foreground code. An IRQ never
-    // reenters it and no closure retains an address into the scheduler.
+    // reenters it, both callers own HELD, and no closure retains an address.
     let result = access(unsafe { &mut *addr_of_mut!(SCHEDULER) });
-    SCHEDULER_HELD.store(false, Ordering::Release);
-    Some(result)
+    release_scheduler();
+    result
+}
+
+fn release_scheduler() {
+    // Preserve every registered settlement across release. Clearing the
+    // waiter count here would let a new dispatch repeatedly steal the gate.
+    if SCHEDULER_GATE.fetch_and(!SCHEDULER_HELD, Ordering::Release) & !SCHEDULER_HELD != 0 {
+        signal_scheduler_event();
+    }
+}
+
+fn signal_scheduler_event() {
+    // Publish the unlocked gate before the wake hint. The event is neither
+    // scheduler credit nor evidence that any remote CPU has stopped.
+    unsafe { core::arch::asm!("dsb ishst", "sev", options(nostack)) };
+}
+
+fn wait_scheduler_event() {
+    // Settlement owns an active Dispatch and stays IRQ-masked. Unlike the
+    // ordinary idle poll, this wait neither arms a timer nor admits IRQ work
+    // inside that grant. Real CPU time, including every retry, stays charged.
+    unsafe { core::arch::asm!("wfe", options(nostack)) };
+}
+
+fn scheduler_terminal_check() {
+    if cpu::exception_admission_closed() {
+        fatal(BUSINESS_FAULT);
+    }
+}
+
+fn settle_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
+    let mut access = Some(access);
+    scheduler_terminal_check();
+    if let Some(result) =
+        try_scheduler(|scheduler| access.take().unwrap_or_else(|| fatal(BUSINESS_FAULT))(scheduler))
+    {
+        return result;
+    }
+    // Register exactly once after contention. The count is finite because
+    // each worker settles its sole active Dispatch before selecting another.
+    // Reject impossible nesting/overflow without dropping existing waiters.
+    SCHEDULER_GATE
+        .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |state| {
+            if usize::from(state / SCHEDULER_WAITING) >= BUSINESS_CORES {
+                None
+            } else {
+                state.checked_add(SCHEDULER_WAITING)
+            }
+        })
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    loop {
+        scheduler_terminal_check();
+        let state = SCHEDULER_GATE.load(Ordering::Relaxed);
+        if state & SCHEDULER_HELD == 0 {
+            // Take the lock and consume only this caller's registration in
+            // one atomic transition. Other settlers retain their priority.
+            let acquired = state
+                .checked_sub(SCHEDULER_WAITING)
+                .unwrap_or_else(|| fatal(BUSINESS_FAULT))
+                | SCHEDULER_HELD;
+            if SCHEDULER_GATE
+                .compare_exchange(state, acquired, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+            {
+                return access_scheduler(access.take().unwrap_or_else(|| fatal(BUSINESS_FAULT)));
+            }
+        } else {
+            // Registration precedes this observation. A release after it
+            // retains the count and sends SEV, including before WFE starts.
+            scheduler_terminal_check();
+            wait_scheduler_event();
+            scheduler_terminal_check();
+        }
+    }
 }
 
 pub(super) fn prepare(
@@ -644,7 +776,7 @@ pub(super) fn prepare(
     #[cfg(cyxia_file_read_client)]
     let file_args;
     #[cfg(cyxia_file_read_client)]
-    let args = if slot == file_owner::CPU {
+    let args = if slot == file_owner::CPU && !cfg!(feature = "v0303-dynamic-runtime-trial") {
         file_args = file_owner::client_read::bootstrap(epoch)?;
         &file_args[..]
     } else {
@@ -688,7 +820,7 @@ pub(super) fn prepare(
     #[cfg(not(feature = "v0303-linux-process-trial"))]
     let (context, tables) = stage_package(storage, package, addresses, args, binding)?;
     #[cfg(cyxia_file_read_client)]
-    if slot == file_owner::CPU {
+    if slot == file_owner::CPU && !cfg!(feature = "v0303-dynamic-runtime-trial") {
         let client = thread(slot, epoch);
         let root = pa(unsafe { addr_of!((*storage).root).cast() }).0;
         file_owner::client_read::bind_client(
@@ -705,6 +837,13 @@ pub(super) fn prepare(
             ),
             &context,
         )?;
+    }
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    if slot == GROUP_CPU {
+        let root = pa(unsafe { addr_of!((*storage).root).cast() }).0;
+        file_owner::client_read::bind_runtime_client(epoch,
+            file_owner::StoppedStack::new(storage, addresses.stack_top, root,
+                binding.actor, binding.asid), &package.grant.dynamic_profile()?)?;
     }
     let ordinary_group = ObjectKey {
         id: BUSINESS_THREAD_ID_BASE,
@@ -1439,7 +1578,13 @@ pub(crate) fn worker(slot: usize) -> ! {
     } else {
         exit_margin
     };
-    if EPOCH.load(Ordering::Acquire) != epoch {
+    let observed_epoch = EPOCH.load(Ordering::Acquire);
+    if observed_epoch != epoch {
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        worker_observation::record(
+            slot, worker_observation::Origin::AfterTakeEpoch, None,
+            epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
+        );
         retire(
             slot,
             thread,
@@ -1458,7 +1603,13 @@ pub(crate) fn worker(slot: usize) -> ! {
         {
             retire(slot, thread, storage, context, &mut group);
         }
-        if EPOCH.load(Ordering::Acquire) != epoch {
+        let observed_epoch = EPOCH.load(Ordering::Acquire);
+        if observed_epoch != epoch {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            worker_observation::record(
+                slot, worker_observation::Origin::LoopEpoch, None,
+                epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
+            );
             retire(
                 slot,
                 thread,
@@ -1508,8 +1659,14 @@ pub(crate) fn worker(slot: usize) -> ! {
             poll_later();
             continue;
         };
-        if EPOCH.load(Ordering::Acquire) != epoch {
+        let observed_epoch = EPOCH.load(Ordering::Acquire);
+        if observed_epoch != epoch {
             drop(permit);
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            worker_observation::record(
+                slot, worker_observation::Origin::AfterPermitEpoch, None,
+                epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
+            );
             retire(
                 slot,
                 thread,
@@ -1522,36 +1679,61 @@ pub(crate) fn worker(slot: usize) -> ! {
         let placement = layout(epoch);
         let started = timer::cpu_ticks();
         let dispatched = try_scheduler(|scheduler| {
-            let dispatch = scheduler.dispatch_with_window_headroom(
-                slot,
-                placement,
-                now_ns(),
-                MAX_SLICE_NS,
-                HEADROOM_NS,
-            )?;
-            #[cfg(cyxia_resident_net)]
-            let dispatch = dispatch.map(|grant| {
-                if grant.thread == network_worker::thread(epoch)
-                    && grant.reserved_ns == MAX_SLICE_NS
+            let mut operation_now_ns = now_ns();
+            let mut rejected_sequence = 0;
+            let result = (|| {
+                let dispatch = scheduler.dispatch_with_window_headroom(
+                    slot,
+                    placement,
+                    operation_now_ns,
+                    MAX_SLICE_NS,
+                    HEADROOM_NS,
+                )?;
+                #[cfg(cyxia_resident_net)]
+                let dispatch = dispatch.map(|grant| {
+                    if grant.thread == network_worker::thread(epoch)
+                        && grant.reserved_ns == MAX_SLICE_NS
+                    {
+                        scheduler
+                            .resize_dispatch(grant, network_worker::MAX_SLICE_NS)
+                            .unwrap_or(grant)
+                    } else {
+                        grant
+                    }
+                });
+                if let Some(grant) = dispatch
+                    && grant.reserved_ns <= exit_margin
                 {
-                    scheduler
-                        .resize_dispatch(grant, network_worker::MAX_SLICE_NS)
-                        .unwrap_or(grant)
-                } else {
-                    grant
+                    rejected_sequence = grant.sequence;
+                    operation_now_ns = now_ns();
+                    scheduler.cancel_unstarted(grant, operation_now_ns)?;
+                    return Ok::<_, cyxia_prototype::domains::Error>(None);
                 }
-            });
-            if let Some(grant) = dispatch
-                && grant.reserved_ns <= exit_margin
+                Ok(dispatch)
+            })();
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            if let Err(error) = result
+                && error != cyxia_prototype::domains::Error::Busy
             {
-                scheduler.cancel_unstarted(grant, now_ns())?;
-                return Ok::<_, cyxia_prototype::domains::Error>(None);
+                let origin = if rejected_sequence == 0 {
+                    worker_observation::Origin::DispatchRejected
+                } else {
+                    worker_observation::Origin::UnstartedCancelFailed
+                };
+                worker_observation::record(
+                    slot, origin, Some(error),
+                    epoch, EPOCH.load(Ordering::Acquire), operation_now_ns, thread, rejected_sequence,
+                    placement, Some(scheduler),
+                );
             }
-            Ok(dispatch)
+            result
         });
         let Some(Ok(Some(dispatch))) = dispatched else {
             drop(permit);
-            if matches!(dispatched, Some(Err(_))) {
+            // Busy is a pre-admission refusal: no new Dispatch exists to
+            // settle or refund. Retain the context and original obligations
+            // for the existing bounded poll, just as when the gate is held.
+            if matches!(dispatched, Some(Err(error)) if error != cyxia_prototype::domains::Error::Busy) {
                 retire(
                     slot,
                     thread,
@@ -1582,22 +1764,19 @@ pub(crate) fn worker(slot: usize) -> ! {
             } else {
                 task_services::parallel::Turn { state: RunState::Runnable, code: 0, entered: false, continued: false }
             };
-            let (settled, cost, finished) = loop {
-                if let Some(result) = try_scheduler(|scheduler| {
-                    let cost = timer::cpu_elapsed_ns(started);
-                    let finished = now_ns();
-                    let settled = scheduler.settle_dispatch(dispatch, cost, turn.state, finished, turn.entered);
-                    #[cfg(feature = "v0303-group-arena-trial")]
-                    if settled.is_err() {
-                        // A peer may remove this last Context as soon as the
-                        // scheduler unlocks. Latch failure and close custody
-                        // first; this handoff performs scalar atomics only.
-                        task_services::parallel::request_retirement(epoch);
-                    }
-                    (settled, cost, finished)
-                }) { break result; }
-                poll_later();
-            };
+            let (settled, cost, finished) = settle_scheduler(|scheduler| {
+                let cost = timer::cpu_elapsed_ns(started);
+                let finished = now_ns();
+                let settled = scheduler.settle_dispatch(dispatch, cost, turn.state, finished, turn.entered);
+                #[cfg(feature = "v0303-group-arena-trial")]
+                if settled.is_err() {
+                    // A peer may remove this last Context as soon as the
+                    // scheduler unlocks. Latch failure and close custody
+                    // first; this handoff performs scalar atomics only.
+                    task_services::parallel::request_retirement(epoch);
+                }
+                (settled, cost, finished)
+            });
             drop(permit);
             let parent = dispatch.thread == self::thread(GROUP_CPU, epoch);
             #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -1633,14 +1812,9 @@ pub(crate) fn worker(slot: usize) -> ! {
         #[cfg(cyxia_resident_net)]
         if dispatch.thread == network_worker::thread(epoch) {
             let state = network_worker::advance(dispatch, started);
-            let settled = loop {
-                if let Some(result) = try_scheduler(|scheduler| {
-                    scheduler.complete(dispatch, timer::cpu_elapsed_ns(started), state, now_ns())
-                }) {
-                    break result;
-                }
-                core::hint::spin_loop();
-            };
+            let settled = settle_scheduler(|scheduler| {
+                scheduler.complete(dispatch, timer::cpu_elapsed_ns(started), state, now_ns())
+            });
             drop(permit);
             if settled.is_err() {
                 network_worker::close();
@@ -1759,6 +1933,10 @@ pub(crate) fn worker(slot: usize) -> ! {
                     };
                     recovery::record_business_failure(actor, context.esr, context.far)
                         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                    if let Some(group) = group.as_mut() {
+                        break 'turn group.dynamic_fault_exit(context, now.saturating_add(wall));
+                    }
                     failed = true;
                     RunState::Exited
                 }
@@ -1796,26 +1974,26 @@ pub(crate) fn worker(slot: usize) -> ! {
         };
         #[cfg(feature = "v0303-linux-process-trial")]
         let linux_before_settle_ns = timer::cpu_elapsed_ns(started);
-        let (settled, _cost, _finished_ns) = loop {
-            if let Some(settled) = try_scheduler(|scheduler| {
-                let cost = timer::cpu_elapsed_ns(started);
-                let finished_ns = now_ns();
-                (
-                    scheduler.settle_dispatch(
-                        dispatch,
-                        cost,
-                        next,
-                        finished_ns,
-                        entered && !failed,
-                    ),
-                    cost,
-                    finished_ns,
-                )
-            }) {
-                break settled;
+        let (settled, _cost, _finished_ns) = settle_scheduler(|scheduler| {
+            let cost = timer::cpu_elapsed_ns(started);
+            let finished_ns = now_ns();
+            let settled = scheduler.settle_dispatch(
+                dispatch,
+                cost,
+                next,
+                finished_ns,
+                entered && !failed,
+            );
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            if let Err(error) = settled {
+                worker_observation::record(
+                    slot, worker_observation::Origin::SettlementFailed, Some(error),
+                    epoch, EPOCH.load(Ordering::Acquire), finished_ns, thread,
+                    dispatch.sequence, placement, Some(scheduler),
+                );
             }
-            poll_later();
-        };
+            (settled, cost, finished_ns)
+        });
         #[cfg(cyxia_file_owner_package)]
         file_owner_budget::observe(slot, dispatch, _cost, _finished_ns, settled.is_ok());
         #[cfg(feature = "v0303-linux-process-trial")]

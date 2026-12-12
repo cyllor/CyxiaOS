@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-12",
+  "scope": "Native stability implementation and local validation; no browser acceptance",
+  "fix_ref": "3c86e3eabb0e871ec9a739d29b513bc1785c66b1",
+  "parallel_capture_ref": "704e6758b719388d134a4ada63e4848325a3210e",
+  "unchanged_limits": {
+    "D01_dispatch_ns": 2000000,
+    "Recovery_cpu_ns": 8000000,
+    "Recovery_wall_ns": 50000000,
+    "metadata_bytes": 524288,
+    "guest_timeout_seconds": 60
+  },
+  "conclusion": "Host RED/GREEN and signed AArch64 build verified. Patched Guest business path NOT_RUN because startup failed. No native PASS or Chromium claim.",
+  "original_ci": {
+    "run_id": 48723283182,
+    "source_ref": "51044e9900639f468391d3b2e6165e0839c02bc9",
+    "arena_job_id": 149774635932,
+    "arena_artifact_id": 16492170609,
+    "arena_zip_sha256": "f2a19dd5f988ba0cd10e31e9b8be1589e081635d21735b1d17656dd48e4a57cc",
+    "parallel_job_id": 149774635974,
+    "parallel_artifact_id": 16491062537,
+    "parallel_zip_sha256": "67954d5e04640cc4b055ea61e4e0b95f532fc071982d056775383b021be2dd5f"
+  },
+  "samples": [
+    {
+      "capture": "local-baseline-arena",
+      "source_ref": "528f537a1755703708734a7b108d0bd4a7314be3",
+      "source_manifest_sha256": "49012c684dbfeda7036059624cd4397e168abcbb54be5229da411e73a296d03d",
+      "kernel_sha256": "a455a90a39c38b6c85594c379e2123e325fe4fd7cb49ad5636e9a73e062ca69f",
+      "qemu_sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+      "judge_sha256": "35104c650e9b310a1ddf8bc1335e9793b432e31aa827534dd6d55bb627fb94bb",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "result": "FAIL",
+      "guest_started": true,
+      "business_ready": true,
+      "patched_unmap_executed": null,
+      "first_observed_fault": {
+        "domain": "D01",
+        "observed_ns": 2112761,
+        "limit_ns": 2000000,
+        "evidence": "guest/run.json diagnostic; first retained dispatch budget rejection",
+        "later_terminal_fault": {
+          "marker": "V020_SIGNED_RESIDENT_OVERRUN",
+          "actor": 0,
+          "observed_ns": 1098167,
+          "limit_ns": 1000000
+        }
+      },
+      "driver_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "raw_directory": "/workspace/scratch/a7aee6c706d9/native-stability-evidence/local-baseline-arena",
+      "raw_sha256": {
+        "fixture/prepare.json": "2c00a530de705fc2a8d412b492649ae99dc7e2de86444929c4a5b56c79272c91",
+        "guest/diagnostic.bin": "093fb1b47f1e16ffcb011cd33273d1dc30b6afb222b1d35689564f52f04a7a5a",
+        "guest/failure-block-budget-observation.bin": "002f029161d82525bb778e6f66c72e2a7d72f9c019728d123bdc79157f107123",
+        "guest/failure-cpu0-budget-trace.bin": "efdb52c1a6a48dfe5d420b2b2a8e13284a482c72aca3255fa468c8de6928c06b",
+        "guest/run.json": "a13a9d87ba7d270f247ed530faff227f875650ac157cf389bd7ef5e83f2909fd",
+        "guest/serial.txt": "af6e2d2c467dbbdd08673587054569dd3faba9ef9b9f1f60eba1d9ffdfb3613a",
+        "guest/unmap-diagnostic.bin": "67187544052c247d5152d6dfc0bf665876a75ea38a787381d4383ab954ee7468",
+        "qemu-source.json": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1",
+        "source-inputs.json": "49012c684dbfeda7036059624cd4397e168abcbb54be5229da411e73a296d03d",
+        "summary.json": "459b04b3897fa95d7dd5ecf45181e4b33d760eddfb06ea79ed3da7ddcdd17634"
+      }
+    },
+    {
+      "capture": "local-baseline-parallel",
+      "source_ref": "528f537a1755703708734a7b108d0bd4a7314be3",
+      "source_manifest_sha256": "49012c684dbfeda7036059624cd4397e168abcbb54be5229da411e73a296d03d",
+      "kernel_sha256": null,
+      "qemu_sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+      "judge_sha256": null,
+      "seed_sha256": null,
+      "result": "INTERRUPTED_BEFORE_GUEST",
+      "guest_started": false,
+      "business_ready": false,
+      "patched_unmap_executed": null,
+      "first_observed_fault": {
+        "domain": "execution_control",
+        "reason": "Interrupted with SIGINT during signed-build to serialize Guest windows; Guest never started",
+        "exit_code": 130
+      },
+      "driver_error": null,
+      "raw_directory": "/workspace/scratch/a7aee6c706d9/native-stability-evidence/local-baseline-parallel",
+      "raw_sha256": {
+        "fixture/prepare.json": "a220aa98cf9fee5360d9fc947081c93e7f5e8bda41e71c0e51246205c4b3afd9",
+        "qemu-source.json": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1",
+        "source-inputs.json": "49012c684dbfeda7036059624cd4397e168abcbb54be5229da411e73a296d03d",
+        "summary.json": "8c88847e368b1e2b89fcaa321272af88ce5e7747ebf3094a1b482a40fd8f2fc7"
+      }
+    },
+    {
+      "capture": "local-baseline-parallel-serial",
+      "source_ref": "528f537a1755703708734a7b108d0bd4a7314be3",
+      "source_manifest_sha256": "49012c684dbfeda7036059624cd4397e168abcbb54be5229da411e73a296d03d",
+      "kernel_sha256": "acab19a2a4a5162ca4d8a858af24c8bddd8852750bf482fd2e3e0b0a69126d51",
+      "qemu_sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+      "judge_sha256": "35104c650e9b310a1ddf8bc1335e9793b432e31aa827534dd6d55bb627fb94bb",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "result": "FAIL",
+      "guest_started": true,
+      "business_ready": false,
+      "patched_unmap_executed": null,
+      "first_observed_fault": {
+        "domain": "startup_recovery",
+        "marker": "V020_SIGNED_RESIDENT_OVERRUN",
+        "stage": "bring_up_production",
+        "actor": 0,
+        "observed_ns": 8248715,
+        "limit_ns": 8000000
+      },
+      "driver_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "raw_directory": "/workspace/scratch/a7aee6c706d9/native-stability-evidence/local-baseline-parallel-serial",
+      "raw_sha256": {
+        "fixture/prepare.json": "80fad872aa3e960524b33c018bef57ee0fd151a6cdc0059d81d32f06f46361bd",
+        "guest/diagnostic.bin": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+        "guest/failure-block-budget-observation.bin": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+        "guest/failure-cpu0-budget-trace.bin": "9d2da328a9ddd5feb9377df481275779bd7f4490c4c01df806871579f77e6dd4",
+        "guest/run.json": "3c27021169862c79c0c7525d21dede576a8dfcc12c617f76bcfb55d3e0c4a3ea",
+        "guest/serial.txt": "687de3f10e09af2980ff7eecba0cfae54688ce69fd142d648d97508119c07632",
+        "guest/unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "qemu-source.json": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1",
+        "source-inputs.json": "49012c684dbfeda7036059624cd4397e168abcbb54be5229da411e73a296d03d",
+        "summary.json": "5f9e1c8343aed1573ab3cf54e0d158ed80f8465e280f9db51428a8e8cf707728"
+      }
+    },
+    {
+      "capture": "local-fixed-arena",
+      "source_ref": "3c86e3eabb0e871ec9a739d29b513bc1785c66b1",
+      "source_manifest_sha256": "79e9171cc14bf932a7a5d384482ff808463f137b967321be15348e61af4b5dbe",
+      "kernel_sha256": "e33adc2a64d11a1abcbb6d8babd72bc146529a9c92b1060a70b932e2271959a9",
+      "qemu_sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+      "judge_sha256": "35104c650e9b310a1ddf8bc1335e9793b432e31aa827534dd6d55bb627fb94bb",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "result": "FAIL",
+      "guest_started": true,
+      "business_ready": false,
+      "patched_unmap_executed": false,
+      "first_observed_fault": {
+        "domain": "startup_media",
+        "marker": "V020_SEC_D_BOOT_RECONCILE_REFUSED",
+        "values": [
+          1,
+          6,
+          0
+        ],
+        "root_cause": "UNRESOLVED",
+        "later_terminal_fault": {
+          "domain": "Recovery",
+          "observed_ns": 28239217,
+          "limit_ns": 8000000
+        }
+      },
+      "driver_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "raw_directory": "/workspace/scratch/a7aee6c706d9/native-stability-evidence/local-fixed-arena",
+      "raw_sha256": {
+        "fixture/prepare.json": "b564f797a83026dedc19be9ba5885318dbd2a5bbbc1190d224c605d083727582",
+        "guest/diagnostic.bin": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+        "guest/failure-block-budget-observation.bin": "204747b132ecc45a4b75225bc9f1d32afdb5d1952f06248059f8a1016c539739",
+        "guest/failure-cpu0-budget-trace.bin": "80b6e7ec5786784a88a6b37938dc5ec6f43f3065b88b46366fbfd62ad9f5263b",
+        "guest/run.json": "b6ef927c987487e2209f5536dcf2ec7fbf16c2e4fca9302bfadf50e7aa9739b2",
+        "guest/serial.txt": "46040223acb721dd146006ac1b925a34baa021f41f95e501f506cdf912fee3ba",
+        "guest/unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "qemu-source.json": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1",
+        "source-inputs.json": "79e9171cc14bf932a7a5d384482ff808463f137b967321be15348e61af4b5dbe",
+        "summary.json": "205f6a71aff02bb22606664e09c5bd1f76cf86d850b48a44bce3fd03da01df35"
+      }
+    },
+    {
+      "capture": "local-fixed-arena-replay",
+      "source_ref": "3c86e3eabb0e871ec9a739d29b513bc1785c66b1",
+      "source_manifest_sha256": null,
+      "kernel_sha256": "e33adc2a64d11a1abcbb6d8babd72bc146529a9c92b1060a70b932e2271959a9",
+      "qemu_sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+      "judge_sha256": "35104c650e9b310a1ddf8bc1335e9793b432e31aa827534dd6d55bb627fb94bb",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "result": "FAIL",
+      "guest_started": true,
+      "business_ready": false,
+      "patched_unmap_executed": false,
+      "first_observed_fault": {
+        "domain": "startup_recovery",
+        "marker": "V020_SIGNED_RESIDENT_OVERRUN",
+        "stage": "bring_up_production",
+        "actor": 0,
+        "observed_ns": 8591895,
+        "limit_ns": 8000000
+      },
+      "driver_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "raw_directory": "/workspace/scratch/a7aee6c706d9/native-stability-evidence/local-fixed-arena-replay",
+      "raw_sha256": {
+        "diagnostic.bin": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+        "failure-block-budget-observation.bin": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+        "failure-cpu0-budget-trace.bin": "8133a8b745aad62634f5a860b735f0d16985db92b3612ac53a5cdeeffc403ec2",
+        "run.json": "da247ac6f3740648f94d1926a3e8cdfadeb912895d449730b91fd4cc99a96a74",
+        "serial.txt": "2e176dbd53f6358e2b2f1deddd0f66341c5971fac80bdcdf6ebf7402b4b77da6",
+        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+      },
+      "build_capture": "local-fixed-arena",
+      "build_source_manifest_sha256": "79e9171cc14bf932a7a5d384482ff808463f137b967321be15348e61af4b5dbe"
+    },
+    {
+      "capture": "local-fixed-arena-ci-qemu",
+      "source_ref": "3c86e3eabb0e871ec9a739d29b513bc1785c66b1",
+      "source_manifest_sha256": null,
+      "kernel_sha256": "e33adc2a64d11a1abcbb6d8babd72bc146529a9c92b1060a70b932e2271959a9",
+      "qemu_sha256": "baa8a0c391d65b76fc3c05675cf589966911853836a977fceb0ddc159d1793e1",
+      "judge_sha256": "35104c650e9b310a1ddf8bc1335e9793b432e31aa827534dd6d55bb627fb94bb",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "result": "FAIL",
+      "guest_started": true,
+      "business_ready": false,
+      "patched_unmap_executed": false,
+      "first_observed_fault": {
+        "domain": "startup_media",
+        "marker": "V020_SEC_D_BOOT_RECONCILE_REFUSED",
+        "values": [
+          1,
+          6,
+          0
+        ],
+        "root_cause": "UNRESOLVED",
+        "later_terminal_fault": {
+          "domain": "Recovery",
+          "observed_ns": 9898326,
+          "limit_ns": 8000000
+        }
+      },
+      "driver_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "raw_directory": "/workspace/scratch/a7aee6c706d9/native-stability-evidence/local-fixed-arena-ci-qemu",
+      "raw_sha256": {
+        "diagnostic.bin": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+        "failure-block-budget-observation.bin": "0d616205855e67184d0b51eca3c9ccff3777af0e31ecce5b4f992bf1c36eaf51",
+        "failure-cpu0-budget-trace.bin": "75b235968cac6f5c06e6b0dc9058f4f5dabce893bc5b20a71b3afc1104f3722b",
+        "run.json": "1d1aa137057bf4d205f8ff89296a99bbb7e71e7700c7f710e3d4f7676f762e42",
+        "serial.txt": "11be1eda46560915065bfd0e82fa7470ad2869f5d61d4789a197e149ebccc6e4",
+        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+      },
+      "build_capture": "local-fixed-arena",
+      "build_source_manifest_sha256": "79e9171cc14bf932a7a5d384482ff808463f137b967321be15348e61af4b5dbe"
+    }
+  ],
+  "compact_raw_archive": {
+    "path": "/workspace/scratch/a7aee6c706d9/native-stability-evidence-20261212.zip",
+    "sha256": "475ba31742b9deedabf17e3113c5b054065c4aeaab094640324dd8a01b3b6452",
+    "bytes": 3136592,
+    "files": 538,
+    "contents": "Small raw logs, manifests, bounded observers and host actual-source generated harnesses; excludes ELF/QEMU executables, raw disks, cached build targets and original CI ZIPs"
+  }
+}

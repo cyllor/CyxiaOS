@@ -76,7 +76,9 @@ use cyxia_contracts::BootInfo;
 ))]
 use cyxia_kernel_core::security::recovery_proof_v2::{RECOVERY_REQUIRED, refusal_errno};
 use cyxia_kernel_core::security::{
-    Error as SecurityError, epoch_redo_v0199::EpochBlockIo, file_index_v0199::BLOCK_BYTES,
+    Error as SecurityError,
+    epoch_redo_v0199::{EpochBlockIo, MAX_ZERO_READ_BLOCKS},
+    file_index_v0199::BLOCK_BYTES,
     file_media_v0199::BLOCK_COUNT,
 };
 #[cfg(feature = "v020-production-fsync-scratch")]
@@ -469,6 +471,44 @@ impl EpochBlockIo for Disk<'_> {
     fn read(&mut self, block: u32, out: &mut [u8; BLOCK_BYTES]) -> Result<(), SecurityError> {
         self.sectors(block, None, out)?;
         self.reads += 1;
+        Ok(())
+    }
+    fn check_zero_blocks(&mut self, first: u32, blocks: usize) -> Result<(), SecurityError> {
+        if blocks == 0
+            || blocks > MAX_ZERO_READ_BLOCKS
+            || first
+                .checked_add(blocks as u32)
+                .is_none_or(|end| end > BLOCK_COUNT)
+        {
+            return Err(SecurityError::Invalid);
+        }
+        // The shared-I/O pressure fixture intentionally retains six foreign
+        // completions. Keep its two-slot reader and occupancy observations.
+        #[cfg(all(
+            cyxia_startup_catalog,
+            not(feature = "v020-production-g1-shared-io-load")
+        ))]
+        if let Some(meter) = self.checkpoint.as_deref_mut() {
+            let zero = scratch_blk::check_zero_blocks_metered(
+                self.device,
+                u64::from(first) * 8,
+                blocks,
+                &mut self.reads,
+                meter,
+            )?;
+            return if zero {
+                Ok(())
+            } else {
+                Err(SecurityError::Conflict)
+            };
+        }
+        let mut raw = [0; BLOCK_BYTES];
+        for block in first..first + blocks as u32 {
+            self.read(block, &mut raw)?;
+            if raw.iter().any(|&byte| byte != 0) {
+                return Err(SecurityError::Conflict);
+            }
+        }
         Ok(())
     }
     fn write(&mut self, block: u32, data: &[u8; BLOCK_BYTES]) -> Result<(), SecurityError> {

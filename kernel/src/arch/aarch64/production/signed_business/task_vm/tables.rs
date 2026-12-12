@@ -1000,11 +1000,14 @@ impl Tables<'_> {
                 }
             }
         }
-        let mut linked = 0;
-        for root in self.root_slots() {
-            // SAFETY: root_entry bounds the retained authenticated root.
-            linked += usize::from(self.root_read(root)? != 0);
-        }
+        let roots = self.root_slots();
+        // The managed root keeps one read pin across this bounded scan;
+        // every physical word and its RO alias are still checked. Repeating
+        // owner/registry acquisition for each empty slot wastes a live turn.
+        let linked = self.header.provenance.count_nonzero_entries(
+            self.header.binding,
+            usize::from(*roots.start())..usize::from(*roots.end()) + 1,
+        )?;
         // Each unique registered key proved its exact nonzero slot above.
         // Equality at the root and separately at each middle therefore also
         // rejects every unregistered nonzero link, including out-of-range
@@ -1158,6 +1161,18 @@ impl Tables<'_> {
         self.nodes.remove(slot);
     }
 
+    /// Finish at most one canonical table reclaim in a live Linux turn. After
+    /// a reclaim, yield only once unlink, TLBI, references and charge settle;
+    /// the caller retains the same unmap fence until a later no-work scan.
+    pub(super) fn prune_empty_step(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+        retained_pages: &[u64],
+    ) -> Result<(), SvcError> {
+        self.prune_empty_inner(ledger, budget, retained_pages, true)
+    }
+
     /// Caller supplies region-relative indices with real eager data-frame
     /// reservations. It must first finish any data unmap transition and pins;
     /// a temporarily zero PTE during WAIT_ACK is not permission to prune.
@@ -1166,6 +1181,16 @@ impl Tables<'_> {
         ledger: &mut Ledger<'_>,
         budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
         retained_pages: &[u64],
+    ) -> Result<(), SvcError> {
+        self.prune_empty_inner(ledger, budget, retained_pages, false)
+    }
+
+    fn prune_empty_inner(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+        retained_pages: &[u64],
+        yield_after_reclaim: bool,
     ) -> Result<(), SvcError> {
         self.active()?;
         self.check_budget(budget)?;
@@ -1202,6 +1227,9 @@ impl Tables<'_> {
                 }
                 self.remove(ledger, budget, slot);
                 removed += 1;
+                if yield_after_reclaim {
+                    return Err(SvcError::Busy);
+                }
             }
         }
         for slot in 0..NODES {
@@ -1216,6 +1244,9 @@ impl Tables<'_> {
                 }
                 self.remove(ledger, budget, slot);
                 removed += 1;
+                if yield_after_reclaim {
+                    return Err(SvcError::Busy);
+                }
             }
         }
         Ok(())
@@ -1225,6 +1256,25 @@ impl Tables<'_> {
         &mut self,
         ledger: &mut Ledger<'_>,
         budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+    ) -> Result<(), SvcError> {
+        self.retire_inner(ledger, budget, false)
+    }
+
+    /// A paid process-exit turn keeps the root and table charge until one
+    /// complete canonical reclaim has settled, then returns to its caller.
+    pub(super) fn retire_step(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+    ) -> Result<(), SvcError> {
+        self.retire_inner(ledger, budget, true)
+    }
+
+    fn retire_inner(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+        bounded: bool,
     ) -> Result<(), SvcError> {
         self.context()?;
         self.check_budget(budget)?;
@@ -1237,7 +1287,11 @@ impl Tables<'_> {
                 return Err(SvcError::Busy);
             }
         }
-        self.prune_empty(ledger, budget, &[])?;
+        if bounded {
+            self.prune_empty_step(ledger, budget, &[])?;
+        } else {
+            self.prune_empty(ledger, budget, &[])?;
+        }
         if self.nodes.iter().any(Option::is_some) {
             fatal(BUSINESS_FAULT);
         }

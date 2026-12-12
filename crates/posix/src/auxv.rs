@@ -21,7 +21,7 @@
 //! of the frozen Linux ABI, not a new kernel syscall registration.
 
 use crate::executable::{
-    Error, InitialStack, PAGE_SIZE, Plan, Region, StackConfig, plans_disjoint,
+    DynamicImage, Error, InitialStack, PAGE_SIZE, Region, StackConfig, plans_disjoint,
     region_disjoint_from_plan,
 };
 
@@ -94,24 +94,24 @@ pub fn build_dynamic_stack<P: Copy + Into<Region>>(
     execfn: &[u8],
     abi: crate::ImageAbi,
     profile: P,
-    main: &Plan<'_, P>,
-    interp: &Plan<'_, P>,
+    main: &impl DynamicImage<Profile = P>,
+    interp: &impl DynamicImage<Profile = P>,
     dynamic: &DynamicAuxv<'_>,
 ) -> Result<InitialStack, Error> {
-    if abi != main.abi
-        || abi != interp.abi
-        || profile.into() != main.profile.into()
-        || config.phdr != main.phdr_address
-        || config.phnum != main.phnum
-        || config.entry != main.entry
+    if abi != main.abi()
+        || abi != interp.abi()
+        || profile.into() != main.profile().into()
+        || config.phdr != main.phdr_address()
+        || config.phnum != main.phnum()
+        || config.entry != main.entry()
     {
         return Err(Error::Stack);
     }
     if dynamic.interp_bias == 0
-        || dynamic.interp_bias != interp.load_bias
+        || dynamic.interp_bias != interp.load_bias()
         || !dynamic.interp_bias.is_multiple_of(PAGE_SIZE)
         || interp
-            .loads()
+            .load_regions()
             .any(|load| load.address < dynamic.interp_bias)
     {
         return Err(Error::Alignment);
@@ -362,7 +362,7 @@ mod tests {
     use cyxia_contracts::user_layout::ImageProfile;
     extern crate std;
     use super::*;
-    use crate::executable::{parse_dynamic_executable, parse_interpreter};
+    use crate::executable::{Plan, parse_dynamic_executable, parse_interpreter};
     use std::vec;
     use std::vec::Vec;
 

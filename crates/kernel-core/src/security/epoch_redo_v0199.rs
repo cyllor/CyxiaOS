@@ -16,8 +16,35 @@ use super::{
 };
 use sha2::{Digest, Sha256};
 
+/// Maximum read-only zero-check batch. Native owners may combine these reads
+/// in their already admitted queue; no caller may skip any byte in the range.
+pub const MAX_ZERO_READ_BLOCKS: usize = 4;
+
 pub trait EpochBlockIo {
     fn read(&mut self, block: u32, out: &mut [u8; BLOCK_BYTES]) -> Result<(), Error>;
+    /// Read and check every byte in this bounded range. Success means all
+    /// requested blocks were read successfully and were entirely zero. An
+    /// overriding owner must finish or retain its original I/O obligations on
+    /// every error; a partially completed batch never proves the range zero.
+    /// This default keeps the existing one-block workspace and error ordering.
+    fn check_zero_blocks(&mut self, first: u32, blocks: usize) -> Result<(), Error> {
+        if blocks == 0
+            || blocks > MAX_ZERO_READ_BLOCKS
+            || first
+                .checked_add(blocks as u32)
+                .is_none_or(|end| end > BLOCK_COUNT)
+        {
+            return Err(Error::Invalid);
+        }
+        let mut raw = [0; BLOCK_BYTES];
+        for block in first..first + blocks as u32 {
+            self.read(block, &mut raw)?;
+            if raw.iter().any(|&byte| byte != 0) {
+                return Err(Error::Conflict);
+            }
+        }
+        Ok(())
+    }
     fn write(&mut self, block: u32, data: &[u8; BLOCK_BYTES]) -> Result<(), Error>;
     /// Must represent successful completion of the actual device FLUSH,
     /// not only queue admission, a CPU barrier, or a buffered write.

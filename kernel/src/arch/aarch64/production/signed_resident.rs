@@ -87,6 +87,8 @@ const fn kernel_metadata_charge() -> usize {
     #[cfg(cyxia_business_task_services)]
     let bytes = bytes + signed_business::LOCK_TICKET_PROTECTED_BYTES
         + signed_business::OWNER_CONTEXT_METADATA_BYTES;
+    #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial"))]
+    let bytes = bytes + signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES;
     #[cfg(cyxia_business_package)]
     let bytes = bytes + core::mem::size_of::<[DecisionTotals; 2]>()
         + core::mem::size_of::<[[u64; 5]; 3]>() + core::mem::size_of::<AtomicU64>();
@@ -149,6 +151,8 @@ const CONTROL_STARTUP_NS: u64 = 2_000_000_000;
 const STARTUP_OPERATION_MARGIN_NS: u64 = 2_000_000;
 #[cfg(cyxia_startup_catalog)]
 const MEDIA_OPERATION_MARGIN_NS: u64 = 3_500_000;
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+const FILE_RECOVERY_RETRY_NS: u64 = 2_000_000;
 const FATAL_ROLE_CONTEXT: u64 = 0x5731_1340;
 const NO_MEDIA: &[u8] =
     b"V020_STARTUP state=SECURE_DEGRADED reason=signed_media_unavailable command=status\n";
@@ -787,10 +791,28 @@ impl Services {
     }
 }
 
-struct StartupInputs {
-    config: VerifiedOfflineConfig<'static>,
+#[cfg(cyxia_startup_catalog)]
+struct StartupPackages {
     #[cfg(cyxia_business_package)]
     business: signed_business::ApprovedPackage,
+}
+
+#[cfg(cyxia_startup_catalog)]
+fn qualify_startup_packages(
+    config: &VerifiedOfflineConfig<'_>,
+    recovery: &mut RecoveryBatches<'_>,
+) -> Result<StartupPackages, &'static [u8]> {
+    recovery
+        .prepay_signature()
+        .and_then(|_| startup_catalog::verify_lifecycle_packages(config))
+        .map_err(|_| UNQUALIFIED_PACKAGES)?;
+    Ok(StartupPackages {
+        #[cfg(cyxia_business_package)]
+        business: signed_business::authorize(config, &mut || {
+            recovery.prepay_signature().map_err(|_| Error::NotReady)
+        })
+        .map_err(|_| UNQUALIFIED_BUSINESS)?,
+    })
 }
 
 enum EvidenceFrame {
@@ -1060,7 +1082,14 @@ impl Budget {
         loop {
             let start = self.sample_gap()?;
             let next = next_boundary(start.wall)?;
-            if next - start.wall < MAX_WALL_NS {
+            // After a validated continuous gap, any Recovery debit in this
+            // same window makes another full CLASS_LIMIT grant impossible.
+            // Take the existing metered wait without a known-to-fail reserve;
+            // the next real grant still passes every ledger admission check.
+            let recovery_debited = self.continuous.is_some()
+                && self.ledger.aligned_window() == Some(start.wall / WINDOW_NS)
+                && self.ledger.spent(Class::Recovery) != 0;
+            if next - start.wall < MAX_WALL_NS || recovery_debited {
                 self.idle_until(next)?;
                 continue;
             }
@@ -1075,6 +1104,43 @@ impl Budget {
                 Err(Error::Exhausted) => self.idle_until(next)?,
                 Err(error) => return Err(error.into()),
             }
+        }
+    }
+
+    /// Only the first admission is nonblocking. Once admitted, a runtime
+    /// batch retains the ordinary checkpoint, settlement and full-grant
+    /// refill path, including its existing in-flight I/O custody rules.
+    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    fn try_reserve_runtime_recovery(
+        &mut self,
+        expected_window: u64,
+    ) -> Result<Option<(Sample, Turn)>, Fault> {
+        let start = self.sample_gap()?;
+        // The scheduler has already served the roles and control/console
+        // work in expected_window. Sampling must not steal a new window's
+        // first turns if this gap crossed its boundary.
+        if start.wall / WINDOW_NS != expected_window
+            || next_boundary(start.wall)? - start.wall < MAX_WALL_NS
+        {
+            return Ok(None);
+        }
+        let remaining = RECOVERY_NS.saturating_sub(self.ledger.spent(Class::Recovery));
+        // Keep one original operation margin beyond the checkpoint guard.
+        // This is an admission floor, not a WCET claim for a whole FILE
+        // command. Later checkpoints may still perform the normal refill.
+        if remaining < 2 * STARTUP_OPERATION_MARGIN_NS {
+            return Ok(None);
+        }
+        match self.ledger.reserve_kernel_with_wall(
+            cpu::slot(),
+            Class::Recovery,
+            remaining,
+            MAX_WALL_NS,
+            start.wall,
+        ) {
+            Ok(grant) => Ok(Some((start, grant))),
+            Err(Error::Exhausted) => Ok(None),
+            Err(error) => Err(error.into()),
         }
     }
 
@@ -1240,6 +1306,18 @@ impl<'a> RecoveryBatches<'a> {
         }
     }
 
+    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    fn try_runtime(budget: &'a mut Budget, window: u64) -> Result<Option<Self>, Fault> {
+        let Some(active) = budget.try_reserve_runtime_recovery(window)? else {
+            return Ok(None);
+        };
+        let mut work = Self::new(budget);
+        // Retain the original sample: construction and media-entry checks
+        // after admission belong to this grant, even if FILE returns early.
+        work.active = Some(active);
+        Ok(Some(work))
+    }
+
     fn settle_batch(&mut self) -> Result<(), Fault> {
         if let Some((start, grant)) = self.active.take() {
             let used = self.budget.settle(grant, start, 0)?;
@@ -1249,13 +1327,14 @@ impl<'a> RecoveryBatches<'a> {
         Ok(())
     }
 
-    fn next_operation(&mut self) -> Result<(), Fault> {
+    fn next_operation(&mut self, separate: bool) -> Result<(), Fault> {
         if let Some((start, grant)) = self.active {
             let elapsed = timer::cpu_ticks()
                 .checked_sub(start.cpu_tick)
                 .map(timer::cpu_ns)
                 .ok_or(Error::Clock)?;
-            if elapsed < grant.reserved_ns() - self.operation_margin_ns
+            if !separate
+                && elapsed < grant.reserved_ns() - self.operation_margin_ns
                 && now_ns().saturating_add(self.operation_margin_ns) < grant.deadline_ns()
             {
                 return Ok(());
@@ -1267,20 +1346,33 @@ impl<'a> RecoveryBatches<'a> {
     }
 
     fn checkpoint(&mut self) -> Result<(), SvcError> {
+        self.prepay(false)
+    }
+
+    fn prepay_signature(&mut self) -> Result<(), SvcError> {
+        self.prepay(true)
+    }
+
+    fn prepay(&mut self, separate: bool) -> Result<(), SvcError> {
         if self.fault.is_some() {
             return Err(SvcError::Unknown);
         }
-        self.next_operation().map_err(|fault| {
+        self.next_operation(separate).map_err(|fault| {
             self.fault = Some(fault);
             SvcError::Unknown
         })
     }
 
-    fn finish(mut self) -> Result<(u64, u64), Fault> {
+    fn settle_checked(&mut self) -> Result<(), Fault> {
         self.settle_batch()?;
-        if let Some(fault) = self.fault {
-            return Err(fault);
+        match self.fault.take() {
+            Some(fault) => Err(fault),
+            None => Ok(()),
         }
+    }
+
+    fn finish(mut self) -> Result<(u64, u64), Fault> {
+        self.settle_checked()?;
         Ok((self.batches, self.charged))
     }
 }
@@ -2601,6 +2693,68 @@ fn await_deterministic_control(
     }
 }
 
+/// Extra FILE work may carry an already admitted operation into a later
+/// Recovery window. Keep that paid window separate from role dispatch:
+/// roles still receive their first turns there before another full Recovery
+/// election is allowed to wait for fresh credit.
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+struct RecoverySchedule {
+    next_election: u64,
+    extra_after: u64,
+    next_poll_ns: u64,
+}
+
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+impl RecoverySchedule {
+    fn new(window: u64) -> Self {
+        Self {
+            next_election: window,
+            extra_after: window,
+            next_poll_ns: 0,
+        }
+    }
+
+    fn election_due(&self, window: u64) -> bool {
+        window >= self.next_election
+    }
+
+    fn roles_completed(&mut self, window: u64) {
+        self.next_election = self.next_election.max(window + 1);
+    }
+
+    fn extra_eligible(
+        &self,
+        now: u64,
+        next_role_window: u64,
+        remaining: u64,
+        competing: bool,
+    ) -> bool {
+        let window = now / WINDOW_NS;
+        !competing
+            && window + 1 == next_role_window
+            && window >= self.extra_after
+            && remaining >= 2 * STARTUP_OPERATION_MARGIN_NS
+            && WINDOW_NS - now % WINDOW_NS >= MAX_WALL_NS
+    }
+
+    fn poll_again(&mut self, now: u64) -> Result<(), Error> {
+        self.next_poll_ns = now.checked_add(FILE_RECOVERY_RETRY_NS).ok_or(Error::Clock)?;
+        Ok(())
+    }
+
+    fn attempt_extra(&mut self, window: u64) {
+        // A refused first admission also spends this window's one attempt.
+        self.extra_after = window + 1;
+    }
+
+    fn extra_completed(&mut self, settled_window: u64, spent: u64) {
+        if spent != 0 {
+            self.next_election = self.next_election.max(settled_window + 1);
+            self.extra_after = self.extra_after.max(settled_window + 1);
+        }
+    }
+}
+
 fn run_tasks(
     info: &BootInfo,
     boot: &mut media_staging::SignedResidentBoot,
@@ -2624,6 +2778,8 @@ fn run_tasks(
     let mut recovery_cursor = 0;
     #[cfg(cyxia_startup_catalog)]
     let mut recovery_order = RecoveryOrder::default();
+    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    let mut recovery_schedule = RecoverySchedule::new(next_window);
     #[cfg(cyxia_startup_catalog)]
     let standalone_load =
         LOAD_EVIDENCE && services.snapshots.is_none() && !cfg!(cyxia_file_read_client);
@@ -2648,8 +2804,18 @@ fn run_tasks(
             let arena_pending = signed_business::arena_recovery_pending();
             #[cfg(not(feature = "v0303-group-arena-trial"))]
             let arena_pending = false;
+            #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+            let recovery_ready = recovery_schedule.election_due(window);
+            #[cfg(all(
+                cyxia_startup_catalog,
+                not(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))
+            ))]
+            let recovery_ready = true;
             #[cfg(cyxia_startup_catalog)]
-            if (!standalone_load || arena_pending) && next_boundary(now)? - now >= MAX_WALL_NS {
+            if recovery_ready
+                && (!standalone_load || arena_pending)
+                && next_boundary(now)? - now >= MAX_WALL_NS
+            {
                 let role_pending = arena_pending || tasks.iter().any(|task| task.recovery.pending());
                 let audit_pending = recovery::has_pending_persistence();
                 let snapshot_pending = services
@@ -2736,6 +2902,8 @@ fn run_tasks(
             // Schedule the roles for the actual window of their grants.
             let role_window = now_ns() / WINDOW_NS;
             next_window = role_window + 1;
+            #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+            recovery_schedule.roles_completed(role_window);
             let mut continuations = [false; ROLE_COUNT];
             for (index, task) in tasks.iter_mut().enumerate() {
                 #[cfg(cyxia_business_package)]
@@ -2894,6 +3062,67 @@ fn run_tasks(
             }
             if signed_control::native_pending() {
                 wake = wake.min(control_poll_ns);
+            }
+        }
+        #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+        // Extra FILE polling has no role in publishing the boot roster.
+        // Leave the original Coordination credit to that bounded startup
+        // output before adding runtime retry wakes. Primary FILE service and
+        // role/control dispatch above keep their original eligibility.
+        if dispatch_ready && ready_record.is_none() {
+            let extra_now = now_ns();
+            let extra_window = extra_now / WINDOW_NS;
+            let remaining = if budget.ledger.aligned_window() == Some(extra_window) {
+                RECOVERY_NS.saturating_sub(budget.ledger.spent(Class::Recovery))
+            } else {
+                0
+            };
+            #[cfg(feature = "v0303-group-arena-trial")]
+            let arena_pending = signed_business::arena_recovery_pending();
+            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            let arena_pending = false;
+            let competing = arena_pending
+                || tasks.iter().any(|task| task.recovery.pending())
+                || recovery::has_pending_persistence()
+                || services
+                    .snapshots
+                    .as_mut()
+                    .is_some_and(|s| s.pending(boot, extra_now));
+            // Primary Recovery selection and the roles, control and console
+            // have already had their opportunities. Do not advance the
+            // normal owner rotation for this uncontested use of real slack.
+            if recovery_schedule.extra_eligible(extra_now, next_window, remaining, competing) {
+                if extra_now >= recovery_schedule.next_poll_ns {
+                    recovery_schedule.poll_again(extra_now)?;
+                    if signed_business::file_runtime_pending() {
+                        recovery_schedule.attempt_extra(extra_window);
+                        if let Some(mut work) = RecoveryBatches::try_runtime(budget, extra_window)? {
+                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint());
+                            let (batches, used) = work.finish()?;
+                            // Use the ledger's last real settlement, not a
+                            // later clock read that might already be in an
+                            // unspent window. The role gate stays unchanged.
+                            recovery_schedule.extra_completed(
+                                budget.ledger.aligned_window().ok_or(Error::Clock)?,
+                                budget.ledger.spent(Class::Recovery),
+                            );
+                            if batches != 0 {
+                                report_recovery(
+                                    "V020_G1_FILE_RUNTIME_BUDGET",
+                                    batches,
+                                    used,
+                                    RECOVERY_NS,
+                                );
+                            }
+                        }
+                    }
+                }
+                if extra_window >= recovery_schedule.extra_after {
+                    // Revisit a newly queued cold read after CPU3 consumes
+                    // the prior result. Every wake and foreground gap keeps
+                    // the original Coordination accounting and 2 ms limit.
+                    wake = wake.min(recovery_schedule.next_poll_ns);
+                }
             }
         }
         // Role dispatch and new console polls are once per aligned window.
@@ -3201,33 +3430,23 @@ pub(super) fn run(info: &BootInfo) -> ! {
     };
     #[cfg(all(cyxia_startup_catalog, feature = "prototype-memory"))]
     let info = &reserved;
-    let startup = match startup_work(&mut budget, 1, || {
-        // An authenticated catalog with unsupported lists can still be
-        // inspected by the default read-only diagnostics.
-        let fallback = if cfg!(cyxia_startup_catalog) {
-            None
-        } else {
-            Some(FENCED)
-        };
-        let config = media_staging::verify_scratch_config().map_err(|_| fallback)?;
-        #[cfg(cyxia_startup_catalog)]
-        super::startup_catalog::verify_lifecycle_packages(&config)
-            .map_err(|_| Some(UNQUALIFIED_PACKAGES))?;
-        Ok(StartupInputs {
-            #[cfg(cyxia_business_package)]
-            business: signed_business::authorize(&config)
-                .map_err(|_| Some(UNQUALIFIED_BUSINESS))?,
-            config,
-        })
-    }) {
+    let config = match startup_work(&mut budget, 1, media_staging::verify_scratch_config) {
         Ok(Ok(config)) => config,
-        Ok(Err(reason)) => degraded(info, budget, reason),
+        Ok(Err(_)) => {
+            // Authenticated catalogs with unsupported lists retain read-only diagnostics.
+            let reason = if cfg!(cyxia_startup_catalog) {
+                None
+            } else {
+                Some(FENCED)
+            };
+            degraded(info, budget, reason);
+        }
         Err(fault) => fence(info, budget, OutputQueue::new(), fault),
     };
     #[cfg(cyxia_business_package)]
-    let control_config = (startup.config.wire(), startup.config.digest());
+    let control_config = (config.wire(), config.digest());
     #[cfg(cyxia_startup_catalog)]
-    let (deployment, grants, snapshot_authority, mut staged) = {
+    let (_packages, deployment, grants, snapshot_authority, mut staged) = {
         budget
             .continuous
             .as_mut()
@@ -3235,23 +3454,36 @@ pub(super) fn run(info: &BootInfo) -> ! {
             .trace
             .begin_media();
         let mut media = RecoveryBatches::new(&mut budget);
+        // The media trace covers its authorization as well as disk access. Give
+        // each independent signed package a full Recovery turn and settle the
+        // last one before installing an authority or handing the disk to staging.
+        let checked = qualify_startup_packages(&config, &mut media);
+        if let Err(fault) = media.settle_checked() {
+            fence(info, budget, OutputQueue::new(), fault);
+        }
+        let packages = match checked {
+            Ok(packages) => packages,
+            Err(reason) => degraded(info, budget, Some(reason)),
+        };
+        #[cfg(cyxia_file_read_client)]
+        packages.business.install_file_client();
         // Leave room for redo/CRC and receipt checks between I/O operations.
         media.operation_margin_ns = MEDIA_OPERATION_MARGIN_NS;
         // Qualification determines the signed policy permitted to inspect
         // or change the volume. Debit it in the same startup Recovery span.
         let staged = (|| {
             let (deployment, policy) =
-                qualify_network(&mut media, &startup.config).map_err(|error| {
+                qualify_network(&mut media, &config).map_err(|error| {
                     (
                         NETWORK_POLICY_REJECTED,
                         "V020_SEC_N_CATALOG_REJECTED",
                         error,
                     )
                 })?;
-            let grants = qualify_role_services(&mut media, &startup.config)
+            let grants = qualify_role_services(&mut media, &config)
                 .map_err(|error| (ROLE_SERVICES_REJECTED, "V020_SEC_S_CATALOG_REJECTED", error))?;
             let snapshot_authority =
-                startup_catalog::snapshot_authority(&startup.config, &mut || media.checkpoint())
+                startup_catalog::snapshot_authority(&config, &mut || media.checkpoint())
                     .map_err(|error| {
                         (
                             SNAPSHOT_AUTHORITY_REJECTED,
@@ -3261,7 +3493,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
                     })?;
             let staged = media_staging::stage_with_policy(
                 info,
-                Some(startup.config),
+                Some(config),
                 policy,
                 snapshot_authority,
                 &mut || media.checkpoint(),
@@ -3288,7 +3520,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
                 .finish_media(staged.confirmed_epoch);
             report("V020_SIGNED_MEDIA_BUDGET", batches, used, RECOVERY_NS);
         }
-        (deployment, grants, snapshot_authority, staged)
+        (packages, deployment, grants, snapshot_authority, staged)
     };
     // No later wait may defer IRQ service: role loading, control readiness
     // and network staging follow this point and can publish runnable work.
@@ -3296,7 +3528,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
     #[cfg(not(cyxia_startup_catalog))]
     let grants = RoleServices::NONE;
     #[cfg(not(cyxia_startup_catalog))]
-    let mut staged = media_staging::stage_with_policy(info, Some(startup.config));
+    let mut staged = media_staging::stage_with_policy(info, Some(config));
     let Some(mut boot) = staged.resident_boot.take() else {
         degraded(info, budget, Some(NO_MEDIA));
     };
@@ -3458,7 +3690,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
     Signer::discard_deployment_input();
     let mut tasks = core::array::from_fn(Task::staged);
     #[cfg(cyxia_business_package)]
-    if let Err(fault) = prepare_business(&mut budget, &policy, &startup.business, layouts) {
+    if let Err(fault) = prepare_business(&mut budget, &policy, &_packages.business, layouts) {
         fence(info, budget, OutputQueue::new(), fault);
     }
     #[cfg(cyxia_business_package)]

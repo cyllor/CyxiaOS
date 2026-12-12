@@ -1,0 +1,224 @@
+"""Run the actual worker refusal branch, Scheduler and optional observer.
+
+Only native permit/retire/idle effects and supplied timestamps are host seams.
+The remote Service receipt reproduces a legal generic Busy; this does not
+assert that the bounded dynamic Guest used dispatch_service or returned Busy.
+"""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_chromium_native_vm import ROOT, block, declaration
+
+BUSINESS = ROOT / "kernel/src/arch/aarch64/production/signed_business.rs"
+OBSERVER = BUSINESS.with_suffix("") / "worker_observation.rs"
+
+
+def source(historical=False):
+    business = BUSINESS.read_text()
+    tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
+    types = (ROOT / "crates/prototype/src/domains/types.rs").read_text()
+    scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    window = declaration((ROOT / "crates/contracts/src/resource.rs").read_text(),
+                         "CPU_ACCOUNTING_WINDOW_NS")
+    support = "\n".join(declaration(tasks, name) for name in
+                        ("MAX_GROUPS", "MAX_THREADS", "UNSET", "EMPTY_KEY"))
+    support += "\n" + block(tasks, "fn valid_key(")
+    route = block(business, "let Some(Ok(Some(dispatch))) = dispatched else {") + ";"
+    if historical:
+        route = route.replace("Some(Err(error)) if error != cyxia_prototype::domains::Error::Busy",
+                              "Some(Err(_))")
+    code = ("#![allow(dead_code,unreachable_code,unused_imports)]\n"
+            "extern crate self as cyxia_contracts;extern crate self as cyxia_prototype;\n" + window
+            + "\nmod domains {\n" + types
+            + "\npub mod tasks {use super::{Error,ObjectKey,PolicyStamp};\n" + support
+            + "\nmod scheduler {\n" + scheduler + "\n}\npub use scheduler::*;\n}\n}\n")
+    observer = OBSERVER.read_text()
+    dispatch = block(business[business.index("let dispatched = try_scheduler"):], "|scheduler| {")
+    settlement = block(business[business.index("let (settled, _cost, _finished_ns) = settle_scheduler"):],
+                       "|scheduler| {")
+    # Inner module documentation precedes its unchanged production items.
+    code += (HARNESS.replace("// ACTUAL_ROUTE", route).replace("// ACTUAL_OBSERVER", observer)
+             .replace("// ACTUAL_DISPATCH", dispatch.replace("|scheduler|", "|scheduler: &mut Scheduler|", 1))
+             .replace("// ACTUAL_SETTLEMENT", settlement.replace("|scheduler|", "|scheduler: &mut Scheduler|", 1)))
+    return code
+
+
+def execute(historical=False, selected=()):
+    with tempfile.TemporaryDirectory(prefix="cyx-worker-dispatch-") as temporary:
+        directory = Path(temporary)
+        code, binary = directory / "worker.rs", directory / "worker"
+        code.write_text(source(historical))
+        built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                                "--cfg", 'feature="v0303-dynamic-runtime-trial"',
+                                str(code), "-o", str(binary)], text=True, capture_output=True, timeout=60)
+        if built.returncode:
+            raise AssertionError(built.stdout + built.stderr)
+        return subprocess.run([str(binary), "--test-threads=1", "--nocapture", *selected],
+                              text=True, capture_output=True, timeout=30)
+
+
+class SignedWorkerDispatchTests(unittest.TestCase):
+    def test_actual_refusal_custody_and_first_observation(self):
+        result = execute()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        print(result.stdout)
+
+    def test_historical_busy_retirement_control(self):
+        result = execute(historical=True, selected=("busy_keeps_receipt_then_legally_dispatches",))
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("pre-dispatch Busy retired the worker", result.stdout + result.stderr)
+        print("historical RED: actual worker retired the Scheduler's recoverable Busy")
+
+
+HARNESS = r'''
+use domains::{Error,ObjectKey,tasks::{CpuLayout,Dispatch,RunState,Scheduler,ThreadSpec}};
+use core::sync::atomic::{AtomicU64,Ordering};
+const GROUP_CPU:usize=2;
+const MAX_SLICE_NS:u64=2_000_000;const HEADROOM_NS:u64=5_000_000;
+static EPOCH:AtomicU64=AtomicU64::new(7);
+static WALL_NS:AtomicU64=AtomicU64::new(1);static NEXT_WALL_NS:AtomicU64=AtomicU64::new(1);
+static CPU_NS:AtomicU64=AtomicU64::new(0);
+fn now_ns()->u64{WALL_NS.swap(NEXT_WALL_NS.load(Ordering::Acquire),Ordering::AcqRel)}
+mod timer{pub fn cpu_elapsed_ns(start:u64)->u64{super::CPU_NS.load(super::Ordering::Acquire)-start}}
+use observer as worker_observation;
+mod cpu {
+ use super::*;pub static SLOT:AtomicU64=AtomicU64::new(2);
+ pub fn registered_slot()->Option<usize>{Some(SLOT.load(Ordering::Acquire)as usize)}
+}
+fn key(id:u64)->ObjectKey{ObjectKey{id,generation:7}}
+fn placement()->CpuLayout{CpuLayout{business_mask:14,healthy_mask:15,generation:7}}
+fn native_dispatch(scheduler:&mut Scheduler,now:u64,next_now:u64,exit_margin:u64)->Result<Option<Dispatch>,Error>{
+ let slot=2;let epoch=7;let thread=key(258);let placement=placement();
+ WALL_NS.store(now,Ordering::Release);NEXT_WALL_NS.store(next_now,Ordering::Release);
+ let operation=// ACTUAL_DISPATCH
+ ;operation(scheduler)
+}
+fn native_settle(scheduler:&mut Scheduler,dispatch:Dispatch,cost:u64,finished:u64)->(Result<(),Error>,u64,u64){
+ let slot=2;let epoch=7;let thread=key(258);let placement=placement();let started=0;
+ let next=RunState::Runnable;let entered=true;let failed=false;
+ CPU_NS.store(cost,Ordering::Release);WALL_NS.store(finished,Ordering::Release);NEXT_WALL_NS.store(finished,Ordering::Release);
+ let operation=// ACTUAL_SETTLEMENT
+ ;operation(scheduler)
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]enum Route{Retry,Retire,Granted(Dispatch)}
+static DROPPED:AtomicU64=AtomicU64::new(0);
+struct Permit;impl Drop for Permit{fn drop(&mut self){DROPPED.fetch_add(1,Ordering::AcqRel);}}
+fn retire(_:usize,_:ObjectKey,_:*mut (),_:&mut ())->!{
+ assert_eq!(DROPPED.load(Ordering::Acquire),1);std::panic::panic_any(Route::Retire)
+}
+fn poll_later()->!{assert_eq!(DROPPED.load(Ordering::Acquire),1);std::panic::panic_any(Route::Retry)}
+fn route(dispatched:Option<Result<Option<Dispatch>,Error>>)->Route{
+ DROPPED.store(0,Ordering::Release);
+ let result=std::panic::catch_unwind(||{
+  let slot=2;let thread=key(258);let storage=core::ptr::null_mut();let context=&mut ();let permit=Permit;
+  loop{
+   // ACTUAL_ROUTE
+   drop(permit);return Route::Granted(dispatch);
+  }
+ });
+ match result{Ok(result)=>result,Err(payload)=>*payload.downcast::<Route>().unwrap()}
+}
+fn busy_fixture()->(Scheduler,Dispatch,ObjectKey,Result<Option<Dispatch>,Error>){
+ let mut s=Scheduler::new();let group=key(0x2000);let caller=key(0x201);let peer=key(0x202);
+ s.register_group(group).unwrap();
+ for task in [caller,peer]{s.admit(ThreadSpec{key:task,group,cpu:2,allowed_mask:1<<2,
+  minimum_ns:0,budget_ns:20_000_000},placement(),1).unwrap();}
+ s.set_runnable(caller,false,2).unwrap();
+ let held=s.dispatch_service(caller,3,placement(),CPU_ACCOUNTING_WINDOW_NS-2_000_000,1_000_000).unwrap().unwrap();
+ let count=s.stats().dispatches;let c2=s.cpu_spent_ns(2).unwrap();let c3=s.cpu_spent_ns(3).unwrap();
+ let refused=s.dispatch_with_window_headroom(2,placement(),CPU_ACCOUNTING_WINDOW_NS+1,2_000_000,5_000_000);
+ assert_eq!(refused,Err(Error::Busy));assert!(s.active(2).is_none());assert_eq!(s.active(3),Some(held));
+ assert_eq!(s.stats().dispatches,count);assert_eq!(s.cpu_spent_ns(2),Ok(c2));assert_eq!(s.cpu_spent_ns(3),Ok(c3));
+ (s,held,peer,refused)
+}
+#[test]fn busy_keeps_receipt_then_legally_dispatches(){
+ let(mut s,held,peer,refused)=busy_fixture();
+ assert_eq!(route(Some(refused)),Route::Retry,"pre-dispatch Busy retired the worker");
+ assert_eq!(s.active(3),Some(held));assert!(s.active(2).is_none());assert_eq!(s.stats().dispatches,1);
+ s.settle_dispatch(held,100_000,RunState::Blocked,CPU_ACCOUNTING_WINDOW_NS+2,true).unwrap();
+ let next=s.dispatch_with_window_headroom(2,placement(),CPU_ACCOUNTING_WINDOW_NS+3,2_000_000,5_000_000).unwrap().unwrap();
+ assert_eq!(next.thread,peer);assert_eq!(next.window,1);assert_eq!(next.reserved_ns,2_000_000);
+ assert_eq!(route(Some(Ok(Some(next)))),Route::Granted(next));assert_eq!(s.active(2),Some(next));
+ s.settle_dispatch(next,80_000,RunState::Runnable,CPU_ACCOUNTING_WINDOW_NS+100_003,true).unwrap();
+ assert_eq!(s.stats().dispatches,2);assert_eq!(s.stats().overruns,0);assert_eq!(s.stats().actual_ns,180_000);
+}
+#[test]fn every_other_error_still_retires_after_dropping_permit(){
+ for error in [Error::Format,Error::Auth,Error::Schema,Error::Stale,Error::Capacity,Error::Budget,
+  Error::Conflict,Error::Expired,Error::Unsupported,Error::Again,Error::NotFound,Error::Exists,
+  Error::NotDirectory,Error::IsDirectory,Error::NotEmpty,Error::Range,Error::Io,Error::Overflow,
+  Error::NotReady,Error::ReadOnly]{assert_eq!(route(Some(Err(error))),Route::Retire,"{error:?}");}
+ assert_eq!(route(None),Route::Retry);assert_eq!(route(Some(Ok(None))),Route::Retry);
+}
+mod observer {
+// ACTUAL_OBSERVER
+#[cfg(test)]mod tests{use super::*;use crate::{key,placement,busy_fixture,RunState,CPU_ACCOUNTING_WINDOW_NS};
+ fn reset(){for word in &REPORT{word.store(0,Ordering::Release);}cpu::SLOT.store(2,Ordering::Release);}
+ fn snapshot()->[u64;16]{core::array::from_fn(|i|REPORT[i].load(Ordering::Acquire))}
+ #[test]fn epoch_first_record_is_frozen_without_scheduler_claim(){
+  reset();record(2,Origin::AfterTakeEpoch,None,7,u64::MAX,99,key(258),0,placement(),None);
+  let first=snapshot();assert_eq!(first,[2,MAGIC,1,1,u64::MAX,7,u64::MAX,99,258,7,0,
+   u64::MAX,u64::MAX,u64::MAX,u64::MAX,15]);
+  record(2,Origin::LoopEpoch,None,7,8,100,key(258),0,placement(),None);assert_eq!(snapshot(),first);
+ }
+ #[test]fn non_owner_and_partial_publication_never_steal_first_record(){
+  reset();record(1,Origin::LoopEpoch,None,7,8,99,key(257),0,placement(),None);assert_eq!(snapshot(),[0;16]);
+  cpu::SLOT.store(3,Ordering::Release);record(2,Origin::LoopEpoch,None,7,8,99,key(258),0,placement(),None);
+  assert_eq!(snapshot(),[0;16]);cpu::SLOT.store(2,Ordering::Release);
+  REPORT[0].store(1,Ordering::Release);record(2,Origin::LoopEpoch,None,7,8,99,key(258),0,placement(),None);
+  assert_eq!(snapshot()[0],1);assert!(snapshot()[1..].iter().all(|word|*word==0));
+ }
+ #[test]fn scheduler_snapshot_is_read_only_and_format_is_not_success(){
+  reset();let(s,held,_,_)=busy_fixture();let count=s.stats().dispatches;
+  record(2,Origin::DispatchRejected,Some(Error::Format),7,7,CPU_ACCOUNTING_WINDOW_NS+1,key(258),0,placement(),Some(&s));
+  let report=snapshot();assert_eq!(report[3..5],[4,0]);assert_eq!(report[10..15],[0,8,CPU_ACCOUNTING_WINDOW_NS+1,0,0]);
+  assert_eq!(s.active(3),Some(held));assert_eq!(s.stats().dispatches,count);assert!(s.active(2).is_none());
+ }
+ #[test]fn settlement_failure_records_real_quarantine_without_refund(){
+  reset();let(mut s,held,_,_)=busy_fixture();
+  s.settle_dispatch(held,100_000,RunState::Blocked,CPU_ACCOUNTING_WINDOW_NS+2,true).unwrap();
+  let grant=s.dispatch_with_window_headroom(2,placement(),CPU_ACCOUNTING_WINDOW_NS+3,2_000_000,5_000_000).unwrap().unwrap();
+  let actual=grant.reserved_ns+1;let finished=CPU_ACCOUNTING_WINDOW_NS+3_000_003;
+  let(settled,cost,time)=crate::native_settle(&mut s,grant,actual,finished);
+  assert_eq!((settled,cost,time),(Err(Error::Budget),actual,finished));
+  let report=snapshot();assert_eq!(report[3..5],[5,Error::Budget as u64]);assert_eq!(report[10],grant.sequence);
+  assert_eq!(report[11..15],[0,finished,4,0]);assert!(s.active(2).is_none());
+  assert_eq!(s.cpu_spent_ns(2),Ok(actual));assert_eq!(s.stats().actual_ns,100_000+actual);
+ }
+ #[test]fn actual_dispatch_busy_does_not_freeze_a_retirement_record(){
+  reset();let(mut s,held,_,_)=busy_fixture();let now=CPU_ACCOUNTING_WINDOW_NS+1;
+  let refused=crate::native_dispatch(&mut s,now,now,500_000);assert_eq!(refused,Err(Error::Busy));
+  assert_eq!(snapshot(),[0;16]);assert_eq!(s.active(3),Some(held));assert_eq!(crate::route(Some(refused)),crate::Route::Retry);
+ }
+ #[test]fn stale_time_and_recovery_floor_have_distinct_real_observations(){
+  reset();let mut s=Scheduler::new();assert!(s.dispatch_with_window_headroom(2,placement(),200,2_000_000,5_000_000).unwrap().is_none());
+  assert_eq!(crate::native_dispatch(&mut s,100,100,500_000),Err(Error::Stale));
+  let clock=snapshot();assert_eq!((clock[3],clock[4],clock[7],clock[12],clock[14]),(4,Error::Stale as u64,100,200,0));
+  assert_eq!(s.last_now_ns(),200);assert_eq!(s.recovery_generation_floor(64),None);
+  reset();let(mut s,held,_,_)=busy_fixture();s.settle_dispatch(held,100_000,RunState::Blocked,CPU_ACCOUNTING_WINDOW_NS+2,true).unwrap();
+  let grant=s.dispatch_with_window_headroom(2,placement(),CPU_ACCOUNTING_WINDOW_NS+3,2_000_000,5_000_000).unwrap().unwrap();
+  assert_eq!(s.settle_dispatch(grant,2_000_001,RunState::Runnable,CPU_ACCOUNTING_WINDOW_NS+3_000_003,true),Err(Error::Budget));
+  s.recover_cpu(2,CpuLayout{generation:8,..placement()},2*CPU_ACCOUNTING_WINDOW_NS).unwrap();
+  let now=2*CPU_ACCOUNTING_WINDOW_NS+1;assert_eq!(crate::native_dispatch(&mut s,now,now,500_000),Err(Error::Stale));
+  let floor=snapshot();assert_eq!((floor[3],floor[4],floor[7],floor[12],floor[14]),(4,Error::Stale as u64,now,now,8));
+  assert_eq!(s.quarantine_mask(),0);assert_eq!(s.recovery_generation_floor(2),Some(8));
+ }
+ #[test]fn unstarted_cancel_failure_keeps_its_actual_grant_and_input_time(){
+  reset();let mut s=Scheduler::new();let group=key(0x2000);let thread=key(258);s.register_group(group).unwrap();
+  s.admit(crate::ThreadSpec{key:thread,group,cpu:2,allowed_mask:4,minimum_ns:0,budget_ns:300_000},placement(),1).unwrap();
+  assert_eq!(crate::native_dispatch(&mut s,100,99,500_000),Err(Error::Stale));let retained=s.active(2).unwrap();
+  let report=snapshot();assert_eq!(report[3..5],[6,Error::Stale as u64]);assert_eq!(report[7],99);
+  assert_eq!(report[10],retained.sequence);assert_eq!(report[11..15],[4,100,0,0]);
+  assert_eq!(s.cpu_spent_ns(2),Ok(retained.reserved_ns));assert_eq!(s.stats().dispatches,1);
+ }
+ #[test]fn all_static_observer_storage_is_charged(){assert_eq!(METADATA_BYTES,core::mem::size_of_val(&REPORT));assert_eq!(METADATA_BYTES,128);}
+}}
+'''
+
+
+if __name__ == "__main__":
+    unittest.main()

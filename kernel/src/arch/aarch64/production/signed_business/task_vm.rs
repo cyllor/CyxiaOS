@@ -43,6 +43,9 @@ pub(in super::super) mod jit;
 pub(super) mod linux;
 #[path = "task_vm/protect.rs"]
 mod protect;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[path = "task_vm/runtime_image.rs"]
+pub(super) mod runtime_image;
 #[path = "task_vm/tables.rs"]
 mod tables;
 use crate::machine::table_window::Entry;
@@ -1587,18 +1590,24 @@ impl Vm<'_> {
     }
 
     pub(super) fn advance_unmap(&mut self, deadline_ns: Option<u64>) -> Result<(), Errno> {
-        let Some(pending) = self.header.pending_unmap else {
-            return Ok(());
-        };
         // A live Linux continuation consumes its caller's current dispatch;
         // its old request/fence remains in custody across bounded turns.
         // Native RPC and prepaid retirement retain their existing drain path.
         let bounded = !self.header.retiring
-            && matches!(
+            && self.header.pending_unmap.is_some_and(|pending| matches!(
                 pending.receipt.operation,
                 Operation::Linux(linux_vm::Call::Munmap { .. })
-            );
-        let expired = || bounded && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);
+            ));
+        self.advance_unmap_inner(deadline_ns, bounded)
+    }
+
+    fn advance_unmap_inner(&mut self, deadline_ns: Option<u64>, bounded: bool) -> Result<(), Errno> {
+        let Some(pending) = self.header.pending_unmap else {
+            return Ok(());
+        };
+        let check_deadline = bounded && !self.header.retiring;
+        let expired = || check_deadline
+            && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);
         if expired() {
             return Err(Errno::Again);
         }
@@ -1722,11 +1731,25 @@ impl Vm<'_> {
                 // retired. Outstanding eager commitments elsewhere retain their
                 // actual page paths even when no data PTE is present yet.
                 let (retained, count) = self.retained_table_pages();
-                self.tables
-                    .prune_empty(ledger, &mut self.table_budget, &retained[..count])?;
+                if bounded {
+                    self.tables.prune_empty_step(
+                        ledger, &mut self.table_budget, &retained[..count],
+                    )?;
+                } else {
+                    self.tables
+                        .prune_empty(ledger, &mut self.table_budget, &retained[..count])?;
+                }
                 self.header.pending_unmap.as_mut().unwrap().data_retired = true;
                 #[cfg(feature = "v0303-linux-process-trial")]
                 diagnostic.pruned();
+                if bounded && pending.offsets.iter().any(Option::is_some) {
+                    // The checked no-work scan completes the data/table phase.
+                    // Drop both metadata borrows before backing/finalization;
+                    // the same request and closed fence remain in Pending.
+                    // A no-data reservation still completes without an extra
+                    // continuation because it has no physical cleanup offsets.
+                    return Err(SvcError::Busy);
+                }
             }
             if pending.remaining.active_pages() == 0 {
                 if let Some(lease) = (*self.regions.backing(index)) {
@@ -1742,9 +1765,11 @@ impl Vm<'_> {
                     // Open fds or another mapping keep their source normally.
                     // A source whose physical retirement is Busy retains this
                     // continuation without consuming finished tickets twice.
-                    self.header
-                        .backings
-                        .retire_if_unreferenced(ledger, object)?;
+                    if bounded {
+                        self.header.backings.retire_if_unreferenced_step(ledger, object)?;
+                    } else {
+                        self.header.backings.retire_if_unreferenced(ledger, object)?;
+                    }
                     self.header.pending_unmap.as_mut().unwrap().released_backing = None;
                 }
             } else if let (Some(lease), Some(permissions)) = (
@@ -2185,6 +2210,17 @@ impl Vm<'_> {
     /// One bounded retirement turn. Missing CPU completion keeps the whole
     /// root frozen and preserves all frame/table responsibilities for retry.
     pub(super) fn try_retire(&mut self) -> Result<(), Errno> {
+        self.try_retire_inner(false)
+    }
+
+    /// Linux exit runs under D01, so separate each completed data row, source
+    /// frame, owned frame and canonical table reclaim into paid turns. The
+    /// existing retirement fence and sparse records retain all retry custody.
+    pub(super) fn try_retire_step(&mut self) -> Result<(), Errno> {
+        self.try_retire_inner(true)
+    }
+
+    fn try_retire_inner(&mut self, bounded: bool) -> Result<(), Errno> {
         if self.header.retired {
             return Ok(());
         }
@@ -2205,7 +2241,11 @@ impl Vm<'_> {
         }
         // Recovery drains existing obligations under its own prepaid budget;
         // an expired user-dispatch deadline must never starve retirement.
-        self.advance_unmap(None)?;
+        if bounded {
+            self.advance_unmap_inner(None, true)?;
+        } else {
+            self.advance_unmap(None)?;
+        }
         let key = if let Some(key) = self.header.retirement_key {
             key
         } else {
@@ -2218,7 +2258,8 @@ impl Vm<'_> {
                 self.validate_leaves()
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 let mut live = [None; MAX_PAGES];
-                for (n, (slot, page, _)) in self.states.iter().take(MAX_PAGES).enumerate() {
+                let limit = if bounded { 1 } else { MAX_PAGES };
+                for (n, (slot, page, _)) in self.states.iter().take(limit).enumerate() {
                     live[n] = Some((slot, page));
                 }
                 // Custody precedes every descriptor break and survives Busy
@@ -2279,6 +2320,11 @@ impl Vm<'_> {
                     asid,
                 )?;
                 self.states.remove(slot, page);
+                if bounded {
+                    // The original batch/fence remains until its no-work
+                    // pass. A retry skips this row and cannot release twice.
+                    return Err(SvcError::Busy);
+                }
             }
             if !self.states.is_empty() {
                 let next = self
@@ -2303,14 +2349,25 @@ impl Vm<'_> {
                     *self.regions.backing_mut(slot) = None;
                 }
             }
-            self.header.backings.retire_all(ledger, self.subject())?;
+            if bounded {
+                self.header.backings.retire_all_step(ledger, self.subject())?;
+            } else {
+                self.header.backings.retire_all(ledger, self.subject())?;
+            }
             for index in 0..MAX_PAGES {
                 if let Some(frame) = self.header.owned[index] {
                     reclaim(ledger, frame)?;
                     self.header.owned[index] = None;
+                    if bounded {
+                        return Err(SvcError::Busy);
+                    }
                 }
             }
-            self.tables.retire(ledger, &mut self.table_budget)?;
+            if bounded {
+                self.tables.retire_step(ledger, &mut self.table_budget)?;
+            } else {
+                self.tables.retire(ledger, &mut self.table_budget)?;
+            }
             for region in self.regions.iter_mut().flatten() {
                 *region = region.retired();
             }

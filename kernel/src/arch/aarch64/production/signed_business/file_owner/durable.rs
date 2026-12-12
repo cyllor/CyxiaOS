@@ -57,7 +57,17 @@ pub(super) struct FileVersion {
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Fetch {
     Page(u32),
-    Range { offset: u64, len: usize },
+    Range {
+        offset: u64,
+        len: usize,
+    },
+    // Only the private immutable execution view may enqueue this form.
+    // It never supplies a FILE receipt or advances an execution verifier.
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    ExecutionPages {
+        first: u32,
+        count: u8,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -192,6 +202,14 @@ static FENCED: AtomicBool = AtomicBool::new(false);
 static mut COMMAND: MaybeUninit<Command> = MaybeUninit::uninit();
 #[unsafe(link_section = ".bss.sec_n")]
 static mut RESULT: MaybeUninit<Result<ResultBody, Error>> = MaybeUninit::uninit();
+// The same single-slot phase owns this second page along with COMMAND.
+// CPU3 copies it directly into an existing cache slot only after both reads
+// succeed; no 8 KiB value is returned across either owner's stack.
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[unsafe(link_section = ".bss.sec_n")]
+static mut EXECUTION_ADJACENT_PAGE: [u8; BLOCK] = [0; BLOCK];
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub(super) const EXECUTION_PREFETCH_BYTES: usize = core::mem::size_of::<[u8; BLOCK]>();
 
 pub(super) fn available() -> bool {
     !is_fenced() && PHASE.load(Ordering::Acquire) == IDLE
@@ -264,11 +282,68 @@ pub(super) fn receive_fetch() -> Option<Result<[u8; BLOCK], Error>> {
     })
 }
 
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub(super) fn receive_execution_pages(
+    expected: FileVersion,
+    source: Fetch,
+    consume: impl FnOnce(&[u8; BLOCK], Option<&[u8; BLOCK]>),
+) -> Option<Result<(), Error>> {
+    with_result(|result| {
+        if !matches!(result?, ResultBody::Fetched) {
+            return Err(Error::Conflict);
+        }
+        // SAFETY: DONE transfers COMMAND and its adjacent staging page from
+        // CPU0 to CPU3. with_result releases IDLE only after this copy finishes.
+        let command = unsafe { (*addr_of_mut!(COMMAND)).assume_init_ref() };
+        let Command::Fetch {
+            version,
+            source: completed,
+            bytes,
+        } = command
+        else {
+            return Err(Error::Conflict);
+        };
+        let Fetch::ExecutionPages { first, count } = source else {
+            return Err(Error::Invalid);
+        };
+        if *version != expected || *completed != source {
+            return Err(Error::Stale);
+        }
+        execution_page_span(expected, first, count)?;
+        let adjacent = if count == 2 {
+            // SAFETY: the successful result covers both original fetches.
+            Some(unsafe { &*addr_of_mut!(EXECUTION_ADJACENT_PAGE) })
+        } else {
+            None
+        };
+        consume(bytes, adjacent);
+        Ok(())
+    })
+}
+
 fn with_result<T>(consume: impl FnOnce(Result<ResultBody, Error>) -> T) -> Option<T> {
     if cyxia_arch_aarch64::cpu::registered_slot() != Some(super::CPU)
         || PHASE.load(Ordering::Acquire) != DONE
     {
         return None;
+    }
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    {
+        // Unknown retains the entire private read command, including a first
+        // page whose second read did not complete. Generic cancellation and
+        // abandoned-read consumers must not release this responsibility.
+        let command = unsafe { (*addr_of_mut!(COMMAND)).assume_init_ref() };
+        let result = unsafe { (*addr_of_mut!(RESULT)).assume_init_ref() };
+        if matches!(
+            command,
+            Command::Fetch {
+                source: Fetch::ExecutionPages { .. },
+                ..
+            }
+        ) && matches!(result, Err(Error::Unknown))
+        {
+            return None;
+        }
     }
     // SAFETY: DONE hands CPU0's initialized result to the single CPU3
     // consumer. CPU0 never reads either slot again before a new send.
@@ -320,7 +395,9 @@ pub(in super::super::super) fn turn(
                 version,
                 source,
                 bytes,
-            } => fetch(writer, *version, *source, bytes).map(|()| Some(ResultBody::Fetched)),
+            } => {
+                fetch_command(writer, *version, *source, bytes).map(|()| Some(ResultBody::Fetched))
+            }
             Command::Allocate {
                 caller,
                 frame,
@@ -593,6 +670,57 @@ fn reserve(plan: &RedoTransaction) -> Result<(), Error> {
     Ok(())
 }
 
+fn fetch_command<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    version: FileVersion,
+    source: Fetch,
+    result: &mut [u8; BLOCK],
+) -> Result<(), Error> {
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    if let Fetch::ExecutionPages { first, count } = source {
+        // SAFETY: the CPU0 QUEUED owner exclusively holds both staging pages
+        // until it publishes one terminal result for the whole command.
+        let adjacent = unsafe { &mut *addr_of_mut!(EXECUTION_ADJACENT_PAGE) };
+        return fetch_execution_pages(writer, version, first, count, result, adjacent);
+    }
+    fetch(writer, version, source, result)
+}
+
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+fn execution_page_span(version: FileVersion, first: u32, count: u8) -> Result<u32, Error> {
+    if count == 0 || usize::from(count) > CACHE_PAGES {
+        return Err(Error::Invalid);
+    }
+    let last = first
+        .checked_add(u32::from(count) - 1)
+        .ok_or(Error::Invalid)?;
+    // Ordinary Page fetch permits zero-filled pages beyond EOF for WRITE.
+    // A private prefetch must never publish such a nonexistent page.
+    if u64::from(last) * BLOCK as u64 >= version.size {
+        return Err(Error::Invalid);
+    }
+    Ok(last)
+}
+
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+fn fetch_execution_pages<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    version: FileVersion,
+    first: u32,
+    count: u8,
+    result: &mut [u8; BLOCK],
+    adjacent: &mut [u8; BLOCK],
+) -> Result<(), Error> {
+    let last = execution_page_span(version, first, count)?;
+    // Both reads use the same writer and RecoveryBatches callback. Each
+    // original fetch rechecks FileVersion and retains all I/O checkpoints.
+    fetch(writer, version, Fetch::Page(first), result)?;
+    if count == 2 {
+        fetch(writer, version, Fetch::Page(last), adjacent)?;
+    }
+    Ok(())
+}
+
 fn fetch<I: EpochBlockIo>(
     writer: &mut RedoWriter<'_, I>,
     version: FileVersion,
@@ -631,6 +759,8 @@ fn fetch<I: EpochBlockIo>(
                 copied += bytes;
             }
         }
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        Fetch::ExecutionPages { .. } => return Err(Error::Invalid),
     }
     Ok(())
 }

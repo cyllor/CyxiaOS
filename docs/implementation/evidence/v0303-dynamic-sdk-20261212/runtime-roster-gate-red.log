@@ -1,0 +1,15 @@
+
+running 1 test
+test runtime_retries_wait_until_the_boot_roster_has_drained ... FAILED
+
+failures:
+
+failures:
+    runtime_retries_wait_until_the_boot_roster_has_drained
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+
+thread 'runtime_retries_wait_until_the_boot_roster_has_drained' (30) panicked at /workspace/scratch/cac7e1d6ff40/evidence/runtime-roster-gate/historical_gate.rs:927:9:
+extra FILE checks and retry wakes started before the boot roster drained
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

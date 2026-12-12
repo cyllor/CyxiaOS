@@ -73,6 +73,9 @@ pub mod ipc_receive_v3;
 pub mod linux_process;
 pub mod linux_vm;
 
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub mod dynamic_runtime;
+
 pub mod file_structure_v1;
 
 pub mod recovery_proof_store;

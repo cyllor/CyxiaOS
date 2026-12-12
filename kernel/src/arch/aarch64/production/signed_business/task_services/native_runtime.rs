@@ -8,7 +8,9 @@
 //! scheduler. Static fork copies private writable backing, never aliases it.
 //! The explicit fork-VM candidate also copies inherited private anonymous
 //! mappings into an independent tracked root. Shared/file/JIT fork and a full
-//! external dynamic RuntimeBundle remain explicitly refused.
+//! external dynamic RuntimeBundle remain explicitly refused. The separate
+//! dynamic-runtime trial installs one signed SDK closure through dynamic_runtime;
+//! it reuses this module's authenticated TLS, signal, VM and exit ownership.
 use super::*;
 use cyxia_kernel_core::security::linux_process::Registration;
 use cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime;
@@ -1893,7 +1895,19 @@ impl Group {
             context.regs[0]=code as u64;context.regs[8]=93;context.esr=0x5600_0000;
         }
         let nr=context.regs[8];
+        // clear_tid and robust-list live in the still-mapped libc/TLS pages.
         if !self.runtime_thread_exit(index){self.runtime.contexts[index].exit_pending=true;return RunState::Blocked;}
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        if index == 0 {
+            match self.dynamic_exit_step(context) {
+                Ok(true) => (),
+                Ok(false) | Err(Errno::Again) => {
+                    self.runtime.contexts[index].exit_pending = true;
+                    return RunState::Blocked;
+                },
+                Err(_) => fatal(BUSINESS_FAULT),
+            }
+        }
         self.runtime.contexts[index].exit_pending=false;
         if index==0 {
             if nr==93 && self.has_child() && self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread){
@@ -1920,7 +1934,7 @@ impl Group {
                 }
                 // Drain enlarged VM responsibility within D01 turns before
                 // publishing the Linux exit or settling its worker receipt.
-                match self.runtime_vm_retire(self.owner) {
+                match self.runtime_vm_retire_step(self.owner) {
                     Ok(()) => (),
                     Err(Errno::Again) => {
                         self.runtime.contexts[index].exit_pending=true;
@@ -1939,7 +1953,7 @@ impl Group {
             // This is still the actual charged child syscall continuation.
             // Return between batches; the post-settlement finalizer must not
             // turn an enlarged child VM into uncharged synchronous work.
-            match self.runtime_vm_retire(self.child) {
+            match self.runtime_vm_retire_step(self.child) {
                 Ok(()) => (),
                 Err(Errno::Again) => {
                     self.runtime.contexts[index].exit_pending=true;
@@ -1965,6 +1979,8 @@ impl Group {
             return Some(RunState::Exited);
         }
         if context.esr!=0x5600_0000 {context.regs[0]=(-22i64) as u64;return Some(RunState::Runnable);}
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        if let Some(state) = self.dynamic_syscall(context, _deadline) { return Some(state); }
         let nr=context.regs[8];let regs=context.regs;let index=self.runtime.current;let table=self.runtime_table();
         self.runtime_linux().observe_native_runtime(0x100,nr);
         if !self.runtime_sandbox().allows(nr){context.regs[0]=(-38i64) as u64;return Some(RunState::Runnable);}
@@ -2396,6 +2412,9 @@ impl Group {
     }
     fn runtime_vm_retire(&mut self,space:Space)->Result<(),Errno>{
         self.runtime_vm_call(space,|view|view.try_retire())
+    }
+    fn runtime_vm_retire_step(&mut self,space:Space)->Result<(),Errno>{
+        self.runtime_vm_call(space,|view|view.try_retire_step())
     }
     fn runtime_jit_allows_entry(&mut self,space:Space,actor:Identity)->bool{
         self.runtime_vm_call(space,|view|Ok(view.jit_allows_entry(actor))).unwrap_or(false)

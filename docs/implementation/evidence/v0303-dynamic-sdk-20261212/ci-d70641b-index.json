@@ -1,0 +1,241 @@
+{
+  "schema_version": 1,
+  "kind": "NATIVE_DYNAMIC_CI_FAILURE_EVIDENCE_SUBSET",
+  "status": "FAIL",
+  "subset_only": true,
+  "source_commit": "d70641b0c3c7d61e2f36b6795bdf6915fe44026b",
+  "source_tree": "4070434c4edf8e0986081f2fd8ac0b4009034ac5",
+  "workflow_run_id": 48925198345,
+  "job_id": 150473879330,
+  "artifact_id": 16594948545,
+  "workflow_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48925198345",
+  "full_artifact": {
+    "bytes": 46765664,
+    "sha256": "06d4fc9c16fa24c69a6822be00e0a1a99a88497b7198d7a9352d09a537537792",
+    "name": "native-dynamic-sdk-d70641b0c3c7d61e2f36b6795bdf6915fe44026b-1"
+  },
+  "omitted_from_subset": [
+    "kernel ELF",
+    "QEMU executable",
+    "raw compressed disk images",
+    "QMP command transcript",
+    "remaining build/runtime input files"
+  ],
+  "files": [
+    {
+      "path": "raw/api-metadata.json",
+      "source_path": "api-metadata.json",
+      "bytes": 5830,
+      "sha256": "ef40f094920e6e2ed0a39786f0153e347c126760752bef7c607886eb6858c7ba"
+    },
+    {
+      "path": "raw/job.log",
+      "source_path": "job.log",
+      "bytes": 407360,
+      "sha256": "9fd2cc31a11a069e6495c300bb7cb8f9f4dea09030d80f060cc53b0a22c7abe1"
+    },
+    {
+      "path": "raw/binding-verification.json",
+      "source_path": "binding-verification.json",
+      "bytes": 684,
+      "sha256": "1510f59bbed09675615ef8275e5f5b234193b9ecefdbfa0f619aa63b884e553b"
+    },
+    {
+      "path": "raw/capture-analysis.json",
+      "source_path": "capture-analysis.json",
+      "bytes": 4080,
+      "sha256": "6a1630339b27ae69e9926a0a744a2c91af52b132c5af0a88096e357a5bff93c8"
+    },
+    {
+      "path": "raw/retirement-tail-disassembly.txt",
+      "source_path": "retirement-tail-disassembly.txt",
+      "bytes": 9159,
+      "sha256": "641dcd52015b69abd7b2f59127b6124f076825539ec570115396ba778137c403"
+    },
+    {
+      "path": "raw/artifact/failure-disks.json",
+      "source_path": "artifact/failure-disks.json",
+      "bytes": 707,
+      "sha256": "9de607b25d9997d34ed4b4f64069fc31d41c371350311e424244bd3e7e1e6698"
+    },
+    {
+      "path": "raw/artifact/tools/source.txt",
+      "source_path": "artifact/tools/source.txt",
+      "bytes": 82,
+      "sha256": "db7b9c37e80f68892e9d625209eca0a06c70c7359a0c82d1f11fd1c00ed32370"
+    },
+    {
+      "path": "raw/artifact/tools/qemu-upstream.txt",
+      "source_path": "artifact/tools/qemu-upstream.txt",
+      "bytes": 41,
+      "sha256": "b762dd23923876885242f55c9a860958959f6adaa734e5964560c36a2ed6d13d"
+    },
+    {
+      "path": "raw/artifact/tools/qemu-patches.sha256",
+      "source_path": "artifact/tools/qemu-patches.sha256",
+      "bytes": 204,
+      "sha256": "7606d946dd7b3385e5aa1cb4c368beed746549b8db54ce6a14ec0969ed30c5b3"
+    },
+    {
+      "path": "raw/artifact/tools/qemu-binary.sha256",
+      "source_path": "artifact/tools/qemu-binary.sha256",
+      "bytes": 121,
+      "sha256": "36b8c5a9f701d1c2677905a6ff117b5406d4400231fc723679665d98d56a6c93"
+    },
+    {
+      "path": "raw/artifact/trial/source-inputs.json",
+      "source_path": "artifact/trial/source-inputs.json",
+      "bytes": 391451,
+      "sha256": "cf488ad20ffffbde91c79b96bc34a2b868d3f2c081b54f8e9a822b6c4b68ec51"
+    },
+    {
+      "path": "raw/artifact/trial/summary.json",
+      "source_path": "artifact/trial/summary.json",
+      "bytes": 29062,
+      "sha256": "89ce278f66f049a1535f74fac202ee01c2dbd0ceca1e1c55df6c3c5fa623e4dc"
+    },
+    {
+      "path": "raw/artifact/trial/qemu-source.json",
+      "source_path": "artifact/trial/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "cf2723239c54569e325503f558367c873f2d3e1e3b4ccf8b5904480d095a62cf"
+    },
+    {
+      "path": "raw/artifact/trial/fixture/prepare.json",
+      "source_path": "artifact/trial/fixture/prepare.json",
+      "bytes": 23320,
+      "sha256": "c65241cabcdeaf35cf2a2366b93865e519d01c58dbd948367f537e70c63b45a5"
+    },
+    {
+      "path": "raw/artifact/trial/guest/run.json",
+      "source_path": "artifact/trial/guest/run.json",
+      "bytes": 30519,
+      "sha256": "dec19134e96fa0133f49500264836f23a34492037414bc9b505903380d8429b0"
+    },
+    {
+      "path": "raw/artifact/trial/guest/serial.txt",
+      "source_path": "artifact/trial/guest/serial.txt",
+      "bytes": 2163,
+      "sha256": "06c257d00bd6fb8db9b4ce5bb6fd83e88fb12750a95367aa28fe2d0a1cd86391"
+    },
+    {
+      "path": "raw/artifact/trial/guest/serial.bin",
+      "source_path": "artifact/trial/guest/serial.bin",
+      "bytes": 3523,
+      "sha256": "ff4e2ef85a14cee0725072f9e49298b310c67f1d816dac63f6b2359d05c8a947"
+    },
+    {
+      "path": "raw/artifact/trial/guest/qemu-source.json",
+      "source_path": "artifact/trial/guest/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "cf2723239c54569e325503f558367c873f2d3e1e3b4ccf8b5904480d095a62cf"
+    },
+    {
+      "path": "raw/artifact/trial/guest/qemu-stderr.log",
+      "source_path": "artifact/trial/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "raw/artifact/trial/guest/report.bin",
+      "source_path": "artifact/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5"
+    },
+    {
+      "path": "raw/artifact/trial/guest/report-latest.bin",
+      "source_path": "artifact/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd"
+    },
+    {
+      "path": "raw/artifact/trial/guest/diagnostic.bin",
+      "source_path": "artifact/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "raw/artifact/trial/guest/native-dynamic-sdk.bin",
+      "source_path": "artifact/trial/guest/native-dynamic-sdk.bin",
+      "bytes": 768,
+      "sha256": "19c5458bd85a8483b3d1bcb56e6bcc6338ac08437fd0351e3306dfd0e626cbfa"
+    },
+    {
+      "path": "raw/artifact/trial/guest/native-dynamic-file-custody.bin",
+      "source_path": "artifact/trial/guest/native-dynamic-file-custody.bin",
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "raw/artifact/trial/guest/unmap-diagnostic.bin",
+      "source_path": "artifact/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/artifact/trial/guest/terminal-cpu-0.bin",
+      "source_path": "artifact/trial/guest/terminal-cpu-0.bin",
+      "bytes": 56,
+      "sha256": "ab1b92c3b24f0a54041a1b62ec52bfc4c80deda6bd9cd72622dcdf99f9483ce1"
+    },
+    {
+      "path": "raw/artifact/trial/guest/terminal-cpu-1.bin",
+      "source_path": "artifact/trial/guest/terminal-cpu-1.bin",
+      "bytes": 56,
+      "sha256": "1f722b46f1c488a651f562cbcf923f139c9250cb640b989133dadcd5a8fc888a"
+    },
+    {
+      "path": "raw/artifact/trial/guest/terminal-cpu-2.bin",
+      "source_path": "artifact/trial/guest/terminal-cpu-2.bin",
+      "bytes": 56,
+      "sha256": "125b64691da0ffac1e038c1fb06c31bbc535e293fde6e7917864ce6761c802ff"
+    },
+    {
+      "path": "raw/artifact/trial/guest/terminal-cpu-3.bin",
+      "source_path": "artifact/trial/guest/terminal-cpu-3.bin",
+      "bytes": 56,
+      "sha256": "d2055c56bcc195279805aa3af388c99964d6076bdc1a21fe5ec32890a7c656c9"
+    },
+    {
+      "path": "raw/artifact/trial/guest/terminal-stop.bin",
+      "source_path": "artifact/trial/guest/terminal-stop.bin",
+      "bytes": 4096,
+      "sha256": "d3b9c2ac085a36fabfae00d75473edbe0953b7e2736ffe5566d4987b1197e945"
+    },
+    {
+      "path": "raw/artifact/trial/guest/terminal-stack-cpu-2.bin",
+      "source_path": "artifact/trial/guest/terminal-stack-cpu-2.bin",
+      "bytes": 128,
+      "sha256": "576e17894eb551c20fe803523ddfd8aa8ef8c740ca07b37a7bb995c769e54f9c"
+    },
+    {
+      "path": "raw/artifact/trial/guest/failure-cpu0-budget-trace.bin",
+      "source_path": "artifact/trial/guest/failure-cpu0-budget-trace.bin",
+      "bytes": 266240,
+      "sha256": "f168c22e407517087108531c8fed63d73cd99d4067d5ff08a597dd6e27518fe0"
+    },
+    {
+      "path": "raw/artifact/trial/guest/failure-startup-wait-trace.bin",
+      "source_path": "artifact/trial/guest/failure-startup-wait-trace.bin",
+      "bytes": 328,
+      "sha256": "78615f8aa2be7da40c24d12e9ea51aaff7abdab596105860727d5c314b519139"
+    },
+    {
+      "path": "raw/artifact/trial/guest/failure-irq-timing.bin",
+      "source_path": "artifact/trial/guest/failure-irq-timing.bin",
+      "bytes": 1536,
+      "sha256": "d5aa3eb03839a0c97ff11d02aa2dd1cae805a7ec09e7e68adc2773fbe70bc026"
+    },
+    {
+      "path": "raw/artifact/trial/guest/failure-block-budget-observation.bin",
+      "source_path": "artifact/trial/guest/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "1db9f8733f46d8423869aa73ae93499648cab102dca08e57f99328e844f1064c"
+    }
+  ],
+  "archive": {
+    "path": "ci-d70641b-small-evidence.tar.gz",
+    "bytes": 327362,
+    "sha256": "687bb6c62ef1a12c012fd8d74baafe6fda6a3b1bc5d69e2bfcf63e0ec4e58178"
+  }
+}

@@ -1,0 +1,1098 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-12",
+  "status": "NOT_PASSED",
+  "scope": "LOCAL_NATIVE_CANDIDATE_STARTUP_FAILURES",
+  "guest_execution": true,
+  "production_acceptance": false,
+  "source_commit_for_tested_working_tree": null,
+  "notes": [
+    "The original FAIL run.json files, UART/QMP captures, raw budget/startup/terminal reports and signed-build receipts are retained byte-for-byte. Actual kernel ELF identities are preserved in this index and those raw receipts; kernel/QEMU executables and disposable disks are excluded from the capture archive.",
+    "These local candidates failed before dynamic-runtime publication; they do not exercise or reject the stack-copy fix, adjacent FILE prefetch, ld.so, libc or application main.",
+    "R6 receipt source hashes identify its pre-format candidate. Later formatting hashes are not substituted, and no exact source snapshot is invented.",
+    "Budget trace headers are unsealed and diagnostic. The reported CPU deltas are cross-checked with the validated UART overrun, without promoting them to successful budget or retirement proof.",
+    "No rerun or budget/timeout change was performed to create this evidence package."
+  ],
+  "archive": {
+    "file": "local-r5-r6-captures.tar.gz",
+    "bytes": 84406,
+    "sha256": "2dd4eb5021db4db035ca64c006172088299c5e24bf2c1c65949bc3eff32a7140",
+    "paths": "run-name/raw-file-name",
+    "member_count": 44
+  },
+  "runs": {
+    "r5": {
+      "status": "FAIL",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "source": {
+        "state": "UNCOMMITTED_CANDIDATE",
+        "source_commit_for_tested_working_tree": null,
+        "baseline_head": null,
+        "modified_production_source_sha256": {},
+        "exact_source_snapshot_archived": false,
+        "note": "The original R5 build receipt has no source-head or source-file hashes. Exact attribution is limited to its actual ELF and build receipt."
+      },
+      "kernel": {
+        "bytes": 3046088,
+        "sha256": "3b3f745074e723f3fdcb8e48bd8da7aaf6a7c647bf447aaf870e2a3a0000bdd0",
+        "archived": false,
+        "preserved_local_path": "/workspace/scratch/647a7e52cf85/dynamic-kernel-r5.elf",
+        "note": "Exact original ELF is retained locally and identified by its raw run and signed-build receipt. Large executable inputs are excluded from this capture archive."
+      },
+      "signed_build_receipt": {
+        "archive_path": "r5/signed-build.json",
+        "bytes": 1269,
+        "sha256": "47383a3579effe84223b8d37c8d57a6c60acd6df0788e4950667ec8da1824c56"
+      },
+      "kernel_metadata": {
+        "charge_bytes": 486101,
+        "limit_bytes": 524288,
+        "symbol": "V0303_KERNEL_METADATA_REPORT"
+      },
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "startup_failure": {
+        "startup_operation": "recover_resident_for_layout",
+        "uart_refusal": "V020_SEC_D_BOOT_RECONCILE_REFUSED a=1 b=6 c=0",
+        "reconcile_completed": false,
+        "confirmed_epoch_reported": false
+      },
+      "budget_failure": {
+        "kind": "CPU0_RECOVERY_RESERVATION_OVERRUN",
+        "uart_a": 0,
+        "charged_cpu_ns": 9933160,
+        "reserved_cpu_ns": 8000000,
+        "overrun_cpu_ns": 1933160,
+        "block_first_sector": 10528,
+        "block_home_4k": 1316,
+        "part_ordinal": 6,
+        "part_ordinal_raw": 6,
+        "outer_phase": 8,
+        "outer_phase_name": "copy_before",
+        "driver_stage": 0,
+        "driver_stage_name": "none",
+        "checkpoint_ordinal": 171,
+        "drain_checkpoint_boundary": null,
+        "previous_checkpoint_to_entry_cpu_ns": 2988,
+        "recorded_callback_cpu_ns": 19388,
+        "callback_entry_wall_bracket_ns": 1376,
+        "grant_start_to_entry_cpu_ns": 9928637,
+        "entry_to_settlement_cpu_ns": 4523,
+        "notes": [
+          "The grant had already accumulated 9,928,637 ns by the recorded checkpoint entry CPU sample; this exceeds 8,000,000 ns before the current callback body. The stored callback CPU delta is only 19,388 ns. The remaining evidence does not identify the earlier expensive instruction/helper."
+        ]
+      },
+      "budget_trace": {
+        "authoritative": false,
+        "sealed": false,
+        "layout_basis": "compiled dense-frame trace: 22 u64 header words and 4096 rows of 8 u64 words; raw header magic/version/count are zero",
+        "raw_header": [
+          0,
+          0,
+          0,
+          27092544,
+          94900,
+          26999152,
+          0,
+          31,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          26
+        ],
+        "nonzero_contiguous_rows": 646,
+        "last_rows": [
+          {
+            "index": 639,
+            "words": [
+              12800157904,
+              556886603,
+              0,
+              0,
+              0,
+              12800156560,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 640,
+            "words": [
+              12807324464,
+              561390165,
+              8000000,
+              12850157904,
+              5,
+              12807322896,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 641,
+            "words": [
+              12807334272,
+              561399122,
+              0,
+              0,
+              0,
+              12807332944,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 642,
+            "words": [
+              12807339264,
+              561403436,
+              0,
+              0,
+              0,
+              12807337920,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 643,
+            "words": [
+              12903160448,
+              561427032,
+              0,
+              0,
+              0,
+              12903158064,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 644,
+            "words": [
+              12903178112,
+              561443281,
+              0,
+              0,
+              0,
+              12903176144,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 645,
+            "words": [
+              12926016256,
+              571376441,
+              8000000,
+              12953178112,
+              5,
+              12926014640,
+              0,
+              0
+            ]
+          }
+        ],
+        "last_recovery": {
+          "start_row_index": 644,
+          "settlement_row_index": 645,
+          "start_wall_ns": 12903178112,
+          "start_cpu_ns": 561443281,
+          "settled_wall_ns": 12926016256,
+          "settled_cpu_ns": 571376441,
+          "reserved_cpu_ns": 8000000,
+          "deadline_wall_ns": 12953178112,
+          "observed_cpu_delta_ns": 9933160,
+          "wall_elapsed_ns": 22838144,
+          "cross_check": "CPU delta matches validated UART RESIDENT_OVERRUN b; not a sealed successful accounting proof"
+        }
+      },
+      "block_observation": {
+        "authoritative": false,
+        "recorded": true,
+        "static_bytes": 256,
+        "selection": "FIRST_TRANSFER_FLUSH_METER_REFUSAL_OR_LATEST_IO",
+        "scope": "drive_metered transfer/flush work; excludes attach and finish_io recovery",
+        "ordinals_are_request_identities": false,
+        "clock_scope": "per-vCPU CPU counter and bracketed architectural wall ticks",
+        "magic": 4853007115071467569,
+        "version": 1,
+        "sequence_begin": 403858,
+        "active": 0,
+        "frozen": 1,
+        "operation_kind": 1,
+        "first_sector": 10528,
+        "part_ordinal": 6,
+        "outer_phase": 8,
+        "driver_stage": 0,
+        "checkpoint_ordinal": 171,
+        "poll_checkpoint_ordinal": 0,
+        "previous_return_wall_before": 807875156,
+        "previous_return_cpu": 571368930,
+        "previous_return_wall_after": 807875462,
+        "callback_entry_wall_before": 807875575,
+        "callback_entry_cpu": 571371918,
+        "callback_entry_wall_after": 807875661,
+        "callback_exit_wall_before": 808281395,
+        "callback_exit_cpu": 571391306,
+        "callback_exit_wall_after": 808281582,
+        "work_entry_wall_before": 807397066,
+        "work_entry_cpu": 563769295,
+        "work_entry_wall_after": 807397149,
+        "work_exit_wall_before": 807396938,
+        "work_exit_cpu": 563767903,
+        "work_exit_wall_after": 807397016,
+        "error_domain": 1,
+        "raw_error": 6,
+        "wall_frequency": 62500000,
+        "validity_flags": 15,
+        "sequence_end": 403858,
+        "error_domain_name": "SecurityError",
+        "outer_phase_name": "copy_before",
+        "driver_stage_name": "none",
+        "clock_uncertain": false,
+        "observation_uncertain": false,
+        "callback_exit_follows_refusal": true,
+        "poll_checkpoint_boundary": null,
+        "drain_checkpoint_boundary": null,
+        "intervals": {
+          "work_since_previous_checkpoint": {
+            "observed": true,
+            "clock_uncertain": false,
+            "cpu_ns": 2988,
+            "wall_lower_ns": 1808,
+            "wall_upper_ns": 8080
+          },
+          "checkpoint_callback": {
+            "observed": true,
+            "clock_uncertain": false,
+            "cpu_ns": 19388,
+            "wall_lower_ns": 6491744,
+            "wall_upper_ns": 6496112
+          },
+          "last_outer_operation": {
+            "observed": false
+          }
+        }
+      },
+      "execution_boundary": {
+        "dynamic_sdk_report_all_zero": true,
+        "dynamic_file_custody_report_all_zero": true,
+        "linux_report_all_zero": true,
+        "cpu_terminal_records_recorded": {
+          "cpu_0": false,
+          "cpu_1": false,
+          "cpu_2": false,
+          "cpu_3": false
+        },
+        "dynamic_runtime_entered": false,
+        "read_or_ack_execution_proven": false,
+        "initial_stack_fix_exercised": false,
+        "adjacent_prefetch_exercised": false,
+        "ldso_entry_proven": false,
+        "main_stdout_exit_proven": false,
+        "zero_report_is_success": false,
+        "note": "All-zero reports are uninitialized observations, not valid zero-balance retirement receipts. SECURE_DEGRADED was reported during CPU0 startup before dynamic task publication."
+      },
+      "qemu": {
+        "path": "/workspace/scratch/a7aee6c706d9/toolchain/qemu-source/build/qemu-system-aarch64",
+        "bytes": 116719024,
+        "sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+        "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+      },
+      "seed": {
+        "bytes": 536870912,
+        "sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86"
+      },
+      "files": {
+        "diagnostic.bin": {
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+        },
+        "failure-block-budget-observation.bin": {
+          "bytes": 256,
+          "sha256": "a5ee04cbf8cbd509c0721554eae0223d999fbe08a3022a18852a630ca196b488"
+        },
+        "failure-cpu0-budget-trace.bin": {
+          "bytes": 266240,
+          "sha256": "37b58937ad49ab13cddfdc65c52ce699a20d883bb81f55ff6b131faaaa71fc70"
+        },
+        "failure-irq-timing.bin": {
+          "bytes": 1536,
+          "sha256": "12b2b85d02b18fe3d8b363209730a6304b09570303dc7374a45856ba9f627592"
+        },
+        "failure-startup-wait-trace.bin": {
+          "bytes": 328,
+          "sha256": "cb056b8cf37854d6ed0fa8fc5b74505748d7defc1bd795f4cb292d60241642d0"
+        },
+        "native-dynamic-file-custody.bin": {
+          "bytes": 128,
+          "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+        },
+        "native-dynamic-sdk.bin": {
+          "bytes": 768,
+          "sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8"
+        },
+        "qemu-source.json": {
+          "bytes": 1072,
+          "sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1"
+        },
+        "qemu-stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "qmp.jsonl": {
+          "bytes": 302523,
+          "sha256": "8c3fb6efccd4973aae97a55b26915771ccd9ebab9f51f1a0819930048424c805"
+        },
+        "report-latest.bin": {
+          "bytes": 96,
+          "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+        },
+        "report.bin": {
+          "bytes": 96,
+          "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+        },
+        "run.json": {
+          "bytes": 28569,
+          "sha256": "38181544a04ec5c0983e5f343f1cf0eb25e260eb4c744ba85ac03b9a0a5f806f"
+        },
+        "serial.bin": {
+          "bytes": 1781,
+          "sha256": "fa70744e2a80d66610e7f00d70edb4e4e678b5c5ac3f7097aa4003db850732b5"
+        },
+        "serial.txt": {
+          "bytes": 1106,
+          "sha256": "47dd9e569f10becd5fee1eba02df2cd9e8d50fb1fdecdd0ebdac0a15617d74f0"
+        },
+        "terminal-cpu-0.bin": {
+          "bytes": 56,
+          "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-1.bin": {
+          "bytes": 56,
+          "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-2.bin": {
+          "bytes": 56,
+          "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-3.bin": {
+          "bytes": 56,
+          "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-stop.bin": {
+          "bytes": 4096,
+          "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+        },
+        "unmap-diagnostic.bin": {
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+        },
+        "signed-build.json": {
+          "bytes": 1269,
+          "sha256": "47383a3579effe84223b8d37c8d57a6c60acd6df0788e4950667ec8da1824c56"
+        }
+      },
+      "omitted_run_files": {
+        "disposable.raw": {
+          "bytes": 536870912,
+          "reason": "512 MiB disposable disk is not duplicated in this report capture archive. The original run and signed seed identities remain unchanged."
+        }
+      },
+      "terminal_observations": {
+        "cpu_0": {
+          "authoritative": false,
+          "recorded": false,
+          "cpu": 0,
+          "state": 0,
+          "kind": 0,
+          "sp": 0,
+          "elr": 0,
+          "esr": 0,
+          "far": 0,
+          "reason": 0,
+          "state_name": "unrecorded",
+          "registers_hex": {
+            "sp": "0x0",
+            "elr": "0x0",
+            "esr": "0x0",
+            "far": "0x0"
+          }
+        },
+        "cpu_1": {
+          "authoritative": false,
+          "recorded": false,
+          "cpu": 1,
+          "state": 0,
+          "kind": 0,
+          "sp": 0,
+          "elr": 0,
+          "esr": 0,
+          "far": 0,
+          "reason": 0,
+          "state_name": "unrecorded",
+          "registers_hex": {
+            "sp": "0x0",
+            "elr": "0x0",
+            "esr": "0x0",
+            "far": "0x0"
+          }
+        },
+        "cpu_2": {
+          "authoritative": false,
+          "recorded": false,
+          "cpu": 2,
+          "state": 0,
+          "kind": 0,
+          "sp": 0,
+          "elr": 0,
+          "esr": 0,
+          "far": 0,
+          "reason": 0,
+          "state_name": "unrecorded",
+          "registers_hex": {
+            "sp": "0x0",
+            "elr": "0x0",
+            "esr": "0x0",
+            "far": "0x0"
+          }
+        },
+        "cpu_3": {
+          "authoritative": false,
+          "recorded": false,
+          "cpu": 3,
+          "state": 0,
+          "kind": 0,
+          "sp": 0,
+          "elr": 0,
+          "esr": 0,
+          "far": 0,
+          "reason": 0,
+          "state_name": "unrecorded",
+          "registers_hex": {
+            "sp": "0x0",
+            "elr": "0x0",
+            "esr": "0x0",
+            "far": "0x0"
+          }
+        },
+        "stop": {
+          "authoritative": false,
+          "recorded": true,
+          "magic": 4853007188388433921,
+          "ready": 1,
+          "owner_token": 0,
+          "expected_mask": 15,
+          "confirmed_mask": 0,
+          "unknown_mask": 0,
+          "result": 0,
+          "began": 0,
+          "ended": 0,
+          "frequency": 0,
+          "sent_targets": 0,
+          "cpus": [
+            {
+              "cpu": 0,
+              "affinity": 0,
+              "target": 1,
+              "ack_token": 0,
+              "ack_affinity": 0,
+              "ack_ticks": 0,
+              "irq_token": 0
+            },
+            {
+              "cpu": 1,
+              "affinity": 1,
+              "target": 2,
+              "ack_token": 0,
+              "ack_affinity": 0,
+              "ack_ticks": 0,
+              "irq_token": 0
+            },
+            {
+              "cpu": 2,
+              "affinity": 2,
+              "target": 4,
+              "ack_token": 0,
+              "ack_affinity": 0,
+              "ack_ticks": 0,
+              "irq_token": 0
+            },
+            {
+              "cpu": 3,
+              "affinity": 3,
+              "target": 8,
+              "ack_token": 0,
+              "ack_affinity": 0,
+              "ack_ticks": 0,
+              "irq_token": 0
+            }
+          ],
+          "uart": {
+            "began": 0,
+            "ended": 0,
+            "sequence": 0,
+            "written": 0,
+            "status": 0
+          }
+        }
+      }
+    },
+    "r6": {
+      "status": "FAIL",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "source": {
+        "state": "UNCOMMITTED_CANDIDATE",
+        "source_commit_for_tested_working_tree": null,
+        "baseline_head": "d16ba3c0055aa9176bbaa26290429023993bc3f1",
+        "modified_production_source_sha256": {
+          "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs": "90e9db4c2084b7b34b423e90847c066c17df129e434d0f736941f3d39e1ec733",
+          "kernel/src/arch/aarch64/production/signed_business/file_owner/durable.rs": "d4fc73bcff7d53abe0c7ec033731ac15b34019d25fe582237be052391c3544c1",
+          "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_bridge.rs": "c13bb2eada3ffcf00f9b8f17b7b70bdb8700253960fe5622dad068e6d273bf10"
+        },
+        "exact_source_snapshot_archived": false,
+        "note": "No exact source copy is reconstructed. R6 hashes are copied from its pre-format build receipt, not from the later formatted working tree."
+      },
+      "kernel": {
+        "bytes": 3051432,
+        "sha256": "23435d14f1ae57c785603efa9eb634c61a83d8e4e3c5e3657324222c7202a392",
+        "archived": false,
+        "preserved_local_path": "/workspace/scratch/647a7e52cf85/dynamic-kernel-r6.elf",
+        "note": "Exact original ELF is retained locally and identified by its raw run and signed-build receipt. Large executable inputs are excluded from this capture archive."
+      },
+      "signed_build_receipt": {
+        "archive_path": "r6/signed-build.json",
+        "bytes": 1908,
+        "sha256": "3241747b62968f5a1f2c8607cd8788a6314846a057befdda46e6a1cb875b90b1"
+      },
+      "kernel_metadata": {
+        "charge_bytes": 490197,
+        "limit_bytes": 524288,
+        "symbol": "V0303_KERNEL_METADATA_REPORT"
+      },
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "startup_failure": {
+        "startup_operation": "RuntimeJournal::open",
+        "uart_refusal": "V020_SEC_F_JOURNAL_REFUSED a=1 b=6 c=0",
+        "reconcile_completed": true,
+        "confirmed_epoch_reported": true,
+        "confirmed_epoch": 1
+      },
+      "budget_failure": {
+        "kind": "CPU0_RECOVERY_RESERVATION_OVERRUN",
+        "uart_a": 0,
+        "charged_cpu_ns": 27893864,
+        "reserved_cpu_ns": 8000000,
+        "overrun_cpu_ns": 19893864,
+        "block_first_sector": 5696,
+        "block_home_4k": 712,
+        "part_ordinal": null,
+        "part_ordinal_raw": 18446744073709551615,
+        "outer_phase": 4,
+        "outer_phase_name": "drain_before",
+        "driver_stage": 31,
+        "driver_stage_name": "block_drain_capacity_matched",
+        "checkpoint_ordinal": 6,
+        "drain_checkpoint_boundary": "capacity_matched_before_atomic_queue_drain",
+        "previous_checkpoint_to_entry_cpu_ns": 1310,
+        "recorded_callback_cpu_ns": 26313176,
+        "callback_entry_wall_bracket_ns": 26856096,
+        "grant_start_to_entry_cpu_ns": 1592822,
+        "entry_to_settlement_cpu_ns": 26301042,
+        "notes": [
+          "The recorded checkpoint entry wall bracket spans 26,856,096 ns while the entry-to-settlement CPU delta is 26,301,042 ns. These sample brackets can include the tail of a clock-read helper and TCG boundaries; the 26,313,176 ns reported callback CPU interval is not proof that the Rust callback body itself consumed that duration. No host, IRQ or individual helper root cause is established."
+        ]
+      },
+      "budget_trace": {
+        "authoritative": false,
+        "sealed": false,
+        "layout_basis": "compiled dense-frame trace: 22 u64 header words and 4096 rows of 8 u64 words; raw header magic/version/count are zero",
+        "raw_header": [
+          0,
+          0,
+          0,
+          22764848,
+          15191,
+          22652832,
+          0,
+          36,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          31
+        ],
+        "nonzero_contiguous_rows": 1811,
+        "last_rows": [
+          {
+            "index": 1804,
+            "words": [
+              36100140128,
+              1625405013,
+              0,
+              0,
+              0,
+              36100138784,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 1805,
+            "words": [
+              36107064464,
+              1629919347,
+              8000000,
+              36150140128,
+              5,
+              36107062992,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 1806,
+            "words": [
+              36107072336,
+              1629926588,
+              0,
+              0,
+              0,
+              36107070960,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 1807,
+            "words": [
+              36107076144,
+              1629929731,
+              0,
+              0,
+              0,
+              36107074848,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 1808,
+            "words": [
+              36200167328,
+              1629952388,
+              0,
+              0,
+              0,
+              36200165584,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 1809,
+            "words": [
+              36200177632,
+              1629962025,
+              0,
+              0,
+              0,
+              36200176240,
+              0,
+              0
+            ]
+          },
+          {
+            "index": 1810,
+            "words": [
+              36229542672,
+              1657855889,
+              8000000,
+              36250177632,
+              5,
+              36229540528,
+              0,
+              0
+            ]
+          }
+        ],
+        "last_recovery": {
+          "start_row_index": 1809,
+          "settlement_row_index": 1810,
+          "start_wall_ns": 36200177632,
+          "start_cpu_ns": 1629962025,
+          "settled_wall_ns": 36229542672,
+          "settled_cpu_ns": 1657855889,
+          "reserved_cpu_ns": 8000000,
+          "deadline_wall_ns": 36250177632,
+          "observed_cpu_delta_ns": 27893864,
+          "wall_elapsed_ns": 29365040,
+          "cross_check": "CPU delta matches validated UART RESIDENT_OVERRUN b; not a sealed successful accounting proof"
+        }
+      },
+      "block_observation": {
+        "authoritative": false,
+        "recorded": true,
+        "static_bytes": 256,
+        "selection": "FIRST_TRANSFER_FLUSH_METER_REFUSAL_OR_LATEST_IO",
+        "scope": "drive_metered transfer/flush work; excludes attach and finish_io recovery",
+        "ordinals_are_request_identities": false,
+        "clock_scope": "per-vCPU CPU counter and bracketed architectural wall ticks",
+        "magic": 4853007115071467569,
+        "version": 1,
+        "sequence_begin": 1336212,
+        "active": 0,
+        "frozen": 1,
+        "operation_kind": 1,
+        "first_sector": 5696,
+        "part_ordinal": 18446744073709551615,
+        "outer_phase": 4,
+        "driver_stage": 31,
+        "checkpoint_ordinal": 6,
+        "poll_checkpoint_ordinal": 0,
+        "previous_return_wall_before": 2262667087,
+        "previous_return_cpu": 1631553537,
+        "previous_return_wall_after": 2262667166,
+        "callback_entry_wall_before": 2262667213,
+        "callback_entry_cpu": 1631554847,
+        "callback_entry_wall_after": 2264345719,
+        "callback_exit_wall_before": 2264368499,
+        "callback_exit_cpu": 1657868023,
+        "callback_exit_wall_after": 2264368664,
+        "work_entry_wall_before": 2262664407,
+        "work_entry_cpu": 1631538664,
+        "work_entry_wall_after": 2262664494,
+        "work_exit_wall_before": 2262663886,
+        "work_exit_cpu": 1631533217,
+        "work_exit_wall_after": 2262663991,
+        "error_domain": 1,
+        "raw_error": 6,
+        "wall_frequency": 62500000,
+        "validity_flags": 15,
+        "sequence_end": 1336212,
+        "error_domain_name": "SecurityError",
+        "outer_phase_name": "drain_before",
+        "driver_stage_name": "block_drain_capacity_matched",
+        "clock_uncertain": false,
+        "observation_uncertain": false,
+        "callback_exit_follows_refusal": true,
+        "poll_checkpoint_boundary": null,
+        "drain_checkpoint_boundary": "capacity_matched_before_atomic_queue_drain",
+        "intervals": {
+          "work_since_previous_checkpoint": {
+            "observed": true,
+            "clock_uncertain": false,
+            "cpu_ns": 1310,
+            "wall_lower_ns": 752,
+            "wall_upper_ns": 26858112
+          },
+          "checkpoint_callback": {
+            "observed": true,
+            "clock_uncertain": false,
+            "cpu_ns": 26313176,
+            "wall_lower_ns": 364480,
+            "wall_upper_ns": 27223216
+          },
+          "last_outer_operation": {
+            "observed": false
+          }
+        }
+      },
+      "execution_boundary": {
+        "dynamic_sdk_report_all_zero": true,
+        "dynamic_file_custody_report_all_zero": true,
+        "linux_report_all_zero": true,
+        "cpu_terminal_records_recorded": {
+          "cpu_0": false,
+          "cpu_1": false,
+          "cpu_2": false,
+          "cpu_3": false
+        },
+        "dynamic_runtime_entered": false,
+        "read_or_ack_execution_proven": false,
+        "initial_stack_fix_exercised": false,
+        "adjacent_prefetch_exercised": false,
+        "ldso_entry_proven": false,
+        "main_stdout_exit_proven": false,
+        "zero_report_is_success": false,
+        "note": "All-zero reports are uninitialized observations, not valid zero-balance retirement receipts. SECURE_DEGRADED was reported during CPU0 startup before dynamic task publication."
+      },
+      "qemu": {
+        "path": "/workspace/scratch/a7aee6c706d9/toolchain/qemu-source/build/qemu-system-aarch64",
+        "bytes": 116719024,
+        "sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+        "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+      },
+      "seed": {
+        "bytes": 536870912,
+        "sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86"
+      },
+      "files": {
+        "diagnostic.bin": {
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+        },
+        "failure-block-budget-observation.bin": {
+          "bytes": 256,
+          "sha256": "0a0f818f8e6dacaf2e9aada803b920a479d4b4f9de3c30de25ea6b8d13acd39d"
+        },
+        "failure-cpu0-budget-trace.bin": {
+          "bytes": 266240,
+          "sha256": "c99b5ecb9dde896f6de10c5e4586513cba4c5de28191fcf38643ecfd38874c62"
+        },
+        "failure-irq-timing.bin": {
+          "bytes": 1536,
+          "sha256": "f62cfb77340700271ac7ee853230f9dc8fb190e253996cf3ee549f036531846c"
+        },
+        "failure-startup-wait-trace.bin": {
+          "bytes": 328,
+          "sha256": "c016d49a71ab3f6c1f80d42d364d1c41908ca8112d6c5f33b6f26b1ae40b761a"
+        },
+        "native-dynamic-file-custody.bin": {
+          "bytes": 128,
+          "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+        },
+        "native-dynamic-sdk.bin": {
+          "bytes": 768,
+          "sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8"
+        },
+        "qemu-source.json": {
+          "bytes": 1072,
+          "sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1"
+        },
+        "qemu-stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "qmp.jsonl": {
+          "bytes": 828492,
+          "sha256": "a25c4109691104b47e8aa57a741b33aa7419fb46ee8526eb44d2349b131e7313"
+        },
+        "report-latest.bin": {
+          "bytes": 96,
+          "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+        },
+        "report.bin": {
+          "bytes": 96,
+          "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+        },
+        "run.json": {
+          "bytes": 28674,
+          "sha256": "d5783de2023c2d0a83d3294955dd025a290fdf58159d10f9c6c977a0b589550d"
+        },
+        "serial.bin": {
+          "bytes": 2224,
+          "sha256": "18c10663d6cfb1695203680f95c2dc3e255cfee65e90dff6ecf688e804255b69"
+        },
+        "serial.txt": {
+          "bytes": 1360,
+          "sha256": "d92afb38ba38c561614dcb9cd0d01b0a7662b3c95a5459f3c9d9746a44bd255a"
+        },
+        "terminal-cpu-0.bin": {
+          "bytes": 56,
+          "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-1.bin": {
+          "bytes": 56,
+          "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-2.bin": {
+          "bytes": 56,
+          "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-cpu-3.bin": {
+          "bytes": 56,
+          "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+        },
+        "terminal-stop.bin": {
+          "bytes": 4096,
+          "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+        },
+        "unmap-diagnostic.bin": {
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+        },
+        "signed-build.json": {
+          "bytes": 1908,
+          "sha256": "3241747b62968f5a1f2c8607cd8788a6314846a057befdda46e6a1cb875b90b1"
+        }
+      },
+      "omitted_run_files": {
+        "disposable.raw": {
+          "bytes": 536870912,
+          "reason": "512 MiB disposable disk is not duplicated in this report capture archive. The original run and signed seed identities remain unchanged."
+        }
+      },
+      "terminal_observations": {
+        "cpu_0": {
+          "authoritative": false,
+          "recorded": false,
+          "cpu": 0,
+          "state": 0,
+          "kind": 0,
+          "sp": 0,
+          "elr": 0,
+          "esr": 0,
+          "far": 0,
+          "reason": 0,
+          "state_name": "unrecorded",
+          "registers_hex": {
+            "sp": "0x0",
+            "elr": "0x0",
+            "esr": "0x0",
+            "far": "0x0"
+          }
+        },
+        "cpu_1": {
+          "authoritative": false,
+          "recorded": false,
+          "cpu": 1,
+          "state": 0,
+          "kind": 0,
+          "sp": 0,
+          "elr": 0,
+          "esr": 0,
+          "far": 0,
+          "reason": 0,
+          "state_name": "unrecorded",
+          "registers_hex": {
+            "sp": "0x0",
+            "elr": "0x0",
+            "esr": "0x0",
+            "far": "0x0"
+          }
+        },
+        "cpu_2": {
+          "authoritative": false,
+          "recorded": false,
+          "cpu": 2,
+          "state": 0,
+          "kind": 0,
+          "sp": 0,
+          "elr": 0,
+          "esr": 0,
+          "far": 0,
+          "reason": 0,
+          "state_name": "unrecorded",
+          "registers_hex": {
+            "sp": "0x0",
+            "elr": "0x0",
+            "esr": "0x0",
+            "far": "0x0"
+          }
+        },
+        "cpu_3": {
+          "authoritative": false,
+          "recorded": false,
+          "cpu": 3,
+          "state": 0,
+          "kind": 0,
+          "sp": 0,
+          "elr": 0,
+          "esr": 0,
+          "far": 0,
+          "reason": 0,
+          "state_name": "unrecorded",
+          "registers_hex": {
+            "sp": "0x0",
+            "elr": "0x0",
+            "esr": "0x0",
+            "far": "0x0"
+          }
+        },
+        "stop": {
+          "authoritative": false,
+          "recorded": true,
+          "magic": 4853007188388433921,
+          "ready": 1,
+          "owner_token": 0,
+          "expected_mask": 15,
+          "confirmed_mask": 0,
+          "unknown_mask": 0,
+          "result": 0,
+          "began": 0,
+          "ended": 0,
+          "frequency": 0,
+          "sent_targets": 0,
+          "cpus": [
+            {
+              "cpu": 0,
+              "affinity": 0,
+              "target": 1,
+              "ack_token": 0,
+              "ack_affinity": 0,
+              "ack_ticks": 0,
+              "irq_token": 0
+            },
+            {
+              "cpu": 1,
+              "affinity": 1,
+              "target": 2,
+              "ack_token": 0,
+              "ack_affinity": 0,
+              "ack_ticks": 0,
+              "irq_token": 0
+            },
+            {
+              "cpu": 2,
+              "affinity": 2,
+              "target": 4,
+              "ack_token": 0,
+              "ack_affinity": 0,
+              "ack_ticks": 0,
+              "irq_token": 0
+            },
+            {
+              "cpu": 3,
+              "affinity": 3,
+              "target": 8,
+              "ack_token": 0,
+              "ack_affinity": 0,
+              "ack_ticks": 0,
+              "irq_token": 0
+            }
+          ],
+          "uart": {
+            "began": 0,
+            "ended": 0,
+            "sequence": 0,
+            "written": 0,
+            "status": 0
+          }
+        }
+      }
+    }
+  }
+}

@@ -139,7 +139,7 @@ mod tree_validation_regression {
             let old = measured(&t, true);
             let current = measured(&t, false);
             assert_eq!(old, (256, 256));
-            assert_eq!(current, (0, 256), "empty roots must not each search sparse nodes");
+            assert_eq!(current, (0, 0), "empty roots use one bounded provenance scan without per-slot owner lookup");
             assert_eq!(ledger.inventory().unwrap(), inventory);
             t.retire(ledger, budget).unwrap();
         });
@@ -155,7 +155,7 @@ mod tree_validation_regression {
             let old = measured(&t, true);
             let current = measured(&t, false);
             assert_eq!(old, (256 + 3 * 512, 256));
-            assert_eq!(current, (3 + 2 * 4, 256 + 3 + 4),
+            assert_eq!(current, (3 + 2 * 4, 3 + 4),
                 "lookup count depends on the three middles/four leaves, not empty slots");
             assert_eq!(t.validate_leaves(|_| Ok(0)), Ok(()));
             t.retire(ledger, budget).unwrap();
@@ -178,9 +178,11 @@ mod tree_validation_regression {
             assert_eq!(t.review_legacy_validate_tree(), Ok(()));
             assert_eq!(t.validate_tree(), Ok(()));
 
-            set_word(t.root, root as usize + 2, 0x123003);
-            rejected_by_both(&t, "unregistered root link");
-            set_word(t.root, root as usize + 2, 0);
+            for index in [root as usize + 2, *t.root_slots().end() as usize] {
+                set_word(t.root, index, 0x123003);
+                rejected_by_both(&t, "unregistered root link, including the last scanned slot");
+                set_word(t.root, index, 0);
+            }
             let root_word = word(t.root, root as usize);
             for bad in [0, root_word ^ 1, root_word | (1 << 53)] {
                 set_word(t.root, root as usize, bad);
@@ -488,6 +490,10 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
                         "sparse_browser_tree_bounds_lookups_by_registered_nodes",
                         "old_and_new_reject_exact_invalid_tree_states")},
         "production::expanded_tables_keep_real_group_limit_and_bounded_reclamation":
+            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
+        "production::paid_exit_reclaims_one_canonical_table_per_turn":
+            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
+        "production::live_prune_yields_after_each_canonical_table_and_retains_eager_paths":
             {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
         "production::retire_records_parent_unlink_and_asid_before_each_physical_reclaim":
             all_scopes - {"window_path", "fixed_retry_enter"},
@@ -823,6 +829,21 @@ mod shared_node_regression {
         self.assertIn("1 passed; 2 failed", result.stdout)
         self.assertIn("old_and_new_reject_exact_invalid_tree_states ... ok", result.stdout)
 
+    def test_live_prune_yields_after_each_canonical_table(self):
+        filters = ("production::live_prune_yields_after_each_canonical_table_and_retains_eager_paths",)
+        result = execute(self.folder / "live-prune", self.dependencies, TABLES.read_text(),
+                         filters=filters, variant="actual-live-prune-single-canonical-reclaim")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed; 0 failed", result.stdout)
+        original = "self.prune_empty_inner(ledger, budget, retained_pages, true)"
+        self.assertEqual(TABLES.read_text().count(original), 1)
+        negative = TABLES.read_text().replace(original,
+            "self.prune_empty_inner(ledger, budget, retained_pages, false)", 1)
+        result = execute(self.folder / "live-prune-legacy-control", self.dependencies, negative,
+                         filters=filters, variant="negative-control-live-prune-legacy-batch")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
     def test_actual_native_table_owner_and_real_ledger(self):
         result = execute(self.folder / "actual", self.dependencies, TABLES.read_text())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -922,6 +943,50 @@ fn expanded_tables_keep_real_group_limit_and_bounded_reclamation() {
                          filters=("production::expanded_tables_keep_real_group_limit_and_bounded_reclamation",),
                          production_extra_source=probe, features=("v0303-browser-capacity-trial",))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_paid_exit_reclaims_one_canonical_table_and_keeps_its_charge_until_done(self):
+        probe = r'''
+#[test]
+fn paid_exit_reclaims_one_canonical_table_per_turn() {
+    fixture_at(BASE, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+        let before = ledger.inventory().unwrap();
+        let mut tables = empty(space, ledger, budget, account);
+        for page in [0, 512, 1024] { grow(&mut tables, ledger, budget, page, 1).unwrap(); }
+        assert_eq!(budget.snapshot(account).unwrap().dynamic, 4);
+        for _ in 0..5 {
+            let previous = budget.snapshot(account).unwrap().dynamic;
+            let result = tables.retire_step(ledger, budget);
+            let remaining = budget.snapshot(account).unwrap().dynamic;
+            assert!(previous - remaining <= 1,
+                "one paid exit must not reclaim a second canonical table");
+            match result {
+                Ok(()) => {
+                    assert_eq!(previous, 0, "retirement publishes only after the last settled reclaim yielded");
+                    assert_eq!(remaining, 0);
+                    assert_eq!(ledger.inventory().unwrap(), before);
+                    return;
+                }
+                Err(SvcError::Busy) => assert_eq!(previous - remaining, 1),
+                other => panic!("unexpected paid table retirement {other:?}"),
+            }
+        }
+        panic!("finite table retirement did not complete");
+    });
+}
+'''
+        source = TABLES.read_text()
+        result = execute(self.folder / "paid-exit-tables", self.dependencies, source,
+                         filters=("production::paid_exit_reclaims_one_canonical_table_per_turn",),
+                         production_extra_source=probe, features=("v0303-browser-capacity-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        original = "self.retire_inner(ledger, budget, true)"
+        self.assertEqual(source.count(original), 1)
+        result = execute(self.folder / "negative-exit-table-batch", self.dependencies,
+                         source.replace(original, "self.retire_inner(ledger, budget, false)"),
+                         filters=("production::paid_exit_reclaims_one_canonical_table_per_turn",),
+                         production_extra_source=probe, features=("v0303-browser-capacity-trial",))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("one paid exit must not reclaim a second canonical table", result.stdout + result.stderr)
 
     def test_control_table_geometry_predicates(self):
         # Pure identity/geometry predicates need no sparse backing, so they run

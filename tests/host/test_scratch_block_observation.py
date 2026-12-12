@@ -222,6 +222,30 @@ def refusal_words():
 
 
 class BlockObservationDecodeTests(unittest.TestCase):
+    def test_bounded_zero_read_accepts_eight_parts_only_at_read_transfer_boundaries(self):
+        # Four 4 KiB blocks use eight 2 KiB READ chains. Begin, copy and ACK
+        # retain one chain ordinal; drain and poll retain the MAX sentinel.
+        for phase in (2, 3, 8, 9, 10, 11):
+            for part in range(8):
+                words = refusal_words()
+                words[7:10] = [part, phase, 0]
+                words[11] = 0
+                decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+                self.assertEqual((decoded["operation_kind"], decoded["part_ordinal"]), (1, part))
+                self.assertFalse(decoded["authoritative"])
+                self.assertFalse(decoded["ordinals_are_request_identities"])
+        for kind, part, phase in ((0, 2, 2), (2, 2, 8), (3, 7, 11),
+                                 (1, 8, 2), (1, (1 << 64) - 2, 11),
+                                 (1, 2, 0), (1, 3, 4), (1, 7, 5),
+                                 (1, 2, 6), (1, 7, 7)):
+            words = refusal_words()
+            words[5] = kind
+            words[7:10] = [part, phase, 0]
+            words[11] = 0
+            with self.subTest(kind=kind, part=part, phase=phase), self.assertRaisesRegex(
+                    ValueError, "invalid block observation fields"):
+                fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+
     def test_explicit_drain_boundaries_are_not_poll_ordinals_or_publication_proof(self):
         for stage, boundary in ((29, "status_checked_before_capacity"),
                                 (30, "complete_capacity_snapshot_before_retry_or_publish"),

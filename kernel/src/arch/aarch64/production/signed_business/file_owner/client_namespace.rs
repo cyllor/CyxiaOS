@@ -22,7 +22,7 @@ pub(super) const UNLINK: u16 = 9;
 pub(super) const TRAVERSE: u32 = 1 << 14;
 const ADD: u32 = (1 << 10) | TRAVERSE;
 const REMOVE: u32 = (1 << 11) | TRAVERSE;
-const E_BUSY: i64 = IpcError::Busy as i64;
+pub(super) const E_BUSY: i64 = IpcError::Busy as i64;
 const CHILD_CAPS: usize = 4;
 
 const fn operation(op: u16) -> bool {
@@ -354,10 +354,12 @@ impl ReadState {
             self.namespace.resolving = Some(current);
             return Err(EAGAIN);
         };
-        if target
-            .removed()
-            .is_some_and(|object| self.namespace.owns_live_handle(object))
-            || target.removed_directory_nonempty()
+        if target.removed().is_some_and(|object| {
+            self.namespace.owns_live_handle(object)
+                || !self
+                    .execution
+                    .mutation_allowed(object.inode, object.generation)
+        }) || target.removed_directory_nonempty()
         {
             return Err(E_BUSY);
         }
@@ -445,6 +447,13 @@ impl ReadState {
             .iter()
             .position(|slot| slot.is_some_and(|handle| handle.cap == cap))
             .ok_or(E_AUTH)?;
+        let object = self.namespace.children[at].ok_or(E_CONFLICT)?.object;
+        if !self
+            .execution
+            .mutation_allowed(object.inode, object.generation)
+        {
+            return Err(E_BUSY);
+        }
         if id <= self.volatile_hi {
             return Err(E_STALE);
         }
