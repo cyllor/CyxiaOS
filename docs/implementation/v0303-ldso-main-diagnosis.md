@@ -388,3 +388,115 @@ entered through initial begin or an already-pending advance. Each resulting
 phase must still satisfy the original 2 ms grant in a new native run; the
 120-second standard gate, real main output and complete retirement remain
 unproved at this commit.
+
+## R5 final native evidence and parallel test follow-up
+
+The completed exact-source dynamic run is
+https://github.com/cyllor/CyxiaOS/actions/runs/48941112870, artifact
+`16603735288`, source `a643fe8e5a2fe5c3a9b8bfc0c6b66719bc801758`, tree
+`5b6061c09a26a5a21f1484a0dc40f6265d970c28`. Its original ZIP SHA-256 is
+`5801155e2793b41fef830b84a6e9fd3c46429b0565314a20daea270d15915896`.
+The standard and independent extended runs both failed; neither establishes
+the fixed program's main/exit/retirement acceptance.
+
+The standard 120-second run timed out cleanly in runtime FILE authentication:
+dynamic phase 1, verified/read masks 3, no recorded loader first PC, no VM
+mapping calls and no Linux syscalls. The separate extended run authenticated
+and mapped all three objects, recorded the original loader entry
+`0x200201b280`, and reached 468 mapping calls. Its first recorded worker
+failure was CPU2 settlement during request 7, latest syscall 215 (`munmap`):
+
+| Observation | Exact value |
+| --- | ---: |
+| Reserved CPU time | 2,000,000 ns |
+| Charged CPU time | 2,355,737 ns |
+| Dispatch setup | 7,301 ns |
+| Before-settlement cumulative CPU time | 2,353,665 ns |
+| VM stage / result | 2 / -11 (`Err(Again)`, not `Outcome::Pending`) |
+| Guest accounting time | 281,005,790,800 ns |
+| First worker observation | `settlement_failed` / `Budget` |
+
+The original 320-byte unmap observation is all zero. It starts only after
+`advance_unmap_inner` passes its initial deadline check, so this sample does
+not identify a returned advance subphase. The nonparallel Linux wrapper
+would translate an accepted unmap continuation's `Again` to Pending (encoded
+as 2); the observed -11 keeps the preaccept refusal path under investigation.
+The complete sparse/PTE preflight runs before the metadata deadline gate,
+but the raw sample does not apportion its CPU time among validation, batch
+preparation and admission. A simple yield after acceptance would not remove
+work already spent before that gate.
+
+The subsequent root report is state 4 / exit 125 and UART contains a valid
+`PANIC_STOP` frame. The dynamic report remains phase 2. Zero stdout alone is
+not proof that main never executed, and zero VM count in this failed cleanup
+does not prove successful dynamic retirement. This sample does not establish
+whether R5's later mprotect change meets its grant. The guest accounting time
+above is not an independently measured host elapsed duration.
+
+Independent audit checked all 3,393 source inputs against immutable Git blobs,
+all 130 ZIP entries, retained kernel and streamed QEMU identities, original
+512-MiB seed identity, failed-standard receipt preservation, signed inputs,
+raw report decoders, and QMP/UART byte consistency. The 337 successful checks
+are identity/integrity checks, not additional native test cases. Both original
+protected report oracles still reject these samples. Audit receipts and the
+small original captures are retained in `r5-final-native.zip` in the evidence directory.
+
+The R5 foundation, Linux process and target SDK workflows completed
+successfully. Native owner executors run `48941112904` completed nine native
+cases successfully; `runtime-parallel` timed out at its existing 60-second
+deadline, with no terminal fault in its job-log summary. Its internal timeout
+position remains unclassified without the artifact captures.
+
+The same owner workflow's host-contracts suite ran 325 Python tests and found
+two genuine failures, both stale first-turn assumptions in
+`test_parallel_vm_stop.py`. The follow-up adds one same-key continuation at
+each setup: first verify uncommitted protect custody or both pending ACK bits,
+then reach the existing later-batch failure or remote-ACK assertions. No
+original safety assertion is removed. Both original failures reproduce RED;
+the adapted tests pass nine actual Rust stop/partial-protect cases. Four
+neighboring refusal gates, their three negative controls, and the original
+inline-protect negative control also pass (seven Python gates in total).
+
+## R6 preaccept observation baseline
+
+R5's first definite failure occurs before the original unmap trace becomes
+active. This revision adds a separate optional 320-byte
+`V0303_LINUX_UNMAP_PREFLIGHT` snapshot at `unmap_owned` entry, before and
+after full leaf validation, before and after batch admission, and at return.
+The original unmap observation and the original operation body remain
+unchanged after stripping only observation hooks. The snapshot records the
+original owner/receipt/range, native errno, custody presence, PMU intervals
+and wall-clock samples. Native `Again` is -13 in this report, separately from
+the Linux wrapper's -11. Bits 8 and 9 are reserved: internal execution fence
+keys are not VM receipt identifiers. No same-request ownership is inferred
+from accidental numeric equality.
+
+The record uses one-attempt atomic publication, fixed storage charged to
+existing metadata, and the existing grant. It has no allocation or wait.
+The fixture reads it only after QMP stop. Partial or uncertain samples
+cannot produce a valid interval; the decoder and optional record do not
+participate in the existing acceptance predicate. Final publication occurs
+after the exit CPU sample, so the interval is not the entire worker charge.
+
+Independent source review found and rejected an initial namespace-label
+error; the corrected producer and decoder reserve those bits. RED/GREEN
+records exercise unequal and accidentally equal fence/request numbers.
+The final combined fixture/CI/probe/source-binding/profile/layout suite
+passes 104 Python tests, including six extracted production writer cases.
+The isolated writer additionally covers contention, fixed first identity,
+slowest valid returned selection, uncertain clocks and stale partial
+publication. The two R5 parallel test adaptations and their original
+negative controls are retained in the same archive. `r6-preflight-host.zip`
+contains original failure and success logs; the final combined result is
+`unmap-preflight-probe/final-corrected-combined-tests.log`.
+
+A separate startup attribution, also retained there, finds 1,069 standard
+R5 media Recovery batches before service startup. The measured charged CPU
+time is 4.798 seconds, while the configured one-full-reservation-per-window
+path spreads these grants across roughly 107 seconds of guest accounting
+time. R4/R5 emulator binaries differ, so the comparison is not a controlled
+performance experiment. The proposed final Journal zero-tail batching and
+leaf coverage optimization are not part of this observation-only baseline.
+The existing 120-second gate, 2 ms CPU2 grant, 8 ms Recovery grant, frozen
+probe output, real loader/libc and complete retirement requirements remain
+unchanged. Native timing and main entry require a new exact-source run.

@@ -77,6 +77,7 @@ jobs:
               tests.host.test_dynamic_worker_observation \
               tests.host.test_signed_resident_fence \
               tests.host.test_resident_fence_observation \
+              tests.host.test_unmap_preflight_observation \
               tests.host.test_scratch_zero_batch \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/host-tests.log
           cargo test --locked --offline -p cyxia-kernel-core \

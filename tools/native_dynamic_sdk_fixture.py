@@ -117,6 +117,29 @@ RESIDENT_DEGRADED_KINDS = (
     "unspecified", "signed_media_unavailable", "signed_roles_fenced", "lifecycle_packages_unqualified",
     "network_policy_rejected", "role_services_unqualified", "snapshot_authority_unqualified",
     "business_package_unqualified", "kaslr_unavailable", "other_static_reason")
+UNMAP_PREFLIGHT_SYMBOL = "V0303_LINUX_UNMAP_PREFLIGHT"
+UNMAP_PREFLIGHT_MAGIC = 0x435958554D505231
+UNMAP_PREFLIGHT_BYTES = 40 * 8
+UNMAP_PREFLIGHT_FIELDS = (
+    "state", "magic", "version", "request_id", "owner_id", "owner_generation",
+    "frame_owner_slot", "frame_owner_generation", "root_pa", "asid", "asid_generation",
+    "executing_cpu", "executing_cpu_generation", "context_matches_owner", "cap", "offset",
+    "length", "linux_address", "linux_length", "deadline_ns", "entry_wall_ns", "start_cpu_ticks",
+    "before_validate_ns", "after_validate_ns", "before_begin_ns", "after_begin_ns", "exit_ns",
+    "return_wall_ns", "result_errno", "custody_before_mask", "custody_after_mask", "last_phase",
+    "returned", "clock_uncertain", "observed_turns", "selected_turn", "before_begin_wall_ns",
+    "after_begin_wall_ns", "uncertain_returns", "published_returns")
+# This is control_rpc_v1::Error, not the separate Linux errno namespace.
+UNMAP_PREFLIGHT_ERRORS = (None, "Auth", "Format", "Schema", "Stale", "Conflict", "Timeout",
+                         "Expired", "Capacity", "Budget", "Busy", "Unsupported", "Fault",
+                         "Again", "NoMemory", "NoSpace", "Io")
+UNMAP_PREFLIGHT_PHASES = (None, "entry", "before_validate", "after_validate", "before_begin",
+                         "after_begin")
+# Bits 8/9 are reserved: internal execution fence keys are not VM receipt IDs.
+UNMAP_PREFLIGHT_CUSTODY = {0: "pending_unmap", 1: "pending_protect", 2: "execution_frozen",
+                         3: "execution_stopping", 4: "retiring", 5: "pending_vm_stop",
+                         6: "same_request_unmap", 7: "same_request_protect", 10: "same_request_vm_stop"}
+UNMAP_PREFLIGHT_CUSTODY_MASK = sum(1 << bit for bit in UNMAP_PREFLIGHT_CUSTODY)
 
 # Each identity is the actual SDK C probe or authenticated runtime package ELF.
 # A replacement build requires a new reviewed fixture revision; a caller cannot
@@ -514,7 +537,7 @@ class DynamicWorkload:
                      ROOT / "tools/native_owner_runtime_fixture.py", ROOT / "tools/package_v020_file_owner.py",
                      ROOT / "tools/v020_g1_genesis.py", ROOT / "tools/linux_process_native_ci.py")
     optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation",
-                                               "resident-fence-observation"))
+                                               "resident-fence-observation", "unmap-preflight-observation"))
 
     def __init__(self, inputs, *, generation=1):
         self.inputs, self.generation = dict(inputs), generation
@@ -523,7 +546,9 @@ class DynamicWorkload:
                               "dynamic-worker-observation": (WORKER_OBSERVATION_SYMBOL,
                                                              WORKER_OBSERVATION_BYTES),
                               "resident-fence-observation": (RESIDENT_FENCE_SYMBOL,
-                                                             RESIDENT_FENCE_BYTES)}
+                                                             RESIDENT_FENCE_BYTES),
+                              "unmap-preflight-observation": (UNMAP_PREFLIGHT_SYMBOL,
+                                                              UNMAP_PREFLIGHT_BYTES)}
         self.manifest = None
 
     def contract(self, raw, parsed):
@@ -664,6 +689,11 @@ class DynamicWorkload:
         except ValueError as error:
             resident = {"authoritative": False, "decode_error": str(error)}
         result["resident-fence-observation"] = resident
+        try:
+            unmap = decode_unmap_preflight_observation(captures.get("unmap-preflight-observation", b""))
+        except ValueError as error:
+            unmap = {"authoritative": False, "decode_error": str(error)}
+        result["unmap-preflight-observation"] = unmap
         return result
 
     def read_extra_captures(self, directory):
@@ -676,6 +706,97 @@ class DynamicWorkload:
                 if name not in self.optional_observation_reports:
                     raise
         return captures
+
+
+def decode_unmap_preflight_observation(raw):
+    """Decode the stopped first-munmap preaccept record, never a guest verdict.
+
+    PMU clocks are cumulative within the selected turn. Entry and phase hooks,
+    including their publication cost, execute inside its existing paid grant.
+    Exit is sampled before final trace publication; this observer never grants
+    time or claims that its own sample equals the worker's settlement charge.
+    The request ranges are observed inputs, not host-side admission evidence.
+    """
+    require(type(raw) is bytes and len(raw) == UNMAP_PREFLIGHT_BYTES,
+            "incomplete optional unmap preflight observation")
+    words = struct.unpack("<40Q", raw)
+    state = words[0]
+    require(state in (0, 1, 2), "invalid unmap preflight publication state")
+    if state == 0:
+        require(not any(words), "unclaimed unmap preflight observation contains payload")
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "turn_complete": False, "timing_usable": False, "state": 0, "state_name": "empty"}
+    if state == 1:
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "turn_complete": False, "timing_usable": False, "state": 1, "state_name": "incomplete",
+                "raw_words": list(words), "interpretation": "UNPUBLISHED_UNMAP_RECORD_NOT_A_RESULT"}
+    row = dict(zip(UNMAP_PREFLIGHT_FIELDS, words, strict=True))
+    require(row["magic"] == UNMAP_PREFLIGHT_MAGIC and row["version"] == 1,
+            "unsupported unmap preflight observation header")
+    require(row["returned"] <= 1 and row["clock_uncertain"] <= 1
+            and row["context_matches_owner"] <= 1,
+            "invalid unmap preflight flag")
+    require(1 <= row["last_phase"] < len(UNMAP_PREFLIGHT_PHASES)
+            and 1 <= row["selected_turn"] <= row["observed_turns"]
+            and row["uncertain_returns"] <= row["published_returns"] <= row["observed_turns"],
+            "invalid unmap preflight phase or turn sequence")
+    require(row["executing_cpu"] in (0, 1, 2, 3, WORKER_UNOBSERVED),
+            "invalid unmap preflight executing CPU")
+    if (row["executing_cpu"] == WORKER_UNOBSERVED or row["executing_cpu_generation"] == 0
+            or row["context_matches_owner"] == 0):
+        require(row["clock_uncertain"] == 1, "unqualified unmap PMU context marked certain")
+    custody = {}
+    for when in ("before", "after"):
+        mask = row["custody_" + when + "_mask"]
+        require(not mask & ~UNMAP_PREFLIGHT_CUSTODY_MASK, "invalid or reserved unmap preflight custody bit")
+        for present, matching in ((0, 6), (1, 7), (5, 10)):
+            require(not mask & (1 << matching) or mask & (1 << present),
+                    "matching unmap custody lacks its pending responsibility")
+        custody["custody_" + when] = {
+            name: bool(mask & (1 << bit)) for bit, name in UNMAP_PREFLIGHT_CUSTODY.items()}
+    errno = row["result_errno"]
+    errno = errno if errno < 1 << 63 else errno - (1 << 64)
+    require(-len(UNMAP_PREFLIGHT_ERRORS) < errno <= 0, "invalid native unmap result errno")
+    complete = bool(row["returned"])
+    require(complete == (row["published_returns"] > 0),
+            "unmap preflight selected return disagrees with published return count")
+    if not complete:
+        require(row["exit_ns"] == row["return_wall_ns"] == errno == row["custody_after_mask"] == 0,
+                "unfinished unmap preflight contains a return result")
+    elif row["clock_uncertain"]:
+        require(row["uncertain_returns"] > 0, "uncertain returned unmap was not counted")
+    clocks = ("before_validate_ns", "after_validate_ns", "before_begin_ns", "after_begin_ns")
+    reached = row["last_phase"] - 1
+    require(all(row[name] == 0 for name in clocks[reached:]),
+            "unmap preflight contains a clock for an unreached phase")
+    require((row["last_phase"] >= 4 or row["before_begin_wall_ns"] == 0)
+            and (row["last_phase"] >= 5 or row["after_begin_wall_ns"] == 0),
+            "unmap preflight contains a wall clock for an unreached phase")
+    if not row["clock_uncertain"]:
+        measured = [row[name] for name in clocks[:reached]]
+        if complete:
+            measured.append(row["exit_ns"])
+        require(measured == sorted(measured), "unmap preflight PMU phases regressed without uncertainty")
+    timing_usable = complete and not row["clock_uncertain"]
+    durations = {}
+    if timing_usable:
+        if row["last_phase"] >= 3:
+            durations["validate_ns"] = row["after_validate_ns"] - row["before_validate_ns"]
+        if row["last_phase"] >= 5:
+            durations["begin_batch_ns"] = row["after_begin_ns"] - row["before_begin_ns"]
+    return {**row, **custody, "authoritative": False, "recorded": True,
+            "publication_complete": True, "turn_complete": complete, "timing_usable": timing_usable,
+            "state_name": "incomplete" if not complete else "clock-uncertain" if row["clock_uncertain"] else "returned",
+            "phase_name": UNMAP_PREFLIGHT_PHASES[row["last_phase"]],
+            "result_errno": errno, "result_namespace": "control_rpc_v1::Error",
+            "result_name": UNMAP_PREFLIGHT_ERRORS[-errno] if complete else None,
+            "phase_durations_ns": durations,
+            "unfinished_or_unpublished_turns": row["observed_turns"] - row["published_returns"],
+            "selection": ("first_request_incomplete_turn" if not complete else
+                          "first_clock_uncertain_published_return" if row["clock_uncertain"] else
+                          "slowest_valid_published_return_of_first_request"),
+            "static_bytes": UNMAP_PREFLIGHT_BYTES,
+            "interpretation": "OBSERVATION_ONLY_NOT_A_SETTLEMENT_OR_ACCEPTANCE_VERDICT"}
 
 
 def decode_resident_fence_observation(raw):
