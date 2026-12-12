@@ -599,3 +599,61 @@ and occurs before R7's final Journal inspection, so R7 alone is not shown
 to restore that gate. Its 2,479 identity/consistency checks are not runtime
 tests. R6's subsequent host-contracts and runtime-parallel CI jobs pass;
 the different runs do not provide a controlled performance comparison.
+
+## R6 CI main-output witness and R9 owner CI dependencies
+
+The completed R6 dynamic run `48945164585` uses published source
+`501425a2e1f9393c93ddbf557b9a5c6ec02d68e8`. The standard run remains a
+clean 120-second timeout, now in phase 2 with real loader first PC
+`0x200201b280`, 2,592 read calls and 166 map calls. It has no stdout at
+capture. The permitted independent 360-second diagnostic reaches the fixed
+program's expected stdout, exactly 14 bytes `cyxiaos-sdk:7\n`
+(hex `63797869616f732d73646b3a370a`), then fails during an exit-group turn.
+The signed real SDK/runtime input check, fixed-program identity, raw
+reports, ELF capture locations, QMP and unchanged rejection oracles were
+checked against immutable R6 tools. The 377 integrity/identity checks are
+not runtime test cases. The kernel SHA-256 is
+`f2d59fe42cee7619fa278d717ec9fe6f9200c93f5cd1211bffd22580084df40e`;
+QEMU SHA-256 is
+`205dce03ce751b541b3b12f33ff4d5f190cd7eaf644052ea72f7fd3ae7ba710f`.
+
+Request 7's first preaccept sample spends 1,359,361 ns in leaf validation
+and 39,908 ns in batch admission; its exit CPU interval is 1,471,703 ns.
+It enters with only 1,207,684 ns wall slack and reaches admission after
+the deadline, returning native Again (-13) without pending custody. The
+existing unmap observation later records completed turn 2, 229,805 ns,
+with no remaining pages. This unmap is no longer the terminal boundary.
+
+The latest settlement is stage `0x100` (native runtime), value 94
+(`exit_group`, a syscall number), with 2,391,796 ns charged against the
+unchanged 2,000,000 ns grant. Setup is 36,389 ns; before-settlement
+cumulative CPU is 2,390,447 ns. Those figures cover the whole turn,
+including setup, EL0 and syscall cleanup; they are not a dedicated
+retirement-phase clock. Exit reaches `dynamic_exit_step` and then
+`try_retire_step`, whose initial bounded row performs `validate_leaves`.
+R8 directly reduces work on that reachable path, but there is no measured
+proof that it supplies enough timing margin.
+
+The protected report is state 4 with forced exit 125. The dynamic report
+remains phase 3 with last-published counts of three FDs, six leases and
+three reservations. These counters may be stale: FD clearing precedes
+the VM step, while the counters republish later. They do not certify
+zero-custody retirement. Its requested zero exit is not the observed
+clean outcome. Terminal-stop
+capture is in progress, without a complete PANIC_STOP UART frame. Both
+standard acceptance and complete runtime retirement remain FAIL. The
+main-output witness is therefore a precise intermediate milestone, not
+permission to accept this run or claim Chromium execution. Original
+receipts and small raw captures are in `r6-ci-main-output-audit.tar.xz`.
+
+R6's separate JIT owner job `150539136901` fails earlier in CI setup:
+Microsoft's optional Ubuntu package source returns HTTP 403 at apt-get
+update. QEMU build and guest execution never start; the prior 181 host
+tests pass. R9 replaces only that step's APT source/options with the same
+Ubuntu archive/security signed-source setup already used by the dynamic
+SDK workflow. The eight packages, keyring enforcement, pinned QEMU
+revision/patches, tests and gates are unchanged. Existing owner CI tests
+pass 88 cases; YAML parsing, shell syntax and structured workflow comparison
+pass. `r9-owner-ci-dependencies.tar.xz` retains the original failed log and
+exact verification. This fixes a dependency-fetch cause; it is not native
+JIT acceptance evidence.
