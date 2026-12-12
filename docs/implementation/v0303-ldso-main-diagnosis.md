@@ -444,8 +444,8 @@ small original captures are retained in `r5-final-native.zip` in the evidence di
 The R5 foundation, Linux process and target SDK workflows completed
 successfully. Native owner executors run `48941112904` completed nine native
 cases successfully; `runtime-parallel` timed out at its existing 60-second
-deadline, with no terminal fault in its job-log summary. Its internal timeout
-position remains unclassified without the artifact captures.
+deadline, with no terminal fault in its job-log summary. At that point its internal timeout position had not yet been classified;
+the later R8 follow-up below records the artifact-based classification.
 
 The same owner workflow's host-contracts suite ran 325 Python tests and found
 two genuine failures, both stale first-turn assumptions in
@@ -548,3 +548,54 @@ R6's earlier startup deadline. The forthcoming combined native experiment
 will also include the separately reviewed VM leaf-coverage optimization;
 its timing cannot apportion a speedup between those two changes. Standard
 120-second completion and the fixed real main/retirement oracle remain open.
+
+## R8 VM leaf validation and startup follow-up
+
+The original sparse forward check re-walked the table hierarchy separately
+for each nonzero mapping, followed by the already complete authenticated
+L3-image check. R8 retains the complete-image check and the existing scalar
+read for every zero descriptor. It counts nonzero sparse responsibilities
+and nonzero entries in the authenticated images, and requires exact
+coverage. Unique authenticated L3 ranges prevent one table from covering
+a missing responsibility in another. Every physical PTE word is still
+compared, including zeros and entries outside the aperture. Missing whole
+subtrees, extra physical words and descriptor mismatches still refuse.
+
+A constant-time entry check additionally binds the VM region to the table
+owner's saved Space aperture. The unchanged table context authenticates that
+Space aperture against the table header, owner, root and ASID. Independent
+review found that the initial candidate had relied implicitly on equality
+of those headers. A shifted-base counterexample reproduced wrong acceptance;
+the explicit equality check now rejects it, and removing only that guard
+reproduces the failure. Direct region/offset/overflow/aperture tests and a
+same-base/different-geometry case also pass. Error categories on corrupted
+metadata can change to Conflict; exact errno identity is not claimed. The
+existing handling of zero responsibilities below entirely absent L3 tables
+is unchanged. Duplicate ownership checks remain scoped to retained images.
+
+The 468-page/two-L3 host scenario reduces facade leaf reads from 1,492 to
+1,024, while retaining comparison of all 1,024 physical words and 936
+sparse-state visits. This is a deterministic method-count result, not a
+native timing measurement. No cached authority, changed quota or changed
+success predicate is introduced. Both actual native source hashes and only
+their derived Chromium evidence references were refreshed; candidate values
+and prior history remain intact.
+
+The integrated VM, real Tables, parallel stop/refusal, expanded VM, optional
+probe and binding/profile/layout suites pass 128 Python gates. Three further
+actual backing/consumer/browser-geometry gates pass. Existing negative
+controls retain their intended failures. The separate focused review covers
+geometry and complete-image controls; two independent source reviews found
+no remaining blocker. `r8-leaf-coverage-host.tar.xz` preserves initial
+candidates, discovered counterexample, corrected frozen source/harness
+identities, negative controls, final integrated logs and limitations.
+
+The previously unclassified R5 runtime-parallel artifact is now audited in
+`r5-parallel-timeout-audit.tar.xz`. All 1,159 live and final stopped process
+reports are zero; startup is in the first cold-reopen tail read at block
+3,948 when the unchanged 60-second limit expires. No parallel entry or
+terminal fault is recorded. That first scan already uses four-block reads
+and occurs before R7's final Journal inspection, so R7 alone is not shown
+to restore that gate. Its 2,479 identity/consistency checks are not runtime
+tests. R6's subsequent host-contracts and runtime-parallel CI jobs pass;
+the different runs do not provide a controlled performance comparison.

@@ -476,8 +476,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-        "sha256": "26156e8a04ee7aab0496209a4bf15f9d49436a23587161fbbddff2009b976d4b",
-        "drift_reason": "2026-12-12 paid Linux exit follow-up: bind one-resource data/backing/owned/table cleanup steps, original custody and fences, and unchanged prepaid Recovery path. Actual-source work-count regressions pass; full leaf validation remains unchanged and no new Guest timing claim or browser acceptance is made. Bind deferred Linux VM capture and exact per-table PTE validation after real loader unmap budget failure R6 diagnosis records bounded preaccept munmap phase clocks without changing authority, runtime limits or success predicates. R6 preflight observation reserves execution-key bits instead of conflating independent fence keys with VM receipt identifiers."
+        "sha256": "58b93844abba4104771fc47cf616b044dc5392728f5ab5a8b49e28c6f1d3225c",
+        "drift_reason": "2026-12-12 paid Linux exit follow-up: bind one-resource data/backing/owned/table cleanup steps, original custody and fences, and unchanged prepaid Recovery path. Actual-source work-count regressions pass; full leaf validation remains unchanged and no new Guest timing claim or browser acceptance is made. Bind deferred Linux VM capture and exact per-table PTE validation after real loader unmap budget failure R6 diagnosis records bounded preaccept munmap phase clocks without changing authority, runtime limits or success predicates. R6 preflight observation reserves execution-key bits instead of conflating independent fence keys with VM receipt identifiers. R8 validates complete authenticated leaf images with nonzero responsibility coverage and explicit VM/Tables aperture equality; removes only redundant per-page table walks. Budgets, authority and success predicates stay unchanged."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/backing.rs",
@@ -511,8 +511,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
-        "sha256": "dc35f28d7abb681d42452349b88e6a9708f5a0c393095d3ad09e5c8553efb766",
-        "drift_reason": "2026-12-12 paid Linux exit follow-up: bind one-resource data/backing/owned/table cleanup steps, original custody and fences, and unchanged prepaid Recovery path. Actual-source work-count regressions pass; full leaf validation remains unchanged and no new Guest timing claim or browser acceptance is made. Bind deferred Linux VM capture and exact per-table PTE validation after real loader unmap budget failure"
+        "sha256": "0ed0f7292acfa346eba031730fccc52052c2c2bc94eba48d801498dcc42a298a",
+        "drift_reason": "2026-12-12 paid Linux exit follow-up: bind one-resource data/backing/owned/table cleanup steps, original custody and fences, and unchanged prepaid Recovery path. Actual-source work-count regressions pass; full leaf validation remains unchanged and no new Guest timing claim or browser acceptance is made. Bind deferred Linux VM capture and exact per-table PTE validation after real loader unmap budget failure R8 validates complete authenticated leaf images with nonzero responsibility coverage and explicit VM/Tables aperture equality; removes only redundant per-page table walks. Budgets, authority and success predicates stay unchanged."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/worker_observation.rs",

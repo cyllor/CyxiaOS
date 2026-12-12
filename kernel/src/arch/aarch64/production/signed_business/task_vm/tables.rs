@@ -197,6 +197,9 @@ impl<'a> Tables<'a> {
     pub(super) fn space(&self) -> Space {
         self.header.space
     }
+    pub(super) fn anonymous_region(&self) -> Option<placement::AnonymousRegion> {
+        self.header.space.layout.anonymous
+    }
 }
 
 fn same_frame(left: Frame, right: Frame) -> bool {

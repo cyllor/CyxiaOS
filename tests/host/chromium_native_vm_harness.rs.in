@@ -161,6 +161,7 @@ mod production {
         }
         impl Tables<'_> {
             fn path(&self, index: u64) -> u64 { self.region.page_address(index).unwrap() >> 21 }
+            pub(super) fn anonymous_region(&self) -> Option<placement::AnonymousRegion> { Some(self.region) }
             pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {
                 if index >= self.region.pages() { return Err(SvcError::Invalid); }
                 Ok(LEAVES.with(|leaves| leaves.borrow().get(&index).map_or(0, |v| **v)))
@@ -2141,12 +2142,43 @@ mod production {
             }
             crate::REVIEW_KEY_COMPARISONS.store(0, Ordering::Relaxed);
             crate::REVIEW_STATE_VISITS.store(0, Ordering::Relaxed);
+            crate::REVIEW_LEAF_READS.store(0, Ordering::Relaxed);
             v.validate_leaves().unwrap();
             let comparisons = crate::REVIEW_KEY_COMPARISONS.load(Ordering::Relaxed);
             let visits = crate::REVIEW_STATE_VISITS.load(Ordering::Relaxed);
-            println!("sparse_key_comparisons={comparisons} state_visits={visits}");
+            let leaf_reads = crate::REVIEW_LEAF_READS.load(Ordering::Relaxed);
+            println!("sparse_key_comparisons={comparisons} state_visits={visits} leaf_reads={leaf_reads}");
             assert_eq!(comparisons, 0, "reverse validation must not search sparse ownership per PTE");
             assert_eq!(visits, 2 * pages as usize, "each retained L3 needs one sparse scan");
+            assert_eq!(leaf_reads, 2 * tables::ENTRIES,
+                "complete table images must not repeat sparse per-page walks");
+        }
+
+        #[test]
+        fn leaf_table_missing_subtree_keeps_zero_descriptor_semantics() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            v.regions[0] = Some(Region::new(511, 2).unwrap());
+            let mapping = Mapping { frame: v.owned[0].unwrap(), owned: true,
+                shared: false, write: false, execute: false, present: false };
+            for offset in 0..2 {
+                v.states.insert(0, offset, PageState { mapping: Some(mapping), ..PageState::default() }).unwrap();
+            }
+            assert!(v.tables.paths.is_empty());
+            LEAVES.with(|leaves| assert!(leaves.borrow().is_empty()));
+            assert_eq!(v.validate_leaves(), Ok(()),
+                "an absent subtree reads as zero; a zero responsibility must not require a new table");
+            v.states.get_mut(0, 1).unwrap().mapping.as_mut().unwrap().present = true;
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict),
+                "nonzero sparse responsibility must be covered by an actual subtree");
+            v.states.get_mut(0, 0).unwrap().mapping.as_mut().unwrap().present = true;
+            let descriptor = v.states.get(0, 0).unwrap().mapping.unwrap().descriptor().unwrap();
+            v.tables.paths.insert((v.base + 511 * PAGE as u64) >> 21);
+            unsafe { page_entry(511).write(descriptor); }
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict),
+                "one valid subtree cannot cover a missing second subtree");
+            v.states.get_mut(0, 1).unwrap().mapping.as_mut().unwrap().present = false;
+            assert_eq!(v.validate_leaves(), Ok(()),
+                "a zero owner in the absent second subtree must keep its prior meaning");
         }
 
         #[test]
@@ -2185,14 +2217,62 @@ mod production {
             v.regions[0] = Some(Region::new(511, 1).unwrap());
             v.states.insert(0, 1, PageState::default()).unwrap();
             assert_eq!(v.expected_leaf_table(v.base, &mut expected), Err(SvcError::Conflict));
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "an offset beyond its region must be refused directly");
             v.states.remove(0, 1);
             v.states.insert(0, u64::MAX, PageState::default()).unwrap();
             assert_eq!(v.expected_leaf_table(v.base, &mut expected), Err(SvcError::Conflict));
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "overflowing sparse offsets must be refused directly");
             v.states.remove(0, u64::MAX);
             v.states.insert(0, 0, PageState::default()).unwrap();
             v.regions[0] = None;
             assert_eq!(v.expected_leaf_table(v.base, &mut expected), Err(SvcError::Conflict));
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "a sparse owner without its region must be refused directly");
+            // Region ownership alone does not establish membership in the
+            // VM aperture. No retained L3 can supply this forward rejection.
+            let pages = v.region.pages();
+            v.regions[0] = Some(Region::new(pages - 1, 1).unwrap());
+            assert_eq!(v.validate_leaves(), Ok(()), "the last valid zero page needs no table");
+            v.regions[0] = Some(Region::new(pages, 1).unwrap());
+            assert!(v.regions[0].as_ref().unwrap().owns(pages));
+            assert!(v.tables.paths.is_empty());
+            assert_eq!(v.expected_leaf_table(v.base, &mut expected), Err(SvcError::Conflict));
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "a region-owned page outside the VM aperture must be refused directly");
             assert!(expected.iter().all(|value| *value == 0));
+        }
+
+        #[test]
+        fn leaf_table_vm_and_table_apertures_must_match() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::Trial2GiBV1);
+            let original = v.region;
+            let shifted = placement::AnonymousRegion::new(
+                original.geometry(), original.base() + (2 << 20)).unwrap();
+            let mapping = Mapping { frame: v.owned[0].unwrap(), owned: true,
+                shared: false, write: true, execute: false, present: true };
+            let descriptor = mapping.descriptor().unwrap();
+            v.regions[0] = Some(Region::new(0, 1).unwrap());
+            v.states.insert(0, 0, PageState { mapping: Some(mapping), ..PageState::default() }).unwrap();
+            v.tables.paths.insert(original.base() >> 21);
+            unsafe { page_entry(0).write(descriptor); }
+            assert_eq!(v.validate_leaves(), Ok(()));
+            // An image assembled using a corrupted VM base can otherwise
+            // match a different real PTE than the Tables-relative page walk.
+            let shifted_page = (shifted.base() - original.base()) / PAGE as u64;
+            LEAVES.with(|leaves| { leaves.borrow_mut().remove(&0); });
+            v.tables.paths.clear();
+            v.tables.paths.insert(shifted.base() >> 21);
+            unsafe { page_entry(shifted_page).write(descriptor); }
+            v.region = shifted;
+            assert_eq!(v.tables.read_leaf(0), Ok(0), "the original scalar walk would reject this mapping");
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "VM and Tables aperture bases must match before image validation");
+            LEAVES.with(|leaves| { leaves.borrow_mut().remove(&shifted_page); });
+            v.tables.paths.clear();
+            v.tables.paths.insert(original.base() >> 21);
+            unsafe { page_entry(0).write(descriptor); }
+            v.region = placement::AnonymousRegion::new(
+                placement::AnonymousGeometry::Legacy2MiB, original.base()).unwrap();
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "VM and Tables aperture geometry must match even at the same base");
+            v.region = original;
+            assert_eq!(v.validate_leaves(), Ok(()), "restoring the original aperture keeps the valid mapping");
         }
 
         fn exit_step_snapshot(v: &Vm) -> (usize, usize, usize) {

@@ -347,16 +347,23 @@ class ChromiumNativeVmTests(unittest.TestCase):
     def test_negative_control_leaf_correspondence_requires_both_directions(self):
         source = harness_source()
         original = block(source, "fn validate_leaves(&self)")
-        forward = block(original, "for (slot, offset, state) in self.states.iter()")
-        reverse = re.search(r"self\.tables\s*\.validate_expected_leaves\([\s\S]*\)(?=\s*}$)", original).group(0)
-        for direction, omitted, replacement, message in (
-            ("forward", forward, "", "forward correspondence must detect a missing PTE"),
-            ("reverse", reverse, "Ok(())", "reverse correspondence must detect an untracked PTE"),
+        coverage = block(original, "if covered != present {")
+        self.assertEqual(original.count(coverage), 1)
+        image = block(source, "pub(super) fn validate_expected_leaves(")
+        comparison = "if actual != wanted {"
+        self.assertEqual(image.count(comparison), 1)
+        # Keep coverage and recorded-word checks while omitting only the
+        # reverse rejection of untracked words. The real Tables owner's same
+        # corruption is tested separately in test_chromium_page_tables.
+        skipped_zero = image.replace(comparison, "if wanted != 0 && actual != wanted {", 1)
+        for direction, changed, message in (
+            ("coverage", source.replace(original, original.replace(coverage, "", 1), 1),
+             "forward correspondence must detect a missing PTE"),
+            ("reverse", source.replace(image, skipped_zero, 1),
+             "reverse correspondence must detect an untracked PTE"),
         ):
             with self.subTest(direction=direction):
-                self.assertEqual(original.count(omitted), 1)
-                changed = original.replace(omitted, replacement)
-                result = execute(source.replace(original, changed), "negative-leaf-" + direction,
+                result = execute(changed, "negative-leaf-" + direction,
                     ("--exact", "production::tests::native_leaf_correspondence_rejects_missing_mismatched_and_untracked_ptes"))
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(message, result.stdout + result.stderr)
@@ -380,21 +387,28 @@ class ChromiumNativeVmTests(unittest.TestCase):
         counted = fill.replace("self.states.iter()", "self.states.iter().inspect(|_| { "
             "crate::REVIEW_STATE_VISITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); })")
         source = source.replace(fill, counted, 1)
+        leaf = "pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {"
+        self.assertEqual(source.count(leaf), 1)
+        source = source.replace(leaf, leaf + "\n"
+            "                crate::REVIEW_LEAF_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);", 1)
         source += "\nstatic REVIEW_KEY_COMPARISONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
         source += "static REVIEW_STATE_VISITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
+        source += "static REVIEW_LEAF_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
         filters = ("production::tests::leaf_table_", "--nocapture")
         result = execute(source, "leaf-table-image", filters,
                          features=("v0303-browser-capacity-trial", "leaf-validation-cost-probe"))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("3 passed; 0 failed", result.stdout)
-        self.assertIn("sparse_key_comparisons=0 state_visits=936", result.stdout)
+        self.assertIn("5 passed; 0 failed", result.stdout)
+        self.assertIn("sparse_key_comparisons=0 state_visits=936 leaf_reads=1024", result.stdout)
 
         # Restore only the previous reverse walk. Real descriptor checks
         # still succeed, but its 468 independent searches must fail the bound.
         validation = block(source, "fn validate_leaves(&self)")
-        current = re.search(r"self\.tables\s*\.validate_expected_leaves\([\s\S]*\)(?=\s*}$)", validation).group(0)
+        current = block(validation, "self.tables.validate_expected_leaves(") + ")?;"
         previous = "self.tables.validate_present_leaves(|page| {\n" \
-            "            self.mapping(page).map_or(Ok(0), |mapping| mapping.descriptor())\n        })"
+            "            let expected = self.mapping(page).map_or(Ok(0), |mapping| mapping.descriptor())?;\n" \
+            "            covered += usize::from(expected != 0);\n" \
+            "            Ok(expected)\n        })?;"
         self.assertEqual(source.count(current), 1)
         result = execute(source.replace(current, previous, 1), "negative-leaf-table-search",
                          ("--exact", "production::tests::leaf_table_468_pages_scan_once_per_l3", "--nocapture"),
@@ -402,6 +416,23 @@ class ChromiumNativeVmTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("sparse_key_comparisons=109746 state_visits=0", result.stdout)
         self.assertIn("reverse validation must not search sparse ownership per PTE", result.stdout + result.stderr)
+
+        geometry = block(validation, "if self.tables.anonymous_region() != Some(self.header.region) {")
+        address = "self.header\n                .region\n                .page_address(page)\n                .ok_or(SvcError::Conflict)?;"
+        self.assertEqual(validation.count(address), 1)
+        for name, omitted, case, message in (
+            ("geometry", geometry, "leaf_table_vm_and_table_apertures_must_match",
+             "VM and Tables aperture bases must match before image validation"),
+            ("aperture", address, "leaf_table_invalid_offsets_and_missing_regions_are_refused",
+             "a region-owned page outside the VM aperture must be refused directly"),
+        ):
+            with self.subTest(guard=name):
+                changed = source.replace(validation, validation.replace(omitted, "", 1), 1)
+                result = execute(changed, "negative-leaf-" + name,
+                                 ("--exact", "production::tests::" + case),
+                                 features=("v0303-browser-capacity-trial", "leaf-validation-cost-probe"))
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout + result.stderr)
 
     def test_negative_control_abandoned_fault_row_is_detected(self):
         source = harness_source()

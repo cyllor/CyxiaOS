@@ -2177,28 +2177,58 @@ impl Vm<'_> {
     }
 
     fn validate_leaves(&self) -> Result<(), SvcError> {
+        // Sparse image addresses and physical table walks must use the same
+        // aperture. The table owner separately authenticates its own header.
+        if self.tables.anonymous_region() != Some(self.header.region) {
+            return Err(SvcError::Conflict);
+        }
+        let mut present = 0usize;
         for (slot, offset, state) in self.states.iter() {
             let region = self.regions[slot].as_ref().ok_or(SvcError::Conflict)?;
-            if !region.owns(region.start() + offset) {
-                return Err(SvcError::Conflict);
-            }
+            let page = region
+                .start()
+                .checked_add(offset)
+                .filter(|page| region.owns(*page))
+                .ok_or(SvcError::Conflict)?;
+            self.header
+                .region
+                .page_address(page)
+                .ok_or(SvcError::Conflict)?;
             let expected = if let Some(mapping) = state.mapping {
                 mapping.descriptor()?
             } else {
                 0
             };
-            if self.tables.read_leaf(region.start() + offset)? != expected {
+            // Zero responsibilities may have no retained L3. Keep their exact
+            // read_leaf bounds and missing-path semantics; they cannot supply
+            // nonzero coverage to the complete-image check below.
+            if expected == 0 && self.tables.read_leaf(page)? != 0 {
                 return Err(SvcError::Conflict);
             }
+            present = present
+                .checked_add(usize::from(expected != 0))
+                .ok_or(SvcError::Conflict)?;
         }
-        // The forward check above detects missing PTEs and subtrees for every
-        // sparse responsibility, including a zero-descriptor PROT_NONE page.
-        // The reverse check authenticates all parent links and reads every
-        // allocated leaf word against one bounded image of that table. Both
-        // missing and unexpected mappings remain errors, without repeating a
-        // linear sparse-owner search for each populated hardware PTE slot.
-        self.tables
-            .validate_expected_leaves(|base, expected| self.expected_leaf_table(base, expected))
+        // Each authenticated L3 has a unique VA range. Its complete image
+        // checks every physical word, and the image builder rejects duplicate
+        // sparse owners within each retained L3, including zero descriptors.
+        // Counting covered nonzero descriptors also detects a missing whole
+        // subtree without repeating an authenticated page-table walk for
+        // every sparse page.
+        // An absent subtree still reads as zero, matching read_leaf's existing
+        // semantics for a zero-descriptor responsibility outside retained L3s.
+        let mut covered = 0usize;
+        self.tables.validate_expected_leaves(|base, expected| {
+            self.expected_leaf_table(base, expected)?;
+            covered = covered
+                .checked_add(expected.iter().filter(|&&word| word != 0).count())
+                .ok_or(SvcError::Conflict)?;
+            Ok(())
+        })?;
+        if covered != present {
+            return Err(SvcError::Conflict);
+        }
+        Ok(())
     }
 
     pub(super) fn fragment(

@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "bfd732ec4fa3ea6868b4ca71c86a48e74239335f2b79fa8c3414f96b81dfe94e",
+          "sha256": "413affdb7ec6aeb03f11e262f3baa3c1f6e1f82684eb60666ee98e1a1b19097a",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "bfd732ec4fa3ea6868b4ca71c86a48e74239335f2b79fa8c3414f96b81dfe94e",
+          "sha256": "413affdb7ec6aeb03f11e262f3baa3c1f6e1f82684eb60666ee98e1a1b19097a",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "bfd732ec4fa3ea6868b4ca71c86a48e74239335f2b79fa8c3414f96b81dfe94e",
+          "sha256": "413affdb7ec6aeb03f11e262f3baa3c1f6e1f82684eb60666ee98e1a1b19097a",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "f855e78c00f696264a32b518e8f13c465dd83612dd0b51a0a2a06798725694f1",
+          "sha256": "b9be15dd9dbbedd914f428ea4095b31ff736941cb45ba46c0999bc9a512d6574",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "f855e78c00f696264a32b518e8f13c465dd83612dd0b51a0a2a06798725694f1",
+          "sha256": "b9be15dd9dbbedd914f428ea4095b31ff736941cb45ba46c0999bc9a512d6574",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "f855e78c00f696264a32b518e8f13c465dd83612dd0b51a0a2a06798725694f1",
+          "sha256": "b9be15dd9dbbedd914f428ea4095b31ff736941cb45ba46c0999bc9a512d6574",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "bfd732ec4fa3ea6868b4ca71c86a48e74239335f2b79fa8c3414f96b81dfe94e",
+          "sha256": "413affdb7ec6aeb03f11e262f3baa3c1f6e1f82684eb60666ee98e1a1b19097a",
           "locator": "v8.small_va"
         },
         {
@@ -394,12 +394,12 @@
       "evidence_refs": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "26156e8a04ee7aab0496209a4bf15f9d49436a23587161fbbddff2009b976d4b",
+          "sha256": "58b93844abba4104771fc47cf616b044dc5392728f5ab5a8b49e28c6f1d3225c",
           "locator": "REGION_SLOTS/RECEIPTS/MAX_PAGES/VmLimits"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "f855e78c00f696264a32b518e8f13c465dd83612dd0b51a0a2a06798725694f1",
+          "sha256": "b9be15dd9dbbedd914f428ea4095b31ff736941cb45ba46c0999bc9a512d6574",
           "locator": "current_backend"
         },
         {
@@ -449,7 +449,7 @@
       "evidence_refs": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "26156e8a04ee7aab0496209a4bf15f9d49436a23587161fbbddff2009b976d4b",
+          "sha256": "58b93844abba4104771fc47cf616b044dc5392728f5ab5a8b49e28c6f1d3225c",
           "locator": "VmLimits/TableBudget"
         },
         {
@@ -467,7 +467,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "f855e78c00f696264a32b518e8f13c465dd83612dd0b51a0a2a06798725694f1",
+          "sha256": "b9be15dd9dbbedd914f428ea4095b31ff736941cb45ba46c0999bc9a512d6574",
           "locator": "current_backend"
         },
         {
@@ -598,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "bfd732ec4fa3ea6868b4ca71c86a48e74239335f2b79fa8c3414f96b81dfe94e",
+          "sha256": "413affdb7ec6aeb03f11e262f3baa3c1f6e1f82684eb60666ee98e1a1b19097a",
           "locator": "dependencies"
         },
         {
@@ -625,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "f855e78c00f696264a32b518e8f13c465dd83612dd0b51a0a2a06798725694f1",
+          "sha256": "b9be15dd9dbbedd914f428ea4095b31ff736941cb45ba46c0999bc9a512d6574",
           "locator": "reference_backend"
         },
         {
@@ -657,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "f855e78c00f696264a32b518e8f13c465dd83612dd0b51a0a2a06798725694f1",
+          "sha256": "b9be15dd9dbbedd914f428ea4095b31ff736941cb45ba46c0999bc9a512d6574",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "bfd732ec4fa3ea6868b4ca71c86a48e74239335f2b79fa8c3414f96b81dfe94e",
+          "sha256": "413affdb7ec6aeb03f11e262f3baa3c1f6e1f82684eb60666ee98e1a1b19097a",
           "locator": "v8.small_va"
         }
       ]
@@ -740,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "bfd732ec4fa3ea6868b4ca71c86a48e74239335f2b79fa8c3414f96b81dfe94e",
+          "sha256": "413affdb7ec6aeb03f11e262f3baa3c1f6e1f82684eb60666ee98e1a1b19097a",
           "locator": "v8"
         },
         {
@@ -890,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "bfd732ec4fa3ea6868b4ca71c86a48e74239335f2b79fa8c3414f96b81dfe94e",
+          "sha256": "413affdb7ec6aeb03f11e262f3baa3c1f6e1f82684eb60666ee98e1a1b19097a",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "f855e78c00f696264a32b518e8f13c465dd83612dd0b51a0a2a06798725694f1",
+          "sha256": "b9be15dd9dbbedd914f428ea4095b31ff736941cb45ba46c0999bc9a512d6574",
           "locator": "reference_backend.notes"
         },
         {
@@ -1213,7 +1213,7 @@
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "26156e8a04ee7aab0496209a4bf15f9d49436a23587161fbbddff2009b976d4b",
+          "sha256": "58b93844abba4104771fc47cf616b044dc5392728f5ab5a8b49e28c6f1d3225c",
           "locator": "RECEIPTS"
         },
         {
@@ -2469,6 +2469,30 @@
         "ports/chromium/upstream.lock.json": {
           "previous_sha256": "12f7235c468deb68bd8ac350c0830a3b10190a4a8672574db6423de89126e697",
           "sha256": "bfd732ec4fa3ea6868b4ca71c86a48e74239335f2b79fa8c3414f96b81dfe94e"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-12",
+      "worktree_base_commit": "fa456db4c6c8daa68adf70406492ec6ac06ea9f0",
+      "reason": "R8 validates complete authenticated leaf images with nonzero responsibility coverage and explicit VM/Tables aperture equality; removes only redundant per-page table walks. Budgets, authority and success predicates stay unchanged.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "26156e8a04ee7aab0496209a4bf15f9d49436a23587161fbbddff2009b976d4b",
+          "sha256": "58b93844abba4104771fc47cf616b044dc5392728f5ab5a8b49e28c6f1d3225c"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": {
+          "previous_sha256": "dc35f28d7abb681d42452349b88e6a9708f5a0c393095d3ad09e5c8553efb766",
+          "sha256": "0ed0f7292acfa346eba031730fccc52052c2c2bc94eba48d801498dcc42a298a"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "f855e78c00f696264a32b518e8f13c465dd83612dd0b51a0a2a06798725694f1",
+          "sha256": "b9be15dd9dbbedd914f428ea4095b31ff736941cb45ba46c0999bc9a512d6574"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "bfd732ec4fa3ea6868b4ca71c86a48e74239335f2b79fa8c3414f96b81dfe94e",
+          "sha256": "413affdb7ec6aeb03f11e262f3baa3c1f6e1f82684eb60666ee98e1a1b19097a"
         }
       },
       "added_source_paths": []
