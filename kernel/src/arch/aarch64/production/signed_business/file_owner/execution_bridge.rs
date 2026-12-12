@@ -668,7 +668,47 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 mail.verifier = None;
                 return Ok(Some(Reply::Open(token)));
             }
-            let _ = drive_read(state, binding, cursor.offset, cursor.len, &mut mail.read_id)?;
+            if drive_read(state, binding, cursor.offset, cursor.len, &mut mail.read_id)?.is_none() {
+                return Ok(None);
+            }
+            // The actual client ACK has retired this READ and advanced SHA.
+            // Enqueue at most one successor before the owner polls its queue,
+            // avoiding an artificial empty-queue sleep after every 256 bytes.
+            // No second receipt can exist: CPU3 has not re-entered its owner.
+            if mail.read_id.is_some() || state.fetching.is_some() {
+                return Err(E_CONFLICT);
+            }
+            if CANCEL.load(Ordering::Acquire) {
+                state
+                    .execution
+                    .cancel(verifier, binding, false)
+                    .map_err(lease_errno)?;
+                mail.verifier = None;
+                return Ok(Some(Reply::Done));
+            }
+            let next = match state.execution.cursor(verifier, binding) {
+                Ok(cursor) => cursor,
+                Err(LeaseError::Denied) => {
+                    state
+                        .execution
+                        .cancel(verifier, binding, false)
+                        .map_err(lease_errno)?;
+                    mail.verifier = None;
+                    return Err(E_AUTH);
+                }
+                Err(error) => return Err(lease_errno(error)),
+            };
+            if next.len == 0 {
+                let token = state
+                    .execution
+                    .finish(verifier, binding)
+                    .map_err(lease_errno)?;
+                let reference = token.reference();
+                ACTIVE[reference.slot()].store(reference.incarnation(), Ordering::Release);
+                mail.verifier = None;
+                return Ok(Some(Reply::Open(token)));
+            }
+            let _ = drive_read(state, binding, next.offset, next.len, &mut mail.read_id)?;
             Ok(None)
         }
         Command::Read(reference, offset, len) => {

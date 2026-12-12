@@ -26,3 +26,21 @@
 成功只接受实现记录中的完整原生判据。`HOST_STRUCTURE`、`CROSS_LINKED_NOT_RUN`、`SIGNED_PACKAGES_MATERIALIZED_NOT_RUN`、内核构建成功、optional FILE 诊断或浏览器旧矩阵的成功都不能替代本次动态 SDK 运行。
 
 后续索引需同时区分输入制备、unsigned/signed 构建、QEMU 是否实际启动、Guest 是否到达动态入口、退出与资源退休、最终 oracle。记录有限 SDK 通过时仍保留 `production_acceptance=false`、`browser_execution=NOT_RUN` 和 `formal_gate_status_changed=false`。
+
+## b05 / d16：120 秒截止时仍在 libc 内容校验
+
+以下两轮均实际完成输入制备、unsigned / signed 构建并启动 Guest，原始结论均为 **FAIL**，错误为 `protected Linux process did not retire before the capture deadline`。沿用各自原定的 120 秒截止；归档与回读没有重跑 Guest，也没有变更原判据。
+
+| 来源提交与实际运行 | 原始 artifact ID | READ / ADMIT / COMPLETE / client ACK 各自计数 | FILE 累计校验字节 | 小捕获与逐项摘要 |
+| --- | --- | ---: | ---: | --- |
+| `b05d626ba0ab33297e6bcd30ad9a40db84366de8` · [run 48917548541](https://github.com/cyllor/CyxiaOS/actions/runs/48917548541) | `16592515971` | 5,107 | 1,307,120 | [捕获包](ci-b05d626b-captures.tar.gz) · [索引](ci-b05d626b-index.json) |
+| `d16ba3c0055aa9176bbaa26290429023993bc3f1` · [run 48918679272](https://github.com/cyllor/CyxiaOS/actions/runs/48918679272) | `16592992118` | 3,719 | 951,792 | [捕获包](ci-d16ba3c0-captures.tar.gz) · [索引](ci-d16ba3c0-index.json) |
+
+两轮动态报告均为 `phase=1`、`verified_mask=file_read_mask=3`，表示主程序和解释器已校验，第三对象 libc 的完整校验尚未完成；`mapped_mask=0`、`first_pc=0`、Linux syscall / fault 计数为零，stdout 为空。这里的“阶段 1”指进行中的动态 phase；原始 `failure_stage=0`，不能改写成 loader 已执行后报错。**SDK 任务尚未进入 EL0，d16 的固定栈复制修复未被这轮 Guest 执行到。** 两轮也未达到退休：动态观察仍为 3 个 FD、2 个已验证 lease、1 个 pending；FILE 观察为 3 个 pin，包含正在校验的对象。
+
+FILE 字段是可能跨回合的非权威快照，计数及累计字节仅说明所捕获的实际进度，不替代签名授权、成功执行或回收凭证。两轮最后 FILE error 为零、未捕获 terminal CPU 终结记录，不据此宣称全程没有预算峰值。b05 的基础来源修复及 d16 的 Foundation 成功均不提升这些动态 SDK 失败结果。
+
+每个新捕获包包含与 `ci-89c04827-captures.tar.gz` 同范围的 26 份原始小文件：报告与诊断、UART / QMP、运行摘要、源清单、真实 lifecycle 消息及 QEMU 来源和补丁。所有归档成员逐字节匹配各自原始 ZIP；现有的 23 份本地提取文件也与 ZIP 一致。另核对了原摘要中的 run / source-manifest SHA，以及三份 raw 报告与原 `run.json` 的解码一致性。该核对仅是证据完整性检查。索引保留提交、tree、run / job、artifact、原始 ZIP / 内核 / 捕获包及逐文件 SHA-256。大体积磁盘、内核和 QEMU 二进制继续保留在原始 GitHub artifact，本目录未复制这些大文件；全部旧证据保持原样。
+
+
+[本地 R5/R6 捕获包](local-r5-r6-captures.tar.gz) 与[索引](local-r5-r6-index.json)保留两次启动阶段 FAIL，以及对应的原始观察和构建回执。两次均未初始化动态入口；R6 来自 d16 基线加格式化前的预取候选，索引只记录实际已有的源码摘要，不伪造完整源码快照，也不重标为后续提交。原 ELF 及大输入未收入小捕获包。

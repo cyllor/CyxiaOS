@@ -2,7 +2,7 @@
 
 日期：2026-12-12。实现起点：`c9c4dc82ea1c59527984c9a350dd67e6546ec6da`，分支 `work/v0303-content-shell-milestone-20261212`。本次新增实现尚未由该起点提交的既有 CI 覆盖。
 
-**当前状态：IMPLEMENTED_CANDIDATE；原生动态执行尚未通过。** 最新独立 CI `89c04827` 已完成三个真实 ELF 的内容校验、主程序及解释器 48 页装载，在 stage 6 初始栈复制时返回 EFAULT，随后实际回收全部 VM、FILE、FD 和 pending 责任；尚未进入 `ld.so` 或 C `main`。固定栈路由修复已有 AArch64 构建及定向 host 回归，待独立原生验证。此前本地 R1–R5 的启动或派发失败继续保留各自身份，不用后续结果覆盖。本记录不会将宿主测试、成功构建或旧 native-owner 用例移作本用例的 Guest PASS。
+**当前状态：IMPLEMENTED_CANDIDATE；原生动态执行尚未通过。** 独立 CI `89c04827` 已完成三个真实 ELF 的内容校验、主程序及解释器 48 页装载，在 stage 6 初始栈复制时返回 EFAULT，随后实际回收全部 VM、FILE、FD 和 pending 责任；尚未进入 `ld.so` 或 C `main`。后续 `b05d626b` 与 `d16ba3c0` 两轮实际运行均在原定 120 秒截止时仍校验 libc，未进入 EL0；`d16ba3c0` 的 Foundation 三个 job 全部通过，但该轮 Guest 未执行到固定栈修复。当前候选针对已测得的 FILE 吞吐限制，新增私有两页预取与真实 ACK 后的单次续发，已有 AArch64 签名构建及定向 host 回归，待原生验证。此前失败继续保留各自身份，不用后续结果覆盖。本记录不会将宿主测试、成功构建或旧 native-owner 用例移作本用例的 Guest PASS。
 
 目标是让固定的真实 AArch64 C ELF 经批准的原始 `ld.so` 加载真实 `libc.so.6`，进入 `main`，产生精确 stdout，以 0 退出，并完成 VM、FILE 和调度上下文退休。本用例仅覆盖这个有限闭包；不构成 `content_shell`、Chromium、V8 JIT、浏览器 B2/B3、生产 BrowserProfile 或独立 TLS 测试通过。C 源码声明了一个 `_Thread_local` 值，但没有独立的 TLS 初始化、隔离、多线程或动态模块断言。
 
@@ -224,3 +224,23 @@ cargo run --locked --offline -p cyxia-posix --example check_async_runtime \
 首轮 CI 还暴露原流程耗时：动态失败时 finished_ns 为 111,123,011,168；CPU0 的 519 次 FILE runtime 窗口实际 CPU 总计 719,256,847 ns。每 100 ms 窗口仅完成一个冷页获取，单次平均约 1.386 ms CPU，形成明显空等。尚未执行的 libc 文件装载至少涉及 6,657 个 256 B 请求及约 415 个冷页。后续性能优化须保留同一 8 ms Recovery、2 ms Coordination、120 s 总期限、真实 FILE 回执和完整身份检查；本记录不把这个趋势推算当作尚未发生的超时。
 
 原始独立 CI 报告、UART/QMP 和身份清单保存于 `ci-89c04827-captures.tar.gz`，逐项摘要见 `ci-89c04827-index.json`；它们继续绑定原提交和失败结果。
+
+
+### 后续 CI：确认完整对象校验的吞吐限制
+
+[b05d626b 的动态 SDK 运行 48917548541](https://github.com/cyllor/CyxiaOS/actions/runs/48917548541) 和 [d16ba3c0 的动态 SDK 运行 48918679272](https://github.com/cyllor/CyxiaOS/actions/runs/48918679272) 均真实启动 Guest，在原定 120 秒截止时未完成。两者 dynamic phase 均为 1，verified/read mask 为 3，mapped mask、first PC、Linux syscall/fault 和 stdout 均为零；主程序和解释器已经验证，第三对象 libc 仍在进行完整 SHA 校验。b05 的真实 READ/ADMIT/COMPLETE/client ACK 均为 5,107、verified bytes 为 1,307,120；d16 分别为 3,719 与 951,792。两者 FILE pins 均为 3、最后 FILE error 为零，未捕获到 PANIC_STOP 或 terminal owner。这些快照不能证明全程无预算峰值，也不能归因于尚未开始的 ld.so syscall、映射或 TLS。
+
+[d16 的 Foundation 运行 48918679414](https://github.com/cyllor/CyxiaOS/actions/runs/48918679414) 的 native-window、native-build 和 source-and-host 全部成功，真实 CI 已确认前述 B0 SHA 闭包恢复。动态 SDK 的 FAIL 独立保留；基础回归成功不提升其执行状态。
+
+### FILE 吞吐候选：两页预取与 ACK 后单次续发
+
+仅在 `v0303-dynamic-runtime-trial` 的私有冻结执行视图中，CPU0 可在同一个 Recovery writer 下获取相邻两页。每页仍执行原 `fetch(Page)` 的 FileVersion 核对和 I/O checkpoint；count、整数溢出及 EOF 在读取前与发布前均受约束。第一页面继续使用原 Command 的 4 KiB buffer，第二页面使用单独 4 KiB 静态 staging，不在 owner 栈上传递 8 KiB 返回值。CPU0 对整个命令成功后才发布 DONE，CPU3 匹配版本和 source 后直接复制到原有两页 cache，完整复制后才发布 cache metadata。跨页 READ 已经需要的缓存页不能被预取换出。`Unknown` 保留整个 command、DONE 和 staging，通用取消或遗弃消费路径也不能释放这份未决责任。
+
+预取不签发 FILE 完成回执，也不推进对象 SHA。每个最多 256 B 的 READ 仍分别经过原 READ、ADMIT、COMPLETE、work ACK 与 client ACK。`Command::Open` 在真实 client ACK 已清理当前 read ID 并推进真实 SHA cursor 后，可在同一回合提交至多一个后继 READ；它重新检查 CANCEL、调用者及 cursor，且不会循环消费尚未产生的第二份回执。最后一个 ACK 仍由真实 digest 验证形成 token。此调整消除每 256 B 后人为清空 owner 队列造成的休眠。
+
+两页 cache 回归的 16 项和 Open 续执行回归的 9 项均执行生产 Rust 代码；存储介质与 owner 调度使用明示 host seam。旧路径在同一吞吐断言中需要 2 次冷页工作回合，新路径只需 1 次；旧 Open 路径 ACK 后计数停在 `[1,1,1,1]`，新路径为 `[2,1,1,1]`，且连续 16 块仍必须完成 16 次真实协议生命周期。这些结果证明有界行为与原回执约束，不是 Guest 速度或 `main` 已执行的证据。
+
+本地 R6 签名 AArch64 release 构建完成，ELF SHA-256 为 `23435d14f1ae57c785603efa9eb634c61a83d8e4e3c5e3657324222c7202a392`。实际 ELF `V0303_KERNEL_METADATA_REPORT` 为 490,197 / 524,288 B，包含新增 staging 的完整 4,096 B；原 ReadState 16 KiB 限制继续成立。它来自 d16 基线加本段候选的未提交工作树，不能重标为后续提交的原生证据。原 8 ms Recovery、2 ms Coordination、120 s 总期限及严格 stdout / 退出 / 回收判据保持不变。
+
+
+R6 实际 QEMU 结果仍为 FAIL：启动 FILE journal 路径出现 `SECURE_DEGRADED`，Recovery resident 实际 27,893,864 ns 超过原 8,000,000 ns。动态报告和 FILE custody 均未初始化。原始 block 观察停在 `drain_before / capacity_matched_before_atomic_queue_drain`，前一 checkpoint 后工作 1,310 ns，callback 区间 26,313,176 ns；这一观察不能独立确定峰值发生于哪一个具体硬件或模拟器操作。该样本未执行新的动态预取或后继 READ 路径，故不能据此评价它们的原生吞吐效果。定向格式化后再次执行 cache / Open / stack 的 30 项实际源码 Rust 断言、独立 CI driver 的 6 项拒绝测试和 74 项来源/B0/布局回归均通过，仍待独立 CI 建立执行证据。

@@ -1,7 +1,14 @@
 #![allow(dead_code)]
+extern crate self as cyxia_arch_aarch64;
+pub mod cpu {
+ use std::cell::Cell;
+ thread_local! {static SLOT:Cell<usize>=const{Cell::new(3)};}
+ pub fn registered_slot()->Option<usize>{Some(SLOT.with(Cell::get))}
+ pub fn set(value:usize){SLOT.with(|slot|slot.set(value));}
+}
 mod owner { mod client {
 use sha2::{Digest,Sha256};
-use std::cell::RefCell;
+use std::cell::{Cell,RefCell};
 // ACTUAL_LEASE
 use execution_lease::{Binding,Leases,LeaseError,TrustedObject,VerificationToken};
 const BLOCK:usize=4096;const CACHE_PAGES:usize=2;const NO_PAGE:u32=u32::MAX;
@@ -9,10 +16,12 @@ const READ_BYTES:usize=256;const REQUEST_HEADER:usize=32;const IO_PREFIX:usize=4
 const REPLY_HEADER:usize=128;const REQUEST_MAGIC:u32=0x43594651;const REQUEST_VERSION:u16=4;
 const READ:u16=3;const FILE_READ:u64=1<<8;
 const EAGAIN:i64=-13;const E_STALE:i64=-4;const E_CONFLICT:i64=-5;const E_FORMAT:i64=-2;const E_AUTH:i64=-1;
-#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SecurityError {Stale,Unknown,Busy,Invalid}
+const CPU:usize=3;
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SecurityError {Stale,Unknown,Busy,Invalid,Conflict}
 fn errno(e:SecurityError)->i64 {match e {SecurityError::Stale=>E_STALE,SecurityError::Invalid=>E_FORMAT,_=>EAGAIN}}
 fn word(b:&[u8],at:usize)->u64 {u64::from_le_bytes(b[at..at+8].try_into().unwrap())}
-fn live_epoch()->u64 {9}
+thread_local! {static LIVE_EPOCH:Cell<u64>=const{Cell::new(9)};}
+fn live_epoch()->u64 {LIVE_EPOCH.with(Cell::get)}
 #[derive(Clone,Copy)] struct Identity {id:u64,generation:u64}
 #[derive(Clone,Copy)] struct StoppedStack {actor:Identity,root:u64,asid:u8}
 struct Grant {writable:bool,directory:bool,principal:Identity,fs_uuid:[u8;16]}
@@ -30,28 +39,82 @@ struct ReadState {
  view:ReadView,execution:Leases,fetching:Option<Fetch>,volatile_hi:u64,job:Option<Job>,work_credit:bool,
  owner_counts:[usize;4],
 }
-struct Backend {data:Vec<u8>,version:FileVersion,request:Option<(FileVersion,Fetch)>,ready:Option<Result<[u8;BLOCK],SecurityError>>,sent:Vec<Fetch>}
+struct Backend {data:Vec<u8>,version:FileVersion,sent:Vec<Fetch>,turns:usize,
+ operations:usize,fault:Option<(usize,SecurityError)>,version_change:Option<usize>,
+ checkpoints:Vec<(usize,&'static str)>,versions:Vec<FileVersion>,pages:Vec<u32>}
 thread_local! {static BACKEND:RefCell<Option<Backend>>=const {RefCell::new(None)};}
 mod durable {
  use super::*;
+ use core::{mem::MaybeUninit,ptr::addr_of_mut,sync::atomic::{AtomicBool,AtomicU8,Ordering}};
+ type Error=SecurityError;
  pub enum Command {Fetch{version:FileVersion,source:Fetch,bytes:[u8;BLOCK]}}
- pub fn reset(data:Vec<u8>,version:FileVersion) {BACKEND.with(|s|*s.borrow_mut()=Some(Backend{data,version,request:None,ready:None,sent:Vec::new()}));}
+ pub enum ResultBody {Fetched,Synced{}}
+ const IDLE:u8=0;const QUEUED:u8=1;const DONE:u8=2;
+ static PHASE:AtomicU8=AtomicU8::new(IDLE);static FENCED:AtomicBool=AtomicBool::new(false);
+ static mut COMMAND:MaybeUninit<Command>=MaybeUninit::uninit();
+ static mut RESULT:MaybeUninit<Result<ResultBody,Error>>=MaybeUninit::uninit();
+ static mut EXECUTION_ADJACENT_PAGE:[u8;BLOCK]=[0;BLOCK];
+ pub fn reset(data:Vec<u8>,version:FileVersion) {
+  crate::cpu::set(CPU);PHASE.store(IDLE,Ordering::Release);FENCED.store(false,Ordering::Release);
+  unsafe{(*addr_of_mut!(EXECUTION_ADJACENT_PAGE)).fill(0xa5);}
+  BACKEND.with(|s|*s.borrow_mut()=Some(Backend{data,version,sent:Vec::new(),turns:0,operations:0,
+    fault:None,version_change:None,checkpoints:Vec::new(),versions:Vec::new(),pages:Vec::new()}));
+ }
  pub fn send(command:Command)->Result<(),SecurityError> {
-  BACKEND.with(|s|{let mut s=s.borrow_mut();let s=s.as_mut().unwrap();
-   if s.request.is_some()||s.ready.is_some(){return Err(SecurityError::Busy);}
-   let Command::Fetch{version,source,..}=command;s.request=Some((version,source));s.sent.push(source);Ok(())})
+  let Command::Fetch{source,..}=command;
+  send_actual(command)?;
+  BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().sent.push(source));Ok(())
  }
+ pub fn fail_operation(operation:usize,error:Error){BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().fault=Some((operation,error)));}
+ pub fn change_version_at(operation:usize){BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().version_change=Some(operation));}
  pub fn complete(error:Option<SecurityError>) {
-  BACKEND.with(|s|{let mut s=s.borrow_mut();let s=s.as_mut().unwrap();
-   let Some((version,source))=s.request.take() else{return};
-   s.ready=Some(if let Some(error)=error {Err(error)} else if version!=s.version {Err(SecurityError::Stale)} else {
-    let (offset,len)=match source {Fetch::Page(page)=>(page as usize*BLOCK,BLOCK),Fetch::Range{offset,len}=>(offset as usize,len)};
-    let mut bytes=[0;BLOCK];let count=s.data.len().saturating_sub(offset).min(len);
-    if count!=0 {bytes[..count].copy_from_slice(&s.data[offset..offset+count]);}Ok(bytes)});})
+  if PHASE.load(Ordering::Acquire)!=QUEUED{return;}
+  crate::cpu::set(0);
+  let turn=BACKEND.with(|s|{let mut s=s.borrow_mut();let s=s.as_mut().unwrap();s.turns+=1;s.operations=0;s.turns});
+  let mut io=MemoryIo{turn};let writer=&mut RedoWriter{io:&mut io};
+  let command=unsafe{(*addr_of_mut!(COMMAND)).assume_init_mut()};
+  let result=if let Some(error)=error {Err(error)} else {
+   let result:Result<Option<ResultBody>,Error>=match command {
+    // ACTUAL_FETCH_DISPATCH
+   };
+   result.and_then(|body|body.ok_or(Error::Busy))
+  };
+  unsafe{(*addr_of_mut!(RESULT)).write(result);}
+  PHASE.store(DONE,Ordering::Release);crate::cpu::set(CPU);
  }
- pub fn receive_fetch()->Option<Result<[u8;BLOCK],SecurityError>> {BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().ready.take())}
- pub fn receive()->Option<Result<(),SecurityError>> {receive_fetch().map(|r|r.map(|_|()))}
  pub fn sent()->Vec<Fetch> {BACKEND.with(|s|s.borrow().as_ref().unwrap().sent.clone())}
+ pub fn checkpoints()->Vec<(usize,&'static str)>{BACKEND.with(|s|s.borrow().as_ref().unwrap().checkpoints.clone())}
+ pub fn versions()->Vec<FileVersion>{BACKEND.with(|s|s.borrow().as_ref().unwrap().versions.clone())}
+ pub fn pages()->Vec<u32>{BACKEND.with(|s|s.borrow().as_ref().unwrap().pages.clone())}
+ pub fn adjacent_untouched()->bool{unsafe{(&*addr_of_mut!(EXECUTION_ADJACENT_PAGE)).iter().all(|&byte|byte==0xa5)}}
+ trait EpochBlockIo {fn checkpoint(&mut self,operation:&'static str)->Result<(),Error>;}
+ struct MemoryIo {turn:usize}
+ impl EpochBlockIo for MemoryIo {
+  fn checkpoint(&mut self,operation:&'static str)->Result<(),Error>{
+   BACKEND.with(|s|{let mut s=s.borrow_mut();let s=s.as_mut().unwrap();s.operations+=1;
+    s.checkpoints.push((self.turn,operation));
+    if s.version_change==Some(s.operations){s.version.generation+=1;}
+    if let Some((at,error))=s.fault {if at==s.operations{return Err(error);}}Ok(())})
+  }
+ }
+ struct RedoWriter<'a,I:EpochBlockIo>{io:&'a mut I}
+ struct Inode{size:u64}
+ // Explicit media seam: the production fetch calls this for every page,
+ // with the exact same expected version. The block/codec validator itself
+ // is outside this cache test; its read and checkpoint boundary is retained.
+ fn read_inode<I:EpochBlockIo>(writer:&mut RedoWriter<'_,I>,expected:FileVersion,
+     _:Option<(u64,u64)>,_:&mut[u8;BLOCK])->Result<Inode,Error>{
+  writer.io.checkpoint("inode")?;
+  BACKEND.with(|s|{let mut s=s.borrow_mut();let s=s.as_mut().unwrap();s.versions.push(expected);
+   if expected!=s.version{return Err(Error::Stale);}Ok(Inode{size:s.version.size})})
+ }
+ fn read_data<I:EpochBlockIo>(writer:&mut RedoWriter<'_,I>,_:&Inode,logical:u32,bytes:&mut[u8;BLOCK])->Result<(),Error>{
+  writer.io.checkpoint("data")?;
+  BACKEND.with(|s|{let mut s=s.borrow_mut();let s=s.as_mut().unwrap();s.pages.push(logical);
+   let offset=logical as usize*BLOCK;let count=s.data.len().saturating_sub(offset).min(BLOCK);
+   bytes.fill(0xaa);bytes[..count].copy_from_slice(&s.data[offset..offset+count]);});Ok(())
+ }
+ // ACTUAL_DURABLE
 }
 impl ReadState {
  // Explicit owner seam: cache success still has to create a READ job. No
@@ -83,6 +146,7 @@ impl ReadState {
 // ACTUAL_CACHE_BRIDGE
 fn data()->Vec<u8> {(0..6*BLOCK+17).map(|i|((i*37+i/BLOCK*11)%251) as u8).collect()}
 fn fixture(object_offset:usize,object_bytes:usize)->(ReadState,Binding,VerificationToken,Vec<u8>) {
+ LIVE_EPOCH.with(|epoch|epoch.set(9));
  let data=data();let version=FileVersion{inode:1,generation:3,size:data.len() as u64,write_seq:2};
  durable::reset(data.clone(),version);
  let mut page=[0;BLOCK];page.copy_from_slice(&data[..BLOCK]);
@@ -115,15 +179,28 @@ fn read(state:&mut ReadState,binding:Binding,offset:usize,len:usize)->Vec<u8> {
  for offset in (BLOCK..2*BLOCK).step_by(READ_BYTES) {
   assert_eq!(read(&mut state,binding,offset,READ_BYTES),data[offset..offset+READ_BYTES]);
  }
- assert_eq!(durable::sent(),vec![Fetch::Page(1)],"sequential 256-byte READs repeatedly fetched the same page");
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:2}],"sequential 256-byte READs repeatedly fetched the same page");
  assert_eq!(state.owner_counts,[16;4],"a cached page bypassed real READ job custody");
  assert_eq!(state.execution.cursor(&verifier,binding).unwrap().len,0);
+ assert!(state.execution.finish(&verifier,binding).is_ok());
+}
+#[test] fn thirty_two_read_jobs_share_one_adjacent_page_turn() {
+ let (mut state,binding,verifier,data)=fixture(BLOCK,2*BLOCK);
+ for offset in (BLOCK..3*BLOCK).step_by(READ_BYTES) {
+  assert_eq!(read(&mut state,binding,offset,READ_BYTES),data[offset..offset+READ_BYTES]);
+ }
+ assert_eq!(durable::sent().len(),1,"two adjacent cold pages used two separately scheduled durable turns");
+ assert_eq!(durable::pages(),vec![1,2]);
+ assert_eq!(durable::versions(),vec![state.view.committed;2]);
+ assert_eq!(durable::checkpoints(),vec![(1,"inode"),(1,"data"),(1,"inode"),(1,"data")],
+    "both original page fetches must retain their I/O checkpoints in one writer turn");
+ assert_eq!(state.owner_counts,[32;4]);
  assert!(state.execution.finish(&verifier,binding).is_ok());
 }
 #[test] fn cross_page_read_keeps_both_needed_pages_until_one_read_job() {
  let offset=2*BLOCK-128;let (mut state,binding,_,data)=fixture(offset,256);
  assert_eq!(read(&mut state,binding,offset,256),data[offset..offset+256]);
- assert_eq!(durable::sent(),vec![Fetch::Page(1),Fetch::Page(2)]);
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:2}]);
  assert!(state.view.cached(1).is_some()&&state.view.cached(2).is_some());assert_eq!(state.owner_counts,[1;4]);
 }
 #[test] fn two_slots_keep_recent_pages_and_replacement_returns_correct_bytes() {
@@ -131,23 +208,25 @@ fn read(state:&mut ReadState,binding:Binding,offset:usize,len:usize)->Vec<u8> {
  for page in [1,2,3,2,3,1] {
   assert_eq!(read(&mut state,binding,page*BLOCK+31,128),data[page*BLOCK+31..page*BLOCK+159]);
  }
- assert_eq!(durable::sent(),vec![Fetch::Page(1),Fetch::Page(2),Fetch::Page(3),Fetch::Page(1)]);
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:2},Fetch::ExecutionPages{first:3,count:2},
+    Fetch::ExecutionPages{first:2,count:1},Fetch::ExecutionPages{first:1,count:1}]);
  assert_eq!(state.owner_counts,[6;4]);
 }
 #[test] fn eof_tail_is_bounded_and_uncached_tail_bytes_are_zero() {
  let (mut state,binding,_,data)=fixture(6*BLOCK,17);
  assert_eq!(read(&mut state,binding,6*BLOCK,17),data[6*BLOCK..]);
- assert_eq!(durable::sent(),vec![Fetch::Page(6)]);
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:6,count:1}]);
+ assert_eq!(durable::pages(),vec![6]);assert!(durable::adjacent_untouched());
  let at=state.view.cached(6).unwrap();assert!(state.view.cache[at].bytes[17..].iter().all(|b|*b==0));
 }
 #[test] fn pending_fetch_has_no_cache_publication_or_owner_job() {
  let (mut state,binding,verifier,_)=fixture(BLOCK,256);let mut id=None;
  for _ in 0..4 {
   assert!(matches!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Ok(None)|Err(EAGAIN)));
-  assert_eq!(state.fetching,Some(Fetch::Page(1)));assert!(state.view.cached(1).is_none());
+  assert_eq!(state.fetching,Some(Fetch::ExecutionPages{first:1,count:2}));assert!(state.view.cached(1).is_none());
   assert!(id.is_none()&&state.job.is_none());assert_eq!(state.owner_counts,[0;4]);
  }
- assert_eq!(durable::sent(),vec![Fetch::Page(1)]);
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:2}]);
  assert_eq!(state.execution.cancel(&verifier,binding,state.fetching.is_some()),Err(LeaseError::Pending));
  assert!(!state.execution.mutation_allowed(binding.inode,binding.inode_generation));
 }
@@ -162,12 +241,76 @@ fn read(state:&mut ReadState,binding:Binding,offset:usize,len:usize)->Vec<u8> {
  let _=drive_read(&mut state,binding,BLOCK as u64,256,&mut id);durable::complete(Some(SecurityError::Unknown));
  for _ in 0..4 {
   assert!(matches!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Ok(None)|Err(EAGAIN)));
-  assert_eq!(state.fetching,Some(Fetch::Page(1)),"UNKNOWN fetch responsibility was discarded");
+  assert_eq!(state.fetching,Some(Fetch::ExecutionPages{first:1,count:2}),"UNKNOWN fetch responsibility was discarded");
   assert!(state.view.cached(1).is_none()&&state.job.is_none());
  }
- assert_eq!(durable::sent(),vec![Fetch::Page(1)]);assert_eq!(state.owner_counts,[0;4]);
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:2}]);assert_eq!(state.owner_counts,[0;4]);
  assert_eq!(state.execution.cancel(&verifier,binding,state.fetching.is_some()),Err(LeaseError::Pending));
  assert!(!state.execution.mutation_allowed(binding.inode,binding.inode_generation));
+}
+#[test] fn cross_page_miss_preserves_its_already_cached_first_page() {
+ let offset=BLOCK-128;let(mut state,binding,_,data)=fixture(offset,256);
+ assert_eq!(read(&mut state,binding,offset,256),data[offset..offset+256]);
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:1}]);
+ assert_eq!(durable::pages(),vec![1]);assert!(durable::adjacent_untouched());
+ assert!(state.view.cached(0).is_some()&&state.view.cached(1).is_some()&&state.view.cached(2).is_none());
+}
+#[test] fn second_page_error_publishes_neither_page_nor_owner_job() {
+ let(mut state,binding,verifier,_)=fixture(BLOCK,2*BLOCK);let mut id=None;
+ let original=state.view.cache;
+ let _=drive_read(&mut state,binding,BLOCK as u64,256,&mut id);
+ durable::fail_operation(4,SecurityError::Stale);durable::complete(None);
+ assert_eq!(durable::pages(),vec![1]);assert_eq!(durable::versions(),vec![state.view.committed;2]);
+ assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(E_STALE));
+ assert_eq!(state.view.cache,original);assert!(state.fetching.is_none()&&state.job.is_none()&&id.is_none());
+ assert_eq!(state.owner_counts,[0;4]);assert!(state.execution.cancel(&verifier,binding,false).is_ok());
+}
+#[test] fn second_page_rechecks_the_same_file_version_before_its_data_read() {
+ let(mut state,binding,_,_)=fixture(BLOCK,2*BLOCK);let mut id=None;let original=state.view.cache;
+ let _=drive_read(&mut state,binding,BLOCK as u64,256,&mut id);
+ durable::change_version_at(3);durable::complete(None);
+ assert_eq!(durable::versions(),vec![state.view.committed;2]);assert_eq!(durable::pages(),vec![1]);
+ assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(E_STALE));
+ assert_eq!(state.view.cache,original);assert!(state.job.is_none());assert_eq!(state.owner_counts,[0;4]);
+}
+#[test] fn pending_result_cannot_install_into_changed_epoch_acl_or_version() {
+ for changed in 0..4 {
+  let(mut state,binding,verifier,_)=fixture(BLOCK,2*BLOCK);let mut id=None;let original=state.view.cache;
+  let _=drive_read(&mut state,binding,BLOCK as u64,256,&mut id);durable::complete(None);
+  match changed {0=>LIVE_EPOCH.with(|epoch|epoch.set(10)),1=>state.view.acl_generation+=1,
+   2=>state.view.committed.generation+=1,_=>{state.view.committed.write_seq+=1;state.view.write_seq+=1;}}
+  assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(E_STALE));
+  assert_eq!(state.view.cache,original);assert!(state.fetching.is_some()&&!durable::available());
+  assert_eq!(state.owner_counts,[0;4]);
+  assert_eq!(state.execution.cancel(&verifier,binding,state.fetching.is_some()),Err(LeaseError::Pending));
+ }
+}
+#[test] fn second_page_unknown_retains_mailbox_pin_and_all_cleanup_paths() {
+ let(mut state,binding,verifier,_)=fixture(BLOCK,2*BLOCK);let mut id=None;
+ let original=state.view.cache;
+ let _=drive_read(&mut state,binding,BLOCK as u64,256,&mut id);
+ durable::fail_operation(4,SecurityError::Unknown);durable::complete(None);
+ assert_eq!(durable::pages(),vec![1]);
+ for _ in 0..4 {
+  assert!(matches!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Ok(None)|Err(EAGAIN)));
+  assert!(durable::receive().is_none()&&durable::receive_fetch().is_none());
+  assert!(!durable::available());assert_eq!(state.view.cache,original);
+ }
+ crate::cpu::set(0);assert_eq!(durable::retire_before_view_change(),Err(SecurityError::Unknown));crate::cpu::set(CPU);
+ assert_eq!(durable::send(durable::Command::Fetch{version:state.view.committed,source:Fetch::Page(3),bytes:[0;BLOCK]}),Err(SecurityError::Busy));
+ assert_eq!(durable::sent().len(),1);assert_eq!(state.owner_counts,[0;4]);
+ assert_eq!(state.execution.cancel(&verifier,binding,state.fetching.is_some()),Err(LeaseError::Pending));
+ assert!(!state.execution.mutation_allowed(binding.inode,binding.inode_generation));
+}
+#[test] fn invalid_internal_page_spans_refuse_before_media_or_copyout() {
+ for (first,count) in [(0,0),(0,3),(u32::MAX,2),(6,2),(7,1)] {
+  let(state,_,_,_)=fixture(BLOCK,256);let version=state.view.committed;
+  let source=Fetch::ExecutionPages{first,count};
+  durable::send(durable::Command::Fetch{version,source,bytes:[0;BLOCK]}).unwrap();durable::complete(None);
+  let mut copied=false;
+  assert_eq!(durable::receive_execution_pages(version,source,|_,_|copied=true),Some(Err(SecurityError::Invalid)));
+  assert!(!copied&&durable::checkpoints().is_empty()&&durable::pages().is_empty());
+ }
 }
 #[test] fn trusted_cache_route_requires_readonly_manifest_and_current_frozen_binding() {
  for bad in 0..9 {

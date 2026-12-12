@@ -1,8 +1,9 @@
-"""Run the actual FILE bridge/cache continuation with explicit I/O/owner seams.
+"""Run actual FILE cache, durable dispatch/custody, and bridge continuations.
 
 The unchanged native admission/COMPLETE path has its own guest evidence. These
-tests execute its real bridge caller, real cache methods, and real lease state
-machine; the seams supply storage completions and the owner's reply lifecycle.
+tests execute the real CPU0 fetch dispatch and page fetch loops as well as the
+CPU3 result consumer, cache methods, bridge, and lease state machine. Storage
+inode/page reads and the owner's reply lifecycle remain explicit host seams.
 """
 import json
 import os
@@ -42,6 +43,21 @@ def actual_sources():
     return "\n".join(types) + view + state + rust_item(bridge, "fn drive_read(")
 
 
+def durable_sources():
+    durable = (OWNER / "durable.rs").read_text()
+    methods = ["pub(super) fn available(", "pub(super) fn is_fenced(",
+        "pub(super) fn retire_before_view_change(", "pub(super) fn send(",
+        "pub(super) fn receive(", "pub(super) fn receive_fetch(",
+        "pub(super) fn receive_execution_pages(", "fn with_result<T>(",
+        "fn fetch_command<I:", "fn execution_page_span(", "fn fetch_execution_pages<I:", "fn fetch<I:"]
+    bodies = "\n".join(rust_item(durable, name) for name in methods)
+    bodies = bodies.replace("pub(super) fn send(", "fn send_actual(")
+    turn = rust_item(durable, "pub(in super::super::super) fn turn(")
+    start = turn.index("Command::Fetch {")
+    end = turn.index("Command::Allocate {", start)
+    return bodies, turn[start:end]
+
+
 class FileExecutionCacheTests(unittest.TestCase):
     def test_real_cache_and_bridge_continuations(self):
         cargo = os.environ.get("CARGO") or shutil.which("cargo") or "cargo"
@@ -60,9 +76,12 @@ class FileExecutionCacheTests(unittest.TestCase):
             module = directory / "execution_lease.rs"
             module.write_text((OWNER / "execution_lease.rs").read_text())
             source, binary = directory / "cache.rs", directory / "cache"
+            durable, dispatch = durable_sources()
             source.write_text(TEMPLATE.read_text()
                 .replace("// ACTUAL_LEASE", "#[path=" + json.dumps(str(module)) + "] mod execution_lease;")
-                .replace("// ACTUAL_CACHE_BRIDGE", actual_sources()))
+                .replace("// ACTUAL_CACHE_BRIDGE", actual_sources())
+                .replace("// ACTUAL_DURABLE", durable)
+                .replace("// ACTUAL_FETCH_DISPATCH", dispatch))
             deps = libs[0].parent if libs[0].parent.name == "deps" else libs[0].parent / "deps"
             compiled = subprocess.run([rustc, "--edition=2024", "--test", "-O", str(source),
                 "--cfg", 'feature="v0303-dynamic-runtime-trial"',

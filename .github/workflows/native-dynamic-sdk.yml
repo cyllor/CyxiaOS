@@ -61,6 +61,7 @@ jobs:
               tests.host.test_scratch_block_observation.BlockObservationDecodeTests \
               tests.host.test_file_execution_lease \
               tests.host.test_file_execution_cache \
+              tests.host.test_file_execution_open \
               tests.host.test_native_dynamic_stack_copy \
               tests.host.test_signed_recovery_admission \
               tests.host.test_signed_scheduler_settlement \

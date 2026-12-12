@@ -521,7 +521,7 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs",
-        "sha256": "a77aefcea9a4e06fe9e389352a45b0f8eb799af45d9e727120fdfa1467ff75b5",
+        "sha256": "bcc759cab8106bcf14decff96ec6d4f34ef7b119900575437bf9dc605584ccd1",
         "drift_reason": "2026-12-12 content_shell milestone preparation: bind separately prepaid startup checks, delayed FILE grant installation, single-pin root scans and bounded table reclamation. Bind the paged ELF/auxv component as source only; no native FILE consumer, RuntimeBundle installation or browser execution is asserted. Existing budgets, default profiles and acceptance states remain unchanged."
       },
       {

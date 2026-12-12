@@ -263,8 +263,10 @@ static mut EXECUTION_LEASES: MaybeUninit<execution_lease::Leases> = MaybeUninit:
 /// signed-manifest binding embedded in ReadState remain charged to its
 /// existing 16 KiB grant; token values held by Group are in Group's own state.
 #[cfg(feature = "v0303-dynamic-runtime-trial")]
-pub(in super::super) const DYNAMIC_METADATA_BYTES: usize =
-    core::mem::size_of::<MaybeUninit<execution_lease::Leases>>() + execution_bridge::METADATA_BYTES;
+pub(in super::super) const DYNAMIC_METADATA_BYTES: usize = core::mem::size_of::<
+    MaybeUninit<execution_lease::Leases>,
+>() + execution_bridge::METADATA_BYTES
+    + durable::EXECUTION_PREFETCH_BYTES;
 static STAGED: AtomicBool = AtomicBool::new(false);
 // Two resident data pages and bounded custody metadata for this CPU3
 // owner. The CPU0 transaction and recovery workspace keeps its own cap.
@@ -1606,7 +1608,8 @@ impl ReadState {
             if queued == source {
                 let result = durable::receive_fetch().ok_or(EAGAIN)?;
                 #[cfg(feature = "v0303-dynamic-runtime-trial")]
-                if matches!(result, Err(SecurityError::Unknown)) && self.immutable_execution_view() {
+                if matches!(result, Err(SecurityError::Unknown)) && self.immutable_execution_view()
+                {
                     // The CPU0 I/O owner still owes recovery for an unknown
                     // result. Keep this fetch and its execution pin retained;
                     // cancellation must not mistake it for completed work.
@@ -1671,15 +1674,15 @@ impl ReadState {
             && !self.grant.directory
             && self.view.cap == self.cap
             && self.execution_binding(self.cap).is_ok()
-            && !self.execution.mutation_allowed(
-                self.view.committed.inode,
-                self.view.committed.generation,
-            )
+            && !self
+                .execution
+                .mutation_allowed(self.view.committed.inode, self.view.committed.generation)
     }
 
-    /// Fill only the existing two clean slots for a private, frozen runtime
-    /// READ. CPU0 still verifies FileVersion through the ordinary Fetch path;
-    /// each 256-byte request subsequently uses the full FILE owner lifecycle.
+    /// Fill the existing clean slots for a private, frozen runtime READ.
+    /// One queued command may fetch the next adjacent page while CPU0 holds
+    /// the same metered writer. Each 256-byte request still uses the full
+    /// FILE owner lifecycle, and only those acknowledged bytes advance SHA.
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     fn prepare_execution_read(
         &mut self,
@@ -1697,24 +1700,67 @@ impl ReadState {
         let first = u32::try_from(offset / BLOCK as u64).map_err(|_| E_FORMAT)?;
         let last = u32::try_from((end - 1) / BLOCK as u64).map_err(|_| E_FORMAT)?;
         let needed = first..=last;
-        for logical in needed.clone() {
-            if self.view.cached(logical).is_some() {
-                continue;
+        let Some(logical) = needed
+            .clone()
+            .find(|&page| self.view.cached(page).is_none())
+        else {
+            return Ok(());
+        };
+        // Preserve every page needed by this same READ, including a cached
+        // first page when only the second half of a cross-page READ misses.
+        let replaceable = |slot: usize| {
+            let page = &self.view.cache[slot];
+            !page.dirty && !needed.contains(&page.logical)
+        };
+        let preferred = logical as usize % CACHE_PAGES;
+        let slot = (0..CACHE_PAGES)
+            .map(|step| (preferred + step) % CACHE_PAGES)
+            .find(|&slot| replaceable(slot))
+            .ok_or(E_CONFLICT)?;
+        let adjacent = logical.checked_add(1).filter(|&page| {
+            u64::from(page) * (BLOCK as u64) < binding.file_bytes
+                && self.view.cached(page).is_none()
+        });
+        let second = adjacent.and_then(|page| {
+            (0..CACHE_PAGES)
+                .map(|step| (page as usize + step) % CACHE_PAGES)
+                .find(|&other| other != slot && replaceable(other))
+        });
+        let source = Fetch::ExecutionPages {
+            first: logical,
+            count: if second.is_some() { 2 } else { 1 },
+        };
+        if self.fetching != Some(source) {
+            if self.fetching.is_some() {
+                return Err(EAGAIN);
             }
-            // A direct slot preference keeps both sequential pages without
-            // another replacement counter. Never evict a page needed by this
-            // same cross-page READ or an independently owned dirty page.
-            let preferred = logical as usize % CACHE_PAGES;
-            let slot = (0..CACHE_PAGES)
-                .map(|step| (preferred + step) % CACHE_PAGES)
-                .find(|&slot| {
-                    let page = &self.view.cache[slot];
-                    !page.dirty && !needed.contains(&page.logical)
-                })
-                .ok_or(E_CONFLICT)?;
-            let bytes = self.fetch(Fetch::Page(logical))?;
-            self.view.cache[slot] = CachedPage { logical, dirty: false, bytes };
+            durable::send(durable::Command::Fetch {
+                version: self.view.committed,
+                source,
+                bytes: [0; BLOCK],
+            })
+            .map_err(errno)?;
+            self.fetching = Some(source);
+            return Err(EAGAIN);
         }
+        let result =
+            durable::receive_execution_pages(self.view.committed, source, |bytes, extra| {
+                self.view.cache[slot].bytes.copy_from_slice(bytes);
+                if let (Some(other), Some(extra)) = (second, extra) {
+                    self.view.cache[other].bytes.copy_from_slice(extra);
+                }
+                // CPU3 still exclusively owns ReadState. Publish metadata only
+                // after the complete, version-checked command has copied out.
+                self.view.cache[slot].logical = logical;
+                self.view.cache[slot].dirty = false;
+                if let Some(other) = second {
+                    self.view.cache[other].logical = adjacent.unwrap();
+                    self.view.cache[other].dirty = false;
+                }
+            })
+            .ok_or(EAGAIN)?;
+        self.fetching = None;
+        result.map_err(errno)?;
         Ok(())
     }
 
