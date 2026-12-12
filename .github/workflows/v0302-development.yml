@@ -509,9 +509,44 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -B tools/verify_x86_active_root.py artifacts/v0302-registers \
             --commit "$GITHUB_SHA" --tree "$(git rev-parse HEAD^{tree})" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --expected-cpus 4 --ram-bytes 268435456 \
             | tee artifacts/v0302-registers/ap-alias-capture/independent-replay.json
           PYTHONPATH=tools python3 -B - <<'PY'
-          from verify_x86_active_root import physical_summary, require
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+          import tempfile
+          from verify_x86_active_root import EvidenceError, physical_summary, replay, require
+          # Mutate copies only: retain the original guest evidence.
+          with tempfile.TemporaryDirectory(prefix="active-root-negative-") as scratch:
+              root = Path(scratch) / "evidence"
+              shutil.copytree("artifacts/v0302-registers", root)
+              cap = root / "ap-alias-capture"
+              receipt = cap / "capture-receipt.json"
+              transcript = cap / "guest/qmp.json"
+              inputs = (root, os.environ["GITHUB_SHA"],
+                        subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+                        os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"], 4, 268435456)
+              def rejects(path, change):
+                  original = path.read_bytes()
+                  try:
+                      value = json.loads(original)
+                      path.write_text(json.dumps(change(value)))
+                      try:
+                          replay(*inputs)
+                      except EvidenceError:
+                          return
+                      raise AssertionError("inconsistent capture accepted")
+                  finally:
+                      path.write_bytes(original)
+              rejects(transcript, lambda x: [])
+              rejects(receipt, lambda x: dict(x, run_id="wrong-run"))
+              rejects(receipt, lambda x: dict(x, attempt="wrong-attempt"))
+              rejects(receipt, lambda x: dict(x, expected_cpus=1))
+              print("active-root transcript/profile negative controls: 4/4 rejected")
           # Separate virtual aliases to one physical frame must not hide W^X.
           require(physical_summary([(0,4096,True,False,False),(0,4096,False,True,False)])["physical_wx_units"] == 1, "split W^X")
           require(physical_summary([(0,4096,False,True,False),(0,4096,False,True,False)])["physical_wx_units"] == 0, "read-only alias")

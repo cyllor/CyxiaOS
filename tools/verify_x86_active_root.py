@@ -45,12 +45,90 @@ def physical_summary(leaves):
     return dict(physical_4k_units=units, multiple_alias_units=aliases, physical_wx_units=wx)
 
 
-def replay(directory, commit, tree):
+def verify_transcript(cap, before, after, observations, pages):
+    """Replay the bounded reference capture protocol, not a hardware attestation."""
+    records = json.loads((cap / "guest/qmp.json").read_bytes())
+    pairs = []
+    pending = None
+    greeting = False
+    events = []
+    for row in records:
+        m = row["message"]
+        if row["direction"] == "send":
+            require(pending is None and m.get("id") == len(pairs) + 1, "QMP request order")
+            pending = m
+        else:
+            require(row["direction"] == "receive", "QMP direction")
+            if "id" not in m:
+                if "QMP" in m:
+                    require(not greeting and not pairs and pending is None, "QMP greeting order")
+                    greeting = True
+                else:
+                    require(m.get("event") in ("STOP", "SHUTDOWN"), "unexpected QMP event")
+                    events.append(m["event"])
+                continue
+            require(pending is not None and pending["id"] == m["id"], "QMP response identity")
+            require(("return" in m) != ("error" in m), "QMP response shape")
+            pairs.append((pending, m))
+            pending = None
+    require(greeting and pending is None and events == ["STOP", "SHUTDOWN"], "incomplete QMP transcript")
+    cursor = iter(pairs)
+
+    def take(op, args=None):
+        pair = next(cursor, None)
+        require(pair is not None, "missing QMP operation")
+        request, response = pair
+        require(request["execute"] == op and request.get("arguments", {}) == (args or {}), "QMP operation/arguments")
+        return response
+
+    def ok(op, args, value):
+        response = take(op, args)
+        require("return" in response and response["return"] == value, "QMP return mismatch: " + op)
+
+    def snapshot(snap):
+        ok("query-status", None, snap["state"])
+        response = take("query-cpus-fast")
+        require("return" in response and sorted(response["return"], key=lambda x: x["cpu-index"]) == snap["inventory"], "QMP CPU inventory")
+        for row in snap["registers"]:
+            ok("human-monitor-command", {"command-line": "info registers", "cpu-index": row["cpu_index"]}, row["raw"])
+
+    ok("qmp_capabilities", None, {})
+    ok("stop", None, {})
+    snapshot(before)
+    require([x["cpu_index"] for x in observations] == [x["cpu-index"] for x in before["inventory"]], "QOM observation inventory")
+    for item, observation in zip(before["inventory"], observations):
+        response = take("qom-get", {"path": item["qom-path"], "property": "phys-bits"})
+        if "return" in response:
+            require("value" in observation and observation["value"] == response["return"], "QOM value mismatch")
+        else:
+            require("error" in observation and "value" not in observation, "QOM error not retained")
+    for prefix in ("table", "recheck"):
+        remaining = set(pages)
+        for _ in pages:
+            pair = next(cursor, None)
+            require(pair is not None, "missing physical read")
+            request, response = pair
+            args = request.get("arguments", {})
+            pa = args.get("val")
+            require(request["execute"] == "pmemsave" and type(pa) is int and pa in remaining
+                    and args.get("size") == 4096 and Path(args.get("filename", "")).name == f"{prefix}-{pa:016x}.bin"
+                    and response.get("return") == {}, "physical read identity")
+            remaining.remove(pa)
+        require(not remaining, "incomplete physical reads")
+    snapshot(after)
+    ok("quit", None, {})
+    require(next(cursor, None) is None, "unexpected trailing QMP operation")
+    return len(pairs)
+
+
+def replay(directory, commit, tree, run_id, attempt, expected_cpus, ram_bytes):
     root = Path(directory)
     cap = root / "ap-alias-capture"
     load = lambda name: json.loads((cap / name).read_bytes())
     r = load("capture-receipt.json")
     require((r["source_commit"], r["source_tree"], r["status"]) == (commit, tree, "CAPTURED"), "capture identity/status")
+    require((r["run_id"], r["attempt"], r["expected_cpus"], r["ram_bytes"]) == (run_id, attempt, expected_cpus, ram_bytes), "external run/profile identity")
+    require(expected_cpus > 0 and ram_bytes >= 4096, "invalid reference profile")
     require(all(r[k] is False for k in ("formal_verdict", "physical_width_attested", "permissions_verified", "tlb_verified")), "unexpected proof claim")
     require(0 < r["max_tables"] <= 2048 and 0 < r["max_visits"] <= 8192, "capture bounds")
     manifest_bytes = (root / "cdcf/x86-off/build/build-manifest.json").read_bytes()
@@ -78,9 +156,10 @@ def replay(directory, commit, tree):
         require(len(initial) == 4096 and initial == final and digest(initial) == expected, "table bytes/digest")
         pages[pa] = initial
     require(0 < len(pages) <= r["max_tables"], "table count")
+    qmp_pairs = verify_transcript(cap, before, after, observations, pages)
     if not known_width:
         return dict(status="CAPTURE_REPLAY_WIDTH_UNKNOWN", source_commit=commit, source_tree=tree,
-                    table_pages=len(pages), physical_width_attested=False, formal_verdict=False,
+                    table_pages=len(pages), qmp_pairs=qmp_pairs, physical_width_attested=False, formal_verdict=False,
                     permissions_verified=False, tlb_verified=False)
     mask = ((1 << width) - 1) & ~4095
     address_field = ((1 << 52) - 1) & ~4095
@@ -129,7 +208,7 @@ def replay(directory, commit, tree):
         walk(pa, 4, 0, True, True, False, ())
     require(visited == set(pages), "unreachable capture pages")
     return dict(status="CAPTURE_REPLAY_ONLY", source_commit=commit, source_tree=tree,
-                table_pages=len(pages), root_count=len(roots), leaves=len(leaves),
+                table_pages=len(pages), qmp_pairs=qmp_pairs, root_count=len(roots), leaves=len(leaves),
                 observed_qom_width=width, physical_width_attested=False,
                 formal_verdict=False, permissions_verified=False, tlb_verified=False,
                 direct_window_bytes_beyond_configured_ram=outside,
@@ -142,5 +221,9 @@ if __name__ == "__main__":
     p.add_argument("directory")
     p.add_argument("--commit", required=True)
     p.add_argument("--tree", required=True)
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--attempt", required=True)
+    p.add_argument("--expected-cpus", required=True, type=int)
+    p.add_argument("--ram-bytes", required=True, type=int)
     args = p.parse_args()
-    print(json.dumps(replay(args.directory, args.commit, args.tree), indent=2, sort_keys=True))
+    print(json.dumps(replay(args.directory, args.commit, args.tree, args.run_id, args.attempt, args.expected_cpus, args.ram_bytes), indent=2, sort_keys=True))
