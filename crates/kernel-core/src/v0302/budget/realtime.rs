@@ -203,3 +203,14 @@ impl<const N: usize> JobGrant<N> {
         tail
     }
 }
+
+impl<const N: usize> GrantRegistry<N> {
+    /// Only an empty, cold-boot registry can stage the complete supply domain.
+    /// Drop the unpublished registry on any failure. Never copy a live ledger.
+    pub(in crate::v0302) fn stage_initial_set(&self) -> Result<Self, Error> {
+        if self.admitted.iter().any(Option::is_some) {
+            return Err(Error::Busy);
+        }
+        Ok(Self::new(self.boot_epoch))
+    }
+}

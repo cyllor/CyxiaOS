@@ -77,6 +77,8 @@ v0301-sharded-tickets = []
 v0302-candidate = ["cyxia-kernel-core/v0302-candidate"]
 # Isolated four-vCPU EL0 trial, no application or production boot admission.
 v0303-realtime-selftest = ["smp-selftest", "cyxia-kernel-core/v0303-realtime-trial"]
+# R1.2 conditional fixed-priority admission and ten-task EL0 exercise.
+v0303-realtime-strict-selftest = ["v0303-realtime-selftest"]
 # Internal multi-level anonymous table trial. This changes only candidate
 # geometry; signed task/VM grants and browser release gates stay unchanged.
 v0303-vm-table-trial = ["v0302-candidate", "prototype-memory"]
