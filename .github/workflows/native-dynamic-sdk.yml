@@ -31,7 +31,7 @@ env:
 
 jobs:
   dynamic-sdk:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -70,6 +70,8 @@ jobs:
               tests.host.test_signed_scheduler_settlement \
               tests.host.test_signed_worker_dispatch \
               tests.host.test_dynamic_worker_observation \
+              tests.host.test_signed_resident_fence \
+              tests.host.test_resident_fence_observation \
               tests.host.test_scratch_zero_batch \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/host-tests.log
           cargo test --locked --offline -p cyxia-kernel-core \

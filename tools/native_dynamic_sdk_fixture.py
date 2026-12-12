@@ -106,6 +106,17 @@ WORKER_OBSERVATION_ERRORS = (
     "Unsupported", "Busy", "Again", "NotFound", "Exists", "NotDirectory", "IsDirectory",
     "NotEmpty", "Range", "Io", "Overflow", "NotReady", "ReadOnly")
 WORKER_UNOBSERVED = (1 << 64) - 1
+RESIDENT_FENCE_SYMBOL = "V0303_RESIDENT_FENCE_OBSERVATION"
+RESIDENT_FENCE_MAGIC = 0x43595852464E4331
+RESIDENT_FENCE_BYTES = 10 * 8
+RESIDENT_FENCE_FIELDS = ("state", "magic", "version", "origin", "kind", "a", "b", "c", "d",
+                         "last_accounted_wall_ns")
+RESIDENT_FENCE_ERRORS = ("Invalid", "Busy", "Stale", "Expired", "Denied", "Exhausted", "NotReady", "Clock")
+RESIDENT_FENCE_KINDS = (None, "operation", "budget", "deadline", "coordination", "role_exit", "role_fault")
+RESIDENT_DEGRADED_KINDS = (
+    "unspecified", "signed_media_unavailable", "signed_roles_fenced", "lifecycle_packages_unqualified",
+    "network_policy_rejected", "role_services_unqualified", "snapshot_authority_unqualified",
+    "business_package_unqualified", "kaslr_unavailable", "other_static_reason")
 
 # Each identity is the actual SDK C probe or authenticated runtime package ELF.
 # A replacement build requires a new reviewed fixture revision; a caller cannot
@@ -502,14 +513,17 @@ class DynamicWorkload:
                      ROOT / "user/v0199-control/audit_hash.rs", ROOT / "user/v0199-control/linker.ld",
                      ROOT / "tools/native_owner_runtime_fixture.py", ROOT / "tools/package_v020_file_owner.py",
                      ROOT / "tools/v020_g1_genesis.py", ROOT / "tools/linux_process_native_ci.py")
-    optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation"))
+    optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation",
+                                               "resident-fence-observation"))
 
     def __init__(self, inputs, *, generation=1):
         self.inputs, self.generation = dict(inputs), generation
         self.extra_reports = {"dynamic-sdk": (REPORT_SYMBOL, REPORT_BYTES),
                               "dynamic-file-custody": (FILE_CUSTODY_SYMBOL, FILE_CUSTODY_BYTES),
                               "dynamic-worker-observation": (WORKER_OBSERVATION_SYMBOL,
-                                                             WORKER_OBSERVATION_BYTES)}
+                                                             WORKER_OBSERVATION_BYTES),
+                              "resident-fence-observation": (RESIDENT_FENCE_SYMBOL,
+                                                             RESIDENT_FENCE_BYTES)}
         self.manifest = None
 
     def contract(self, raw, parsed):
@@ -645,6 +659,11 @@ class DynamicWorkload:
         except ValueError as error:
             worker = {"authoritative": False, "decode_error": str(error)}
         result["dynamic-worker-observation"] = worker
+        try:
+            resident = decode_resident_fence_observation(captures.get("resident-fence-observation", b""))
+        except ValueError as error:
+            resident = {"authoritative": False, "decode_error": str(error)}
+        result["resident-fence-observation"] = resident
         return result
 
     def read_extra_captures(self, directory):
@@ -657,6 +676,72 @@ class DynamicWorkload:
                 if name not in self.optional_observation_reports:
                     raise
         return captures
+
+
+def decode_resident_fence_observation(raw):
+    """Read the first CPU0 containment reason without creating a guest verdict.
+
+    State 2 publishes the ten-word record. State 1 can contain any unfinished
+    payload, so retain its raw words without interpreting them as a Fault.
+    The wall value is the existing accounting cursor, not a new fault timestamp
+    or evidence that the failed operation's CPU cost was settled.
+    """
+    require(type(raw) is bytes and len(raw) == RESIDENT_FENCE_BYTES,
+            "incomplete optional resident fence observation")
+    words = struct.unpack("<10Q", raw)
+    state = words[0]
+    require(state in (0, 1, 2), "invalid resident fence publication state")
+    if state == 0:
+        require(not any(raw), "unclaimed resident fence observation contains payload")
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "state": state, "state_name": "empty", "origin_name": None, "kind_name": None}
+    if state == 1:
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "state": state, "state_name": "incomplete", "origin_name": None, "kind_name": None,
+                "raw_words": list(words), "interpretation": "UNPUBLISHED_RESIDENT_RECORD_NOT_A_FAULT"}
+    row = dict(zip(RESIDENT_FENCE_FIELDS, words, strict=True))
+    require(row["magic"] == RESIDENT_FENCE_MAGIC and row["version"] == 1,
+            "unsupported resident fence observation header")
+    origin, kind = row["origin"], row["kind"]
+    require(origin in (1, 2), "invalid resident fence observation origin")
+    a, b, c, d = (row[name] for name in ("a", "b", "c", "d"))
+    error_name = None
+    if origin == 2:
+        require(kind < len(RESIDENT_DEGRADED_KINDS) and not any((a, b, c, d)),
+                "invalid resident degraded reason or reserved payload")
+        kind_name = RESIDENT_DEGRADED_KINDS[kind]
+        payload = {}
+    else:
+        require(1 <= kind < len(RESIDENT_FENCE_KINDS), "invalid resident fence Fault kind")
+        kind_name = RESIDENT_FENCE_KINDS[kind]
+        if kind == 1:
+            require(a < len(RESIDENT_FENCE_ERRORS) and b == c == d == 0,
+                    "invalid resident operation error or reserved payload")
+            error_name = RESIDENT_FENCE_ERRORS[a]
+            payload = {"raw_error": a, "error_name": error_name}
+        elif kind == 2:
+            require(d == 0, "nonzero resident budget reserved payload")
+            payload = {"actor": a, "used": b, "prepaid": c}
+        elif kind == 3:
+            require(d == 0, "nonzero resident deadline reserved payload")
+            payload = {"actor": a, "ended": b, "deadline": c}
+        elif kind == 4:
+            require(c <= 1 and d == 0, "invalid resident coordination flag or reserved payload")
+            payload = {"used": a, "ended": b, "crossed": bool(c)}
+        elif kind == 5:
+            require(a > 0 and b > 0 and d == 0
+                    and (c < 1 << 31 or c >= (1 << 64) - (1 << 31)),
+                    "invalid resident role exit identity, signed status or reserved payload")
+            payload = {"actor_id": a, "actor_generation": b,
+                       "exit_status": c if c < 1 << 63 else c - (1 << 64)}
+        else:
+            require(a > 0 and b > 0, "invalid resident role fault identity")
+            payload = {"actor_id": a, "actor_generation": b, "esr": c, "far": d}
+    return {"authoritative": False, "recorded": True, "publication_complete": True,
+            **row, "state_name": "frozen", "origin_name": "fence" if origin == 1 else "degraded",
+            "kind_name": kind_name, "raw_error_name": error_name, "payload": payload,
+            "accounted_wall_observed": row["last_accounted_wall_ns"] != (1 << 64) - 1,
+            "interpretation": "FIRST_CPU0_CONTAINMENT_OBSERVATION_NOT_A_VERDICT"}
 
 
 def decode_worker_observation(raw):

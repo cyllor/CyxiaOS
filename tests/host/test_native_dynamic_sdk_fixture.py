@@ -282,7 +282,7 @@ class NativeDynamicSdkFixtureTests(unittest.TestCase):
         self.assertEqual(workload.extra_reports["dynamic-file-custody"],
                          ("V0303_DYNAMIC_FILE_CUSTODY", 128))
         self.assertEqual(workload.optional_observation_reports,
-                         {"dynamic-file-custody", "dynamic-worker-observation"})
+                         {"dynamic-file-custody", "dynamic-worker-observation", "resident-fence-observation"})
         protected = {"status": "PASS", "state": 4}
         required = {"dynamic-sdk": raw_report()}
         expected = workload.verify_extra(required, protected)

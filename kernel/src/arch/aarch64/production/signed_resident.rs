@@ -77,6 +77,9 @@ mod budget_trace;
 #[cfg(cyxia_startup_catalog)]
 #[path = "signed_resident/snapshots.rs"]
 mod snapshots;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[path = "signed_resident/fence_observation.rs"]
+mod fence_observation;
 
 const fn kernel_metadata_charge() -> usize {
     let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
@@ -89,6 +92,8 @@ const fn kernel_metadata_charge() -> usize {
         + signed_business::OWNER_CONTEXT_METADATA_BYTES;
     #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial"))]
     let bytes = bytes + signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES;
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let bytes = bytes + fence_observation::METADATA_BYTES;
     #[cfg(cyxia_business_package)]
     let bytes = bytes + core::mem::size_of::<[DecisionTotals; 2]>()
         + core::mem::size_of::<[[u64; 5]; 3]>() + core::mem::size_of::<AtomicU64>();
@@ -158,6 +163,9 @@ const NO_MEDIA: &[u8] =
     b"V020_STARTUP state=SECURE_DEGRADED reason=signed_media_unavailable command=status\n";
 const FENCED: &[u8] =
     b"V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status\n";
+#[cfg(feature = "v020-el1-kaslr")]
+const KASLR_UNAVAILABLE: &[u8] =
+    b"V020_STARTUP state=SECURE_DEGRADED reason=kaslr_unavailable command=status\n";
 #[cfg(cyxia_startup_catalog)]
 const UNQUALIFIED_PACKAGES: &[u8] =
     b"V020_STARTUP state=SECURE_DEGRADED reason=lifecycle_packages_unqualified command=status\n";
@@ -3069,7 +3077,7 @@ fn run_tasks(
         // Leave the original Coordination credit to that bounded startup
         // output before adding runtime retry wakes. Primary FILE service and
         // role/control dispatch above keep their original eligibility.
-        if dispatch_ready && ready_record.is_none() {
+        if dispatch_ready && ready_record.is_none() && signed_business::file_runtime_pending() {
             let extra_now = now_ns();
             let extra_window = extra_now / WINDOW_NS;
             let remaining = if budget.ledger.aligned_window() == Some(extra_window) {
@@ -3255,11 +3263,15 @@ fn wait_until(
     probe.phase(0, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
     if quiescent_boot {
         timer::idle();
+        #[cfg(cyxia_startup_catalog)]
+        probe.phase(3, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
         // Deassert the level-triggered PPI before unmasking. Software
         // pending IRQs (including terminal SGIs) are not cleared by this;
         // the ordinary vector below still services them after an early or
         // simultaneous wake. Thus a pending SGI cannot cause a masked loop.
         unsafe { cpu::disable_timer() };
+        #[cfg(cyxia_startup_catalog)]
+        probe.phase(4, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
     }
     unsafe {
         timer::enable_irqs();
@@ -3303,6 +3315,10 @@ fn identities(policy: &ConfirmedBootPolicy<'_>) -> Result<[Identity; ROLE_COUNT]
 }
 
 fn fence(info: &BootInfo, budget: Budget, pending: OutputQueue<128>, fault: Fault) -> ! {
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    fence_observation::record_fence(
+        &fault, budget.continuous.as_ref().map(|state| state.cursor.wall),
+    );
     #[cfg(cyxia_resident_net)]
     {
         network_worker::close();
@@ -3357,6 +3373,10 @@ fn fence(info: &BootInfo, budget: Budget, pending: OutputQueue<128>, fault: Faul
 }
 
 fn degraded(info: &BootInfo, budget: Budget, reason: Option<&'static [u8]>) -> ! {
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    fence_observation::record_degraded(
+        reason, budget.continuous.as_ref().map(|state| state.cursor.wall),
+    );
     #[cfg(cyxia_resident_net)]
     {
         network_worker::close();
@@ -3390,7 +3410,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
         degraded(
             info,
             budget,
-            Some(b"V020_STARTUP state=SECURE_DEGRADED reason=kaslr_unavailable command=status\n"),
+            Some(KASLR_UNAVAILABLE),
         );
     }
     #[cfg(cyxia_startup_catalog)]

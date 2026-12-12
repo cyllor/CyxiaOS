@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "c83cbeb68bc1e55e4a6fc3b2195d1f060340e4667d6d46e464dd5fc4bdc994d3",
+          "sha256": "94e76edba1a6200cbe6448e11833f4ba37a1f2f1ce135de9e7da9e1576c61e55",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "c83cbeb68bc1e55e4a6fc3b2195d1f060340e4667d6d46e464dd5fc4bdc994d3",
+          "sha256": "94e76edba1a6200cbe6448e11833f4ba37a1f2f1ce135de9e7da9e1576c61e55",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "c83cbeb68bc1e55e4a6fc3b2195d1f060340e4667d6d46e464dd5fc4bdc994d3",
+          "sha256": "94e76edba1a6200cbe6448e11833f4ba37a1f2f1ce135de9e7da9e1576c61e55",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "74876e0762555ddf6b00a5d42353627ea6015507598458f909059b358f902aec",
+          "sha256": "0d9f02ca2ff76fcd87fdf4f7fe010c821a68a0c36d1620b036699cc2db6242c8",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "74876e0762555ddf6b00a5d42353627ea6015507598458f909059b358f902aec",
+          "sha256": "0d9f02ca2ff76fcd87fdf4f7fe010c821a68a0c36d1620b036699cc2db6242c8",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "74876e0762555ddf6b00a5d42353627ea6015507598458f909059b358f902aec",
+          "sha256": "0d9f02ca2ff76fcd87fdf4f7fe010c821a68a0c36d1620b036699cc2db6242c8",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "c83cbeb68bc1e55e4a6fc3b2195d1f060340e4667d6d46e464dd5fc4bdc994d3",
+          "sha256": "94e76edba1a6200cbe6448e11833f4ba37a1f2f1ce135de9e7da9e1576c61e55",
           "locator": "v8.small_va"
         },
         {
@@ -399,7 +399,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "74876e0762555ddf6b00a5d42353627ea6015507598458f909059b358f902aec",
+          "sha256": "0d9f02ca2ff76fcd87fdf4f7fe010c821a68a0c36d1620b036699cc2db6242c8",
           "locator": "current_backend"
         },
         {
@@ -467,7 +467,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "74876e0762555ddf6b00a5d42353627ea6015507598458f909059b358f902aec",
+          "sha256": "0d9f02ca2ff76fcd87fdf4f7fe010c821a68a0c36d1620b036699cc2db6242c8",
           "locator": "current_backend"
         },
         {
@@ -598,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "c83cbeb68bc1e55e4a6fc3b2195d1f060340e4667d6d46e464dd5fc4bdc994d3",
+          "sha256": "94e76edba1a6200cbe6448e11833f4ba37a1f2f1ce135de9e7da9e1576c61e55",
           "locator": "dependencies"
         },
         {
@@ -625,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "74876e0762555ddf6b00a5d42353627ea6015507598458f909059b358f902aec",
+          "sha256": "0d9f02ca2ff76fcd87fdf4f7fe010c821a68a0c36d1620b036699cc2db6242c8",
           "locator": "reference_backend"
         },
         {
@@ -657,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "74876e0762555ddf6b00a5d42353627ea6015507598458f909059b358f902aec",
+          "sha256": "0d9f02ca2ff76fcd87fdf4f7fe010c821a68a0c36d1620b036699cc2db6242c8",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "c83cbeb68bc1e55e4a6fc3b2195d1f060340e4667d6d46e464dd5fc4bdc994d3",
+          "sha256": "94e76edba1a6200cbe6448e11833f4ba37a1f2f1ce135de9e7da9e1576c61e55",
           "locator": "v8.small_va"
         }
       ]
@@ -740,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "c83cbeb68bc1e55e4a6fc3b2195d1f060340e4667d6d46e464dd5fc4bdc994d3",
+          "sha256": "94e76edba1a6200cbe6448e11833f4ba37a1f2f1ce135de9e7da9e1576c61e55",
           "locator": "v8"
         },
         {
@@ -890,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "c83cbeb68bc1e55e4a6fc3b2195d1f060340e4667d6d46e464dd5fc4bdc994d3",
+          "sha256": "94e76edba1a6200cbe6448e11833f4ba37a1f2f1ce135de9e7da9e1576c61e55",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "74876e0762555ddf6b00a5d42353627ea6015507598458f909059b358f902aec",
+          "sha256": "0d9f02ca2ff76fcd87fdf4f7fe010c821a68a0c36d1620b036699cc2db6242c8",
           "locator": "reference_backend.notes"
         },
         {
@@ -2318,6 +2318,72 @@
           "sha256": "fd3522a2bd165491bd9e2423fc696bd8a4369999e8d056358ad87fea60bee43e"
         }
       }
+    },
+    {
+      "date": "2026-12-12",
+      "worktree_base_commit": "3d694279935ca95bd19c6c737695d00a75ddc588",
+      "reason": "2026-12-12 CyxDiag: complete the exact source set for the Scheduler and first worker-retirement observation; bind the optional 80-byte first resident-fence observation and its actual parent. Source identity only: candidate values, quotas, native_ready, prior run verdicts and browser acceptance remain unchanged.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "c8fe1d9b0a7e8093b4bc6a28588ade5d46ead19b07b6516d466eb0eba58134ff",
+          "sha256": "7040feb4037e38d9f477712b3458c015bfc6de9fdb944c824df15b1f42671ea7"
+        },
+        "kernel/src/arch/aarch64/production/signed_resident/fence_observation.rs": {
+          "previous_sha256": null,
+          "sha256": "bae114e6fcea2afd2c1e0d9781cc8b9980a86f577e70887ac4a0907473c57e82"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "74876e0762555ddf6b00a5d42353627ea6015507598458f909059b358f902aec",
+          "sha256": "788e8d7947f4abd3797a6c394425ce2bae1367a548218fd7e472e8a17949a838"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "c83cbeb68bc1e55e4a6fc3b2195d1f060340e4667d6d46e464dd5fc4bdc994d3",
+          "sha256": "cfe2f2eb571ee43012953cd23cdb0e0fc0dbff5942c1b404b838916eb56f559e"
+        }
+      },
+      "added_source_paths": [
+        "kernel/src/arch/aarch64/production/signed_resident/fence_observation.rs"
+      ]
+    },
+    {
+      "date": "2026-12-12",
+      "worktree_base_commit": "50ec33141de302277c881fa23f67a7c3e68d93c6",
+      "reason": "Add two bounded startup wait observations to distinguish WFI return and timer deassertion; retain all accounting and acceptance limits.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "7040feb4037e38d9f477712b3458c015bfc6de9fdb944c824df15b1f42671ea7",
+          "sha256": "4602f05405e233acd34902beeed55999311e2166d84621bbcab92e19a8ccdf69"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "788e8d7947f4abd3797a6c394425ce2bae1367a548218fd7e472e8a17949a838",
+          "sha256": "a32f99fe2af68c983f407d8118ef2097690731fc1c61891ea8481fb6c5ddb613"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "cfe2f2eb571ee43012953cd23cdb0e0fc0dbff5942c1b404b838916eb56f559e",
+          "sha256": "8d07f90467d18a1814ecf283dc2b6c8565315d50b49ec9ddf14d1555bccf1ddc"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-12",
+      "worktree_base_commit": "ee00469eeddb0cf157764eb8c01de3e0db8d48b7",
+      "reason": "Require real queued FILE demand before scheduling extra runtime wakes; keep all Recovery/Coordination limits and dynamic verdicts unchanged.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "4602f05405e233acd34902beeed55999311e2166d84621bbcab92e19a8ccdf69",
+          "sha256": "78e2b9ae9f45bed3ad0a2ed6be638e1149752157b7950cbb40b06713f926620c"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "a32f99fe2af68c983f407d8118ef2097690731fc1c61891ea8481fb6c5ddb613",
+          "sha256": "0d9f02ca2ff76fcd87fdf4f7fe010c821a68a0c36d1620b036699cc2db6242c8"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "8d07f90467d18a1814ecf283dc2b6c8565315d50b49ec9ddf14d1555bccf1ddc",
+          "sha256": "94e76edba1a6200cbe6448e11833f4ba37a1f2f1ce135de9e7da9e1576c61e55"
+        }
+      },
+      "added_source_paths": []
     }
   ]
 }

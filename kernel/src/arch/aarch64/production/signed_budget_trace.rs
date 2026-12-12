@@ -52,7 +52,9 @@ static V020_SIGNED_CPU_BUDGET_TRACE: Evidence = Evidence {
 // accounting or admission. CPU0 writes after the original gap settlement;
 // the reader captures it only after stopping a failed guest.
 #[cfg(cyxia_startup_catalog)]
-const WAIT_WORDS: usize = 18;
+// V2 keeps the original 18 words and appends the two quiescent-wait
+// samples (WFI returned, timer deasserted). They do not authorize or debit.
+const WAIT_WORDS: usize = 24;
 #[cfg(cyxia_startup_catalog)]
 #[unsafe(no_mangle)]
 static V020_SIGNED_STARTUP_WAIT_TRACE: [AtomicU64; 5 + 2 * WAIT_WORDS] =
@@ -73,7 +75,11 @@ impl WaitProbe {
     }
 
     pub(super) fn phase(&mut self, phase: usize, wall: u64, cpu: u64, irqs: u64) {
-        let at = 4 + phase * 3;
+        let at = match phase {
+            0..=2 => 4 + phase * 3,
+            3..=4 => 18 + (phase - 3) * 3,
+            _ => return,
+        };
         self.0[at..at + 3].copy_from_slice(&[wall, cpu, irqs]);
     }
 
@@ -89,14 +95,14 @@ impl WaitProbe {
         for (cell, value) in trace[5..5 + WAIT_WORDS].iter().zip(self.0) {
             cell.store(value, Ordering::Relaxed);
         }
-        if count == 1 || self.0[17] > trace[5 + 2 * WAIT_WORDS - 1].load(Ordering::Relaxed) {
+        if count == 1 || self.0[17] > trace[5 + WAIT_WORDS + 17].load(Ordering::Relaxed) {
             for (cell, value) in trace[5 + WAIT_WORDS..].iter().zip(self.0) {
                 cell.store(value, Ordering::Relaxed);
             }
             trace[4].store(count, Ordering::Relaxed);
         }
         trace[0].store(0x4359_5857_4149_5431, Ordering::Relaxed);
-        trace[1].store(1, Ordering::Relaxed);
+        trace[1].store(2, Ordering::Relaxed);
         trace[3].store(count, Ordering::Relaxed);
         trace[2].store(sequence + 2, Ordering::Release);
     }
