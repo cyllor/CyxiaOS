@@ -3977,6 +3977,104 @@
         "private_ref": null
       },
       "historical_predecessor": "R255-F12-V303-RECOVERY-HEADROOM-01"
+    },
+    {
+      "package_id": "R327-HAL-V303-X86-RAM-BOUNDS-01",
+      "task_id": "Automation_6a41cedaa3ac819182d01eff740f8d9b",
+      "role": "HAL 引导适配",
+      "base_sha": "bd00cab051ada6818a219fc2edcaaa0c61f6bb71",
+      "base_tree": "e139e7af262b4306cf65342f22a23ac0bc80f391",
+      "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "design_refs": "V303 R2 F03 actual validated manageable physical range, unique FrameMeta index, platform-equivalent mapping protection; F01 boot/HAL, SAD-00 capacity vs actual profile. #274 and PR315/317 capture-only evidence, run 48949546883 attempt 1, not formal permission proof.",
+      "authority_objects": [
+        "x86 normal-RAM direct-map construction and matching runtime address admission for this bounded slice; no second physical allocator, FrameMeta authority, DMA/TLB retirement authority or MMIO discovery redesign"
+      ],
+      "existing_files": [
+        "crates/arch-x86_64/src/kernel_space.rs",
+        "kernel/src/arch/x86_64/runtime.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/arch-x86_64/src/kernel_space.rs",
+        "kernel/src/arch/x86_64/runtime.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/arch-x86_64/src/space.rs",
+        "crates/platform-pc/src/boot.rs",
+        "crates/platform-pc/src/acpi.rs",
+        "crates/arch-x86_64/Cargo.toml",
+        "kernel/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing internal KernelLayout/install and runtime adapter pair only; any proposed internal layout field must be reviewed atomically by main before integration; no external ABI, wire, schema, capability or G1 change.",
+      "dependencies": [],
+      "scope": "Reproduce 256 MiB reference Guest's actual 1 GiB normal-RAM mapping window and test valid/invalid bounds against exact base. RUNTIME_RAM_BYTES/MAX_RUNTIME_PHYSICAL_MEMORY are finite implementation limits, not installed/authorized RAM. Derive normal-RAM coverage from validated PcBootInfo ram_regions with checked aligned intervals; preserve specifically justified boot/kernel/table/AP/mailbox/firmware/reserved mappings and guards, device window and existing physical W^X. Do not treat highest address or total free bytes as proof of a contiguous RAM region. Audit kernel_phys/kernel_va and all affected runtime mapping and alias paths so a checked address conversion cannot silently accept an unmapped hole; keep early boot firmware accesses separate from post-install authorization. Include zero/overflow/overlap, sparse RAM, reserved holes, legitimate bootstrap and existing permissions controls; 256 MiB and supported alternate RAM profiles in actual x86 Guest, capture/replay with exact expected RAM and no inherited PASS; main arranges actual Rust/Cargo and QEMU. If required boot provenance, required reserved-region coverage, shared KernelMappings/FrameMeta API, device semantics or cross-file dependencies cannot be preserved within the two files, HOLD with exact evidence and request main review, no blanket unmap or new authority. No new page-table write-protection, TLB, DMA or hardware claim; those remain distinct dependent obligations. Inline tests only; no external file edits.",
+      "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable pre/post-merge CI succeeds, current compatible preimages and dependency closure, sole file/object ownership, and candidate-v4 schema/design/branch identity are independently rechecked by main. Before activation read-only and existing evidence custody only. No public writes, duplicate Actions, independent shared contract/ABI/schema change, default capability enablement or formal verdict. Do not publish any non-public evidence or credentials to the handoff repository; if its visibility prevents a permitted complete handoff, report the precise custody blocker.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/arch-x86_64/src/kernel_space.rs": "d2f9a1880598d4f5ac3030d4ec3055d45ed457af",
+          "kernel/src/arch/x86_64/runtime.rs": "01d29ec528777b004473218e883af2cb7ec17239"
+        },
+        "read_only_blobs": {
+          "crates/arch-x86_64/src/space.rs": "dc72ff3399a9f1822d8d51c8ee04b4376076c7d3",
+          "crates/platform-pc/src/boot.rs": "ed346bdf3b0df90491d71d86d6c422518e18a664",
+          "crates/platform-pc/src/acpi.rs": "b3341c06c77eeb00c6a19c2402cb0a2d98458c9c",
+          "crates/arch-x86_64/Cargo.toml": "b809fb092a72e20bc6395d11234ac7e623b3b51b",
+          "kernel/Cargo.toml": "a66d59c83ec21caefe2bc8e2e3a3be7e6fb92fe6",
+          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "R327-AI-V303-SNAPSHOT-HOLDER-READ-01",
+      "task_id": "Automation_c3e231a7a9a881918c39deeff3ffa2dd",
+      "role": "AI 控制隔离",
+      "base_sha": "bd00cab051ada6818a219fc2edcaaa0c61f6bb71",
+      "base_tree": "e139e7af262b4306cf65342f22a23ac0bc80f391",
+      "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "design_refs": "V303 R2 F11 shared eligible CPU pool (placement is not authorization) and explicit legacy FeatureSchema v3 / SnapshotReply v3 boundary; F02 CPU ID does not grant permission; F13 independent live capability and object generation checks. Historical #250 head f641b27f0d7c5220d024fc4625fcd698b37c77ce, snapshot_store_v3.rs patch and registered holder tests only.",
+      "authority_objects": [
+        "Existing snapshot store registered-holder read component only, not native signed_control, scheduler, model schema or publication authority"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/snapshot_store_v3.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/snapshot_store_v3.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
+        "kernel/src/arch/aarch64/production/signed_control/native.rs",
+        "crates/kernel-core/tests/v0301_ai_observation.rs",
+        "crates/kernel-core/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Proposed isolated component read separation; existing legacy read/read_protected API and v3 bytes/fields unchanged. A new callable helper is candidate-only until main reviews the actual adapter/role, locking and live revocation interface; no production connection or new wire/schema/ABI.",
+      "dependencies": [
+        "R11-AI-01"
+      ],
+      "scope": "Reconstruct historical #250 registered-holder read split from exact patch, not mechanical cherry-pick. Preserve boot-not-ready precedence, legacy CPU0 placement checks and legacy v3 statistics/encoding. Separate placement-neutral registered-view helper only for authenticated holder and exact live grant, no raw CPU number authority; deny mismatched holder/selector/domain, role/view/mask/endpoint/target mismatch and verifier errors, stale boot/ledger/core generations, expiry and target retirement; no bypass of live cap callback. Reproduce existing legacy regressions and historical registered operations/security view test with exact source; add negative controls for revoked grant, mismatched identity, stale generations and error ordering. Review existing call sites and with_control locking; main owns native signed_control/native.rs and decides later whether any compatible production adapter transition is lawful; do not re-label legacy v3 as shared CPU view or activate unfrozen SharedCpuFeatureView. If no safe distinct contract is available, HOLD and report; no change of role manifest, native adapter, budget, capability or model. Main schedules exact component RED/GREEN, adjacent host and later authorized native cross-CPU proof separately; no old PASS inherited.",
+      "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable pre/post-merge CI succeeds, current compatible preimages and dependency closure, sole file/object ownership, and candidate-v4 schema/design/branch identity are independently rechecked by main. Before activation read-only and existing evidence custody only. No public writes, duplicate Actions, independent shared contract/ABI/schema change, default capability enablement or formal verdict. Do not publish any non-public evidence or credentials to the handoff repository; if its visibility prevents a permitted complete handoff, report the precise custody blocker.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/control_plane/snapshot_store_v3.rs": "641932a072f5cc77f2f42f3cefbb304ef43a27a2"
+        },
+        "read_only_blobs": {
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "87c039ebbb2def49248f38d4527af7b3672fcefa",
+          "kernel/src/arch/aarch64/production/signed_control/native.rs": "cbb727adedf1276f1bfa9495757816c4e1e1a0b2",
+          "crates/kernel-core/tests/v0301_ai_observation.rs": "c40622f67a2aa9bb73c6f9dfc245ea0a93e3111a",
+          "crates/kernel-core/Cargo.toml": "b019ce9c6f1c4c849170551862adb7dcfa2f7028",
+          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+        },
+        "private_ref": null
+      },
+      "historical_predecessor": "R11-AI-01"
     }
   ],
   "dependency_dag": [
@@ -4349,6 +4447,11 @@
       "from": "R53-F12-ROOT-VERSION-CUSTODY-01",
       "to": "R312-F12-V303-ROOT-HEADROOM-01",
       "condition": "Actual historical PR138 merge b5f44e7c3ad27dc683a58734e2fcdb0290e47087 is ancestor of exact R312 base; recheck current compatible direct source, applicable CI, root-only contract, sole owner and private schema; no proof inheritance."
+    },
+    {
+      "from": "R11-AI-01",
+      "to": "R327-AI-V303-SNAPSHOT-HOLDER-READ-01",
+      "condition": "Preserve original integrated observation/advice identity; independently verify exact base, current authorization and legacy v3 semantics; no inherited native PASS."
     }
   ],
   "previous_round": {
@@ -6706,5 +6809,45 @@
     "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
     "manifest_blob": "4af343225e6174daeebd22ea4327a6ec8458a402",
     "review": "PR309 changed only three IPC auxiliary files. All eight direct root-only inputs remain identical; R53 is an ancestor. R255 remains parked; no new authority until exact PR and post-merge CI, compatible current preimages and sole owner are verified. Prior test evidence retains its actual old source and test tree; no inherited PASS."
+  },
+  "r327_production_slice_dispatch_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED_AND_POST_MERGE_CI",
+    "source_head": "bd00cab051ada6818a219fc2edcaaa0c61f6bb71",
+    "source_tree": "e139e7af262b4306cf65342f22a23ac0bc80f391",
+    "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+    "manifest_blob": "4af343225e6174daeebd22ea4327a6ec8458a402",
+    "previous_ledger_blob": "9391aa309d72559f82a7b7d02eb748fb262c30db",
+    "prior_package_count": 100,
+    "prior_dependency_edges": 74,
+    "source_evidence": {
+      "run_id": 48949546883,
+      "attempt": 1,
+      "reference_artifact": 16606337480,
+      "reference_sha256": "0ca9617f35bd732dacec06c1e6fd21b73cbeaed7fb855c44ac66aafa1659e2ef",
+      "status": "CAPTURE_REPLAY_ONLY"
+    },
+    "conditional_queue": [
+      {
+        "round_offset": 0,
+        "package": "R327-HAL-V303-X86-RAM-BOUNDS-01",
+        "condition": "Exact ledger merge and CI; validate full current preimages, actual boot range and exclusive authority; then candidate and actual RED/GREEN."
+      },
+      {
+        "round_offset": 0,
+        "package": "R327-AI-V303-SNAPSHOT-HOLDER-READ-01",
+        "condition": "Exact ledger merge and CI; current direct dependencies and legacy ABI/field semantics; component-only candidate."
+      },
+      {
+        "round_offset": 1,
+        "package": "#274",
+        "condition": "RAM-bound slice validated; separate page-table mutation authority, CPUID and TLB/retirement contract."
+      },
+      {
+        "round_offset": 1,
+        "package": "#250",
+        "condition": "Main reviews native holder-read adapter with F13 and CPU, and independently prepares actual execution accounting/recovery-supply proof; no implicit new grant."
+      }
+    ],
+    "review": "No production code or formal gate modified; old 100 packages, 74 edges, original baseline and checkpoints retained verbatim semantically. Historical #250 source and current direct code reviewed; PR312/316 and other active V303 changed-file lists have no direct write-path overlap; recheck after any moving head. No activation from candidate ledger alone."
   }
 }
