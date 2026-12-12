@@ -19,9 +19,10 @@ jobs:
     env:
       EXPECTED_SOURCE: 3d694279935ca95bd19c6c737695d00a75ddc588
       PYTHONDONTWRITEBYTECODE: '1'
-      CHECKPOINT_RUN: '48927992132'
-      CHECKPOINT_ID: '16611670733'
-      CHECKPOINT_SHA256: 'b33ae5b8cecf1cde160fe545eec45da6a22771ad9c662dad33850b800bd6dc21'
+      CHECKPOINT_RUN: '48972405968'
+      CHECKPOINT_HEAD: 4790eefd404bdd3cc743ceb794c86652ff984a04
+      CHECKPOINT_ID: '16629041464'
+      CHECKPOINT_SHA256: '76a2eece481a631f79c65905f080c80fd1099e266dfee12d442fd49ad29976dc'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -55,7 +56,7 @@ jobs:
             tests.host.test_chromium_content_shell_host \
             tests.host.test_chromium_runtime_package \
             2>&1 | tee artifacts/content-shell-contract-tests.log
-      - name: Verify original run and exact checkpoint on GitHub
+      - name: Verify previous resume run and exact checkpoint on GitHub
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -71,17 +72,22 @@ jobs:
           run = json.loads((tmp/"origin.json").read_text())
           artifact = json.loads((tmp/"artifact.json").read_text())
           source = source_identity(env["EXPECTED_SOURCE"])
-          require_checkpoint_run(run, env["CHECKPOINT_RUN"], source["commit"])
+          # The previous workflow ran at CHECKPOINT_HEAD and built EXPECTED_SOURCE.
+          # Check the workflow commit here and the source tree in the archive below.
+          require_checkpoint_run(run, env["CHECKPOINT_RUN"], env["CHECKPOINT_HEAD"])
           if not (run["head_repository"]["full_name"] == env["GITHUB_REPOSITORY"]
+                  and run["head_branch"] == env["GITHUB_REF_NAME"]
+                  and run["event"] == "push" and run["run_attempt"] == 1
+                  and run["status"] == "completed"
                   and artifact["workflow_run"]["id"] == run["id"]
-                  and artifact["workflow_run"]["head_sha"] == source["commit"]
+                  and artifact["workflow_run"]["head_sha"] == run["head_sha"]
                   and str(artifact["id"]) == env["CHECKPOINT_ID"] and not artifact["expired"]
                   and artifact["name"] == "content-shell-incremental-" + source["commit"] + "-1"
-                  and artifact["digest"] == "sha256:60b5464693a3b0591085a30f0cdc7b8924c5bf4b2aa7259bce7f0cc8a6ce143b"):
+                  and artifact["digest"] == "sha256:8d13a2b3516eca0f37fc26b38efd4a48102a829fca0fb0448589870940fd93c5"):
               raise SystemExit("Checkpoint identity mismatch")
           print(source, artifact["name"], artifact["digest"])
           PY
-      - name: Download 3d694279 attempt 1 only
+      - name: Download the 3d694279 checkpoint from run 48972405968
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           artifact-ids: ${{ env.CHECKPOINT_ID }}
