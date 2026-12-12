@@ -10,14 +10,22 @@
 use sha2::{Digest, Sha256};
 
 #[cfg(any(feature = "v0303-dynamic-runtime-trial", test))]
-pub(super) const SLOTS: usize = if cfg!(feature = "v0303-browser-runtime-trial") {
+pub(super) const SLOTS: usize = if cfg!(feature = "v0303-browser-image-trial") {
+    8
+} else if cfg!(feature = "v0303-browser-runtime-trial") {
     6
 } else {
     3
 };
 #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", test)))]
 const SLOTS: usize = 0;
-const READ_BYTES: usize = 256;
+// 416 is the smallest 32-byte multiple that finishes a 4 KiB page in ten
+// receipts and still fits the existing IPC frame with its work header.
+pub(super) const READ_BYTES: usize = if cfg!(feature = "v0303-browser-image-trial") {
+    416
+} else {
+    256
+};
 #[cfg(feature = "v0303-segmented-runtime-trial")]
 use cyxia_kernel_core::security::dynamic_runtime::MAX_SEGMENTED_BYTES as MAX_CONTAINER_BYTES;
 #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
@@ -306,10 +314,19 @@ impl Leases {
             Phase::Verifying | Phase::Verified => {}
             _ => return Err(LeaseError::Stale),
         }
+        let offset = slot.object.offset + slot.verified;
+        let remaining = (slot.object.bytes - slot.verified).min(READ_BYTES as u64);
+        // A non-divisor transport width must still retire each page exactly.
+        // Never let one verifier READ straddle a G1 inode or skip prefetch.
+        let len = if cfg!(feature = "v0303-browser-image-trial") {
+            remaining.min(4096 - offset % 4096)
+        } else {
+            remaining
+        };
         Ok(VerificationCursor {
             cap: binding.cap,
-            offset: slot.object.offset + slot.verified,
-            len: (slot.object.bytes - slot.verified).min(READ_BYTES as u64) as usize,
+            offset,
+            len: len as usize,
             verified: slot.verified,
         })
     }

@@ -81,10 +81,10 @@ impl Descriptors{
     }
 }
 #[derive(Clone,Copy)]
-enum Wait{Pipe}
+enum Wait{Pipe,Poll}
 // ACTUAL_RECORDS
 struct ProcessRuntime{descriptors:Option<Descriptors>}
-struct ContextRuntime{pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool}
+struct ContextRuntime{ipc_input:Option<u64>,poll:Option<u64>,pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool}
 struct State{
     current:usize,contexts:[ContextRuntime;2],pipes:Pipes,processes:[ProcessRuntime;2],
 }
@@ -112,11 +112,24 @@ impl Group{
 }
 fn setup()->(Group,Rc<RefCell<Backend>>){
     let backend=Rc::new(RefCell::new(Backend::default()));
-    let g=Group{runtime:State{current:0,contexts:std::array::from_fn(|_|ContextRuntime{pipe_operation:None,wait:None,wake_result:None,retained:false}),pipes:Pipes,
+    let g=Group{runtime:State{current:0,contexts:std::array::from_fn(|_|ContextRuntime{ipc_input:None,poll:None,pipe_operation:None,wait:None,wake_result:None,retained:false}),pipes:Pipes,
         processes:[ProcessRuntime{descriptors:Some(Descriptors{backend:backend.clone()})},ProcessRuntime{descriptors:None}]},memory:[0;PAGE],copy_out_error:None,preflight_error:None};
     (g,backend)
 }
 fn regs(length:usize)->[u64;31]{let mut out=[0;31];out[1]=32;out[2]=length as u64;out}
+#[cfg(feature="v0303-native-ipc-trial")]
+#[test]
+fn interrupted_poll_discards_both_saved_input_and_deadline(){
+    let(mut g,_)=setup();
+    g.runtime.contexts[0].wait=Some(Wait::Poll);
+    g.runtime.contexts[0].ipc_input=Some(73);
+    g.runtime.contexts[0].poll=Some(11);
+    assert!(g.runtime_cancel_wait(0,-4));
+    let c=&g.runtime.contexts[0];
+    assert!(c.wait.is_none() && c.ipc_input.is_none() && c.poll.is_none());
+    assert_eq!(c.wake_result, Some(-4));
+}
+
 #[cfg(feature="v0303-native-ipc-trial")]
 #[test]
 fn busy_first_copy_keeps_the_original_read_or_write_lease(){
@@ -612,7 +625,7 @@ class NativePipeContinuationTests(unittest.TestCase):
         self.run_continuations([], 7)
 
     def test_ipc_first_copy_continuations(self):
-        self.run_continuations(["--cfg", 'feature="v0303-native-ipc-trial"'], 10)
+        self.run_continuations(["--cfg", 'feature="v0303-native-ipc-trial"'], 11)
 
     def run_continuations(self, features, count):
         with tempfile.TemporaryDirectory(prefix="cyx-native-pipe-") as directory:

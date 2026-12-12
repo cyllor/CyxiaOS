@@ -373,10 +373,11 @@ def inspect_file_owner(raw):
     return parsed
 
 
-def compile_file_owner(rustc, output):
+def compile_file_owner(rustc, output, *, browser_image=False):
     rustc, output = Path(rustc), Path(output)
     require(not output.exists() and not output.is_symlink(), "FILE owner output already exists")
     command = [str(rustc), str(OWNER_SOURCE), "--edition=2024", "--target", process_fixture.TARGET,
+               *(["--cfg", 'feature="v0303-browser-image-trial"'] if browser_image else []),
                "--crate-name", "cyxia_dynamic_file_owner", "-C", "opt-level=2", "-C", "panic=abort",
                "-C", "relocation-model=pic", "-C", "overflow-checks=yes", "-C", "strip=debuginfo",
                "-C", "link-arg=-pie", "-C", "link-arg=--no-dynamic-linker", "-C", "link-arg=-Bsymbolic",
@@ -417,7 +418,7 @@ def _client_authorizations(grant, message, parts):
         yield record, prefix + record
 
 
-def prepare_file_inputs(catalog, rustc, *, parts=1):
+def prepare_file_inputs(catalog, rustc, *, parts=1, browser_image=False):
     """Compile role12 and sign each read-only grant to the real Linux root."""
     _check_file_parts(parts)
     catalog = Path(catalog)
@@ -427,7 +428,7 @@ def prepare_file_inputs(catalog, rustc, *, parts=1):
     bootstrap = (catalog / "linux-process.elf").read_bytes()
     with tempfile.TemporaryDirectory(prefix="cyx-dynamic-file-sign-") as directory:
         temporary = Path(directory)
-        compiled = compile_file_owner(rustc, temporary / "file-owner.elf")
+        compiled = compile_file_owner(rustc, temporary / "file-owner.elf", browser_image=browser_image)
         owner = (temporary / "file-owner.elf").read_bytes()
         owner_grant, owner_message, client_grant, client_message = file_grants(config, bootstrap, owner)
         owner_signature = sign_scratch_fixture(temporary, owner_message)

@@ -1,7 +1,7 @@
 //! AArch64 little-endian local IPC adapter. The protected group supplies
 //! checked access to the current, stopped address space. This adapter has no
 //! process lookup, user-pointer dereference, scheduler or ambient authority.
-//! Only a nonblocking data path and a zero-timeout ppoll are admitted.
+//! Nonblocking data and resumable ppoll waits share the same OFD identities.
 
 use super::{Descriptors, Pipes};
 use crate::ancillary::{MAX_RIGHTS, parse_control};
@@ -244,41 +244,156 @@ impl Descriptors<'_> {
         memory: &impl UserMemory,
         regs: &[u64; 31],
     ) -> Result<i64, Errno> {
-        if regs[2] == 0 || regs[3] != 0 {
+        let poll = Poll::capture(self, memory, regs, 0)?;
+        if poll.deadline != Some(0) {
             return Err(Errno::Opnotsupp);
         }
-        let mut timeout = [0; 16];
-        memory.read(regs[2], &mut timeout)?;
-        if timeout != [0; 16] {
+        poll.publish(self, pipes, memory, 0)?.ok_or(Errno::Io)
+    }
+}
+
+/// A stopped process keeps one bounded snapshot. Polling is observational:
+/// it never pins the endpoint or follows a reused FD to another description.
+/// A wake probe cannot copy to the caller or consume data / rights.
+pub struct Poll {
+    owner: u32,
+    address: u64,
+    deadline: Option<u64>,
+    count: usize,
+    entries: [Entry; POLL_MAX],
+}
+
+#[derive(Clone, Copy, Default)]
+struct Entry {
+    fd: i32,
+    events: u16,
+    description: Option<core::num::NonZeroU64>,
+}
+
+impl Poll {
+    pub fn capture(
+        descriptors: &Descriptors<'_>,
+        memory: &impl UserMemory,
+        regs: &[u64; 31],
+        now: u64,
+    ) -> Result<Self, Errno> {
+        if regs[8] != 73 || regs[3] != 0 {
             return Err(Errno::Opnotsupp);
         }
-        if regs[1] > POLL_MAX.min(self.process.fd_limit()) as u64 {
+        if regs[1] > POLL_MAX.min(descriptors.process.fd_limit()) as u64 {
             return Err(Errno::Inval);
         }
-        if regs[1] == 0 {
-            return Ok(0);
-        }
-        let mut data = [0u8; POLL_MAX * 8];
-        let rows = &mut data[..regs[1] as usize * 8];
-        memory.read(regs[0], rows)?;
-        memory.writable(regs[0], rows.len())?;
-        let mut ready = 0;
-        for row in rows.chunks_exact_mut(8) {
-            let fd = i32::from_le_bytes(row[..4].try_into().unwrap());
-            let events = u16::from_le_bytes(row[4..6].try_into().unwrap());
-            let result = if fd < 0 {
-                0
-            } else {
-                match self.poll(pipes, fd) {
-                    Ok(mask) => mask & (events | 0x18), // POLLERR and POLLHUP
-                    Err(Errno::Badf) => 0x20,           // POLLNVAL
-                    Err(error) => return Err(error),
+        let deadline = if regs[2] == 0 {
+            None
+        } else {
+            let mut timeout = [0; 16];
+            memory.read(regs[2], &mut timeout)?;
+            let ns = word(&timeout, 8);
+            if ns >= 1_000_000_000 {
+                return Err(Errno::Inval);
+            }
+            Some(
+                word(&timeout, 0)
+                    .checked_mul(1_000_000_000)
+                    .and_then(|seconds| seconds.checked_add(ns))
+                    .and_then(|delta| now.checked_add(delta))
+                    .ok_or(Errno::Inval)?,
+            )
+        };
+        let mut poll = Self {
+            owner: descriptors.process.owner,
+            address: regs[0],
+            deadline,
+            count: regs[1] as usize,
+            entries: [Entry::default(); POLL_MAX],
+        };
+        if poll.count != 0 {
+            let mut data = [0u8; POLL_MAX * 8];
+            let rows = &mut data[..poll.count * 8];
+            poll.address
+                .checked_add(rows.len() as u64)
+                .ok_or(Errno::Fault)?;
+            memory.read(poll.address, rows)?;
+            memory.writable(poll.address, rows.len())?;
+            for (entry, row) in poll.entries.iter_mut().zip(rows.chunks_exact(8)) {
+                entry.fd = i32::from_le_bytes(row[..4].try_into().unwrap());
+                entry.events = u16::from_le_bytes(row[4..6].try_into().unwrap());
+                if entry.fd >= 0 {
+                    entry.description = match descriptors.identity(entry.fd) {
+                        Ok(id) => Some(core::num::NonZeroU64::new(id).ok_or(Errno::Io)?),
+                        Err(Errno::Badf) => None,
+                        Err(error) => return Err(error),
+                    };
                 }
-            };
-            ready += i64::from(result != 0);
-            row[6..8].copy_from_slice(&result.to_le_bytes());
+            }
         }
-        memory.write(regs[0], rows)?;
-        Ok(ready)
+        Ok(poll)
+    }
+
+    fn scan(
+        &self,
+        descriptors: &Descriptors<'_>,
+        pipes: &Pipes,
+        now: u64,
+        masks: &mut [u16; POLL_MAX],
+    ) -> Result<Option<i64>, Errno> {
+        if descriptors.process.owner != self.owner {
+            return Err(Errno::Access);
+        }
+        let mut count = 0;
+        for (entry, mask) in self.entries[..self.count].iter().zip(masks) {
+            if entry.fd < 0 {
+                continue;
+            }
+            let result = entry
+                .description
+                .ok_or(Errno::Badf)
+                .and_then(|id| {
+                    descriptors
+                        .process
+                        .validate_description_identity(entry.fd, id.get())
+                })
+                .and_then(|()| descriptors.poll(pipes, entry.fd));
+            *mask = match result {
+                Ok(value) => value & (entry.events | 0x18),
+                Err(Errno::Badf) => 0x20,
+                Err(error) => return Err(error),
+            };
+            count += i64::from(*mask != 0);
+        }
+        Ok((count > 0 || self.deadline.is_some_and(|d| now >= d)).then_some(count))
+    }
+
+    pub fn ready(
+        &self,
+        descriptors: &Descriptors<'_>,
+        pipes: &Pipes,
+        now: u64,
+    ) -> Result<bool, Errno> {
+        Ok(self
+            .scan(descriptors, pipes, now, &mut [0; POLL_MAX])?
+            .is_some())
+    }
+
+    /// Complete from the charged owner turn. Only revents belongs to the
+    /// kernel. A concurrently edited fd or requested mask stays untouched.
+    pub fn publish(
+        &self,
+        descriptors: &Descriptors<'_>,
+        pipes: &Pipes,
+        memory: &impl UserMemory,
+        now: u64,
+    ) -> Result<Option<i64>, Errno> {
+        let mut masks = [0; POLL_MAX];
+        let Some(count) = self.scan(descriptors, pipes, now, &mut masks)? else {
+            return Ok(None);
+        };
+        if self.count != 0 {
+            memory.writable(self.address, self.count * 8)?;
+            for (index, mask) in masks[..self.count].iter().enumerate() {
+                memory.write(self.address + (index * 8 + 6) as u64, &mask.to_le_bytes())?;
+            }
+        }
+        Ok(Some(count))
     }
 }

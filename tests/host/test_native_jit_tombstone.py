@@ -123,6 +123,28 @@ TESTS = r'''
         }
 
         #[test]
+        fn jit_tombstone_v8_whole_page_gc_after_individual_objects() {
+            let count = MAX_PAGES + 1;
+            let (mut v, address, _, next) = jit_many_pages(count);
+            let page = PAGE as u64;
+            let old = address + 2 * page;
+            let last = address + (count as u64 - 1) * page;
+            let empty = jit::Ticket::default();
+            jit_many_ticket(&mut v, jit_request(next, jit::Command::RetireObject, empty, old, 64));
+            jit_many_ticket(&mut v, jit_request(next+1, jit::Command::RetireObject, empty, last, 64));
+            assert_eq!(v.states.len(), count - 2);
+            assert!(v.jit_tombstone_covers(old, page));
+            let gc = jit_request(next+2, jit::Command::RetireRange, empty, address, count as u64 * page);
+            jit_many_ticket(&mut v, gc);
+            assert!(v.jit_tombstone_covers(address, count as u64 * page));
+            assert!(v.states.is_empty());
+            assert!(v.jit_allows_entry(SPACE.actor));
+            assert!(!v.fault(SPACE, &current_fault(&v, old, true)));
+            jit_many_ticket(&mut v, gc);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), count));
+        }
+
+        #[test]
         fn jit_tombstone_multi_batch_publishes_and_retires_one_original_request() {
             let pages = MAX_PAGES * 2 + 1;
             let (mut v, address, _, next) = jit_many_pages(pages);
@@ -341,7 +363,7 @@ class NativeJitTombstoneTests(unittest.TestCase):
                           "v0303-browser-capacity-trial"),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("10 passed", result.stdout)
+        self.assertIn("11 passed", result.stdout)
 
     def test_negative_control_mapping_without_a_leaf_is_not_a_ready_jit_page(self):
         actual = retirement_source()

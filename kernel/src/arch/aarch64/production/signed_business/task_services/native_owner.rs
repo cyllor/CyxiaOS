@@ -287,20 +287,27 @@ impl Group {
         };
         let call=match message[22] {
             0=>{
-                if message[28]&1!=0 || message[27]!=0 || message[26]!=u64::MAX {
-                    return Err((false,-95));
-                }
-                #[cfg(not(feature = "v0303-browser-runtime-trial"))]
-                if message[25]!=PAGE as u64 {return Err((false,-95));}
-                Call::Mmap {hint:message[19],length:message[20],protection:permission,
-                    fixed_noreplace:message[28]&2!=0,
+                // An anonymous V8 shared allocation carries no descriptor or
+                // offset. Do not interpret a supplied OFD as an anonymous page.
+                if message[27]!=0 || message[26]!=u64::MAX { return Err((false,-95)); }
+                let backing = if message[28]&1!=0 {
+                    if !cfg!(feature = "v0303-browser-image-trial") || message[28]!=1
+                        || message[23]>2 || message[25]!=PAGE as u64 || message[24]!=0
+                    { return Err((false,-95)); }
+                    LinuxBacking::AnonymousShared
+                } else {
                     #[cfg(not(feature = "v0303-browser-runtime-trial"))]
-                    backing:LinuxBacking::Anonymous,
+                    {
+                        if message[25]!=PAGE as u64 {return Err((false,-95));}
+                        LinuxBacking::Anonymous
+                    }
                     #[cfg(feature = "v0303-browser-runtime-trial")]
-                    backing:LinuxBacking::ProcessPrivate {
+                    { LinuxBacking::ProcessPrivate {
                         alignment:message[25], jit:matches!(message[23],4|5),
-                    },
-                }
+                    } }
+                };
+                Call::Mmap {hint:message[19],length:message[20],protection:permission,
+                    fixed_noreplace:message[28]&2!=0,backing}
             }
             1=>Call::Munmap {address:message[19],length:message[20]},
             2|3=>Call::Mprotect {address:message[19],length:message[20],protection:permission},
@@ -330,6 +337,12 @@ impl Group {
             || !is_live_epoch(self.runtime_current_actor().generation)
         {
             return Some(RunState::Exited);
+        }
+        #[cfg(feature = "v0303-dynamic-thread-trial")]
+        if self.runtime_is_child() {
+            // Do not transfer the root's FILE/VM/JIT endpoint to a worker.
+            context.regs[0] = (-13i64) as u64;
+            return Some(RunState::Runnable);
         }
         if context.regs[1] != IOCTL { context.regs[0] = (-25i64) as u64; return Some(RunState::Runnable); }
         if self.native_owner.pending.is_some() {
@@ -410,7 +423,17 @@ impl Group {
         } else { 0 };
         #[cfg(feature="v0303-group-arena-trial")]
         let caller=self.runtime_current_context_key();
-        match self.owner_execute(message, context, vm_key, deadline_ns) {
+        // The image endpoint already copied and authenticated one full page
+        // and sampled resident state. Begin the page-table walk on a fresh
+        // paid turn with the same request, context and address-space identity.
+        let execution = if cfg!(feature = "v0303-browser-image-trial")
+            && matches!(message[2], 4 | 5 | 8 | 9)
+        {
+            Ok(true)
+        } else {
+            self.owner_execute(message, context, vm_key, deadline_ns)
+        };
+        match execution {
             Ok(true) | Err((true, _)) => {
                 self.native_owner.pending = Some(Pending { message:*message, actor, root: captured_root,
                     vm_key, space:space_key,session,

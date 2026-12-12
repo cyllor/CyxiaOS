@@ -301,7 +301,9 @@ impl Group {
             |(u64::from(row.forced_exit.is_some())<<3)|(u64::from(row.signal_resume)<<4)
             |(u64::from(row.signal_stopped)<<5)|(u64::from(self.native_owner_pending(actor))<<6)
             |(u64::from(row.pipe_operation.is_some())<<7)|(u64::from(row.wake_result.is_some())<<8);
-        let wait=match row.wait{None=>0,Some(Wait::Futex{..})=>1,Some(Wait::Pipe)=>2,Some(Wait::Child{..})=>3,Some(Wait::ArenaChild{..})=>4};
+        let wait=match row.wait{None=>0,Some(Wait::Futex{..})=>1,Some(Wait::Pipe)=>2,Some(Wait::Child{..})=>3,Some(Wait::ArenaChild{..})=>4,
+            #[cfg(feature="v0303-native-ipc-trial")]
+            Some(Wait::Poll)=>5};
         let state=[key.generation(),actor.id,actor.generation,process_key.slot() as u64,process_key.generation(),
             row.record.phase() as u64,process.record.phase() as u64,flags,wait];
         for (slot,value) in ARENA_PROGRESS[start..start+9].iter().zip(state){slot.store(value,Ordering::Relaxed);}
@@ -975,7 +977,10 @@ impl Group {
         // An expired syscall turn must wake this same exit, never reenter EL0.
         self.runtime.contexts[key.slot()].exit_pending=true;
         #[cfg(feature="v0303-native-ipc-trial")]
-        { self.runtime.contexts[key.slot()].ipc_input=None; }
+        {
+            self.runtime.contexts[key.slot()].ipc_input=None;
+            self.runtime.contexts[key.slot()].poll=None;
+        }
         if expired(){return RunState::Blocked;}
         if self.runtime.processes[slot].record.phase()==Phase::Live{
             if !self.runtime_thread_exit(key.slot()){
@@ -1121,6 +1126,8 @@ impl Group {
                         Err(RuntimeError::Rejected(error))=>Some(error),
                     },
                     Wait::Child{..}=>Some(-10),
+                    #[cfg(feature="v0303-native-ipc-trial")]
+                    Wait::Poll=>None,
                 };
                 if let Some(result)=result{
                     if matches!(wait,Wait::ArenaChild{..}){wait_diagnostic::wake_result(result);}
@@ -1137,6 +1144,8 @@ impl Group {
                 ||row.signals.ready()&&!row.signal_stopped||row.pipe_operation.is_some()&&row.wait.is_none()
                 ||self.runtime.exec.as_ref().is_some_and(|exec|exec.caller==index)
                 ||self.native_owner_pending(row.record.actor());
+            #[cfg(feature="v0303-native-ipc-trial")]
+            let ready=ready || matches!(row.wait,Some(Wait::Poll)) && self.runtime_poll_ready();
             if ready{if let Ok(object)=self.runtime_context_object(key){self.wake_retained(object);}}
         }
         // A dead parent cannot consume another wait. The Group supervisor

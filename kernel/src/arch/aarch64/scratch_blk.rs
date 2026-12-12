@@ -602,7 +602,7 @@ fn read_zero_batch(
                 #[cfg(feature = "v0303-dynamic-runtime-trial")]
                 if empty_polls >= 8 {
                     checkpoint()?;
-                    production::pause_scratch_read(started_ns, true);
+                    production::pause_scratch_read(started_ns, true, checkpoint)?;
                 }
             } else {
                 core::hint::spin_loop();
@@ -845,7 +845,8 @@ fn complete(
                         production::pause_scratch_read(
                             started_ns,
                             CONFIRMED_EPOCH.load(Ordering::Relaxed) == 0,
-                        );
+                            checkpoint,
+                        )?;
                     }
                     continue;
                 }

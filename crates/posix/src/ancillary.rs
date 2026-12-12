@@ -257,11 +257,11 @@ impl Process<'_> {
         }
         let mut fds = [-1; MAX_RIGHTS];
         let mut count = 0;
-        for (fd, handle) in self.fds[..self.fd_limit()].iter().enumerate() {
+        for fd in 0..self.fd_limit() {
             if count == slot.count.min(limit) {
                 break;
             }
-            if handle.is_none() {
+            if self.fd_available(fd) {
                 fds[count] = fd as i32;
                 count += 1;
             }
@@ -282,9 +282,8 @@ impl Process<'_> {
             return Err(Errno::Badf);
         }
         let count = slot.count.min(limit).min(
-            self.fds[..self.fd_limit()]
-                .iter()
-                .filter(|f| f.is_none())
+            (0..self.fd_limit())
+                .filter(|&fd| self.fd_available(fd))
                 .count(),
         );
         // Fail-closed permission lineage: validate the whole installed prefix

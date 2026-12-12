@@ -142,6 +142,25 @@ _start:
     b.ne .Lfailed
     cmp w10,#3
     b.ne .Lfailed
+    // The peer exists but has sent nothing. Wait for an actual deadline
+    // before publishing a message, while no other process is runnable.
+    add x0,x20,#160
+    mov w9,#2
+    str w9,[x0]
+    mov w9,#1
+    str w9,[x0,#4]
+    mov x1,#1
+    add x2,x20,#176
+    mov x9,#1
+    lsl x9,x9,#20
+    str x9,[x2,#8]
+    mov x3,xzr
+    mov x4,#8
+    call 73
+    expect 0
+    ldrh w9,[x20,#166]
+    cbnz w9,.Lfailed
+    str xzr,[x20,#184]
     message_window 2
     with_right
     mov x10,#24
@@ -186,6 +205,11 @@ _start:
     call 57
     expect 0
     phase 6
+    // Wait for the Renderer response before reading its pipe proof.
+    mov x9,#30
+    str x9,[x20,#176]
+    readable 2
+    str xzr,[x20,#176]
     mov x0,xzr
     add x1,x20,#16
     mov x2,#1

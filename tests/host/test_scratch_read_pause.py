@@ -19,13 +19,15 @@ def source(boot):
     scratch = block.SCRATCH.read_text()
     signed = (block.ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
     wait, call = waits.wait_source()
-    pause = "pub(crate) fn pause_scratch_read(_:u64,_:bool) {}"
-    if "fn pause_scratch_read(" in signed:
-        pause = "pub(crate) " + block.function(signed, "pause_scratch_read")
+    pause = ("pub(crate) " + block.function(signed, "pause_scratch_read")
+             + "\n" + block.item(signed, "fn request_scratch_idle")
+             + "\n" + block.function(signed, "scratch_idle_deadline"))
     timer = waits.HARNESS[waits.HARNESS.index("static IRQS:"):]
     timer = timer.replace("// ACTUAL_WAIT", wait + "\n" + pause)
     timer = timer.replace("// ACTUAL_CALL", call)
-    timer = timer.replace("mod cpu {", """struct Sample { wall:u64 }
+    timer = timer.replace("mod cpu {", """use core::sync::atomic::AtomicU64;
+    type SvcError = crate::SecurityError;
+    struct Sample { wall:u64 }
     impl Sample { fn now() -> Result<Self,Error> { Ok(Self{wall:now_ns()}) } }
     // MARGIN
     // WINDOW
@@ -171,18 +173,18 @@ ORDINARY = r"""
     for boot in [false,true] {
         host::reset(host::Wake::Timer);
         host::with(|s|s.now=99_750_010);
-        production::pause_scratch_read(10,boot);
+        production::pause_scratch_read(10,boot,&mut||Ok(())).unwrap();
         host::with(|s|{
             assert_eq!(s.now,100_000_010);assert_eq!(s.waits,1);
             assert!(s.masked&&!s.armed);
         });
-        production::pause_scratch_read(10,boot);
-        production::pause_scratch_read(100_000_011,boot);
+        production::pause_scratch_read(10,boot,&mut||Ok(())).unwrap();
+        production::pause_scratch_read(100_000_011,boot,&mut||Ok(())).unwrap();
         host::with(|s| {
             assert_eq!(s.waits,1);
             s.now=u64::MAX-1;
         });
-        production::pause_scratch_read(u64::MAX-3,boot);
+        production::pause_scratch_read(u64::MAX-3,boot,&mut||Ok(())).unwrap();
         host::with(|s|assert!(s.waits==1 && s.masked && !s.armed));
     }
 }
@@ -237,7 +239,8 @@ class ReadPauseTests(unittest.TestCase):
                     program.write_text(source(boot))
                     binary = root / "read"
                     cmd = [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-                           "--cfg", "cyxia_startup_catalog", "--cfg", 'feature="v0303-dynamic-runtime-trial"',
+                           "--cfg", "cyxia_startup_catalog", "--cfg", "cyxia_file_read_client",
+                           "--cfg", 'feature="v0303-dynamic-runtime-trial"',
                            str(program), "-o", str(binary)]
                     built = subprocess.run(cmd, text=True, capture_output=True, timeout=60)
                     self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

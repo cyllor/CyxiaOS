@@ -55,7 +55,7 @@ class NativeOwnerEndpointIdentityTests(unittest.TestCase):
             ("ignore-pending-space", ignored, "changed_space_kind_or_generation_cannot_resume", 101),
             ("consume-pending-on-busy", consumed, "busy_identity_validation_retains_the_original_request", 101),
         )
-        for profile, cfg in (("legacy", []), ("arena", ["--cfg", 'feature="v0303-group-arena-trial"'])):
+        for profile, cfg in (("legacy", []), ("image", ["--cfg", 'feature="v0303-browser-image-trial"']), ("arena", ["--cfg", 'feature="v0303-group-arena-trial"'])):
             for name, selected, case, expected in variants:
                 with self.subTest(profile=profile,variant=name), tempfile.TemporaryDirectory(prefix="cyx-endpoint-identity-") as folder:
                     if name != "actual":

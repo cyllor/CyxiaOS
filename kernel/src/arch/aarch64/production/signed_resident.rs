@@ -40,6 +40,8 @@ use core::sync::atomic::AtomicU64;
 use cyxia_kernel_core::control_plane::attachment::{Attachment, Session};
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::role_budget_v0199::{RecoveryOrder, RecoveryWork};
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+use cyxia_kernel_core::control_plane::role_budget_v0199::KERNEL_COORDINATION_LIMIT_NS;
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::security_finding::{
     FINDING_REVIEW_POOL_BYTES, FindingCustody,
@@ -85,6 +87,8 @@ const fn kernel_metadata_charge() -> usize {
     let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
     #[cfg(cyxia_startup_catalog)]
     let bytes = bytes + budget_trace::WAIT_TRACE_BYTES;
+    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    let bytes = bytes + core::mem::size_of::<AtomicU64>(); // CPU0 scratch idle request
     #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
     let bytes = bytes + crate::virtio_platform::BLOCK_BUDGET_OBSERVATION_BYTES;
     #[cfg(cyxia_business_task_services)]
@@ -1116,27 +1120,26 @@ impl Budget {
         }
     }
 
-    /// Only the first admission is nonblocking. Once admitted, a runtime
-    /// batch retains the ordinary checkpoint, settlement and full-grant
-    /// refill path, including its existing in-flight I/O custody rules.
+    /// Nonblocking admission for an extra runtime turn or for the rest
+    /// of an already settled FILE turn. Neither may borrow credit from a
+    /// later window.
     #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
     fn try_reserve_runtime_recovery(
         &mut self,
         expected_window: u64,
     ) -> Result<Option<(Sample, Turn)>, Fault> {
         let start = self.sample_gap()?;
-        // The scheduler has already served the roles and control/console
-        // work in expected_window. Sampling must not steal a new window's
-        // first turns if this gap crossed its boundary.
+        // Sampling must not steal a new window's first turns if this
+        // coordination gap crossed its boundary.
         if start.wall / WINDOW_NS != expected_window
             || next_boundary(start.wall)? - start.wall < MAX_WALL_NS
         {
             return Ok(None);
         }
         let remaining = RECOVERY_NS.saturating_sub(self.ledger.spent(Class::Recovery));
-        // Keep one original operation margin beyond the checkpoint guard.
-        // This is an admission floor, not a WCET claim for a whole FILE
-        // command. Later checkpoints may still perform the normal refill.
+        // The admission floor covers two runtime guards and also exceeds
+        // the larger startup media guard. Later CPU-limited checkpoints
+        // still require the normal full refill.
         if remaining < 2 * STARTUP_OPERATION_MARGIN_NS {
             return Ok(None);
         }
@@ -1336,37 +1339,92 @@ impl<'a> RecoveryBatches<'a> {
         Ok(())
     }
 
-    fn next_operation(&mut self, separate: bool) -> Result<(), Fault> {
+    fn next_operation(&mut self, separate: bool, wall_margin_ns: u64) -> Result<(), Fault> {
         if let Some((start, grant)) = self.active {
             let elapsed = timer::cpu_ticks()
                 .checked_sub(start.cpu_tick)
                 .map(timer::cpu_ns)
                 .ok_or(Error::Clock)?;
-            if !separate
-                && elapsed < grant.reserved_ns() - self.operation_margin_ns
-                && now_ns().saturating_add(self.operation_margin_ns) < grant.deadline_ns()
-            {
+            let can_continue =
+                !separate && elapsed < grant.reserved_ns() - self.operation_margin_ns;
+            if can_continue && now_ns().saturating_add(wall_margin_ns) < grant.deadline_ns() {
                 return Ok(());
             }
             self.settle_batch()?;
+            // A wall-only split must not discard the rest of this window's
+            // CPU supply. Re-admit through the ledger after actual debit.
+            // CPU exhaustion and signature separation still get full turns.
+            #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+            if can_continue
+                && wall_margin_ns > self.operation_margin_ns
+                && let Some(active) = self
+                    .budget
+                    .try_reserve_runtime_recovery(start.wall / WINDOW_NS)?
+            {
+                self.active = Some(active);
+                return Ok(());
+            }
         }
         self.active = Some(self.budget.reserve_recovery()?);
         Ok(())
     }
 
     fn checkpoint(&mut self) -> Result<(), SvcError> {
-        self.prepay(false)
+        self.prepay(false, self.operation_margin_ns)
+    }
+
+    /// A slow FILE poll can use very little CPU while the device or host
+    /// consumes most of the wall grant. Keep half a turn in reserve at
+    /// these checkpoints. A debit or deadline fault still stops the I/O
+    /// before any refill, and the driver's submission clock never moves.
+    fn checkpoint_io(&mut self) -> Result<(), SvcError> {
+        #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+        if scratch_idle_deadline().load(Ordering::Relaxed) != 0 {
+            let deadline = scratch_idle_deadline().swap(0, Ordering::Relaxed);
+            // A voluntary hint may be skipped. Leave at least half the EL1
+            // coordination supply available for ordinary dispatch and gaps.
+            if self.fault.is_none()
+                && let Some((start, _)) = self.active
+                && self.budget.ledger.spent(Class::Coordination) < KERNEL_COORDINATION_LIMIT_NS / 2
+                && now_ns() < deadline
+            {
+                return self.idle_for_read(start.wall / WINDOW_NS, deadline).map_err(|fault| {
+                    self.fault = Some(fault);
+                    SvcError::Unknown
+                });
+            }
+        }
+        let margin = if cfg!(feature = "v0303-dynamic-runtime-trial") {
+            MAX_WALL_NS / 2
+        } else {
+            self.operation_margin_ns
+        };
+        self.prepay(false, margin)
+    }
+
+    /// Settle all prior work before yielding. The ordinary idle path
+    /// charges every CPU tick (including timer delivery) to Coordination.
+    /// No queue, request, owner or device timestamp is touched here.
+    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    fn idle_for_read(&mut self, window: u64, deadline: u64) -> Result<(), Fault> {
+        self.settle_batch()?;
+        self.budget.idle_until(deadline)?;
+        self.active = self.budget.try_reserve_runtime_recovery(window)?;
+        if self.active.is_none() {
+            self.active = Some(self.budget.reserve_recovery()?);
+        }
+        Ok(())
     }
 
     fn prepay_signature(&mut self) -> Result<(), SvcError> {
-        self.prepay(true)
+        self.prepay(true, self.operation_margin_ns)
     }
 
-    fn prepay(&mut self, separate: bool) -> Result<(), SvcError> {
+    fn prepay(&mut self, separate: bool, wall_margin_ns: u64) -> Result<(), SvcError> {
         if self.fault.is_some() {
             return Err(SvcError::Unknown);
         }
-        self.next_operation(separate).map_err(|fault| {
+        self.next_operation(separate, wall_margin_ns).map_err(|fault| {
             self.fault = Some(fault);
             SvcError::Unknown
         })
@@ -2845,7 +2903,7 @@ fn run_tasks(
                         #[cfg(cyxia_file_read_client)]
                         {
                             let mut work = RecoveryBatches::new(budget);
-                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint());
+                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint_io());
                             let (batches, used) = work.finish()?;
                             if batches != 0 {
                                 report_recovery(
@@ -3106,7 +3164,7 @@ fn run_tasks(
                     if signed_business::file_runtime_pending() {
                         recovery_schedule.attempt_extra(extra_window);
                         if let Some(mut work) = RecoveryBatches::try_runtime(budget, extra_window)? {
-                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint());
+                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint_io());
                             let (batches, used) = work.finish()?;
                             // Use the ledger's last real settlement, not a
                             // later clock read that might already be in an
@@ -3242,33 +3300,59 @@ fn next_boundary(now_ns: u64) -> Result<u64, Error> {
         .ok_or(Error::Clock)
 }
 
-/// Yield a slow, already drained READ to the device between two paid
-/// checkpoints. CPU0 is the sole foreground owner, outside EL0 and with
-/// its timer disabled. The caller retains the same Recovery grant, PMU
-/// origin, queue tokens and absolute deadlines across this optional hint.
+// One synchronous CPU0 request, never a cross-CPU mailbox. No pointer
+// escapes the call and no timer or DMA authority is conveyed by this slot.
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+fn scratch_idle_deadline() -> &'static AtomicU64 {
+    static DEADLINE: AtomicU64 = AtomicU64::new(0);
+    &DEADLINE
+}
+
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+fn request_scratch_idle<E>(
+    deadline: u64,
+    checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+) -> Result<bool, E> {
+    let slot = scratch_idle_deadline();
+    if slot.compare_exchange(0, deadline, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+        return Ok(true); // A nested hint cannot replace the outer request.
+    }
+    let result = checkpoint();
+    let consumed = slot.swap(0, Ordering::Relaxed) == 0;
+    result.map(|()| consumed)
+}
+
+/// Yield only after a drained READ. The next full poll is still metered,
+/// with the same queue tokens, device deadline and immutable FILE request.
 #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
-pub(in super::super) fn pause_scratch_read(started_ns: u64, quiescent_boot: bool) {
+pub(in super::super) fn pause_scratch_read(
+    started_ns: u64,
+    quiescent_boot: bool,
+    checkpoint: &mut (impl FnMut() -> Result<(), SvcError> + ?Sized),
+) -> Result<(), SvcError> {
     if cpu::slot() != 0 {
-        return;
+        return Ok(());
     }
     let Ok(start) = Sample::now() else {
-        return;
+        return Ok(());
     };
-    // Reserve the usual checkpoint guard. Limit backoff to the first
-    // window's worth of time from before submission, well short of the
-    // block driver's own 250 ms timeout. Neither clock can renew a request.
     let Some(deadline) = start.wall.checked_add(STARTUP_OPERATION_MARGIN_NS / 8) else {
-        return;
+        return Ok(());
     };
     if start.wall < started_ns || deadline - started_ns > WINDOW_NS {
-        return;
+        return Ok(());
     }
-    // This is a paid operation, not an idle Coordination gap. Reuse the
-    // timer and SGI handoff, without publishing a synthetic gap receipt.
+    #[cfg(cyxia_file_read_client)]
+    if request_scratch_idle(deadline, checkpoint)? {
+        return Ok(());
+    }
+    // Other metered callers keep their original paid wait. An unused
+    // request has already been cleared before returning to this path.
     let mut probe = budget_trace::WaitProbe::new(
         deadline, start, super::IRQS[0].load(Ordering::Relaxed),
     );
     let _ = wait_until(deadline, quiescent_boot, &mut probe);
+    Ok(())
 }
 
 fn wait_until(
@@ -3546,7 +3630,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
                 Some(config),
                 policy,
                 snapshot_authority,
-                &mut || media.checkpoint(),
+                &mut || media.checkpoint_io(),
             );
             Ok((deployment, grants, snapshot_authority, staged))
         })();

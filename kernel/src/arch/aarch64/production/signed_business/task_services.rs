@@ -189,7 +189,7 @@ impl Grant {
             bundle.version() == 1 && bundle.vm_page_budget() == 1024
                 && u32::from(self.vm_pages) == 1024 && bundle.fd_budget() == 16
         };
-        if !envelope || bundle.max_read_bytes() != 256
+        if !envelope || bundle.max_read_bytes() != cyxia_kernel_core::security::dynamic_runtime::ACTIVE_READ_BYTES
             || bundle.max_output_bytes() != 256 || self.dynamic.is_some() {
             return Err(Error::Denied);
         }
@@ -368,6 +368,15 @@ fn copy_in(space: Space, vm: &vm::Vm, address: u64, out: &mut [u8]) -> Result<()
 }
 
 fn copy_out(space: Space, vm: Option<&vm::Vm>, address: u64, bytes: &[u8]) -> Result<(), Errno> {
+    copy_out_tracked(space, vm, address, bytes, || ())
+}
+
+// Resolving a managed mapping or acquiring the first pin can defer without
+// touching the destination. Mark publication only at the actual copy boundary.
+fn copy_out_tracked(
+    space: Space, vm: Option<&vm::Vm>, address: u64, bytes: &[u8],
+    mut publishing: impl FnMut(),
+) -> Result<(), Errno> {
     visit_span(
         space,
         vm,
@@ -376,6 +385,7 @@ fn copy_out(space: Space, vm: Option<&vm::Vm>, address: u64, bytes: &[u8]) -> Re
         true,
         |fragment, start, len| {
             let exact = vm::pinned(fragment, |pa| {
+                publishing();
                 // SAFETY: same exclusive custody as copy_in, with an actual RW leaf.
                 unsafe {
                     copy_window::copy_out_and_check(

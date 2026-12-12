@@ -266,3 +266,123 @@ fn receiving_a_protected_page_checks_role_before_user_memory() {
     owner.close_all(&mut pipes).unwrap();
     assert_eq!(objects.snapshot().references, 0);
 }
+
+#[test]
+fn parked_ppoll_uses_the_admitted_stream_and_deadline() {
+    use cyxia_posix::native_process::ipc::Poll;
+    let objects = OpenDescriptions::new();
+    let mut browser = Descriptors::empty(&objects, 1);
+    let mut pipes = Pipes::new();
+    let memory = Memory::new();
+    let [a, b] = browser.socketpair(&mut pipes, O_NONBLOCK).unwrap();
+    let mut sender = browser
+        .prepare_child(
+            2,
+            &[cyxia_posix::native_process::Mapping {
+                source: a,
+                destination: a,
+                description: browser.identity(a).unwrap(),
+            }],
+            false,
+        )
+        .unwrap();
+    browser.close(&mut pipes, a).unwrap();
+    memory.set(64, (1 << 32) | b as u64);
+    memory.set(96, 20);
+    let calls = regs(73, &[64, 1, 88, 0, 8]);
+    let p = Poll::capture(&browser, &memory, &calls, 100).unwrap();
+    assert_eq!(p.ready(&browser, &pipes, 119), Ok(false));
+    assert_eq!(p.ready(&sender, &pipes, 119), Err(Errno::Access));
+    memory.set(64, (4 << 32) | 777);
+    memory.set(96, 1);
+    assert_eq!(p.publish(&browser, &pipes, &memory, 119), Ok(None));
+    assert_eq!(memory.get(64), (4 << 32) | 777);
+    assert_eq!(p.ready(&browser, &pipes, 120), Ok(true));
+    assert_eq!(p.publish(&browser, &pipes, &memory, 120), Ok(Some(0)));
+    assert_eq!(memory.get(64), (4 << 32) | 777);
+    memory.set(64, (1 << 32) | b as u64);
+    let p = Poll::capture(&browser, &memory, &calls, 200).unwrap();
+    assert_eq!(p.ready(&browser, &pipes, 200), Ok(false));
+    sender.sendmsg(&mut pipes, a, b"X", &[]).unwrap();
+    assert_eq!(p.ready(&browser, &pipes, 200), Ok(true));
+    assert_eq!(p.publish(&browser, &pipes, &memory, 200), Ok(Some(1)));
+    assert_eq!(memory.get(64) >> 48, 1);
+    browser.close(&mut pipes, b).unwrap();
+    browser.pipe2(&mut pipes, 0).unwrap();
+    assert_eq!(p.publish(&browser, &pipes, &memory, 200), Ok(Some(1)));
+    assert_eq!(memory.get(64) >> 48, 0x20);
+    browser.close_all(&mut pipes).unwrap();
+    sender.close_all(&mut pipes).unwrap();
+    assert_eq!(objects.snapshot().references, 0);
+}
+
+#[test]
+fn null_timeout_sleeps_until_hangup_and_invalid_deadlines_never_park() {
+    use cyxia_posix::native_process::ipc::Poll;
+    let objects = OpenDescriptions::new();
+    let mut process = Descriptors::empty(&objects, 1);
+    let mut pipes = Pipes::new();
+    let memory = Memory::new();
+    let [a, b] = process.socketpair(&mut pipes, O_NONBLOCK).unwrap();
+    memory.set(64, (1 << 32) | b as u64);
+    let parked = Poll::capture(&process, &memory, &regs(73, &[64, 1, 0, 0, 8]), 1).unwrap();
+    assert_eq!(parked.ready(&process, &pipes, u64::MAX), Ok(false));
+    process.close(&mut pipes, a).unwrap();
+    assert_eq!(parked.ready(&process, &pipes, 3), Ok(true));
+    assert_eq!(parked.publish(&process, &pipes, &memory, 3), Ok(Some(1)));
+    assert_ne!((memory.get(64) >> 48) & 0x10, 0);
+    for (seconds, ns, now) in [(0, 1_000_000_000, 0), (u64::MAX, 0, 0), (0, 1, u64::MAX)] {
+        memory.set(88, seconds);
+        memory.set(96, ns);
+        assert!(matches!(
+            Poll::capture(&process, &memory, &regs(73, &[64, 1, 88, 0, 8]), now),
+            Err(Errno::Inval)
+        ));
+    }
+    memory.set(96, 10);
+    let sleep = Poll::capture(&process, &memory, &regs(73, &[0, 0, 88, 0, 8]), 1).unwrap();
+    assert_eq!(sleep.publish(&process, &pipes, &memory, 10), Ok(None));
+    assert_eq!(sleep.publish(&process, &pipes, &memory, 11), Ok(Some(0)));
+    assert!(matches!(
+        Poll::capture(&process, &memory, &regs(73, &[64, 1, 0, 8, 8]), 0),
+        Err(Errno::Opnotsupp)
+    ));
+    process.close_all(&mut pipes).unwrap();
+}
+
+#[test]
+fn dynamic_file_names_are_skipped_by_socket_pipe_dup_and_rights_commit() {
+    let objects = OpenDescriptions::new();
+    let mut descriptors = Descriptors::empty(&objects, 1);
+    let mut pipes = Pipes::new();
+    descriptors.restrict_fds(12).unwrap();
+    descriptors.exclude_file_names(0b10111).unwrap(); // stdin/out/err + fd 4
+    let [a, b] = descriptors.socketpair(&mut pipes, O_NONBLOCK).unwrap();
+    assert_eq!([a, b], [3, 5]);
+    assert_eq!(descriptors.exclude_file_names(1 << 3), Err(Errno::Busy));
+    let [r, w] = descriptors.pipe2(&mut pipes, O_NONBLOCK).unwrap();
+    assert_eq!([r, w], [6, 7]);
+    let duplicate = descriptors.dup(r, 0, true).unwrap();
+    assert_eq!(duplicate, 8);
+    assert_eq!(descriptors.identity(4), Err(Errno::Badf));
+    let identity = descriptors.identity(w).unwrap();
+    descriptors.sendmsg(&mut pipes, a, b"x", &[w]).unwrap();
+    descriptors.close(&mut pipes, w).unwrap();
+    descriptors
+        .exclude_file_names(0b10111 | (1 << 7) | (1 << 9))
+        .unwrap();
+    descriptors
+        .recvmsg(&mut pipes, b, &mut [0; 1], 1, true, |_, fds, truncated| {
+            assert!(!truncated);
+            assert_eq!(fds, &[10]);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(descriptors.identity(10).unwrap(), identity);
+    descriptors
+        .exclude_file_names(0b10111 | (1 << 7) | (1 << 9) | (1 << 11))
+        .unwrap();
+    assert_eq!(descriptors.dup(r, 0, false), Err(Errno::Mfile));
+    descriptors.close_all(&mut pipes).unwrap();
+    assert_eq!(objects.snapshot().live, 0);
+}

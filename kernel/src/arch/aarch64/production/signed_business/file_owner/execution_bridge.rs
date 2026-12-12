@@ -66,6 +66,8 @@ static ACTIVE: [AtomicU64; execution_lease::SLOTS] =
     [const { AtomicU64::new(0) }; execution_lease::SLOTS];
 const _: () =
     assert!(execution_lease::SLOTS == cyxia_kernel_core::security::dynamic_runtime::ACTIVE_OBJECTS);
+const _: () =
+    assert!(READ_BYTES == cyxia_kernel_core::security::dynamic_runtime::ACTIVE_READ_BYTES as usize);
 static mut REGISTRATION: MaybeUninit<Registration> = MaybeUninit::uninit();
 #[unsafe(link_section = ".bss.sec_n")]
 static mut MAILBOX: MaybeUninit<Mail> = MaybeUninit::uninit();
@@ -777,7 +779,7 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
             }
             // The actual client ACK has retired this READ and advanced SHA.
             // Enqueue at most one successor before the owner polls its queue,
-            // avoiding an artificial empty-queue sleep after every 256 bytes.
+            // avoiding an artificial empty-queue sleep between receipts.
             // No second receipt can exist: CPU3 has not re-entered its owner.
             if mail.read_id.is_some() {
                 return Err(E_CONFLICT);

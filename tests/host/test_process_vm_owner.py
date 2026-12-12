@@ -163,6 +163,7 @@ def native_vm_layout():
             "struct Frame {", "struct Mapping {", "struct PageState {", "enum Operation {",
             "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
             "pub(super) struct VmState {", "pub(super) struct VmHeader {")),
+        vm[vm.index("// Pending reservations remain"):vm.index("#[derive(Clone, Copy, Default)]\nstruct PageState")],
         declaration(vm, "Region", "type"), declaration(vm, "PageStates", "type"),
         "mod pool { use super::*;",
         *(declaration(pool, name) for name in ("ADDRESS_SPACES", "TABLE_ACCOUNTS")),

@@ -15,7 +15,7 @@ class IpcFixtureTests(unittest.TestCase):
         self.work = ipc.IpcWorkload()
         self.root = self.work.verify_report(arena.protected())
         self.capture = {"arena": arena.capture(), "runtime": arena.runtime(),
-                        "ipc": struct.pack("<16Q", *ipc.EXPECTED)}
+                        "ipc": struct.pack(f"<{len(ipc.FIELDS)}Q", *ipc.EXPECTED)}
 
     def test_every_kernel_counter_required_alongside_three_retired_roots(self):
         result = self.work.verify_extra(self.capture, self.root)
@@ -25,7 +25,9 @@ class IpcFixtureTests(unittest.TestCase):
         self.assertEqual(result["ipc"]["shared_mapping_roles"], 5)
         self.assertEqual(result["ipc"]["shared_badfd_denials"], 3)
         self.assertEqual(result["ipc"]["shared_policy_denials"], 2)
-        for field in range(16):
+        self.assertEqual(result["ipc"]["parked_poll_roles"], 1)
+        self.assertEqual(result["ipc"]["expired_polls"], 1)
+        for field in range(len(ipc.FIELDS)):
             data = bytearray(self.capture["ipc"])
             data[field * 8] ^= 1
             with self.subTest(field=ipc.FIELDS[field]), self.assertRaises(ValueError):

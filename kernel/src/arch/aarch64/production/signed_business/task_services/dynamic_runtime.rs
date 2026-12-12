@@ -272,6 +272,40 @@ impl Source<'_> {
         .map_err(|_| paged::ReadError::Denied)
     }
 
+    /// One paid regular-file read step. A page-sized destination permits the
+    /// existing CPU3 page transport. An unaligned prefix stops at the page
+    /// boundary. Short reads keep the ordinary cross-inode pread path.
+    fn poll_regular_read(
+        &mut self,
+        offset: u64,
+        out: &mut [u8],
+    ) -> Result<Option<usize>, paged::ReadError> {
+        if out.is_empty()
+            || out.len() > PAGE
+            || offset
+                .checked_add(out.len() as u64)
+                .is_none_or(|end| end > self.object.object_bytes())
+        {
+            return Err(paged::ReadError::Denied);
+        }
+        let count = if out.len() == PAGE {
+            let within = (offset % PAGE as u64) as usize;
+            if within == 0 {
+                PAGE
+            } else {
+                (PAGE - within).min(paged::READ_BYTES)
+            }
+        } else {
+            out.len().min(paged::READ_BYTES)
+        };
+        let status = if count == PAGE {
+            paged::AsyncPageSource::poll_file_page_at(self, offset, out)?
+        } else {
+            paged::AsyncSource::poll_read_exact_at(self, offset, &mut out[..count])?
+        };
+        Ok((status == paged::ReadStatus::Complete).then_some(count))
+    }
+
     fn poll_page(
         &mut self,
         page: &mut OwnedPageRead,
@@ -354,7 +388,11 @@ impl paged::AsyncPageSource for Source<'_> {
             Ok(true) => {
                 self.check()?;
                 // Each chunk was independently ACKed before page publication.
-                add(10, out.len().div_ceil(paged::READ_BYTES) as u64);
+                #[cfg(feature = "v0303-browser-image-trial")]
+                let chunk = cyxia_kernel_core::security::dynamic_runtime::ACTIVE_READ_BYTES as usize;
+                #[cfg(not(feature = "v0303-browser-image-trial"))]
+                let chunk = paged::READ_BYTES;
+                add(10, out.len().div_ceil(chunk) as u64);
                 bit(8, self.object.index());
                 Ok(paged::ReadStatus::Complete)
             }
@@ -692,18 +730,21 @@ impl Group {
                     token: self.dynamic.tokens[object].as_ref().unwrap(),
                     received: false,
                 };
-                let mut output = [0u8; 256];
-                let count = (bytes - cursor).min(256);
-                if paged::AsyncSource::poll_read_exact_at(
-                    &mut source,
-                    offset + cursor as u64,
-                    &mut output[..count],
-                )
-                .map_err(|_| -5)?
-                    == paged::ReadStatus::Pending
-                {
+                const STEP: usize = if cfg!(feature = "v0303-browser-image-trial") {
+                    PAGE
+                } else {
+                    paged::READ_BYTES
+                };
+                let mut output = [0u8; STEP];
+                let Some(count) = source
+                    .poll_regular_read(
+                        offset + cursor as u64,
+                        &mut output[..(bytes - cursor).min(STEP)],
+                    )
+                    .map_err(|_| -5)?
+                else {
                     return Ok(None);
-                }
+                };
                 self.runtime_copy_out(
                     address.checked_add(cursor as u64).ok_or(-14)?,
                     &output[..count],
@@ -963,7 +1004,13 @@ impl Group {
         )
         .map_err(file_errno)?;
         let fd = (3..self.dynamic.fd_limit())
-            .find(|fd| self.dynamic.fds[*fd].is_none())
+            .find(|fd| {
+                #[cfg(feature = "v0303-dynamic-channel-trial")]
+                if self.runtime_channel_enabled() && self.runtime_native_name(*fd as u64) {
+                    return false;
+                }
+                self.dynamic.fds[*fd].is_none()
+            })
             .ok_or(-24)?;
         self.dynamic.fds[fd] = Some(Fd {
             object: index as u8,
@@ -1144,10 +1191,14 @@ impl Group {
         if offset > i64::MAX as u64 {
             return Err(-22);
         }
-        // FILE transport remains 256 B per turn. A single regular-file read
-        // is accumulated under its original context, including ld.so's
-        // complete 728 B program-header pread, up to this finite 64 KiB limit.
-        let bytes = (regs[2].min(65536).min(size.saturating_sub(offset))) as usize;
+        // A V4 read can span 1 MiB over many bounded turns. CPU3 still needs
+        // a separately retired READ receipt for every transport fragment.
+        let limit = if cfg!(feature = "v0303-browser-image-trial") {
+            1024 * 1024
+        } else {
+            65536
+        };
+        let bytes = regs[2].min(limit).min(size.saturating_sub(offset)) as usize;
         if bytes == 0 {
             return Ok(None);
         }
@@ -1198,8 +1249,16 @@ impl Group {
         }))
     }
 
+    #[cfg(feature = "v0303-dynamic-channel-trial")]
+    pub(super) fn dynamic_file_names(&self) -> Option<u16> {
+        (self.dynamic.stage == 7).then(|| {
+            self.dynamic.fds.iter().take(u16::BITS as usize).enumerate()
+                .fold(0u16, |mask, (fd, entry)| mask | (u16::from(entry.is_some()) << fd))
+        })
+    }
+
     /// This entry runs only AFTER native runtime authentication has checked
-    /// actor, sole-context custody, root/ASID, epoch and signed template.
+    /// actor, stopped-context custody, root/ASID, epoch and signed template.
     pub(super) fn dynamic_syscall(
         &mut self,
         context: &mut user::Context,
@@ -1208,6 +1267,35 @@ impl Group {
     ) -> Option<RunState> {
         let nr = context.regs[8];
         let regs = context.regs;
+        // File names and local channels are disjoint even when a local right
+        // is installed during recvmsg. Only the signed channel profile routes
+        // these calls to the existing sandbox and descriptor owner.
+        #[cfg(feature = "v0303-dynamic-channel-trial")]
+        if self.dynamic.stage == 7 && self.runtime_channel_enabled()
+            && (matches!(nr,73|199|211|212)
+                || nr == 59 && !self.runtime_is_child()
+                || matches!(nr,25|57|63|64) && self.runtime_native_name(regs[0]))
+        {
+            // Socket operations refresh on each paid turn, including a
+            // deferred user copy. Other native operations refresh here.
+            if matches!(nr,73|199|211|212) || self.runtime_refresh_file_names() {
+                return None;
+            }
+            context.regs[0]=(-13i64) as u64;
+            return Some(RunState::Runnable);
+        }
+        // The worker shares this process's root. It never takes the
+        // parent's single FILE cursor, VM continuation or exit obligation.
+        #[cfg(feature = "v0303-dynamic-thread-trial")]
+        if self.runtime_is_child() {
+            if self.runtime_profile().max_threads_per_process() == 2
+                && matches!(nr, 93 | 94 | 96 | 98 | 99 | 124 | 129..=132 | 134..=136 | 139 | 172 | 173 | 178)
+            {
+                return None;
+            }
+            context.regs[0] = (-95i64) as u64;
+            return Some(RunState::Runnable);
+        }
         if self.dynamic.stage == 8 || self.dynamic.stage == 9 {
             return if nr == 93 || nr == 94 {
                 None
@@ -1242,9 +1330,13 @@ impl Group {
         }
         let result: Result<i64, i64> = match nr {
             93 | 94 => {
-                self.dynamic.stage = 8;
+                if !self.has_child() {
+                    self.dynamic.stage = 8;
+                }
                 return None;
             }
+            #[cfg(feature = "v0303-dynamic-thread-trial")]
+            220 if self.runtime_profile().max_threads_per_process() == 2 => return None,
             56 => match self.dynamic_open(&regs) {
                 Err(-11) => return Some(self.dynamic_keep(context, Work::Open)),
                 result => result,

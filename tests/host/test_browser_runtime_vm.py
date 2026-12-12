@@ -34,6 +34,29 @@ CASES = r'''
             owner_alloc(256 * G, 4 * G, false, Protection::None)
         }
 
+        #[cfg(feature = "v0303-browser-image-trial")]
+        #[test]
+        fn runtime_va_pending_slots_follow_frame_ownership() {
+            let mut v = browser_vm(0);
+            let count = (REGION_SLOTS + 1) * MAX_PAGES;
+            assert_eq!(v.header.pending_frames.check(count), Ok(()));
+            v.reserve(SPACE, 123, request(1, 2, 1)).unwrap();
+            let key = v.states.get(0, 0).unwrap().reserved.unwrap();
+            let frame = v.header.pending_frames.handle(key).unwrap();
+            assert_eq!(v.header.pending_frames.check(count - 2), Ok(()));
+            assert_eq!(v.header.pending_frames.check(count - 1), Err(SvcError::Capacity));
+            let args = mapping(&v, 2);
+            v.map(124, args).unwrap();
+            let state = v.states.get(0, 0).unwrap();
+            assert_eq!(state.reserved, Some(key));
+            assert_ne!(state.mapping.unwrap().frame.handle, frame);
+            let args = [last_reply()[0], 0, 2 * PAGE as u64, 3, 0, 0];
+            v.unmap(SPACE.actor, 123, args).unwrap();
+            assert_eq!(v.header.pending_frames.handle(key), Err(SvcError::Stale));
+            assert_eq!(v.header.pending_frames.check(count), Ok(()));
+            LEDGER.with(|ledger| assert!(ledger.borrow().reserved.is_empty()));
+        }
+
         #[test]
         fn runtime_va_coexists_with_heap_file_shared_guards_and_code() {
             let mut v = browser_vm(2);
@@ -88,6 +111,23 @@ CASES = r'''
             assert_eq!(complete(v.linux_vm(SPACE, 123, 14, v8_call())), base);
             assert_eq!(finish_unmap(&mut v, 13, release), 0);
             assert_eq!(v.usage().unwrap(), usage, "replaying old release cannot affect a new V8 mapping");
+        }
+
+        #[cfg(feature = "v0303-browser-image-trial")]
+        #[test]
+        fn runtime_va_signed_image_rejects_fragmented_cage_release() {
+            let mut v = browser_vm(0);
+            let original = v.usage().unwrap();
+            let base = complete(v.linux_vm(SPACE, 123, 1, v8_call()));
+            for (i, at) in [base, 128 * G, base + 256 * G - PAGE as u64].into_iter().enumerate() {
+                let release = linux_vm::Call::Munmap { address: at, length: PAGE as u64 };
+                assert_eq!(v.linux_vm(SPACE, 123, 2 + i as u64, release), Err(linux_vm::Error::Access));
+                assert_eq!(v.usage().unwrap().virtual_pages - original.virtual_pages, 67_108_864);
+                assert!(v.pending_unmap.is_none());
+            }
+            let release = linux_vm::Call::Munmap { address: base, length: 256 * G };
+            assert_eq!(finish_unmap(&mut v, 5, release), 0);
+            assert_eq!(v.usage().unwrap(), original);
         }
 
         #[test]
@@ -249,38 +289,50 @@ CASES = r'''
         #[test]
         fn runtime_va_compact_rows_grow_without_consuming_metadata_headroom() {
             let mut v = browser_vm(0);
-            assert_eq!(SPARSE_PAGE_SLOTS, 2304);
+            const COUNT: usize = if cfg!(feature = "v0303-browser-image-trial") { 3584 } else { 2304 };
+            assert_eq!(SPARSE_PAGE_SLOTS, COUNT);
             assert!(PAGE_STATE_BYTES <= 245_760, "do not borrow the global metadata margin");
             #[cfg(feature = "v0303-segmented-runtime-trial")]
-            assert!(PAGE_STATE_BYTES <= 88 * 2304, "keep joint group metadata in bounds");
-            assert_eq!(v.capacity.vm_limits().committed_pages, 2304 + MAX_PAGES as u64);
+            assert!(PAGE_STATE_BYTES <= (if COUNT == 3584 { 64 } else { 88 }) * COUNT as u64, "keep joint group metadata in bounds");
+            assert_eq!(v.capacity.vm_limits().committed_pages, COUNT as u64 + MAX_PAGES as u64);
             let base = 128 * G;
             let page = PAGE as u64;
             let original = v.usage().unwrap();
             let mut limits = v.budget.limits();
-            limits.committed_pages = original.committed_pages + 2304;
+            limits.committed_pages = original.committed_pages + COUNT as u64;
             v.budget = VmBudget::new(SPACE.actor, limits).unwrap();
             let reservation = complete(v.linux_vm(SPACE, 123, 1, v8_call()));
             let protect = linux_vm::Call::Mprotect {
-                address: base, length: 2305 * page, protection: Protection::ReadWrite,
+                address: base, length: (COUNT as u64 + 1) * page, protection: Protection::ReadWrite,
             };
             assert_eq!(complete(v.linux_vm(SPACE, 123, 2, protect)), 0);
-            for n in 0..2304 {
+            for n in 0..COUNT as u64 {
                 finish_anonymous_fault(&mut v, base + n * page, true);
             }
             assert_eq!(v.states.free_capacity(), 0);
             assert_eq!(v.usage().unwrap().committed_pages, limits.committed_pages);
-            let over = current_fault(&v, base + 2304 * page, true);
+            let over = current_fault(&v, base + COUNT as u64 * page, true);
             assert!(!v.fault(SPACE, &over));
-            EFFECTS.with(|e| assert_eq!(e.borrow().commits.len(), 2304));
+            EFFECTS.with(|e| assert_eq!(e.borrow().commits.len(), COUNT));
             LEDGER.with(|l| assert!(l.borrow().capacity > l.borrow().next));
-            assert_eq!(v.states.insert(0, 2304, PageState::default()), Err(SvcError::Capacity));
+            assert_eq!(v.states.insert(0, COUNT as u64, PageState::default()), Err(SvcError::Capacity));
             let release = linux_vm::Call::Munmap { address: reservation, length: 256 * G };
+            #[cfg(feature = "v0303-browser-image-trial")]
+            {
+                // An authenticated leaf scan, invalidation and the first
+                // data refund cannot share one large-image CPU turn.
+                assert_eq!(v.linux_vm(SPACE, 123, 3, release), Ok(linux::Outcome::Pending));
+                let pending = v.pending_unmap.unwrap();
+                assert_eq!(pending.receipt.id, 3);
+                assert_eq!(pending.offsets.iter().flatten().count(), MAX_PAGES);
+                assert_eq!(v.states.len(), COUNT);
+                EFFECTS.with(|e| assert!(e.borrow().reclaimed.is_empty()));
+            }
             // Every additional 8-page BBM batch has a separate paid turn.
             // Count an offset change only after the previous batch drains.
             let mut batches = 1;
             let mut complete = false;
-            let bound = 2304 + 2304 / MAX_PAGES - 1 + v.tables.paths.len() + 2;
+            let bound = COUNT + COUNT / MAX_PAGES - 1 + v.tables.paths.len() + 2;
             for _ in 0..bound {
                 let before = v.states.len();
                 let paths = v.tables.paths.len();
@@ -313,10 +365,10 @@ CASES = r'''
                 }
             }
             assert!(complete);
-            assert_eq!(batches, 2304 / MAX_PAGES);
+            assert_eq!(batches, COUNT / MAX_PAGES);
             assert_eq!(v.usage().unwrap(), original);
-            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 2304));
-            assert_eq!(v.states.free_capacity(), 2304);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), COUNT));
+            assert_eq!(v.states.free_capacity(), COUNT);
             println!("browser_trial_sparse_slots={SPARSE_PAGE_SLOTS} row_bytes={} total={PAGE_STATE_BYTES}",
                 core::mem::size_of::<Option<PageEntry<PageState>>>());
         }
@@ -359,6 +411,15 @@ def process_source():
 
 
 class BrowserRuntimeVmTests(unittest.TestCase):
+    def test_browser_image_resident_rows(self):
+        result = execute(process_source(), "browser-image-vm", ("runtime_va_",),
+                         ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
+                          "v0303-browser-capacity-trial", "v0303-browser-runtime-trial",
+                          "v0303-segmented-runtime-trial", "v0303-browser-image-trial"),
+                         (JIT, Path(__file__)))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("8 passed", result.stdout)
+
     def test_compact_segmented_resident_rows(self):
         result = execute(process_source(), "segmented-runtime-vm", ("runtime_va_",),
                          ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",

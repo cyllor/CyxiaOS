@@ -79,6 +79,72 @@ class BrowserBundle(unittest.TestCase):
         start = rows[-1]["offset"]
         self.assertEqual(data[start:start + len(values[-1][1])], values[-1][1])
 
+    def test_v4_full_descriptor_table_and_long_elf_keep_old_profiles_small(self):
+        label = bytes([7]) * 32
+        values = objects(8)
+        path, app = values[0]
+        boundary = fixture.sdk.MAX_CONTAINER_BYTES
+        values[0] = path, app.ljust(boundary - 8, b"\0") + b"two-real-extents"
+        manifest, blob, rows = fixture.assemble(values, label, segmented=True, browser_image=True)
+        self.assertEqual(manifest[:8], b"CYXDSDK4")
+        self.assertEqual(struct.unpack_from("<4I", manifest, 64), (8, 4096, 3584, 128))
+        self.assertEqual(manifest[176:208], sha256(values[0][1]).digest())
+        self.assertEqual(blob[boundary - 8:boundary + 8], b"two-real-extents")
+        self.assertEqual(rows[0]["bytes"], boundary + 8)
+        self.assertEqual(rows[7]["path"], fixture.LIB + "lib5.so")
+        for invalid in ({"fds": 129}, {"pages": 3585}):
+            with self.assertRaises(ValueError):
+                fixture.assemble(values, label, segmented=True, browser_image=True, **invalid)
+        with self.assertRaises(ValueError):
+            fixture.assemble(objects(9), label, segmented=True, browser_image=True)
+        with self.assertRaises(ValueError):
+            fixture.assemble(values, label, segmented=True)
+        with self.assertRaises(ValueError):
+            fixture.assemble(objects(4), label, segmented=True, fds=65)
+        with self.assertRaises(ValueError):
+            fixture.assemble(objects(4), label, browser_image=True)
+
+    def test_only_v4_accepts_the_pinned_nested_content_shell_entrypoint(self):
+        label = bytes([7]) * 32
+        target = "/app/out/CyxiaOSArm64/content_shell"
+        values = objects(4)
+        values[0] = target, values[0][1]
+        _, _, rows = fixture.assemble(values, label, segmented=True, browser_image=True)
+        self.assertEqual(rows[0]["path"], target)
+        for bad in (target + "/child", "/app/out/../content_shell", "/app/out/unpinned/content_shell"):
+            with self.assertRaises(ValueError):
+                fixture.assemble([(bad, values[0][1]), *values[1:]], label, segmented=True, browser_image=True)
+        with self.assertRaises(ValueError):
+            fixture.assemble(values, label, segmented=True)
+
+    def test_v4_disallows_weaker_receipts_and_stale_v3_pressure(self):
+        work = fixture.BrowserImageWorkload({}, resident_pages=3072)
+        self.assertEqual(work.feature, "v0303-browser-image-trial")
+        self.assertEqual(struct.unpack_from("<I", work.task_grant(), 28)[0], 3584)
+        work.rows = fixture.assemble(objects(8), bytes([7]) * 32, segmented=True, browser_image=True)[2]
+        app, loader = (r["base"] + r["entry"] for r in work.rows[:2])
+        row = bytearray(fixture.sdk.REPORT_BYTES)
+        struct.pack_into("<13Q", row, 0, fixture.sdk.REPORT_MAGIC, 1, 4, loader, loader, app, 1,
+                         255, 255, 255, 100, 8, len(fixture.STDOUT))
+        row[256:256 + len(fixture.STDOUT)] = fixture.STDOUT
+        captures = {"dynamic-sdk": bytes(row),
+                    "browser-resident": struct.pack("<5Q", 0x4359585245533031, 1, 3150, 3072, 3072),
+                    "jit": struct.pack("<16Q", 0x4359584A49543131, 1, 2, 2, 2, 2, 4, 8, 4, 4, 2, 0, 16, 0, 0, 1)}
+        protected = {"status": "PASS", "state": 4}
+        self.assertEqual(work.verify_extra(captures, protected)["dynamic-sdk"]["status"], "PASS")
+        legacy = struct.pack("<16Q", 0x4359584A49543131, 1, 2, 2, 1, 1, 2, 4, 4, 4, 2, 0, 10, 0, 0, 1)
+        with self.assertRaises(ValueError):
+            work.verify_extra({**captures, "jit": legacy}, protected)
+        for index in (7, 8, 9):
+            bad = bytearray(row)
+            struct.pack_into("<Q", bad, 8 * index, 15)
+            with self.assertRaises(ValueError):
+                work.verify_extra({**captures, "dynamic-sdk": bytes(bad)}, protected)
+        with self.assertRaises(ValueError):
+            fixture.SegmentedWorkload({}, resident_pages=3072)
+        with self.assertRaises(ValueError):
+            fixture.check_resident(captures["browser-resident"], 3072)
+
     def test_reject_unsupported_envelopes_missing_dependencies_and_overlaps(self):
         original = objects(4)
         for bad in [objects(2), objects(7), original[:-1], original + [original[-1]],
@@ -103,6 +169,29 @@ class BrowserBundle(unittest.TestCase):
         captures = {"dynamic-sdk": bytes(row), "jit": jit}
         protected = {"status": "PASS", "state": 4}
         self.assertEqual(work.verify_extra(captures, protected)["dynamic-sdk"]["status"], "PASS")
+        thread = fixture.ThreadWorkload({})
+        thread.rows = work.rows
+        self.assertEqual(thread.owner_profile["max_contexts"], 2)
+        self.assertEqual(thread.owner_profile["max_processes"], 1)
+        calls = [0x43595852554E5431, 1, 4, 0, 1, 0, 5, 1, 1, 0, 0, 1, 0, 0, 1, 0]
+        joined = {**captures, "runtime": struct.pack("<16Q", *calls)}
+        self.assertEqual(thread.verify_extra(joined, protected)["runtime"], calls)
+        channels = fixture.ChannelWorkload({})
+        channels.rows = work.rows
+        self.assertNotEqual(thread.owner_profile, channels.owner_profile)
+        ipc = [0x4359584950433031, 3, 1, 2, 2, 3, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1]
+        observed = {**joined, "ipc": struct.pack("<18Q", *ipc)}
+        self.assertEqual(channels.verify_extra(observed, protected)["ipc"], ipc)
+        for index in range(len(ipc)):
+            bad = bytearray(observed["ipc"])
+            bad[8 * index] ^= 1
+            with self.assertRaises(ValueError):
+                channels.verify_extra({**joined, "ipc": bytes(bad)}, protected)
+        for index in (0, 1, 2, 3, 4, 6, 11, 12, 13, 14, 15):
+            bad = bytearray(joined["runtime"])
+            bad[8 * index] ^= 1
+            with self.assertRaises(ValueError):
+                thread.verify_extra({**captures, "runtime": bytes(bad)}, protected)
         for name, offsets in (("dynamic-sdk", (2, 3, 7, 8, 9, 14, 15, 16, 17, 18, 19, 32)),
                               ("jit", range(16))):
             for index in offsets:

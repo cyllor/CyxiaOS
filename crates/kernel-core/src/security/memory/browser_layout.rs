@@ -538,6 +538,32 @@ impl ProcessLayout {
         Ok(())
     }
 
+    /// Bind the process VM to the native placement and capacity contracts
+    /// before installing a root. Service processes reserve the same partition
+    /// but have no mapping rights in the V8 or JIT windows.
+    pub fn check_vm_aperture(
+        &self,
+        base: u64,
+        end: u64,
+        required_reservation: u64,
+    ) -> Result<(), Error> {
+        self.validate()?;
+        let aperture = Range { start: base, end };
+        let expected = Range {
+            start: self.reservation_window(Purpose::Libc)?.end,
+            end: self.reservation_window(Purpose::MainStack)?.start,
+        };
+        if aperture != expected
+            || required_reservation != V8_RESERVATION_BYTES
+            || self.v8.is_some_and(|v8| {
+                !aperture.contains(v8.reservation) || v8.reservation.bytes() != required_reservation
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+
     /// Defense in depth for fault, protect and map. A full reservation
     /// can include V8 guards, but a visible mapping must remain inside
     /// exactly one of these classes and never in either guard.
@@ -681,6 +707,28 @@ impl ProcessLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_aperture_covers_the_complete_signed_process_partition() {
+        for role in 0..=4 {
+            let layout = ProcessLayout::candidate(ProcessClass::for_runtime_role(role).unwrap());
+            let start = 32 * GIB;
+            let end = 384 * GIB;
+            assert_eq!(
+                layout.check_vm_aperture(start, end, V8_RESERVATION_BYTES),
+                Ok(())
+            );
+            for (lo, hi, required) in [
+                (start, 224 * GIB, V8_RESERVATION_BYTES),
+                (start, end - PAGE_SIZE, V8_RESERVATION_BYTES),
+                (start + GIB, end + GIB, V8_RESERVATION_BYTES),
+                (start, end, 192 * GIB),
+                (start, end, V8_RESERVATION_BYTES + PAGE_SIZE),
+            ] {
+                assert!(layout.check_vm_aperture(lo, hi, required).is_err());
+            }
+        }
+    }
 
     #[test]
     fn full_partition_and_contained_cage_never_double_charge() {

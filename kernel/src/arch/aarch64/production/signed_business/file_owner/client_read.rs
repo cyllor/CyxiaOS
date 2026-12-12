@@ -100,9 +100,12 @@ const ENDPOINT_TAG: u64 = 0xf210;
 const CAP_TAG: u64 = 0xf211;
 const BOOTSTRAP_BYTES: usize = 24;
 const BOOTSTRAP_STACK_SPACE: u64 = 32;
-const READ_BYTES: usize = 256;
+// Only private CPU3 execution READs use the wider V4 receipt. In particular
+// the client ABI, retained request, writes and ordinary replies stay bounded.
+const CLIENT_IO_BYTES: usize = 256;
+const READ_BYTES: usize = execution_lease::READ_BYTES;
 const IO_PREFIX: usize = REQUEST_HEADER + 12;
-const INPUT_BYTES: usize = IO_PREFIX + READ_BYTES;
+const INPUT_BYTES: usize = IO_PREFIX + CLIENT_IO_BYTES;
 const REPLY_BYTES: usize = REPLY_HEADER + READ_BYTES;
 const WORK_HEADER: usize = 80;
 const _: () = assert!(WORK_HEADER + READ_BYTES + 8 <= PAYLOAD_BYTES);
@@ -1145,7 +1148,7 @@ pub(in super::super) fn client_syscall(
         if !(REQUEST_HEADER as u64..=INPUT_BYTES as u64).contains(&length) {
             return Err(E_FORMAT);
         }
-        if !(REPLY_HEADER as u64..=REPLY_BYTES as u64).contains(&reply) {
+        if !(REPLY_HEADER as u64..=(REPLY_HEADER + CLIENT_IO_BYTES) as u64).contains(&reply) {
             return Err(EFAULT);
         }
         state.check_client_span(input, length)?;
@@ -1405,6 +1408,11 @@ impl ReadState {
                 }
                 if request.op == FSYNC {
                     return self.fsync(stack, request, frame);
+                }
+                if u32::from_le_bytes(request.payload[8..12].try_into().unwrap()) as usize
+                    > CLIENT_IO_BYTES
+                {
+                    return Err(E_FORMAT);
                 }
                 self.start_volatile(stack, reply as usize, request, frame)
             }
@@ -1901,7 +1909,7 @@ impl ReadState {
 
     /// Fill the existing clean slots for a private, frozen runtime READ.
     /// One queued command may fetch two adjacent pages while CPU0 holds
-    /// the same metered writer. Each 256-byte request still uses the full
+    /// the same metered writer. Each bounded request still uses the full
     /// FILE owner lifecycle, and only those acknowledged bytes advance SHA.
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     fn prepare_execution_read(

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Isolated V2 and segmented V3 AArch64 loader trial, using only the public test catalog.
+"""Isolated V2 and segmented V3/V4 AArch64 loader trial, using only the public test catalog.
 
-The guest is a PIE with two independent, entryless DT_NEEDED libraries.
+The guest is a PIE with two or six independent, entryless DT_NEEDED libraries.
 The same root exercises the sparse V8 window and native JIT lifecycle.
 """
 import argparse
@@ -9,15 +9,16 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import re
 import struct
 import subprocess
 import tempfile
 
 if __package__:
+    from . import chromium_browser_image as image
     from . import native_dynamic_sdk_fixture as sdk
     from .linux_process_native_ci import qemu_identity
 else:
+    import chromium_browser_image as image
     import native_dynamic_sdk_fixture as sdk
     from linux_process_native_ci import qemu_identity
 
@@ -27,138 +28,108 @@ SOURCE = sdk.ROOT / "tools/fixtures/v0303-browser-libraries.S"
 VM_SOURCE = SOURCE.with_name("v0303-browser-vm.S")
 LABEL = b"CYXIA-DYNAMIC-SDK-BUNDLE-V2\0"
 FEATURE = "v0303-browser-runtime-trial"
-PAGE = sdk.PAGE_BYTES
-LIB = "/lib/aarch64-linux-gnu/"
-LOADER = sdk.COMPONENTS[1]["path"]
+assemble, part_count = image.assemble, image.part_count
+PAGE, LIB, LOADER = image.PAGE, image.LIB, image.LOADER
+PAGES, FDS, V3_PAGES = image.PAGES, image.FDS, image.V3_PAGES
+BROWSER_IMAGE_PAGES = image.BROWSER_IMAGE_PAGES
+require((PAGE, LOADER, image.MAX_CONTAINER_BYTES, image.MAX_FILE_PARTS, image.MAX_READ, image.MAX_STDOUT)
+        == (sdk.PAGE_BYTES, sdk.COMPONENTS[1]["path"], sdk.MAX_CONTAINER_BYTES, sdk.MAX_FILE_PARTS,
+            sdk.MAX_READ, sdk.MAX_STDOUT), "incompatible dynamic SDK FILE layout")
 PATHS = ("/app/library-probe", LOADER, LIB + "libfirst.so", LIB + "libsecond.so")
 STDOUT = b"cyxia-libraries:42\n"
-PAGES, FDS = 2048, 64
 V3_LABEL = b"CYXIA-DYNAMIC-SDK-BUNDLE-V3\0"
-V3_PAGES = 2304
+V4_LABEL = b"CYXIA-DYNAMIC-SDK-BUNDLE-V4\0"
 V3_RESIDENT_PAGES = 32
 RESIDENT_COUNTS = (32, 512, 2048)
+IMAGE_RESIDENT_COUNTS = (*RESIDENT_COUNTS, 3072)
+EXTRA_LIBRARIES = ("third", "fourth", "fifth", "sixth")
+IMAGE_PATHS = (*PATHS, *(LIB + "lib" + name + ".so" for name in EXTRA_LIBRARIES))
 
 
-def check_resident(raw, expected):
-    require(len(raw) == 40 and expected in RESIDENT_COUNTS, "invalid resident capture or workload")
+def check_resident(raw, expected, *, browser_image=False):
+    counts = IMAGE_RESIDENT_COUNTS if browser_image else RESIDENT_COUNTS
+    maximum = BROWSER_IMAGE_PAGES if browser_image else V3_PAGES
+    require(len(raw) == 40 and expected in counts, "invalid resident capture or workload")
     magic, version, peak, touched, before_release = struct.unpack("<5Q", raw)
     require(magic == 0x4359585245533031 and version == 1 and
-            touched == before_release == expected and touched < peak <= V3_PAGES,
+            touched == before_release == expected and touched < peak <= maximum,
             "resident pages were absent or did not survive JIT retirement")
     return dict(sampled_private_pages=peak, writable_probe_pages=touched,
                 probe_pages_before_munmap=before_release)
 
 
-def part_count(blob):
-    return (len(blob) + sdk.MAX_CONTAINER_BYTES - 1) // sdk.MAX_CONTAINER_BYTES
-
-
-def align(value, unit=PAGE):
-    return (value + unit - 1) // unit * unit
-
-
-def assemble(objects, bootstrap, *, generation=1, pages=None, fds=FDS, segmented=False):
-    """Build a canonical unsigned manifest and logical read-only G1 bundle."""
-    maximum = V3_PAGES if segmented else PAGES
-    pages = maximum if pages is None else pages
-    capacity = sdk.MAX_CONTAINER_BYTES * (32 if segmented else 1)
-    require(3 <= len(objects) <= 6 and 0 < generation < 1 << 64
-            and 1 <= pages <= maximum and 4 <= fds <= FDS
-            and len(bootstrap) == 32 and any(bootstrap), "invalid signed envelope")
-    paths = [path for path, _ in objects]
-    require(len(set(paths)) == len(paths) and paths[1] == LOADER, "duplicate path or wrong interpreter")
-    bundle = bytearray()
-    manifest = bytearray(128 + 160 * len(paths))
-    cursor, reserved = 336 << 30, 0
-    rows = []
-    for index, (path, raw) in enumerate(objects):
-        prefix = "/app/" if index == 0 else ("/lib/" if index == 1 else LIB)
-        require(path.startswith(prefix) and len(path) <= 64 and
-                re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", path[len(prefix):]),
-                "invalid signed path")
-        # Place the real interpreter across the first boundary even when the
-        # executable is tiny. The gap is signed padding, never reported as ELF.
-        if segmented and index == 1 and len(bundle) < sdk.MAX_CONTAINER_BYTES - PAGE:
-            bundle.extend(bytes(sdk.MAX_CONTAINER_BYTES - PAGE - len(bundle)))
-        require(0 < len(raw) <= capacity - len(bundle), "G1 file capacity exceeded")
-        shape = sdk.closure.inspect_elf(raw)
-        decoded = sdk.decode_elf(raw)
-        require(shape["kind"] == 3 and (index >= 2 or shape["entry"] > 0),
-                "expected AArch64 ET_DYN object")
-        if index == 0:
-            require(shape["interpreter"] == LOADER, "wrong application interpreter")
-        elif index == 1:
-            require(shape["interpreter"] is None and not shape["needed"], "interpreter is not closed")
-        else:
-            require(shape["soname"] == path[len(LIB):], "DSO name mismatch")
-        for needed in shape["needed"]:
-            require(needed == LOADER.rsplit("/", 1)[1] or LIB + needed in paths[2:],
-                    "missing DT_NEEDED object " + needed)
-        loads = [item for item in decoded["segments"] if item["type"] == 1]
-        low = min(item["va"] // PAGE * PAGE for item in loads)
-        span = align(max(item["va"] + item["mem"] for item in loads)) - low
-        alignment = max(65536, max(item["align"] for item in loads))
-        require(alignment == 65536 and 0 < span and low == 0, "unsupported PT_LOAD geometry")
-        reserved += span // PAGE
-        base = align(cursor, alignment)
-        cursor = base + span + 65536  # private ld.so alignment slack
-        require(reserved <= pages and cursor <= 352 << 30, "signed image windows exhausted")
-        offset = len(bundle)
-        bundle.extend(raw)
-        bundle.extend(bytes(align(len(bundle)) - len(bundle)))
-        struct.pack_into("<BB6x5Q32s64s16x", manifest, 128 + index * 160,
-                         min(index + 1, 3), len(path), offset, len(raw), base, base, span,
-                         sha256(raw).digest(), path.encode("ascii"))
-        rows.append(dict(path=path, offset=offset, bytes=len(raw), sha256=sha256(raw).hexdigest(),
-                         base=base, span=span, entry=shape["entry"], needed=shape["needed"]))
-    require(not segmented or part_count(bundle) >= 2, "V3 needs at least two G1 files")
-    magic, version = (b"CYXDSDK3", 3) if segmented else (b"CYXDSDK2", 2)
-    struct.pack_into("<8sIIQQ32s6I32s8x", manifest, 0, magic, version, len(manifest),
-                     generation, len(bundle), sha256(bundle).digest(), len(rows), PAGE,
-                     pages, fds, sdk.MAX_READ, sdk.MAX_STDOUT, bootstrap)
-    return bytes(manifest), bytes(bundle), rows
-
-
-def compile_objects(clang, linker, loader, *, resident_pages=1):
+def compile_objects(clang, linker, loader, *, resident_pages=1, browser_image=False, large_elf=False,
+                    threaded=False, channels=False):
+    require(not large_elf or browser_image, "large ELF requires V4")
     sdk.inspect_component(loader, sdk.COMPONENTS[1])
     with tempfile.TemporaryDirectory(prefix="cyx-multi-lib-") as scratch:
         root = Path(scratch)
         vm = root / "vm.o"
         subprocess.run([clang, "--target=aarch64-none-elf", "-c",
+                        *(["-DCYX_BROWSER_IMAGE"] if browser_image else []),
                         f"-DCYX_BROWSER_RESIDENT_PAGES={resident_pages}", VM_SOURCE, "-o", vm],
                        check=True, timeout=30)
         libraries = []
-        for variant, name in (("FIRST", "libfirst.so"), ("SECOND", "libsecond.so"), ("MAIN", "probe")):
+        variants = [("libfirst.so", ["-DFIRST"]), ("libsecond.so", ["-DSECOND"])]
+        main = ["-DMAIN"]
+        if threaded:
+            main.append("-DCYX_DYNAMIC_THREAD")
+        if channels:
+            main.append("-DCYX_DYNAMIC_CHANNEL")
+        if browser_image:
+            main.append("-DCYX_BROWSER_IMAGE")
+            if large_elf:
+                main.append("-DCYX_LARGE_ELF")
+            for number, word in enumerate(EXTRA_LIBRARIES, 3):
+                variants.append((f"lib{word}.so", [f"-DEXTRA_SYMBOL={word}_value", f"-DEXTRA_VALUE={number}"]))
+        for name, defines in [*variants, ("probe", main)]:
             obj = root / (name + ".o")
-            subprocess.run([clang, "--target=aarch64-none-elf", "-c", "-D" + variant, SOURCE, "-o", obj],
+            subprocess.run([clang, "--target=aarch64-none-elf", "-c", *defines, SOURCE, "-o", obj],
                            check=True, timeout=30)
             flags = (["-pie", "--dynamic-linker", LOADER, "-e", "_start", vm, *libraries]
-                     if variant == "MAIN" else ["-shared", "-soname", name])
+                     if name == "probe" else ["-shared", "-soname", name])
             subprocess.run([linker, "-flavor", "gnu", "-m", "aarch64elf", "-z", "max-page-size=4096",
                             "-z", "now", "-z", "relro", obj, *flags, "-o", root / name],
                            check=True, timeout=30)
-            if variant != "MAIN":
+            if name != "probe":
                 libraries.append(root / name)
         return [(root / "probe").read_bytes(), loader, *(p.read_bytes() for p in libraries)]
 
 
-def verify_catalog(catalog, *, segmented=False):
+def runtime_binding(config, bootstrap, threaded, channels=False):
+    digest = sha256(config).digest()
+    if not threaded:
+        return digest
+    profile = ChannelWorkload.owner_profile if channels else ThreadWorkload.owner_profile
+    domain = b"CYXIA-DYNAMIC-CHANNELS/v1\0" if channels else b"CYXIA-DYNAMIC-THREADS/v1\0"
+    owner = sdk.native_owner.encode_manifest(bootstrap, **profile)
+    return sha256(domain + digest + sha256(owner).digest()).digest()
+
+
+def verify_catalog(catalog, *, segmented=False, browser_image=False, large_elf=False, threaded=False, channels=False):
+    paths = IMAGE_PATHS if browser_image else PATHS
+    label = V4_LABEL if browser_image else V3_LABEL if segmented else LABEL
     config, bootstrap = sdk.authenticated_catalog(catalog)
     manifest, signature, blob = [(catalog / name).read_bytes() for name in sdk.OUTPUT_NAMES]
-    require(len(manifest) == 128 + len(PATHS) * 160 and 0 < len(blob) <= sdk.MAX_CONTAINER_BYTES * (32 if segmented else 1),
+    require(len(manifest) == 128 + len(paths) * 160 and 0 < len(blob) <= sdk.MAX_CONTAINER_BYTES * (sdk.MAX_FILE_PARTS if segmented else 1),
             "unexpected test bundle extent")
-    sdk.verify_signature(sdk.PUBLIC_KEY, (V3_LABEL if segmented else LABEL) + sha256(config).digest() + manifest, signature)
+    sdk.verify_signature(sdk.PUBLIC_KEY, label + runtime_binding(config, bootstrap, threaded, channels) + manifest, signature)
     parts = []
-    for i, path in enumerate(PATHS):
+    for i, path in enumerate(paths):
         off, size = struct.unpack_from("<QQ", manifest, 136 + i * 160)
         require(0 < size <= len(blob) and off + size <= len(blob), "object outside container")
         parts.append((path, blob[off:off + size]))
     sdk.inspect_component(parts[1][1], sdk.COMPONENTS[1])
-    expected, container, rows = assemble(parts, bootstrap, segmented=segmented)
+    expected, container, rows = assemble(parts, bootstrap, segmented=segmented, browser_image=browser_image)
     require((manifest, blob) == (expected, container), "manifest, padding or content mismatch")
-    require(rows[0]["needed"] == ["libfirst.so", "libsecond.so"] and
+    boundary = sdk.MAX_CONTAINER_BYTES
+    require((rows[0]["bytes"] > boundary) == large_elf, "wrong large FILE scope")
+    if browser_image:
+        expected_cross = b"*" * 16 if large_elf else bytes.fromhex("8101005494c22f91830640f9c30200b4")
+        require(blob[boundary-8:boundary+8] == expected_cross, "cross-FILE pread bytes changed")
+    require(rows[0]["needed"] == [path[len(LIB):] for path in paths[2:]] and
             all(not row["needed"] and not row["entry"] for row in rows[2:]),
-            "guest lost one of the two independent entryless libraries")
+            "guest lost an independent entryless library")
     return rows, blob
 
 
@@ -166,13 +137,20 @@ class BrowserWorkload(sdk.DynamicWorkload):
     case = "browser-libraries"
     feature = FEATURE
     segmented = False
+    threaded = False
+    channels = False
+    owner_profile = sdk.OWNER_PROFILE
+    browser_image = False
+    large_elf = False
+    paths = PATHS
     pages = PAGES
     resident_pages = 1
     input_kind = "ISOLATED_NATIVE_BROWSER_LIBRARIES_V2_INPUT"
     run_kind = "NATIVE_QEMU_BROWSER_LIBRARIES_V2"
     judge_file = Path(__file__).resolve()
     extra_sources = (*sdk.DynamicWorkload.extra_sources, judge_file, SOURCE, VM_SOURCE,
-                     sdk.ROOT / "tools/chromium_runtime_closure.py", sdk.ROOT / "tools/elf64.py")
+                     Path(image.__file__).resolve(), sdk.ROOT / "tools/chromium_runtime_closure.py",
+                     sdk.ROOT / "tools/elf64.py")
 
     def __init__(self, inputs):
         super().__init__(inputs)
@@ -180,15 +158,20 @@ class BrowserWorkload(sdk.DynamicWorkload):
         self.extra_reports["jit-diagnostic"] = ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)
 
     def contract(self, raw, parsed):
-        return dict(kind="BROWSER_LIBRARIES_V3" if self.segmented else "BROWSER_LIBRARIES_V2",
+        version = 4 if self.browser_image else 3 if self.segmented else 2
+        return dict(kind=f"BROWSER_LIBRARIES_V{version}",
                     bootstrap=process.workload_contract(raw, parsed),
                     **({"resident_pages": self.resident_pages} if self.segmented else {}),
-                    libraries=PATHS[2:], expected_stdout_hex=STDOUT.hex(), expected_exit_code=0,
+                    **({"large_elf": self.large_elf} if self.browser_image else {}),
+                    **({"threads": 2, "shared_root": True} if self.threaded else {}),
+                    **({"local_channels": True} if self.channels else {}),
+                    libraries=self.paths[2:], expected_stdout_hex=STDOUT.hex(), expected_exit_code=0,
                     browser_execution=False, vm_probe="V8_RESERVE_AND_JIT_REWRITE_RETIRE")
 
     def compile(self, clang, linker, output):
         self.objects = compile_objects(clang, linker, self.inputs["loader"].read_bytes(),
-                                       resident_pages=self.resident_pages)
+                                       resident_pages=self.resident_pages, browser_image=self.browser_image,
+                                       large_elf=self.large_elf, threaded=self.threaded, channels=self.channels)
         return super().compile(clang, linker, output)
 
     def task_grant(self):
@@ -196,28 +179,34 @@ class BrowserWorkload(sdk.DynamicWorkload):
         struct.pack_into("<I", raw, 28, self.pages)
         return bytes(raw)
 
+    def verify_catalog(self, catalog):
+        return verify_catalog(catalog, segmented=self.segmented, browser_image=self.browser_image,
+                              large_elf=self.large_elf, threaded=self.threaded, channels=self.channels)
+
     def prepare_catalog(self, catalog):
-        native = sdk.native_owner.prepare(catalog, **sdk.OWNER_PROFILE)
+        native = sdk.native_owner.prepare(catalog, **self.owner_profile)
         config, bootstrap = sdk.authenticated_catalog(catalog)
-        manifest, blob, rows = assemble(list(zip(PATHS, self.objects, strict=True)), bootstrap,
-                                        segmented=self.segmented)
+        manifest, blob, rows = assemble(list(zip(self.paths, self.objects, strict=True)), bootstrap,
+                                        segmented=self.segmented, browser_image=self.browser_image)
         with tempfile.TemporaryDirectory(prefix="cyx-public-browser-") as temporary:
-            label = V3_LABEL if self.segmented else LABEL
-            signature = sdk.sign_scratch_fixture(Path(temporary), label + sha256(config).digest() + manifest)
+            label = V4_LABEL if self.browser_image else V3_LABEL if self.segmented else LABEL
+            signature = sdk.sign_scratch_fixture(Path(temporary), label + runtime_binding(config, bootstrap, self.threaded, self.channels) + manifest)
         for name, raw in zip(sdk.OUTPUT_NAMES, (manifest, signature, blob), strict=True):
             with (catalog / name).open("xb") as out:
                 out.write(raw)
-        verify_catalog(catalog, segmented=self.segmented)
+        self.verify_catalog(catalog)
         return dict(native_owner=native, objects=rows,
-                    file=sdk.prepare_file_inputs(catalog, os.environ["RUSTC"], parts=part_count(blob)))
+                    file=sdk.prepare_file_inputs(catalog, os.environ["RUSTC"], parts=part_count(blob),
+                                                 browser_image=self.browser_image))
 
     def seed(self, catalog, public_key):
         blocks, original = sdk.genesis._genesis_inputs(catalog, public_key)
-        _, blob = verify_catalog(catalog, segmented=self.segmented)
+        _, blob = self.verify_catalog(catalog)
         sdk.verify_file_inputs(catalog, parts=part_count(blob))
         pages = (sdk.segmented_file_pages(blocks, blob) if self.segmented else
                  sdk._single_file_pages(blocks, blob, (2, 1), b"browser-runtime.bundle"))
-        candidate = "isolated-browser-libraries-v3" if self.segmented else "isolated-browser-libraries-v2"
+        version = 4 if self.browser_image else 3 if self.segmented else 2
+        candidate = f"isolated-browser-libraries-v{version}"
         return pages, {**original, "candidate": candidate,
                        "guest_execution": False, "production_authority": False,
                        "bundle_sha256": sha256(blob).hexdigest(), "file_blocks": len(blob) // PAGE}
@@ -237,7 +226,7 @@ class BrowserWorkload(sdk.DynamicWorkload):
                     "fixture source has changed")
         config, bootstrap = sdk.authenticated_catalog(catalog)
         binding = sha256(config).digest() + bootstrap
-        owner = sdk.native_owner.encode_manifest(bootstrap, **sdk.OWNER_PROFILE)
+        owner = sdk.native_owner.encode_manifest(bootstrap, **self.owner_profile)
         for name, expected, message in (
                 ("business-task-services", self.task_grant(), process.TASK_SERVICES_LABEL + binding + self.task_grant()),
                 ("native-owner-runtime", owner, sdk.native_owner.SIGNATURE_LABEL + binding + sha256(owner).digest())):
@@ -245,7 +234,7 @@ class BrowserWorkload(sdk.DynamicWorkload):
             require((catalog / (name + ".bin")).read_bytes() == expected, "wrong runtime grant")
             sdk.verify_signature(sdk.PUBLIC_KEY, message, signature)
             require(signature in kernel and expected in kernel, "kernel lacks signed grant")
-        self.rows, blob = verify_catalog(catalog, segmented=self.segmented)
+        self.rows, blob = self.verify_catalog(catalog)
         sdk.verify_file_inputs(catalog, parts=part_count(blob))
         for name in (*sdk.OUTPUT_NAMES[:2], *sdk.OWNER_OUTPUT_NAMES):
             require((catalog / name).read_bytes() in kernel, "missing browser input " + name)
@@ -258,19 +247,63 @@ class BrowserWorkload(sdk.DynamicWorkload):
         require(row["first_pc"] == row["loader_entry"] == loader["base"] + loader["entry"]
                 and row["app_entry"] == app["base"] + app["entry"], "wrong initial PC")
         require(row["bundle_generation"] == 1 and row["phase"] == 4 and
-                row["verified_mask"] == row["file_read_mask"] == row["mapped_mask"] == 15
+                row["verified_mask"] == row["file_read_mask"] == row["mapped_mask"] == (1 << len(self.paths)) - 1
                 and 0 < row["read_calls"] <= 65536 and 0 < row["map_calls"] <= self.pages,
                 "incomplete ELF read, mapping or retirement")
         require(row["stdout_hex"] == STDOUT.hex() and not row["stderr_hex"] and
                 all(row[k] == 0 for k in ("exit_code", "failure_stage", "errno", "live_fds", "live_leases",
                     "live_vm_pages", "reservations", "pending", "stdout_overflow")), "unexpected output or live resource")
         jit = struct.unpack("<16Q", captures["jit"])
-        # Two write/publish cycles, one registration, full-page retirement,
-        # exact CPU2 stop/ACK, second generation and no outstanding tickets.
-        require(jit == (0x4359584A49543131, 1, 2, 2, 1, 1, 2, 4, 4, 4, 2, 0, 10, 0, 0, 1),
+        # V4 authenticates Memory calls for the cage and shared page, publishes
+        # two distinct code pages, then retires one object before whole-range GC.
+        count, last = (2, 16) if self.browser_image else (1, 10)
+        require(jit == (0x4359584A49543131, 1, 2, 2, count, count, 2 * count,
+                        4 * count, 4, 4, 2, 0, last, 0, 0, 1),
                 "incomplete native JIT lifecycle")
         return {"jit": list(jit), "dynamic-sdk": {"status": "PASS", "observation": row,
                                 "production_acceptance": False, "browser_execution": "NOT_RUN"}}
+
+
+class ThreadWorkload(BrowserWorkload):
+    feature = "v0303-dynamic-thread-trial"
+    threaded = True
+    owner_profile = dict(sdk.OWNER_PROFILE, max_threads_per_process=2, max_contexts=2)
+    input_kind = "ISOLATED_NATIVE_BROWSER_THREAD_INPUT"
+    run_kind = "NATIVE_QEMU_BROWSER_THREAD"
+
+    def __init__(self, inputs):
+        super().__init__(inputs)
+        self.extra_reports["runtime"] = ("V0303_NATIVE_RUNTIME_REPORT", 128)
+
+    def verify_extra(self, captures, protected):
+        result = super().verify_extra(captures, protected)
+        values = struct.unpack("<16Q", captures["runtime"])
+        require(values[:5] == (0x43595852554E5431, 1, 4, 0, 1)
+                and values[6] >= 5 and values[11:14] == (1, 0, 0)
+                and values[14] >= 1 and values[15] == 0,
+                "dynamic worker did not enter, clear TID or retire")
+        result["runtime"] = list(values)
+        return result
+
+
+class ChannelWorkload(ThreadWorkload):
+    feature = "v0303-dynamic-channel-trial"
+    channels = True
+    owner_profile = dict(ThreadWorkload.owner_profile, template_generation=int.from_bytes(b"CYXCHAN1", "little"))
+    input_kind = "ISOLATED_NATIVE_BROWSER_CHANNEL_INPUT"
+    run_kind = "NATIVE_QEMU_BROWSER_CHANNEL"
+
+    def __init__(self, inputs):
+        super().__init__(inputs)
+        self.extra_reports["ipc"] = ("V0303_NATIVE_IPC_REPORT", 144)
+
+    def verify_extra(self, captures, protected):
+        result = super().verify_extra(captures, protected)
+        ipc = struct.unpack("<18Q", captures["ipc"])
+        require(ipc == (0x4359584950433031, 3, 1, 2, 2, 3, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1),
+                "missing dynamic request, reply, SCM_RIGHTS or parked ppoll")
+        result["ipc"] = list(ipc)
+        return result
 
 
 class SegmentedWorkload(BrowserWorkload):
@@ -278,19 +311,35 @@ class SegmentedWorkload(BrowserWorkload):
     segmented = True
     pages = V3_PAGES
     resident_pages = V3_RESIDENT_PAGES
+    resident_counts = RESIDENT_COUNTS
     input_kind = "ISOLATED_NATIVE_BROWSER_LIBRARIES_V3_INPUT"
     run_kind = "NATIVE_QEMU_BROWSER_LIBRARIES_V3"
 
     def __init__(self, inputs, *, resident_pages=V3_RESIDENT_PAGES):
         super().__init__(inputs)
-        require(resident_pages in RESIDENT_COUNTS, "unsupported resident pressure")
+        require(resident_pages in self.resident_counts, "unsupported resident pressure")
         self.resident_pages = resident_pages
         self.extra_reports["browser-resident"] = ("V0303_BROWSER_RESIDENT_REPORT", 40)
 
     def verify_extra(self, captures, protected):
         result = super().verify_extra(captures, protected)
-        result["browser-resident"] = check_resident(captures["browser-resident"], self.resident_pages)
+        result["browser-resident"] = check_resident(captures["browser-resident"], self.resident_pages,
+                                                     browser_image=self.browser_image)
         return result
+
+
+class BrowserImageWorkload(SegmentedWorkload):
+    feature = "v0303-browser-image-trial"
+    browser_image = True
+    pages = BROWSER_IMAGE_PAGES
+    paths = IMAGE_PATHS
+    resident_counts = IMAGE_RESIDENT_COUNTS
+    input_kind = "ISOLATED_NATIVE_BROWSER_LIBRARIES_V4_INPUT"
+    run_kind = "NATIVE_QEMU_BROWSER_LIBRARIES_V4"
+
+    def __init__(self, inputs, *, resident_pages=3072, large_elf=False):
+        super().__init__(inputs, resident_pages=resident_pages)
+        self.large_elf = large_elf
 
 
 def main():
@@ -302,20 +351,64 @@ def main():
     run = cmd.add_parser("run")
     for name in ("qemu", "qemu-source", "fixture", "kernel", "output"):
         run.add_argument("--" + name, type=Path, required=True)
-    for command in (prepare, run):
+    recheck = cmd.add_parser("verify-capture", help="verify signed inputs and raw reports without running a guest")
+    for name in ("fixture", "kernel", "capture"):
+        recheck.add_argument("--" + name, type=Path, required=True)
+    for command in (prepare, run, recheck):
         command.add_argument("--segmented", action="store_true")
-        command.add_argument("--resident-pages", type=int, choices=RESIDENT_COUNTS)
+        command.add_argument("--browser-image", action="store_true")
+        mode = command.add_mutually_exclusive_group()
+        mode.add_argument("--threaded", action="store_true")
+        mode.add_argument("--channels", action="store_true")
+        command.add_argument("--large-elf", action="store_true")
+        command.add_argument("--resident-pages", type=int, choices=IMAGE_RESIDENT_COUNTS)
     args = parser.parse_args()
+    if (args.threaded or args.channels) and args.segmented:
+        parser.error("--threaded or --channels selects the V2 two-context fixture")
+    if args.large_elf and not args.browser_image:
+        parser.error("--large-elf requires --browser-image")
+    if args.browser_image and not args.segmented:
+        parser.error("--browser-image requires --segmented")
     if not args.segmented and args.resident_pages is not None:
         parser.error("--resident-pages requires --segmented")
 
     def workload(inputs):
+        if args.channels:
+            return ChannelWorkload(inputs)
+        if args.threaded:
+            return ThreadWorkload(inputs)
+        if args.browser_image:
+            return BrowserImageWorkload(inputs, resident_pages=args.resident_pages or 3072,
+                                        large_elf=args.large_elf)
         if args.segmented:
             return SegmentedWorkload(inputs, resident_pages=args.resident_pages or V3_RESIDENT_PAGES)
         return BrowserWorkload(inputs)
 
     if args.command == "prepare":
         process.prepare(args.output, args.clang, args.rustc, workload=workload({"loader": args.loader}))
+        return
+    if args.command == "verify-capture":
+        work = workload({})
+        prepared = json.loads((args.fixture / "prepare.json").read_text())
+        native = args.kernel.read_bytes()
+        elf = sdk.decode_elf(native)
+        require((elf["kind"], elf["machine"]) == (2, 183), "expected an AArch64 kernel")
+        work.validate_inputs(args.fixture / "catalog", prepared, native)
+        work.verify_seed(args.fixture / "seed.raw", catalog=args.fixture / "catalog",
+                         public_key=args.fixture / "bootstrap-public.bin")
+        root = work.verify_report((args.capture / "report.bin").read_bytes())
+        reports = work.verify_extra(work.read_extra_captures(args.capture), root)
+        run = json.loads((args.capture / "run.json").read_text())
+        require(run["kind"] == work.run_kind and run["feature"] == work.feature and run["status"] == "PASS"
+                and run["kernel"]["sha256"] == sha256(native).hexdigest() and run["timeout_seconds"] == 120
+                and run["guest_execution"] is True and run["production_acceptance"] is False
+                and run["report"] == root and run["native_reports"] == reports
+                and run["native_inputs"] == prepared["native_inputs"] and run["seed"] == prepared["genesis"]
+                and run["workload_contract"] == prepared["workload_contract"],
+                "raw capture is not bound to this fixture and successful standard run")
+        print(json.dumps({"status": "PASS", "kind": "BROWSER_LIBRARIES_CAPTURE_ORACLE_ONLY",
+                          "native_execution_evidence": "NOT_VERIFIED_BY_THIS_RECHECK",
+                          "production_authority": False, "report": root, "native_reports": reports}))
         return
     qemu = qemu_identity(args.qemu_source.resolve(), args.qemu.resolve())
     result = process.run(args.qemu, args.kernel, args.fixture, args.output, 120, workload=workload({}))

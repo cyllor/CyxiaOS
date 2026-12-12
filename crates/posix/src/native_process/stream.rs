@@ -147,14 +147,31 @@ impl Descriptors<'_> {
             .set_resource_limit(NOFILE, Limit::fixed(limit as u64))
     }
 
+    /// Protected dynamic FILE and local IPC share one bounded integer namespace.
+    /// This mask only removes names from allocation. It grants no OFD or
+    /// transfer rights. The group serializes refresh, selection and commit.
+    pub fn exclude_file_names(&mut self, occupied: u16) -> Result<(), Errno> {
+        if self.process.fd_limit() > u16::BITS as usize {
+            return Err(Errno::Inval);
+        }
+        if self.process.fds[..self.process.fd_limit()]
+            .iter()
+            .enumerate()
+            .any(|(fd, slot)| slot.is_some() && occupied & (1 << fd) != 0)
+        {
+            return Err(Errno::Busy);
+        }
+        self.process.file_names = occupied;
+        Ok(())
+    }
+
     pub fn socketpair(&mut self, pipes: &mut Pipes, flags: u32) -> Result<[i32; 2], Errno> {
         if flags & !(O_NONBLOCK | O_CLOEXEC) != 0 {
             return Err(Errno::Inval);
         }
         let owner = self.process.owner;
-        if self.process.fds[..self.process.fd_limit()]
-            .iter()
-            .filter(|s| s.is_none())
+        if (0..self.process.fd_limit())
+            .filter(|&fd| self.process.fd_available(fd))
             .count()
             < 2
         {

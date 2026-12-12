@@ -266,6 +266,19 @@ class NegativeFixtureTests(unittest.TestCase):
                                   if ref["path"] != tool.VM_CAPACITY]
         self.fixture.expect_error("default capacity source")
 
+    def test_image_capacity_requires_a_single_root(self):
+        target = self.fixture.root / tool.TASK_VM
+        original = target.read_text(encoding="utf-8")
+        changed = original.replace('not(feature = "v0303-native-fork-vm-trial")',
+                                   'feature = "v0303-native-fork-vm-trial"', 1)
+        self.assertNotEqual(original, changed)
+        target.write_text(changed, encoding="utf-8")
+        for entry in self.fixture.doc["bindings"].values():
+            for ref in entry["evidence_refs"]:
+                if ref["path"] == tool.TASK_VM:
+                    ref["sha256"] = tool.sha256_file(target)
+        self.fixture.expect_error("CAPACITY_PROFILE default selector")
+
     def test_expanded_default_selector_cannot_inherit_old_capacity(self):
         target = self.fixture.root / tool.TASK_VM
         original = target.read_text(encoding="utf-8")

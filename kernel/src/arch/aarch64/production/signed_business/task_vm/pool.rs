@@ -480,6 +480,7 @@ impl VmPool {
             field!(page_count, owned_pages as usize);
             field!(owned, owned);
             field!(owned_mapped, false);
+            field!(pending_frames, PendingFrames::empty());
             field!(backings, backing::NativeBackings::new());
             field!(mapping_authority, binding.asid_generation());
             field!(next_backing_object, 1);
@@ -872,7 +873,7 @@ impl VmPool {
             present += 1;
             if mapping.write
                 && !mapping.execute
-                && (START..START + 2048 * PAGE as u64).contains(&address)
+                && (START..START + SPARSE_PAGE_SLOTS as u64 * PAGE as u64).contains(&address)
             {
                 probe += 1;
             }
@@ -966,6 +967,18 @@ impl VmPool {
         {
             return Err(Errno::Auth);
         }
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        let browser_class = {
+            let class = managed(ProcessClass::for_runtime_role(
+                grant.native_owner_profile().role(),
+            ))?;
+            managed(ProcessLayout::candidate(class).check_vm_aperture(
+                region.base(),
+                region.end(),
+                Self::implementation_profile().required_reservation_bytes,
+            ))?;
+            class
+        };
         managed(owner_context::binding(space))?;
         let key = AddressSpaceKey {
             slot: 0,
@@ -1101,9 +1114,7 @@ impl VmPool {
                 None,
                 grant.owned_pages,
                 #[cfg(feature = "v0303-browser-runtime-trial")]
-                managed(ProcessClass::for_runtime_role(
-                    grant.native_owner_profile().role(),
-                ))?,
+                browser_class,
             )?;
             Ok(pool)
         }

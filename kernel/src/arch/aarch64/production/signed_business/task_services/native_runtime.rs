@@ -22,7 +22,7 @@ use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
 #[cfg(feature = "v0303-group-arena-trial")]
 #[path="native_runtime/arena.rs"]
 mod arena;
-#[cfg(feature = "v0303-native-ipc-trial")]
+#[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
 #[path="native_runtime/ipc.rs"]
 pub(in super::super) mod ipc;
 #[cfg(feature = "v0303-group-arena-trial")]
@@ -322,9 +322,9 @@ impl StaticSandbox {
             25|29|57|59|63|64|93|94|96|98|99|124|129|130|131|132|134|135|136|139|172|173|178|221=>true,
             // Only signed launchers may originate local channels. Renderer
             // may use the streams its constructor explicitly transferred.
-            #[cfg(feature="v0303-native-ipc-trial")]
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
             199=>self.role<=1 && self.may_derive,
-            #[cfg(feature="v0303-native-ipc-trial")]
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
             73|211|212=>self.role<=2,
             220|260=>self.may_derive,
             214|215|216|222|226=>self.memory_owner,
@@ -337,6 +337,8 @@ impl StaticSandbox {
 enum Wait {
     Futex { address: u64, key: FutexKey, bitset: u32, deadline: Option<u64> },
     Pipe,
+    #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+    Poll,
     Child { status: u64 },
     #[cfg(feature="v0303-group-arena-trial")]
     ArenaChild {status:u64,parent:ProcessKey,target:Option<ProcessKey>},
@@ -481,8 +483,10 @@ struct ContextRuntime {
     robust_list: u64,
     wait: Option<Wait>,
     pipe_operation: Option<PipeOperation>,
-    #[cfg(feature="v0303-native-ipc-trial")]
+    #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
     ipc_input: Option<ipc::Input>,
+    #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+    poll: Option<cyxia_posix::native_process::ipc::Poll>,
     wake_result: Option<i64>,
     retained: bool,
     exit_pending: bool,
@@ -503,8 +507,10 @@ impl ContextRuntime {
             #[cfg(feature = "v0303-group-arena-trial")]
             saved: None,
             clear_tid: 0, robust_list: 0, wait: None, pipe_operation: None,
-            #[cfg(feature="v0303-native-ipc-trial")]
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
             ipc_input: None,
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+            poll: None,
             wake_result: None, retained: false, exit_pending: false,
             signals: Signals::new(), altstack: AltStack::DISABLED,
             signal_stopped: false, signal_resume: false,
@@ -585,9 +591,9 @@ impl State {
 static mut STATE: State = State::empty();
 static mut OBJECTS: OpenDescriptions = OpenDescriptions::new();
 pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CONTINUATION_REPORT) + core::mem::size_of_val(&ADMISSION_DIAGNOSTIC) + wait_diagnostic::METADATA_BYTES + ARENA_PUBLICATION_BYTES + IPC_REPORT_BYTES;
-#[cfg(feature="v0303-native-ipc-trial")]
+#[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
 const IPC_REPORT_BYTES:usize=ipc::REPORT_BYTES;
-#[cfg(not(feature="v0303-native-ipc-trial"))]
+#[cfg(not(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial")))]
 const IPC_REPORT_BYTES:usize=0;
 
 #[cfg(feature="v0303-group-arena-trial")]
@@ -1616,7 +1622,7 @@ impl Group {
             // IPC claims the OFD before the first fallible user access.
             // A busy VM window can then yield with a resumable operation.
             // The older trials retain their original preflight order.
-            let ipc = cfg!(feature = "v0303-native-ipc-trial");
+            let ipc = cfg!(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"));
             if length!=0 && !ipc {
                 if write{self.runtime_user_read(space,regs[1],&mut bytes[..length])?;}
                 else{self.runtime_validate_write(space,regs[1],length)?;}
@@ -1710,6 +1716,11 @@ impl Group {
     }
 
     fn runtime_cancel_wait(&mut self,index:usize,result:i64)->bool {
+        #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+        if matches!(self.runtime.contexts[index].wait, Some(Wait::Poll)) {
+            self.runtime.contexts[index].poll = None;
+            self.runtime.contexts[index].ipc_input = None;
+        }
         if let Some(operation)=self.runtime.contexts[index].pipe_operation.as_mut(){
             // Only a not-yet-effective backend wait is interruptible. A read
             // already consumed bytes and keeps its frozen copy-out obligation.
@@ -1951,7 +1962,11 @@ impl Group {
         let thread_exit_done = false;
         if !thread_exit_done && !self.runtime_thread_exit(index){self.runtime.contexts[index].exit_pending=true;return RunState::Blocked;}
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
-        if index == 0 {
+        // A shared-root thread may still need its TLS, clear_tid and stack.
+        // Only the terminal scheduler receipt releases the parent's pin on
+        // image mappings and FILE leases. The normal thread/group exit below
+        // records the original code and wakes the final owner continuation.
+        if index == 0 && !self.has_child() {
             match self.dynamic_exit_step(context) {
                 Ok(true) => (),
                 Ok(false) | Err(Errno::Again) => {
@@ -2057,9 +2072,9 @@ impl Group {
             221=>self.runtime_exec(context),
             132|134|135|136|139=>self.runtime_signal_state(context),
             129|130|131=>self.runtime_send_signal(&regs),
-            #[cfg(feature="v0303-native-ipc-trial")]
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
             73|199|211|212=>return Some(self.runtime_ipc_call(context,captured_root)),
-            #[cfg(feature="v0303-native-ipc-trial")]
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
             63|64 if self.runtime_socket_io(regs[0])=>return Some(self.runtime_ipc_call(context,captured_root)),
             59=>self.runtime_pipe2(regs[0],regs[1]),
             57=>match i32::try_from(regs[0]) {
@@ -2152,6 +2167,11 @@ impl Group {
             }
         }
         self.runtime.contexts[index].clear_tid=0;
+        #[cfg(feature="v0303-dynamic-channel-trial")]
+        {
+            self.runtime.contexts[index].ipc_input=None;
+            self.runtime.contexts[index].poll=None;
+        }
         self.runtime.contexts[index].wait=None;
         self.runtime.contexts[index].wake_result=None;
         self.runtime.contexts[index].signals=Signals::new();self.runtime.contexts[index].signal_resume=false;
@@ -2185,6 +2205,15 @@ impl Group {
                 },
                 #[cfg(feature="v0303-group-arena-trial")]
                 Wait::ArenaChild{..}=>None,
+                #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+                Wait::Poll=>{
+                    #[cfg(feature="v0303-dynamic-channel-trial")]
+                    if self.runtime_channel_enabled() && self.runtime_poll_ready_for(index, 0) {
+                        Some(i64::MIN)
+                    } else { None }
+                    #[cfg(not(feature="v0303-dynamic-channel-trial"))]
+                    None
+                },
                 Wait::Child{status}=>self.receipt.and_then(|r|r.terminal).and_then(|(code,_)| {
                     if status!=0 {
                         let copied=self.runtime_user_write(space,status,&((code&255)<<8).to_le_bytes());
@@ -2225,6 +2254,15 @@ impl Group {
         if self.runtime.contexts[self.runtime.current].exit_pending{return Some(self.runtime_finish_exit(context,deadline));}
         if let Some(state)=self.runtime_resume_exec(context){return Some(state);}
         let index=self.runtime.current;let table=self.runtime_table();
+        #[cfg(feature="v0303-dynamic-channel-trial")]
+        if self.runtime_channel_enabled() && self.runtime.contexts[index].ipc_input.is_some() {
+            if self.runtime.contexts[index].wait.is_some() { return Some(RunState::Blocked); }
+            self.runtime.contexts[index].wake_result=None;
+            let space=self.runtime_current_space();
+            // Resume the same IPC adapter. A reused integer must never
+            // redirect a pending socket call into the FILE/pipe decoder.
+            return Some(self.runtime_ipc_call(context,space.root()|u64::from(space.asid)<<48));
+        }
         if self.runtime.contexts[index].pipe_operation.as_ref().is_some_and(|operation|
                 operation.actor==self.runtime_current_actor())
             && self.runtime.exec_in_progress!=Some(table) && !self.runtime.contexts[index].signal_stopped

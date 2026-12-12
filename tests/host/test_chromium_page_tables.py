@@ -1038,80 +1038,85 @@ mod shared_node_regression {
         probe = block(native, "fn commit_frame(") + "\n" + block(native, "fn reclaim(") + r'''
 #[test]
 fn browser_resident_frames_preserve_bytes_and_refund_once() {
-    let profile = DeploymentProfile::browser_resident_trial_v5();
-    let count = u64::from(profile.sparse_pages);
-    assert_eq!(count, 2304);
-    assert_eq!(count % MAX_PAGES as u64, 0);
-    let tables = 1 + count.div_ceil(512);
-    let base = 32 << 30;
-    let first = ((128 << 30) - base) / PAGE as u64;
-    fixture_at(base, AnonymousGeometry::BrowserProcess352GiBV2, Some(count + tables), 123,
-        |space, ledger, budget, account| {
-        let before = ledger.inventory().unwrap();
-        let initial = budget.snapshot(account).unwrap();
-        let mut tree = empty(space, ledger, budget, account);
-        assert_eq!(u64::from(before.free), count + tables);
-        let mut frames = Vec::with_capacity(count as usize);
-        for begin in (0..count).step_by(MAX_PAGES) {
-            let batch = tree.prepare_range(ledger, budget, first + begin,
-                MAX_PAGES as u64, MAX_PAGES, || Ok(())).unwrap();
-            for current in batch {
-                let frame = current.unwrap();
-                let index = frames.len() as u64;
-                assert_eq!(frame.handle.owner(), OWNER);
-                commit_frame(ledger, frame).unwrap();
-                assert_eq!(alias_value(frame.address), Some(0));
-                let leaf = mmu::encode_user_leaf(PhysAddr(frame.address), true, false).unwrap();
-                tree.with_leaf(ledger, first + index, |l, entry| {
-                    l.retain(frame.handle, Reference::Mapping, |pa| {
-                        assert_eq!(pa, frame.address);
-                        entry.compare_replace(0, leaf)
-                    })
-                }).unwrap();
-                for word_index in 0..PAGE / 8 {
-                    assert_eq!(word(frame.address, word_index), 0);
-                    set_word(frame.address, word_index, ((index + 1) << 32) | word_index as u64);
+    for (profile, expected, expected_tables) in [
+        (DeploymentProfile::browser_resident_trial_v5(), 2304, 6),
+        (DeploymentProfile::browser_image_v6(), 3584, 8),
+    ] {
+        let count = u64::from(profile.sparse_pages);
+        assert_eq!(count, expected);
+        assert_eq!(count % MAX_PAGES as u64, 0);
+        let tables = 1 + count.div_ceil(512);
+        assert_eq!(tables, expected_tables);
+        let base = 32 << 30;
+        let first = ((128 << 30) - base) / PAGE as u64;
+        fixture_at(base, AnonymousGeometry::BrowserProcess352GiBV2, Some(count + tables), 123,
+            |space, ledger, budget, account| {
+            let before = ledger.inventory().unwrap();
+            let initial = budget.snapshot(account).unwrap();
+            let mut tree = empty(space, ledger, budget, account);
+            assert_eq!(u64::from(before.free), count + tables);
+            let mut frames = Vec::with_capacity(count as usize);
+            for begin in (0..count).step_by(MAX_PAGES) {
+                let batch = tree.prepare_range(ledger, budget, first + begin,
+                    MAX_PAGES as u64, MAX_PAGES, || Ok(())).unwrap();
+                for current in batch {
+                    let frame = current.unwrap();
+                    let index = frames.len() as u64;
+                    assert_eq!(frame.handle.owner(), OWNER);
+                    commit_frame(ledger, frame).unwrap();
+                    assert_eq!(alias_value(frame.address), Some(0));
+                    let leaf = mmu::encode_user_leaf(PhysAddr(frame.address), true, false).unwrap();
+                    tree.with_leaf(ledger, first + index, |l, entry| {
+                        l.retain(frame.handle, Reference::Mapping, |pa| {
+                            assert_eq!(pa, frame.address);
+                            entry.compare_replace(0, leaf)
+                        })
+                    }).unwrap();
+                    for word_index in 0..PAGE / 8 {
+                        assert_eq!(word(frame.address, word_index), 0);
+                        set_word(frame.address, word_index, ((index + 1) << 32) | word_index as u64);
+                    }
+                    frames.push((frame, leaf));
                 }
-                frames.push((frame, leaf));
             }
-        }
-        let full = ledger.inventory().unwrap();
-        assert_eq!(full.free, 0);
-        assert_eq!(u64::from(full.allocated - before.allocated), count + tables);
-        assert_eq!(u64::from(budget.snapshot(account).unwrap().dynamic), tables);
-        assert!(matches!(tree.prepare_range(ledger, budget, first + count, 1, 1,
-            || panic!("admission must follow capacity preflight")), Err(SvcError::Capacity)));
-        assert_eq!(ledger.inventory().unwrap(), full);
-        assert_eq!(tree.read_leaf(first + count), Ok(0));
-        for (index, &(frame, leaf)) in frames.iter().enumerate().rev() {
-            let page = first + index as u64;
-            assert_eq!(tree.read_leaf(page), Ok(leaf));
-            for word_index in 0..PAGE / 8 {
-                assert_eq!(word(frame.address, word_index),
-                    (((index + 1) as u64) << 32) | word_index as u64);
+            let full = ledger.inventory().unwrap();
+            assert_eq!(full.free, 0);
+            assert_eq!(u64::from(full.allocated - before.allocated), count + tables);
+            assert_eq!(u64::from(budget.snapshot(account).unwrap().dynamic), tables);
+            assert!(matches!(tree.prepare_range(ledger, budget, first + count, 1, 1,
+                || panic!("admission must follow capacity preflight")), Err(SvcError::Capacity)));
+            assert_eq!(ledger.inventory().unwrap(), full);
+            assert_eq!(tree.read_leaf(first + count), Ok(0));
+            for (index, &(frame, leaf)) in frames.iter().enumerate().rev() {
+                let page = first + index as u64;
+                assert_eq!(tree.read_leaf(page), Ok(leaf));
+                for word_index in 0..PAGE / 8 {
+                    assert_eq!(word(frame.address, word_index),
+                        (((index + 1) as u64) << 32) | word_index as u64);
+                }
+                assert_eq!(reclaim(ledger, frame), Err(SvcError::Busy));
+                tree.with_leaf(ledger, page, |_, e| e.compare_replace(leaf, 0)).unwrap();
             }
-            assert_eq!(reclaim(ledger, frame), Err(SvcError::Busy));
-            tree.with_leaf(ledger, page, |_, e| e.compare_replace(leaf, 0)).unwrap();
-        }
-        // The host does not execute on the mapped addresses. Observe the
-        // invalidation event before releasing the mapped frame references.
-        invalidate_user_asid(space.asid);
-        for (frame, _) in frames {
-            ledger.release_ref(frame.handle, Reference::Mapping, |pa| {
-                assert_eq!(pa, frame.address);
-                Ok(())
-            }).unwrap();
-            reclaim(ledger, frame).unwrap();
-            assert_eq!(alias_value(frame.address), Some(frame.address | DIRECT_FLAGS));
-            assert!((0..PAGE / 8).all(|i| word(frame.address, i) == 0));
-            assert_eq!(ledger.check_unreferenced(frame.handle), Err(SvcError::Stale));
-        }
-        assert_eq!(u64::from(ledger.inventory().unwrap().allocated - before.allocated), tables);
-        tree.retire(ledger, budget).unwrap();
-        assert_eq!(ledger.inventory().unwrap(), before);
-        assert_eq!(budget.snapshot(account).unwrap(), initial);
-        println!("resident={count} table_pages={tables} bytes={} restored=true", count * PAGE as u64);
-    });
+            // The host does not execute on the mapped addresses. Observe the
+            // invalidation event before releasing the mapped frame references.
+            invalidate_user_asid(space.asid);
+            for (frame, _) in frames {
+                ledger.release_ref(frame.handle, Reference::Mapping, |pa| {
+                    assert_eq!(pa, frame.address);
+                    Ok(())
+                }).unwrap();
+                reclaim(ledger, frame).unwrap();
+                assert_eq!(alias_value(frame.address), Some(frame.address | DIRECT_FLAGS));
+                assert!((0..PAGE / 8).all(|i| word(frame.address, i) == 0));
+                assert_eq!(ledger.check_unreferenced(frame.handle), Err(SvcError::Stale));
+            }
+            assert_eq!(u64::from(ledger.inventory().unwrap().allocated - before.allocated), tables);
+            tree.retire(ledger, budget).unwrap();
+            assert_eq!(ledger.inventory().unwrap(), before);
+            assert_eq!(budget.snapshot(account).unwrap(), initial);
+            println!("resident={count} table_pages={tables} bytes={} restored=true", count * PAGE as u64);
+        });
+    }
 }
 '''
         result = execute(self.folder / "resident-capacity", self.dependencies, TABLES.read_text(),

@@ -376,6 +376,93 @@ fn signed_segments_cannot_transfer_a_single_owners_loader_to_a_group() {
             .qualify_dynamic_runtime(policy, one, &raw, &sig)
             .unwrap();
         assert_eq!(proof.objects()[2].file_offset(), 8 << 20);
+        #[cfg(feature = "v0303-dynamic-thread-trial")]
+        {
+            let mut threaded = single;
+            threaded[34] = 2;
+            threaded[80] = 2;
+            let admit = |record: &[u8]| {
+                catalog
+                    .qualify_native_owner_runtime(
+                        policy,
+                        package,
+                        &elf,
+                        record,
+                        &signature(policy, signer, package, record),
+                    )
+                    .unwrap()
+            };
+            let two = admit(&threaded);
+            let binding = Sha256::digest(
+                [
+                    b"CYXIA-DYNAMIC-THREADS/v1\0" as &[u8],
+                    &policy.digest(),
+                    &two.manifest_digest(),
+                ]
+                .concat(),
+            );
+            let signed = signer
+                .sign(&[b"CYXIA-DYNAMIC-SDK-BUNDLE-V3\0" as &[u8], &binding, &raw].concat())
+                .to_bytes();
+            assert!(
+                catalog
+                    .qualify_dynamic_runtime(policy, two, &raw, &signed)
+                    .is_ok()
+            );
+            assert!(
+                catalog
+                    .qualify_dynamic_runtime(policy, two, &raw, &sig)
+                    .is_err()
+            );
+            assert!(
+                catalog
+                    .qualify_dynamic_runtime(policy, one, &raw, &signed)
+                    .is_err()
+            );
+            assert!(
+                catalog
+                    .qualify_dynamic_runtime(policy, three, &raw, &signed)
+                    .is_err()
+            );
+            #[cfg(feature = "v0303-dynamic-channel-trial")]
+            {
+                let mut channels = threaded;
+                channels[40..48].copy_from_slice(b"CYXCHAN1");
+                let local = admit(&channels);
+                let binding = Sha256::digest(
+                    [
+                        b"CYXIA-DYNAMIC-CHANNELS/v1\0" as &[u8],
+                        &policy.digest(),
+                        &local.manifest_digest(),
+                    ]
+                    .concat(),
+                );
+                let signature = signer
+                    .sign(&[b"CYXIA-DYNAMIC-SDK-BUNDLE-V3\0" as &[u8], &binding, &raw].concat())
+                    .to_bytes();
+                assert!(
+                    catalog
+                        .qualify_dynamic_runtime(policy, local, &raw, &signature)
+                        .is_ok()
+                );
+                assert!(
+                    catalog
+                        .qualify_dynamic_runtime(policy, two, &raw, &signature)
+                        .is_err()
+                );
+                assert!(
+                    catalog
+                        .qualify_dynamic_runtime(policy, local, &raw, &signed)
+                        .is_err()
+                );
+            }
+            threaded[40] += 1;
+            assert!(
+                catalog
+                    .qualify_dynamic_runtime(policy, admit(&threaded), &raw, &signed)
+                    .is_err()
+            );
+        }
         assert!(matches!(
             catalog.qualify_dynamic_runtime(policy, three, &raw, &sig),
             Err(Error::Invalid)

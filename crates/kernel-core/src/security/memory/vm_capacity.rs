@@ -46,6 +46,16 @@ pub struct DeploymentProfile {
 }
 
 impl DeploymentProfile {
+    /// The signed browser image can hold 14 MiB of combined ELF, anonymous and
+    /// JIT pages. The separately signed table budget still applies in full.
+    pub const fn browser_image_v6() -> Self {
+        let mut profile = Self::browser_resident_trial_v5();
+        profile.revision = 6;
+        profile.sparse_pages = 3584;
+        profile.vm.committed_pages = profile.sparse_pages as u64 + 8;
+        profile
+    }
+
     /// Single-process browser implementation with compact native page rows.
     /// This is a storage ceiling, not a signed grant. Lower grants continue
     /// to bind physical admission. Group and V4 budgets stay independent.

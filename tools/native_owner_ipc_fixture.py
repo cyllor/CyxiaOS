@@ -21,9 +21,10 @@ DRIVER = Path(__file__).resolve()
 FIELDS = ("magic", "version", "pairs", "sendmsg", "recvmsg", "ppoll",
           "rights_queued", "rights_consumed", "sender_roles", "receiver_roles",
           "renderer_pair_denials", "renderer_shared_imports", "shared_mapping_roles",
-          "shared_policy_denials", "shared_badfd_denials", "shared_mapping_admissions")
-EXPECTED = (0x4359584950433031, 2, 1, 2, 2, 2, 2, 2, 5, 5, 1, 1, 5, 2, 3, 2)
-CALLS = (29, 29, 222, 59, 199, 211, 57, 57, 29, 57, 63, 215, 73, 212, 260, 94,
+          "shared_policy_denials", "shared_badfd_denials", "shared_mapping_admissions",
+          "parked_poll_roles", "expired_polls")
+EXPECTED = (0x4359584950433031, 3, 1, 2, 2, 4, 2, 2, 5, 5, 1, 1, 5, 2, 3, 2, 1, 1)
+CALLS = (29, 29, 222, 59, 199, 73, 211, 57, 57, 29, 57, 73, 63, 215, 73, 212, 260, 94,
          29, 172, 173, 222, 212, 29, 260, 93,
          29, 29, 173, 25, 199, 222, 73, 212, 25, 25, 222, 222, 222, 57, 222, 215, 211, 64, 93)
 
@@ -101,6 +102,7 @@ class IpcWorkload(ArenaWorkload):
                        "renderer checks Browser data then writes through the mapping after FD close",
                        "browser reads renderer data through its original mapping, both unmap",
                        "renderer socketpair denied", "POLLIN in both directions",
+                       "browser ppoll parked, timed out, then observed renderer readiness",
                        "renderer verified MSG_CMSG_CLOEXEC and used the received pipe FD",
                        "reply delivered to browser over the reverse stream"],
             "normal_chromium_capacity": False,
@@ -111,7 +113,7 @@ class IpcWorkload(ArenaWorkload):
         result = super().verify_extra(captures, protected)
         raw = captures["ipc"]
         require(len(raw) == len(FIELDS) * 8, "incomplete IPC report")
-        values = struct.unpack("<16Q", raw)
+        values = struct.unpack(f"<{len(FIELDS)}Q", raw)
         require(values == EXPECTED, "native endpoint, rights or signed role evidence differs")
         result["ipc"] = {"status": "PASS", **dict(zip(FIELDS, values, strict=True))}
         return result

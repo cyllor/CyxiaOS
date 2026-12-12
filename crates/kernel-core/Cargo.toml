@@ -13,6 +13,10 @@ v0303-native-owner-trial = ["v0303-linux-process-trial"]
 v0303-dynamic-runtime-trial = ["v0303-native-owner-trial"]
 v0303-browser-runtime-trial = ["v0303-dynamic-runtime-trial"]
 v0303-segmented-runtime-trial = ["v0303-browser-runtime-trial"]
+# Two D01 contexts share one signed FILE-backed root. No static child image.
+v0303-dynamic-thread-trial = ["v0303-browser-runtime-trial"]
+v0303-dynamic-channel-trial = ["v0303-dynamic-thread-trial"]
+v0303-browser-image-trial = ["v0303-segmented-runtime-trial"]
 v0303-group-arena-trial = ["v0303-native-owner-trial"]
 
 [dependencies]

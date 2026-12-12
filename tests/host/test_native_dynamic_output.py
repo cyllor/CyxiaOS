@@ -84,6 +84,7 @@ struct Group {
     fail_at:u64, failures:usize, error:i64, copies:usize,
 }
 impl Group {
+    fn has_child(&self) -> bool { false } // single-context output fixture
     fn new(fail_at:u64, failures:usize)->Self {
         for cell in &REPORT { cell.store(0, Ordering::Relaxed); }
         let mut memory=[0;512];

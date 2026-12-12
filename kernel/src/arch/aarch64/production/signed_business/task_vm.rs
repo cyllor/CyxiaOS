@@ -57,6 +57,11 @@ use crate::machine::table_window::Entry;
 pub(super) const MAX_PAGES: usize = 8;
 const CAPACITY_PROFILE: DeploymentProfile = if cfg!(feature = "v0303-group-arena-trial") {
     DeploymentProfile::browser_group_capacity_trial_v3()
+} else if cfg!(all(
+    feature = "v0303-browser-image-trial",
+    not(feature = "v0303-native-fork-vm-trial")
+)) {
+    DeploymentProfile::browser_image_v6()
 } else if cfg!(feature = "v0303-browser-runtime-trial") {
     DeploymentProfile::browser_resident_trial_v5()
 } else if cfg!(feature = "v0303-browser-capacity-trial") {
@@ -163,25 +168,118 @@ impl Mapping {
     }
 }
 
-// Only the canonical FrameMeta handle is needed between reservation
-// and commitment. Rebuild its physical address under the same ledger
-// gate as the eventual retain/commit/reclaim. An independent owned
-// Mapping may coexist with this reservation and keeps its full record.
-#[cfg(feature = "v0303-browser-runtime-trial")]
-#[derive(Clone, Copy)]
-struct PendingFrame {
-    #[cfg(feature = "v0303-segmented-runtime-trial")]
-    handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
-    #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
-    handle: Handle,
-}
+// Pending reservations remain independent from any MapOwned alias. In the
+// single-root image path only the short-lived reservations need a second
+// handle. Store those handles once per address space, rather than embedding
+// a second frame identity in every resident page. Fork copies continue to
+// carry a self-contained handle, never an index into another root.
+#[cfg(all(
+    feature = "v0303-browser-image-trial",
+    not(feature = "v0303-native-fork-vm-trial")
+))]
+mod pending {
+    use super::*;
+    use core::num::NonZeroU16;
+    use cyxia_kernel_core::frame_meta_v0199::StoredHandle;
 
-#[cfg(feature = "v0303-browser-runtime-trial")]
-impl From<Frame> for PendingFrame {
-    fn from(frame: Frame) -> Self {
-        Self { handle: frame.handle.into() }
+    // One eager batch per region plus a batch of in-progress faults/copies.
+    const SLOTS: usize = (REGION_SLOTS + 1) * MAX_PAGES;
+    const _: () = assert!(SLOTS < u16::MAX as usize);
+    pub(super) type PendingFrame = NonZeroU16;
+    pub(super) struct PendingFrames {
+        slots: [Option<StoredHandle>; SLOTS],
+    }
+    impl PendingFrames {
+        pub(super) const fn empty() -> Self {
+            Self {
+                slots: [None; SLOTS],
+            }
+        }
+        pub(super) fn check(&self, count: usize) -> Result<(), SvcError> {
+            if self
+                .slots
+                .iter()
+                .filter(|slot| slot.is_none())
+                .take(count)
+                .count()
+                < count
+            {
+                return Err(SvcError::Capacity);
+            }
+            Ok(())
+        }
+        pub(super) fn hold(&mut self, frame: Frame) -> PendingFrame {
+            // check() runs under the same exclusive VM borrow, before taking
+            // any FrameMeta ownership. A missing key here is an invariant fault.
+            let index = self
+                .slots
+                .iter()
+                .position(Option::is_none)
+                .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+            self.slots[index] = Some(frame.handle.into());
+            NonZeroU16::new(index as u16 + 1).unwrap()
+        }
+        pub(super) fn handle(&self, key: PendingFrame) -> Result<Handle, SvcError> {
+            self.slots
+                .get(usize::from(key.get()) - 1)
+                .copied()
+                .flatten()
+                .map(Handle::from)
+                .ok_or(SvcError::Stale)
+        }
+        pub(super) fn clear(&mut self, key: &mut Option<PendingFrame>) {
+            if let Some(key) = key.take() {
+                self.slots[usize::from(key.get()) - 1]
+                    .take()
+                    .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+            }
+        }
     }
 }
+#[cfg(not(all(
+    feature = "v0303-browser-image-trial",
+    not(feature = "v0303-native-fork-vm-trial")
+)))]
+mod pending {
+    use super::*;
+    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+    pub(super) type PendingFrame = Frame;
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    #[derive(Clone, Copy)]
+    pub(super) struct PendingFrame {
+        #[cfg(feature = "v0303-segmented-runtime-trial")]
+        pub(super) handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
+        #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+        pub(super) handle: Handle,
+    }
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    impl From<Frame> for PendingFrame {
+        fn from(frame: Frame) -> Self {
+            Self {
+                handle: frame.handle.into(),
+            }
+        }
+    }
+    pub(super) struct PendingFrames;
+    impl PendingFrames {
+        pub(super) const fn empty() -> Self {
+            Self
+        }
+        pub(super) fn check(&self, _: usize) -> Result<(), SvcError> {
+            Ok(())
+        }
+        pub(super) fn hold(&mut self, frame: Frame) -> PendingFrame {
+            frame.into()
+        }
+        pub(super) fn handle(&self, frame: PendingFrame) -> Result<Handle, SvcError> {
+            Ok(frame.handle.into())
+        }
+        pub(super) fn clear(&mut self, key: &mut Option<PendingFrame>) {
+            *key = None;
+        }
+    }
+}
+use pending::{PendingFrame, PendingFrames};
 
 #[derive(Clone, Copy, Default)]
 struct PageState {
@@ -301,6 +399,7 @@ pub(super) struct VmState {
     page_count: usize,
     owned: [Option<Frame>; MAX_PAGES],
     owned_mapped: bool,
+    pending_frames: PendingFrames,
     // None preserves native RW anonymous behavior. Only the explicit Linux
     // candidate installs a bounded permission interval map in an enrolled slot.
     backings: backing::NativeBackings,
@@ -1462,6 +1561,7 @@ impl Vm<'_> {
             if flags == 1 {
                 self.check_mapping_range(self.header.base + start * PAGE as u64, len)?;
                 managed(self.states.can_insert_range(region, 0..pages))?;
+                managed(self.header.pending_frames.check(pages as usize))?;
             }
             managed(with_business_ledger(|ledger| {
                 // CPU2 owns both the VM quota (region occupancy) and the
@@ -1487,7 +1587,7 @@ impl Vm<'_> {
                                 region,
                                 offset as u64,
                                 PageState {
-                                    reserved: Some(frame.into()),
+                                    reserved: Some(self.header.pending_frames.hold(frame)),
                                     reserved_committed: false,
                                     mapping: None,
                                     retirement_pin: false,
@@ -1663,6 +1763,18 @@ impl Vm<'_> {
             }
             let region = self.regions[index].unwrap();
             let range = managed(region.range(offset, pages, PAGE as u64))?;
+            // The signed V8 address space is one reservation with two
+            // non-mappable guards. A partial release must not punch a hole in
+            // the cage or surrender part of its VA charge to a second owner.
+            #[cfg(feature = "v0303-browser-image-trial")]
+            if let Some(v8) = self.process_layout().and_then(|layout| layout.v8()) {
+                let address = self.header.base + region.start() * PAGE as u64;
+                if address == v8.reservation.start
+                    && (offset != 0 || len != v8.reservation.bytes())
+                {
+                    return Err(Errno::Auth);
+                }
+            }
             #[cfg(feature = "v0303-native-owner-trial")]
             if self.jit_overlaps(
                 self.header.base + (region.start() + range.start) * PAGE as u64,
@@ -1711,6 +1823,17 @@ impl Vm<'_> {
             if let Err(error) = begin {
                 self.cancel_memory_without_custody(id, operation);
                 return Err(error);
+            }
+            // A full sparse image check plus the first BBM invalidations
+            // can occupy a complete paid turn. Keep the installed request,
+            // tickets and closed execution fence. A fresh dispatch must
+            // acknowledge them before releasing the first resident frame.
+            #[cfg(feature = "v0303-browser-image-trial")]
+            if self.states.len() > tables::ENTRIES
+                && matches!(operation, Operation::Linux(linux_vm::Call::Munmap { .. }))
+                && self.header.pending_unmap.is_some_and(|pending| pending.offsets[0].is_some())
+            {
+                return Err(Errno::Again);
             }
             self.advance_unmap(Some(deadline_ns))
         })();
@@ -1957,14 +2080,13 @@ impl Vm<'_> {
                         {
                             return Err(SvcError::Conflict);
                         }
-                        let asid = self.asid();
                         Self::drop_page(
                             ledger,
                             &self.tables,
                             &region,
                             i,
                             self.states.get_mut(index, i).unwrap(),
-                            asid,
+                            &mut self.header.pending_frames,
                         )?;
                         if let Some(ticket) = pending.tickets[n] {
                             transitions.finish(
@@ -2121,7 +2243,7 @@ impl Vm<'_> {
         region: &Region,
         i: u64,
         state: &mut PageState,
-        _asid: u8,
+        pending_frames: &mut PendingFrames,
     ) -> Result<(), SvcError> {
         let page = region.start() + i;
         if let Some(mapping) = state.mapping {
@@ -2161,7 +2283,8 @@ impl Vm<'_> {
         }
         if state.cleanup_stage == 3 {
             if let Some(frame) = state.reserved {
-                reclaim(ledger, frame_for(ledger, frame.handle.into()))?;
+                reclaim(ledger, frame_for(ledger, pending_frames.handle(frame)?))?;
+                pending_frames.clear(&mut state.reserved);
             }
             state.cleanup_stage = 4;
         }
@@ -2459,8 +2582,9 @@ impl Vm<'_> {
                 if esr & 0x3f != 0x07 {
                     return Err(SvcError::Conflict);
                 }
-                frame_for(ledger, frame.handle.into())
+                frame_for(ledger, self.header.pending_frames.handle(frame)?)
             } else {
+                self.header.pending_frames.check(1)?;
                 let frames = self.tables.prepare_range(
                     ledger,
                     &mut self.table_budget,
@@ -2470,7 +2594,7 @@ impl Vm<'_> {
                     || admit_vm(subject, None),
                 )?;
                 let frame = frames[0].unwrap_or_else(|| fatal(BUSINESS_FAULT));
-                state.reserved = Some(frame.into());
+                state.reserved = Some(self.header.pending_frames.hold(frame));
                 if defer_anonymous {
                     // The large browser view has already paid for pool/usage
                     // scans and table preparation. Retain its canonical data
@@ -2505,7 +2629,7 @@ impl Vm<'_> {
                         )?;
                         // The source now owns this frame even if publication
                         // of an alias is interrupted. Never reclaim it twice.
-                        state.reserved = None;
+                        self.header.pending_frames.clear(&mut state.reserved);
                     } else {
                         self.header.backings.fill_snapshot(
                             ledger,
@@ -2537,7 +2661,7 @@ impl Vm<'_> {
                 })
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             state.mapping = Some(mapping);
-            state.reserved = None;
+            self.header.pending_frames.clear(&mut state.reserved);
             state.reserved_committed = false;
             Ok(())
         });
@@ -2652,14 +2776,13 @@ impl Vm<'_> {
                     fatal(BUSINESS_FAULT);
                 }
                 let region = self.regions[slot].unwrap_or_else(|| fatal(BUSINESS_FAULT));
-                let asid = self.asid();
                 Self::drop_page(
                     ledger,
                     &self.tables,
                     &region,
                     page,
                     self.states.get_mut(slot, page).unwrap(),
-                    asid,
+                    &mut self.header.pending_frames,
                 )?;
                 self.states.remove(slot, page);
                 if bounded {

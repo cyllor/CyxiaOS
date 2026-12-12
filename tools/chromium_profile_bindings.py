@@ -151,7 +151,10 @@ def rust_constants(root: Path):
     # a broad field search or by treating one transition batch as capacity.
     selector = (r'const CAPACITY_PROFILE: DeploymentProfile = if cfg!\(feature = '
                 r'"v0303-group-arena-trial"\)\s*\{\s*'
-                r'DeploymentProfile::browser_group_capacity_trial_v3\(\)\s*\} else if cfg!\(feature = '
+                r'DeploymentProfile::browser_group_capacity_trial_v3\(\)\s*\} else if cfg!\(all\(\s*'
+                r'feature = "v0303-browser-image-trial",\s*'
+                r'not\(feature = "v0303-native-fork-vm-trial"\)\s*\)\)\s*\{\s*'
+                r'DeploymentProfile::browser_image_v6\(\)\s*\} else if cfg!\(feature = '
                 r'"v0303-browser-runtime-trial"\)\s*\{\s*'
                 r'DeploymentProfile::browser_resident_trial_v5\(\)\s*\} else if cfg!\(feature = '
                 r'"v0303-browser-capacity-trial"\)\s*\{\s*'

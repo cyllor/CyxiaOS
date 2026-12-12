@@ -1026,8 +1026,21 @@ impl Vm<'_> {
             generation = generation.max(object.generation);
         }
         if objects == 0 { return Err(Errno::Stale); }
-        if self.jit_tombstone_overlaps(start, length) { return Err(Errno::Conflict); }
-        let tombstone_slot = self.header.jit.tombstones.iter().position(Option::is_none)
+        // V8 can unregister individual allocations before UnregisterJitPage.
+        // A containing range may subsume their page guards. Never split a
+        // guard or consume it until every live page has finished retirement.
+        let mut covered = None;
+        for (index, entry) in self.header.jit.tombstones.iter().enumerate() {
+            let Some(old) = entry else { continue; };
+            let old_end = old.address + old.length;
+            if old.address >= rounded_end || old_end <= start { continue; }
+            if request.command != Command::RetireRange || old.address < start || old_end > rounded_end {
+                return Err(Errno::Conflict);
+            }
+            generation = generation.max(old.generation);
+            covered = Some(index);
+        }
+        let tombstone_slot = covered.or_else(|| self.header.jit.tombstones.iter().position(Option::is_none))
             .ok_or(Errno::Capacity)?;
         let batches = (length / PAGE as u64).div_ceil(MAX_PAGES as u64);
         self.header.fence_sequence.checked_add(batches + 1).ok_or(Errno::Capacity)?;
@@ -1063,6 +1076,14 @@ impl Vm<'_> {
                 .ok_or(Errno::Fault)?;
             let offset = page - region.start();
             if (*self.regions.backing(slot)).is_some() { return Err(Errno::Auth); }
+            if self.jit_tombstone_covers(address, PAGE as u64) {
+                // A previous object's frame must already be gone. A stale
+                // responsibility or hardware leaf must never be freed twice.
+                if self.states.get(slot, offset).is_some() || managed(self.tables.read_leaf(page))? != 0 {
+                    return Err(Errno::Conflict);
+                }
+                continue;
+            }
             let Some(state) = self.states.get(slot, offset) else {
                 if managed(self.tables.read_leaf(page))? != 0 { return Err(Errno::Conflict); }
                 // A lazy anonymous hole has no physical obligation. Its VA
@@ -1246,9 +1267,9 @@ impl Vm<'_> {
                                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                             self.header.jit.page_retirement.as_mut().unwrap().guard_released = true;
                         }
-                        let asid = self.asid();
                         Self::drop_page(ledger, &self.tables, &region, page.offset,
-                            self.states.get_mut(page.slot, page.offset).ok_or(SvcError::Stale)?, asid)?;
+                            self.states.get_mut(page.slot, page.offset).ok_or(SvcError::Stale)?,
+                            &mut self.header.pending_frames)?;
                         transitions.finish_invalid(page.transition.unwrap(), page.request.unwrap(), observed)?;
                         self.states.remove(page.slot, page.offset);
                         let current = self.header.jit.page_retirement.as_mut().unwrap();
@@ -1268,10 +1289,18 @@ impl Vm<'_> {
             return Ok(Outcome::Pending);
         }
         let tombstone = pending.tombstone;
-        if self.header.jit.tombstones[pending.tombstone_slot].is_some() || tombstone.generation == 0 {
+        let end = tombstone.address + tombstone.length;
+        let contained = |old: Tombstone| {
+            tombstone.address <= old.address && old.address + old.length <= end
+        };
+        if tombstone.generation == 0 || self.header.jit.tombstones[pending.tombstone_slot]
+            .is_some_and(|old| !contained(old)) {
             return Err(Errno::Conflict);
         }
         self.header.jit.tombstones[pending.tombstone_slot] = Some(tombstone);
+        for (i, slot) in self.header.jit.tombstones.iter_mut().enumerate() {
+            if i != pending.tombstone_slot && slot.is_some_and(contained) { *slot = None; }
+        }
         for object in &mut self.header.jit.objects {
             if object.is_some_and(|o| o.overlaps(tombstone.address, tombstone.address + tombstone.length)) {
                 *object = None;
