@@ -1896,7 +1896,11 @@ impl Group {
         }
         let nr=context.regs[8];
         // clear_tid and robust-list live in the still-mapped libc/TLS pages.
-        if !self.runtime_thread_exit(index){self.runtime.contexts[index].exit_pending=true;return RunState::Blocked;}
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        let thread_exit_done = index == 0 && self.dynamic_thread_exit_complete();
+        #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
+        let thread_exit_done = false;
+        if !thread_exit_done && !self.runtime_thread_exit(index){self.runtime.contexts[index].exit_pending=true;return RunState::Blocked;}
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         if index == 0 {
             match self.dynamic_exit_step(context) {
