@@ -181,10 +181,10 @@ impl Grant {
     pub(super) fn qualify_dynamic(&mut self, config: &VerifiedOfflineConfig<'_>) -> Result<(), Error> {
         let bundle = startup_catalog::qualify_dynamic_runtime(config, self.owner_runtime)
             .map_err(|_| Error::Denied)?;
-        // V2 authorizes its own immutable FILE descriptors. It never enlarges
+        // Browser trials authorize immutable FILE descriptors. They never enlarge
         // the native owner's inherited pipe table or the signed VM grant.
         let envelope = if cfg!(feature = "v0303-browser-runtime-trial") {
-            bundle.version() == 2 && bundle.vm_page_budget() == u32::from(self.vm_pages)
+            bundle.is_active_browser_trial() && bundle.vm_page_budget() == u32::from(self.vm_pages)
         } else {
             bundle.version() == 1 && bundle.vm_page_budget() == 1024
                 && u32::from(self.vm_pages) == 1024 && bundle.fd_budget() == 16
@@ -630,7 +630,7 @@ pub(super) fn prepare(
                         id: 0x564d_0004,
                         generation: owner.actor.generation,
                     },
-                    2,
+                    if cfg!(feature = "v0303-native-ipc-trial") { 1 } else { 2 },
                     true,
                 )
             }))).and_then(|result| result.map_err(|_| Errno::Fault));

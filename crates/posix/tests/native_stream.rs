@@ -285,3 +285,110 @@ fn ring_wrap_full_pressure_and_rx_without_control_do_not_leak() {
     owner.close_all(&mut pipes).unwrap();
     drained(&objects, &pipes);
 }
+
+#[test]
+fn signed_page_requires_the_transferred_description_and_a_matching_receiver() {
+    let objects = OpenDescriptions::new();
+    let mut pipes = Pipes::new();
+    let mut browser = Descriptors::empty(&objects, 11);
+    browser.install_group_page(4, 99).unwrap();
+    let [read, write] = browser.pipe2(&mut pipes, 0).unwrap();
+    let [local, remote] = browser.socketpair(&mut pipes, O_NONBLOCK).unwrap();
+    let original = browser.identity(4).unwrap();
+    assert_eq!(browser.shared_page(4), Ok((11, 99)));
+    assert!(matches!(
+        browser.prepare_child(12, &[mapping(&browser, 4, 4)], false),
+        Err(Errno::Access)
+    ));
+    assert_eq!(
+        browser.sendmsg(&mut pipes, local, b"c", &[4, 4]),
+        Err(Errno::Access)
+    );
+    assert_eq!(browser.sendmsg(&mut pipes, local, b"c", &[write, 4]), Ok(1));
+    browser.close(&mut pipes, write).unwrap();
+    browser.close(&mut pipes, 4).unwrap();
+    assert_eq!(browser.dup(read, 4, false), Ok(4));
+    assert_eq!(browser.shared_page(4), Err(Errno::Badf));
+    let mut zygote = browser
+        .prepare_child(12, &[mapping(&browser, remote, 7)], false)
+        .unwrap();
+    let mut scratch = [0; 1];
+    assert_eq!(
+        zygote.recvmsg(&mut pipes, 7, &mut scratch, 2, true, |_, _, _| panic!()),
+        Err(Errno::Access)
+    );
+    let mut renderer = zygote
+        .prepare_child(13, &[mapping(&zygote, 7, 7)], true)
+        .unwrap();
+    assert_eq!(renderer.authorize_page_receiver(11, 98), Err(Errno::Access));
+    assert_eq!(renderer.authorize_page_receiver(12, 99), Err(Errno::Access));
+    assert_eq!(renderer.authorize_page_receiver(11, 99), Ok(true));
+    assert_eq!(renderer.shared_page(1), Err(Errno::Badf));
+    assert_eq!(
+        renderer.recvmsg(&mut pipes, 7, &mut scratch, 2, true, |_, _, _| Err(
+            Errno::Fault
+        )),
+        Err(Errno::Fault)
+    );
+    assert_eq!(renderer.queued_rights(), 2);
+    assert_eq!(
+        renderer.recvmsg(
+            &mut pipes,
+            7,
+            &mut scratch,
+            2,
+            true,
+            |bytes, fds, truncated| {
+                assert_eq!(bytes, b"c");
+                assert_eq!(fds, &[0, 1]);
+                assert!(!truncated);
+                Ok(())
+            }
+        ),
+        Ok(1)
+    );
+    assert_eq!(renderer.identity(1), Ok(original));
+    assert_eq!(renderer.shared_page(1), Ok((11, 99)));
+    assert_eq!(renderer.close_on_exec(1), Ok(true));
+    assert_eq!(
+        renderer.sendmsg(&mut pipes, 7, b"r", &[1]),
+        Err(Errno::Access)
+    );
+    assert_eq!(renderer.dup(1, 2, true), Ok(2));
+    renderer.close(&mut pipes, 1).unwrap();
+    assert_eq!(renderer.shared_page(1), Err(Errno::Badf));
+    assert_eq!(renderer.shared_page(2), Ok((11, 99)));
+    renderer.close_all(&mut pipes).unwrap();
+    zygote.close_all(&mut pipes).unwrap();
+    browser.close_all(&mut pipes).unwrap();
+    drained(&objects, &pipes);
+}
+
+#[test]
+fn queued_group_page_retires_on_truncation_or_unread_socket_close() {
+    for truncate in [false, true] {
+        let objects = OpenDescriptions::new();
+        let mut pipes = Pipes::new();
+        let mut browser = Descriptors::empty(&objects, 11);
+        browser.install_group_page(4, 7).unwrap();
+        let [local, remote] = browser.socketpair(&mut pipes, O_NONBLOCK).unwrap();
+        let mut target = browser
+            .prepare_child(15, &[mapping(&browser, remote, 3)], false)
+            .unwrap();
+        browser.close(&mut pipes, remote).unwrap();
+        assert_eq!(browser.sendmsg(&mut pipes, local, b"x", &[4]), Ok(1));
+        browser.close_all(&mut pipes).unwrap();
+        if truncate {
+            assert_eq!(target.authorize_page_receiver(11, 7), Ok(true));
+            assert_eq!(
+                target.recvmsg(&mut pipes, 3, &mut [0], 0, true, |_, fds, truncated| {
+                    assert!(fds.is_empty() && truncated);
+                    Ok(())
+                }),
+                Ok(1)
+            );
+        }
+        target.close_all(&mut pipes).unwrap();
+        drained(&objects, &pipes);
+    }
+}

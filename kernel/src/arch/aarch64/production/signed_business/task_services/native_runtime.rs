@@ -481,6 +481,8 @@ struct ContextRuntime {
     robust_list: u64,
     wait: Option<Wait>,
     pipe_operation: Option<PipeOperation>,
+    #[cfg(feature="v0303-native-ipc-trial")]
+    ipc_input: Option<ipc::Input>,
     wake_result: Option<i64>,
     retained: bool,
     exit_pending: bool,
@@ -501,6 +503,8 @@ impl ContextRuntime {
             #[cfg(feature = "v0303-group-arena-trial")]
             saved: None,
             clear_tid: 0, robust_list: 0, wait: None, pipe_operation: None,
+            #[cfg(feature="v0303-native-ipc-trial")]
+            ipc_input: None,
             wake_result: None, retained: false, exit_pending: false,
             signals: Signals::new(), altstack: AltStack::DISABLED,
             signal_stopped: false, signal_resume: false,
@@ -631,6 +635,15 @@ pub(super) fn prepare(profile: VerifiedNativeOwnerRuntime, owner: Space,
         #[cfg(feature = "v0303-native-ipc-trial")]
         state.processes[0].descriptors.as_mut().ok_or(Error::Denied)?
             .restrict_fds(usize::from(role.max_fds())).map_err(|_|Error::Denied)?;
+        #[cfg(feature = "v0303-native-ipc-trial")]
+        {
+            if role.role() != 0 || !role.memory_owner() || u32::try_from(owner.actor.id).is_err() {
+                return Err(Error::Denied);
+            }
+            state.processes[0].descriptors.as_mut().ok_or(Error::Denied)?
+                .install_group_page(ipc::PAGE_SLOT as usize, owner.actor.generation)
+                .map_err(|_| Error::Denied)?;
+        }
         let process = state.processes[0].record.reserve(0, owner.actor, None, role.role())
             .map_err(|_| Error::Denied)?;
         state.processes[0].record.attach_space(process, root_key).map_err(|_| Error::Denied)?;
@@ -2045,9 +2058,9 @@ impl Group {
             132|134|135|136|139=>self.runtime_signal_state(context),
             129|130|131=>self.runtime_send_signal(&regs),
             #[cfg(feature="v0303-native-ipc-trial")]
-            73|199|211|212=>self.runtime_local_ipc(&regs),
+            73|199|211|212=>return Some(self.runtime_ipc_call(context,captured_root)),
             #[cfg(feature="v0303-native-ipc-trial")]
-            63|64 if self.runtime_socket_io(regs[0])=>self.runtime_local_ipc(&regs),
+            63|64 if self.runtime_socket_io(regs[0])=>return Some(self.runtime_ipc_call(context,captured_root)),
             59=>self.runtime_pipe2(regs[0],regs[1]),
             57=>match i32::try_from(regs[0]) {
                 Ok(fd)=>self.runtime.processes[table].descriptors.as_mut().unwrap().close(&mut self.runtime.pipes,fd).map(|()|0).map_err(Into::into),
@@ -2447,6 +2460,11 @@ impl Group {
             .unwrap_or(Some(RunState::Blocked))
     }
     pub(super) fn runtime_linux_syscall(&mut self,context:&mut user::Context,root:u64,deadline:u64)->RunState {
+        #[cfg(feature="v0303-native-ipc-trial")]
+        let ipc_slot = match self.runtime_ipc_mapping(&context.regs, root) {
+            Ok(slot) => slot,
+            Err(error) => { context.regs[0] = error as u64; return RunState::Runnable; }
+        };
         let space=self.runtime_current_space();
         let key=match self.vm.key_for_space(space){Ok(key)=>key,Err(_)=>return RunState::Blocked};
         let table=self.runtime_table();
@@ -2455,7 +2473,8 @@ impl Group {
         let linux=if self.runtime.profile.unwrap().group_policy().is_some() && table!=0 {
             self.runtime.processes[table].linux.as_mut().unwrap_or_else(||fatal(BUSINESS_FAULT))
         }else{linux};
-        self.vm.with_space(key,|view|Ok(linux.syscall(space,root,context,view,deadline)))
+        self.vm.with_space(key,|view|Ok(linux.syscall(space,root,context,view,deadline,
+            #[cfg(feature="v0303-native-ipc-trial")] ipc_slot)))
             .unwrap_or(RunState::Blocked)
     }
     fn runtime_vm_retire(&mut self,space:Space)->Result<(),Errno>{

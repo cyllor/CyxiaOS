@@ -18,6 +18,9 @@ pub(super) const SLOTS: usize = if cfg!(feature = "v0303-browser-runtime-trial")
 #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", test)))]
 const SLOTS: usize = 0;
 const READ_BYTES: usize = 256;
+#[cfg(feature = "v0303-segmented-runtime-trial")]
+use cyxia_kernel_core::security::dynamic_runtime::MAX_SEGMENTED_BYTES as MAX_CONTAINER_BYTES;
+#[cfg(not(feature = "v0303-segmented-runtime-trial"))]
 const MAX_CONTAINER_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

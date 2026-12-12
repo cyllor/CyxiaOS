@@ -232,8 +232,8 @@ impl Process<'_> {
         self.receive_rights_inner(Some(fs), ticket, limit, cloexec)
     }
 
-    /// A native group has no private filesystem. Only anonymous pipe OFDs
-    /// enter this path. Publish prospective numbers while the in-flight ticket
+    /// A native group has no private filesystem. Only pipe and VM-bound
+    /// group-page OFDs enter this path. Publish prospective numbers while the in-flight ticket
     /// still owns them so a rejected user copy leaves no live recipient FDs.
     #[cfg(feature = "native-ipc-trial")]
     pub(crate) fn receive_native_rights(
@@ -248,7 +248,10 @@ impl Process<'_> {
             return Err(Errno::Badf);
         }
         for h in &slot.handles[..slot.count] {
-            if !matches!(self.objects.get(*h)?.object, Object::Pipe(_)) {
+            if !matches!(
+                self.objects.get(*h)?.object,
+                Object::Pipe(_) | Object::Memfd(_)
+            ) {
                 return Err(Errno::Access);
             }
         }
@@ -310,7 +313,9 @@ impl Process<'_> {
                 self.cloexec[fd] = cloexec;
                 out.fds[i] = fd as i32;
             } else {
-                out.released[i] = self.objects.release_with_filesystem(fs.as_deref_mut(), *h, 2)?;
+                out.released[i] = self
+                    .objects
+                    .release_with_filesystem(fs.as_deref_mut(), *h, 2)?;
             }
         }
         let mut t = self.objects.inner.borrow_mut();

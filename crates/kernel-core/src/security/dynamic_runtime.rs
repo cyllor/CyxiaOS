@@ -16,6 +16,11 @@ pub const MANIFEST_BYTES: usize = 608;
 pub const OBJECTS: usize = 3;
 pub const SIGNATURE_LABEL: &[u8] = b"CYXIA-DYNAMIC-SDK-BUNDLE-V1\0";
 pub const MAX_CONTAINER_BYTES: u64 = 8 * 1024 * 1024;
+#[cfg(feature = "v0303-segmented-runtime-trial")]
+pub mod segments;
+pub const MAX_PARTS: usize = 32;
+pub const MAX_SEGMENTED_BYTES: u64 = MAX_CONTAINER_BYTES * MAX_PARTS as u64;
+const V3_LABEL: &[u8] = b"CYXIA-DYNAMIC-SDK-BUNDLE-V3\0";
 pub const MAX_VM_PAGES: u32 = 1024;
 pub const MAX_FDS: u32 = 16;
 pub const MAX_READ_BYTES: u32 = 256;
@@ -151,6 +156,15 @@ impl VerifiedRuntimeBundle {
     pub const fn version(&self) -> u8 {
         self.version
     }
+    /// The same feature-bound identity gates startup and each owner call.
+    /// A verifier can parse historical manifests without authorizing them.
+    pub const fn is_active_browser_trial(&self) -> bool {
+        if cfg!(feature = "v0303-segmented-runtime-trial") {
+            self.version == 3
+        } else {
+            cfg!(feature = "v0303-browser-runtime-trial") && self.version == 2
+        }
+    }
     pub fn objects(&self) -> &[VerifiedRuntimeObject] {
         &self.objects[..self.count as usize]
     }
@@ -245,6 +259,18 @@ fn verify_payload(
                 ACTIVE_FDS as u32,
             )
         }
+        3 if cfg!(feature = "v0303-segmented-runtime-trial")
+            && raw[..8] == *b"CYXDSDK3"
+            && (OBJECTS..=ACTIVE_OBJECTS).contains(&count) =>
+        {
+            (
+                V3_LABEL,
+                336u64 << 30,
+                352u64 << 30,
+                2304,
+                ACTIVE_FDS as u32,
+            )
+        }
         _ => return Err(Error::Invalid),
     };
     if raw.len() != 128 + count * 160
@@ -276,7 +302,10 @@ fn verify_payload(
     let max_output = u32_at(raw, 84);
     if generation == 0
         || container_bytes == 0
-        || container_bytes > MAX_CONTAINER_BYTES
+        || match version {
+            3 => !(MAX_CONTAINER_BYTES + 1..=MAX_SEGMENTED_BYTES).contains(&container_bytes),
+            _ => container_bytes > MAX_CONTAINER_BYTES,
+        }
         || !container_bytes.is_multiple_of(PAGE)
         || container_digest == [0; 32]
         || !(1..=max_pages).contains(&vm_pages)
@@ -329,7 +358,7 @@ fn verify_payload(
             || record[2..8] != [0; 6]
             || record[144..160] != [0; 16]
             || (version == 1 && path != paths[index])
-            || (version == 2 && !valid_path(index, path))
+            || (version >= 2 && !valid_path(index, path))
             || record[80 + path_len..144].iter().any(|b| *b != 0)
             || bytes == 0
             || !offset.is_multiple_of(PAGE)
@@ -605,9 +634,53 @@ mod tests {
 
     #[cfg(feature = "v0303-browser-runtime-trial")]
     #[test]
+    fn signed_segmented_bundle_is_a_distinct_domain() {
+        let (key, mut raw) = browser_manifest();
+        let verify = |raw: &[u8]| {
+            let signature =
+                key.sign(&[b"CYXIA-DYNAMIC-SDK-BUNDLE-V3\0" as &[u8], &[1; 32], raw].concat());
+            verify_payload(
+                &key.verifying_key().to_bytes(),
+                [1; 32],
+                [3; 32],
+                raw,
+                &signature.to_bytes(),
+            )
+        };
+        raw[..8].copy_from_slice(b"CYXDSDK3");
+        raw[8..12].copy_from_slice(&3u32.to_le_bytes());
+        raw[24..32].copy_from_slice(&(MAX_CONTAINER_BYTES + PAGE).to_le_bytes());
+        raw[72..76].copy_from_slice(&2304u32.to_le_bytes());
+        raw[616..624].copy_from_slice(&MAX_CONTAINER_BYTES.to_le_bytes());
+        assert!(browser_verify(&key, &raw).is_err());
+        if cfg!(feature = "v0303-segmented-runtime-trial") {
+            let proof = verify(&raw).unwrap();
+            assert_eq!(proof.objects()[3].file_offset(), MAX_CONTAINER_BYTES);
+            assert!(proof.is_active_browser_trial());
+            assert_eq!(proof.vm_page_budget(), 2304);
+        } else {
+            assert!(verify(&raw).is_err());
+        }
+        raw[24..32].copy_from_slice(&(MAX_CONTAINER_BYTES * 32 + PAGE).to_le_bytes());
+        assert!(verify(&raw).is_err());
+        raw[24..32].copy_from_slice(&(MAX_CONTAINER_BYTES + PAGE).to_le_bytes());
+        raw[72..76].copy_from_slice(&2305u32.to_le_bytes());
+        assert!(verify(&raw).is_err());
+        raw[72..76].copy_from_slice(&2048u32.to_le_bytes());
+        raw[..8].copy_from_slice(b"CYXDSDK2");
+        raw[8..12].copy_from_slice(&2u32.to_le_bytes());
+        assert!(browser_verify(&key, &raw).is_err());
+    }
+
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    #[test]
     fn independent_libraries_preserve_identity_and_signed_bounds() {
         let (key, raw) = browser_manifest();
         let proof = browser_verify(&key, &raw).unwrap();
+        assert_eq!(
+            proof.is_active_browser_trial(),
+            !cfg!(feature = "v0303-segmented-runtime-trial")
+        );
         assert_eq!(proof.objects().len(), 4);
         let fourth = proof.lookup(b"/lib/aarch64-linux-gnu/libm.so.6").unwrap();
         assert_eq!(fourth.role(), Role::Library);

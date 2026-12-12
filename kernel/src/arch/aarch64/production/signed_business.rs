@@ -306,7 +306,13 @@ pub(super) fn authorize(
         let client_digest = group_digest;
         #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
         let client_digest = digest;
-        file_owner::client_read::qualify(config, client_digest, file_owner.image_digest())?
+        file_owner::client_read::qualify(
+            config,
+            client_digest,
+            file_owner.image_digest(),
+            #[cfg(feature = "v0303-segmented-runtime-trial")]
+            prepay,
+        )?
     };
     #[cfg(cyxia_business_task_services)]
     let grant = {

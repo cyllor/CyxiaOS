@@ -569,6 +569,8 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
                         "sparse_browser_tree_bounds_lookups_by_registered_nodes",
                         "old_and_new_reject_exact_invalid_tree_states")},
         "production::group_shared::": {"ledger", "aliases"},
+        "production::browser_resident_frames_preserve_bytes_and_refund_once":
+            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
         "production::browser_process_352_gib_uses_sparse_canonical_table_paths":
             {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
         "production::expanded_tables_keep_real_group_limit_and_bounded_reclamation":
@@ -1022,10 +1024,101 @@ mod shared_node_regression {
         probe = probe.replace("// ACTUAL_BACKING", "mod backing {\n" + NATIVE_BACKING.read_text() + "\n}")
         result = execute(self.folder / "native-group-shared", self.dependencies, TABLES.read_text(),
                          filters=("production::group_shared::",), production_extra_source=probe,
-                         features=("v0303-linux-vm-trial",))
+                         features=("v0303-linux-vm-trial", "v0303-native-ipc-trial"))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("three_holders_one_owner_and_last_release_zeroes ... ok", result.stdout)
         self.assertIn("failed_import_unwinds_only_its_own_shares ... ok", result.stdout)
+        self.assertIn("ipc_source_requires_live_unsealed_canonical_frame ... ok", result.stdout)
+
+    def test_browser_resident_frame_capacity_and_accounting(self):
+        # Exercise the real frame and table owners at the new single-address-
+        # space limit. User execution, CPU gates, physical bytes and TLBI are
+        # host seams. No signed grant is inferred from this storage test.
+        native = NATIVE.read_text()
+        probe = block(native, "fn commit_frame(") + "\n" + block(native, "fn reclaim(") + r'''
+#[test]
+fn browser_resident_frames_preserve_bytes_and_refund_once() {
+    let profile = DeploymentProfile::browser_resident_trial_v5();
+    let count = u64::from(profile.sparse_pages);
+    assert_eq!(count, 2304);
+    assert_eq!(count % MAX_PAGES as u64, 0);
+    let tables = 1 + count.div_ceil(512);
+    let base = 32 << 30;
+    let first = ((128 << 30) - base) / PAGE as u64;
+    fixture_at(base, AnonymousGeometry::BrowserProcess352GiBV2, Some(count + tables), 123,
+        |space, ledger, budget, account| {
+        let before = ledger.inventory().unwrap();
+        let initial = budget.snapshot(account).unwrap();
+        let mut tree = empty(space, ledger, budget, account);
+        assert_eq!(u64::from(before.free), count + tables);
+        let mut frames = Vec::with_capacity(count as usize);
+        for begin in (0..count).step_by(MAX_PAGES) {
+            let batch = tree.prepare_range(ledger, budget, first + begin,
+                MAX_PAGES as u64, MAX_PAGES, || Ok(())).unwrap();
+            for current in batch {
+                let frame = current.unwrap();
+                let index = frames.len() as u64;
+                assert_eq!(frame.handle.owner(), OWNER);
+                commit_frame(ledger, frame).unwrap();
+                assert_eq!(alias_value(frame.address), Some(0));
+                let leaf = mmu::encode_user_leaf(PhysAddr(frame.address), true, false).unwrap();
+                tree.with_leaf(ledger, first + index, |l, entry| {
+                    l.retain(frame.handle, Reference::Mapping, |pa| {
+                        assert_eq!(pa, frame.address);
+                        entry.compare_replace(0, leaf)
+                    })
+                }).unwrap();
+                for word_index in 0..PAGE / 8 {
+                    assert_eq!(word(frame.address, word_index), 0);
+                    set_word(frame.address, word_index, ((index + 1) << 32) | word_index as u64);
+                }
+                frames.push((frame, leaf));
+            }
+        }
+        let full = ledger.inventory().unwrap();
+        assert_eq!(full.free, 0);
+        assert_eq!(u64::from(full.allocated - before.allocated), count + tables);
+        assert_eq!(u64::from(budget.snapshot(account).unwrap().dynamic), tables);
+        assert!(matches!(tree.prepare_range(ledger, budget, first + count, 1, 1,
+            || panic!("admission must follow capacity preflight")), Err(SvcError::Capacity)));
+        assert_eq!(ledger.inventory().unwrap(), full);
+        assert_eq!(tree.read_leaf(first + count), Ok(0));
+        for (index, &(frame, leaf)) in frames.iter().enumerate().rev() {
+            let page = first + index as u64;
+            assert_eq!(tree.read_leaf(page), Ok(leaf));
+            for word_index in 0..PAGE / 8 {
+                assert_eq!(word(frame.address, word_index),
+                    (((index + 1) as u64) << 32) | word_index as u64);
+            }
+            assert_eq!(reclaim(ledger, frame), Err(SvcError::Busy));
+            tree.with_leaf(ledger, page, |_, e| e.compare_replace(leaf, 0)).unwrap();
+        }
+        // The host does not execute on the mapped addresses. Observe the
+        // invalidation event before releasing the mapped frame references.
+        invalidate_user_asid(space.asid);
+        for (frame, _) in frames {
+            ledger.release_ref(frame.handle, Reference::Mapping, |pa| {
+                assert_eq!(pa, frame.address);
+                Ok(())
+            }).unwrap();
+            reclaim(ledger, frame).unwrap();
+            assert_eq!(alias_value(frame.address), Some(frame.address | DIRECT_FLAGS));
+            assert!((0..PAGE / 8).all(|i| word(frame.address, i) == 0));
+            assert_eq!(ledger.check_unreferenced(frame.handle), Err(SvcError::Stale));
+        }
+        assert_eq!(u64::from(ledger.inventory().unwrap().allocated - before.allocated), tables);
+        tree.retire(ledger, budget).unwrap();
+        assert_eq!(ledger.inventory().unwrap(), before);
+        assert_eq!(budget.snapshot(account).unwrap(), initial);
+        println!("resident={count} table_pages={tables} bytes={} restored=true", count * PAGE as u64);
+    });
+}
+'''
+        result = execute(self.folder / "resident-capacity", self.dependencies, TABLES.read_text(),
+                         filters=("production::browser_resident_frames_preserve_bytes_and_refund_once",),
+                         production_extra_source=probe, features=("v0303-browser-capacity-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed; 0 failed", result.stdout)
 
     def test_process_aperture_uses_sparse_table_paths_across_classes(self):
         probe = r'''

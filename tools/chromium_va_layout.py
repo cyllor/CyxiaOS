@@ -26,6 +26,7 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/ipc.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/runtime_image.rs",
+    "crates/kernel-core/src/security/dynamic_runtime/segments.rs",
     "crates/arch-aarch64/src/user.S",
     "crates/kernel-core/Cargo.toml",
     "crates/posix/Cargo.toml",

@@ -167,6 +167,7 @@ impl Process {
         context: &mut user::Context,
         _vm: &mut vm::Vm,
         _deadline_ns: u64,
+        #[cfg(feature = "v0303-native-ipc-trial")] ipc_slot: Option<u32>,
     ) -> RunState {
         // A later call cannot overwrite an in-flight key, arguments or context.
         if self.pending() {
@@ -197,6 +198,22 @@ impl Process {
                 RunState::Exited
             }
             Ok(Dispatch::LinuxVm(call)) => {
+                // Keep the raw stopped registers intact. A file-backed mmap
+                // must resolve its actual local FD before selecting the
+                // protected VM slot. No other slot is exposed by this trial.
+                #[cfg(feature = "v0303-native-ipc-trial")]
+                let call = {
+                    use cyxia_kernel_core::security::linux_vm::Backing;
+                    let mut call = call;
+                    if let Call::Mmap { backing: Backing::File { fd, .. }, .. } = &mut call {
+                        let Some(slot) = ipc_slot else {
+                            context.regs[0] = (-9i64) as u64;
+                            return RunState::Runnable;
+                        };
+                        *fd = slot;
+                    }
+                    call
+                };
                 let Ok(request_id) = self.allocate_vm_request_id() else {
                     self.close();
                     return RunState::Exited;

@@ -9,7 +9,11 @@ extern crate self as cyxia_kernel_core;
 mod control_plane {
     // ACTUAL_IDENTITY
 }
-mod frame_meta_v0199 { pub use crate::production::Owner; }
+mod frame_meta_v0199 {
+    pub use crate::production::Owner;
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    pub use crate::production::StoredHandle;
+}
 mod security {
     // ACTUAL_SECURITY_ERROR
     // ACTUAL_LINUX_CORE
@@ -850,7 +854,7 @@ mod production {
                         "Vm must pass its authoritative owner to the ledger"
                     );
                     let state = v.states.get(0, offset as u64).unwrap();
-                    assert_eq!(state.reserved.unwrap().handle, *handle);
+                    assert_eq!(Handle::from(state.reserved.unwrap().handle), *handle);
                     assert!(state.mapping.is_none());
                 }
                 assert!(ledger.retained.is_empty());
@@ -1000,7 +1004,7 @@ mod production {
                 let mapped = state.mapping.unwrap();
                 assert_eq!(mapped.frame.handle, v.owned[offset].unwrap().handle);
                 assert!(mapped.owned && mapped.write);
-                assert_ne!(mapped.frame.handle, reserved);
+                assert_ne!(mapped.frame.handle, Handle::from(reserved));
             }
             assert_eq!(v.states.len(), 2);
             assert!(v.owned_mapped);
@@ -1165,12 +1169,12 @@ mod production {
                     .expect("acquired frame was lost before owner retirement");
                 LEDGER.with(|ledger| {
                     let ledger = ledger.borrow();
-                    assert_eq!(ledger.reserved, [retained.handle]);
-                    assert_eq!(retained.handle.owner, v.owner);
+                    assert_eq!(ledger.reserved, [Handle::from(retained.handle)]);
+                    assert_eq!(Handle::from(retained.handle).owner, v.owner);
                     assert!(ledger.retained.is_empty());
                 });
                 EFFECTS.with(|e| {
-                    assert_eq!(e.borrow().commits, [retained.handle]);
+                    assert_eq!(e.borrow().commits, [Handle::from(retained.handle)]);
                     assert_eq!(e.borrow().publications, 0);
                 });
                 assert_eq!(unsafe { page_entry(0).read_volatile() }, 0);
@@ -1322,7 +1326,7 @@ mod production {
             let proper = user::Context { esr: (0x24 << 26) | 7, far: v.base };
             assert!(v.fault(SPACE, &proper));
             EFFECTS.with(|e| assert_eq!(e.borrow().paths, [(0, 1, 1, 0)]));
-            LEDGER.with(|ledger| assert_eq!(ledger.borrow().reserved, [saved]));
+            LEDGER.with(|ledger| assert_eq!(ledger.borrow().reserved, [Handle::from(saved)]));
         }
 
         #[test]

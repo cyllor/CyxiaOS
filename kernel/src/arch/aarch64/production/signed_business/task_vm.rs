@@ -57,6 +57,8 @@ use crate::machine::table_window::Entry;
 pub(super) const MAX_PAGES: usize = 8;
 const CAPACITY_PROFILE: DeploymentProfile = if cfg!(feature = "v0303-group-arena-trial") {
     DeploymentProfile::browser_group_capacity_trial_v3()
+} else if cfg!(feature = "v0303-browser-runtime-trial") {
+    DeploymentProfile::browser_resident_trial_v5()
 } else if cfg!(feature = "v0303-browser-capacity-trial") {
     DeploymentProfile::browser_capacity_trial_v2()
 } else {
@@ -161,8 +163,31 @@ impl Mapping {
     }
 }
 
+// Only the canonical FrameMeta handle is needed between reservation
+// and commitment. Rebuild its physical address under the same ledger
+// gate as the eventual retain/commit/reclaim. An independent owned
+// Mapping may coexist with this reservation and keeps its full record.
+#[cfg(feature = "v0303-browser-runtime-trial")]
+#[derive(Clone, Copy)]
+struct PendingFrame {
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
+    #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+    handle: Handle,
+}
+
+#[cfg(feature = "v0303-browser-runtime-trial")]
+impl From<Frame> for PendingFrame {
+    fn from(frame: Frame) -> Self {
+        Self { handle: frame.handle.into() }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct PageState {
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    reserved: Option<PendingFrame>,
+    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
     reserved: Option<Frame>,
     reserved_committed: bool,
     mapping: Option<Mapping>,
@@ -172,6 +197,8 @@ struct PageState {
     cleanup_stage: u8,
 }
 
+#[cfg(feature = "v0303-segmented-runtime-trial")]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
 type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 const PAGE_STATE_BYTES: u64 = core::mem::size_of::<PageStates>() as u64;
 /// Initialize storage at its final arena address, one actual Rust `None`
@@ -1460,7 +1487,7 @@ impl Vm<'_> {
                                 region,
                                 offset as u64,
                                 PageState {
-                                    reserved: Some(frame),
+                                    reserved: Some(frame.into()),
                                     reserved_committed: false,
                                     mapping: None,
                                     retirement_pin: false,
@@ -2134,7 +2161,7 @@ impl Vm<'_> {
         }
         if state.cleanup_stage == 3 {
             if let Some(frame) = state.reserved {
-                reclaim(ledger, frame)?;
+                reclaim(ledger, frame_for(ledger, frame.handle.into()))?;
             }
             state.cleanup_stage = 4;
         }
@@ -2432,7 +2459,7 @@ impl Vm<'_> {
                 if esr & 0x3f != 0x07 {
                     return Err(SvcError::Conflict);
                 }
-                frame
+                frame_for(ledger, frame.handle.into())
             } else {
                 let frames = self.tables.prepare_range(
                     ledger,
@@ -2443,7 +2470,7 @@ impl Vm<'_> {
                     || admit_vm(subject, None),
                 )?;
                 let frame = frames[0].unwrap_or_else(|| fatal(BUSINESS_FAULT));
-                state.reserved = Some(frame);
+                state.reserved = Some(frame.into());
                 if defer_anonymous {
                     // The large browser view has already paid for pool/usage
                     // scans and table preparation. Retain its canonical data

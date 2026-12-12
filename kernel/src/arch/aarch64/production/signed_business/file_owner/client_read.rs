@@ -222,7 +222,12 @@ struct ExecutionLookahead {
     bytes: [u8; BLOCK],
 }
 
+#[cfg(feature = "v0303-segmented-runtime-trial")]
+use cyxia_kernel_core::security::dynamic_runtime::{MAX_CONTAINER_BYTES as PART, segments::Layout};
+
 struct ReadState {
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    layout: Layout,
     epoch: u64,
     owner: Identity,
     client: Option<StoppedStack>,
@@ -590,13 +595,43 @@ pub(in super::super) fn qualify(
     config: &VerifiedOfflineConfig<'_>,
     business: [u8; 32],
     owner: [u8; 32],
+    #[cfg(feature = "v0303-segmented-runtime-trial")] prepay: &mut impl FnMut() -> Result<(), Error>,
 ) -> Result<ApprovedClient, Error> {
     if super::cpu::registered_slot() != Some(0) {
         return Err(Error::Denied);
     }
-    startup_catalog::qualify_file_client(config, business, owner)
-        .map(ApprovedClient)
-        .map_err(|_| Error::Denied)
+    let first = startup_catalog::qualify_file_client(
+        #[cfg(feature = "v0303-segmented-runtime-trial")]
+        0,
+        config,
+        business,
+        owner,
+    )
+    .map_err(|_| Error::Denied)?;
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    {
+        if first.inode != 1
+            || !(2..=cyxia_kernel_core::security::dynamic_runtime::MAX_PARTS)
+                .contains(&startup_catalog::FILE_PARTS)
+        {
+            return Err(Error::Denied);
+        }
+        // Each additional inode needs its own signature and startup charge.
+        for index in 1..startup_catalog::FILE_PARTS {
+            prepay()?;
+            let next = startup_catalog::qualify_file_client(index, config, business, owner)
+                .map_err(|_| Error::Denied)?;
+            if next
+                != (FileClientGrant {
+                    inode: index as u32 + 1,
+                    ..first
+                })
+            {
+                return Err(Error::Denied);
+            }
+        }
+    }
+    Ok(ApprovedClient(first))
 }
 
 pub(in super::super::super) fn stage(
@@ -624,6 +659,36 @@ pub(in super::super::super) fn stage(
         return Err(SecurityError::Stale);
     }
     let (inode, acl) = verify_mounted_file(disk, mounted, grant, acl_home, recovery_inode)?;
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    let layout = {
+        let count = startup_catalog::FILE_PARTS;
+        if mounted.snapshot.is_none()
+            || grant.writable
+            || grant.directory
+            || grant.inode != 1
+            || inode.size != PART
+            || inode.durable_write_seq != 0
+            || recovery_inode == Some(1)
+        {
+            return Err(SecurityError::Unauthorized);
+        }
+        let mut tail = 0;
+        for number in 2..=count {
+            let part = FileClientGrant {
+                inode: number as u32,
+                ..grant
+            };
+            let (data, _) = verify_mounted_file(disk, mounted, part, acl_home, recovery_inode)?;
+            if recovery_inode == Some(part.inode)
+                || data.durable_write_seq != 0
+                || (number < count && data.size != PART)
+            {
+                return Err(SecurityError::Unauthorized);
+            }
+            tail = data.size;
+        }
+        Layout::new(count, tail).ok_or(SecurityError::Unauthorized)?
+    };
     let mut page = [0; BLOCK];
     let len = inode.size as usize;
     if !grant.directory && len != 0 {
@@ -641,6 +706,8 @@ pub(in super::super::super) fn stage(
     let cap = selector(epoch, CAP_TAG).map_err(|_| SecurityError::Exhausted)?;
     let rights = staged_rights(grant, acl);
     let state = ReadState {
+        #[cfg(feature = "v0303-segmented-runtime-trial")]
+        layout,
         epoch,
         owner: Identity {
             id: FILE_SERVICE_ROLE,
@@ -856,7 +923,9 @@ pub(in super::super::super) fn snapshot_rebind<I: EpochBlockIo>(
     if mode & FENCED == 0 && live_epoch() == protection.live_view_epoch {
         return Ok(());
     }
-    if mode != (UNIFIED | FENCED)
+    // A changed volume must re-qualify every part at the next boot.
+    if cfg!(feature = "v0303-segmented-runtime-trial")
+        || mode != (UNIFIED | FENCED)
         || live_epoch().checked_add(1) != Some(protection.live_view_epoch)
         || !QUIESCENT.load(Ordering::Relaxed)
         || !durable::available()
@@ -1126,6 +1195,43 @@ fn reply_header(id: u64, generation: u64, result: i32) -> [u8; REPLY_HEADER] {
 }
 
 impl ReadState {
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    fn select_part(
+        &mut self,
+        binding: execution_lease::Binding,
+        logical: u64,
+        len: usize,
+    ) -> Result<u64, i64> {
+        let (inode, offset, count) = self.layout.locate(logical, len).ok_or(E_FORMAT)?;
+        if count != len {
+            return Err(E_FORMAT);
+        }
+        if inode != self.view.committed.inode {
+            if self.job.is_some()
+                || self.work_credit
+                || self.fetching.is_some()
+                || !self.immutable_execution_view()
+                || self.execution_binding(self.cap)? != binding
+            {
+                return Err(E_CONFLICT);
+            }
+            // A physical cache tag is local to one inode. Discard every old
+            // tag, including speculative pages, before selecting the next one.
+            let size = self.layout.size(inode).ok_or(E_FORMAT)?;
+            for page in &mut self.view.cache {
+                *page = CachedPage::EMPTY;
+            }
+            self.lookahead.key = None;
+            self.view.len = size as usize;
+            self.view.committed = FileVersion {
+                inode,
+                size,
+                ..self.view.committed
+            };
+        }
+        Ok(offset)
+    }
+
     fn execution_binding(&self, cap: u64) -> Result<execution_lease::Binding, i64> {
         let stack = self.client.ok_or(E_STALE)?;
         if self.view.cap != cap
@@ -1136,6 +1242,20 @@ impl ReadState {
         {
             return Err(E_STALE);
         }
+        #[cfg(feature = "v0303-segmented-runtime-trial")]
+        let (inode, file_bytes) = {
+            let file = self.view.committed;
+            if self.layout.size(file.inode) != Some(file.size)
+                || file.write_seq != 0
+                || file.generation != self.grant.inode_generation
+                || self.view.acl_generation != self.grant.acl_generation
+            {
+                return Err(E_STALE);
+            }
+            (self.grant.inode as u16, self.layout.bytes())
+        };
+        #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+        let (inode, file_bytes) = (self.view.committed.inode, self.view.committed.size);
         Ok(execution_lease::Binding {
             boot_epoch: self.epoch,
             live_view_epoch: live_epoch(),
@@ -1146,10 +1266,10 @@ impl ReadState {
             service: (self.owner.id, self.owner.generation),
             fs_uuid: self.grant.fs_uuid,
             cap,
-            inode: self.view.committed.inode,
+            inode,
             inode_generation: self.view.committed.generation,
             acl_generation: self.view.acl_generation,
-            file_bytes: self.view.committed.size,
+            file_bytes,
             write_seq: self.view.committed.write_seq,
         })
     }
@@ -1693,6 +1813,10 @@ impl ReadState {
 
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     fn immutable_execution_view(&self) -> bool {
+        #[cfg(feature = "v0303-segmented-runtime-trial")]
+        let anchor = self.grant.inode as u16;
+        #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+        let anchor = self.view.committed.inode;
         self.runtime_manifest.is_some()
             && !self.grant.writable
             && !self.grant.directory
@@ -1700,7 +1824,7 @@ impl ReadState {
             && self.execution_binding(self.cap).is_ok()
             && !self
                 .execution
-                .mutation_allowed(self.view.committed.inode, self.view.committed.generation)
+                .mutation_allowed(anchor, self.view.committed.generation)
     }
 
     /// While role12 verifies this resident page, CPU0 can fetch the next
@@ -1708,6 +1832,16 @@ impl ReadState {
     /// in order. No response, page metadata or digest is published here.
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     fn prefetch_open(&mut self, binding: execution_lease::Binding, offset: u64, object_end: u64) {
+        #[cfg(feature = "v0303-segmented-runtime-trial")]
+        let (offset, object_end) = {
+            if object_end > binding.file_bytes || object_end <= offset {
+                return;
+            }
+            (
+                offset % PART,
+                (object_end - offset / PART * PART).min(self.view.committed.size),
+            )
+        };
         if self.fetching.is_some()
             || self.job.is_none()
             || !offset.is_multiple_of(BLOCK as u64)
@@ -1750,7 +1884,9 @@ impl ReadState {
         {
             return;
         }
-        let count = (binding.file_bytes - start).div_ceil(BLOCK as u64).min(3) as u8;
+        let count = (self.view.committed.size - start)
+            .div_ceil(BLOCK as u64)
+            .min(3) as u8;
         let source = Fetch::ExecutionPages { first, count };
         if durable::send(durable::Command::Fetch {
             version: self.view.committed,
@@ -1775,7 +1911,7 @@ impl ReadState {
         len: usize,
     ) -> Result<(), i64> {
         let end = offset.checked_add(len as u64).ok_or(E_FORMAT)?;
-        if len == 0 || len > READ_BYTES || end > binding.file_bytes {
+        if len == 0 || len > READ_BYTES || end > self.view.committed.size {
             return Err(E_FORMAT);
         }
         if !self.immutable_execution_view() || self.execution_binding(self.cap)? != binding {
@@ -1820,7 +1956,7 @@ impl ReadState {
             return Ok(());
         }
         let adjacent = logical.checked_add(1).filter(|&page| {
-            u64::from(page) * (BLOCK as u64) < binding.file_bytes
+            u64::from(page) * (BLOCK as u64) < self.view.committed.size
                 && self.view.cached(page).is_none()
         });
         let second = adjacent.and_then(|page| {
@@ -1831,7 +1967,7 @@ impl ReadState {
         // Only extend an existing two-slot fetch. Never displace a needed
         // cached page or read a nonexistent page beyond the container's EOF.
         let third = second.and_then(|_| logical.checked_add(2)).filter(|&page| {
-            u64::from(page) * (BLOCK as u64) < binding.file_bytes
+            u64::from(page) * (BLOCK as u64) < self.view.committed.size
                 && self.view.cached(page).is_none()
         });
         let source = Fetch::ExecutionPages {
@@ -2064,6 +2200,15 @@ impl ReadState {
         } else {
             None
         };
+        let offset = word(&job.frame, REQUEST_HEADER);
+        #[cfg(feature = "v0303-segmented-runtime-trial")]
+        let offset = if binding.is_some() {
+            self.layout
+                .logical(self.view.committed.inode, offset)
+                .ok_or(E_STALE)?
+        } else {
+            offset
+        };
         let (id_admission, _) = job.admission.ok_or(E_STALE)?;
         let key = LedgerKey {
             auth_context_id: job.context.auth_context_id,
@@ -2076,7 +2221,7 @@ impl ReadState {
             let bytes = &job.response[REPLY_HEADER..job.response_len];
             if !bytes.is_empty() {
                 self.execution
-                    .observe_ack(binding, id, word(&job.frame, REQUEST_HEADER), bytes)
+                    .observe_ack(binding, id, offset, bytes)
                     .map_err(|_| E_CONFLICT)?;
             }
         }

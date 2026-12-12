@@ -375,9 +375,27 @@ pub fn first_fit_aligned_regions<'a, const RUNS: usize>(
 /// Opaque row representation used by native in-place initialization. Its
 /// fields remain private: keys and values enter only through SparsePages.
 pub struct PageEntry<T: Copy> {
+    // The 39-bit browser trial has fewer than 2^27 virtual pages and at
+    // most three 64-region scopes. Narrow only this build's storage. Keys
+    // outside either field must fail before admission, never wrap or alias.
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    region: u32,
+    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
     region: usize,
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    page: u32,
+    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
     page: u64,
     value: T,
+}
+
+impl<T: Copy> PageEntry<T> {
+    fn key(&self) -> (usize, u64) {
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        return (self.region as usize, u64::from(self.page));
+        #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+        (self.region, self.page)
+    }
 }
 
 /// Local backing state for at most N pages, separate from virtual extents.
@@ -420,7 +438,7 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
         self.entries
             .iter()
             .flatten()
-            .find(|entry| entry.region == region && entry.page == page)
+            .find(|entry| entry.key() == (region, page))
             .map(|entry| &entry.value)
     }
 
@@ -428,7 +446,7 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
         self.entries
             .iter_mut()
             .flatten()
-            .find(|entry| entry.region == region && entry.page == page)
+            .find(|entry| entry.key() == (region, page))
             .map(|entry| &mut entry.value)
     }
 
@@ -438,11 +456,18 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
         if range.start >= range.end {
             return Err(Error::Invalid);
         }
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if u32::try_from(region).is_err() || u32::try_from(range.end - 1).is_err() {
+            return Err(Error::Capacity);
+        }
         let existing = self
             .entries
             .iter()
             .flatten()
-            .filter(|entry| entry.region == region && range.contains(&entry.page))
+            .filter(|entry| {
+                let (slot, page) = entry.key();
+                slot == region && range.contains(&page)
+            })
             .count();
         let existing = u64::try_from(existing).map_err(|_| Error::Capacity)?;
         let available = u64::try_from(self.free_capacity()).map_err(|_| Error::Capacity)?;
@@ -465,6 +490,11 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
             .iter_mut()
             .find(|entry| entry.is_none())
             .ok_or(Error::Capacity)?;
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        let (region, page) = (
+            u32::try_from(region).map_err(|_| Error::Capacity)?,
+            u32::try_from(page).map_err(|_| Error::Capacity)?,
+        );
         *slot = Some(PageEntry {
             region,
             page,
@@ -485,16 +515,16 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
     pub fn remove(&mut self, region: usize, page: u64) -> Option<T> {
         self.entries
             .iter_mut()
-            .find(|entry| entry.is_some_and(|entry| entry.region == region && entry.page == page))
+            .find(|entry| entry.is_some_and(|entry| entry.key() == (region, page)))
             .and_then(Option::take)
             .map(|entry| entry.value)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (usize, u64, &T)> {
-        self.entries
-            .iter()
-            .flatten()
-            .map(|entry| (entry.region, entry.page, &entry.value))
+        self.entries.iter().flatten().map(|entry| {
+            let (region, page) = entry.key();
+            (region, page, &entry.value)
+        })
     }
 
     /// Scan a bounded metadata window, including empty slots in its bound.
@@ -509,17 +539,17 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
             .checked_add(length)
             .filter(|end| *end <= N)
             .ok_or(Error::Invalid)?;
-        Ok(self.entries[start..end]
-            .iter()
-            .flatten()
-            .map(|entry| (entry.region, entry.page, &entry.value)))
+        Ok(self.entries[start..end].iter().flatten().map(|entry| {
+            let (region, page) = entry.key();
+            (region, page, &entry.value)
+        }))
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (usize, u64, &mut T)> {
-        self.entries
-            .iter_mut()
-            .flatten()
-            .map(|entry| (entry.region, entry.page, &mut entry.value))
+        self.entries.iter_mut().flatten().map(|entry| {
+            let (region, page) = entry.key();
+            (region, page, &mut entry.value)
+        })
     }
 }
 

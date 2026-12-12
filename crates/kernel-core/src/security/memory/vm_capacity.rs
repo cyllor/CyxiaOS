@@ -46,6 +46,17 @@ pub struct DeploymentProfile {
 }
 
 impl DeploymentProfile {
+    /// Single-process browser implementation with compact native page rows.
+    /// This is a storage ceiling, not a signed grant. Lower grants continue
+    /// to bind physical admission. Group and V4 budgets stay independent.
+    pub const fn browser_resident_trial_v5() -> Self {
+        let mut profile = Self::browser_process_trial_v4(false);
+        profile.revision = 5;
+        profile.sparse_pages = 2304;
+        profile.vm.committed_pages = profile.sparse_pages as u64 + 8;
+        profile
+    }
+
     /// Process layout trial. Widen the virtual aperture only. No growth of
     /// physical commitments, sparse slots, table pages or receipt capacity.
     /// A signed group quota can further restrict the aggregate VA budget.

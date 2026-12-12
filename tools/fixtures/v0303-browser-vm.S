@@ -1,6 +1,15 @@
 // AAPCS64 helper for a separately signed, dynamically loaded browser trial.
 // w0 is zero only after checking the sparse V8 aperture and native JIT owner.
 // A nonzero result identifies the first failing phase. No libc dependencies.
+// Explicit resident stress only. The original single-page fixture remains
+// byte-identical by default. The signed grant also covers ELF and JIT pages.
+#ifndef CYX_BROWSER_RESIDENT_PAGES
+#define CYX_BROWSER_RESIDENT_PAGES 1
+#endif
+#if CYX_BROWSER_RESIDENT_PAGES < 1 || CYX_BROWSER_RESIDENT_PAGES > 2048
+#error "resident probe must request 1..2048 anonymous pages"
+#endif
+
 .macro browser_call number
     mov x8, #\number
     svc #0
@@ -58,11 +67,17 @@ check_browser_vm:
     mov w19, #3
     mov x22, #(128 << 30)
     mov x0, x22
+#if CYX_BROWSER_RESIDENT_PAGES == 1
     mov x1, #4096
+#else
+    mov x1, #CYX_BROWSER_RESIDENT_PAGES
+    lsl x1, x1, #12
+#endif
     mov x2, #3
     browser_call 226
     cbnz x0, .Lbrowser_failed
     mov w19, #4
+#if CYX_BROWSER_RESIDENT_PAGES == 1
     ldr x9, [x22]
     cbnz x9, .Lbrowser_failed
     mov x9, #0x7356
@@ -70,6 +85,24 @@ check_browser_vm:
     ldr x10, [x22]
     cmp x9, x10
     b.ne .Lbrowser_failed
+
+#else
+    // Touch both ends of every distinct physical page. Unique sentinels
+    // catch accidental aliasing. Verify them again after JIT retirement.
+    mov x11, x22
+    mov x12, #CYX_BROWSER_RESIDENT_PAGES
+.Lfill_resident:
+    ldr x9, [x11]
+    ldr x10, [x11, #4088]
+    orr x9, x9, x10
+    cbnz x9, .Lbrowser_failed
+    mvn x10, x12
+    str x12, [x11]
+    str x10, [x11, #4088]
+    add x11, x11, #4096
+    subs x12, x12, #1
+    b.ne .Lfill_resident
+#endif
 
     // Authenticate the loader-installed owner and browser role. Keep the
     // complete V8 reservation live while publishing and rewriting JIT code.
@@ -151,10 +184,26 @@ check_browser_vm:
     browser_call 215
     cbnz x0, .Lbrowser_failed
     mov w19, #19
+#if CYX_BROWSER_RESIDENT_PAGES == 1
     ldr x9, [x22]
     mov x10, #0x7356
     cmp x9, x10
     b.ne .Lbrowser_failed
+#else
+    mov x11, x22
+    mov x12, #CYX_BROWSER_RESIDENT_PAGES
+.Lcheck_resident:
+    ldr x9, [x11]
+    ldr x10, [x11, #4088]
+    cmp x9, x12
+    b.ne .Lbrowser_failed
+    mvn x10, x10
+    cmp x10, x12
+    b.ne .Lbrowser_failed
+    add x11, x11, #4096
+    subs x12, x12, #1
+    b.ne .Lcheck_resident
+#endif
     mov w19, #20
     mov x0, x21
     mov x1, #(256 << 30)
