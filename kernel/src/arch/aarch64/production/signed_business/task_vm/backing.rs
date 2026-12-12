@@ -482,6 +482,15 @@ impl NativeBackings {
         ledger: &mut Ledger<'_>,
         object: Identity,
     ) -> Result<(), SvcError> {
+        self.retire_object_inner(ledger, object, false)
+    }
+
+    fn retire_object_inner(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        object: Identity,
+        bounded: bool,
+    ) -> Result<(), SvcError> {
         let index = self.index(object).map_err(native)?;
         if !self.sources[index].unwrap().retiring {
             self.registry.retire(object).map_err(native)?;
@@ -510,6 +519,12 @@ impl NativeBackings {
                     reclaim(ledger, owned.frame)?;
                 }
                 *slot = None;
+                if bounded {
+                    // The source and its registry retirement remain owned.
+                    // A later no-work pass closes the source after every
+                    // Share and physical-frame obligation has settled.
+                    return Err(SvcError::Busy);
+                }
             }
         }
         self.sources[index] = None;
@@ -525,6 +540,23 @@ impl NativeBackings {
         ledger: &mut Ledger<'_>,
         object: Identity,
     ) -> Result<(), SvcError> {
+        self.retire_if_unreferenced_inner(ledger, object, false)
+    }
+
+    pub(super) fn retire_if_unreferenced_step(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        object: Identity,
+    ) -> Result<(), SvcError> {
+        self.retire_if_unreferenced_inner(ledger, object, true)
+    }
+
+    fn retire_if_unreferenced_inner(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        object: Identity,
+        bounded: bool,
+    ) -> Result<(), SvcError> {
         let index = self.index(object).map_err(native)?;
         let source = self.sources[index].unwrap();
         if !source.retiring
@@ -533,7 +565,7 @@ impl NativeBackings {
         {
             return Ok(());
         }
-        self.retire_object(ledger, object)
+        self.retire_object_inner(ledger, object, bounded)
     }
 
     /// The process exit path must first release all region leases after real
@@ -543,6 +575,23 @@ impl NativeBackings {
         &mut self,
         ledger: &mut Ledger<'_>,
         holder: Identity,
+    ) -> Result<(), SvcError> {
+        self.retire_all_inner(ledger, holder, false)
+    }
+
+    pub(super) fn retire_all_step(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        holder: Identity,
+    ) -> Result<(), SvcError> {
+        self.retire_all_inner(ledger, holder, true)
+    }
+
+    fn retire_all_inner(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        holder: Identity,
+        bounded: bool,
     ) -> Result<(), SvcError> {
         for index in 0..MAX_BACKINGS {
             let Some(source) = self.sources[index] else {
@@ -554,7 +603,10 @@ impl NativeBackings {
             if let Some(fd) = source.fd {
                 self.close(holder, fd).map_err(native)?;
             }
-            self.retire_object(ledger, source.binding.object())?;
+            self.retire_object_inner(ledger, source.binding.object(), bounded)?;
+            if bounded {
+                return Err(SvcError::Busy);
+            }
         }
         Ok(())
     }

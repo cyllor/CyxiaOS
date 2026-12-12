@@ -1920,7 +1920,7 @@ impl Group {
                 }
                 // Drain enlarged VM responsibility within D01 turns before
                 // publishing the Linux exit or settling its worker receipt.
-                match self.runtime_vm_retire(self.owner) {
+                match self.runtime_vm_retire_step(self.owner) {
                     Ok(()) => (),
                     Err(Errno::Again) => {
                         self.runtime.contexts[index].exit_pending=true;
@@ -1939,7 +1939,7 @@ impl Group {
             // This is still the actual charged child syscall continuation.
             // Return between batches; the post-settlement finalizer must not
             // turn an enlarged child VM into uncharged synchronous work.
-            match self.runtime_vm_retire(self.child) {
+            match self.runtime_vm_retire_step(self.child) {
                 Ok(()) => (),
                 Err(Errno::Again) => {
                     self.runtime.contexts[index].exit_pending=true;
@@ -2396,6 +2396,9 @@ impl Group {
     }
     fn runtime_vm_retire(&mut self,space:Space)->Result<(),Errno>{
         self.runtime_vm_call(space,|view|view.try_retire())
+    }
+    fn runtime_vm_retire_step(&mut self,space:Space)->Result<(),Errno>{
+        self.runtime_vm_call(space,|view|view.try_retire_step())
     }
     fn runtime_jit_allows_entry(&mut self,space:Space,actor:Identity)->bool{
         self.runtime_vm_call(space,|view|Ok(view.jit_allows_entry(actor))).unwrap_or(false)

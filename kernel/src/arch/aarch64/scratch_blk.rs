@@ -43,6 +43,11 @@ use cyxia_driver_virtio::{
 };
 #[cfg(any(feature = "v020-production-media-signed", cyxia_startup_catalog))]
 use cyxia_kernel_core::security::durable_role_epoch_v0199::ConfirmedBootPolicy;
+#[cfg(all(
+    cyxia_startup_catalog,
+    not(feature = "v020-production-g1-shared-io-load")
+))]
+use cyxia_kernel_core::security::epoch_redo_v0199::MAX_ZERO_READ_BLOCKS;
 use cyxia_kernel_core::security::{
     Error as SecurityError, file_index_v0199::BLOCK_BYTES, file_media_v0199::BLOCK_COUNT,
 };
@@ -449,6 +454,146 @@ pub(crate) fn sectors_metered(
     drive_metered(device, checkpoint, |device, checkpoint| {
         transfer(device, first, write, out, checkpoint)
     })
+}
+
+/// Read a bounded consecutive range using the existing DMA slots. A zero
+/// answer is published only after every requested byte was inspected and all
+/// matching completions acknowledged. Nonzero data is not a device failure:
+/// finish the batch and let the media owner reject its contents.
+#[cfg(all(
+    cyxia_startup_catalog,
+    not(feature = "v020-production-g1-shared-io-load")
+))]
+pub(crate) fn check_zero_blocks_metered(
+    device: &mut ScratchBlock,
+    first: u64,
+    blocks: usize,
+    completed_blocks: &mut u64,
+    checkpoint: &mut dyn FnMut() -> Result<(), SecurityError>,
+) -> Result<bool, SecurityError> {
+    if blocks == 0
+        || blocks > MAX_ZERO_READ_BLOCKS
+        || !first.is_multiple_of(SECTORS_PER_BLOCK)
+        || device
+            .sectors()
+            .checked_sub(first)
+            .is_none_or(|remaining| remaining < blocks as u64 * SECTORS_PER_BLOCK)
+    {
+        return Err(SecurityError::Invalid);
+    }
+    // This is an exclusive, read-only boot scan, not an adopter of work that
+    // was admitted by another operation. Keep any old custody untouched.
+    if !device.is_quiescent() {
+        return Err(SecurityError::Busy);
+    }
+    let width = (device.capacity() / CHAINS_PER_BLOCK).min(MAX_ZERO_READ_BLOCKS);
+    if width == 0 {
+        return Err(SecurityError::Invalid);
+    }
+    let mut nonzero = 0;
+    drive_metered(device, checkpoint, |device, checkpoint| {
+        let mut offset = 0;
+        while offset < blocks {
+            let count = (blocks - offset).min(width);
+            read_zero_batch(
+                device,
+                first + offset as u64 * SECTORS_PER_BLOCK,
+                count,
+                &mut nonzero,
+                completed_blocks,
+                checkpoint,
+            )?;
+            offset += count;
+        }
+        Ok(())
+    })?;
+    Ok(nonzero == 0)
+}
+
+#[cfg(all(
+    cyxia_startup_catalog,
+    not(feature = "v020-production-g1-shared-io-load")
+))]
+fn read_zero_batch(
+    device: &mut ScratchBlock,
+    first: u64,
+    blocks: usize,
+    nonzero: &mut u8,
+    completed_blocks: &mut u64,
+    checkpoint: &mut (impl FnMut() -> Result<(), SecurityError> + ?Sized),
+) -> Result<(), SecurityError> {
+    const CHAINS: usize = MAX_ZERO_READ_BLOCKS * CHAINS_PER_BLOCK;
+    const _: () = assert!(CHAINS <= cyxia_driver_virtio::queue::MAX_CHAINS);
+    let count = blocks * CHAINS_PER_BLOCK;
+    let mut tokens = [None; CHAINS];
+    budget_observation::request(KIND_READ, first);
+    for (i, slot) in tokens[..count].iter_mut().enumerate() {
+        checkpoint()?;
+        let sector = first + i as u64 * SECTORS_PER_TRANSFER;
+        budget_observation::before(budget_observation::Work::Begin, i as u64);
+        let begun = device
+            .begin(Operation::Read(sector), &EMPTY_INPUT, false, false, &Board)
+            .map_err(driver(sector, KIND_READ, PHASE_BEGIN));
+        budget_observation::after(budget_observation::Work::Begin);
+        *slot = Some(begun?);
+    }
+    checkpoint()?;
+    budget_observation::before(budget_observation::Work::Drain, u64::MAX);
+    let drained = device
+        .drain_with_checkpoint(&Board, checkpoint)
+        .map_err(|error| match error {
+            PollError::Driver(error) => driver(first, KIND_READ, PHASE_DRAIN)(error),
+            PollError::Checkpoint(error) => error,
+        });
+    budget_observation::after(budget_observation::Work::Drain);
+    drained?;
+    let mut done = [false; CHAINS];
+    let mut remaining = count;
+    // The ordinary path already uses one TRANSFER_BYTES completion buffer.
+    // Do not add a four-block staging array or another resident DMA pool.
+    let mut bytes = [0; TRANSFER_BYTES];
+    while remaining != 0 {
+        checkpoint()?;
+        budget_observation::before(budget_observation::Work::Poll, u64::MAX);
+        let polled = device
+            .poll_with_checkpoint(&mut bytes, &Board, checkpoint)
+            .map_err(|error| match error {
+                PollError::Driver(error) => driver(first, KIND_READ, PHASE_POLL)(error),
+                PollError::Checkpoint(error) => error,
+            });
+        budget_observation::after(budget_observation::Work::Poll);
+        let Some(completion) = polled? else {
+            core::hint::spin_loop();
+            continue;
+        };
+        let Some(i) = tokens[..count]
+            .iter()
+            .position(|t| *t == Some(completion.token))
+        else {
+            return Err(record(0, first, KIND_READ, PHASE_MISMATCH));
+        };
+        let sector = first + i as u64 * SECTORS_PER_TRANSFER;
+        if done[i] || completion.operation != Operation::Read(sector) {
+            return Err(record(0, sector, KIND_READ, PHASE_MISMATCH));
+        }
+        budget_observation::before(budget_observation::Work::Copy, i as u64);
+        observe(KIND_READ, sector, completion.latency_ns);
+        *nonzero |= bytes.iter().fold(0, |seen, byte| seen | byte);
+        budget_observation::after(budget_observation::Work::Copy);
+        budget_observation::before(budget_observation::Work::Acknowledge, i as u64);
+        let acknowledged = device
+            .acknowledge(completion.token)
+            .map_err(driver(sector, KIND_READ, PHASE_ACK));
+        budget_observation::after(budget_observation::Work::Acknowledge);
+        acknowledged?;
+        done[i] = true;
+        remaining -= 1;
+        if done[i ^ 1] {
+            // Match Disk::read's counter only after both halves completed.
+            *completed_blocks += 1;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(cyxia_startup_catalog)]

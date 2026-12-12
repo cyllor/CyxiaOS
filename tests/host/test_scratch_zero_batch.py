@@ -1,0 +1,213 @@
+"""Run production zero-read and Disk callers through an explicit I/O seam.
+
+The unchanged VirtIO driver's own tests cover DMA validation. This harness
+checks the real caller's coverage, token/ACK routing and error propagation;
+it does not measure native performance or claim Guest acceptance.
+"""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from tests.host.test_scratch_block_metered import function, item, observer_module
+
+ROOT = Path(os.environ.get("CYXIA_TEST_ROOT", Path(__file__).resolve().parents[2]))
+
+SEAM = r'''
+#![allow(dead_code)]
+extern crate self as cyxia_driver_virtio;
+extern crate self as cyxia_kernel_core;
+mod queue { pub const MAX_CHAINS: usize = 8; }
+mod security { pub(crate) type Error = crate::SecurityError; }
+const TRANSFER_BYTES: usize=2048;
+const BLOCK_BYTES: usize=4096;
+const BLOCK_COUNT: u32=131072;
+const SECTORS_PER_TRANSFER:u64=4;
+const SECTORS_PER_BLOCK:u64=8;
+const CHAINS_PER_BLOCK:usize=2;
+const MAX_ZERO_READ_BLOCKS:usize=4;
+const EMPTY_INPUT:[u8;TRANSFER_BYTES]=[0;TRANSFER_BYTES];
+const KIND_READ:u64=1;
+const PHASE_BEGIN:u64=1; const PHASE_DRAIN:u64=2; const PHASE_POLL:u64=3;
+const PHASE_ACK:u64=4; const PHASE_MISMATCH:u64=5;
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SecurityError {Unknown,Budget,Invalid,Busy,Conflict}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum DriverError {Response}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum PollError<E> {Driver(DriverError),Checkpoint(E)}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Token(usize);
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum Operation {Read(u64),Write(u64)}
+#[derive(Clone,Copy)] struct Completion {token:Token,operation:Operation,latency_ns:u64}
+struct Board;
+struct ScratchBlock {
+ capacity:usize,sectors:u64,requests:Vec<Operation>,pending:[bool;8],returned:[bool;8],
+ acks:Vec<Token>,drains:usize,polls:usize,stops:usize,fenced:bool,retained:bool,
+ dirty:Option<(u64,usize)>,reverse:bool,fail_begin:usize,fail_drain:bool,fail_poll:usize,fail_ack:usize,
+ corrupt:u8,last:Option<Completion>,
+}
+impl Default for ScratchBlock {
+ fn default()->Self {Self{capacity:8,sectors:BLOCK_COUNT as u64*8,requests:Vec::new(),pending:[false;8],
+  returned:[false;8],acks:Vec::new(),drains:0,polls:0,stops:0,fenced:false,retained:false,
+  dirty:None,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None}}
+}
+impl ScratchBlock {
+ fn sectors(&self)->u64 {self.sectors}
+ fn capacity(&self)->usize {self.capacity}
+ fn is_quiescent(&self)->bool {!self.fenced&&!self.pending.iter().any(|v|*v)}
+ fn begin(&mut self,op:Operation,_:&[u8;TRANSFER_BYTES],_:bool,_:bool,_:&Board)->Result<Token,DriverError> {
+  assert!(self.pending.iter().filter(|v|**v).count()<self.capacity);
+  let token=Token(self.requests.len());self.requests.push(op);self.pending[token.0]=true;
+  // Ambiguous publication keeps its driver-owned token even when begin fails.
+  if self.fail_begin==self.requests.len() {Err(DriverError::Response)} else {Ok(token)}
+ }
+ fn drain_with_checkpoint<E>(&mut self,_:&Board,checkpoint:&mut (impl FnMut()->Result<(),E>+?Sized))
+     ->Result<(),PollError<E>> {
+  for _ in 0..3 {checkpoint().map_err(PollError::Checkpoint)?;}
+  self.drains+=1;if self.fail_drain {Err(PollError::Driver(DriverError::Response))} else {Ok(())}
+ }
+ fn poll_with_checkpoint<E>(&mut self,out:&mut [u8;TRANSFER_BYTES],_:&Board,
+     checkpoint:&mut (impl FnMut()->Result<(),E>+?Sized))->Result<Option<Completion>,PollError<E>> {
+  checkpoint().map_err(PollError::Checkpoint)?;self.polls+=1;
+  if self.fail_poll==self.polls {return Err(PollError::Driver(DriverError::Response));}
+  if self.corrupt==3&&self.polls==2 {return Ok(self.last);}
+  let choices=(0..self.requests.len()).filter(|i|self.pending[*i]&&!self.returned[*i]).collect::<Vec<_>>();
+  let i=if self.reverse {*choices.last().unwrap()} else {choices[0]};
+  self.returned[i]=true;let op=self.requests[i];out.fill(0);
+  if let Some((sector,offset))=self.dirty {if op==Operation::Read(sector) {out[offset]=1;}}
+  let mut c=Completion{token:Token(i),operation:op,latency_ns:1};
+  if self.corrupt==1 {c.token=Token(999);}
+  if self.corrupt==2 {c.operation=Operation::Write(0);}
+  self.last=Some(c);checkpoint().map_err(PollError::Checkpoint)?;Ok(Some(c))
+ }
+ fn acknowledge(&mut self,t:Token)->Result<(),DriverError> {
+  if self.fail_ack==self.acks.len()+1 {return Err(DriverError::Response);}
+  assert!(self.pending[t.0]&&self.returned[t.0]);self.pending[t.0]=false;self.acks.push(t);Ok(())
+ }
+ fn fence_for_recovery(&mut self) {self.fenced=true;}
+}
+fn retain_for_recovery(device:&mut ScratchBlock) {device.retained=true;}
+fn finish_io(device:&mut ScratchBlock,r:Result<(),SecurityError>,_:&mut dyn FnMut()->Result<(),SecurityError>)
+ ->Result<(),SecurityError> {device.stops+=usize::from(r.is_err());r}
+fn observe(_:u64,_:u64,_:u64) {}
+fn record(_:u64,_:u64,_:u64,_:u64)->SecurityError {SecurityError::Unknown}
+fn driver(_:u64,_:u64,_:u64)->impl FnOnce(DriverError)->SecurityError { |_|SecurityError::Unknown }
+struct Disk<'a> {device:&'a mut ScratchBlock,checkpoint:Option<&'a mut dyn FnMut()->Result<(),SecurityError>>,reads:u64}
+impl Disk<'_> {
+ fn read(&mut self,block:u32,out:&mut [u8;BLOCK_BYTES])->Result<(),SecurityError> {
+  self.reads+=1;out.fill(0);
+  if let Some((sector,offset))=self.device.dirty {if sector/8==block as u64 {out[(sector%8) as usize*512+offset]=1;}}
+  Ok(())
+ }
+}
+mod scratch_blk {
+ pub(super) fn check_zero_blocks_metered(d:&mut super::ScratchBlock,f:u64,n:usize,c:&mut u64,
+     m:&mut dyn FnMut()->Result<(),super::SecurityError>)->Result<bool,super::SecurityError> {
+  super::check_zero_blocks_metered(d,f,n,c,m)
+ }
+}
+'''
+
+CASES = r'''
+#[test] fn four_blocks_use_eight_existing_slots_and_one_metered_explicit_drain() {
+ let mut d=ScratchBlock::default();let mut count=0;
+ assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||Ok(())),Ok(true));
+ assert_eq!(d.requests,(0..8).map(|i|Operation::Read(64+i*4)).collect::<Vec<_>>());
+ assert_eq!((d.drains,d.acks.len(),count,d.stops),(1,8,4,0));assert!(d.is_quiescent());
+}
+#[test] fn every_completion_byte_is_checked_and_nonzero_finishes_all_acks() {
+ for byte in 0..8*TRANSFER_BYTES {
+  let mut d=ScratchBlock{dirty:Some((64+(byte/TRANSFER_BYTES) as u64*4,byte%TRANSFER_BYTES)),..ScratchBlock::default()};
+  let mut count=0;assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||Ok(())),Ok(false));
+  assert_eq!((d.acks.len(),count,d.stops),(8,4,0));assert!(d.is_quiescent());
+ }
+}
+#[test] fn out_of_order_and_short_tail_keep_exact_coverage() {
+ for blocks in 1..=4 {
+  let mut d=ScratchBlock{reverse:true,..ScratchBlock::default()};let mut count=0;
+  assert_eq!(check_zero_blocks_metered(&mut d,64,blocks,&mut count,&mut ||Ok(())),Ok(true));
+  assert_eq!(d.requests,(0..blocks*2).map(|i|Operation::Read(64+i as u64*4)).collect::<Vec<_>>());
+  assert_eq!(count,blocks as u64);assert!(d.is_quiescent());
+ }
+}
+#[test] fn smaller_queues_split_without_growing_dma_or_request_extent() {
+ for capacity in [2,3,4,8] {
+  let mut d=ScratchBlock{capacity,reverse:true,..ScratchBlock::default()};let mut count=0;
+  assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||Ok(())),Ok(true));
+  assert_eq!(d.drains,4usize.div_ceil(capacity/2));assert_eq!((d.requests.len(),d.acks.len(),count),(8,8,4));
+ }
+}
+#[test] fn every_refused_checkpoint_retains_unacknowledged_tokens_without_reset() {
+ let mut d=ScratchBlock::default();let mut count=0;let mut checks=0;
+ check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||{checks+=1;Ok(())}).unwrap();
+ for refuse in 1..=checks {
+  let mut d=ScratchBlock::default();let mut count=0;let mut calls=0;
+  assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||{calls+=1;
+    if calls==refuse {Err(SecurityError::Budget)} else {Ok(())}}),Err(SecurityError::Budget));
+  assert!(d.fenced&&d.retained);assert_eq!(d.stops,0);assert!(d.acks.len()<8);
+  assert_eq!(d.pending.iter().filter(|v|**v).count()+d.acks.len(),d.requests.len());
+  assert_eq!(count,d.acks.len() as u64/2);
+ }
+}
+#[test] fn io_and_ambiguous_begin_errors_preserve_partial_custody() {
+ for phase in 0..4 {
+  let mut d=ScratchBlock::default();match phase {0=>d.fail_begin=5,1=>d.fail_drain=true,2=>d.fail_poll=5,_=>d.fail_ack=5};
+  let mut count=0;assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||Ok(())),Err(SecurityError::Unknown));
+  assert_eq!(d.stops,1);assert!(!d.fenced);assert!(d.pending.iter().any(|v|*v));
+  assert_eq!(d.pending.iter().filter(|v|**v).count()+d.acks.len(),d.requests.len());
+  assert_eq!(count,d.acks.len() as u64/2);
+ }
+}
+#[test] fn unknown_duplicate_and_wrong_operation_completion_is_not_acknowledged() {
+ for corrupt in 1..=3 {
+  let mut d=ScratchBlock{corrupt,..ScratchBlock::default()};let mut count=0;
+  assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||Ok(())),Err(SecurityError::Unknown));
+  assert_eq!(d.acks.len(),usize::from(corrupt==3));assert_eq!((count,d.stops),(0,1));
+ }
+}
+#[test] fn invalid_range_or_nonquiescent_owner_has_no_new_io_or_charge() {
+ for (first,blocks) in [(64,0),(64,5),(1,1),(u64::MAX,1),(BLOCK_COUNT as u64*8-8,2)] {
+  let mut d=ScratchBlock::default();let mut count=0;
+  assert_eq!(check_zero_blocks_metered(&mut d,first,blocks,&mut count,&mut ||panic!("invalid range charged")),Err(SecurityError::Invalid));
+  assert!(d.requests.is_empty());assert_eq!(d.stops,0);
+ }
+ let mut d=ScratchBlock::default();d.pending[0]=true;let mut count=0;
+ assert_eq!(check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||panic!("foreign owner charged")),Err(SecurityError::Busy));
+ assert!(d.pending[0]&&d.requests.is_empty()&&d.acks.is_empty());
+}
+#[test] fn disk_rejects_nonzero_after_quiescence_and_counts_completed_blocks() {
+ let mut d=ScratchBlock{dirty:Some((64,0)),..ScratchBlock::default()};let mut meter=||Ok(());
+ let mut disk=Disk{device:&mut d,checkpoint:Some(&mut meter),reads:7};
+ assert_eq!(disk.check_zero_blocks(8,4),Err(SecurityError::Conflict));
+ assert_eq!(disk.reads,11);assert!(disk.device.is_quiescent());assert_eq!(disk.device.stops,0);
+}
+#[test] fn disk_partial_io_error_does_not_become_content_or_zero_success() {
+ let mut d=ScratchBlock{dirty:Some((64,0)),fail_poll:5,..ScratchBlock::default()};let mut meter=||Ok(());
+ let mut disk=Disk{device:&mut d,checkpoint:Some(&mut meter),reads:7};
+ assert_eq!(disk.check_zero_blocks(8,4),Err(SecurityError::Unknown));
+ assert_eq!(disk.reads,9);assert!(disk.device.pending.iter().any(|v|*v));
+}
+'''
+
+
+class ScratchZeroBatchTests(unittest.TestCase):
+    def test_actual_native_zero_batch_and_disk_error_routes(self):
+        source = (ROOT / "kernel/src/arch/aarch64/scratch_blk.rs").read_text()
+        actual = "\n".join(function(source, name) for name in
+                           ("check_zero_blocks_metered", "read_zero_batch", "drive_metered"))
+        media = (ROOT / "kernel/src/arch/aarch64/production/media_staging.rs").read_text()
+        disk = "impl Disk<'_> {" + function(item(media, "impl EpochBlockIo for Disk<'_> {"), "check_zero_blocks") + "}"
+        with tempfile.TemporaryDirectory(prefix="cyx-zero-batch-") as temporary:
+            directory = Path(temporary)
+            program, binary = directory / "batch.rs", directory / "batch"
+            program.write_text(SEAM + observer_module(False) + actual + disk + CASES)
+            built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "-O",
+                                    "--cfg", "cyxia_startup_catalog", "--test", str(program), "-o", str(binary)],
+                                   text=True, capture_output=True, timeout=60)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            ran = subprocess.run([str(binary), "--test-threads=1", "--nocapture"],
+                                 text=True, capture_output=True, timeout=30)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            print(ran.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

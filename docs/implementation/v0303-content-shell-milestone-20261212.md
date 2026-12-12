@@ -50,6 +50,14 @@ live Linux `munmap` 每次推进最多完成一张页表的真正回收。数据
 
 检查点恢复另外核对 GitHub 服务端 run ID、源码提交和 workflow 路径。超时或失败时，只有确认整个构建进程组停止后才归档增量输出；压缩大小上限在每次写入前执行。真实子进程和压缩限额回归已分别重现修复前失败与修复后通过。
 
+### 5. FILE 冷启动的完整零区检查
+
+首轮远端 provider 样本在 FILE 冷启动期间到达原 60 s 捕获期限，尚未进入业务阶段。磁盘及调用路径支持的诊断是完整 empty-redo 尾部扫描较慢；这不是已证明的永久 I/O 死锁，也不是 provider/JIT 的执行失败。第二轮同一 provider 内核已有通过样本，因而不能把首轮超时当作每次必现的故障。
+
+零区检查现在每次最多合并 4 个逻辑块，复用既有的 8 个 2 KiB DMA 槽位和完成缓冲。8..4098 的全部 4,090 块仍需逐字节检查；正向路径的调用批次由 4,090 次变为 1,023 次，底层 8,180 个半块读取不变。小队列继续分批；非零内容必须等当前批次全部完成并 ACK 后再拒绝，任何部分失败都不能证明范围为零。原 Recovery grant、检查点、观察路径及捕获期限保留，G1 共享 I/O 压力配置继续使用原读取路径。
+
+两个新模块及相关窄回归共 13 个 Python 入口通过，内部执行 43 个实际源码 Rust 用例；旧零区调用方在批次断言中失败的对照已保留。它们验证覆盖范围、完成匹配、部分失败和保管，不构成 Guest 时序证明。实现及实际 release 栈帧边界见 [FILE 批量扫描记录](v0303-file-zero-scan-batching-20261212.md)。
+
 ## 已取得的验证
 
 | 验证项 | 结果及范围 |
@@ -64,6 +72,7 @@ live Linux `munmap` 每次推进最多完成一张页表的真正回收。数据
 | 构建及包工具 | 最终检查点修复后，构建 lane 的相关 5 模块共 87 项通过，其中新构建模块 16 项；完整目标本地容量拒绝有实际回执 |
 | 运行库制备 | 137 个真实签名包，重复制备树摘要相同；小 AArch64 C probe 的静态打包及回读通过 |
 | 浏览器 profile 来源绑定 | 刷新当前源码摘要，保留历史记录；9 个 candidate、29 个 unbound，未提升验收状态 |
+| 退出及 FILE 修复组合后的发布检查 | 来源绑定与 VA 布局两个模块共 65 项通过；完整 `cargo fmt --all -- --check` 及差异空白检查通过 |
 
 真实运行库身份：
 
@@ -80,13 +89,33 @@ b5f0283ad2bccd52230f73fd36b9fb618ca581b966db7002096a853d2f3ceae9
 
 真实文件验证由 `crates/posix/examples/check_paged_elf_layout.rs` 执行，只标记 `HOST_STRUCTURE`，`native_file_read` 和 `guest_execution` 均为 `NOT_RUN`。
 
-## QEMU 未通过的证据
+## 早期本地 QEMU 未通过的证据
 
-修复前的 arena 已复现 `munmap` 一次派发超过 2 ms。当前工作区的后续 native 启动还出现多个更早的 Recovery 超限或 block/journal 拒绝。固定同一修复后 kernel、相同 fresh fixture 和原判定器后，分别使用恢复的 QEMU 和最新 CI 原始 QEMU 做了对照，仍未执行到 VM 清理路径。因此这些样本不能证明修复后的 arena/parallel 已通过，也不能证明完整 `content_shell` 已执行。
+修复前的 arena 已复现 `munmap` 一次派发超过 2 ms。本批次早期的本地 native 启动还出现多个更早的 Recovery 超限或 block/journal 拒绝。固定同一修复后 kernel、相同 fresh fixture 和原判定器后，分别使用恢复的 QEMU 和当时取得的 CI 原始 QEMU 做了对照，仍未执行到 VM 清理路径。因此这些本地样本不能证明修复后的 arena/parallel 已通过，也不能证明完整 `content_shell` 已执行；后续远端真实通过样本另列如下。
 
 parallel 运行器现在另外采集已经存在且已计费的首个 child failure 记录，保留最早错误，避免只留下较晚的 JIT 结束错误。它不改变任何运行成功判定，也不增加内核观察记录的大小。
 
 逐次失败、二进制身份和原始证据归档索引见 [native 清理诊断](v0303-native-table-reclamation-20261212.md)、[六个 native 样本](v0303-native-table-reclamation-20261212.json) 与 [四个 FILE 启动样本](v0303-file-startup-local-samples-20261212.json)。未执行 Guest 的宿主传输失败、fixture 权限配对错误和有效 fixture 的真实内核失败分别标识，不相互替代。
+
+## PR #312 的后续原生证据与退出修复
+
+首次远端提交 `5fbbda76b57c9f1d8fb591e31d3278e963966213` 的 native run `48899850758` 得到 8 个 Guest PASS、2 个 Guest FAIL；host job 另因新增测试的格式差异失败。两个 Guest 失败分别是 fork-VM 子进程退出的 D01 结算超限，以及 provider 在 FILE 冷启动期间耗尽捕获期限。后者未进入业务阶段，不能归类为 provider/JIT 执行失败。
+
+修正严格来源集合和格式后的 `c028d18a2e5db91d74faa7225af0adc99d460183`，native run `48900291919` 得到 9 个 Guest PASS、0 个 Guest FAIL、1 个 NOT_RUN。未运行的是 fork job：Runner 在准备 QEMU 时访问 Microsoft apt 源得到 HTTP 403，尚未启动 Guest。host contracts、SDK 流程和 Chromium foundation 已通过；同一提交的 development run `48900291860` 的 4 个 job 及 linux-process-native run `48900291960` 也已通过。两轮中 arena、parallel 均有真实通过回执；不能把基础设施错误补记为 Guest PASS。
+
+首轮 fork-VM 在返回 `exit` 的付费派发中记录 3,256,832 ns，超过原 2,000,000 ns grant。随后同一 signed kernel 在第二轮通过，故不能把这次测量全部归于单一代码段。源码与实际方法回归仍确定了独立的工作量缺口：原退出入口一次可能回收多条 data row、全部 backing/owned frame 和一批页表。
+
+新增付费退出入口现在按已有状态分步完成 data、backing、owned frame 和页表清理，保持原 fence、引用及请求身份；原 Recovery 批量入口不变。175 项实际 VM 方法、74 项 canonical table/Ledger、逐帧正负对照、14 项 VM/pipe 门禁及 AArch64 编译检查已通过。合法状态、JIT 前置阶段与全量叶表校验的边界见 [付费退出回收记录](v0303-paid-exit-retirement-20261212.md)。上述两轮 Guest 都早于此修复，不能移作其运行验收。
+
+完整 `content_shell` run `48900285105` 保留 `c028d18a` 的构建身份，独立于后续内核回收修改。完整目标、运行库包和内核将按各自实际来源及产物摘要核对，不能重新标记旧产物的编译提交。较早 run `48899794185` 因源码更新被主动取消；中断时默认状态保留为 FAIL 的 driver summary 不构成构建代码失败结论。
+
+## 原生动态装载的下一块实际接线
+
+分页组件之后应先固定真实 SDK C probe、`ld.so` 和 `libc` 的最小闭包。这三个实体共 1,926,008 B，均小于现有 8 MiB 单文件限制；实际 LOAD 合计 478 页，不能装入当前固定的 64 KiB image/32 KiB stack 布局。
+
+这一步仍需要由签名 RuntimeBundle 和现有 FILE/ACL 权限产生私有不可变文件租约；在真实异步读取状态中逐步完成 metadata、主程序/解释器页面和动态启动栈；再由 EL0 `ld.so` 通过受保护的只读 FD 与可执行文件映射加载 libc。当前 `FrozenFile` 是 fsync 快照，版本比较也不是执行文件租约。将 `EAGAIN` 改成分页读取错误或在 kernel 内伪造动态链接，均不能完成该接线。
+
+最小退出标准应是原始动态程序真正进入 `main`、输出 `cyxiaos-sdk:7`、以 0 退出，并留下完整配额、保管和退休记录；然后再扩大到完整 `content_shell`。这些条件目前尚未完成。
 
 ## 里程碑剩余的运行验收
 

@@ -1257,6 +1257,25 @@ impl Tables<'_> {
         ledger: &mut Ledger<'_>,
         budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
     ) -> Result<(), SvcError> {
+        self.retire_inner(ledger, budget, false)
+    }
+
+    /// A paid process-exit turn keeps the root and table charge until one
+    /// complete canonical reclaim has settled, then returns to its caller.
+    pub(super) fn retire_step(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+    ) -> Result<(), SvcError> {
+        self.retire_inner(ledger, budget, true)
+    }
+
+    fn retire_inner(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+        bounded: bool,
+    ) -> Result<(), SvcError> {
         self.context()?;
         self.check_budget(budget)?;
         if self.header.state == State::Retired {
@@ -1268,7 +1287,11 @@ impl Tables<'_> {
                 return Err(SvcError::Busy);
             }
         }
-        self.prune_empty(ledger, budget, &[])?;
+        if bounded {
+            self.prune_empty_step(ledger, budget, &[])?;
+        } else {
+            self.prune_empty(ledger, budget, &[])?;
+        }
         if self.nodes.iter().any(Option::is_some) {
             fatal(BUSINESS_FAULT);
         }

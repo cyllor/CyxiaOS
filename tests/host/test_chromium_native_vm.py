@@ -101,9 +101,9 @@ def harness_source():
         "pub(super) fn reserve(", "pub(super) fn map(",
         "fn mapping(&self,", "pub(super) fn fault(", "fn retained_table_pages(&self)",
         "pub(super) fn unmap(", "fn unmap_owned(", "fn begin_unmap_batch(", "fn unmap_request(",
-        "pub(super) fn advance_unmap(", "fn validate_leaves(", "fn drop_page(",
+        "pub(super) fn advance_unmap(", "fn advance_unmap_inner(", "fn validate_leaves(", "fn drop_page(",
         "pub(super) fn retire(",
-        "pub(super) fn try_retire(",
+        "pub(super) fn try_retire(", "pub(super) fn try_retire_step(", "fn try_retire_inner(",
     )
     replacements = {
         "// ACTUAL_IDENTITY": "\n".join(block((CORE / "control_plane/mod.rs").read_text(), signature, True)
@@ -285,6 +285,9 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "browser_virtual_and_real_commitment_limits_remain_independent",
             "native_leaf_correspondence_rejects_missing_mismatched_and_untracked_ptes",
             "native_sparse_retirement_preserves_unexpected_leaf_fail_stop_and_bounded_work",
+            "paid_exit_yields_between_private_data_owned_frames_and_tables",
+            "paid_exit_preserves_shared_frame_custody_across_busy_without_double_release",
+            "paid_exit_keeps_pending_unmap_identity_while_ignoring_its_expired_dispatch",
             "browser_completion_reserve_tracks_extents_and_keeps_final_unmap_capacity",
             "native_owner_budget_denials_precede_admission_and_frame_allocation",
             "linux_mmap_and_protection_changes_consume_native_metadata_admission",
@@ -292,6 +295,26 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "linux_pending_unmap_retains_request_id_across_retries_and_replay",
         ):
             self.assertIn(f"::{case} ... ok", result.stdout)
+
+    def test_negative_control_paid_exit_cannot_reuse_recovery_batch(self):
+        source = harness_source()
+        original = "self.try_retire_inner(true)"
+        self.assertEqual(source.count(original), 1)
+        result = execute(source.replace(original, "self.try_retire_inner(false)"),
+                         "negative-paid-exit-batch", ("--exact",
+                         "production::tests::paid_exit_yields_between_private_data_owned_frames_and_tables"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("one paid exit must not drain a second sparse row", result.stdout + result.stderr)
+
+    def test_negative_control_paid_exit_backing_cannot_drain_all_frames(self):
+        source = harness_source()
+        original = "self.retire_all_inner(ledger, holder, true)"
+        self.assertEqual(source.count(original), 1)
+        result = execute(source.replace(original, "self.retire_all_inner(ledger, holder, false)"),
+                         "negative-paid-exit-backing-batch", ("--exact",
+                         "production::tests::paid_exit_preserves_shared_frame_custody_across_busy_without_double_release"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("one paid exit must not reclaim a second physical resource", result.stdout + result.stderr)
 
     def test_negative_control_dropped_commitment_is_detected(self):
         # Recreate the specific refactor regression: overwrite the independent
@@ -383,7 +406,7 @@ class ChromiumNativeVmTests(unittest.TestCase):
 
     def test_negative_control_unmap_expired_continuation_is_detected(self):
         source = harness_source()
-        original = "let expired = || bounded && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);"
+        original = "let expired = || check_deadline\n            && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);"
         self.assertEqual(source.count(original), 1)
         result = execute(source.replace(original, "let expired = || false;"),
                          "negative-unmap-expired-continuation", ("--exact",

@@ -229,6 +229,10 @@ mod production {
                 if LEAVES.with(|leaves| leaves.borrow().values().any(|value| **value != 0)) { return Err(SvcError::Busy); }
                 self.prune_empty(ledger, budget, &[])
             }
+            pub(super) fn retire_step(&mut self, ledger: &mut Ledger<'_>, budget: &mut TableBudget<2>) -> Result<(), SvcError> {
+                if LEAVES.with(|leaves| leaves.borrow().values().any(|value| **value != 0)) { return Err(SvcError::Busy); }
+                self.prune_empty_step(ledger, budget, &[])
+            }
             pub(super) fn with_leaf<R>(&self, ledger: &mut Ledger<'_>, index: u64,
                 operation: impl FnOnce(&mut Ledger<'_>, &mut Entry<'_>) -> Result<R, SvcError>) -> Result<R, SvcError> {
                 if index >= self.region.pages() { return Err(SvcError::Invalid); }
@@ -1935,6 +1939,97 @@ mod production {
             v.validate_leaves().unwrap();
             assert_eq!(v.states.iter().count(), 1);
             EFFECTS.with(|e| assert!(e.borrow().reclaimed.is_empty()));
+        }
+
+        fn exit_step_snapshot(v: &Vm) -> (usize, usize, usize) {
+            (v.states.len(), v.tables.paths.len(), EFFECTS.with(|e| e.borrow().reclaimed.len()))
+        }
+
+        fn finish_paid_exit(v: &mut Vm) {
+            let owner = v.owner_binding;
+            let mut completed = false;
+            for _ in 0..64 {
+                let before = exit_step_snapshot(v);
+                let result = v.try_retire_step();
+                let after = exit_step_snapshot(v);
+                let physical = after.2 - before.2;
+                let paths = before.1 - after.1;
+                assert!(before.0 - after.0 <= 1, "one paid exit must not drain a second sparse row");
+                assert!(physical + paths <= 1, "one paid exit must not reclaim a second physical resource");
+                assert_eq!(v.owner_binding, owner);
+                LEDGER.with(|ledger| assert!(ledger.try_borrow_mut().is_ok()));
+                match result {
+                    Ok(()) => { assert_eq!(physical + paths, 0); completed = true; break; }
+                    Err(Errno::Again) => {
+                        assert!(!v.retired, "partial physical cleanup cannot publish retirement");
+                        assert!(v.retiring);
+                    }
+                    Err(error) => panic!("unexpected paid exit error: {error:?}"),
+                }
+            }
+            assert!(completed, "finite paid exit did not finish");
+            assert!(v.retired);
+            assert_eq!(v.active_pages(), 0);
+            assert_eq!(v.states.len(), 0);
+            assert_eq!(v.backings.custody_count(), 0);
+            assert!(v.owned.iter().all(Option::is_none));
+            assert!(v.tables.paths.is_empty());
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.pins.is_empty() && l.retained.is_empty() && l.shares.is_empty()); });
+        }
+
+        #[test]
+        fn paid_exit_yields_between_private_data_owned_frames_and_tables() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 3, Protection::ReadWrite, false)));
+            for page in 0..3 { finish_anonymous_fault(&mut v, address + page * PAGE as u64, true); }
+            finish_paid_exit(&mut v);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 5));
+        }
+
+        #[test]
+        fn paid_exit_preserves_shared_frame_custody_across_busy_without_double_release() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_vm::Call::Mmap {
+                hint: 0, length: 3 * PAGE as u64, protection: Protection::ReadWrite,
+                fixed_noreplace: false, backing: linux_vm::Backing::AnonymousShared,
+            }));
+            for page in 0..3 { finish_anonymous_fault(&mut v, address + page * PAGE as u64, true); }
+            let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            with_business_ledger(|ledger| ledger.retain(frame, Reference::Pin, |_| Ok(()))).unwrap();
+            for _ in 0..16 {
+                assert_eq!(v.try_retire_step(), Err(Errno::Again));
+                if v.states.is_empty() && LEDGER.with(|ledger| !ledger.borrow().shares.contains(&frame)) { break; }
+            }
+            assert!(v.states.is_empty());
+            assert!(v.backings.custody_count() > 0);
+            assert_eq!(v.try_retire_step(), Err(Errno::Again), "retry must retain a released Share without releasing twice");
+            assert_eq!(v.try_retire_step(), Err(Errno::Again));
+            assert!(!v.retired);
+            EFFECTS.with(|e| assert!(!e.borrow().reclaimed.contains(&frame)));
+            with_business_ledger(|ledger| ledger.release_ref(frame, Reference::Pin, |_| Ok(()))).unwrap();
+            finish_paid_exit(&mut v);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.iter().filter(|handle| **handle == frame).count(), 1));
+        }
+
+        #[test]
+        fn paid_exit_keeps_pending_unmap_identity_while_ignoring_its_expired_dispatch() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 3, Protection::ReadWrite, false)));
+            for page in 0..3 { finish_anonymous_fault(&mut v, address + page * PAGE as u64, true); }
+            let call = linux_vm::Call::Munmap { address, length: 3 * PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            let pending = v.pending_unmap.unwrap();
+            EFFECTS.with(|e| e.borrow_mut().now_ns = 124);
+            assert_eq!(v.try_retire_step(), Err(Errno::Again));
+            let retained = v.pending_unmap.unwrap();
+            assert_eq!(retained.receipt.id, pending.receipt.id);
+            assert_eq!(retained.receipt.region, pending.receipt.region);
+            assert!(retained.receipt.operation == pending.receipt.operation);
+            assert_eq!(retained.receipt.error, pending.receipt.error);
+            assert_eq!(retained.fence, pending.fence);
+            assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+            finish_paid_exit(&mut v);
+            assert!(v.pending_unmap.is_none());
         }
 
         #[test]
