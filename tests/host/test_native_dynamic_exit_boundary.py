@@ -24,6 +24,7 @@ def source(mutant=None):
     runtime = (BUSINESS / "task_services/native_runtime.rs").read_text()
     services = (BUSINESS / "task_services.rs").read_text()
     business = BUSINESS.with_suffix(".rs").read_text()
+    observer = (BUSINESS / "file_worker_observation.rs").read_text()
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     dynamic_methods = [
         "pub(super) fn dynamic_exit_step(",
@@ -67,6 +68,7 @@ def source(mutant=None):
     state += "\n" + block(state_impl, "fn report_balances(") + "\n}"
     template = Path(__file__).with_name("native_dynamic_exit_boundary_harness.rs.in").read_text()
     replacements = {
+        "// ACTUAL_TURN_PATH": block(observer, "pub(super) enum TurnPath {", True),
         "// ACTUAL_CONTEXT": block(context, "pub struct Context {", True) + "\n" + block(context, "impl Context {"),
         "// ACTUAL_DYNAMIC_RECORDS": block(dynamic, "enum Work {", True) + "\n" + block(dynamic, "struct Pending {"),
         "// ACTUAL_DYNAMIC_STATE": state,
