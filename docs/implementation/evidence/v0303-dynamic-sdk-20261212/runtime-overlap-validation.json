@@ -42,8 +42,11 @@
   "logs": [
     {
       "path": "runtime-overlap-host.log",
-      "sha256": "723148010187745e3c4a59d66f0b6615ba2c32ac08e3361b72e7f2fa70dc3ed5",
-      "bytes": 31266
+      "sha256": "f137df0985615d4a1ca5b6e60bf21a06fcec8cc713540fb28d7042cd0cabc6da",
+      "bytes": 31262,
+      "original_sha256": "723148010187745e3c4a59d66f0b6615ba2c32ac08e3361b72e7f2fa70dc3ed5",
+      "original_bytes": 31266,
+      "normalization": "Removed two trailing spaces and two empty final lines. All test output is preserved. Commit d70641b0c3c7d61e2f36b6795bdf6915fe44026b retains the original bytes."
     },
     {
       "path": "runtime-overlap-aarch64.log",
