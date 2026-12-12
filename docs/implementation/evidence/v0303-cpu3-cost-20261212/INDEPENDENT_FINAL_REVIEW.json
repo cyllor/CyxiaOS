@@ -1,0 +1,211 @@
+{
+  "kind": "INDEPENDENT_FINAL_DOCUMENT_BINDING_AND_EVIDENCE_REVIEW",
+  "review_date": "2026-12-12",
+  "base_commit": "3927876e09ddbd9978d0c17d94048b9ce8157c73",
+  "conclusion": "NO_OUTSTANDING_BLOCKING_FINDING_AFTER_TWO_DOCUMENT_SCOPE_CORRECTIONS",
+  "scope": "Final supplement to the unchanged host-writer/INDEPENDENT_V2_REVIEW files; this supplement does not modify the frozen writer package.",
+  "document_sha256": {
+    "docs/implementation/v0303-cpu3-cost-breakdown.md": "05a1245dfa12232b875dd295519adb71cbf56daebf60a9ed174d6b5f5e565af2",
+    "docs/implementation/v0303-cpu3-stop-diagnosis.md": "8c8ea441a27ffcaa3fda37b56959e66d22102e80130bbd17f38f8d3a844f4922"
+  },
+  "resolved_document_findings": [
+    {
+      "finding": "Late UART proves CPU1 business progress, not continued CPU2 business turns.",
+      "resolution": "Document now names CPU1 progress and CPU0 reporting, explicitly withholding a CPU2 business-progress claim.",
+      "evidence": {
+        "cpu1_last_eight_first": 4893030,
+        "cpu1_last_eight_last": 4943997,
+        "cpu2_each": 13,
+        "cpu3_each": 508355
+      }
+    },
+    {
+      "finding": "Independent source regeneration must not be presented as another independent compile/run.",
+      "resolution": "Document now states regenerated harness source strings and hashes checked against saved compiled-run evidence."
+    }
+  ],
+  "semantic_clarifications_confirmed": [
+    "TurnPath::Timer is the existing lower-EL IRQ return classification: handle_return maps Context.kind 9 to Return::Timer without IRQ-ID qualification.",
+    "Handled VM_STOP/VM_TLB IRQ paths can reach capture; path 5 alone does not identify a private-timer interrupt or prove lateness.",
+    "The wall entry envelope uses an earlier CPU sample than setup; setup+wall+margin is not a required reservation equality.",
+    "IRQ wall-counter ticks and per-vCPU CPU-time samples cannot be subtracted directly.",
+    "The phase partition is cumulative CPU accounting, not pure EL0 time, pure lock wait, or a per-phase budget grant.",
+    "The two R10 boots are independent; v2 does not backfill cost phases or success into historical v1 observations."
+  ],
+  "binding_and_package_checks": {
+    "frozen_reviewed_source_hashes_match": 12,
+    "binding_sha256": {
+      "ports/chromium/sandbox_profiles.json": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792",
+      "ports/chromium/upstream.lock.json": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa",
+      "ports/chromium/profile_binding_candidates.json": "fc0b351ec72e838849d78892201a8c48307fd0e098dc2e6566dc218b18f5278b"
+    },
+    "source_rebinding_sha256": "afbb48d6a227315e1568c8ca5fdb752715e914933b518e4bc95837b34d3941c8",
+    "all_live_source_pins_match": 102,
+    "changed_live_source_paths": [
+      "kernel/src/arch/aarch64/production/signed_business.rs",
+      "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs"
+    ],
+    "transitive_reference_updates": [
+      {
+        "binding": "build.chromium_revision",
+        "index": 0,
+        "path": "ports/chromium/upstream.lock.json",
+        "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+      },
+      {
+        "binding": "build.v8_revision",
+        "index": 0,
+        "path": "ports/chromium/upstream.lock.json",
+        "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+      },
+      {
+        "binding": "build.toolchain_and_arguments",
+        "index": 0,
+        "path": "ports/chromium/upstream.lock.json",
+        "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+      },
+      {
+        "binding": "build.toolchain_and_arguments",
+        "index": 1,
+        "path": "ports/chromium/sandbox_profiles.json",
+        "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+      },
+      {
+        "binding": "platform.va_layout",
+        "index": 1,
+        "path": "ports/chromium/sandbox_profiles.json",
+        "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+      },
+      {
+        "binding": "v8.reservation_layout",
+        "index": 1,
+        "path": "ports/chromium/sandbox_profiles.json",
+        "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+      },
+      {
+        "binding": "v8.reservation_layout",
+        "index": 2,
+        "path": "ports/chromium/upstream.lock.json",
+        "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+      },
+      {
+        "binding": "budget.virtual_ranges_and_mappings",
+        "index": 1,
+        "path": "ports/chromium/sandbox_profiles.json",
+        "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+      },
+      {
+        "binding": "budget.physical_commit_and_metadata",
+        "index": 4,
+        "path": "ports/chromium/sandbox_profiles.json",
+        "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+      },
+      {
+        "binding": "build.runtime_closure",
+        "index": 0,
+        "path": "ports/chromium/upstream.lock.json",
+        "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+      },
+      {
+        "binding": "platform.hal_profile",
+        "index": 1,
+        "path": "ports/chromium/sandbox_profiles.json",
+        "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+      },
+      {
+        "binding": "v8.sandbox_security_profile",
+        "index": 1,
+        "path": "ports/chromium/sandbox_profiles.json",
+        "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+      },
+      {
+        "binding": "v8.sandbox_security_profile",
+        "index": 2,
+        "path": "ports/chromium/upstream.lock.json",
+        "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+      },
+      {
+        "binding": "features.wasm_scope",
+        "index": 1,
+        "path": "ports/chromium/upstream.lock.json",
+        "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+      },
+      {
+        "binding": "graphics.backend_and_surface",
+        "index": 1,
+        "path": "ports/chromium/upstream.lock.json",
+        "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+      },
+      {
+        "binding": "budget.processes_and_threads",
+        "index": 1,
+        "path": "ports/chromium/sandbox_profiles.json",
+        "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+      }
+    ],
+    "all_candidate_values_gate_states_other_fields_unchanged": true,
+    "historical_rebindings_preserved_with_one_append": true,
+    "package_checks": {
+      "host-writer": {
+        "files": 48,
+        "stored_bytes": 290665,
+        "gzip_files": 31,
+        "all_stored_and_reversible_hashes_match": true
+      },
+      "ci-r10": {
+        "files": 80,
+        "stored_bytes": 2406203,
+        "gzip_files": 30,
+        "all_stored_and_reversible_hashes_match": true
+      }
+    },
+    "native_execution": false,
+    "host_tests_rerun": false
+  },
+  "existing_validation_receipts_reviewed": {
+    "integrated_host": {
+      "tests": 143,
+      "returncode": 0,
+      "receipt_sha256": "9b9acee51c8877ae16a9a2a911603266373be3cab8aad9ef6ca0411e287b1eb1",
+      "log_file": "integrated-host-tests.log.gz",
+      "stored_log_sha256": "d88b9984ec66eda695e33dafe0accecacbc5031ad897c5cfab122dc504a1a13d",
+      "uncompressed_log_sha256": "b346e0585d229ebfb0ff43b7ded75647cc4e8031b2eef2658154df092745a2db"
+    },
+    "binding_profile_layout_host": {
+      "tests": 74,
+      "returncode": 0,
+      "receipt_sha256": "afbb48d6a227315e1568c8ca5fdb752715e914933b518e4bc95837b34d3941c8"
+    },
+    "binding_cli": {
+      "returncode": 0,
+      "status": "CANDIDATE",
+      "gate_claims": "NONE",
+      "runtime_validation": "NOT_RUN"
+    },
+    "two_layout_checks": {
+      "returncode_each": 2,
+      "status": "BLOCKED_NATIVE_RUNTIME",
+      "native_ready": false,
+      "target_runtime": "NOT_RUN"
+    },
+    "cargo_fmt": {
+      "returncode": 0,
+      "receipt_sha256": "0a7bb22e4f7310411620ab857d2b598ac21e3ed4374a24ca1c16b0ba6f72ca0f"
+    },
+    "git_diff_check": {
+      "returncode": 0
+    }
+  },
+  "unchanged_contract_scope": [
+    "No budget, dispatch limit, deadline, success predicate, production authority or retirement behavior change is present in the reviewed diagnostic diff.",
+    "The static record grows by 40 charged bytes through the existing metadata expression; this is not a metadata-capacity increase.",
+    "Original CPU2 writer bytes and all 12 previously reviewed production/tool/test file hashes match the frozen independent checkpoint.",
+    "No R6 exit-boundary patch is introduced."
+  ],
+  "limits": [
+    "No new native run or repeated host suite was performed in this final review.",
+    "The 143/74 results are reviewed saved validation evidence, not independently rerun tests.",
+    "The v2 code retains observation perturbation risk and does not claim a native fix or native PASS.",
+    "Evidence package manifest checks cover the 48 host-writer and 80 ci-r10 entries as stored at review; parent generates a new root manifest after this supplement."
+  ]
+}

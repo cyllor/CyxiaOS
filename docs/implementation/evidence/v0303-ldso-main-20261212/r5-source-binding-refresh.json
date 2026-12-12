@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "base_commit": "9e0824d4fff38f6d9b1e9da6301a756901fb37e6",
+  "source": "kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs",
+  "source_before": "0ad8ab5c9f35af916d7661713fd7f8cc5073895f3a370aabd5df6e6d80fd4393",
+  "source_after": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+  "derived_before": {
+    "ports/chromium/sandbox_profiles.json": "40250f7b874649c976404c9e15235cb2a0f304c88640e1ca36ac0d28c0303312",
+    "ports/chromium/upstream.lock.json": "7887e07dad5281d661bf2db8c5ededd56a3142844090da1dc4be28f49e5183c6",
+    "ports/chromium/profile_binding_candidates.json": "b7aef614ae0c3bc26a2e8786ae9f70b65427db1e7adc2aadef808de97e1d66d1"
+  },
+  "derived_after": {
+    "ports/chromium/sandbox_profiles.json": "084ece8c6cb7a54b34726a34706fbd57e7006848de962b45b62343473c8d889f",
+    "ports/chromium/upstream.lock.json": "2e85ba60a7bf2f39bc3a87015cf2abd3d7f4f90a41e8b55b379a792e90585556",
+    "ports/chromium/profile_binding_candidates.json": "604a8ffcea06bc7822b1150dfb585fc855c6c31431585548c149a6392446cf08"
+  },
+  "reference_changes": [
+    {
+      "binding": "build.chromium_revision",
+      "path": "ports/chromium/upstream.lock.json",
+      "old": "7887e07dad5281d661bf2db8c5ededd56a3142844090da1dc4be28f49e5183c6",
+      "new": "2e85ba60a7bf2f39bc3a87015cf2abd3d7f4f90a41e8b55b379a792e90585556"
+    },
+    {
+      "binding": "build.v8_revision",
+      "path": "ports/chromium/upstream.lock.json",
+      "old": "7887e07dad5281d661bf2db8c5ededd56a3142844090da1dc4be28f49e5183c6",
+      "new": "2e85ba60a7bf2f39bc3a87015cf2abd3d7f4f90a41e8b55b379a792e90585556"
+    },
+    {
+      "binding": "build.toolchain_and_arguments",
+      "path": "ports/chromium/upstream.lock.json",
+      "old": "7887e07dad5281d661bf2db8c5ededd56a3142844090da1dc4be28f49e5183c6",
+      "new": "2e85ba60a7bf2f39bc3a87015cf2abd3d7f4f90a41e8b55b379a792e90585556"
+    },
+    {
+      "binding": "build.toolchain_and_arguments",
+      "path": "ports/chromium/sandbox_profiles.json",
+      "old": "40250f7b874649c976404c9e15235cb2a0f304c88640e1ca36ac0d28c0303312",
+      "new": "084ece8c6cb7a54b34726a34706fbd57e7006848de962b45b62343473c8d889f"
+    },
+    {
+      "binding": "platform.va_layout",
+      "path": "ports/chromium/sandbox_profiles.json",
+      "old": "40250f7b874649c976404c9e15235cb2a0f304c88640e1ca36ac0d28c0303312",
+      "new": "084ece8c6cb7a54b34726a34706fbd57e7006848de962b45b62343473c8d889f"
+    },
+    {
+      "binding": "v8.reservation_layout",
+      "path": "ports/chromium/sandbox_profiles.json",
+      "old": "40250f7b874649c976404c9e15235cb2a0f304c88640e1ca36ac0d28c0303312",
+      "new": "084ece8c6cb7a54b34726a34706fbd57e7006848de962b45b62343473c8d889f"
+    },
+    {
+      "binding": "v8.reservation_layout",
+      "path": "ports/chromium/upstream.lock.json",
+      "old": "7887e07dad5281d661bf2db8c5ededd56a3142844090da1dc4be28f49e5183c6",
+      "new": "2e85ba60a7bf2f39bc3a87015cf2abd3d7f4f90a41e8b55b379a792e90585556"
+    },
+    {
+      "binding": "budget.virtual_ranges_and_mappings",
+      "path": "ports/chromium/sandbox_profiles.json",
+      "old": "40250f7b874649c976404c9e15235cb2a0f304c88640e1ca36ac0d28c0303312",
+      "new": "084ece8c6cb7a54b34726a34706fbd57e7006848de962b45b62343473c8d889f"
+    },
+    {
+      "binding": "budget.physical_commit_and_metadata",
+      "path": "ports/chromium/sandbox_profiles.json",
+      "old": "40250f7b874649c976404c9e15235cb2a0f304c88640e1ca36ac0d28c0303312",
+      "new": "084ece8c6cb7a54b34726a34706fbd57e7006848de962b45b62343473c8d889f"
+    },
+    {
+      "binding": "build.runtime_closure",
+      "path": "ports/chromium/upstream.lock.json",
+      "old": "7887e07dad5281d661bf2db8c5ededd56a3142844090da1dc4be28f49e5183c6",
+      "new": "2e85ba60a7bf2f39bc3a87015cf2abd3d7f4f90a41e8b55b379a792e90585556"
+    },
+    {
+      "binding": "platform.hal_profile",
+      "path": "ports/chromium/sandbox_profiles.json",
+      "old": "40250f7b874649c976404c9e15235cb2a0f304c88640e1ca36ac0d28c0303312",
+      "new": "084ece8c6cb7a54b34726a34706fbd57e7006848de962b45b62343473c8d889f"
+    },
+    {
+      "binding": "v8.sandbox_security_profile",
+      "path": "ports/chromium/sandbox_profiles.json",
+      "old": "40250f7b874649c976404c9e15235cb2a0f304c88640e1ca36ac0d28c0303312",
+      "new": "084ece8c6cb7a54b34726a34706fbd57e7006848de962b45b62343473c8d889f"
+    },
+    {
+      "binding": "v8.sandbox_security_profile",
+      "path": "ports/chromium/upstream.lock.json",
+      "old": "7887e07dad5281d661bf2db8c5ededd56a3142844090da1dc4be28f49e5183c6",
+      "new": "2e85ba60a7bf2f39bc3a87015cf2abd3d7f4f90a41e8b55b379a792e90585556"
+    },
+    {
+      "binding": "features.wasm_scope",
+      "path": "ports/chromium/upstream.lock.json",
+      "old": "7887e07dad5281d661bf2db8c5ededd56a3142844090da1dc4be28f49e5183c6",
+      "new": "2e85ba60a7bf2f39bc3a87015cf2abd3d7f4f90a41e8b55b379a792e90585556"
+    },
+    {
+      "binding": "graphics.backend_and_surface",
+      "path": "ports/chromium/upstream.lock.json",
+      "old": "7887e07dad5281d661bf2db8c5ededd56a3142844090da1dc4be28f49e5183c6",
+      "new": "2e85ba60a7bf2f39bc3a87015cf2abd3d7f4f90a41e8b55b379a792e90585556"
+    },
+    {
+      "binding": "budget.processes_and_threads",
+      "path": "ports/chromium/sandbox_profiles.json",
+      "old": "40250f7b874649c976404c9e15235cb2a0f304c88640e1ca36ac0d28c0303312",
+      "new": "084ece8c6cb7a54b34726a34706fbd57e7006848de962b45b62343473c8d889f"
+    }
+  ],
+  "source_rebindings_history_changed": false,
+  "scope": "Exact reviewed source binding only; no candidate/profile/quota/gate changes."
+}

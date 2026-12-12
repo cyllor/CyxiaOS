@@ -1,0 +1,9 @@
+{
+  "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+  "mutation": "late_setup_sample",
+  "selected": "cpu3_actual_phase_samples_and_return_paths",
+  "returncode": 101,
+  "source_sha256": "759a98d8f099c11d8e8aada6b078fddb2edfd8cf21fbe90aa8f70eec18beb233",
+  "binary_sha256": "6708d7f2e1c1336383f7f63a2a77b7ab09c44386483d596cd454f75ab440c610",
+  "binary_size": 7177608
+}

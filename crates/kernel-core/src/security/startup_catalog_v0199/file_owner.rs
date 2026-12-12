@@ -169,6 +169,65 @@ pub struct FileClientGrant {
 }
 
 impl FileClientGrant {
+    /// A separate signature domain and wire identity for the CPU2 Linux SDK
+    /// runtime. The service still executes on CPU3; the signed client is
+    /// explicitly CPU2/AArch64 and receives only ordinary-file READ authority.
+    /// This is never accepted by the older ABI3 `verify` entry point.
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    pub fn verify_dynamic_sdk(
+        catalog: &PinnedStartupCatalog<'_>,
+        policy: &VerifiedOfflineConfig<'_>,
+        bootstrap: [u8; 32],
+        owner: [u8; 32],
+        wire: &[u8; CLIENT_BYTES],
+        signature: &[u8; 64],
+    ) -> Result<Self, Error> {
+        const DOMAIN: &[u8] = b"CYX/DYNAMIC-SDK-FILE-CLIENT/v1";
+        if policy.wire() != catalog.offline_config {
+            return Err(Error::Conflict);
+        }
+        let word = |offset| u64::from_le_bytes(wire[offset..offset + 8].try_into().unwrap());
+        let grant = Self {
+            fs_uuid: wire[8..24].try_into().unwrap(),
+            inode: u32::from_le_bytes(wire[24..28].try_into().unwrap()),
+            inode_generation: word(32),
+            acl_generation: word(40),
+            principal: Principal {
+                id: word(48),
+                generation: word(56),
+            },
+            writable: false,
+            directory: false,
+            creation: None,
+        };
+        if wire[..8] != *b"CYXFCL04"
+            || wire[29] != 2
+            || wire[30..32] != cyxia_contracts::ImageAbi::Aarch64.machine().to_le_bytes()
+            || grant.fs_uuid != policy.header().fs_uuid
+            || grant.inode == 0
+            || grant.inode >= BUSINESS_INODES
+            || grant.inode_generation == 0
+            || grant.acl_generation == 0
+            || policy.principals().get(usize::from(wire[28])) != Some(&grant.principal)
+            || bootstrap == [0; 32]
+            || owner == [0; 32]
+        {
+            return Err(Error::Invalid);
+        }
+        let mut message = [0; DOMAIN.len() + 96 + CLIENT_BYTES];
+        let (domain, rest) = message.split_at_mut(DOMAIN.len());
+        let (config, rest) = rest.split_at_mut(32);
+        let (client_image, rest) = rest.split_at_mut(32);
+        let (owner_image, grant_bytes) = rest.split_at_mut(32);
+        domain.copy_from_slice(DOMAIN);
+        config.copy_from_slice(&policy.digest());
+        client_image.copy_from_slice(&bootstrap);
+        owner_image.copy_from_slice(&owner);
+        grant_bytes.copy_from_slice(wire);
+        verify_startup_signature(catalog.boot_public_key, signature, &message)?;
+        Ok(grant)
+    }
+
     pub fn verify(
         catalog: &PinnedStartupCatalog<'_>,
         policy: &VerifiedOfflineConfig<'_>,
@@ -234,6 +293,173 @@ impl FileClientGrant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    mod dynamic_sdk {
+        use super::super::super::linux_process_tests::with_catalog;
+        use super::*;
+        use ed25519_dalek::{Signer, SigningKey};
+
+        const DOMAIN: &[u8] = b"CYX/DYNAMIC-SDK-FILE-CLIENT/v1";
+        const BOOTSTRAP: [u8; 32] = [21; 32];
+        const OWNER: [u8; 32] = [26; 32];
+
+        fn wire(policy: &VerifiedOfflineConfig<'_>) -> [u8; CLIENT_BYTES] {
+            let mut wire = [0; CLIENT_BYTES];
+            wire[..8].copy_from_slice(b"CYXFCL04");
+            wire[8..24].copy_from_slice(&policy.header().fs_uuid);
+            wire[24..28].copy_from_slice(&1_u32.to_le_bytes());
+            wire[28] = 0;
+            wire[29] = 2;
+            wire[30..32]
+                .copy_from_slice(&cyxia_contracts::ImageAbi::Aarch64.machine().to_le_bytes());
+            for (out, value) in wire[32..].chunks_exact_mut(8).zip([5_u64, 7, 1, 1]) {
+                out.copy_from_slice(&value.to_le_bytes());
+            }
+            wire
+        }
+
+        fn sign(
+            signer: &SigningKey,
+            policy: &VerifiedOfflineConfig<'_>,
+            domain: &[u8],
+            wire: &[u8; CLIENT_BYTES],
+        ) -> [u8; 64] {
+            signer
+                .sign(&[domain, &policy.digest(), &BOOTSTRAP, &OWNER, wire].concat())
+                .to_bytes()
+        }
+
+        #[test]
+        fn cpu2_readonly_grant_requires_its_own_signature_and_exact_identities() {
+            with_catalog(|catalog, policy, signer| {
+                let raw = wire(policy);
+                let signed = sign(signer, policy, DOMAIN, &raw);
+                let grant = FileClientGrant::verify_dynamic_sdk(
+                    catalog, policy, BOOTSTRAP, OWNER, &raw, &signed,
+                )
+                .unwrap();
+                assert_eq!(
+                    (grant.inode, grant.inode_generation, grant.acl_generation),
+                    (1, 5, 7)
+                );
+                assert!(!grant.writable && !grant.directory && grant.creation.is_none());
+                for (bootstrap, owner) in [([22; 32], OWNER), (BOOTSTRAP, [27; 32])] {
+                    assert_eq!(
+                        FileClientGrant::verify_dynamic_sdk(
+                            catalog, policy, bootstrap, owner, &raw, &signed
+                        ),
+                        Err(Error::Unauthorized)
+                    );
+                }
+                for offset in 0..64 {
+                    let mut bad = signed;
+                    bad[offset] ^= 1;
+                    assert_eq!(
+                        FileClientGrant::verify_dynamic_sdk(
+                            catalog, policy, BOOTSTRAP, OWNER, &raw, &bad
+                        ),
+                        Err(Error::Unauthorized)
+                    );
+                }
+                let old_domain = sign(signer, policy, CLIENT_DOMAIN, &raw);
+                assert_eq!(
+                    FileClientGrant::verify_dynamic_sdk(
+                        catalog,
+                        policy,
+                        BOOTSTRAP,
+                        OWNER,
+                        &raw,
+                        &old_domain
+                    ),
+                    Err(Error::Unauthorized)
+                );
+            });
+        }
+
+        #[test]
+        fn cpu2_and_abi3_grants_are_not_interchangeable() {
+            with_catalog(|catalog, policy, signer| {
+                let raw = wire(policy);
+                let signed = sign(signer, policy, DOMAIN, &raw);
+                assert_eq!(
+                    FileClientGrant::verify(catalog, policy, BOOTSTRAP, OWNER, &raw, &signed),
+                    Err(Error::Invalid)
+                );
+                let mut old = raw;
+                old[..8].copy_from_slice(b"CYXFCL01");
+                old[29] = 3;
+                old[30..32].copy_from_slice(&ABI_VERSION.to_le_bytes());
+                let old_signed = sign(signer, policy, CLIENT_DOMAIN, &old);
+                assert!(
+                    FileClientGrant::verify(catalog, policy, BOOTSTRAP, OWNER, &old, &old_signed)
+                        .is_ok()
+                );
+                assert_eq!(
+                    FileClientGrant::verify_dynamic_sdk(
+                        catalog,
+                        policy,
+                        BOOTSTRAP,
+                        OWNER,
+                        &old,
+                        &old_signed
+                    ),
+                    Err(Error::Invalid)
+                );
+            });
+        }
+
+        #[test]
+        fn signed_cpu_architecture_generations_acl_and_principal_cannot_drift() {
+            with_catalog(|catalog, policy, signer| {
+                let raw = wire(policy);
+                let signed = sign(signer, policy, DOMAIN, &raw);
+                for offset in [0, 8, 24, 28, 29, 30, 32, 40, 48, 56] {
+                    let mut changed = raw;
+                    changed[offset] ^= 1;
+                    assert!(
+                        FileClientGrant::verify_dynamic_sdk(
+                            catalog, policy, BOOTSTRAP, OWNER, &changed, &signed
+                        )
+                        .is_err(),
+                        "wire byte {offset}"
+                    );
+                }
+                for offset in [32, 40] {
+                    let mut zero_generation = raw;
+                    zero_generation[offset..offset + 8].fill(0);
+                    let signed = sign(signer, policy, DOMAIN, &zero_generation);
+                    assert_eq!(
+                        FileClientGrant::verify_dynamic_sdk(
+                            catalog,
+                            policy,
+                            BOOTSTRAP,
+                            OWNER,
+                            &zero_generation,
+                            &signed
+                        ),
+                        Err(Error::Invalid)
+                    );
+                }
+                let other_wire = [0; 1];
+                let other_catalog = PinnedStartupCatalog {
+                    offline_config: &other_wire,
+                    ..*catalog
+                };
+                assert_eq!(
+                    FileClientGrant::verify_dynamic_sdk(
+                        &other_catalog,
+                        policy,
+                        BOOTSTRAP,
+                        OWNER,
+                        &raw,
+                        &signed
+                    ),
+                    Err(Error::Conflict)
+                );
+            });
+        }
+    }
 
     #[test]
     fn object_creation_list_binds_every_group_and_type_to_the_rule() {

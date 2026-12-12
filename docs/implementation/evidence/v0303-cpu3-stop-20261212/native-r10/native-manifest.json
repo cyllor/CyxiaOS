@@ -1,0 +1,400 @@
+{
+  "schema_version": 1,
+  "kind": "NATIVE_R10_FAILED_CAPTURE_ARCHIVE",
+  "runtime_pass": false,
+  "production_acceptance": false,
+  "source_commit": "8ea223ae9d74915aadf060a701a6c7b156a19afc",
+  "source_tree": "6e903dc143ad0f72eafba391e81f6716cfa896ab",
+  "source_manifest_sha256": "32ae96b845713df379134f55f79c21da13b25778da4802b36e0982f35f04c7ea",
+  "original_trial_directory": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial",
+  "standard_timeout_seconds": 120,
+  "observed_status": "FAIL",
+  "observed_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+  "terminal_failure": {
+    "marker": "SECURE_DEGRADED",
+    "phase": "before_linux_retirement",
+    "validated_uart_frame": true
+  },
+  "extended_diagnostic": {
+    "status": "NOT_RUN",
+    "eligible": false,
+    "reason": "The standard run contains a terminal SECURE_DEGRADED failure; it is not a clean capture timeout."
+  },
+  "excluded_kernel": {
+    "original_relative_path": "kernel.elf",
+    "bytes": 3065696,
+    "sha256": "33d16d70f99604a2c13d7f2e6d9f3d35702034d063dfba4dcb9dde79ebc71872",
+    "included": false
+  },
+  "files": [
+    {
+      "original_relative_path": "c-probe/probe-receipt.json",
+      "original_bytes": 7086,
+      "original_sha256": "8140edf86b4d02f8b584364776684f204e7b2c3a421c87b01248046b69a15840",
+      "stored_relative_path": "c-probe/probe-receipt.json.gz",
+      "stored_bytes": 1875,
+      "stored_sha256": "7ea080117966ecf6d84caac6e32e1cdc6ffba5e8a3742a79df97af87423f7297",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "c-probe/sdk-probe.c",
+      "original_bytes": 196,
+      "original_sha256": "450cae6c208d70129946c5e64ad341f601a662cd4086b0860ab4e8313d4b05e8",
+      "stored_relative_path": "c-probe/sdk-probe.c.gz",
+      "stored_bytes": 169,
+      "stored_sha256": "1bc211a388b5378238d635962f110c656d309e89e3ab1461faff33ecae1c9a67",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/diagnostic.bin",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_relative_path": "guest/diagnostic.bin",
+      "stored_bytes": 72,
+      "stored_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/failure-block-budget-observation.bin",
+      "original_bytes": 256,
+      "original_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "stored_relative_path": "guest/failure-block-budget-observation.bin",
+      "stored_bytes": 256,
+      "stored_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/failure-cpu-3-registers.txt",
+      "original_bytes": 764,
+      "original_sha256": "4ee51f99c46ab92a9f0ecfa32d7aeff364baf56d5f61c41b1f6a74f2e6f944a0",
+      "stored_relative_path": "guest/failure-cpu-3-registers.txt.gz",
+      "stored_bytes": 271,
+      "stored_sha256": "df2aec77e573f063a725afc7bd73754fb995f9bb2a35a106a1b876d87a4775f7",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/failure-cpu0-budget-trace.bin",
+      "original_bytes": 266240,
+      "original_sha256": "13ba8d44a453675557c647b46dfcdebb49d01325b08c894660a76c606300c71d",
+      "stored_relative_path": "guest/failure-cpu0-budget-trace.bin",
+      "stored_bytes": 266240,
+      "stored_sha256": "13ba8d44a453675557c647b46dfcdebb49d01325b08c894660a76c606300c71d",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/failure-irq-timing.bin",
+      "original_bytes": 1536,
+      "original_sha256": "6bb987a96ca885206009dfd6165f79c382a5d4039e5d408bac941a2ce3741405",
+      "stored_relative_path": "guest/failure-irq-timing.bin",
+      "stored_bytes": 1536,
+      "stored_sha256": "6bb987a96ca885206009dfd6165f79c382a5d4039e5d408bac941a2ce3741405",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/failure-startup-wait-trace.bin",
+      "original_bytes": 424,
+      "original_sha256": "240446b07c901a87b23556a532458c991afed223695e71bba4786a6a8f59709e",
+      "stored_relative_path": "guest/failure-startup-wait-trace.bin",
+      "stored_bytes": 424,
+      "stored_sha256": "240446b07c901a87b23556a532458c991afed223695e71bba4786a6a8f59709e",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-business-retired.bin",
+      "original_bytes": 8,
+      "original_sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+      "stored_relative_path": "guest/native-business-retired.bin",
+      "stored_bytes": 8,
+      "stored_sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-dynamic-file-custody.bin",
+      "original_bytes": 128,
+      "original_sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+      "stored_relative_path": "guest/native-dynamic-file-custody.bin",
+      "stored_bytes": 128,
+      "stored_sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-dynamic-sdk.bin",
+      "original_bytes": 768,
+      "original_sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+      "stored_relative_path": "guest/native-dynamic-sdk.bin",
+      "stored_bytes": 768,
+      "stored_sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-dynamic-worker-observation.bin",
+      "original_bytes": 128,
+      "original_sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+      "stored_relative_path": "guest/native-dynamic-worker-observation.bin",
+      "stored_bytes": 128,
+      "stored_sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-file-owner-budget.bin",
+      "original_bytes": 9280,
+      "original_sha256": "61188447d78f993ff3d9ff57be537445c00a8509ef9a02e4d710f3bb653821f3",
+      "stored_relative_path": "guest/native-file-owner-budget.bin",
+      "stored_bytes": 9280,
+      "stored_sha256": "61188447d78f993ff3d9ff57be537445c00a8509ef9a02e4d710f3bb653821f3",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-file-owner-evidence.bin",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_relative_path": "guest/native-file-owner-evidence.bin",
+      "stored_bytes": 72,
+      "stored_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-file-owner-windows.bin",
+      "original_bytes": 2440,
+      "original_sha256": "e3341c3186e13ce5b81511d3aa442c73c704a38f108b73cb41e1ae3490ceb346",
+      "stored_relative_path": "guest/native-file-owner-windows.bin",
+      "stored_bytes": 2440,
+      "stored_sha256": "e3341c3186e13ce5b81511d3aa442c73c704a38f108b73cb41e1ae3490ceb346",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-file-read-custody.bin",
+      "original_bytes": 32,
+      "original_sha256": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925",
+      "stored_relative_path": "guest/native-file-read-custody.bin",
+      "stored_bytes": 32,
+      "stored_sha256": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-file-worker-observation.bin",
+      "original_bytes": 256,
+      "original_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "stored_relative_path": "guest/native-file-worker-observation.bin",
+      "stored_bytes": 256,
+      "stored_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-resident-fence-observation.bin",
+      "original_bytes": 80,
+      "original_sha256": "c639563064ac94b029afef046c09c76b722ca98207661bc7109e2e728f5a06fc",
+      "stored_relative_path": "guest/native-resident-fence-observation.bin",
+      "stored_bytes": 80,
+      "stored_sha256": "c639563064ac94b029afef046c09c76b722ca98207661bc7109e2e728f5a06fc",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/native-unmap-preflight-observation.bin",
+      "original_bytes": 320,
+      "original_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "stored_relative_path": "guest/native-unmap-preflight-observation.bin",
+      "stored_bytes": 320,
+      "stored_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/qmp.jsonl",
+      "original_bytes": 40868,
+      "original_sha256": "92282196c6bdd5d360b641a9ec96a247bfced00ba6ace785e888281847cecf42",
+      "stored_relative_path": "guest/qmp.jsonl.gz",
+      "stored_bytes": 2802,
+      "stored_sha256": "9040b9b4bb0900711a669fb28c370f18239bfc7fe3a77b3f2d5c5b5f54f6313c",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/report-latest.bin",
+      "original_bytes": 96,
+      "original_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+      "stored_relative_path": "guest/report-latest.bin",
+      "stored_bytes": 96,
+      "stored_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/report.bin",
+      "original_bytes": 96,
+      "original_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+      "stored_relative_path": "guest/report.bin",
+      "stored_bytes": 96,
+      "stored_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/run.json",
+      "original_bytes": 32078,
+      "original_sha256": "51d7373dd630d2426fd88d53e8bbf829a87b1398d3e36b1e8625287c690f4e30",
+      "stored_relative_path": "guest/run.json.gz",
+      "stored_bytes": 8285,
+      "stored_sha256": "ba30d14ea91b1de96a11a52e28687535ad878176675859eb8f90008ffd13683c",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/serial.bin",
+      "original_bytes": 1075,
+      "original_sha256": "b001007d6a9cac4e86a828bec7195039580ea842db703f75997cd7152ba4ab96",
+      "stored_relative_path": "guest/serial.bin",
+      "stored_bytes": 1075,
+      "stored_sha256": "b001007d6a9cac4e86a828bec7195039580ea842db703f75997cd7152ba4ab96",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/serial.txt",
+      "original_bytes": 670,
+      "original_sha256": "cf01f848dd05c6106de053e8b46fc918daef6deeac1a3ebae2c6dc4785b03398",
+      "stored_relative_path": "guest/serial.txt.gz",
+      "stored_bytes": 389,
+      "stored_sha256": "34e83c76c478161191caf9c784a3296e147f9cef28cd01793b42c78240fbffd9",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/terminal-cpu-0.bin",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_relative_path": "guest/terminal-cpu-0.bin",
+      "stored_bytes": 56,
+      "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/terminal-cpu-1.bin",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_relative_path": "guest/terminal-cpu-1.bin",
+      "stored_bytes": 56,
+      "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/terminal-cpu-2.bin",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_relative_path": "guest/terminal-cpu-2.bin",
+      "stored_bytes": 56,
+      "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/terminal-cpu-3.bin",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_relative_path": "guest/terminal-cpu-3.bin",
+      "stored_bytes": 56,
+      "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/terminal-stop.bin",
+      "original_bytes": 4096,
+      "original_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9",
+      "stored_relative_path": "guest/terminal-stop.bin",
+      "stored_bytes": 4096,
+      "stored_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "guest/unmap-diagnostic.bin",
+      "original_bytes": 320,
+      "original_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "stored_relative_path": "guest/unmap-diagnostic.bin",
+      "stored_bytes": 320,
+      "stored_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "storage_encoding": "raw",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "qemu-applied.patch",
+      "original_bytes": 8312,
+      "original_sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb",
+      "stored_relative_path": "qemu-applied.patch.gz",
+      "stored_bytes": 2976,
+      "stored_sha256": "c7ad2469c211393095f6641aee8b5cff506ff617d3d8bbc124d52d260b9354e5",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "qemu-source.json",
+      "original_bytes": 1072,
+      "original_sha256": "f3329c66ea192c8913b7c4c111de5ed6d80701ae0b536a2eb5a6eff0dd91c9c1",
+      "stored_relative_path": "qemu-source.json.gz",
+      "stored_bytes": 632,
+      "stored_sha256": "49add9533982f0071aa8ffd074b8e514bb4c4758078027c32b93d39a2f0f9272",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "signed-build.jsonl",
+      "original_bytes": 34173,
+      "original_sha256": "f7335ebd35190e21b9ed4738df1109e13d4fe2c3868afa0633a52a95fcb52222",
+      "stored_relative_path": "signed-build.jsonl.gz",
+      "stored_bytes": 2864,
+      "stored_sha256": "258ad45a0833905bdfbf018352336c68ddfec419f2bb79c831c93a41bd9bd3a6",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "source-inputs.json",
+      "original_bytes": 393071,
+      "original_sha256": "32ae96b845713df379134f55f79c21da13b25778da4802b36e0982f35f04c7ea",
+      "stored_relative_path": "source-inputs.json.gz",
+      "stored_bytes": 159517,
+      "stored_sha256": "cb3fc9a1a4531e6dc2e7666d467b8dce520014e5f140e0da00e2813637bb748a",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    },
+    {
+      "original_relative_path": "summary.json",
+      "original_bytes": 30194,
+      "original_sha256": "9c22f88cb705e27753df83c9e9f20325dd252f4b9025262a31f991146f9b5bab",
+      "stored_relative_path": "summary.json.gz",
+      "stored_bytes": 7866,
+      "stored_sha256": "e867811aa7967d00ee20154c647493041575bc6e51ab5ba982fc934ac4419297",
+      "storage_encoding": "gzip-mtime-0",
+      "roundtrip_verified": true
+    }
+  ],
+  "verification": {
+    "file_count": 36,
+    "original_bytes": 836431,
+    "stored_payload_bytes": 475593,
+    "all_original_hashes_verified": true,
+    "all_stored_hashes_verified": true,
+    "all_roundtrips_verified": true,
+    "gzip_mtime": 0
+  }
+}

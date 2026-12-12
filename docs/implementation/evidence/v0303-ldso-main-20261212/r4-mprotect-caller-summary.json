@@ -1,0 +1,305 @@
+{
+  "schema_version": 1,
+  "kind": "R4_MPROTECT_FAILURE_AND_PENDING_CALLER_REVIEW",
+  "review_result": "NO_PRODUCTION_CALLER_BLOCKER_FOUND_FOR_PROPOSED_INITIAL_PENDING",
+  "baseline_commit": "9e0824d4fff38f6d9b1e9da6301a756901fb37e6",
+  "baseline_tree": "cf18df0b43812c7c9558fe82c1561fa5a24efbe4",
+  "review_mode": "read_only_source_and_existing_native_capture",
+  "tests_run": false,
+  "guest_run": false,
+  "production_or_test_files_modified_by_reviewer": false,
+  "native_sample": {
+    "artifact_run_status": "FAIL",
+    "diagnostic_only": true,
+    "standard_timeout_seconds": 120,
+    "raw_diagnostic_u64": [
+      2,
+      1,
+      2000000,
+      2786089,
+      164438365216,
+      2,
+      7036,
+      2784414,
+      1
+    ],
+    "diagnostic": {
+      "vm_stage": 2,
+      "vm_result": 1,
+      "reserved_ns": 2000000,
+      "actual_ns": 2786089,
+      "finished_ns": 164438365216,
+      "settled": 2,
+      "setup_ns": 7036,
+      "before_settle_ns": 2784414,
+      "continued": 1
+    },
+    "last_process_report": {
+      "magic": 4853007158256747313,
+      "version": 1,
+      "state": 4,
+      "task_id": 258,
+      "generation": 1,
+      "syscalls": 3,
+      "faults": 2,
+      "pending_resumes": 9,
+      "exit_code": 125,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "request_id": 8
+    },
+    "worker_first_fault": {
+      "authoritative": false,
+      "recorded": true,
+      "state": 2,
+      "magic": 4853007205483565873,
+      "version": 1,
+      "origin": 5,
+      "raw_error": 5,
+      "expected_epoch": 1,
+      "observed_epoch": 1,
+      "operation_now_ns": 164438365216,
+      "retiring_thread_id": 258,
+      "retiring_thread_generation": 1,
+      "failed_dispatch_sequence": 1552204,
+      "scheduler_active_mask": 8,
+      "scheduler_last_now_ns": 164438365216,
+      "scheduler_quarantine_mask": 6,
+      "scheduler_recovery_generation_floor": 0,
+      "layout_healthy_mask": 15,
+      "state_name": "frozen",
+      "origin_name": "settlement_failed",
+      "raw_error_name": "Budget",
+      "scheduler_fields_observed": true,
+      "interpretation": "FIRST_CPU2_WORKER_RETIREMENT_OBSERVATION_NOT_A_VERDICT"
+    },
+    "dynamic_observation": {
+      "magic": 4853007123946425137,
+      "version": 1,
+      "phase": 2,
+      "first_pc": 137472619136,
+      "loader_entry": 137472619136,
+      "app_entry": 137455798272,
+      "bundle_generation": 1,
+      "verified_mask": 7,
+      "file_read_mask": 7,
+      "mapped_mask": 7,
+      "read_calls": 7408,
+      "map_calls": 468,
+      "stdout_len": 0,
+      "stderr_len": 0,
+      "exit_code": 0,
+      "live_fds": 4,
+      "live_leases": 6,
+      "live_vm_pages": 0,
+      "reservations": 3,
+      "pending": 0,
+      "stdout_overflow": 0,
+      "failure_stage": 0,
+      "errno": 0,
+      "last_syscall": 226,
+      "stdout_hex": "",
+      "stderr_hex": "",
+      "last_args": [
+        137490972672,
+        69632,
+        0,
+        137491111952,
+        137491177488,
+        0
+      ],
+      "last_result": 137489285120
+    },
+    "unmap_diagnostic": {
+      "recorded": true,
+      "authoritative": false,
+      "selection": "FIRST_LINUX_MUNMAP_MAX_CPU_RETURNED_TURN",
+      "static_bytes": 320,
+      "magic": 4853007196877574193,
+      "version": 1,
+      "request_id": 7,
+      "fence": 1,
+      "owner_id": 258,
+      "owner_generation": 1,
+      "frame_owner_slot": 8192,
+      "frame_owner_generation": 1,
+      "root_pa": 1081913344,
+      "asid": 178,
+      "asid_generation": 1,
+      "executing_cpu": 2,
+      "executing_cpu_generation": 1,
+      "context_matches_owner": 1,
+      "seen_mask": 4,
+      "pending_mask_before": 0,
+      "target_generation_0": 0,
+      "target_generation_1": 0,
+      "target_generation_2": 1,
+      "target_generation_3": 0,
+      "first_page": 0,
+      "end_page": 16,
+      "data_retired_at_entry": 0,
+      "observed_turns": 2,
+      "last_phase": 6,
+      "completed_data_pages": 0,
+      "pending_mask_after": 0,
+      "data_retired_at_exit": 1,
+      "start_cpu_ticks": 2189239268,
+      "ack_ns": 16360,
+      "verify_ns": 37899,
+      "data_ns": 46126,
+      "prune_ns": 161158,
+      "backing_ns": 172106,
+      "finalize_ns": 210581,
+      "exit_ns": 213581,
+      "return_state": 2,
+      "counter_regressed": 0,
+      "selected_turn": 2,
+      "remaining_pages": 0,
+      "last_phase_name": "finalize",
+      "return_state_name": "completed",
+      "matches_process_owner": true,
+      "matches_latest_vm_request": false
+    }
+  },
+  "completion_interpretation": {
+    "native_vm_return": "Outcome::Complete(0) for latest mprotect request 8",
+    "proof": "runtime_syscall resets diagnostic to 0x100/226 before Process capture; Process resume then encodes Complete as stage2/result1",
+    "ldso_observed_return_proven": false,
+    "same_dispatch_el0_entry": false,
+    "entering_accepted_or_pending_protect_phase_in_raw": false,
+    "protect_only_cpu_cost_measured": false,
+    "whole_resume_path_before_settle_ns": 2777378,
+    "post_before_settle_ns": 1675,
+    "remaining_hypotheses": [
+      "fresh protect_owned preflight + begin + inline advance in one resume",
+      "final advance of already pending protect"
+    ]
+  },
+  "fixed_gap_reconstruction": {
+    "basis": "fixed signed libc ELF and production Work::Map/runtime_publish_page path; not a per-PTE raw observation",
+    "libc_base": 137489285120,
+    "file_bytes": 1716616,
+    "file_page_end_offset": 1720320,
+    "window_bytes": 1830912,
+    "mprotect_address": 137490972672,
+    "mprotect_length": 69632,
+    "virtual_pages": 17,
+    "initial_file_mapped_pages_in_gap": 8,
+    "initial_beyond_eof_none_pages_in_gap": 9,
+    "initial_file_page_offset_range": [
+      1687552,
+      1720320
+    ],
+    "beyond_eof_gap_offset_range": [
+      1720320,
+      1757184
+    ],
+    "alignment_slack_unmap_offset_range_inferred": [
+      1830912,
+      1896448
+    ],
+    "alignment_unmap_disjoint": true,
+    "unmap_absolute_va_in_observer": false
+  },
+  "candidate": {
+    "change": "After successful begin_protect_batch with pending_protect, return Err(Again) instead of inline advance_protect",
+    "count_zero_no_pending_still_completes": true,
+    "advance_and_retire_unchanged": true,
+    "budget_change": false,
+    "abi_permission_deadline_contract_change": false,
+    "native_per_segment_cpu_fit_proven": false
+  },
+  "caller_review": [
+    {
+      "caller": "linux_vm_inner::Mprotect",
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",
+      "behavior": "Err(Again) with pending_protect -> Outcome::Pending; next exact ID/call resumes advance_protect",
+      "new_pending_preserved": true
+    },
+    {
+      "caller": "Process::resume",
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
+      "behavior": "Pending sets accepted=true and Blocked; retains original binding/root/id/call/context; Complete alone restores context",
+      "new_pending_preserved": true
+    },
+    {
+      "caller": "dynamic_work::Work::Vm -> dynamic_resume",
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+      "behavior": "Pending/Again -> None/Blocked; original Work and saved Context remain; no brk/reply state update before Complete",
+      "new_pending_preserved": true,
+      "current_constructors": [
+        "brk grow mmap",
+        "brk shrink munmap",
+        "library alignment placeholder mmap"
+      ]
+    },
+    {
+      "caller": "runtime_prepare_replace -> dynamic_work::Work::Map",
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/runtime_image.rs",
+      "consumer_path": "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+      "behavior": "Outcome passed through; Pending/Again returns before prepared=true/cursor advancement/publication; original request retained",
+      "new_pending_preserved": true
+    },
+    {
+      "caller": "owner_memory -> owner_accept_message/resume_native_owner",
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
+      "behavior": "Pending/Again -> Ok(true), keeps endpoint Pending message/context/vm_key/identity; accepted resume reuses original vm_key",
+      "new_pending_preserved": true
+    },
+    {
+      "caller": "linux_vm parallel wrapper",
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",
+      "behavior": "Pending/Again returned without mutation_resume or clearing pending_vm_stop",
+      "new_pending_preserved": true,
+      "enabled_in_this_native_profile": false
+    },
+    {
+      "caller": "try_retire_inner",
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+      "behavior": "Existing direct advance_protect drain unchanged; no expired user deadline inserted",
+      "new_pending_preserved": true
+    },
+    {
+      "caller": "native_syscall ABI3",
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+      "behavior": "ReserveVm/MapOwned/Unmap do not call protect_owned or Linux mprotect; unaffected",
+      "new_pending_preserved": null
+    },
+    {
+      "caller": "ports NativeJitOwner::Memory / Call",
+      "path": "ports/chromium/native/native_owner.cc",
+      "behavior": "Native Pending stays inside blocked ioctl until kernel completion; no new user errno or altered reply protocol",
+      "new_pending_preserved": true
+    }
+  ],
+  "wake_review": {
+    "linux_pending": "Group::wake -> wake_retained",
+    "native_owner_pending": "Group::wake -> wake_retained per actor",
+    "dynamic_vm_or_unprepared_map": "dynamic_wake_ready returns true without FILE-wait readiness",
+    "permanent_sleep_introduced_by_new_pending_found": false
+  },
+  "regression_boundaries": [
+    "17 VA-page gap with 8 mapped plus 9 None; first accepted batch Pending, final full-gap None",
+    "count-zero/no-mapping stays Complete",
+    "retain exact key/call/fence/pins/tickets/context and block EL0 until Complete",
+    "correct actual CPU generation ACK; wrong/stale ACK cannot complete",
+    "make admission refusal/epoch close retains existing fail-closed semantics",
+    "replay and retirement drain with no duplicate publications/releases",
+    "migrate host fixtures immediate-Complete/fixed-turn setup without weakening final assertions"
+  ],
+  "acceptance": {
+    "main_stdout_exit_lifecycle_pass": false,
+    "outer_native_vm_retirement_observed": true,
+    "dynamic_file_custody_cleanup_complete": false,
+    "next_native_validation_required_under_same_budget": true
+  },
+  "source_review_delta": {
+    "only_expected_candidate_diff": true,
+    "reviewer_modified_production_source": false,
+    "changed_repository_paths": [
+      "kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs"
+    ],
+    "unchanged_reviewed_source_files": 11,
+    "diff_sha256": "649708a3a5290d2115875aea57227f62ce5a3cc79149f43ef1b18d343c0f9cba"
+  }
+}

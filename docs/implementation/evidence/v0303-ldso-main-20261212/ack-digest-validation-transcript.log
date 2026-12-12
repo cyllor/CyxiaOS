@@ -1,0 +1,79 @@
+Recorded stdout/stderr from the completed tool invocation. No rerun.
+Command: python3 -m unittest tests.host.test_file_execution_lease tests.host.test_file_execution_open tests.host.test_file_execution_cache -v
+CARGO_HOME=/workspace/scratch/a7aee6c706d9/toolchain/cargo
+CARGO=/workspace/scratch/a7aee6c706d9/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo
+RUSTC=/workspace/scratch/a7aee6c706d9/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc
+Working directory: /workspace/scratch/a31a9061ea46/worktrees/lease-digest
+Exit code: 0
+
+test_actual_owner_lease_lifecycle (tests.host.test_file_execution_lease.FileExecutionLeaseTests.test_actual_owner_lease_lifecycle) ... ok
+test_digest_negative_control (tests.host.test_file_execution_lease.FileExecutionLeaseTests.test_digest_negative_control) ... ok
+test_eager_ack_digest_cost_negative_control (tests.host.test_file_execution_lease.FileExecutionLeaseTests.test_eager_ack_digest_cost_negative_control) ... ok
+test_pending_retirement_negative_control (tests.host.test_file_execution_lease.FileExecutionLeaseTests.test_pending_retirement_negative_control) ... ok
+test_uncollected_open_negative_control (tests.host.test_file_execution_lease.FileExecutionLeaseTests.test_uncollected_open_negative_control) ... ok
+test_actual_open_ack_and_next_read (tests.host.test_file_execution_open.FileExecutionOpenTests.test_actual_open_ack_and_next_read) ... ok
+test_real_cache_and_bridge_continuations (tests.host.test_file_execution_cache.FileExecutionCacheTests.test_real_cache_and_bridge_continuations) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 3.784s
+
+OK
+
+running 20 tests
+test production::owner::client::a_pending_read_or_verifier_cannot_be_reported_drained ... ok
+test production::owner::client::all_bytes_are_required_before_execution ... ok
+test production::owner::client::cancel_pending_keeps_object_pinned_until_completion ... ok
+test production::owner::client::cleanup_never_consumes_the_callers_release_or_close_completion ... ok
+test production::owner::client::completed_read_is_discarded_only_after_ack_state_is_clear ... ok
+test production::owner::client::duplicate_and_new_verifier_share_the_same_ack_digest ... ok
+test production::owner::client::duplicate_read_ack_cannot_count_bytes_twice ... ok
+test production::owner::client::every_authority_and_file_identity_dimension_is_bound ... ok
+test production::owner::client::executable_reads_skip_digest_but_preserve_duplicate_ack_guard ... ok
+test production::owner::client::failed_cleanup_keeps_the_reference_and_error_visible ... ok
+test production::owner::client::fixed_metadata_budget_is_separate_and_bounded ... execution lease metadata: 1328 / 2048 bytes
+bridge static metadata: 795 bytes; combined new static metadata: 2123 bytes
+ok
+test production::owner::client::invalid_ranges_and_unbound_objects_fail_closed ... ok
+test production::owner::client::mappings_keep_custody_after_execution_is_closed ... ok
+test production::owner::client::nonsequential_and_unrelated_reads_do_not_verify_gaps ... ok
+test production::owner::client::oversized_or_empty_ack_never_advances_verification ... ok
+test production::owner::client::three_slots_are_bounded_and_reuse_does_not_resurrect_tokens ... ok
+test production::owner::client::uncollected_mapping_keeps_its_exact_reference_until_cleanup ... ok
+test production::owner::client::uncollected_open_is_transferred_to_real_cleanup ... ok
+test production::owner::client::verifier_and_duplicate_ack_digest_is_shared_across_entries ... ok
+test production::owner::client::wrong_content_never_mints_execution_and_keeps_pin ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+running 9 tests
+test owner::client::ack_admits_exactly_one_next_read_in_same_turn ... ok
+test owner::client::cancellation_during_ack_prevents_next_read_or_token ... ok
+test owner::client::final_ack_finishes_real_digest_in_same_turn ... ok
+test owner::client::incomplete_receipt_or_credit_never_admits_successor ... ok
+test owner::client::outstanding_work_defers_new_verifier ... ok
+test owner::client::pending_next_fetch_keeps_pin_without_forged_job ... ok
+test owner::client::sixteen_chunks_keep_sixteen_owner_lifecycles ... ok
+test owner::client::stale_caller_cannot_ack_existing_receipt ... ok
+test owner::client::wrong_digest_never_mints_execution_or_admits_next ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+running 16 tests
+test owner::client::cross_page_miss_preserves_its_already_cached_first_page ... ok
+test owner::client::cross_page_read_keeps_both_needed_pages_until_one_read_job ... ok
+test owner::client::eof_tail_is_bounded_and_uncached_tail_bytes_are_zero ... ok
+test owner::client::failed_version_check_never_installs_a_clean_page_or_read_job ... ok
+test owner::client::invalid_internal_page_spans_refuse_before_media_or_copyout ... ok
+test owner::client::ordinary_read_route_keeps_its_existing_range_fetch_behavior ... ok
+test owner::client::pending_fetch_has_no_cache_publication_or_owner_job ... ok
+test owner::client::pending_result_cannot_install_into_changed_epoch_acl_or_version ... ok
+test owner::client::second_page_error_publishes_neither_page_nor_owner_job ... ok
+test owner::client::second_page_rechecks_the_same_file_version_before_its_data_read ... ok
+test owner::client::second_page_unknown_retains_mailbox_pin_and_all_cleanup_paths ... ok
+test owner::client::sixteen_real_read_jobs_share_one_fetched_clean_page ... ok
+test owner::client::thirty_two_read_jobs_share_one_adjacent_page_turn ... ok
+test owner::client::trusted_cache_route_requires_readonly_manifest_and_current_frozen_binding ... ok
+test owner::client::two_slots_keep_recent_pages_and_replacement_returns_correct_bytes ... ok
+test owner::client::unknown_fetch_keeps_pin_and_pending_custody_without_cache_or_retry ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

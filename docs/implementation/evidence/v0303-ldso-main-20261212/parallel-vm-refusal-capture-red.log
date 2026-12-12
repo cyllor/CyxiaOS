@@ -1,0 +1,87 @@
+test_actual_wrapper_and_process_refusal_custody (tests.host.test_parallel_vm_refusal.ParallelVmRefusalTests.test_actual_wrapper_and_process_refusal_custody) ... FAIL
+test_negative_control_general_accepted_error_conversion_is_detected (tests.host.test_parallel_vm_refusal.ParallelVmRefusalTests.test_negative_control_general_accepted_error_conversion_is_detected) ... ok
+test_negative_control_old_accepted_error_is_detected (tests.host.test_parallel_vm_refusal.ParallelVmRefusalTests.test_negative_control_old_accepted_error_is_detected) ... FAIL
+test_negative_control_skipped_cleanup_is_detected (tests.host.test_parallel_vm_refusal.ParallelVmRefusalTests.test_negative_control_skipped_cleanup_is_detected) ... ok
+
+======================================================================
+FAIL: test_actual_wrapper_and_process_refusal_custody (tests.host.test_parallel_vm_refusal.ParallelVmRefusalTests.test_actual_wrapper_and_process_refusal_custody)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/a31a9061ea46/CyxiaOS/tests/host/test_parallel_vm_refusal.py", line 254, in test_actual_wrapper_and_process_refusal_custody
+    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+AssertionError: 101 != 0 :
+running 7 tests
+test owner::linux_process::tests::parallel_refusal_cleanup_delay_keeps_context_and_exact_pending_key ... FAILED
+test owner::linux_process::tests::parallel_refusal_cleanup_failure_keeps_original_fail_closed_custody ... FAILED
+test owner::linux_process::tests::parallel_refusal_eacces_restores_full_context_after_exact_stop_return ... FAILED
+test owner::linux_process::tests::parallel_refusal_existing_unmap_or_protect_obligation_blocks_delivery ... FAILED
+test owner::linux_process::tests::parallel_refusal_immediate_completed_stop_returns_errno_without_pending ... FAILED
+test owner::linux_process::tests::parallel_refusal_partial_protect_error_is_never_reclassified_as_no_effects ... FAILED
+test owner::linux_process::tests::parallel_refusal_remaining_stop_or_fence_blocks_delivery_after_cleanup_ok ... ok
+
+failures:
+
+---- owner::linux_process::tests::parallel_refusal_cleanup_delay_keeps_context_and_exact_pending_key stdout ----
+
+thread 'owner::linux_process::tests::parallel_refusal_cleanup_delay_keeps_context_and_exact_pending_key' (32) panicked at /workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal/harness.rs:1979:17:
+assertion failed: pending.accepted
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- owner::linux_process::tests::parallel_refusal_cleanup_failure_keeps_original_fail_closed_custody stdout ----
+
+thread 'owner::linux_process::tests::parallel_refusal_cleanup_failure_keeps_original_fail_closed_custody' (33) panicked at /workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal/harness.rs:2059:21:
+assertion `left == right` failed: cleanup failure must not become a user return
+  left: Some(Runnable)
+ right: Some(Exited)
+
+---- owner::linux_process::tests::parallel_refusal_eacces_restores_full_context_after_exact_stop_return stdout ----
+
+thread 'owner::linux_process::tests::parallel_refusal_eacces_restores_full_context_after_exact_stop_return' (34) panicked at /workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal/harness.rs:1979:17:
+assertion failed: pending.accepted
+
+---- owner::linux_process::tests::parallel_refusal_existing_unmap_or_protect_obligation_blocks_delivery stdout ----
+
+thread 'owner::linux_process::tests::parallel_refusal_existing_unmap_or_protect_obligation_blocks_delivery' (35) panicked at /workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal/harness.rs:2080:21:
+assertion `left == right` failed
+  left: Some(Runnable)
+ right: Some(Blocked)
+
+---- owner::linux_process::tests::parallel_refusal_immediate_completed_stop_returns_errno_without_pending stdout ----
+
+thread 'owner::linux_process::tests::parallel_refusal_immediate_completed_stop_returns_errno_without_pending' (36) panicked at /workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal/harness.rs:2152:17:
+assertion `left == right` failed
+  left: Blocked
+ right: Runnable
+
+---- owner::linux_process::tests::parallel_refusal_partial_protect_error_is_never_reclassified_as_no_effects stdout ----
+
+thread 'owner::linux_process::tests::parallel_refusal_partial_protect_error_is_never_reclassified_as_no_effects' (37) panicked at /workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal/harness.rs:2132:21:
+assertion `left == right` failed: accepted partial protect error must remain fail closed
+  left: Some(Runnable)
+ right: Some(Exited)
+
+
+failures:
+    owner::linux_process::tests::parallel_refusal_cleanup_delay_keeps_context_and_exact_pending_key
+    owner::linux_process::tests::parallel_refusal_cleanup_failure_keeps_original_fail_closed_custody
+    owner::linux_process::tests::parallel_refusal_eacces_restores_full_context_after_exact_stop_return
+    owner::linux_process::tests::parallel_refusal_existing_unmap_or_protect_obligation_blocks_delivery
+    owner::linux_process::tests::parallel_refusal_immediate_completed_stop_returns_errno_without_pending
+    owner::linux_process::tests::parallel_refusal_partial_protect_error_is_never_reclassified_as_no_effects
+
+test result: FAILED. 1 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+======================================================================
+FAIL: test_negative_control_old_accepted_error_is_detected (tests.host.test_parallel_vm_refusal.ParallelVmRefusalTests.test_negative_control_old_accepted_error_is_detected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/a31a9061ea46/CyxiaOS/tests/host/test_parallel_vm_refusal.py", line 266, in test_negative_control_old_accepted_error_is_detected
+    self.assertIn("terminal JIT refusal must return EACCES", result.stdout + result.stderr)
+AssertionError: 'terminal JIT refusal must return EACCES' not found in "\nrunning 1 test\ntest owner::linux_process::tests::parallel_refusal_eacces_restores_full_context_after_exact_stop_return ... FAILED\n\nfailures:\n\n---- owner::linux_process::tests::parallel_refusal_eacces_restores_full_context_after_exact_stop_return stdout ----\n\nthread 'owner::linux_process::tests::parallel_refusal_eacces_restores_full_context_after_exact_stop_return' (88) panicked at /workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal-negative-old-error/harness.rs:1979:17:\nassertion failed: pending.accepted\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    owner::linux_process::tests::parallel_refusal_eacces_restores_full_context_after_exact_stop_return\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s\n\n"
+
+----------------------------------------------------------------------
+Ran 4 tests in 2.229s
+
+FAILED (failures=2)

@@ -13,6 +13,9 @@ use crate::control_plane::{Identity, role_budget_v0199::MeasuredSegment};
 use core::num::NonZeroU64;
 use cyxia_contracts::TimeNs;
 
+#[cfg(feature = "v0303-realtime-trial")]
+pub(super) mod realtime;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     Invalid,
@@ -126,6 +129,13 @@ impl<const N: usize> GrantRegistry<N> {
         recovery: Limit,
         now: Instant,
     ) -> Result<(BudgetLedger<SHARDS, TURNS>, BudgetLedger<0, RECOVERY_TURNS>), Error> {
+        let slot = self.vacant(key)?;
+        let pair = BudgetLedger::split(key, owner_epoch, cadence, total, recovery, now)?;
+        *slot = Some(key);
+        Ok(pair)
+    }
+
+    fn vacant(&mut self, key: GrantKey) -> Result<&mut Option<GrantKey>, Error> {
         if key.boot_epoch != self.boot_epoch {
             return Err(Error::Stale);
         }
@@ -141,14 +151,10 @@ impl<const N: usize> GrantRegistry<N> {
                 Error::Stale
             });
         }
-        let slot = self
-            .admitted
+        self.admitted
             .iter_mut()
             .find(|slot| slot.is_none())
-            .ok_or(Error::Capacity)?;
-        let pair = BudgetLedger::split(key, owner_epoch, cadence, total, recovery, now)?;
-        *slot = Some(key);
-        Ok(pair)
+            .ok_or(Error::Capacity)
     }
 }
 

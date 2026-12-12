@@ -296,7 +296,7 @@ impl Group{
     fn runtime_parent_pid(&self)->i64{self.owner.actor.id as i64}
     fn runtime_is_ordinary_arena(&self)->bool{false}
     fn runtime_jit_allows_entry(&mut self,_:Space,actor:Identity)->bool{self.vm.jit_allows_entry(actor)}
-    fn runtime_vm_retire(&mut self,space:Space)->Result<(),Errno>{
+    fn runtime_vm_retire_step(&mut self,space:Space)->Result<(),Errno>{
         if space.actor==self.owner.actor{self.vm.try_retire()}else{self.vm.fork_retire()}
     }
     fn runtime_process_identity(&self)->Identity{self.owner.actor}

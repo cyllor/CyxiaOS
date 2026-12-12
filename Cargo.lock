@@ -236,6 +236,7 @@ dependencies = [
  "cyxia-ai-fs",
  "cyxia-contracts",
  "cyxia-kernel-core",
+ "sha2",
 ]
 
 [[package]]

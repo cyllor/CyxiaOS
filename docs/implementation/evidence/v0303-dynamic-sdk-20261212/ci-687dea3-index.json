@@ -1,0 +1,250 @@
+{
+  "schema_version": 1,
+  "source_commit": "687dea3707cb4ab35b9cc7fff101c81ae0e48c38",
+  "source_tree": "1a0d306c51cd50705a60da1d995348be35969c2f",
+  "source_manifest_sha256": "5b15d5fbf5be8a405fc75dc10bbd1a14b3d756d82c532be8d8a04e554abaec06",
+  "run_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48922484601",
+  "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48922484601/job/150464836500",
+  "artifact_id": 16593934092,
+  "artifact_zip_bytes": 46821904,
+  "artifact_zip_sha256": "545da7153cee49ee597c9d7068338b77ff6d78d42b984905c188ad5b11168f2c",
+  "guest_execution": true,
+  "status": "FAIL",
+  "capture_deadline_seconds": 120.0,
+  "failure": "Original ld.so entered; capture deadline reached during original loader mmap of libc; no main output and no retirement",
+  "original_guest_error": "protected Linux process did not retire before the capture deadline",
+  "kernel_sha256": "b2b1335c8883cbb2224f4cb44fe8e9af1d1c65c8847990a0775328e2e2c53972",
+  "sdk_el0_entered": true,
+  "stack_setup_reached": true,
+  "main_evidence": false,
+  "production_acceptance": false,
+  "browser_execution": "NOT_RUN",
+  "formal_gate_status_changed": false,
+  "observations": {
+    "authoritative": false,
+    "snapshot_may_straddle_turns": true,
+    "dynamic": {
+      "magic": 4853007123946425137,
+      "version": 1,
+      "phase": 2,
+      "first_pc": 137472619136,
+      "loader_entry": 137472619136,
+      "app_entry": 137455798272,
+      "bundle_generation": 1,
+      "verified_mask": 7,
+      "file_read_mask": 7,
+      "mapped_mask": 7,
+      "read_calls": 2837,
+      "map_calls": 181,
+      "stdout_len": 0,
+      "stderr_len": 0,
+      "exit_code": 0,
+      "live_fds": 4,
+      "live_leases": 6,
+      "live_vm_pages": 0,
+      "reservations": 3,
+      "pending": 1,
+      "stdout_overflow": 0,
+      "failure_stage": 0,
+      "errno": 0,
+      "last_syscall": 222,
+      "stdout_hex": "",
+      "stderr_hex": "",
+      "last_args": [
+        137489285120,
+        1826832,
+        5,
+        2066,
+        3,
+        0
+      ],
+      "last_result": 137489285120
+    },
+    "file_custody": {
+      "authoritative": false,
+      "recorded": true,
+      "snapshot_may_straddle_turns": true,
+      "magic": 4853007132369110321,
+      "phase": 1,
+      "command": 2,
+      "pins": 3,
+      "mappings": 3,
+      "verified_bytes": 1926008,
+      "read_id": 10363,
+      "fetching": 0,
+      "job_id": 10363,
+      "terminal_present": 0,
+      "work_credit": 0,
+      "last_error": 0,
+      "issued": 10363,
+      "admitted": 10362,
+      "completed": 10362,
+      "client_acks": 10362,
+      "phase_name": "queued",
+      "command_name": "read"
+    },
+    "outer_linux": {
+      "magic": 4853007158256747313,
+      "version": 1,
+      "state": 2,
+      "task_id": 258,
+      "generation": 1,
+      "syscalls": 1,
+      "faults": 2,
+      "pending_resumes": 1,
+      "exit_code": 18446744073709551615,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "request_id": 6
+    },
+    "transport": {
+      "frames": 951,
+      "lost": 0,
+      "corrupt": 0,
+      "pending_bytes": 0
+    },
+    "file_recovery_batches": 332,
+    "file_recovery_total_actual_ns": 673448605,
+    "file_recovery_max_actual_ns": 2972100
+  },
+  "archive": "ci-687dea3-captures.tar.gz",
+  "archive_bytes": 335623,
+  "archive_sha256": "21f1f951a48ff6c0ae97ae06ac46d0bf0a320ef115bd6f1fb85ce09c76589f7d",
+  "excluded": "Actual kernel, QEMU, fixture, and compressed disks remain in original GitHub artifact; this archive preserves unchanged small raw reports, capture transport, source manifest, lifecycle message and QEMU provenance.",
+  "capture_integrity": {
+    "scope": "ARCHIVE_INTEGRITY_ONLY_NOT_NEW_GUEST_EXECUTION",
+    "members_match_original_artifact_zip": true
+  },
+  "files": [
+    {
+      "path": "trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "864b5ec5f1d9a50e9f32e131b5f8bd76160c54be8999374a09c8cc19cdeabbb7"
+    },
+    {
+      "path": "trial/guest/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "6ab56f3ea850bef79619d02739b399d445fec56f0561f7b7d74a914f6c5f05fc"
+    },
+    {
+      "path": "trial/guest/failure-cpu0-budget-trace.bin",
+      "bytes": 266240,
+      "sha256": "0cd955ba38c80965e7151bf8fbee488f7b90377451ccca90abb4a6aeb613dcbf"
+    },
+    {
+      "path": "trial/guest/failure-irq-timing.bin",
+      "bytes": 1536,
+      "sha256": "cd18fe039101e80b4b3f6af1eae985b24d554e575fcd8928f45ce890afa980d7"
+    },
+    {
+      "path": "trial/guest/failure-startup-wait-trace.bin",
+      "bytes": 328,
+      "sha256": "ae3977b12242825f6705dc65e560bc2a895b54e3405d44d446963fb277670187"
+    },
+    {
+      "path": "trial/guest/native-dynamic-file-custody.bin",
+      "bytes": 128,
+      "sha256": "07f6f2175fd408ceb32412d7a92bb37614d5bb639adea89abf30782652196c35"
+    },
+    {
+      "path": "trial/guest/native-dynamic-sdk.bin",
+      "bytes": 768,
+      "sha256": "ad198aa0e74fc6296dfd304ee0240aeb297484e422b0f17dc9c402fa6ff596f8"
+    },
+    {
+      "path": "trial/guest/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "2b30de623c666e511259977bbb3ac6850df4ce3dd32433f017a42cae926eff61"
+    },
+    {
+      "path": "trial/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "trial/guest/qmp.jsonl",
+      "bytes": 2833035,
+      "sha256": "1b8030395ccd4b6beb98268a75b54ee500d0a7c54d00ab568f5811017af7bbae"
+    },
+    {
+      "path": "trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "3155157947be11f136cd208c0303c23131f7e64553ffa0703ce7fe47f8a46886"
+    },
+    {
+      "path": "trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "3155157947be11f136cd208c0303c23131f7e64553ffa0703ce7fe47f8a46886"
+    },
+    {
+      "path": "trial/guest/run.json",
+      "bytes": 29454,
+      "sha256": "4c2d553d4a3c614861bd54c9098a98afa15ba36735eb4bacddb46386221f3ec5"
+    },
+    {
+      "path": "trial/guest/serial.bin",
+      "bytes": 77487,
+      "sha256": "f9a67e5eac51e91e27a00fa23dd27c31a7d8b786768e1ebefa74e60f9d09c542"
+    },
+    {
+      "path": "trial/guest/serial.txt",
+      "bytes": 51810,
+      "sha256": "f8254085af67f51865e3c8003b8e95fa634ffd64735abedaf21f95c8d9704100"
+    },
+    {
+      "path": "trial/guest/terminal-cpu-0.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "trial/guest/terminal-cpu-1.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "trial/guest/terminal-cpu-2.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "trial/guest/terminal-cpu-3.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "trial/guest/terminal-stop.bin",
+      "bytes": 4096,
+      "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+    },
+    {
+      "path": "trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "trial/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    {
+      "path": "trial/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "trial/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "2b30de623c666e511259977bbb3ac6850df4ce3dd32433f017a42cae926eff61"
+    },
+    {
+      "path": "trial/source-inputs.json",
+      "bytes": 391216,
+      "sha256": "5b15d5fbf5be8a405fc75dc10bbd1a14b3d756d82c532be8d8a04e554abaec06"
+    },
+    {
+      "path": "trial/summary.json",
+      "bytes": 27954,
+      "sha256": "fe8db7bfdadb6360e9d3edf59a7c692c834e9fb8168e4982ad290aa01f1b0b3e"
+    }
+  ]
+}

@@ -121,13 +121,14 @@ def download(url, destination, row):
         Path(tmp).unlink(missing_ok=True)
 
 
-def validate_index(index, lock):
+def validate_index(index, lock, *, max_packages=64):
     checked(index, lock["package_index"])
     with lzma.open(index, "rb") as stream:
         raw = stream.read(128 * 1024 * 1024 + 1)
     sdk.require(len(raw) <= 128 * 1024 * 1024, "Uncompressed Packages index exceeds bound")
     wanted = {x["Package"]: x for x in lock["packages"]}
-    sdk.require(len(wanted) == len(lock["packages"]) <= 64, "Invalid package set")
+    sdk.require(type(max_packages) is int and 0 < max_packages <= 256
+                and len(wanted) == len(lock["packages"]) <= max_packages, "Invalid package set")
     observed = {}
     for stanza in raw.decode().split("\n\n"):
         fields = {}
@@ -145,13 +146,13 @@ def validate_index(index, lock):
     return observed
 
 
-def fetch(cache, lock_path=DEFAULT_LOCK):
+def fetch(cache, lock_path=DEFAULT_LOCK, *, max_packages=64):
     cache = sdk.plain(cache)
     cache.mkdir(parents=True, exist_ok=True)
     lock, signatures = authenticated_inputs(lock_path)
     index = cache / "Packages-arm64.xz"
     download(lock["package_index"]["url"], index, lock["package_index"])
-    validate_index(index, lock)
+    validate_index(index, lock, max_packages=max_packages)
     for row in lock["packages"]:
         relative = sdk.archive_path(row["Filename"])
         download(lock["origin"] + relative, cache / Path(relative).name,
@@ -182,10 +183,10 @@ def data_member(raw):
     return members[selected[0]]
 
 
-def assemble(cache, output, lock_path=DEFAULT_LOCK):
+def assemble(cache, output, lock_path=DEFAULT_LOCK, *, max_packages=64):
     cache, output = sdk.plain(cache), sdk.plain(output, fresh=True)
     lock, signatures = authenticated_inputs(lock_path)
-    validate_index(cache / "Packages-arm64.xz", lock)
+    validate_index(cache / "Packages-arm64.xz", lock, max_packages=max_packages)
     output.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".chromium-runtime-", dir=output.parent))
     try:

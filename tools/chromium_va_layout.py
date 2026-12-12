@@ -25,6 +25,7 @@ REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/security/startup_catalog_v0199/linux_process.rs",
     "crates/kernel-core/src/security/linux_process.rs",
     "crates/kernel-core/src/security/syscall_binding.rs",
+    "crates/prototype/src/domains/tasks/scheduler.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
@@ -42,6 +43,9 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs",
     "crates/driver-gicv2/src/lib.rs",
     "crates/posix/src/lib.rs",
+    "crates/posix/src/executable.rs",
+    "crates/posix/src/executable/paged.rs",
+    "crates/posix/src/auxv.rs",
     "crates/posix/src/limits.rs",
     "crates/posix/src/native_process.rs",
     "crates/posix/src/open_description.rs",
@@ -87,6 +91,8 @@ REFERENCE_SOURCES = frozenset((
     "kernel/build/business_package.rs",
     "kernel/build/startup_catalog.rs",
     "kernel/src/arch/aarch64/production/signed_business.rs",
+    "kernel/src/arch/aarch64/production/signed_business/worker_observation.rs",
+    "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs",
@@ -97,9 +103,11 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs",
     "kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs",
     "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
+    "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs",
     "kernel/src/arch/aarch64/production/frames.rs",
     "kernel/src/arch/aarch64/production/frames/dense.rs",
     "kernel/src/arch/aarch64/production/signed_resident.rs",
+    "kernel/src/arch/aarch64/production/signed_resident/fence_observation.rs",
     "kernel/src/arch/aarch64/smp.rs",
     "kernel/src/arch/aarch64/kernel_address.rs",
     "kernel/src/arch/aarch64/table_window.rs",
@@ -642,7 +650,7 @@ def load_profiles(contract):
             "Invalid reference source entry")
     require(len(evidence) == len(REFERENCE_SOURCES)
             and {item["path"] for item in evidence} == REFERENCE_SOURCES,
-            "Reference evidence must cover the exact native VA, placement, grants, budgets, trial feature, VM/fork metadata, TLS/dynamic qualification, Group custody, runtime/stop/JIT owners, POSIX metadata and entry/window integration")
+            "Reference evidence must cover the exact native VA, placement, grants, budgets, trial feature, VM/fork metadata, TLS/dynamic qualification, Group custody, runtime/stop/JIT owners, FILE authorization, paged ELF/auxv, POSIX metadata and entry/window integration")
     for item in evidence:
         port.digest_value(item.get("sha256"))
         source = port.checked_file(port.ROOT, item.get("path"))
