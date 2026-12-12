@@ -1,0 +1,131 @@
+name: V0.30.3 R1.2 realtime trial (opt-in evidence)
+on:
+  pull_request:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - '.github/workflows/v0303-realtime-trial.yml'
+      - 'crates/kernel-core/src/v0302/scheduling/**'
+      - 'crates/kernel-core/src/v0302/budget/**'
+      - 'crates/kernel-core/src/v0302/scheduling.rs'
+      - 'crates/kernel-core/src/v0302/budget.rs'
+      - 'crates/kernel-core/tests/realtime.rs'
+      - 'kernel/src/arch/aarch64/smp/realtime.rs'
+      - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/smp_user.S'
+      - 'tools/verify_v0303_realtime.py'
+      - 'tools/verify_qemu_attestation.py'
+      - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
+      - 'tests/host/test_v0303_realtime.py'
+  push:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - '.github/workflows/v0303-realtime-trial.yml'
+      - 'crates/kernel-core/src/v0302/scheduling/**'
+      - 'crates/kernel-core/src/v0302/budget/**'
+      - 'crates/kernel-core/src/v0302/scheduling.rs'
+      - 'crates/kernel-core/src/v0302/budget.rs'
+      - 'crates/kernel-core/tests/realtime.rs'
+      - 'kernel/src/arch/aarch64/smp/realtime.rs'
+      - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/smp_user.S'
+      - 'tools/verify_v0303_realtime.py'
+      - 'tools/verify_qemu_attestation.py'
+      - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
+      - 'tests/host/test_v0303_realtime.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: realtime-trial-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CYXIA_CONTROL_PLANE: 'off'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  rt-soft-reference:
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name != 'pull_request' && github.ref == 'refs/heads/work/v0303-unified-integration') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind exact source and locked toolchain
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p artifacts/realtime-trial/tools
+          git rev-parse HEAD HEAD^{tree} > artifacts/realtime-trial/tools/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/realtime-trial/tools/run.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat
+          rustc -vV > artifacts/realtime-trial/tools/rustc.txt
+          cargo fetch --locked
+      - name: Run the actual opt-in Rust tests and independent verifier controls
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-kernel-core --features v0303-realtime-trial --test realtime \
+            2>&1 | tee artifacts/realtime-trial/tools/realtime-rust.log
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed;' artifacts/realtime-trial/tools/realtime-rust.log
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_v0303_realtime \
+            2>&1 | tee artifacts/realtime-trial/tools/verifier-tests.log
+      - name: Build the isolated cold-OFF AArch64 image
+        run: |
+          set -euo pipefail
+          CARGO_TARGET_DIR="$RUNNER_TEMP/rt-target" cargo build --locked --offline --release \
+            --target aarch64-unknown-none-softfloat -p cyxia-kernel --no-default-features \
+            --features v0303-realtime-selftest 2>&1 | tee artifacts/realtime-trial/tools/build.log
+          cp "$RUNNER_TEMP/rt-target/aarch64-unknown-none-softfloat/release/cyxia-kernel" artifacts/realtime-trial/rt.elf
+          sha256sum artifacts/realtime-trial/rt.elf > artifacts/realtime-trial/tools/elf.sha256
+      - name: Build exact PMU-patched QEMU (single patch required by attester)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev python3-venv
+          q="$RUNNER_TEMP/rt-qemu"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$q"
+          test "$(git -C "$q" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$q" apply --check "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
+          git -C "$q" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
+          git -C "$q" diff --check
+          git -C "$q" diff --binary > artifacts/realtime-trial/tools/qemu-applied.patch
+          (
+            cd "$q"
+            ./configure --target-list=aarch64-softmmu --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror \
+              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/realtime-trial/tools/qemu-configure.log"
+            ninja -C build qemu-system-aarch64 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/realtime-trial/tools/qemu-build.log"
+          )
+          cp "$q/build/qemu-system-aarch64" artifacts/realtime-trial/tools/qemu-system-aarch64
+          sha256sum artifacts/realtime-trial/tools/qemu-system-aarch64 > artifacts/realtime-trial/tools/qemu.sha256
+      - name: Five predetermined cold starts, preserve every result
+        run: |
+          set -euo pipefail
+          out=artifacts/realtime-trial
+          failed=0
+          for i in 1 2 3 4 5; do
+            if python3 -B tools/verify_v0303_realtime.py --elf "$out/rt.elf" \
+              --qemu-source "$RUNNER_TEMP/rt-qemu" --output "$out/run-$i" \
+              > "$out/run-$i.log" 2>&1; then
+              rc=0
+            else
+              rc=$?
+              failed=1
+            fi
+            printf '%s %s\n' "$i" "$rc" >> "$out/exit-status.txt"
+            cat "$out/run-$i.log"
+          done
+          sha256sum -c "$out/tools/elf.sha256"
+          sha256sum -c "$out/tools/qemu.sha256"
+          test "$failed" = 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0303-rt-soft-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/realtime-trial
+          if-no-files-found: error
+          retention-days: 14
