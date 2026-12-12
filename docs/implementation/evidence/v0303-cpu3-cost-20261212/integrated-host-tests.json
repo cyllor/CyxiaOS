@@ -1,0 +1,25 @@
+{
+  "command": [
+    "python3",
+    "-B",
+    "-m",
+    "unittest",
+    "tests.host.test_dynamic_worker_observation",
+    "tests.host.test_file_worker_observation",
+    "tests.host.test_file_worker_observation_writer",
+    "tests.host.test_linux_process_fixture",
+    "tests.host.test_native_dynamic_sdk_ci",
+    "tests.host.test_native_dynamic_sdk_fixture",
+    "tests.host.test_signed_resident_fence",
+    "tests.host.test_signed_worker_dispatch",
+    "tests.host.test_stopped_worker_registers",
+    "-v"
+  ],
+  "started_utc": "2026-12-12T09:31:06.466735+00:00",
+  "finished_utc": "2026-12-12T09:31:16.394598+00:00",
+  "returncode": 0,
+  "summary": [
+    "Ran 143 tests in 9.627s",
+    "OK"
+  ]
+}

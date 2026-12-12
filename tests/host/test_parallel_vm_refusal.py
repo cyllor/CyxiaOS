@@ -39,6 +39,35 @@ CASES = r'''
                 assert_eq!(snapshot(&pending.context), original);
                 assert_eq!(snapshot(context), snapshot(&user::Context::empty()));
             }
+            fn capture(process: &mut Process, context: &mut user::Context,
+                       vm: &mut vm::Vm, original: &[u64]) {
+                assert_eq!(process.syscall(SPACE, SPACE.root_asid(), context, vm, 30),
+                           RunState::Blocked, "capture must wait for a fresh paid VM dispatch");
+                let pending = process.pending.as_ref().expect("capture must retain the request");
+                assert!(!pending.accepted, "capture is not native VM acceptance");
+                assert_eq!(pending.binding, process.binding);
+                assert_eq!(pending.root_asid, SPACE.root_asid());
+                assert_eq!(pending.request_id, 1);
+                assert_eq!(pending.call, protected_call());
+                assert_eq!(snapshot(&pending.context), original);
+                assert_eq!(snapshot(context), snapshot(&user::Context::empty()));
+                assert!(vm.calls.is_empty(), "capture must not invoke the inner VM");
+                assert!(vm.pending_vm_stop.is_none(), "capture must not acquire a VM stop");
+                assert!(vm.execution_stop.is_none());
+                assert!(vm.execution.stopping.is_none());
+                assert!(vm.execution.frozen.is_none());
+                assert_eq!(vm.cleanup_calls, 0);
+            }
+            fn capture_then_begin_stop(process: &mut Process, context: &mut user::Context,
+                                       vm: &mut vm::Vm, original: &[u64]) {
+                capture(process, context, vm, original);
+                assert_eq!(process.resume(SPACE, context, vm, 35), Some(RunState::Blocked),
+                           "the fresh VM dispatch must retain its pending peer stop");
+                assert_custody(process, context, original);
+                assert_eq!(vm.pending_vm_stop, Some((1, protected_call())));
+                assert!(vm.execution_stop.is_some());
+                assert!(vm.calls.is_empty(), "no inner VM mutation may precede peer return");
+            }
 
             #[test]
             fn parallel_refusal_eacces_restores_full_context_after_exact_stop_return() {
@@ -46,8 +75,7 @@ CASES = r'''
                 let mut context = protected_context();
                 let original = snapshot(&context);
                 let mut vm = vm::Vm::scripted([access_refusal()]);
-                assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
-                           RunState::Blocked);
+                capture_then_begin_stop(&mut process, &mut context, &mut vm, &original);
                 assert_custody(&process, &context, &original);
                 assert_eq!(vm.pending_vm_stop, Some((1, protected_call())));
                 let stop = vm.execution_stop;
@@ -85,7 +113,7 @@ CASES = r'''
                 let mut context = protected_context();
                 let original = snapshot(&context);
                 let mut vm = vm::Vm::scripted([access_refusal(), access_refusal()]);
-                process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30);
+                capture_then_begin_stop(&mut process, &mut context, &mut vm, &original);
                 let stop = vm.execution_stop;
                 vm.stop_ready = true;
                 vm.cleanup_error = Some(crate::security::Error::Busy);
@@ -109,7 +137,7 @@ CASES = r'''
                     let mut context = protected_context();
                     let original = snapshot(&context);
                     let mut vm = vm::Vm::scripted([access_refusal()]);
-                    process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30);
+                    capture_then_begin_stop(&mut process, &mut context, &mut vm, &original);
                     let stop = vm.execution_stop;
                     vm.stop_ready = true;
                     vm.cleanup_error = Some(error);
@@ -130,7 +158,7 @@ CASES = r'''
                     let mut context = protected_context();
                     let original = snapshot(&context);
                     let mut vm = vm::Vm::scripted([access_refusal(), access_refusal()]);
-                    process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30);
+                    capture_then_begin_stop(&mut process, &mut context, &mut vm, &original);
                     vm.stop_ready = true;
                     if unmap { vm.pending_unmap = Some(()); }
                     else { vm.pending_protect = Some(()); }
@@ -154,7 +182,7 @@ CASES = r'''
                     let mut context = protected_context();
                     let original = snapshot(&context);
                     let mut vm = vm::Vm::scripted([access_refusal(), access_refusal()]);
-                    process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30);
+                    capture_then_begin_stop(&mut process, &mut context, &mut vm, &original);
                     vm.stop_ready = true;
                     vm.leave_stopping = !frozen;
                     vm.leave_frozen = frozen;
@@ -181,7 +209,7 @@ CASES = r'''
                     let mut context = protected_context();
                     let original = snapshot(&context);
                     let mut vm = vm::Vm::scripted([Err(LinuxError::NoMemory)]);
-                    process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30);
+                    capture_then_begin_stop(&mut process, &mut context, &mut vm, &original);
                     vm.stop_ready = true;
                     vm.pending_protect = Some(());
                     vm.physical = 1;
@@ -206,11 +234,14 @@ CASES = r'''
                 let original = snapshot(&context);
                 let mut vm = vm::Vm::scripted([access_refusal()]);
                 vm.stop_ready = true;
-                assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
-                           RunState::Runnable);
+                capture(&mut process, &mut context, &mut vm, &original);
+                assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40),
+                           Some(RunState::Runnable));
                 assert_result_context(&context, original, LinuxError::Access as i64 as u64);
                 assert!(!process.pending());
                 assert!(vm.pending_vm_stop.is_none());
+                assert_eq!(vm.calls, [vm::Invocation { space: SPACE, deadline: 40,
+                    key: 1, call: protected_call() }]);
                 assert_eq!(DIAGNOSTIC[1].load(Ordering::Acquire), LinuxError::Access as i64 as u64);
                 assert!(process.authenticate_stop(SPACE, SPACE.root_asid()));
             }

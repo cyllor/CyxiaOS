@@ -123,6 +123,8 @@ mod tree_validation_regression {
         let current = t.validate_tree();
         assert!(old.is_err(), "legacy validator must actually reject {case}");
         assert_eq!(current, old, "same exact refusal for {case}");
+        assert_eq!(t.validate_expected_leaves(|_, _| Ok(())), old,
+            "table images retain every parent/owner refusal for {case}");
     }
     fn middle_slot(t: &Tables, root: u16) -> usize {
         t.nodes.iter().position(|n| n.as_ref().is_some_and(|n| n.key == Key::Middle { root })).unwrap()
@@ -256,6 +258,79 @@ mod tree_validation_regression {
             rejected_by_both(&t, "owner ASID generation mismatch");
             t.binding = binding;
             assert_eq!(t.validate_leaves(|_| Ok(0)), Ok(()));
+            t.retire(ledger, budget).unwrap();
+            assert_eq!(ledger.inventory().unwrap(), inventory);
+        });
+    }
+}
+'''
+
+
+LEAF_IMAGE_CASES = r'''
+#[cfg(test)]
+mod leaf_image_regression {
+    use super::*;
+
+    fn validate(t: &Tables, records: &[(u64, u64)]) -> Result<(usize, usize), SvcError> {
+        let mut images = 0;
+        let mut visits = 0;
+        t.validate_expected_leaves(|base, expected| {
+            images += 1;
+            assert!(expected.iter().all(|word| *word == 0), "each table starts with an empty image");
+            for &(page, descriptor) in records {
+                visits += 1;
+                let address = t.header.region.page_address(page).unwrap();
+                if let Some(offset) = address.checked_sub(base).filter(|offset| *offset < (ENTRIES * PAGE) as u64) {
+                    expected[(offset / PAGE as u64) as usize] = descriptor;
+                }
+            }
+            Ok(())
+        })?;
+        Ok((images, visits))
+    }
+
+    #[test]
+    fn complete_images_preserve_every_leaf_and_tree_check() {
+        fixture_at(BASE, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+            let inventory = ledger.inventory().unwrap();
+            let mut t = empty(space, ledger, budget, account);
+            assert_eq!(validate(&t, &[]), Ok((0, 0)));
+            // A registered data table is not required to expose a hidden
+            // root link. The complete parent validator must still run.
+            let unknown_root = (BASE >> 30) as usize + 1;
+            set_word(t.header.root, unknown_root, 0x123003);
+            assert_eq!(validate(&t, &[]), Err(SvcError::Conflict), "unregistered subtree cannot be hidden by an empty image walk");
+            set_word(t.header.root, unknown_root, 0);
+            let last = space.layout.anonymous.unwrap().pages() - 1;
+            let records = [(0, 0x123003), (510, 0), (511, 0x234003), (512, 0x345003), (last, 0x456003)];
+            for &(page, descriptor) in &records {
+                grow(&mut t, ledger, budget, page, 1).unwrap();
+                if descriptor != 0 {
+                    t.with_leaf(ledger, page, |_, entry| entry.compare_replace(0, descriptor)).unwrap();
+                }
+            }
+            assert_eq!(validate(&t, &records), Ok((3, 15)), "one canonical image per retained L3, including first/last slots and distant roots");
+            // Missing/mismatched recorded words and extra words are each
+            // rejected without allocating or changing canonical custody.
+            for &(page, original) in &records {
+                let bad = if original == 0 { 0x567003 } else { 0 };
+                t.with_leaf(ledger, page, |_, entry| entry.compare_replace(original, bad)).unwrap();
+                assert_eq!(validate(&t, &records), Err(SvcError::Conflict), "every zero and nonzero expected descriptor must be compared");
+                t.with_leaf(ledger, page, |_, entry| entry.compare_replace(bad, original)).unwrap();
+            }
+            t.with_leaf(ledger, 511, |_, entry| entry.compare_replace(0x234003, 0x234001)).unwrap();
+            assert_eq!(validate(&t, &records), Err(SvcError::Conflict), "descriptor equality is stronger than presence");
+            t.with_leaf(ledger, 511, |_, entry| entry.compare_replace(0x234001, 0x234003)).unwrap();
+            t.with_leaf(ledger, 509, |_, entry| entry.compare_replace(0, 0x678003)).unwrap();
+            assert_eq!(validate(&t, &records), Err(SvcError::Conflict), "untracked nonzero PTE must not escape the image comparison");
+            t.with_leaf(ledger, 509, |_, entry| entry.compare_replace(0x678003, 0)).unwrap();
+            assert_eq!(t.validate_expected_leaves(|_, _| Err(SvcError::Busy)), Err(SvcError::Busy));
+            assert_eq!(validate(&t, &records), Ok((3, 15)));
+            for &(page, descriptor) in &records {
+                if descriptor != 0 {
+                    t.with_leaf(ledger, page, |_, entry| entry.compare_replace(descriptor, 0)).unwrap();
+                }
+            }
             t.retire(ledger, budget).unwrap();
             assert_eq!(ledger.inventory().unwrap(), inventory);
         });
@@ -479,6 +554,8 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     all_scopes = {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs",
                   "window_predicates", "window_path", "fixed_retry_enter", "aliases", "control"}
     scoped_tests = {
+        "production::tables::leaf_image_regression::complete_images_preserve_every_leaf_and_tree_check":
+            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
         "production::actual_legacy_registry_":
             {"fixed_tables", "static_proofs", "fixed_retry_enter", "aliases"},
         "production::header_zero_owned_uses_no_allocator_capacity_and_nonzero_still_reserves": {"ledger"},
@@ -828,6 +905,32 @@ mod shared_node_regression {
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("1 passed; 2 failed", result.stdout)
         self.assertIn("old_and_new_reject_exact_invalid_tree_states ... ok", result.stdout)
+
+    def test_complete_leaf_images_keep_canonical_tree_and_all_descriptor_checks(self):
+        source = TABLES.read_text() + LEAF_IMAGE_CASES
+        filters = ("production::tables::leaf_image_regression::complete_images_preserve_every_leaf_and_tree_check",)
+        result = execute(self.folder / "leaf-images", self.dependencies, source,
+                         filters=filters, variant="actual-complete-leaf-images",
+                         features=("v0303-browser-capacity-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed; 0 failed", result.stdout)
+        current = block(source, "pub(super) fn validate_expected_leaves(")
+        for name, old, replacement, message in (
+            ("missing-tree", "self.validate_tree()?;", "// negative: skip parent validation",
+             "unregistered subtree cannot be hidden"),
+            ("missing-pte", "if actual != wanted", "if actual != 0 && actual != wanted",
+             "every zero and nonzero expected descriptor must be compared"),
+            ("unknown-pte", "if actual != wanted", "if wanted != 0 && actual != wanted",
+             "every zero and nonzero expected descriptor must be compared"),
+        ):
+            with self.subTest(omitted=name):
+                self.assertEqual(current.count(old), 1)
+                mutant = source.replace(current, current.replace(old, replacement, 1), 1)
+                result = execute(self.folder / ("negative-leaf-image-" + name), self.dependencies,
+                                 mutant, filters=filters, variant="negative-leaf-image-" + name,
+                                 features=("v0303-browser-capacity-trial",))
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout + result.stderr)
 
     def test_live_prune_yields_after_each_canonical_table(self):
         filters = ("production::live_prune_yields_after_each_canonical_table_and_retains_eager_paths",)

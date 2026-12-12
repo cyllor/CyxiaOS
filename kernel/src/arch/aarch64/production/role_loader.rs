@@ -120,7 +120,7 @@ pub(super) fn read_clock_v3() -> Result<i64, Error> {
 pub(super) fn ns_from_ticks(ticks: u64) -> u64 {
     let f = timer::frequency();
     assert!(f != 0);
-    u64::try_from(u128::from(ticks) * 1_000_000_000 / u128::from(f)).expect("monotonic ns")
+    timer::wall_ns_from_ticks(ticks, f).expect("monotonic ns")
 }
 /// The vector's saved root/ASID from the current lower-EL exception.
 pub(super) fn trapped_ttbr0() -> u64 {

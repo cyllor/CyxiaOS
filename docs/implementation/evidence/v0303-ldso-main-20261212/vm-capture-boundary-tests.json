@@ -1,0 +1,74 @@
+{
+  "kind": "LINUX_VM_CAPTURE_BOUNDARY_RED_GREEN",
+  "baseline_commit": "aefd59a196103cf713d30512b4e0d46aad03754f",
+  "worktree": "/workspace/scratch/a31a9061ea46/evidence/linux-vm-svc-boundary-review/worktree",
+  "production_scope": "Process::syscall Dispatch::LinuxVm captures original binding/root/request_id/call/context with accepted=false and returns Blocked; existing resume performs real VM with next caller deadline.",
+  "api_changed": false,
+  "native_budget_changed": false,
+  "authorization_changed": false,
+  "oracle_changed": false,
+  "guest_execution": false,
+  "baseline_red": {
+    "expected_failure": true,
+    "compile_succeeded": true,
+    "run_exit": 101,
+    "assertion": "captured VM syscall must wait for its next paid dispatch",
+    "production_baseline": "aefd59a196103cf713d30512b4e0d46aad03754f"
+  },
+  "green": {
+    "python_tests": 6,
+    "actual_process_rust_cases": 16,
+    "negative_controls_expected_failure": 5,
+    "suite_exit": 0
+  },
+  "files": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": "7fc1cc469468b214df1f694c8b1bb094bb74815b7c771ba206dec5faeac62eb4",
+    "tests/host/linux_process_owner_harness.rs.in": "f0f6d094f76d29ff64411a23ad6b07335f3f20af4c29cd1faf78408d124cd70c",
+    "tests/host/test_linux_process_owner.py": "09f914c0f4e4a359912359e2f528aaf00979ebb2e03c399b418b45e7ceeaac0b"
+  },
+  "patch_sha256": "16e74ad62ded91a90885bbf7d2e3ecef0a100a718c143f7665bb9dff26f8de8a",
+  "removed_rebuildable_binaries": [
+    {
+      "path": "tests/actual/harness",
+      "bytes": 7126024,
+      "sha256": "aece02f4668bcfd2124f8810c1df861db0a6ea225fd2fcf1e73ec866fd15f77b"
+    },
+    {
+      "path": "tests/negative-accepted-errno/harness",
+      "bytes": 7126064,
+      "sha256": "36935d276c54351994c14418d4cccbdfa027afc535e6e6651aa3eb4405f6af35"
+    },
+    {
+      "path": "tests/negative-capture-accepted/harness",
+      "bytes": 7126056,
+      "sha256": "6c5fd5707089d2ba06ee8caba540232b453a1af87b301fabc50e2a1111dc50c7"
+    },
+    {
+      "path": "tests/negative-lost-context/harness",
+      "bytes": 7125896,
+      "sha256": "046671dfa7d828b7e6813f804d6c085bd5f5d27dd911eaa8cf560ef66998aada"
+    },
+    {
+      "path": "tests/negative-new-key/harness",
+      "bytes": 7126064,
+      "sha256": "780602565bd017eab0232187e81e27b176d804c667fe1e72e012730f12caaafb"
+    },
+    {
+      "path": "tests/negative-vm-before-fresh-turn/harness",
+      "bytes": 7126184,
+      "sha256": "df519244c278c5d5386b732a958610d472192aa406706526babf09aea8e923a0"
+    },
+    {
+      "path": "tests/red-initial-capture/harness",
+      "bytes": 7123152,
+      "sha256": "8bd87057c7cf43a639594c9e5a4800476c31cef72f15a3e0deda8aec3f17966c"
+    }
+  ],
+  "free_bytes_after": 100073472,
+  "limitations": [
+    "Host seams script actual Vm effects and epoch; they do not execute real PTE/TLB/EL0/scheduler or measure native CPU cost.",
+    "Outer VmPool::with_space checks remain; splitting the boundary does not prove the subsequent VM turn fits its unchanged 2ms grant.",
+    "Each generic VM capture now needs at least one resume; syscalls/request_id and fixed oracle counts are unchanged.",
+    "Only next actual resume publishes VM diagnostic stage2; capture does not publish a fabricated VM result."
+  ]
+}

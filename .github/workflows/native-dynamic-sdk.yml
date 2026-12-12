@@ -31,7 +31,7 @@ env:
 
 jobs:
   dynamic-sdk:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -65,16 +65,34 @@ jobs:
               tests.host.test_native_dynamic_stack_copy \
               tests.host.test_native_dynamic_wake \
               tests.host.test_native_dynamic_read_submit \
+              tests.host.test_native_dynamic_output \
+              tests.host.test_linux_process_owner \
+              tests.host.test_parallel_vm_refusal \
+              tests.host.test_sparse_vm_cost \
+              tests.host.test_chromium_native_vm \
+              tests.host.test_chromium_page_tables \
               tests.host.test_signed_recovery_admission \
               tests.host.test_signed_runtime_recovery \
               tests.host.test_signed_scheduler_settlement \
               tests.host.test_signed_worker_dispatch \
               tests.host.test_dynamic_worker_observation \
+              tests.host.test_file_worker_observation \
+              tests.host.test_file_worker_observation_writer \
+              tests.host.test_stopped_worker_registers \
+              tests.host.test_signed_resident_fence \
+              tests.host.test_resident_fence_observation \
+              tests.host.test_unmap_preflight_observation \
               tests.host.test_scratch_zero_batch \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/host-tests.log
           cargo test --locked --offline -p cyxia-kernel-core \
             --features v0303-dynamic-runtime-trial --lib security::dynamic_runtime \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/authority-tests.log
+          cargo test --locked --offline -p cyxia-kernel-core \
+            --features v0303-dynamic-runtime-trial --lib security::recovery_v1:: \
+            2>&1 | tee artifacts/native-dynamic-sdk/tools/journal-tests.log
+          python3 -B tools/cdcf_dpt.py prelink \
+            --target aarch64-unknown-none-softfloat --rustc "$(rustup which rustc)" \
+            --output artifacts/native-dynamic-sdk/tools/cdcf-prelink.bin
       - name: Authenticate the fixed SDK and real runtime closure
         run: |
           set -euo pipefail
@@ -160,6 +178,69 @@ jobs:
             --qemu "$RUNNER_TEMP/native-dynamic-sdk-qemu/build/qemu-system-aarch64" \
             --expected-commit "$EXPECTED_SOURCE" \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/driver.log
+      - name: Observe a timed-out dynamic closure in a separate diagnostic run
+        if: failure()
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:. python3 -B - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          from tools import native_dynamic_sdk_ci as ci
+          root = Path('artifacts/native-dynamic-sdk')
+          trial = root / 'trial'
+          summary_file, receipt_file = trial / 'summary.json', trial / 'guest/run.json'
+          if not summary_file.is_file() or not receipt_file.is_file():
+              print('Extended diagnostic skipped: no completed native trial receipt')
+              sys.exit(0)
+          original = json.loads(summary_file.read_text())
+          receipt = json.loads(receipt_file.read_text())
+          timeout_error = 'protected Linux process did not retire before the capture deadline'
+          if (original.get('status') != 'FAIL' or receipt.get('error') != timeout_error
+                  or receipt.get('timeout_seconds') != 120 or receipt.get('terminal_failure')
+                  or receipt.get('guest_execution') is not True or receipt.get('qemu_exit') != 0):
+              print('Extended diagnostic skipped: failure is not a clean 120-second capture timeout')
+              sys.exit(0)
+          expected = os.environ['EXPECTED_SOURCE']
+          ci.require(ci.build_ci.git('rev-parse', 'HEAD') == original.get('source_commit') == expected,
+                     'extended diagnostic source differs from the failed standard trial')
+          sources = json.loads((trial / 'source-inputs.json').read_text())
+          ci.require(ci.source_inputs() == sources, 'source changed after the standard trial')
+          qemu_source = Path(os.environ['RUNNER_TEMP']) / 'native-dynamic-sdk-qemu'
+          qemu_binary = qemu_source / 'build/qemu-system-aarch64'
+          ci.check_extended_inputs(receipt, kernel=trial / 'kernel.elf', qemu=qemu_binary)
+          destination = root / 'extended-diagnostic'
+          context = {'schema_version': 1, 'kind': 'EXTENDED_DIAGNOSTIC_CONTEXT',
+                     'source_commit': expected, 'original_ci_status': original['status'],
+                     'original_summary_sha256': ci.build_ci.digest(summary_file),
+                     'original_run_sha256': ci.build_ci.digest(receipt_file),
+                     'diagnostic_only': True, 'qualifies_for_standard_ci': False,
+                     'timeout_seconds': 360,
+                     'purpose': 'Distinguish slow startup from a stalled real ld.so/libc closure'}
+          context_file = root / 'extended-diagnostic-context.json'
+          ci.build_ci.write_json(context_file, context)
+          command = [sys.executable, '-B', str(ci.DRIVER), 'diagnose',
+                     '--qemu', str(qemu_binary),
+                     '--qemu-source', str(qemu_source), '--kernel', str(trial / 'kernel.elf'),
+                     '--fixture', str(trial / 'fixture'), '--output', str(destination),
+                     '--timeout', '360']
+          env = {**os.environ, 'CYXIA_CONTROL_PLANE': 'off',
+                 'CYXIA_PINNED_QEMU_FIRMWARE': str(qemu_source / 'pc-bios')}
+          with (root / 'tools/extended-diagnostic.jsonl').open('x') as stdout, \
+                  (root / 'tools/extended-diagnostic.log').open('x') as stderr:
+              context['returncode'] = ci.execute(command, env=env, stdout=stdout, stderr=stderr, timeout=390)
+          ci.require(ci.source_inputs() == sources, 'source changed during extended diagnosis')
+          ci.require(ci.build_ci.digest(summary_file) == context['original_summary_sha256']
+                     and ci.build_ci.digest(receipt_file) == context['original_run_sha256'],
+                     'extended diagnosis must preserve the failed standard trial')
+          diagnostic_file = destination / 'run.json'
+          if diagnostic_file.is_file():
+              ci.check_extended_run(json.loads(diagnostic_file.read_text()), receipt)
+              context['diagnostic_run_sha256'] = ci.build_ci.digest(diagnostic_file)
+          else:
+              ci.require(context['returncode'] != 0, 'successful diagnostic omitted its receipt')
+          ci.build_ci.write_json(context_file, context)
+          print(json.dumps(context, indent=2))
+          PY
       - name: Preserve failed-run disks after command cleanup
         if: failure()
         run: |

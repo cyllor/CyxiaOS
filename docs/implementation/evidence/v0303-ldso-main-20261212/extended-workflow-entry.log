@@ -1,0 +1,13 @@
+baseline_without_module_path: exit=1
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+  File "/tmp/tmpqhp8xgn2/tools/native_dynamic_sdk_ci.py", line 22, in <module>
+    from . import native_dynamic_sdk_fixture as fixture
+  File "/tmp/tmpqhp8xgn2/tools/native_dynamic_sdk_fixture.py", line 27, in <module>
+    from . import native_owner_runtime_fixture as native_owner
+  File "/tmp/tmpqhp8xgn2/tools/native_owner_runtime_fixture.py", line 17, in <module>
+    from elf64 import decode, require
+ModuleNotFoundError: No module named 'elf64'
+
+corrected_exact_workflow_step: exit=0
+Extended diagnostic skipped: no completed native trial receipt

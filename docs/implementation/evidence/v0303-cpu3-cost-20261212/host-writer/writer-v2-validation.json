@@ -1,0 +1,100 @@
+{
+  "head_base": "3927876e09ddbd9978d0c17d94048b9ce8157c73",
+  "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "python_gates": 12,
+  "cpu3_actual_rust_cases": 14,
+  "cpu3_negative_controls": 9,
+  "cpu2_actual_rust_cases": 12,
+  "cpu2_historical_busy_negative_control": 1,
+  "cpu2_writer_unchanged_sha256": "b8db6b79a36c5db42705a215a17d751872c719b62374d33da8488c8fba006fff",
+  "source_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business.rs": "d81f95b2b5a59979eaaf636561d4e892267b84915429337a4c3c7beef60c197d",
+    "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs": "b3d29648832303ba1685ba92052930884b3fb43974d6f39fb52428c056508574",
+    "tests/host/native_file_worker_observation_harness.rs.in": "132b9eb24e26ed22967986025a31a85c1deca87317f5fbb63e3ac34a70376faa",
+    "tests/host/test_file_worker_observation_writer.py": "ebf697152c0409e47c0688af0ab146a322de80c18065f191438573d8e0804806",
+    "tests/host/test_signed_worker_dispatch.py": "25cb9ae63acc44a99a175458612035ec2a6cdf5d189dffd19e852a0651469c78"
+  },
+  "goldens": [
+    {
+      "name": "actual-writer-v2-timer-record",
+      "bytes": 296,
+      "sha256": "82a142b0c3f16f53857f404400da08faacb5fe0253710572db1b3a6a6aa09c61",
+      "append_fields": [
+        111111,
+        1800111,
+        5,
+        1388889,
+        500000
+      ]
+    },
+    {
+      "name": "actual-writer-v2-owner-record",
+      "bytes": 296,
+      "sha256": "2cec6426247f39329b547621b956162272f1fd2c70d9ee6d1141d6bf1b7ca351",
+      "append_fields": [
+        100,
+        200,
+        2,
+        1499900,
+        500000
+      ]
+    }
+  ],
+  "receipts": [
+    {
+      "mutation": null,
+      "returncode": 0,
+      "selected": "cpu3_cases"
+    },
+    {
+      "mutation": "drop_settlement_record",
+      "returncode": 101,
+      "selected": "cpu3_settlement_preserves_owner_actor"
+    },
+    {
+      "mutation": "early_before_settlement_sample",
+      "returncode": 101,
+      "selected": "cpu3_actual_phase_samples_and_return_paths"
+    },
+    {
+      "mutation": "late_setup_sample",
+      "returncode": 101,
+      "selected": "cpu3_actual_phase_samples_and_return_paths"
+    },
+    {
+      "mutation": "misclassify_owner_exit",
+      "returncode": 101,
+      "selected": "cpu3_owner_exit_does_not_retire_worker"
+    },
+    {
+      "mutation": "overwrite_first",
+      "returncode": 101,
+      "selected": "cpu3_first_record_survives_fallback"
+    },
+    {
+      "mutation": "replace_dispatch_actor",
+      "returncode": 101,
+      "selected": "cpu3_settlement_preserves_owner_actor"
+    },
+    {
+      "mutation": "swap_timing_fields",
+      "returncode": 101,
+      "selected": "cpu3_settlement_preserves_owner_actor"
+    },
+    {
+      "mutation": "timer_mislabeled_syscall",
+      "returncode": 101,
+      "selected": "cpu3_actual_phase_samples_and_return_paths"
+    },
+    {
+      "mutation": "wrong_cpu_guard",
+      "returncode": 101,
+      "selected": "cpu3_wrong_cpu_and_partial_are_not_claimed"
+    }
+  ],
+  "limits": [
+    "host clock/entry/service/retire seams; not native execution or measured cost",
+    "no new timer reads, but retaining prior samples and path markers may change liveness/spills",
+    "the actual sampled body enables service cfg through a scoped host cfg alias; FILE client syscall service body is not exercised"
+  ]
+}

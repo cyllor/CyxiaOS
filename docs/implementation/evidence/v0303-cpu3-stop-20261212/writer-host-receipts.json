@@ -1,0 +1,56 @@
+{
+  "actual/receipt.json": {
+    "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+    "mutation": null,
+    "selected": "cpu3_cases",
+    "returncode": 0,
+    "source_sha256": "92fea161cf38ab7c4e70a917a56cde2f00a86ae0522ef65ec07451969642a347",
+    "binary_sha256": "74b2249752e2c0a6118b2e04e8abc488f2e51cd88eaaf68160a904cde30586db",
+    "binary_size": 7148408
+  },
+  "drop_settlement_record/receipt.json": {
+    "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+    "mutation": "drop_settlement_record",
+    "selected": "cpu3_settlement_preserves_owner_actor",
+    "returncode": 101,
+    "source_sha256": "fe120a76effa49186cb3bb22f4ef93332265b529e3a5c7b3f3d26661ef676767",
+    "binary_sha256": "532caf14626db63ee00ec02f710e77cd50e4d6faedf3e4ec5133c1bc49201ad7",
+    "binary_size": 7147552
+  },
+  "misclassify_owner_exit/receipt.json": {
+    "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+    "mutation": "misclassify_owner_exit",
+    "selected": "cpu3_owner_exit_does_not_retire_worker",
+    "returncode": 101,
+    "source_sha256": "9b9a6943cc7d537da8d72c2aefd8e38d72b008de82e3385fa6be30e71c4372b6",
+    "binary_sha256": "ccc963abccb4e93b5f3f0319cf468cd7c81e46475fbc6551a38a3aacd5c10ef0",
+    "binary_size": 7146832
+  },
+  "overwrite_first/receipt.json": {
+    "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+    "mutation": "overwrite_first",
+    "selected": "cpu3_first_record_survives_fallback",
+    "returncode": 101,
+    "source_sha256": "7564dc8c33e12346e252820dac80cd2067d190d2e34844ee33a74e934c5686e1",
+    "binary_sha256": "482ef4bdc5ee87e38be2ea0425619ad96dbe60c652cc8033ece129b955617501",
+    "binary_size": 7148488
+  },
+  "replace_dispatch_actor/receipt.json": {
+    "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+    "mutation": "replace_dispatch_actor",
+    "selected": "cpu3_settlement_preserves_owner_actor",
+    "returncode": 101,
+    "source_sha256": "e3f13ee8d0c915b054f590013e0fe138b9b60b7e7ca6cfe3e3125481938adfe4",
+    "binary_sha256": "c0d64709e690d00923b73d074b3feff3da8bc0ec91fb0973fa92b2ef10c2eca0",
+    "binary_size": 7148624
+  },
+  "wrong_cpu_guard/receipt.json": {
+    "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+    "mutation": "wrong_cpu_guard",
+    "selected": "cpu3_wrong_cpu_and_partial_are_not_claimed",
+    "returncode": 101,
+    "source_sha256": "b0527cbafea431d076494cda64aa560de75f6aadec7c036ba90193142fe72954",
+    "binary_sha256": "09a54d81de16383b70f5ea4d2ed34330ebeacc5139b96d527283ff2ac0c18643",
+    "binary_size": 7148408
+  }
+}

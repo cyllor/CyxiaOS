@@ -73,6 +73,7 @@ TERMINAL_STOP_UART_FIELDS = ("began", "ended", "sequence", "written", "status")
 FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
 FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
 FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
+FAILURE_WORKER_REGISTERS_MAX_BYTES = 64 * 1024
 BLOCK_BUDGET_OBSERVATION_SYMBOL = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION"
 BLOCK_BUDGET_OBSERVATION_FILE = "failure-block-budget-observation.bin"
 BLOCK_BUDGET_OBSERVATION_MAGIC = 0x4359584242473031
@@ -213,6 +214,64 @@ def capture_failure_startup_observations(elf, parsed, capture):
     return observations, errors
 
 
+def capture_stopped_worker_registers(qmp, output, cpus):
+    """Sample explicitly registered CPUs once, inside the existing allowance.
+
+    Called last on an already-failed, stopped VM. The unparsed original text
+    is diagnostic evidence only: it cannot certify retirement, a budget,
+    an instruction's cause, or a successful guest outcome. Never resume,
+    retry, renew the shared QMP deadline, or select an implicit current CPU.
+    """
+    observations, errors = {}, {}
+    key = "registration"
+    try:
+        require(type(cpus) is tuple and len(cpus) <= TERMINAL_CPUS
+                and all(type(cpu) is int and 0 <= cpu < TERMINAL_CPUS for cpu in cpus)
+                and len(set(cpus)) == len(cpus),
+                "invalid stopped worker CPU registration")
+        if not cpus:
+            return observations, errors
+        key = "query-status"
+        deadline = qmp.deadline
+        require(type(deadline) in (int, float) and 0 < deadline < float("inf"),
+                "stopped registers require the existing finite QMP allowance")
+        require(time.monotonic() < deadline, "stopped register capture deadline")
+        status = qmp.execute("query-status")
+        require(type(status) is dict and status.get("running") is False,
+                "QMP did not confirm all CPUs stopped")
+        for cpu in cpus:
+            key = "cpu_" + str(cpu)
+            require(time.monotonic() < deadline, "stopped register capture deadline")
+            response = qmp.execute("human-monitor-command", {
+                "command-line": "info registers", "cpu-index": cpu})
+            require(time.monotonic() < deadline, "stopped register capture deadline")
+            require(type(response) is str and 0 < len(response) <= FAILURE_WORKER_REGISTERS_MAX_BYTES,
+                    "invalid or oversized stopped register response")
+            raw = response.encode("utf-8", errors="strict")
+            require(len(raw) <= FAILURE_WORKER_REGISTERS_MAX_BYTES,
+                    "oversized stopped register UTF-8 response")
+            filename = f"failure-cpu-{cpu}-registers.txt"
+            with (output / filename).open("xb") as stream:
+                stream.write(raw)
+            observation = {"authoritative": False, "cpu_index": cpu,
+                           "command": "info registers", "running_confirmed": False,
+                           "encoding": "utf-8", "file": filename, "bytes": len(raw),
+                           "sha256": sha256(raw).hexdigest(), "register_format_valid": False,
+                           "interpretation": "STOPPED_CPU_REGISTER_TEXT_NOT_A_VERDICT"}
+            observations[key] = observation
+            require(time.monotonic() < deadline, "stopped register capture deadline")
+            # A bounded HMP error string is still preserved, but not described
+            # as a register dump. Do not parse these values into any oracle.
+            require(all(len(re.findall(r"(?<![A-Za-z0-9_])" + register
+                        + r"=[0-9a-fA-F]{16}(?![0-9a-fA-F])", response)) == 1
+                        for register in ("PC", "SP", "PSTATE")),
+                    "unrecognized stopped AArch64 register text")
+            observation["register_format_valid"] = True
+    except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError, AttributeError) as error:
+        errors[key] = str(error)[:1024]
+    return observations, errors
+
+
 def decode_block_budget_observation(raw):
     """Read the optional first-refusal slot; never a budget/success verifier.
 
@@ -234,8 +293,16 @@ def decode_block_budget_observation(raw):
     if not any(words):
         return result
     row = dict(zip(BLOCK_BUDGET_OBSERVATION_FIELDS, words, strict=True))
-    require(row["magic"] == BLOCK_BUDGET_OBSERVATION_MAGIC and row["version"] == 1,
+    require(row["magic"] == BLOCK_BUDGET_OBSERVATION_MAGIC and row["version"] in (1, 2, 3),
             "unsupported block budget observation header")
+    variable_capacity_checks = row["version"] >= 2
+    cpu_only_callbacks = row["version"] == 3
+    if cpu_only_callbacks:
+        require(not any(words[i] for i in (12, 14, 15, 17, 18, 20)),
+                "unexpected inner wall samples in v3 block budget observation")
+        result["clock_scope"] = "per-vCPU callback endpoints, outer operations also bracketed by wall ticks"
+    poll_stages = (*range(11, 21), *range(32, 36)) if variable_capacity_checks else tuple(range(11, 21))
+    max_poll_checkpoints = 29 if variable_capacity_checks else 13
     require(row["sequence_begin"] == row["sequence_end"] and row["sequence_begin"] % 2 == 0,
             "incomplete block budget observation")
     require(row["active"] in (0, 1) and row["frozen"] in (0, 1)
@@ -248,12 +315,12 @@ def decode_block_budget_observation(raw):
                  or (row["operation_kind"] == 1 and 2 <= row["part_ordinal"] <= 7
                      and row["outer_phase"] in (2, 3, 8, 9, 10, 11)))
             and row["outer_phase"] in (0, *range(2, 12))
-            and row["driver_stage"] in (0, *range(11, 21), 29, 30, 31)
-            and row["poll_checkpoint_ordinal"] <= min(13, row["checkpoint_ordinal"])
+            and row["driver_stage"] in (0, *poll_stages, 29, 30, 31)
+            and row["poll_checkpoint_ordinal"] <= min(max_poll_checkpoints, row["checkpoint_ordinal"])
             and row["validity_flags"] & ~127 == 0, "invalid block observation fields")
     require((row["driver_stage"] not in (29, 30, 31)
              or (row["outer_phase"] in (4, 5) and row["poll_checkpoint_ordinal"] == 0))
-            and (row["driver_stage"] not in range(11, 21) or row["outer_phase"] == 6)
+            and (row["driver_stage"] not in poll_stages or row["outer_phase"] == 6)
             and (row["poll_checkpoint_ordinal"] == 0 or row["outer_phase"] == 6),
             "inconsistent block observation boundary")
     flags = row["validity_flags"]
@@ -274,7 +341,9 @@ def decode_block_budget_observation(raw):
         "queue_decode", "queue_validate", "queue_payload_sync", "queue_copy_publish",
         "queue_completion_ack"), 11)) | {
             29: "block_drain_status_checked", 30: "block_drain_capacity_snapshot",
-            31: "block_drain_capacity_matched"})[row["driver_stage"]]
+            31: "block_drain_capacity_matched", 32: "block_poll_status_checked",
+            33: "block_poll_capacity_snapshot", 34: "block_response_validated",
+            35: "queue_payload_skipped"})[row["driver_stage"]]
     result["clock_uncertain"] = bool(flags & 32) or row["wall_frequency"] == 0
     result["observation_uncertain"] = bool(flags & 64)
     result["callback_exit_follows_refusal"] = bool(row["frozen"])
@@ -285,7 +354,21 @@ def decode_block_budget_observation(raw):
                   9: "payload_acquired" if row["driver_stage"] == 18 else "zero_length_payload_sync_skipped",
                   10: "queue_completion_published", 11: "completion_irq_ack_done",
                   12: "block_capacity_rechecked", 13: "block_response_validated"}
-    result["poll_checkpoint_boundary"] = boundaries.get(row["poll_checkpoint_ordinal"])
+    if variable_capacity_checks:
+        # An initial check and the completion recheck may each retry seven
+        # times. Stages stay meaningful independently of those extra calls.
+        by_stage = {0: "block_entry_before_capacity", 11: "queue_status_checked",
+                    12: "queue_flush_done", 13: "used_index_acquired", 14: "empty_irq_ack_done",
+                    15: "used_element_acquired", 16: "used_element_decoded",
+                    17: "used_element_validated", 18: "payload_acquired",
+                    19: "queue_completion_published", 20: "completion_irq_ack_done",
+                    32: "block_status_checked_before_capacity",
+                    33: "complete_capacity_snapshot_checked", 34: "block_response_validated",
+                    35: "zero_length_payload_sync_skipped"}
+        result["poll_checkpoint_boundary"] = (
+            by_stage.get(row["driver_stage"]) if row["poll_checkpoint_ordinal"] else None)
+    else:
+        result["poll_checkpoint_boundary"] = boundaries.get(row["poll_checkpoint_ordinal"])
     # A last Drain marker survives after() even for a real driver error. The
     # phase5 observation means only that the call returned, never published,
     # completed, or returned Ok. before() of any next outer work clears it.
@@ -304,6 +387,9 @@ def decode_block_budget_observation(raw):
         if uncertain:
             result["clock_uncertain"] = True
             return {"observed": True, "clock_uncertain": True}
+        if cpu_only_callbacks and start != "work_entry":
+            return {"observed": True, "clock_uncertain": False,
+                    "cpu_ns": b[1] - a[1], "wall_observed": False}
         frequency = row["wall_frequency"]
         return {"observed": True, "clock_uncertain": False, "cpu_ns": b[1] - a[1],
                 "wall_lower_ns": (b[0] - a[2]) * 1_000_000_000 // frequency,
@@ -891,15 +977,28 @@ def extra_capture_observations(workload, captures, location_errors, read_errors)
     return observations, errors
 
 
+def execution_scope(timeout, workload, extended_diagnostic=False):
+    """A longer observation cannot become a standard native CI receipt."""
+    if extended_diagnostic:
+        require(workload is not None and workload.feature == "v0303-dynamic-runtime-trial",
+                "extended observation is only available for the dynamic SDK diagnostic")
+        require(120 < timeout <= 360,
+                "extended diagnostic must be finite, longer than 120 and at most 360 seconds")
+        return {"kind": "NATIVE_DYNAMIC_SDK_EXTENDED_DIAGNOSTIC", "diagnostic_only": True,
+                "qualifies_for_standard_ci": False, "standard_timeout_seconds": 120}
+    require(0 < timeout <= 120, "native trial timeout must be finite and at most 120 seconds")
+    return {"kind": "NATIVE_QEMU_PROTECTED_LINUX_PROCESS" if workload is None else workload.run_kind}
+
+
 def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
-        host_qmp_timing=False):
+        host_qmp_timing=False, extended_diagnostic=False):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
     from transport import FrameDecoder
     from v020_production_modes import rows
     from v020_production_qemu import qemu_args, shutdown
 
-    require(0 < timeout <= 120, "native trial timeout must be finite and at most 120 seconds")
+    scope = execution_scope(timeout, workload, extended_diagnostic)
     qemu_binary, kernel, fixture, output = (
         path.absolute() for path in (qemu_binary, kernel, fixture, output))
     output.mkdir()
@@ -954,8 +1053,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
     subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--no-clobber",
                     str(fixture / "seed.raw"), str(disk)], check=True)
     result = {
-        "schema_version": 1, "kind": ("NATIVE_QEMU_PROTECTED_LINUX_PROCESS"
-                                        if workload is None else workload.run_kind),
+        "schema_version": 1, **scope,
         "status": "FAIL", "guest_execution": False, "production_acceptance": False,
         "qemu_started": False, "qmp_transport": "owned_stdio_pipes",
         "control_plane": "UNVERIFIED", "feature": FEATURE if workload is None else workload.feature,
@@ -1030,12 +1128,18 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                                     "filename": str(path)})
             return path.read_bytes()
 
-        def snapshot():
+        def snapshot(*, failure=False):
             raw = capture("report.bin")
             diagnostic_read()
             result["last_report"] = dict(zip(REPORT_FIELDS,
                                              struct.unpack("<12Q", raw), strict=True))
-            captured, capture_errors = capture_extra_reports(extra_locations, capture,
+            failure_only = getattr(workload, "failure_only_observation_reports", frozenset())
+            # New failure diagnostics must not consume the successful trial's
+            # capture deadline. Only stop_snapshot's already-failed path reads
+            # them, within its original shared diagnostic allowance.
+            capture_locations = {name: location for name, location in extra_locations.items()
+                                 if failure or name not in failure_only}
+            captured, capture_errors = capture_extra_reports(capture_locations, capture,
                 getattr(workload, "optional_observation_reports", frozenset()))
             extra_captures.clear()
             extra_captures.update(captured)
@@ -1045,6 +1149,11 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                 # workload's success oracle is called.
                 observations, observation_errors = extra_capture_observations(
                     workload, extra_captures, extra_location_errors, capture_errors)
+                if not failure:
+                    for name in failure_only:
+                        observations[name] = {"authoritative": False,
+                                              "capture_status": "NOT_REQUESTED_ON_SUCCESS_PATH"}
+                        observation_errors.pop(name, None)
                 result["native_observations"] = observations
                 result["native_observation_capture_errors"] = observation_errors
             # snapshot is called only after QMP stop. This independent bounded
@@ -1076,7 +1185,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
             qmp.deadline = time.monotonic() + 5.0
             try:
                 try:
-                    return snapshot()
+                    return snapshot(failure=True)
                 finally:
                     # Optional raw evidence survives a short read; its own
                     # decoder records the error without accepting the record.
@@ -1093,6 +1202,11 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                     result["failure_budget_trace_capture_errors"] = budget_errors
                     result["failure_startup_observations"] = startup_observations
                     result["failure_startup_observation_errors"] = startup_errors
+                    registers, register_errors = capture_stopped_worker_registers(
+                        qmp, output, getattr(workload, "failure_register_cpus", ()))
+                    if registers or register_errors:
+                        result["failure_worker_registers"] = registers
+                        result["failure_worker_register_capture_errors"] = register_errors
             finally:
                 qmp.deadline = previous
 

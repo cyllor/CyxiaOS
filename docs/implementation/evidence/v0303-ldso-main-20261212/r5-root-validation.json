@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "source_commit_before": "9e0824d4fff38f6d9b1e9da6301a756901fb37e6",
+  "checks": [
+    {
+      "command": "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_chromium_binding_freshness tests.host.test_chromium_profile_bindings tests.host.test_chromium_va_layout",
+      "returncode": 0,
+      "tests_passed": 74,
+      "log": "source-binding-host.log"
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "returncode": 0,
+      "log": "rustfmt-check.log"
+    }
+  ],
+  "protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+  "native_acceptance": "NOT_ESTABLISHED"
+}

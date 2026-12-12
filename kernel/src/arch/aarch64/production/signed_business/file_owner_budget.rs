@@ -30,6 +30,9 @@ static V020_G1_FILE_OWNER_BUDGET: Evidence = Evidence {
 const WINDOW_CAPACITY: usize = 16;
 const WINDOW_HEADER_WORDS: usize = 16;
 const WINDOW_ROW_WORDS: usize = 17;
+// Separate this diagnostic from the original peer-client witness. The
+// ordinary verifier requires a zero tag and cannot certify a bridge run.
+const BRIDGE_TAG: u64 = u64::from_le_bytes(*b"CYXBRDG1");
 
 #[repr(C)]
 struct WindowEvidence {
@@ -153,7 +156,11 @@ impl Tracker {
             self.reads[2],
             self.reads[3],
             u64::from(self.open.is_some()),
-            0,
+            if cfg!(feature = "v0303-dynamic-runtime-trial") {
+                BRIDGE_TAG
+            } else {
+                0
+            },
         ]) {
             cell.store(value, Ordering::Relaxed);
         }
@@ -203,17 +210,28 @@ impl Tracker {
         let mut operations = [0; 4];
         for (index, (&seen, &known)) in reads.iter().zip(&self.reads).enumerate() {
             operations[index] = seen.saturating_sub(known);
-            let client_op = index == 0 || index == 3;
-            if seen < known
-                || operations[index] > 1
-                || (operations[index] != 0 && client_op != peer)
+            // execution_bridge::drive runs inside the stopped owner's
+            // receive turn. The ordinary ABI has a separate peer client.
+            let peer_op =
+                !cfg!(feature = "v0303-dynamic-runtime-trial") && (index == 0 || index == 3);
+            if seen < known || operations[index] > 1 || (operations[index] != 0 && peer_op != peer)
             {
                 self.invalid = self.invalid.saturating_add(1);
                 return;
             }
         }
         let read_work: u64 = operations.iter().sum();
-        if read_work > 1 {
+        // Only an ACK followed by the next fresh context can share this
+        // receive. A single-slot bridge never has two outstanding READs.
+        let bridge = cfg!(feature = "v0303-dynamic-runtime-trial");
+        let successor = bridge && operations == [1, 0, 0, 1];
+        if (read_work > 1 && !successor)
+            || (bridge
+                && (reads[0] < reads[1]
+                    || reads[1] < reads[2]
+                    || reads[2] < reads[3]
+                    || reads[0] - reads[3] > 1))
+        {
             self.invalid = self.invalid.saturating_add(1);
             return;
         }

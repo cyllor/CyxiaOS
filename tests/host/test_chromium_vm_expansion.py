@@ -167,6 +167,10 @@ CASES = r'''
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
             assert_eq!(v.pending_protect.unwrap().offsets, core::array::from_fn(|i| Some(i as u64)));
             let first_key = v.pending_protect.unwrap().fence;
+            // The accepting turn only breaks the batch. The next paid turn
+            // services this CPU's ACK before checking the outstanding peer.
+            assert_eq!(v.linux_vm(SPACE, 124, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.pending_protect.unwrap().fence, first_key);
             assert_eq!(v.execution.pending_mask(), 1);
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
             tlb_requests::service_current();
@@ -207,6 +211,8 @@ CASES = r'''
             let call = linux_vm::Call::Mprotect { address,
                 length: pages as u64 * PAGE as u64, protection: Protection::Read };
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert!(!v.pending_protect.unwrap().batch_complete);
+            assert_eq!(v.linux_vm(SPACE, 124, 2, call), Ok(linux::Outcome::Pending));
             assert!(v.pending_protect.unwrap().batch_complete);
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
             assert!(!v.pending_protect.unwrap().batch_complete);

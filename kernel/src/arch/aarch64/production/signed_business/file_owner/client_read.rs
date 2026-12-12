@@ -214,6 +214,14 @@ impl Job {
     }
 }
 
+// The third page is never a writable cache slot. CPU3 may promote it into a
+// regular clean slot only for the same immutable FILE binding.
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+struct ExecutionLookahead {
+    key: Option<(execution_lease::Binding, u32)>,
+    bytes: [u8; BLOCK],
+}
+
 struct ReadState {
     epoch: u64,
     owner: Identity,
@@ -226,6 +234,8 @@ struct ReadState {
     view: ReadView,
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     execution: &'static mut execution_lease::Leases,
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    lookahead: &'static mut ExecutionLookahead,
     #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
     execution: execution_lease::Leases,
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -259,13 +269,20 @@ static mut STATE: MaybeUninit<ReadState> = MaybeUninit::uninit();
 #[cfg(feature = "v0303-dynamic-runtime-trial")]
 #[unsafe(link_section = ".bss.sec_n")]
 static mut EXECUTION_LEASES: MaybeUninit<execution_lease::Leases> = MaybeUninit::uninit();
-/// All additional static execution-owner/bridge storage. The pointer and
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[unsafe(link_section = ".bss.sec_n")]
+static mut EXECUTION_LOOKAHEAD: ExecutionLookahead = ExecutionLookahead {
+    key: None,
+    bytes: [0; BLOCK],
+};
+/// All additional static execution-owner/bridge storage. The pointers and
 /// signed-manifest binding embedded in ReadState remain charged to its
 /// existing 16 KiB grant; token values held by Group are in Group's own state.
 #[cfg(feature = "v0303-dynamic-runtime-trial")]
 pub(in super::super) const DYNAMIC_METADATA_BYTES: usize = core::mem::size_of::<
     MaybeUninit<execution_lease::Leases>,
 >() + execution_bridge::METADATA_BYTES
+    + core::mem::size_of::<ExecutionLookahead>()
     + durable::EXECUTION_PREFETCH_BYTES;
 static STAGED: AtomicBool = AtomicBool::new(false);
 // Two resident data pages and bounded custody metadata for this CPU3
@@ -658,6 +675,9 @@ pub(in super::super::super) fn stage(
         },
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         runtime_manifest: None,
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        // SAFETY: CPU0 transfers this static once, alongside EXECUTION_LEASES.
+        lookahead: unsafe { &mut *addr_of_mut!(EXECUTION_LOOKAHEAD) },
         issuer: AuthContextIssuerV1::new(epoch)?,
         ledger: AdmissionLedgerV1::new(epoch)?,
         queue: None,
@@ -1197,6 +1217,10 @@ impl ReadState {
         self.view.acl_generation = self.grant.acl_generation;
         self.view.rights = replacement.rights;
         self.view.cache = [CachedPage::EMPTY; CACHE_PAGES];
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        {
+            self.lookahead.key = None;
+        }
         self.view.committed = replacement.version;
         self.view.len = replacement.version.size as usize;
         self.view.write_seq = replacement.version.write_seq;
@@ -1680,7 +1704,7 @@ impl ReadState {
     }
 
     /// Fill the existing clean slots for a private, frozen runtime READ.
-    /// One queued command may fetch the next adjacent page while CPU0 holds
+    /// One queued command may fetch two adjacent pages while CPU0 holds
     /// the same metered writer. Each 256-byte request still uses the full
     /// FILE owner lifecycle, and only those acknowledged bytes advance SHA.
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -1717,6 +1741,21 @@ impl ReadState {
             .map(|step| (preferred + step) % CACHE_PAGES)
             .find(|&slot| replaceable(slot))
             .ok_or(E_CONFLICT)?;
+        // A cross-page READ must have both pieces resident before starting
+        // its job. If neither is present, fetch the pair together as usual.
+        if self.fetching.is_none()
+            && self.lookahead.key == Some((binding, logical))
+            && needed
+                .clone()
+                .all(|page| page == logical || self.view.cached(page).is_some())
+        {
+            let page = &mut self.view.cache[slot];
+            page.bytes.copy_from_slice(&self.lookahead.bytes);
+            page.logical = logical;
+            page.dirty = false;
+            self.lookahead.key = None;
+            return Ok(());
+        }
         let adjacent = logical.checked_add(1).filter(|&page| {
             u64::from(page) * (BLOCK as u64) < binding.file_bytes
                 && self.view.cached(page).is_none()
@@ -1726,9 +1765,15 @@ impl ReadState {
                 .map(|step| (page as usize + step) % CACHE_PAGES)
                 .find(|&other| other != slot && replaceable(other))
         });
+        // Only extend an existing two-slot fetch. Never displace a needed
+        // cached page or read a nonexistent page beyond the container's EOF.
+        let third = second.and_then(|_| logical.checked_add(2)).filter(|&page| {
+            u64::from(page) * (BLOCK as u64) < binding.file_bytes
+                && self.view.cached(page).is_none()
+        });
         let source = Fetch::ExecutionPages {
             first: logical,
-            count: if second.is_some() { 2 } else { 1 },
+            count: 1 + u8::from(second.is_some()) + u8::from(third.is_some()),
         };
         if self.fetching != Some(source) {
             if self.fetching.is_some() {
@@ -1744,10 +1789,15 @@ impl ReadState {
             return Err(EAGAIN);
         }
         let result =
-            durable::receive_execution_pages(self.view.committed, source, |bytes, extra| {
+            durable::receive_execution_pages(self.view.committed, source, |bytes, extra, spare| {
                 self.view.cache[slot].bytes.copy_from_slice(bytes);
                 if let (Some(other), Some(extra)) = (second, extra) {
                     self.view.cache[other].bytes.copy_from_slice(extra);
+                }
+                self.lookahead.key = None;
+                if let (Some(logical), Some(spare)) = (third, spare) {
+                    self.lookahead.bytes.copy_from_slice(spare);
+                    self.lookahead.key = Some((binding, logical));
                 }
                 // CPU3 still exclusively owns ReadState. Publish metadata only
                 // after the complete, version-checked command has copied out.

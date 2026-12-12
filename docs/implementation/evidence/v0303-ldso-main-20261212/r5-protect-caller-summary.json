@@ -1,0 +1,234 @@
+{
+  "schema_version": 1,
+  "kind": "R5_PROTECT_CALLER_TEST_ADAPTATION",
+  "status": "PASS",
+  "review_date": "2026-12-12",
+  "baseline_commit": "9e0824d4fff38f6d9b1e9da6301a756901fb37e6",
+  "production_change_owned_by_other_work": true,
+  "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+  "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f",
+  "python_red": {
+    "tests": 5,
+    "gate_failures": 2,
+    "exit": 1
+  },
+  "python_green": {
+    "tests": 5,
+    "gate_failures": 0,
+    "exit": 0
+  },
+  "positive_rust_green": {
+    "mapped_backing": 12,
+    "browser_geometry": 4,
+    "expanded_vm": 7
+  },
+  "negative_controls_preserved": 2,
+  "rust_compiles_successful": 10,
+  "results": [
+    {
+      "phase": "red",
+      "case": "expanded",
+      "compile_exit": 0,
+      "run_exit": 101,
+      "passed": 5,
+      "failed": 2,
+      "negative_control": false,
+      "receipt": "/workspace/scratch/a31a9061ea46/evidence/r5-protect-caller-tests/red/expanded/receipt.json",
+      "receipt_sha256": "4cc7833951c38ad5aaa07a35accd03dffdea67a24d20e53d3496fb6d1327a939",
+      "run_log_sha256": "77d0e4ece1f49de8fd3327946294002546835f86d12329463083d7d1c7085e5a",
+      "harness_sha256": "444f9504b9f32368e96d3520bcbd0fd333614e6d7d2d93d0b42bf7459c97cda3",
+      "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f"
+    },
+    {
+      "phase": "red",
+      "case": "mapped-backing-linux",
+      "compile_exit": 0,
+      "run_exit": 101,
+      "passed": 9,
+      "failed": 3,
+      "negative_control": false,
+      "receipt": "/workspace/scratch/a31a9061ea46/evidence/r5-protect-caller-tests/red/mapped-backing-linux/receipt.json",
+      "receipt_sha256": "31a1c0427e79ae606b77605802b41cbf4f71a9a33bd408a326c8c0dca19b580c",
+      "run_log_sha256": "db0de5c7e18cf0f133de85419863cbec411be2cc99d9ec11aae1e41c2e4313a2",
+      "harness_sha256": "c2dda7c1ae3c55c4e7bd7274f1cd80c434d828b748d78bb29b2f06b585e76718",
+      "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f"
+    },
+    {
+      "phase": "red",
+      "case": "mapped-backing-linux-browser",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "passed": 4,
+      "failed": 0,
+      "negative_control": false,
+      "receipt": "/workspace/scratch/a31a9061ea46/evidence/r5-protect-caller-tests/red/mapped-backing-linux-browser/receipt.json",
+      "receipt_sha256": "6522867c309428b093b59a3a4fdf7116ac01bc0124d0b2418356de060a6a2338",
+      "run_log_sha256": "56e96936cc63b203c9f97e48ae88e9234d34595acdfd62738f2e949be3134883",
+      "harness_sha256": "d00e5b63f4c41138becabe919c707f18df0a1e91566d67e8af13ca187d127725",
+      "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f"
+    },
+    {
+      "phase": "red",
+      "case": "negative-unmap-backing-bulk-reclaim",
+      "compile_exit": 0,
+      "run_exit": 101,
+      "passed": 0,
+      "failed": 1,
+      "negative_control": true,
+      "receipt": "/workspace/scratch/a31a9061ea46/evidence/r5-protect-caller-tests/red/negative-unmap-backing-bulk-reclaim/receipt.json",
+      "receipt_sha256": "b686339ebfbd092e80692d80e5ac92b204a7c24739aa29ce34c7182ad82064b3",
+      "run_log_sha256": "53a7e9467f005756f06fbe0e3c9533fff25eebd42250ec027be21e90b46b7a1f",
+      "harness_sha256": "220552db57a01987dccb5b707b867ff293b07ed27a95b634e67d7f2a25041589",
+      "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f",
+      "original_fault_text_confirmed": "one unmap must not reclaim a second physical backing frame"
+    },
+    {
+      "phase": "red",
+      "case": "negative-unmap-backing-no-progress",
+      "compile_exit": 0,
+      "run_exit": 101,
+      "passed": 0,
+      "failed": 1,
+      "negative_control": true,
+      "receipt": "/workspace/scratch/a31a9061ea46/evidence/r5-protect-caller-tests/red/negative-unmap-backing-no-progress/receipt.json",
+      "receipt_sha256": "9c092e09e32c313e87fa2dd34289adcac4ddec984946c6599358ad24d5514c81",
+      "run_log_sha256": "2d4fab2c4730fd6fc388479861faebade1a51ee697c11d26c617cfa7d4f834f8",
+      "harness_sha256": "6845efa1a80fa9365397c169e25ad60bf4052345ed937bbe7d2c597d6c32d285",
+      "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f",
+      "original_fault_text_confirmed": "Pending must finish one data row, one table path, one backing custody"
+    },
+    {
+      "phase": "green",
+      "case": "expanded",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "passed": 7,
+      "failed": 0,
+      "negative_control": false,
+      "receipt": "/workspace/scratch/a31a9061ea46/evidence/r5-protect-caller-tests/green/expanded/receipt.json",
+      "receipt_sha256": "64c366b0505be4564cb1a852eb3f6495c7b502f7486e8d6f616268e0dec39774",
+      "run_log_sha256": "2bae5a0ec9a1dd904ff4323eaeb7dbeb4732accb973cf5d89c77f57c07c3286f",
+      "harness_sha256": "4dbf7d6142b772f6db2f9888b5ef3956e0a9b78923368bd479eb1e8d7e7fbcb8",
+      "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f"
+    },
+    {
+      "phase": "green",
+      "case": "mapped-backing-linux",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "passed": 12,
+      "failed": 0,
+      "negative_control": false,
+      "receipt": "/workspace/scratch/a31a9061ea46/evidence/r5-protect-caller-tests/green/mapped-backing-linux/receipt.json",
+      "receipt_sha256": "f0033e2919654af8b3989140deac9c72e1ba9d77edcbd16c986fc19a96bab320",
+      "run_log_sha256": "443427f3f79bff94c78027f25cbadf5d44550eb37c09f0b008d11c6a900a01bc",
+      "harness_sha256": "79cc1e3958932b020f3aeba1ae4bf62619bae0a2312212f59a83253cae65a420",
+      "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f"
+    },
+    {
+      "phase": "green",
+      "case": "mapped-backing-linux-browser",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "passed": 4,
+      "failed": 0,
+      "negative_control": false,
+      "receipt": "/workspace/scratch/a31a9061ea46/evidence/r5-protect-caller-tests/green/mapped-backing-linux-browser/receipt.json",
+      "receipt_sha256": "4529a3de5656968e9f6c9227156f12dffe7ed9faca759e1cebd1e373b2753ceb",
+      "run_log_sha256": "56e96936cc63b203c9f97e48ae88e9234d34595acdfd62738f2e949be3134883",
+      "harness_sha256": "b3779d8d1946be5ea62107dfdda6512f6bda27a9140cfbd1353099deef9da4ef",
+      "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f"
+    },
+    {
+      "phase": "green",
+      "case": "negative-unmap-backing-bulk-reclaim",
+      "compile_exit": 0,
+      "run_exit": 101,
+      "passed": 0,
+      "failed": 1,
+      "negative_control": true,
+      "receipt": "/workspace/scratch/a31a9061ea46/evidence/r5-protect-caller-tests/green/negative-unmap-backing-bulk-reclaim/receipt.json",
+      "receipt_sha256": "018110c6c3199f6720042a38e0511dd0b8a794cc9f57fd0e5b8ccf5390d6563b",
+      "run_log_sha256": "2ccded4ba4fcf515e3cf58481756e06c34ece1a7ebf89eac53d8ce78365803b5",
+      "harness_sha256": "a2fca6c04493135e587ae893211364590f0d16274be9011d3ea2246d491db549",
+      "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f",
+      "original_fault_text_confirmed": "one unmap must not reclaim a second physical backing frame"
+    },
+    {
+      "phase": "green",
+      "case": "negative-unmap-backing-no-progress",
+      "compile_exit": 0,
+      "run_exit": 101,
+      "passed": 0,
+      "failed": 1,
+      "negative_control": true,
+      "receipt": "/workspace/scratch/a31a9061ea46/evidence/r5-protect-caller-tests/green/negative-unmap-backing-no-progress/receipt.json",
+      "receipt_sha256": "c896f528f59f049056843a812a237c6faa15f58b058aebc7e87e167c68faf11b",
+      "run_log_sha256": "7a2e067c7a2c1ac9256b2f06421bb4e0847080286bec2106d2012b448deb92a7",
+      "harness_sha256": "3af5c046621864014eac80df29a971bfc3d6ca48942baee60ff5756d92eb50bc",
+      "production_protect_sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "common_harness_sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f",
+      "original_fault_text_confirmed": "Pending must finish one data row, one table path, one backing custody"
+    }
+  ],
+  "modified_repository_files": [
+    {
+      "path": "tests/host/mapped_backing_linux_harness.rs.in",
+      "sha256": "c4bbb3b2aaf58074514935915c7dbb1bfc897de0a1f31c8d883eb2546f2cd321"
+    },
+    {
+      "path": "tests/host/test_chromium_vm_expansion.py",
+      "sha256": "7fe904a8bb4c80cdcb6780784042f7d71b5bcfc6a99407f8e9440b410e236fa0"
+    }
+  ],
+  "unchanged_inputs": {
+    "tests/host/test_mapped_backing_linux.py": {
+      "unchanged_from_task_start": true,
+      "sha256": "97374d2669dec62c639c43626d855ac0008bb40966c6cb80f20faa8aabf1b51a"
+    },
+    "tests/host/chromium_native_vm_harness.rs.in": {
+      "unchanged_from_task_start": true,
+      "sha256": "d64ba60879b04ad91fc782a279caafae140f655336b0f91b7779f7b8fb84e43f"
+    },
+    "tests/host/test_chromium_native_vm.py": {
+      "unchanged_from_task_start": true,
+      "sha256": "5a1ab49c36fc21b39e60b8ad6af6527ca92037c19b777cb50bc0708315eea060"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs": {
+      "unchanged_from_task_start": true,
+      "sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300"
+    }
+  },
+  "patch_sha256": "70fb728af6dd1adf2fb6ca5810853f99c0ee0b9d87bfe1b816d06f24dad1a314",
+  "host_counted_seams_only": true,
+  "guest_run": false,
+  "native_timing_claim": false,
+  "executables_removed": 10,
+  "executable_bytes_released": 95938928,
+  "original_assertions_and_negative_control_expectations_preserved": true,
+  "independent_review": {
+    "reviewer": "runtime_evidence",
+    "mode": "read_only_source_diff_and_retained_RED_GREEN_logs",
+    "status": "PASS_NO_BLOCKING_FINDINGS",
+    "new_compile_or_guest_run": false,
+    "reviewed_source_sha256": {
+      "tests/host/mapped_backing_linux_harness.rs.in": "c4bbb3b2aaf58074514935915c7dbb1bfc897de0a1f31c8d883eb2546f2cd321",
+      "tests/host/test_chromium_vm_expansion.py": "7fe904a8bb4c80cdcb6780784042f7d71b5bcfc6a99407f8e9440b410e236fa0"
+    },
+    "confirmed": [
+      "original Access/permissions/frame/pin/source-seal assertions preserved",
+      "revoke/seal remains after the actual Busy-after-TLBI seam and before make",
+      "expanded ACK mask checked after explicit self-ACK resume with same fence",
+      "original unmap negative controls still fail at original diagnostic assertions"
+    ]
+  }
+}

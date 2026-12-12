@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "READ_ONLY_NATIVE_FAILURE_ANALYSIS",
+  "authoritative": false,
+  "source_commit": "8ea223ae9d74915aadf060a701a6c7b156a19afc",
+  "source_tree": "6e903dc143ad0f72eafba391e81f6716cfa896ab",
+  "raw_evidence_manifest": "native-manifest.json",
+  "raw_evidence_manifest_sha256": "48caea92e198ecf99a75b20ccf16ddf0751e24a6c206982b7cd30e99c21c980c",
+  "files": [
+    {
+      "path": "INDEPENDENT_R10_FAILURE_REVIEW.md",
+      "bytes": 12915,
+      "sha256": "3dd31ce6c3ce8b5414a16b7a6016619fb2c2fc3506ce40b7d2e2cca7ca54c65a",
+      "original_path": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/INDEPENDENT_R10_FAILURE_REVIEW.md",
+      "byte_identical": true
+    },
+    {
+      "path": "INDEPENDENT_R10_FAILURE_REVIEW.json",
+      "bytes": 24267,
+      "sha256": "da505c0af22915f5149cc5ccc56db200d856eac7c6a24ac01efd12cd7dbf8570",
+      "original_path": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/INDEPENDENT_R10_FAILURE_REVIEW.json",
+      "byte_identical": true
+    }
+  ]
+}

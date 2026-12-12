@@ -1,4 +1,25 @@
 #![allow(dead_code, unused_imports)]
+// Cost seam only: all hash values and incremental verification still use the
+// real sha2 implementation. Only one-shot digest invocations are counted.
+mod counted_sha2 {
+    pub use sha2::Digest;
+    use std::cell::Cell;
+    thread_local! { static DIGEST_CALLS: Cell<usize> = const { Cell::new(0) }; }
+    #[derive(Clone)]
+    #[repr(transparent)]
+    pub struct Sha256(sha2::Sha256);
+    impl Sha256 {
+        pub fn new() -> Self { Self(sha2::Sha256::new()) }
+        pub fn update(&mut self, bytes: &[u8]) { self.0.update(bytes); }
+        pub fn finalize(self) -> [u8;32] { self.0.finalize().into() }
+        pub fn digest(bytes: &[u8]) -> [u8;32] {
+            DIGEST_CALLS.with(|calls| calls.set(calls.get()+1));
+            sha2::Sha256::digest(bytes).into()
+        }
+    }
+    pub fn reset() { DIGEST_CALLS.with(|calls| calls.set(0)); }
+    pub fn calls() -> usize { DIGEST_CALLS.with(Cell::get) }
+}
 mod production { pub mod owner { pub mod client {
     use sha2::{Digest, Sha256};
     // ACTUAL_MODULE
@@ -9,6 +30,8 @@ mod production { pub mod owner { pub mod client {
     // ACTUAL_BRIDGE_ITEMS
     #[test] fn fixed_metadata_budget_is_separate_and_bounded() {
         assert!(core::mem::size_of::<Leases>() <= METADATA_BYTES);
+        assert!(core::mem::size_of::<Mail>() <= BLOCK);
+        assert!(BRIDGE_METADATA_BYTES >= BLOCK + core::mem::size_of::<Mail>());
         println!("execution lease metadata: {} / {} bytes", core::mem::size_of::<Leases>(), METADATA_BYTES);
         println!("bridge static metadata: {} bytes; combined new static metadata: {} bytes",
             BRIDGE_METADATA_BYTES, BRIDGE_METADATA_BYTES + core::mem::size_of::<Leases>());
@@ -38,7 +61,7 @@ mod production { pub mod owner { pub mod client {
     }
     fn mail(command:Command, reply:Result<Reply,i64>)->Mail {
         Mail { caller:Caller { epoch:7,actor:Identity{id:15,generation:7},root:0x4400_0000,asid:21 },
-            command,verifier:None,read_id:None,failure:None,reply:Some(reply) }
+            command,verifier:None,read_id:None,copied:0,failure:None,reply:Some(reply) }
     }
     #[test] fn uncollected_open_is_transferred_to_real_cleanup() {
         let mut leases=Leases::new();let exec=executable(&mut leases,b"valid");
@@ -137,6 +160,67 @@ mod production { pub mod owner { pub mod client {
         assert!(matches!(leases.observe_ack(binding(),1,4096,&[2;256]),Err(LeaseError::Conflict)));
         assert!(matches!(leases.finish(&key,binding()),Err(LeaseError::Pending)));
         leases.observe_ack(binding(),2,4352,&data[256..]).unwrap();leases.finish(&key,binding()).unwrap();
+    }
+    #[test] fn verifier_and_duplicate_ack_digest_is_shared_across_entries() {
+        let mut leases=Leases::new();let data=[0x5a;512];
+        let keys=[leases.acquire(binding(),object(&data,4096)).unwrap(),
+            leases.acquire(binding(),object(&data,4096)).unwrap(),
+            leases.acquire(binding(),object(&data,4096)).unwrap()];
+        crate::counted_sha2::reset();
+        leases.observe_ack(binding(),1,4096,&data[..256]).unwrap();
+        assert_eq!(crate::counted_sha2::calls(),1,"matching verifiers repeated the same digest");
+        for key in &keys { assert_eq!(leases.cursor(key,binding()).unwrap().verified,256); }
+        crate::counted_sha2::reset();
+        leases.observe_ack(binding(),1,4096,&data[..256]).unwrap();
+        assert_eq!(crate::counted_sha2::calls(),1,"duplicate ACK entries repeated the same digest");
+        for key in &keys { assert_eq!(leases.cursor(key,binding()).unwrap().verified,256); }
+        crate::counted_sha2::reset();
+        assert!(matches!(leases.observe_ack(binding(),1,4096,&[0x6b;256]),Err(LeaseError::Conflict)));
+        assert_eq!(crate::counted_sha2::calls(),1);
+        for key in &keys { assert_eq!(leases.cursor(key,binding()).unwrap().verified,256); }
+        crate::counted_sha2::reset();
+        leases.observe_ack(binding(),2,4352,&data[256..]).unwrap();
+        assert_eq!(crate::counted_sha2::calls(),1);
+        for key in &keys {
+            let exec=leases.finish(key,binding()).unwrap();
+            assert_eq!(leases.identity(&exec,binding()).unwrap().digest(),object(&data,4096).digest);
+        }
+    }
+    #[test] fn duplicate_and_new_verifier_share_the_same_ack_digest() {
+        let mut leases=Leases::new();let data=[0x7c;512];
+        let first=leases.acquire(binding(),object(&data,4096)).unwrap();
+        leases.observe_ack(binding(),1,4096,&data[..256]).unwrap();
+        let second=leases.acquire(binding(),object(&data,4096)).unwrap();
+        crate::counted_sha2::reset();
+        leases.observe_ack(binding(),1,4096,&data[..256]).unwrap();
+        assert_eq!(crate::counted_sha2::calls(),1,"replay and verifier branches repeated the digest");
+        for key in [&first,&second] { assert_eq!(leases.cursor(key,binding()).unwrap().verified,256); }
+        leases.observe_ack(binding(),2,4352,&data[256..]).unwrap();
+        for key in [&first,&second] { assert!(leases.finish(key,binding()).is_ok()); }
+    }
+    #[test] fn executable_reads_skip_digest_but_preserve_duplicate_ack_guard() {
+        let mut leases=Leases::new();let data=[0x8d;512];
+        let exec=executable(&mut leases,&data);
+        let counts=leases.diagnostic_counts();
+        crate::counted_sha2::reset();
+        for request_id in 3..19 {
+            let offset=4096+(request_id%2)*256;
+            leases.observe_ack(binding(),request_id,offset,&data[..256]).unwrap();
+        }
+        assert_eq!(crate::counted_sha2::calls(),0,"Executable READ calculated an unused chunk digest");
+        assert_eq!(leases.diagnostic_counts(),counts);
+        assert_eq!(leases.identity(&exec,binding()).unwrap().digest(),object(&data,4096).digest);
+        // The last verifier ACK remains a checked replay after ordinary READs.
+        crate::counted_sha2::reset();
+        leases.observe_ack(binding(),2,4352,&data[256..]).unwrap();
+        assert_eq!(crate::counted_sha2::calls(),1);
+        crate::counted_sha2::reset();
+        assert!(matches!(leases.observe_ack(binding(),2,4352,&[0x9e;256]),Err(LeaseError::Conflict)));
+        assert_eq!(crate::counted_sha2::calls(),1);
+        assert!(matches!(leases.observe_ack(binding(),2,4096,&data[256..]),Err(LeaseError::Conflict)));
+        assert!(matches!(leases.observe_ack(binding(),2,4352,&data[..128]),Err(LeaseError::Conflict)));
+        assert_eq!(leases.diagnostic_counts(),counts);
+        assert!(leases.identity(&exec,binding()).is_ok());
     }
     #[test] fn nonsequential_and_unrelated_reads_do_not_verify_gaps() {
         let mut leases=Leases::new();let data=[4;512];

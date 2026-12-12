@@ -99,6 +99,11 @@ mod file_owner_budget;
 mod worker_observation;
 #[cfg(feature = "v0303-dynamic-runtime-trial")]
 pub(super) const DYNAMIC_WORKER_OBSERVATION_BYTES: usize = worker_observation::METADATA_BYTES;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[path = "signed_business/file_worker_observation.rs"]
+mod file_worker_observation;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub(super) const FILE_WORKER_OBSERVATION_BYTES: usize = file_worker_observation::METADATA_BYTES;
 #[cfg(cyxia_file_read_client)]
 pub(super) use file_owner::client_read::{
     snapshot_fence as file_snapshot_fence, snapshot_maintenance as file_snapshot_maintenance,
@@ -651,11 +656,14 @@ fn thread(cpu: usize, epoch: u64) -> ObjectKey {
     }
 }
 
-pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
-    if SCHEDULER_GATE
+fn try_claim_scheduler() -> bool {
+    SCHEDULER_GATE
         .compare_exchange(0, SCHEDULER_HELD, Ordering::Acquire, Ordering::Relaxed)
-        .is_err()
-    {
+        .is_ok()
+}
+
+pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
+    if !try_claim_scheduler() {
         return None;
     }
     Some(access_scheduler(access))
@@ -690,6 +698,56 @@ fn wait_scheduler_event() {
     unsafe { core::arch::asm!("wfe", options(nostack)) };
 }
 
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+fn settlement_timer_available() -> bool {
+    let Some(slot @ 1..=BUSINESS_CORES) = cpu::registered_slot() else {
+        return false;
+    };
+    if IDLE_ARMED[slot - 1].load(Ordering::Relaxed) {
+        return false;
+    }
+    let masks: u64;
+    let control: u64;
+    // SAFETY: EL1 reads only its own interrupt mask and physical timer.
+    unsafe {
+        core::arch::asm!(
+            "mrs {masks}, daif",
+            "mrs {control}, cntp_ctl_el0",
+            masks = out(reg) masks,
+            control = out(reg) control,
+            options(nostack, preserves_flags),
+        );
+    }
+    masks & (1 << 7) != 0 && control & 1 == 0
+}
+
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+fn pause_contended_settlement() -> bool {
+    // Parallel TCG can complete WFE immediately. After repeated retries,
+    // request a 50 us local wake. SEV alone cannot wake WFI. A late or
+    // early wake conveys no ownership and changes no dispatch timestamps.
+    if !settlement_timer_available() {
+        return false;
+    }
+    let frequency = timer::frequency();
+    if frequency == 0 {
+        return false;
+    }
+    // SAFETY: secondary bring-up enables the private PPI. This worker
+    // returned from EL0, its timer is disabled and IRQs stay masked. It
+    // holds a waiter registration, never the scheduler, throughout WFI.
+    unsafe { timer::arm_after(frequency.div_ceil(20_000)) };
+    if SCHEDULER_GATE.load(Ordering::Acquire) & SCHEDULER_HELD != 0
+        && !cpu::exception_admission_closed()
+    {
+        timer::idle();
+    }
+    // Deassert before any terminal action or retry. Do not acknowledge
+    // an interrupt or change the ordinary idle handler's rearm state.
+    unsafe { cpu::disable_timer() };
+    true
+}
+
 fn scheduler_terminal_check() {
     if cpu::exception_admission_closed() {
         fatal(BUSINESS_FAULT);
@@ -697,12 +755,16 @@ fn scheduler_terminal_check() {
 }
 
 fn settle_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
-    let mut access = Some(access);
+    // Both paths return holding the gate. Keep the worker's captured state
+    // outside the retry loop and invoke the settlement exactly once.
+    claim_settlement();
+    access_scheduler(access)
+}
+
+fn claim_settlement() {
     scheduler_terminal_check();
-    if let Some(result) =
-        try_scheduler(|scheduler| access.take().unwrap_or_else(|| fatal(BUSINESS_FAULT))(scheduler))
-    {
-        return result;
+    if try_claim_scheduler() {
+        return;
     }
     // Register exactly once after contention. The count is finite because
     // each worker settles its sole active Dispatch before selecting another.
@@ -716,6 +778,8 @@ fn settle_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
             }
         })
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let mut immediate_wakes = 0u8;
     loop {
         scheduler_terminal_check();
         let state = SCHEDULER_GATE.load(Ordering::Relaxed);
@@ -730,9 +794,21 @@ fn settle_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
                 .compare_exchange(state, acquired, Ordering::Acquire, Ordering::Relaxed)
                 .is_ok()
             {
-                return access_scheduler(access.take().unwrap_or_else(|| fatal(BUSINESS_FAULT)));
+                return;
             }
         } else {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            {
+                if immediate_wakes == 64 {
+                    immediate_wakes = 0;
+                    if pause_contended_settlement() {
+                        // Recheck the terminal latch before retrying the
+                        // same registration, including on spurious wakes.
+                        continue;
+                    }
+                }
+                immediate_wakes += 1;
+            }
             // Registration precedes this observation. A release after it
             // retains the count and sends SEV, including before WFE starts.
             scheduler_terminal_check();
@@ -1325,6 +1401,18 @@ fn retire(
     context: &mut user::Context,
     #[cfg(cyxia_business_task_services)] group: &mut Option<&mut task_services::Group>,
 ) -> ! {
+    // Capture entry before FILE/root/scheduler cleanup. Earlier classified
+    // termination records win; this fallback cannot turn retirement into PASS.
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    if file_worker_observation::observes(slot) {
+        file_worker_observation::record(
+            slot, file_worker_observation::Origin::RetireFallback, None,
+            task.generation, EPOCH.load(Ordering::Acquire), now_ns(), task,
+            None, layout(task.generation), None,
+            Some([context.esr, context.far, context.pc]),
+            TURNS[slot - 1].load(Ordering::Acquire),
+        );
+    }
     #[cfg(feature = "v0303-group-arena-trial")]
     if slot == GROUP_CPU + 1 {
         // This executor also owns every admitted arena child. Publish the
@@ -1585,6 +1673,14 @@ pub(crate) fn worker(slot: usize) -> ! {
             slot, worker_observation::Origin::AfterTakeEpoch, None,
             epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
         );
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        if file_worker_observation::observes(slot) {
+            file_worker_observation::record(
+                slot, file_worker_observation::Origin::AfterTakeEpoch, None,
+                epoch, observed_epoch, now_ns(), thread, None, layout(epoch), None,
+                Some([context.esr, context.far, context.pc]), TURNS[index].load(Ordering::Acquire),
+            );
+        }
         retire(
             slot,
             thread,
@@ -1610,6 +1706,14 @@ pub(crate) fn worker(slot: usize) -> ! {
                 slot, worker_observation::Origin::LoopEpoch, None,
                 epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
             );
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            if file_worker_observation::observes(slot) {
+                file_worker_observation::record(
+                    slot, file_worker_observation::Origin::LoopEpoch, None,
+                    epoch, observed_epoch, now_ns(), thread, None, layout(epoch), None,
+                    Some([context.esr, context.far, context.pc]), TURNS[index].load(Ordering::Acquire),
+                );
+            }
             retire(
                 slot,
                 thread,
@@ -1627,8 +1731,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         task_services::parallel::wake(epoch);
         #[cfg(cyxia_file_owner_package)]
         file_owner::wake(slot, epoch);
-        let start_ns = now_ns();
         if let Some(wake_ns) = sleeping_until {
+            let start_ns = now_ns();
             if start_ns < wake_ns {
                 #[cfg(cyxia_resident_net)]
                 let network_ready = network_worker::running_on(slot, epoch);
@@ -1667,6 +1771,14 @@ pub(crate) fn worker(slot: usize) -> ! {
                 slot, worker_observation::Origin::AfterPermitEpoch, None,
                 epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
             );
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            if file_worker_observation::observes(slot) {
+                file_worker_observation::record(
+                    slot, file_worker_observation::Origin::AfterPermitEpoch, None,
+                    epoch, observed_epoch, now_ns(), thread, None, layout(epoch), None,
+                    Some([context.esr, context.far, context.pc]), TURNS[index].load(Ordering::Acquire),
+                );
+            }
             retire(
                 slot,
                 thread,
@@ -1681,6 +1793,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         let dispatched = try_scheduler(|scheduler| {
             let mut operation_now_ns = now_ns();
             let mut rejected_sequence = 0;
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            let mut rejected_dispatch = None;
             let result = (|| {
                 let dispatch = scheduler.dispatch_with_window_headroom(
                     slot,
@@ -1705,6 +1819,8 @@ pub(crate) fn worker(slot: usize) -> ! {
                     && grant.reserved_ns <= exit_margin
                 {
                     rejected_sequence = grant.sequence;
+                    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                    { rejected_dispatch = Some(grant); }
                     operation_now_ns = now_ns();
                     scheduler.cancel_unstarted(grant, operation_now_ns)?;
                     return Ok::<_, cyxia_prototype::domains::Error>(None);
@@ -1725,6 +1841,26 @@ pub(crate) fn worker(slot: usize) -> ! {
                     epoch, EPOCH.load(Ordering::Acquire), operation_now_ns, thread, rejected_sequence,
                     placement, Some(scheduler),
                 );
+                if file_worker_observation::observes(slot) {
+                    let origin = if rejected_dispatch.is_some() {
+                        file_worker_observation::Origin::UnstartedCancelFailed
+                    } else {
+                        file_worker_observation::Origin::DispatchRejected
+                    };
+                    let turn = rejected_dispatch.map(|dispatch| file_worker_observation::Turn {
+                        dispatch, actual_ns: None, finished_ns: None,
+                        state: None, entered: None, failed: None,
+                        timing: None,
+                    });
+                    let base_context = rejected_dispatch
+                        .is_none_or(|dispatch| dispatch.thread == thread)
+                        .then_some([context.esr, context.far, context.pc]);
+                    file_worker_observation::record(
+                        slot, origin, Some(error), epoch, EPOCH.load(Ordering::Acquire),
+                        operation_now_ns, thread, turn, placement, Some(scheduler), base_context,
+                        TURNS[index].load(Ordering::Acquire),
+                    );
+                }
             }
             result
         });
@@ -1866,6 +2002,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         let linux_setup_ns = timer::cpu_elapsed_ns(started);
         #[cfg(feature = "v0303-linux-process-trial")]
         let mut linux_continued = false;
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        let mut turn_path = file_worker_observation::TurnPath::NotEntered;
         let next = 'turn: {
             if !entered {
                 break 'turn RunState::Runnable;
@@ -1873,12 +2011,16 @@ pub(crate) fn worker(slot: usize) -> ! {
             let deadline = u64::try_from(deadline).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             #[cfg(cyxia_file_owner_package)]
             if owner_turn {
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                { turn_path = file_worker_observation::TurnPath::FileOwner; }
                 let (state, ran) = file_owner::drive(slot, epoch, exec, deadline);
                 entered = ran;
                 break 'turn state;
             }
             #[cfg(cyxia_business_task_services)]
             if dispatch.thread != thread {
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                { turn_path = file_worker_observation::TurnPath::GroupChild; }
                 let group = group
                     .as_mut()
                     .filter(|group| group.child_key() == dispatch.thread)
@@ -1896,6 +2038,8 @@ pub(crate) fn worker(slot: usize) -> ! {
                 // second EL0 entry or a replacement Linux request key.
                 linux_continued = true;
                 entered = false;
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                { turn_path = file_worker_observation::TurnPath::LinuxContinuation; }
                 break 'turn state;
             }
             let returned = enter_tracked(
@@ -1909,11 +2053,24 @@ pub(crate) fn worker(slot: usize) -> ! {
             );
             let Some(returned) = returned else {
                 entered = false;
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                { turn_path = file_worker_observation::TurnPath::EntryRefused; }
                 break 'turn RunState::Runnable;
             };
             #[cfg(feature = "v0303-linux-process-trial")]
             if let Some(group) = group.as_mut() {
                 group.authenticate_linux_stop(returned.root_asid);
+            }
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            {
+                turn_path = match &returned.event {
+                    signed_exec_trap::Return::Timer => file_worker_observation::TurnPath::Timer,
+                    signed_exec_trap::Return::Yield => file_worker_observation::TurnPath::Yield,
+                    signed_exec_trap::Return::Emulated => file_worker_observation::TurnPath::Emulated,
+                    signed_exec_trap::Return::TerminateTask => file_worker_observation::TurnPath::TerminateTask,
+                    signed_exec_trap::Return::Syscall => file_worker_observation::TurnPath::Syscall,
+                    signed_exec_trap::Return::FailStop => file_worker_observation::TurnPath::FailStop,
+                };
             }
             match returned.event {
                 signed_exec_trap::Return::Timer
@@ -1991,6 +2148,23 @@ pub(crate) fn worker(slot: usize) -> ! {
                     epoch, EPOCH.load(Ordering::Acquire), finished_ns, thread,
                     dispatch.sequence, placement, Some(scheduler),
                 );
+                if file_worker_observation::observes(slot) {
+                    file_worker_observation::record(
+                        slot, file_worker_observation::Origin::SettlementFailed, Some(error),
+                        epoch, EPOCH.load(Ordering::Acquire), finished_ns, thread,
+                        Some(file_worker_observation::Turn {
+                            dispatch, actual_ns: Some(cost), finished_ns: Some(finished_ns),
+                            state: Some(next), entered: Some(entered), failed: Some(failed),
+                            timing: Some(file_worker_observation::Timing {
+                                setup_cpu_ns: linux_setup_ns,
+                                before_settlement_cpu_ns: linux_before_settle_ns,
+                                turn_path, wall_budget_ns: wall, exit_margin_ns: exit_margin,
+                            }),
+                        }), placement, Some(scheduler),
+                        (dispatch.thread == thread).then_some([context.esr, context.far, context.pc]),
+                        TURNS[index].load(Ordering::Acquire),
+                    );
+                }
             }
             (settled, cost, finished_ns)
         });
@@ -2041,6 +2215,27 @@ pub(crate) fn worker(slot: usize) -> ! {
                     .unwrap_or_else(|| fatal(BUSINESS_FAULT))
                     .retire_child(child_exit);
                 continue;
+            }
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            if file_worker_observation::observes(slot) {
+                let origin = if failed {
+                    file_worker_observation::Origin::BaseFaulted
+                } else {
+                    file_worker_observation::Origin::BaseExited
+                };
+                file_worker_observation::record(
+                    slot, origin, None, epoch, EPOCH.load(Ordering::Acquire), _finished_ns, thread,
+                    Some(file_worker_observation::Turn {
+                        dispatch, actual_ns: Some(_cost), finished_ns: Some(_finished_ns),
+                        state: Some(next), entered: Some(entered), failed: Some(failed),
+                        timing: Some(file_worker_observation::Timing {
+                            setup_cpu_ns: linux_setup_ns,
+                            before_settlement_cpu_ns: linux_before_settle_ns,
+                            turn_path, wall_budget_ns: wall, exit_margin_ns: exit_margin,
+                        }),
+                    }), placement, None, Some([context.esr, context.far, context.pc]),
+                    TURNS[index].load(Ordering::Acquire),
+                );
             }
             retire(
                 slot,

@@ -1,0 +1,275 @@
+{
+  "kind": "SOURCE_REBINDING_ONLY",
+  "base_commit": "3927876e09ddbd9978d0c17d94048b9ce8157c73",
+  "changed_sources": {
+    "kernel/src/arch/aarch64/production/signed_business.rs": {
+      "previous_sha256": "3cf7828b2170080a3eba3ab860728f92a27f8f3e5ca657e8c9a9335fb890b522",
+      "sha256": "d81f95b2b5a59979eaaf636561d4e892267b84915429337a4c3c7beef60c197d"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs": {
+      "previous_sha256": "0ba0b70e8e7be099dec877d35651abe143d99153da5a5fbdf76ab770338e305e",
+      "sha256": "b3d29648832303ba1685ba92052930884b3fb43974d6f39fb52428c056508574"
+    },
+    "ports/chromium/sandbox_profiles.json": {
+      "previous_sha256": "0dc3f9042cba7f8914a82f15244d0e627cccf7b64986fbc0343b3324df561685",
+      "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+    },
+    "ports/chromium/upstream.lock.json": {
+      "previous_sha256": "5c8e415fd542d8434be1a4849586449578f066398ae46aaaaf49adc7fe0e4986",
+      "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+    }
+  },
+  "candidate_reference_updates": [
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/upstream.lock.json",
+    "ports/chromium/sandbox_profiles.json"
+  ],
+  "candidate_reference_update_details": [
+    {
+      "binding": "build.chromium_revision",
+      "reference_index": 0,
+      "path": "ports/chromium/upstream.lock.json",
+      "previous_sha256": "5c8e415fd542d8434be1a4849586449578f066398ae46aaaaf49adc7fe0e4986",
+      "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+    },
+    {
+      "binding": "build.v8_revision",
+      "reference_index": 0,
+      "path": "ports/chromium/upstream.lock.json",
+      "previous_sha256": "5c8e415fd542d8434be1a4849586449578f066398ae46aaaaf49adc7fe0e4986",
+      "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+    },
+    {
+      "binding": "build.toolchain_and_arguments",
+      "reference_index": 0,
+      "path": "ports/chromium/upstream.lock.json",
+      "previous_sha256": "5c8e415fd542d8434be1a4849586449578f066398ae46aaaaf49adc7fe0e4986",
+      "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+    },
+    {
+      "binding": "build.toolchain_and_arguments",
+      "reference_index": 1,
+      "path": "ports/chromium/sandbox_profiles.json",
+      "previous_sha256": "0dc3f9042cba7f8914a82f15244d0e627cccf7b64986fbc0343b3324df561685",
+      "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+    },
+    {
+      "binding": "platform.va_layout",
+      "reference_index": 1,
+      "path": "ports/chromium/sandbox_profiles.json",
+      "previous_sha256": "0dc3f9042cba7f8914a82f15244d0e627cccf7b64986fbc0343b3324df561685",
+      "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+    },
+    {
+      "binding": "v8.reservation_layout",
+      "reference_index": 1,
+      "path": "ports/chromium/sandbox_profiles.json",
+      "previous_sha256": "0dc3f9042cba7f8914a82f15244d0e627cccf7b64986fbc0343b3324df561685",
+      "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+    },
+    {
+      "binding": "v8.reservation_layout",
+      "reference_index": 2,
+      "path": "ports/chromium/upstream.lock.json",
+      "previous_sha256": "5c8e415fd542d8434be1a4849586449578f066398ae46aaaaf49adc7fe0e4986",
+      "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+    },
+    {
+      "binding": "budget.virtual_ranges_and_mappings",
+      "reference_index": 1,
+      "path": "ports/chromium/sandbox_profiles.json",
+      "previous_sha256": "0dc3f9042cba7f8914a82f15244d0e627cccf7b64986fbc0343b3324df561685",
+      "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+    },
+    {
+      "binding": "budget.physical_commit_and_metadata",
+      "reference_index": 4,
+      "path": "ports/chromium/sandbox_profiles.json",
+      "previous_sha256": "0dc3f9042cba7f8914a82f15244d0e627cccf7b64986fbc0343b3324df561685",
+      "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+    },
+    {
+      "binding": "build.runtime_closure",
+      "reference_index": 0,
+      "path": "ports/chromium/upstream.lock.json",
+      "previous_sha256": "5c8e415fd542d8434be1a4849586449578f066398ae46aaaaf49adc7fe0e4986",
+      "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+    },
+    {
+      "binding": "platform.hal_profile",
+      "reference_index": 1,
+      "path": "ports/chromium/sandbox_profiles.json",
+      "previous_sha256": "0dc3f9042cba7f8914a82f15244d0e627cccf7b64986fbc0343b3324df561685",
+      "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+    },
+    {
+      "binding": "v8.sandbox_security_profile",
+      "reference_index": 1,
+      "path": "ports/chromium/sandbox_profiles.json",
+      "previous_sha256": "0dc3f9042cba7f8914a82f15244d0e627cccf7b64986fbc0343b3324df561685",
+      "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+    },
+    {
+      "binding": "v8.sandbox_security_profile",
+      "reference_index": 2,
+      "path": "ports/chromium/upstream.lock.json",
+      "previous_sha256": "5c8e415fd542d8434be1a4849586449578f066398ae46aaaaf49adc7fe0e4986",
+      "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+    },
+    {
+      "binding": "features.wasm_scope",
+      "reference_index": 1,
+      "path": "ports/chromium/upstream.lock.json",
+      "previous_sha256": "5c8e415fd542d8434be1a4849586449578f066398ae46aaaaf49adc7fe0e4986",
+      "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+    },
+    {
+      "binding": "graphics.backend_and_surface",
+      "reference_index": 1,
+      "path": "ports/chromium/upstream.lock.json",
+      "previous_sha256": "5c8e415fd542d8434be1a4849586449578f066398ae46aaaaf49adc7fe0e4986",
+      "sha256": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa"
+    },
+    {
+      "binding": "budget.processes_and_threads",
+      "reference_index": 1,
+      "path": "ports/chromium/sandbox_profiles.json",
+      "previous_sha256": "0dc3f9042cba7f8914a82f15244d0e627cccf7b64986fbc0343b3324df561685",
+      "sha256": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792"
+    }
+  ],
+  "summary": {
+    "total": 38,
+    "candidate": 9,
+    "still_unbound": 29
+  },
+  "source_evidence_count": 102,
+  "source_rebinding_history_count": 38,
+  "candidate_values_and_gate_states_unchanged": true,
+  "all_other_binding_fields_unchanged": true,
+  "guest_execution": false,
+  "binding_tool_commands": [
+    "report",
+    "check"
+  ],
+  "binding_tool_has_refresh_command": false,
+  "rebind_method": "Update only live source pins and their transitive evidence digests, append history, preserve historical entries and all candidate/gate values.",
+  "validation_pending": false,
+  "written_files": {
+    "ports/chromium/sandbox_profiles.json": "7f8a89ce560b9c54a111234b22c64d8b8b46a06d5cd2c2fe27434e2383ab2792",
+    "ports/chromium/upstream.lock.json": "e6e36b12a87ad769bc2ac2cfce045b6e83e1a09574fd88f9857def1d25c993fa",
+    "ports/chromium/profile_binding_candidates.json": "fc0b351ec72e838849d78892201a8c48307fd0e098dc2e6566dc218b18f5278b"
+  },
+  "validation": {
+    "status": "PASS_HOST_CHECKS_ONLY",
+    "guest_execution": false,
+    "native_runtime_gate": "BLOCKED_NATIVE_RUNTIME",
+    "runtime_validation": "NOT_RUN",
+    "formal_gate_claims": "NONE",
+    "commands": [
+      {
+        "label": "binding_profile_layout_host_suite",
+        "command": [
+          "python3",
+          "-B",
+          "-m",
+          "unittest",
+          "-v",
+          "tests.host.test_chromium_binding_freshness",
+          "tests.host.test_chromium_profile_bindings",
+          "tests.host.test_chromium_va_layout"
+        ],
+        "returncode": 0,
+        "expected_returncode": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "8635150f5398e2ef0bfdcf4efbc36afdf1d82f2e293b2ec7708454dcb2c63171",
+        "tests": 74,
+        "seconds": 1.513,
+        "result": "PASS"
+      },
+      {
+        "label": "binding_check",
+        "command": [
+          "python3",
+          "-B",
+          "tools/chromium_profile_bindings.py",
+          "check"
+        ],
+        "returncode": 0,
+        "expected_returncode": 0,
+        "stdout_sha256": "f9ac0296e14fc3f5f72d1e06424a939f277721bfca6380b0b166101c49b24e0b",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "report_summary": {
+          "status": "CANDIDATE",
+          "gate_claims": "NONE",
+          "runtime_validation": "NOT_RUN"
+        }
+      },
+      {
+        "label": "layout_upstream",
+        "command": [
+          "python3",
+          "-B",
+          "tools/chromium_port.py",
+          "layout-check",
+          "--sandbox-profile",
+          "upstream-linux-arm64"
+        ],
+        "returncode": 2,
+        "expected_returncode": 2,
+        "stdout_sha256": "1bcc01186fff6a94976fb6f7ad82dc9abb5ee7f7ba6a8efcb6b92b591f3da561",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "report_summary": {
+          "status": "BLOCKED_NATIVE_RUNTIME",
+          "native_ready": false,
+          "target_runtime": "NOT_RUN",
+          "native_sources_verified": true,
+          "geometry_fits": false,
+          "bounded_vm_capacity_status": "BLOCKED_RUNTIME_BINDING"
+        }
+      },
+      {
+        "label": "layout_small_va",
+        "command": [
+          "python3",
+          "-B",
+          "tools/chromium_port.py",
+          "layout-check",
+          "--sandbox-profile",
+          "cyxiaos-arm64-small-va"
+        ],
+        "returncode": 2,
+        "expected_returncode": 2,
+        "stdout_sha256": "440c65b0f5025671500e60f9172ac861a8335bc5c677490857a3fd107f1702c2",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "report_summary": {
+          "status": "BLOCKED_NATIVE_RUNTIME",
+          "native_ready": false,
+          "target_runtime": "NOT_RUN",
+          "native_sources_verified": true,
+          "geometry_fits": false,
+          "bounded_vm_capacity_status": "BLOCKED_RUNTIME_BINDING"
+        }
+      }
+    ],
+    "source_pins_verified": 102,
+    "candidate_summary_preserved": {
+      "total": 38,
+      "candidate": 9,
+      "still_unbound": 29
+    }
+  }
+}

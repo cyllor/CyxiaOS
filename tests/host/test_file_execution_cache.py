@@ -31,6 +31,7 @@ def actual_sources():
         types.append("#[derive(Clone,Copy,Debug,Eq,PartialEq)] " + rust_item(durable, signature))
     types.append(rust_item(durable, "impl CachedPage"))
     types.append(rust_item(client, "struct ReadView"))
+    types.append(rust_item(client, "struct ExecutionLookahead"))
     view = "impl ReadView {" + "\n".join(rust_item(client, name) for name in
         ("fn dirty(", "fn cached(", "fn overlay(")) + "}"
     methods = ["fn execution_binding(", "fn fetch(", "fn prepare_write(", "fn read("]

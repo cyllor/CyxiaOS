@@ -1,0 +1,9 @@
+test_actual_wrapper_and_process_refusal_custody (tests.host.test_parallel_vm_refusal.ParallelVmRefusalTests.test_actual_wrapper_and_process_refusal_custody) ... ok
+test_negative_control_general_accepted_error_conversion_is_detected (tests.host.test_parallel_vm_refusal.ParallelVmRefusalTests.test_negative_control_general_accepted_error_conversion_is_detected) ... ok
+test_negative_control_old_accepted_error_is_detected (tests.host.test_parallel_vm_refusal.ParallelVmRefusalTests.test_negative_control_old_accepted_error_is_detected) ... ok
+test_negative_control_skipped_cleanup_is_detected (tests.host.test_parallel_vm_refusal.ParallelVmRefusalTests.test_negative_control_skipped_cleanup_is_detected) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 2.047s
+
+OK

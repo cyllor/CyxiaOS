@@ -315,7 +315,10 @@ impl Leases {
         if request_id == 0 || bytes.is_empty() || bytes.len() > READ_BYTES {
             return Err(LeaseError::Invalid);
         }
-        let chunk_digest: [u8; 32] = Sha256::digest(bytes).into();
+        // Ordinary reads after verification do not use this replay digest.
+        // Compute it only for a saved ACK or an advancing verifier, sharing
+        // the value if this receipt matches more than one bounded slot.
+        let mut chunk_digest: Option<[u8; 32]> = None;
         for slot in self
             .slots
             .iter_mut()
@@ -325,7 +328,8 @@ impl Leases {
             if let Some((id, old_offset, len, old_digest)) = slot.last_ack
                 && id == request_id
             {
-                if (offset, bytes.len(), chunk_digest) != (old_offset, len, old_digest) {
+                let digest = *chunk_digest.get_or_insert_with(|| Sha256::digest(bytes).into());
+                if (offset, bytes.len(), digest) != (old_offset, len, old_digest) {
                     return Err(LeaseError::Conflict);
                 }
                 continue;
@@ -336,9 +340,10 @@ impl Leases {
             {
                 continue;
             }
+            let digest = *chunk_digest.get_or_insert_with(|| Sha256::digest(bytes).into());
             slot.hash.update(bytes);
             slot.verified += bytes.len() as u64;
-            slot.last_ack = Some((request_id, offset, bytes.len(), chunk_digest));
+            slot.last_ack = Some((request_id, offset, bytes.len(), digest));
             if slot.verified == slot.object.bytes {
                 let digest: [u8; 32] = slot.hash.clone().finalize().into();
                 slot.phase = if digest == slot.object.digest {

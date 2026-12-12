@@ -53,6 +53,27 @@ class DynamicBuildIdentityTests(unittest.TestCase):
             check(rows, signed=True)
 
 
+class DynamicObservationScopeTests(unittest.TestCase):
+    def test_standard_deadline_cannot_use_extended_diagnostic_scope(self):
+        process = ci.fixture.process_fixture
+        workload = ci.fixture.DynamicWorkload({})
+        self.assertEqual(process.execution_scope(120, workload), {"kind": workload.run_kind})
+        for timeout in (0, -1, 120.01, 360, float("inf"), float("nan")):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                process.execution_scope(timeout, workload)
+        diagnostic = process.execution_scope(360, workload, True)
+        self.assertEqual(diagnostic["kind"], "NATIVE_DYNAMIC_SDK_EXTENDED_DIAGNOSTIC")
+        self.assertTrue(diagnostic["diagnostic_only"])
+        self.assertFalse(diagnostic["qualifies_for_standard_ci"])
+        self.assertEqual(diagnostic["standard_timeout_seconds"], 120)
+        for timeout in (0, 120, 360.01, float("inf"), float("nan")):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                process.execution_scope(timeout, workload, True)
+        for foreign in (None, SimpleNamespace(feature="v0303-native-runtime-trial")):
+            with self.subTest(workload=foreign), self.assertRaises(ValueError):
+                process.execution_scope(360, foreign, True)
+
+
 class DynamicRunIdentityTests(unittest.TestCase):
     def data(self):
         workload = ci.fixture.DynamicWorkload({})
@@ -71,9 +92,11 @@ class DynamicRunIdentityTests(unittest.TestCase):
                     "workload_contract": {"expected_stdout_hex": ci.fixture.EXPECTED_STDOUT.hex()},
                     "genesis": {"image_sha256": "actual-seed", "file_blocks": 472}}
         result = {"kind": workload.run_kind, "status": "PASS", "guest_execution": True,
+                  "timeout_seconds": 120,
                   "qemu_started": True, "production_acceptance": False, "control_plane": "off",
-                  "feature": ci.FEATURE, "qemu_exit": 0, "kernel": {"sha256": "kernel"},
-                  "qemu": {"sha256": "qemu"}, "judge_sha256": "judge",
+                  "feature": ci.FEATURE, "qemu_exit": 0, "kernel": {"sha256": "kernel", "bytes": 4096},
+                  "qemu": {"sha256": "qemu", "bytes": 8192, "version": "pinned QEMU\n"},
+                  "judge_sha256": "judge",
                   "report": deepcopy(protected), "native_reports": deepcopy(native),
                   "linux_package": prepared["outputs"]["catalog/linux-process.elf"],
                   "offline_config": prepared["outputs"]["catalog/offline-config.bin"],
@@ -90,6 +113,8 @@ class DynamicRunIdentityTests(unittest.TestCase):
     def test_foreign_inputs_builds_and_incomplete_execution_cannot_pass(self):
         self.check(*self.data())
         changes = ({"kind": "NATIVE_QEMU_PROTECTED_LINUX_PROCESS"}, {"feature": "other"},
+                   {"kind": "NATIVE_DYNAMIC_SDK_EXTENDED_DIAGNOSTIC"},
+                   {"timeout_seconds": 360}, {"diagnostic_only": True},
                    {"guest_execution": False}, {"qemu_started": False}, {"qemu_exit": -15},
                    {"production_acceptance": True}, {"control_plane": "on"}, {"status": "FAIL"},
                    {"kernel": {"sha256": "old"}}, {"qemu": {"sha256": "stock"}},
@@ -122,6 +147,88 @@ class DynamicRunIdentityTests(unittest.TestCase):
             data[-1]["native_reports"] = deepcopy(data[2]["native_reports"])
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.check(*data)
+
+
+class DynamicExtendedIdentityTests(unittest.TestCase):
+    def data(self):
+        original = DynamicRunIdentityTests(methodName="runTest").data()[-1]
+        result = deepcopy(original)
+        original.update(status="FAIL", control_plane="UNVERIFIED", report={"state": 1})
+        result.update(kind="NATIVE_DYNAMIC_SDK_EXTENDED_DIAGNOSTIC", timeout_seconds=360,
+                      diagnostic_only=True, qualifies_for_standard_ci=False,
+                      standard_timeout_seconds=120)
+        result["kernel"]["path"] = "/different/diagnostic/kernel.elf"
+        result["qemu"]["path"] = "/different/diagnostic/qemu"
+        return original, result
+
+    def test_current_binary_bytes_must_match_before_replay(self):
+        original, _ = self.data()
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = {name: Path(temporary) / name for name in ("kernel", "qemu")}
+            for name, path in paths.items():
+                path.write_bytes((name + "-standard-bytes").encode())
+                original[name].update(ci.fixture.process_fixture.identity(path))
+            ci.check_extended_inputs(original, **paths)
+            for name, path in paths.items():
+                saved = path.read_bytes()
+                for changed in (b"!" + saved[1:], saved + b"!"):
+                    with self.subTest(name=name, bytes=len(changed)):
+                        path.write_bytes(changed)
+                        with self.assertRaisesRegex(ValueError, name):
+                            ci.check_extended_inputs(original, **paths)
+                path.write_bytes(saved)
+            wrong_size = deepcopy(original)
+            wrong_size["kernel"]["bytes"] += 1
+            with self.assertRaisesRegex(ValueError, "kernel"):
+                ci.check_extended_inputs(wrong_size, **paths)
+
+    def test_replay_keeps_exact_inputs_but_can_make_execution_progress(self):
+        original, result = self.data()
+        ci.check_extended_run(result, original)
+        result["status"] = "FAIL"
+        ci.check_extended_run(result, original)
+        changes = ({"kernel": {"sha256": "other", "bytes": 4096}},
+                   {"kernel": {"sha256": "kernel", "bytes": 4097}},
+                   {"qemu": {"sha256": "other", "bytes": 8192, "version": "pinned QEMU\n"}},
+                   {"qemu": {"sha256": "qemu", "bytes": 8193, "version": "pinned QEMU\n"}},
+                   {"qemu": {"sha256": "qemu", "bytes": 8192, "version": "other"}},
+                   {"linux_package": {"sha256": "other", "bytes": 6240}},
+                   {"offline_config": {"sha256": "other", "bytes": 588}},
+                   {"seed": {"image_sha256": "other", "file_blocks": 472}},
+                   {"native_inputs": {"manifest": "different-runtime", "generation": 1}},
+                   {"task_service_supply": {"vm_pages": 2048}},
+                   {"workload_contract": {"expected_stdout_hex": "00"}},
+                   {"feature": "other"}, {"judge_sha256": "other"})
+        for change in changes:
+            candidate = deepcopy(result)
+            candidate.update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                ci.check_extended_run(candidate, original)
+        for name in ("kernel", "qemu", "native_inputs", "seed", "task_service_supply"):
+            missing_original, missing_result = deepcopy(original), deepcopy(result)
+            del missing_original[name]
+            del missing_result[name]
+            with self.subTest(missing=name), self.assertRaises(ValueError):
+                ci.check_extended_run(missing_result, missing_original)
+
+    def test_replay_scope_and_original_standard_scope_are_required(self):
+        original, result = self.data()
+        changes = ({"kind": ci.fixture.DynamicWorkload.run_kind}, {"diagnostic_only": False},
+                   {"qualifies_for_standard_ci": True}, {"standard_timeout_seconds": 360})
+        changes += tuple({"timeout_seconds": value} for value in
+                         (120, 359, 360.01, float("inf"), float("nan")))
+        for change in changes:
+            candidate = deepcopy(result)
+            candidate.update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                ci.check_extended_run(candidate, original)
+        for change in ({"kind": "NATIVE_DYNAMIC_SDK_EXTENDED_DIAGNOSTIC"},
+                       {"status": "PASS"}, {"timeout_seconds": 360},
+                       {"diagnostic_only": True}, {"feature": "other"}):
+            candidate = deepcopy(original)
+            candidate.update(change)
+            with self.subTest(original=change), self.assertRaises(ValueError):
+                ci.check_extended_run(result, candidate)
 
 
 class DynamicFailureRetentionTests(unittest.TestCase):

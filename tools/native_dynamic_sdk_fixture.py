@@ -28,6 +28,7 @@ if __package__:
     from . import package_v020_file_owner as file_owner
     from . import v020_g1_genesis as genesis
     from . import v0303_linux_process_fixture as process_fixture
+    from . import file_worker_observation
 else:
     import chromium_runtime_closure as closure
     from elf64 import decode as decode_elf, require
@@ -37,6 +38,7 @@ else:
     import package_v020_file_owner as file_owner
     import v020_g1_genesis as genesis
     import v0303_linux_process_fixture as process_fixture
+    import file_worker_observation
 
 
 FEATURE = "v0303-dynamic-runtime-trial"
@@ -106,6 +108,40 @@ WORKER_OBSERVATION_ERRORS = (
     "Unsupported", "Busy", "Again", "NotFound", "Exists", "NotDirectory", "IsDirectory",
     "NotEmpty", "Range", "Io", "Overflow", "NotReady", "ReadOnly")
 WORKER_UNOBSERVED = (1 << 64) - 1
+RESIDENT_FENCE_SYMBOL = "V0303_RESIDENT_FENCE_OBSERVATION"
+RESIDENT_FENCE_MAGIC = 0x43595852464E4331
+RESIDENT_FENCE_BYTES = 10 * 8
+RESIDENT_FENCE_FIELDS = ("state", "magic", "version", "origin", "kind", "a", "b", "c", "d",
+                         "last_accounted_wall_ns")
+RESIDENT_FENCE_ERRORS = ("Invalid", "Busy", "Stale", "Expired", "Denied", "Exhausted", "NotReady", "Clock")
+RESIDENT_FENCE_KINDS = (None, "operation", "budget", "deadline", "coordination", "role_exit", "role_fault")
+RESIDENT_DEGRADED_KINDS = (
+    "unspecified", "signed_media_unavailable", "signed_roles_fenced", "lifecycle_packages_unqualified",
+    "network_policy_rejected", "role_services_unqualified", "snapshot_authority_unqualified",
+    "business_package_unqualified", "kaslr_unavailable", "other_static_reason")
+UNMAP_PREFLIGHT_SYMBOL = "V0303_LINUX_UNMAP_PREFLIGHT"
+UNMAP_PREFLIGHT_MAGIC = 0x435958554D505231
+UNMAP_PREFLIGHT_BYTES = 40 * 8
+UNMAP_PREFLIGHT_FIELDS = (
+    "state", "magic", "version", "request_id", "owner_id", "owner_generation",
+    "frame_owner_slot", "frame_owner_generation", "root_pa", "asid", "asid_generation",
+    "executing_cpu", "executing_cpu_generation", "context_matches_owner", "cap", "offset",
+    "length", "linux_address", "linux_length", "deadline_ns", "entry_wall_ns", "start_cpu_ticks",
+    "before_validate_ns", "after_validate_ns", "before_begin_ns", "after_begin_ns", "exit_ns",
+    "return_wall_ns", "result_errno", "custody_before_mask", "custody_after_mask", "last_phase",
+    "returned", "clock_uncertain", "observed_turns", "selected_turn", "before_begin_wall_ns",
+    "after_begin_wall_ns", "uncertain_returns", "published_returns")
+# This is control_rpc_v1::Error, not the separate Linux errno namespace.
+UNMAP_PREFLIGHT_ERRORS = (None, "Auth", "Format", "Schema", "Stale", "Conflict", "Timeout",
+                         "Expired", "Capacity", "Budget", "Busy", "Unsupported", "Fault",
+                         "Again", "NoMemory", "NoSpace", "Io")
+UNMAP_PREFLIGHT_PHASES = (None, "entry", "before_validate", "after_validate", "before_begin",
+                         "after_begin")
+# Bits 8/9 are reserved: internal execution fence keys are not VM receipt IDs.
+UNMAP_PREFLIGHT_CUSTODY = {0: "pending_unmap", 1: "pending_protect", 2: "execution_frozen",
+                         3: "execution_stopping", 4: "retiring", 5: "pending_vm_stop",
+                         6: "same_request_unmap", 7: "same_request_protect", 10: "same_request_vm_stop"}
+UNMAP_PREFLIGHT_CUSTODY_MASK = sum(1 << bit for bit in UNMAP_PREFLIGHT_CUSTODY)
 
 # Each identity is the actual SDK C probe or authenticated runtime package ELF.
 # A replacement build requires a new reviewed fixture revision; a caller cannot
@@ -501,15 +537,24 @@ class DynamicWorkload:
     extra_sources = (Path(__file__).resolve(), OWNER_SOURCE,
                      ROOT / "user/v0199-control/audit_hash.rs", ROOT / "user/v0199-control/linker.ld",
                      ROOT / "tools/native_owner_runtime_fixture.py", ROOT / "tools/package_v020_file_owner.py",
-                     ROOT / "tools/v020_g1_genesis.py", ROOT / "tools/linux_process_native_ci.py")
-    optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation"))
+                     ROOT / "tools/v020_g1_genesis.py", ROOT / "tools/linux_process_native_ci.py",
+                     ROOT / "tools/file_worker_observation.py")
+    optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation",
+                                               "resident-fence-observation", "unmap-preflight-observation")) | frozenset(file_worker_observation.REPORTS)
+    failure_only_observation_reports = frozenset(file_worker_observation.REPORTS)
+    failure_register_cpus = (3,)
 
     def __init__(self, inputs, *, generation=1):
         self.inputs, self.generation = dict(inputs), generation
         self.extra_reports = {"dynamic-sdk": (REPORT_SYMBOL, REPORT_BYTES),
                               "dynamic-file-custody": (FILE_CUSTODY_SYMBOL, FILE_CUSTODY_BYTES),
                               "dynamic-worker-observation": (WORKER_OBSERVATION_SYMBOL,
-                                                             WORKER_OBSERVATION_BYTES)}
+                                                             WORKER_OBSERVATION_BYTES),
+                              "resident-fence-observation": (RESIDENT_FENCE_SYMBOL,
+                                                             RESIDENT_FENCE_BYTES),
+                              "unmap-preflight-observation": (UNMAP_PREFLIGHT_SYMBOL,
+                                                              UNMAP_PREFLIGHT_BYTES)}
+        self.extra_reports.update(file_worker_observation.REPORTS)
         self.manifest = None
 
     def contract(self, raw, parsed):
@@ -645,6 +690,17 @@ class DynamicWorkload:
         except ValueError as error:
             worker = {"authoritative": False, "decode_error": str(error)}
         result["dynamic-worker-observation"] = worker
+        try:
+            resident = decode_resident_fence_observation(captures.get("resident-fence-observation", b""))
+        except ValueError as error:
+            resident = {"authoritative": False, "decode_error": str(error)}
+        result["resident-fence-observation"] = resident
+        try:
+            unmap = decode_unmap_preflight_observation(captures.get("unmap-preflight-observation", b""))
+        except ValueError as error:
+            unmap = {"authoritative": False, "decode_error": str(error)}
+        result["unmap-preflight-observation"] = unmap
+        result.update(file_worker_observation.observations(captures))
         return result
 
     def read_extra_captures(self, directory):
@@ -657,6 +713,163 @@ class DynamicWorkload:
                 if name not in self.optional_observation_reports:
                     raise
         return captures
+
+
+def decode_unmap_preflight_observation(raw):
+    """Decode the stopped first-munmap preaccept record, never a guest verdict.
+
+    PMU clocks are cumulative within the selected turn. Entry and phase hooks,
+    including their publication cost, execute inside its existing paid grant.
+    Exit is sampled before final trace publication; this observer never grants
+    time or claims that its own sample equals the worker's settlement charge.
+    The request ranges are observed inputs, not host-side admission evidence.
+    """
+    require(type(raw) is bytes and len(raw) == UNMAP_PREFLIGHT_BYTES,
+            "incomplete optional unmap preflight observation")
+    words = struct.unpack("<40Q", raw)
+    state = words[0]
+    require(state in (0, 1, 2), "invalid unmap preflight publication state")
+    if state == 0:
+        require(not any(words), "unclaimed unmap preflight observation contains payload")
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "turn_complete": False, "timing_usable": False, "state": 0, "state_name": "empty"}
+    if state == 1:
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "turn_complete": False, "timing_usable": False, "state": 1, "state_name": "incomplete",
+                "raw_words": list(words), "interpretation": "UNPUBLISHED_UNMAP_RECORD_NOT_A_RESULT"}
+    row = dict(zip(UNMAP_PREFLIGHT_FIELDS, words, strict=True))
+    require(row["magic"] == UNMAP_PREFLIGHT_MAGIC and row["version"] == 1,
+            "unsupported unmap preflight observation header")
+    require(row["returned"] <= 1 and row["clock_uncertain"] <= 1
+            and row["context_matches_owner"] <= 1,
+            "invalid unmap preflight flag")
+    require(1 <= row["last_phase"] < len(UNMAP_PREFLIGHT_PHASES)
+            and 1 <= row["selected_turn"] <= row["observed_turns"]
+            and row["uncertain_returns"] <= row["published_returns"] <= row["observed_turns"],
+            "invalid unmap preflight phase or turn sequence")
+    require(row["executing_cpu"] in (0, 1, 2, 3, WORKER_UNOBSERVED),
+            "invalid unmap preflight executing CPU")
+    if (row["executing_cpu"] == WORKER_UNOBSERVED or row["executing_cpu_generation"] == 0
+            or row["context_matches_owner"] == 0):
+        require(row["clock_uncertain"] == 1, "unqualified unmap PMU context marked certain")
+    custody = {}
+    for when in ("before", "after"):
+        mask = row["custody_" + when + "_mask"]
+        require(not mask & ~UNMAP_PREFLIGHT_CUSTODY_MASK, "invalid or reserved unmap preflight custody bit")
+        for present, matching in ((0, 6), (1, 7), (5, 10)):
+            require(not mask & (1 << matching) or mask & (1 << present),
+                    "matching unmap custody lacks its pending responsibility")
+        custody["custody_" + when] = {
+            name: bool(mask & (1 << bit)) for bit, name in UNMAP_PREFLIGHT_CUSTODY.items()}
+    errno = row["result_errno"]
+    errno = errno if errno < 1 << 63 else errno - (1 << 64)
+    require(-len(UNMAP_PREFLIGHT_ERRORS) < errno <= 0, "invalid native unmap result errno")
+    complete = bool(row["returned"])
+    require(complete == (row["published_returns"] > 0),
+            "unmap preflight selected return disagrees with published return count")
+    if not complete:
+        require(row["exit_ns"] == row["return_wall_ns"] == errno == row["custody_after_mask"] == 0,
+                "unfinished unmap preflight contains a return result")
+    elif row["clock_uncertain"]:
+        require(row["uncertain_returns"] > 0, "uncertain returned unmap was not counted")
+    clocks = ("before_validate_ns", "after_validate_ns", "before_begin_ns", "after_begin_ns")
+    reached = row["last_phase"] - 1
+    require(all(row[name] == 0 for name in clocks[reached:]),
+            "unmap preflight contains a clock for an unreached phase")
+    require((row["last_phase"] >= 4 or row["before_begin_wall_ns"] == 0)
+            and (row["last_phase"] >= 5 or row["after_begin_wall_ns"] == 0),
+            "unmap preflight contains a wall clock for an unreached phase")
+    if not row["clock_uncertain"]:
+        measured = [row[name] for name in clocks[:reached]]
+        if complete:
+            measured.append(row["exit_ns"])
+        require(measured == sorted(measured), "unmap preflight PMU phases regressed without uncertainty")
+    timing_usable = complete and not row["clock_uncertain"]
+    durations = {}
+    if timing_usable:
+        if row["last_phase"] >= 3:
+            durations["validate_ns"] = row["after_validate_ns"] - row["before_validate_ns"]
+        if row["last_phase"] >= 5:
+            durations["begin_batch_ns"] = row["after_begin_ns"] - row["before_begin_ns"]
+    return {**row, **custody, "authoritative": False, "recorded": True,
+            "publication_complete": True, "turn_complete": complete, "timing_usable": timing_usable,
+            "state_name": "incomplete" if not complete else "clock-uncertain" if row["clock_uncertain"] else "returned",
+            "phase_name": UNMAP_PREFLIGHT_PHASES[row["last_phase"]],
+            "result_errno": errno, "result_namespace": "control_rpc_v1::Error",
+            "result_name": UNMAP_PREFLIGHT_ERRORS[-errno] if complete else None,
+            "phase_durations_ns": durations,
+            "unfinished_or_unpublished_turns": row["observed_turns"] - row["published_returns"],
+            "selection": ("first_request_incomplete_turn" if not complete else
+                          "first_clock_uncertain_published_return" if row["clock_uncertain"] else
+                          "slowest_valid_published_return_of_first_request"),
+            "static_bytes": UNMAP_PREFLIGHT_BYTES,
+            "interpretation": "OBSERVATION_ONLY_NOT_A_SETTLEMENT_OR_ACCEPTANCE_VERDICT"}
+
+
+def decode_resident_fence_observation(raw):
+    """Read the first CPU0 containment reason without creating a guest verdict.
+
+    State 2 publishes the ten-word record. State 1 can contain any unfinished
+    payload, so retain its raw words without interpreting them as a Fault.
+    The wall value is the existing accounting cursor, not a new fault timestamp
+    or evidence that the failed operation's CPU cost was settled.
+    """
+    require(type(raw) is bytes and len(raw) == RESIDENT_FENCE_BYTES,
+            "incomplete optional resident fence observation")
+    words = struct.unpack("<10Q", raw)
+    state = words[0]
+    require(state in (0, 1, 2), "invalid resident fence publication state")
+    if state == 0:
+        require(not any(raw), "unclaimed resident fence observation contains payload")
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "state": state, "state_name": "empty", "origin_name": None, "kind_name": None}
+    if state == 1:
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "state": state, "state_name": "incomplete", "origin_name": None, "kind_name": None,
+                "raw_words": list(words), "interpretation": "UNPUBLISHED_RESIDENT_RECORD_NOT_A_FAULT"}
+    row = dict(zip(RESIDENT_FENCE_FIELDS, words, strict=True))
+    require(row["magic"] == RESIDENT_FENCE_MAGIC and row["version"] == 1,
+            "unsupported resident fence observation header")
+    origin, kind = row["origin"], row["kind"]
+    require(origin in (1, 2), "invalid resident fence observation origin")
+    a, b, c, d = (row[name] for name in ("a", "b", "c", "d"))
+    error_name = None
+    if origin == 2:
+        require(kind < len(RESIDENT_DEGRADED_KINDS) and not any((a, b, c, d)),
+                "invalid resident degraded reason or reserved payload")
+        kind_name = RESIDENT_DEGRADED_KINDS[kind]
+        payload = {}
+    else:
+        require(1 <= kind < len(RESIDENT_FENCE_KINDS), "invalid resident fence Fault kind")
+        kind_name = RESIDENT_FENCE_KINDS[kind]
+        if kind == 1:
+            require(a < len(RESIDENT_FENCE_ERRORS) and b == c == d == 0,
+                    "invalid resident operation error or reserved payload")
+            error_name = RESIDENT_FENCE_ERRORS[a]
+            payload = {"raw_error": a, "error_name": error_name}
+        elif kind == 2:
+            require(d == 0, "nonzero resident budget reserved payload")
+            payload = {"actor": a, "used": b, "prepaid": c}
+        elif kind == 3:
+            require(d == 0, "nonzero resident deadline reserved payload")
+            payload = {"actor": a, "ended": b, "deadline": c}
+        elif kind == 4:
+            require(c <= 1 and d == 0, "invalid resident coordination flag or reserved payload")
+            payload = {"used": a, "ended": b, "crossed": bool(c)}
+        elif kind == 5:
+            require(a > 0 and b > 0 and d == 0
+                    and (c < 1 << 31 or c >= (1 << 64) - (1 << 31)),
+                    "invalid resident role exit identity, signed status or reserved payload")
+            payload = {"actor_id": a, "actor_generation": b,
+                       "exit_status": c if c < 1 << 63 else c - (1 << 64)}
+        else:
+            require(a > 0 and b > 0, "invalid resident role fault identity")
+            payload = {"actor_id": a, "actor_generation": b, "esr": c, "far": d}
+    return {"authoritative": False, "recorded": True, "publication_complete": True,
+            **row, "state_name": "frozen", "origin_name": "fence" if origin == 1 else "degraded",
+            "kind_name": kind_name, "raw_error_name": error_name, "payload": payload,
+            "accounted_wall_observed": row["last_accounted_wall_ns"] != (1 << 64) - 1,
+            "interpretation": "FIRST_CPU0_CONTAINMENT_OBSERVATION_NOT_A_VERDICT"}
 
 
 def decode_worker_observation(raw):
@@ -797,10 +1010,14 @@ def main():
     for name in ("output", "clang", "rustc", "image", "loader", "libc"):
         preparation.add_argument("--" + name, type=Path, required=True)
     preparation.add_argument("--generation", type=int, default=1)
-    execution = commands.add_parser("run", help="run the signed trial in the actual pinned native QEMU")
-    for name in ("qemu", "qemu-source", "kernel", "fixture", "output"):
-        execution.add_argument("--" + name, type=Path, required=True)
-    execution.add_argument("--timeout", type=float, default=120)
+    for command, default, help_text in (
+        ("run", 120, "run the signed trial in the actual pinned native QEMU"),
+        ("diagnose", 360, "observe the same real runtime for longer; never qualifies for standard CI"),
+    ):
+        execution = commands.add_parser(command, help=help_text)
+        for name in ("qemu", "qemu-source", "kernel", "fixture", "output"):
+            execution.add_argument("--" + name, type=Path, required=True)
+        execution.add_argument("--timeout", type=float, default=default)
     recheck = commands.add_parser("verify-capture", help="recheck signed inputs and captured reports; does not run QEMU")
     for name in ("kernel", "fixture", "capture"):
         recheck.add_argument("--" + name, type=Path, required=True)
@@ -812,7 +1029,7 @@ def main():
             result = process_fixture.prepare(args.output, args.clang, args.rustc, workload=workload)
             print(json.dumps({"status": "PASS", "kind": result["kind"], "guest_execution": False,
                               "production_authority": False, "receipt": str(args.output.absolute() / "prepare.json")}, indent=2))
-        elif args.command == "run":
+        elif args.command in ("run", "diagnose"):
             if __package__:
                 from .linux_process_native_ci import qemu_identity
             else:
@@ -820,7 +1037,8 @@ def main():
             qemu = qemu_identity(args.qemu_source.resolve(), args.qemu.resolve())
             workload = DynamicWorkload({})
             result = process_fixture.run(args.qemu, args.kernel, args.fixture, args.output,
-                                         args.timeout, workload=workload)
+                                         args.timeout, workload=workload,
+                                         extended_diagnostic=args.command == "diagnose")
             require(qemu_identity(args.qemu_source.resolve(), args.qemu.resolve()) == qemu,
                     "QEMU bytes or patched source changed during native execution")
             prepared = json.loads((args.fixture / "prepare.json").read_text())

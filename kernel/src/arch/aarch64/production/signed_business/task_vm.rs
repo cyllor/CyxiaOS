@@ -84,8 +84,9 @@ const VM_EXECUTION_CPUS: usize = 4;
 // Internal bounded owner-storage profile, including all preallocated slots.
 const VM_METADATA_LIMIT_BYTES: u64 = CAPACITY_PROFILE.vm.metadata_bytes;
 #[cfg(feature = "v0303-linux-process-trial")]
-const CONTINUATION_BYTES: u64 =
-    core::mem::size_of::<super::linux_process::Process>() as u64 + unmap_diagnostic::BYTES as u64;
+const CONTINUATION_BYTES: u64 = core::mem::size_of::<super::linux_process::Process>() as u64
+    + unmap_diagnostic::BYTES as u64
+    + unmap_preflight_diagnostic::BYTES as u64;
 #[cfg(not(feature = "v0303-linux-process-trial"))]
 const CONTINUATION_BYTES: u64 = 0;
 #[cfg(feature = "v0303-native-fork-vm-trial")]
@@ -515,6 +516,216 @@ mod unmap_diagnostic {
                     TRACE[36].store(self.words[36], Ordering::Release);
                 }
             }
+        }
+    }
+}
+
+// Preaccept work precedes the architectural continuation traced above. This
+// separate fixed record observes the first Linux munmap even when it returns
+// before accepting custody. All reads/publication remain in the paid turn;
+// neither this record nor its clocks participate in VM decisions.
+#[cfg(feature = "v0303-linux-process-trial")]
+mod unmap_preflight_diagnostic {
+    use super::*;
+    use core::sync::atomic::compiler_fence;
+
+    const WORDS: usize = 40;
+    pub(super) const BYTES: usize = WORDS * core::mem::size_of::<AtomicU64>();
+    const _: () = assert!(BYTES == 320);
+    #[used]
+    #[unsafe(export_name = "V0303_LINUX_UNMAP_PREFLIGHT")]
+    static TRACE: [AtomicU64; WORDS] = [const { AtomicU64::new(0) }; WORDS];
+
+    // Version 1: publication, magic, version, request, owner/frame/root/ASID,
+    // executing context, cap/native range, normalized Linux range, deadline,
+    // entry wall/PMU, four cumulative phase clocks, exit PMU delta/wall,
+    // native Errno, custody before/after, reached phase, returned, uncertain,
+    // observed/selected turn, batch wall clocks, uncertain/published returns.
+    // Publication 0 is empty, 1 is writing, 2 is a complete snapshot. A stable
+    // snapshot may describe a turn that has not returned (word 32 is zero).
+    const BEFORE_VALIDATE: usize = 22;
+    const AFTER_VALIDATE: usize = 23;
+    const BEFORE_BEGIN: usize = 24;
+    const AFTER_BEGIN: usize = 25;
+
+    pub(super) struct Turn {
+        words: [u64; WORDS],
+        active: bool,
+    }
+    const _: () = assert!(core::mem::size_of::<Turn>() == 328);
+
+    fn custody(vm: &Vm, id: u64) -> u64 {
+        let unmap = vm.header.pending_unmap.map(|pending| pending.receipt.id);
+        let protect = vm.header.pending_protect.map(|pending| pending.receipt.id);
+        // Execution keys belong to the internal fence namespace, not VM
+        // receipt IDs. Observe presence only; custody bits 8/9 are reserved.
+        let frozen = vm.header.execution.frozen_request();
+        let stopping = vm.header.execution.stopping_request();
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        let stop = vm.header.pending_vm_stop.map(|(request, _)| request);
+        #[cfg(not(feature = "v0303-group-parallel-trial"))]
+        let stop: Option<u64> = None;
+        u64::from(unmap.is_some())
+            | (u64::from(protect.is_some()) << 1)
+            | (u64::from(frozen.is_some()) << 2)
+            | (u64::from(stopping.is_some()) << 3)
+            | (u64::from(vm.header.retiring) << 4)
+            | (u64::from(stop.is_some()) << 5)
+            | (u64::from(unmap == Some(id)) << 6)
+            | (u64::from(protect == Some(id)) << 7)
+            | (u64::from(stop == Some(id)) << 10)
+    }
+
+    impl Turn {
+        #[allow(clippy::too_many_arguments)]
+        pub(super) fn begin(
+            vm: &Vm,
+            deadline_ns: u64,
+            cap: u64,
+            offset: u64,
+            len: u64,
+            id: u64,
+            operation: Operation,
+        ) -> Self {
+            let mut turn = Self { words: [0; WORDS], active: false };
+            let Operation::Linux(linux_vm::Call::Munmap { address, length }) = operation else {
+                return turn;
+            };
+            if vm.header.retiring {
+                return turn;
+            }
+            compiler_fence(Ordering::SeqCst);
+            turn.words[21] = timer::cpu_ticks();
+            compiler_fence(Ordering::SeqCst);
+            turn.words[20] = now_ns();
+            let binding = vm.header.owner_binding;
+            let subject = binding.subject();
+            let (executing_cpu, generation, context_matches) = owner_context::current()
+                .map(|(current, cpu, generation)| {
+                    (cpu as u64, generation, u64::from(current == binding))
+                })
+                .unwrap_or((u64::MAX, 0, 0));
+            turn.words[1..20].copy_from_slice(&[
+                0x4359_5855_4d50_5231, 1, id, subject.id, subject.generation,
+                u64::from(binding.frames().slot), binding.frames().generation,
+                binding.root_pa(), u64::from(binding.asid()), binding.asid_generation(),
+                executing_cpu, generation, context_matches, cap, offset, len,
+                address, length, deadline_ns,
+            ]);
+            turn.words[29] = custody(vm, id);
+            turn.words[31] = 1;
+            turn.words[33] = u64::from(executing_cpu == u64::MAX || generation == 0 || context_matches == 0);
+            // A single attempt never waits for an observer or alters the VM's
+            // result. Matching continuations are already serialized by Vm.
+            match TRACE[0].compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => {
+                    turn.words[34] = 1;
+                    turn.words[35] = 1;
+                    turn.publish();
+                }
+                Err(2) => {
+                    if TRACE[0].compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
+                        return turn;
+                    }
+                    if !(3..11).chain(14..19).all(|i| TRACE[i].load(Ordering::Relaxed) == turn.words[i]) {
+                        TRACE[0].store(2, Ordering::Release);
+                        return turn;
+                    }
+                    let sequence = TRACE[34].load(Ordering::Relaxed).saturating_add(1);
+                    turn.words[34] = sequence;
+                    turn.words[35] = sequence;
+                    TRACE[34].store(sequence, Ordering::Relaxed);
+                    TRACE[0].store(2, Ordering::Release);
+                }
+                Err(_) => return turn,
+            }
+            turn.active = true;
+            turn
+        }
+
+        fn publish(&self) {
+            for (i, value) in self.words.iter().copied().enumerate().skip(1) {
+                TRACE[i].store(value, Ordering::Relaxed);
+            }
+            TRACE[0].store(2, Ordering::Release);
+        }
+
+        fn elapsed(&mut self) -> u64 {
+            compiler_fence(Ordering::SeqCst);
+            let ticks = timer::cpu_ticks().checked_sub(self.words[21]);
+            compiler_fence(Ordering::SeqCst);
+            let elapsed = ticks.map(timer::cpu_ns).unwrap_or(u64::MAX);
+            if ticks.is_none()
+                || cpu::registered_slot().map(|slot| slot as u64) != Some(self.words[11])
+                || self.words[22..26].iter().any(|earlier| *earlier > elapsed)
+            {
+                self.words[33] = 1;
+            }
+            elapsed
+        }
+
+        fn phase(&mut self, cell: usize, wall_cell: Option<usize>) {
+            if !self.active {
+                return;
+            }
+            self.words[cell] = self.elapsed();
+            self.words[31] = (cell - BEFORE_VALIDATE + 2) as u64;
+            if let Some(wall) = wall_cell {
+                self.words[wall] = now_ns();
+            }
+            // Preserve a bounded partial first turn if containment interrupts
+            // it. A later turn never replaces an already returned sample here.
+            if TRACE[32].load(Ordering::Relaxed) == 0
+                && TRACE[35].load(Ordering::Relaxed) == self.words[35]
+                && TRACE[0].compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire).is_ok()
+            {
+                if TRACE[32].load(Ordering::Relaxed) == 0
+                    && TRACE[35].load(Ordering::Relaxed) == self.words[35]
+                {
+                    TRACE[cell].store(self.words[cell], Ordering::Relaxed);
+                    TRACE[31].store(self.words[31], Ordering::Relaxed);
+                    TRACE[33].store(self.words[33], Ordering::Relaxed);
+                    if let Some(wall) = wall_cell {
+                        TRACE[wall].store(self.words[wall], Ordering::Relaxed);
+                    }
+                }
+                TRACE[0].store(2, Ordering::Release);
+            }
+        }
+
+        pub(super) fn before_validate(&mut self) { self.phase(BEFORE_VALIDATE, None); }
+        pub(super) fn after_validate(&mut self) { self.phase(AFTER_VALIDATE, None); }
+        pub(super) fn before_begin(&mut self) { self.phase(BEFORE_BEGIN, Some(36)); }
+        pub(super) fn after_begin(&mut self) { self.phase(AFTER_BEGIN, Some(37)); }
+
+        pub(super) fn returned(&mut self, vm: &Vm, result: &Result<(), Errno>) {
+            if !self.active {
+                return;
+            }
+            self.words[28] = match result { Ok(()) => 0, Err(error) => *error as i64 as u64 };
+            self.words[30] = custody(vm, self.words[3]);
+            self.words[27] = now_ns();
+            self.words[26] = self.elapsed();
+            self.words[32] = 1;
+            if TRACE[0].compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
+                return;
+            }
+            self.words[34] = TRACE[34].load(Ordering::Relaxed);
+            self.words[38] = TRACE[38].load(Ordering::Relaxed).saturating_add(self.words[33]);
+            self.words[39] = TRACE[39].load(Ordering::Relaxed).saturating_add(1);
+            let previous_uncertain = TRACE[33].load(Ordering::Relaxed) != 0;
+            let select = TRACE[32].load(Ordering::Relaxed) == 0
+                || (self.words[33] == 0 && (previous_uncertain || self.words[26] > TRACE[26].load(Ordering::Relaxed)));
+            if select {
+                self.publish();
+            } else {
+                // An uncertain PMU interval is not evidence of a slower turn.
+                // Count it without discarding the slowest known valid sample.
+                TRACE[38].store(self.words[38], Ordering::Relaxed);
+                TRACE[39].store(self.words[39], Ordering::Relaxed);
+                TRACE[0].store(2, Ordering::Release);
+            }
+            self.active = false;
         }
     }
 }
@@ -1380,70 +1591,87 @@ impl Vm<'_> {
         id: u64,
         operation: Operation,
     ) -> Result<(), Errno> {
-        let index = self.region(cap)?;
-        if self.retry(id, operation)?.is_some() {
-            return Ok(());
-        }
-        if self.header.pending_protect.is_some() {
-            return Err(Errno::Again);
-        }
-        if let Some(pending) = self.header.pending_unmap {
-            return if pending.receipt.id != id {
-                Err(Errno::Again)
-            } else if pending.receipt.operation != operation {
-                Err(Errno::Conflict)
-            } else {
-                self.advance_unmap(Some(deadline_ns))
-            };
-        }
-        let pages = len / PAGE as u64;
-        if pages == 0 || !len.is_multiple_of(PAGE as u64) {
-            return Err(Errno::Format);
-        }
-        let region = self.regions[index].unwrap();
-        let range = managed(region.range(offset, pages, PAGE as u64))?;
-        #[cfg(feature = "v0303-native-owner-trial")]
-        if self.jit_overlaps(
-            self.header.base + (region.start() + range.start) * PAGE as u64,
-            len,
-        ) {
-            return Err(Errno::Auth);
-        }
-        // Reserve all extent-split metadata before any PTE is cleared. While
-        // this unmap is pending, no other operation may change VA ownership.
-        let remaining = managed(region.removed(range.clone()))?;
-        self.reserve_completion(
-            self.active_pages() - pages,
-            self.completion_runs() - region.live_runs() as u64 + remaining.live_runs() as u64,
-        )?;
-        self.validate_leaves()
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        self.receipts.prepare(id, operation)?;
-        let begin = self.begin_unmap_batch(
-            holder,
-            deadline_ns,
-            PendingUnmap {
-                receipt: Receipt {
-                    id,
-                    operation,
-                    region: index,
-                    error: None,
-                },
-                fence: 0,
-                first: range.start,
-                end: range.end,
-                remaining,
-                tickets: [None; MAX_PAGES],
-                offsets: [None; MAX_PAGES],
-                data_retired: false,
-                released_backing: None,
-            },
+        #[cfg(feature = "v0303-linux-process-trial")]
+        let mut diagnostic = unmap_preflight_diagnostic::Turn::begin(
+            self, deadline_ns, cap, offset, len, id, operation,
         );
-        if let Err(error) = begin {
-            self.cancel_memory_without_custody(id, operation);
-            return Err(error);
-        }
-        self.advance_unmap(Some(deadline_ns))
+        let result = (|| {
+            let index = self.region(cap)?;
+            if self.retry(id, operation)?.is_some() {
+                return Ok(());
+            }
+            if self.header.pending_protect.is_some() {
+                return Err(Errno::Again);
+            }
+            if let Some(pending) = self.header.pending_unmap {
+                return if pending.receipt.id != id {
+                    Err(Errno::Again)
+                } else if pending.receipt.operation != operation {
+                    Err(Errno::Conflict)
+                } else {
+                    self.advance_unmap(Some(deadline_ns))
+                };
+            }
+            let pages = len / PAGE as u64;
+            if pages == 0 || !len.is_multiple_of(PAGE as u64) {
+                return Err(Errno::Format);
+            }
+            let region = self.regions[index].unwrap();
+            let range = managed(region.range(offset, pages, PAGE as u64))?;
+            #[cfg(feature = "v0303-native-owner-trial")]
+            if self.jit_overlaps(
+                self.header.base + (region.start() + range.start) * PAGE as u64,
+                len,
+            ) {
+                return Err(Errno::Auth);
+            }
+            // Reserve all extent-split metadata before any PTE is cleared. While
+            // this unmap is pending, no other operation may change VA ownership.
+            let remaining = managed(region.removed(range.clone()))?;
+            self.reserve_completion(
+                self.active_pages() - pages,
+                self.completion_runs() - region.live_runs() as u64 + remaining.live_runs() as u64,
+            )?;
+            #[cfg(feature = "v0303-linux-process-trial")]
+            diagnostic.before_validate();
+            self.validate_leaves()
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            #[cfg(feature = "v0303-linux-process-trial")]
+            diagnostic.after_validate();
+            self.receipts.prepare(id, operation)?;
+            #[cfg(feature = "v0303-linux-process-trial")]
+            diagnostic.before_begin();
+            let begin = self.begin_unmap_batch(
+                holder,
+                deadline_ns,
+                PendingUnmap {
+                    receipt: Receipt {
+                        id,
+                        operation,
+                        region: index,
+                        error: None,
+                    },
+                    fence: 0,
+                    first: range.start,
+                    end: range.end,
+                    remaining,
+                    tickets: [None; MAX_PAGES],
+                    offsets: [None; MAX_PAGES],
+                    data_retired: false,
+                    released_backing: None,
+                },
+            );
+            #[cfg(feature = "v0303-linux-process-trial")]
+            diagnostic.after_begin();
+            if let Err(error) = begin {
+                self.cancel_memory_without_custody(id, operation);
+                return Err(error);
+            }
+            self.advance_unmap(Some(deadline_ns))
+        })();
+        #[cfg(feature = "v0303-linux-process-trial")]
+        diagnostic.returned(self, &result);
+        result
     }
 
     /// Start one architectural batch of the original immutable unmap request.
@@ -1907,31 +2135,100 @@ impl Vm<'_> {
             .and_then(|state| state.mapping)
     }
 
-    fn validate_leaves(&self) -> Result<(), SvcError> {
+    fn expected_leaf_table(
+        &self,
+        base: u64,
+        expected: &mut [u64; tables::ENTRIES],
+    ) -> Result<(), SvcError> {
+        // A zero-descriptor PROT_NONE responsibility still owns its slot.
+        // Use a separate occupancy bit so two responsibilities cannot hide
+        // behind an equal descriptor, including two zero descriptors.
+        let mut seen = [0u64; tables::ENTRIES / u64::BITS as usize];
         for (slot, offset, state) in self.states.iter() {
             let region = self.regions[slot].as_ref().ok_or(SvcError::Conflict)?;
-            if !region.owns(region.start() + offset) {
+            let page = region
+                .start()
+                .checked_add(offset)
+                .filter(|page| region.owns(*page))
+                .ok_or(SvcError::Conflict)?;
+            let address = self
+                .header
+                .region
+                .page_address(page)
+                .ok_or(SvcError::Conflict)?;
+            let Some(offset) = address
+                .checked_sub(base)
+                .filter(|offset| *offset < (tables::ENTRIES * PAGE) as u64)
+            else {
+                continue;
+            };
+            let index = (offset / PAGE as u64) as usize;
+            let word = index / u64::BITS as usize;
+            let mask = 1u64 << (index % u64::BITS as usize);
+            if seen[word] & mask != 0 {
                 return Err(SvcError::Conflict);
             }
+            seen[word] |= mask;
+            expected[index] = state
+                .mapping
+                .map_or(Ok(0), |mapping| mapping.descriptor())?;
+        }
+        Ok(())
+    }
+
+    fn validate_leaves(&self) -> Result<(), SvcError> {
+        // Sparse image addresses and physical table walks must use the same
+        // aperture. The table owner separately authenticates its own header.
+        if self.tables.anonymous_region() != Some(self.header.region) {
+            return Err(SvcError::Conflict);
+        }
+        let mut present = 0usize;
+        for (slot, offset, state) in self.states.iter() {
+            let region = self.regions[slot].as_ref().ok_or(SvcError::Conflict)?;
+            let page = region
+                .start()
+                .checked_add(offset)
+                .filter(|page| region.owns(*page))
+                .ok_or(SvcError::Conflict)?;
+            self.header
+                .region
+                .page_address(page)
+                .ok_or(SvcError::Conflict)?;
             let expected = if let Some(mapping) = state.mapping {
                 mapping.descriptor()?
             } else {
                 0
             };
-            if self.tables.read_leaf(region.start() + offset)? != expected {
+            // Zero responsibilities may have no retained L3. Keep their exact
+            // read_leaf bounds and missing-path semantics; they cannot supply
+            // nonzero coverage to the complete-image check below.
+            if expected == 0 && self.tables.read_leaf(page)? != 0 {
                 return Err(SvcError::Conflict);
             }
+            present = present
+                .checked_add(usize::from(expected != 0))
+                .ok_or(SvcError::Conflict)?;
         }
-        // The forward check above detects missing PTEs and subtrees for every
-        // sparse responsibility, including a zero-descriptor PROT_NONE page.
-        // The reverse check authenticates all parent links and reads every
-        // allocated leaf word, resolving sparse owners only for nonzero PTEs.
-        // Together they also reject unexpected physical mappings without
-        // repeating a sparse-owner search for each empty hardware PTE slot.
-        self.tables.validate_present_leaves(|page| {
-            self.mapping(page)
-                .map_or(Ok(0), |mapping| mapping.descriptor())
-        })
+        // Each authenticated L3 has a unique VA range. Its complete image
+        // checks every physical word, and the image builder rejects duplicate
+        // sparse owners within each retained L3, including zero descriptors.
+        // Counting covered nonzero descriptors also detects a missing whole
+        // subtree without repeating an authenticated page-table walk for
+        // every sparse page.
+        // An absent subtree still reads as zero, matching read_leaf's existing
+        // semantics for a zero-descriptor responsibility outside retained L3s.
+        let mut covered = 0usize;
+        self.tables.validate_expected_leaves(|base, expected| {
+            self.expected_leaf_table(base, expected)?;
+            covered = covered
+                .checked_add(expected.iter().filter(|&&word| word != 0).count())
+                .ok_or(SvcError::Conflict)?;
+            Ok(())
+        })?;
+        if covered != present {
+            return Err(SvcError::Conflict);
+        }
+        Ok(())
     }
 
     pub(super) fn fragment(

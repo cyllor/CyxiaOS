@@ -1,0 +1,724 @@
+{
+  "schema_version": 1,
+  "kind": "CYXIAOS_CPU3_DIAGNOSIS_HANDOFF",
+  "snapshot_utc": "2026-12-12T10:01:35.742954+00:00",
+  "user_timezone": "Asia/Shanghai",
+  "user_latest_instruction": "保存信息，等其他 agent 接手",
+  "activity_state": "FROZEN_FOR_HANDOFF",
+  "objective": "继续定位真实AArch64 ld.so+libc到main的阻塞及CPU3 whole-worker retirement；最新要求优先提交代码后保存交接",
+  "authorization": {
+    "publish_current_task_code_and_evidence": true,
+    "update_pr_316": true,
+    "run_necessary_ci": true,
+    "merge_pr": false,
+    "latest_action": "save_and_wait_for_other_agent",
+    "no_new_runtime_experiments_started_for_handoff": true
+  },
+  "repository": {
+    "url": "https://github.com/cyllor/CyxiaOS",
+    "branch": "work/v0303-ldso-main-diagnosis-20261212",
+    "remote_head": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+    "local_head": "71c92f4650cdc29d9db9478740d02f215f0f15b3",
+    "identical_tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+    "parent": "3927876e09ddbd9978d0c17d94048b9ce8157c73",
+    "pr": 316,
+    "draft": true,
+    "merged": false,
+    "active_worktree": "/workspace/scratch/dab3c6bfbb1d/worktrees/cpu3-cost-breakdown",
+    "active_worktree_clean": true,
+    "active_worktree_detached": true,
+    "api_publication_used": true,
+    "cli_github_auth_available": false,
+    "remote_commit_metadata_differs_from_local": true,
+    "remote_commit_import_attempt": "Stopped at hash assertion, HEAD/source unchanged"
+  },
+  "constraints": {
+    "base_and_cpu2_budget_ns": 2000000,
+    "recovery_budget_ns": 8000000,
+    "standard_timeout_s": 120,
+    "separate_extended_diagnostic_timeout_s": 360,
+    "extended_only_after_clean_standard_timeout": true,
+    "extended_qualifies_for_standard_ci": false,
+    "owner_case_timeout_s": 60,
+    "expected_stdout_hex": "63797869616f732d73646b3a370a",
+    "expected_stdout_bytes": 14,
+    "expected_exit_code": 0,
+    "full_retirement_required": true,
+    "exact_C_loader_libc_required": true,
+    "accounting_endpoints_may_move": false
+  },
+  "host_validation": {
+    "combined_python_gates": 143,
+    "binding_profile_layout_gates": 74,
+    "cpu3_rust_cases": 14,
+    "cpu3_compiled_negative_controls": 9,
+    "cpu2_rust_cases": 12,
+    "cpu2_busy_negative_control": 1,
+    "format_check": true,
+    "source_pins": 102,
+    "candidates": 9,
+    "unbound": 29,
+    "runtime_gate": "BLOCKED_NATIVE_RUNTIME"
+  },
+  "v2": {
+    "record_bytes": 296,
+    "record_words": 37,
+    "version": 2,
+    "failure_only_capture_total_bytes": 12128,
+    "added_fields": [
+      "setup_cpu_ns",
+      "before_settlement_cpu_ns",
+      "turn_path",
+      "wall_budget_ns",
+      "exit_margin_ns"
+    ],
+    "no_new_timer_reads": true,
+    "zero_perturbation_claimed": false,
+    "native_phase_result": "NOT_YET_READ"
+  },
+  "r10_confirmed_cpu3_failure": {
+    "run_id": 48955209683,
+    "source": "3927876e09ddbd9978d0c17d94048b9ce8157c73",
+    "independent_extended_boot": true,
+    "standard_and_extended_status": "FAIL",
+    "origin": "settlement_failed",
+    "prototype_error": "Budget",
+    "prototype_error_raw": 5,
+    "base_actor": [
+      259,
+      1
+    ],
+    "dispatch_actor": [
+      259,
+      1
+    ],
+    "reserved_ns": 2000000,
+    "actual_ns": 2255015,
+    "started_ns": 151674659920,
+    "finished_ns": 151676981184,
+    "quarantine_mask": 8,
+    "retired_mask": 8,
+    "file_owner_retired": true,
+    "kernel_sha256": "66892f03d84b6078edfc165835ad417ac7f95f53f92fffb0344c4833e63f1072",
+    "cost_component": "UNRESOLVED_IN_V1",
+    "not_proof_of_all_earlier_stalls": true
+  },
+  "r11_main": {
+    "run_id": 48958835397,
+    "job_id": 150583060649,
+    "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48958835397",
+    "workflow_conclusion": "failure",
+    "standard_step": "failure",
+    "extended_collection_step": "success",
+    "extended_step_success_is_guest_pass": false,
+    "artifact_id": 16610821692,
+    "artifact_bytes": 47964723,
+    "artifact_sha256": "a36f1aeee5b21fcc0e277e71015eae23b58e93ca4923ad305e90787af0be242b",
+    "artifact_name": "native-dynamic-sdk-9b65de7e5a5a648b5df78ef5943c378879388f6d-1",
+    "artifact_expires_utc": "2026-12-26T09:51:09Z",
+    "artifact_materialized": false,
+    "artifact_transfer_interrupted": true,
+    "artifact_file_reference_retained": false,
+    "raw_status": "NOT_READ",
+    "interpretation": "PENDING",
+    "next_action": "Download exact artifact, verify digest/source/kernel, then read both run.json and raw v2 CPU3 observation before selecting a repair"
+  },
+  "r11_secondary": {
+    "schema_version": 1,
+    "observed_at_utc": "2026-12-12T09:50:12.835833+00:00",
+    "observed_at_asia_shanghai": "2026-12-12T17:50:12.835833+08:00",
+    "scope": "Secondary CI only; main Native dynamic SDK 48958835397 is owned by root and excluded from this conclusion.",
+    "published_source": {
+      "commit": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+      "tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+      "parent": "3927876e09ddbd9978d0c17d94048b9ce8157c73"
+    },
+    "local_equivalent": {
+      "commit": "71c92f4650cdc29d9db9478740d02f215f0f15b3",
+      "tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44"
+    },
+    "pull_request_merge": {
+      "commit": "dbb3388729ccb29561239881bb3c6cab58dde6d7",
+      "tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+      "parents": [
+        "3d694279935ca95bd19c6c737695d00a75ddc588",
+        "9b65de7e5a5a648b5df78ef5943c378879388f6d"
+      ]
+    },
+    "summary": {
+      "monitored_runs": 5,
+      "success_runs": 4,
+      "failure_runs": 1,
+      "jobs": 19,
+      "success_jobs": 15,
+      "failed_jobs": 4
+    },
+    "runs": [
+      {
+        "run_id": 48958831773,
+        "name": "Chromium port foundation",
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48958831773",
+        "head_sha": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "actual_checkout": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "actual_source_tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+        "jobs": [
+          {
+            "id": 150583048422,
+            "name": "native-build",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          },
+          {
+            "id": 150583048822,
+            "name": "native-window",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          },
+          {
+            "id": 150583048865,
+            "name": "source-and-host",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          }
+        ]
+      },
+      {
+        "run_id": 48958835415,
+        "name": "Linux process native trial",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48958835415",
+        "head_sha": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "actual_checkout": "dbb3388729ccb29561239881bb3c6cab58dde6d7",
+        "actual_source_tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+        "jobs": [
+          {
+            "id": 150583060590,
+            "name": "linux-process-native",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          }
+        ]
+      },
+      {
+        "run_id": 48958835421,
+        "name": "Chromium target SDK and runtime closure",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48958835421",
+        "head_sha": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "actual_checkout": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "actual_source_tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+        "jobs": [
+          {
+            "id": 150583060644,
+            "name": "target-sdk",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          }
+        ]
+      },
+      {
+        "run_id": 48958835436,
+        "name": "Native owner executors",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "failure",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48958835436",
+        "head_sha": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "actual_checkout": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "actual_source_tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+        "jobs": [
+          {
+            "id": 150583061162,
+            "name": "host-contracts",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          },
+          {
+            "id": 150583061291,
+            "name": "native-executors (runtime-continuation)",
+            "status": "completed",
+            "conclusion": "failure",
+            "first_failed_step": {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            }
+          },
+          {
+            "id": 150583061297,
+            "name": "native-executors (runtime-thread)",
+            "status": "completed",
+            "conclusion": "failure",
+            "first_failed_step": {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            }
+          },
+          {
+            "id": 150583061303,
+            "name": "native-executors (runtime-arena)",
+            "status": "completed",
+            "conclusion": "failure",
+            "first_failed_step": {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            }
+          },
+          {
+            "id": 150583061312,
+            "name": "native-executors (jit)",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          },
+          {
+            "id": 150583061343,
+            "name": "native-executors (jit-tombstone)",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          },
+          {
+            "id": 150583061344,
+            "name": "native-executors (runtime-fork)",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          },
+          {
+            "id": 150583061368,
+            "name": "native-executors (provider-dynamic)",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          },
+          {
+            "id": 150583061370,
+            "name": "native-executors (provider)",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          },
+          {
+            "id": 150583061383,
+            "name": "native-executors (runtime-fork-vm)",
+            "status": "completed",
+            "conclusion": "failure",
+            "first_failed_step": {
+              "name": "Build, PUBLIC-sign and execute the actual native owner case",
+              "status": "completed",
+              "conclusion": "failure",
+              "number": 7
+            }
+          },
+          {
+            "id": 150583061401,
+            "name": "native-executors (runtime-parallel)",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          }
+        ]
+      },
+      {
+        "run_id": 48958835471,
+        "name": "Chromium port foundation",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48958835471",
+        "head_sha": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "actual_checkout": "dbb3388729ccb29561239881bb3c6cab58dde6d7",
+        "actual_source_tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+        "jobs": [
+          {
+            "id": 150583060811,
+            "name": "native-window",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          },
+          {
+            "id": 150583060986,
+            "name": "native-build",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          },
+          {
+            "id": 150583061050,
+            "name": "source-and-host",
+            "status": "completed",
+            "conclusion": "success",
+            "first_failed_step": null
+          }
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "case": "runtime-continuation",
+        "run_id": 48958835436,
+        "job_id": 150583061291,
+        "first_failed_step": {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 7
+        },
+        "source_commit": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "source_tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+        "summary_status": "FAIL",
+        "guest_result_status": "FAIL",
+        "guest_error": "protected Linux process did not retire before the capture deadline",
+        "guest_deadline_seconds": 60,
+        "host_command_timeout_seconds": 120,
+        "guest_command_returncode": 1,
+        "summary_path": "runtime-continuation-summary-from-log.json",
+        "log_receipt": {
+          "job_id": 150583061291,
+          "run_id": 48958835436,
+          "source": "GitHub fetch_workflow_job_logs decoded content",
+          "fetched_at": "2026-12-12T09:47:18.886Z",
+          "uncompressed_bytes": 397034,
+          "uncompressed_sha256": "856c97d78eed5654247fec86dedba584482f30cbee4c79ff434659251bc785b7",
+          "stored_path": "runtime-continuation-job.log.gz",
+          "stored_bytes": 68344,
+          "stored_sha256": "ca048e259a9c556a6f18a9b8a977d16b8d0a03d2448781c6f1bf58897d2e8e8d",
+          "gzip_roundtrip": true,
+          "source_encoding": "Decoded GitHub connector string re-encoded UTF-8; BOM retained"
+        },
+        "artifact": {
+          "id": 16610358599,
+          "name": "native-owner-runtime-continuation-9b65de7e5a5a648b5df78ef5943c378879388f6d-1",
+          "size_in_bytes": 42939818,
+          "expired": false
+        },
+        "causal_status": "NOT_CLASSIFIED_FROM_DEADLINE_STRING; raw artifact review required",
+        "formal_gate_status_changed": false,
+        "production_acceptance": false
+      },
+      {
+        "case": "runtime-thread",
+        "run_id": 48958835436,
+        "job_id": 150583061297,
+        "first_failed_step": {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 7
+        },
+        "source_commit": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "source_tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+        "summary_status": "FAIL",
+        "guest_result_status": "FAIL",
+        "guest_error": "protected Linux process did not retire before the capture deadline",
+        "guest_deadline_seconds": 60,
+        "host_command_timeout_seconds": 120,
+        "guest_command_returncode": 1,
+        "summary_path": "runtime-thread-summary-from-log.json",
+        "log_receipt": {
+          "job_id": 150583061297,
+          "run_id": 48958835436,
+          "source": "GitHub fetch_workflow_job_logs decoded content",
+          "fetched_at": "2026-12-12T09:48:06.254Z",
+          "uncompressed_bytes": 396973,
+          "uncompressed_sha256": "6070b94d2acae8ee9ecfcff8d70ac98c5d7e986e2696ef78deda998270687bd0",
+          "stored_path": "runtime-thread-job.log.gz",
+          "stored_bytes": 68719,
+          "stored_sha256": "d52cab7a8f3f147022e8fee02543cd5e37e4d5b728c7ad500747aad0029cec5f",
+          "gzip_roundtrip": true,
+          "source_encoding": "Decoded GitHub connector string re-encoded UTF-8; BOM retained"
+        },
+        "artifact": {
+          "id": 16610546851,
+          "name": "native-owner-runtime-thread-9b65de7e5a5a648b5df78ef5943c378879388f6d-1",
+          "size_in_bytes": 42939832,
+          "expired": false
+        },
+        "causal_status": "NOT_CLASSIFIED_FROM_DEADLINE_STRING; raw artifact review required",
+        "formal_gate_status_changed": false,
+        "production_acceptance": false
+      },
+      {
+        "case": "runtime-arena",
+        "run_id": 48958835436,
+        "job_id": 150583061303,
+        "first_failed_step": {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 7
+        },
+        "source_commit": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "source_tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+        "summary_status": "FAIL",
+        "guest_result_status": "FAIL",
+        "guest_error": "protected Linux process did not retire before the capture deadline",
+        "guest_deadline_seconds": 60,
+        "host_command_timeout_seconds": 120,
+        "guest_command_returncode": 1,
+        "summary_path": "runtime-arena-summary-from-log.json",
+        "log_receipt": {
+          "job_id": 150583061303,
+          "run_id": 48958835436,
+          "source": "GitHub fetch_workflow_job_logs decoded content",
+          "fetched_at": "2026-12-12T09:48:07.967Z",
+          "uncompressed_bytes": 397908,
+          "uncompressed_sha256": "34df370eeadc270a4df5a3da5d5dab133558ff6281580b3f3dedbf21caba453d",
+          "stored_path": "runtime-arena-job.log.gz",
+          "stored_bytes": 68931,
+          "stored_sha256": "5953866b1c6cc8b22261689111ae812a20c0d02cda31b03fa7aad258f54adc17",
+          "gzip_roundtrip": true,
+          "source_encoding": "Decoded GitHub connector string re-encoded UTF-8; BOM retained"
+        },
+        "artifact": {
+          "id": 16609534719,
+          "name": "native-owner-runtime-arena-9b65de7e5a5a648b5df78ef5943c378879388f6d-1",
+          "size_in_bytes": 43029401,
+          "expired": false
+        },
+        "causal_status": "NOT_CLASSIFIED_FROM_DEADLINE_STRING; raw artifact review required",
+        "formal_gate_status_changed": false,
+        "production_acceptance": false
+      },
+      {
+        "case": "runtime-fork-vm",
+        "run_id": 48958835436,
+        "job_id": 150583061383,
+        "first_failed_step": {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 7
+        },
+        "source_commit": "9b65de7e5a5a648b5df78ef5943c378879388f6d",
+        "source_tree": "28fe0d3d09aa16502fccce726bab5e42bba1cb44",
+        "summary_status": "FAIL",
+        "guest_result_status": "FAIL",
+        "guest_error": "protected Linux process did not retire before the capture deadline",
+        "guest_deadline_seconds": 60,
+        "host_command_timeout_seconds": 120,
+        "guest_command_returncode": 1,
+        "summary_path": "runtime-fork-vm-summary-from-log.json",
+        "log_receipt": {
+          "job_id": 150583061383,
+          "run_id": 48958835436,
+          "source": "GitHub fetch_workflow_job_logs decoded content",
+          "fetched_at": "2026-12-12T09:49:02.083Z",
+          "uncompressed_bytes": 397789,
+          "uncompressed_sha256": "84916213acc5ff90535834a1bc43ba7375db165440b5d4bbbc6d057a814d7e1f",
+          "stored_path": "runtime-fork-vm-job.log.gz",
+          "stored_bytes": 68539,
+          "stored_sha256": "860a0f7e47594695bcde07e228c8f2c1429f9176b6dfa12695162089da0671bd",
+          "gzip_roundtrip": true,
+          "source_encoding": "Decoded GitHub connector string re-encoded UTF-8; BOM retained"
+        },
+        "artifact": {
+          "id": 16610068718,
+          "name": "native-owner-runtime-fork-vm-9b65de7e5a5a648b5df78ef5943c378879388f6d-1",
+          "size_in_bytes": 42979748,
+          "expired": false
+        },
+        "causal_status": "NOT_CLASSIFIED_FROM_DEADLINE_STRING; raw artifact review required",
+        "formal_gate_status_changed": false,
+        "production_acceptance": false
+      }
+    ],
+    "limitations": [
+      "All four Native owner failures identify the first failing step and a guest 60-second capture deadline; this message does not establish unretired state, deadlock, or causal impact of v2 dynamic-only markers.",
+      "Native dynamic SDK run 48958835397 is outside this report and is independently handled by root.",
+      "No failed job rerun, PR mutation, repo mutation or raw artifact download was performed by this monitor. Each failed job log was fetched once.",
+      "Initial exact-head Actions lists omitted the owner run; later metadata includes run 48958835436 with the same creation time. Native owner pull-request paths did match, and no path-mismatch inference is valid."
+    ],
+    "log_integrity": {
+      "files": 4,
+      "all_gzip_mtime_zero": true,
+      "all_roundtrip_sha256_verified": true
+    },
+    "source_identity_evidence": "source-identity.json",
+    "trigger_evidence": "native-owner-trigger.json",
+    "api_evidence": "final-api-snapshot.json"
+  },
+  "owner_evidence_roots": {
+    "continuation": "/workspace/scratch/dab3c6bfbb1d/evidence/ci-r11-owner-continuation",
+    "thread": "/workspace/scratch/dab3c6bfbb1d/evidence/ci-r11-owner-thread",
+    "arena": "/workspace/scratch/dab3c6bfbb1d/evidence/ci-r11-owner-arena",
+    "fork-vm": "/workspace/scratch/dab3c6bfbb1d/evidence/ci-r11-owner-fork-vm"
+  },
+  "pending_candidates": [
+    {
+      "commit": "c5790a52061039320022fce132fab226c5fe1583",
+      "tree": "daa0514aa64cf141f9ffa6bb6800b505cf6162bb",
+      "worktree": "/workspace/scratch/b89bff2bfdb0/worktrees/dynamic-exit-boundary",
+      "status": "NOT_INTEGRATED_IN_CURRENT_BRANCH",
+      "remote_publication_status": "NOT_RECHECKED",
+      "description": "conditional R6 dynamic exit-boundary change"
+    }
+  ],
+  "legacy_worktree_audit": {
+    "status": "READ_ONLY_CHECKPOINT_NO_RESET_OR_COMMIT",
+    "worktrees": [
+      {
+        "worktree": "/workspace/scratch/a31a9061ea46/evidence/linux-vm-svc-boundary-review/worktree",
+        "head": "aefd59a196103cf713d30512b4e0d46aad03754f",
+        "classification": "NOT_STARTED_AT_USER_HANDOFF",
+        "files": [
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
+            "local_sha256": "7fc1cc469468b214df1f694c8b1bb094bb74815b7c771ba206dec5faeac62eb4",
+            "current_published_equivalent_sha256": "7fc1cc469468b214df1f694c8b1bb094bb74815b7c771ba206dec5faeac62eb4"
+          },
+          {
+            "path": "tests/host/linux_process_owner_harness.rs.in",
+            "local_sha256": "f0f6d094f76d29ff64411a23ad6b07335f3f20af4c29cd1faf78408d124cd70c",
+            "current_published_equivalent_sha256": "f0f6d094f76d29ff64411a23ad6b07335f3f20af4c29cd1faf78408d124cd70c"
+          },
+          {
+            "path": "tests/host/test_linux_process_owner.py",
+            "local_sha256": "09f914c0f4e4a359912359e2f528aaf00979ebb2e03c399b418b45e7ceeaac0b",
+            "current_published_equivalent_sha256": "09f914c0f4e4a359912359e2f528aaf00979ebb2e03c399b418b45e7ceeaac0b"
+          }
+        ]
+      },
+      {
+        "worktree": "/workspace/scratch/a31a9061ea46/worktrees/lease-digest",
+        "head": "aefd59a196103cf713d30512b4e0d46aad03754f",
+        "classification": "NOT_STARTED_AT_USER_HANDOFF",
+        "files": [
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+            "local_sha256": "fc7b7280b42e9d43a9d75c156fd85da70bca63084625d16ceaf3b90aabccb1f8",
+            "current_published_equivalent_sha256": "58b93844abba4104771fc47cf616b044dc5392728f5ab5a8b49e28c6f1d3225c"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
+            "local_sha256": "dc35f28d7abb681d42452349b88e6a9708f5a0c393095d3ad09e5c8553efb766",
+            "current_published_equivalent_sha256": "0ed0f7292acfa346eba031730fccc52052c2c2bc94eba48d801498dcc42a298a"
+          },
+          {
+            "path": "tests/host/chromium_native_vm_harness.rs.in",
+            "local_sha256": "206370c45530248863fff94c7b51e024eea1733764e201c58067793ca5d3602f",
+            "current_published_equivalent_sha256": "2610cec20c06dcb0172da5ca43bc698b3bdd99f0e5dee9fdb4e1234fdb1986f0"
+          },
+          {
+            "path": "tests/host/test_chromium_native_vm.py",
+            "local_sha256": "81e4fa0533ecbdec93784b781407e9a54a512b12fce179b1e7e25772fbebeca7",
+            "current_published_equivalent_sha256": "a609476f0382f87a4fcecac660b35ebbac66599d0d6df381769a3a94e2064870"
+          },
+          {
+            "path": "tests/host/test_chromium_page_tables.py",
+            "local_sha256": "9b3e83fae6c97be34003477cb37f0615ebb985205a055a55e80793960d290952",
+            "current_published_equivalent_sha256": "9b3e83fae6c97be34003477cb37f0615ebb985205a055a55e80793960d290952"
+          }
+        ]
+      },
+      {
+        "worktree": "/workspace/scratch/b89bff2bfdb0/worktrees/journal-zero",
+        "head": "a643fe8e5a2fe5c3a9b8bfc0c6b66719bc801758",
+        "classification": "INTEGRATED_FA456DB4_WITH_RUSTFMT_ONLY_TEST_DIFFERENCE",
+        "files": [
+          {
+            "path": "crates/kernel-core/src/security/recovery_v1.rs",
+            "local_sha256": "e2fe0fe3492cf5ecf44a19fa8c01f8162e1fd36b59b5a806b627ca6d62287779",
+            "current_published_equivalent_sha256": "db29fce9ddeb7d142c0fb6b2ebd0f3833c8e3f66cd5247d78542d0f6ee93d0dc"
+          },
+          {
+            "path": "crates/kernel-core/src/security/recovery_v1/resident.rs",
+            "local_sha256": "e004e542524ba68ae4228f01ac490e3553ae7abcd7e4907d816a75a58d1e8939",
+            "current_published_equivalent_sha256": "e004e542524ba68ae4228f01ac490e3553ae7abcd7e4907d816a75a58d1e8939"
+          }
+        ]
+      },
+      {
+        "worktree": "/workspace/scratch/b89bff2bfdb0/worktrees/leaf-coverage",
+        "head": "a643fe8e5a2fe5c3a9b8bfc0c6b66719bc801758",
+        "classification": "INTEGRATED_F01C8253_CURRENT_HAS_LATER_UNMAP_OBSERVATION",
+        "files": [
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+            "local_sha256": "a2576144078bb19377c13864e0e498b78be145cef4f3923bcda5cfc2239f8c37",
+            "current_published_equivalent_sha256": "58b93844abba4104771fc47cf616b044dc5392728f5ab5a8b49e28c6f1d3225c"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
+            "local_sha256": "0ed0f7292acfa346eba031730fccc52052c2c2bc94eba48d801498dcc42a298a",
+            "current_published_equivalent_sha256": "0ed0f7292acfa346eba031730fccc52052c2c2bc94eba48d801498dcc42a298a"
+          },
+          {
+            "path": "tests/host/chromium_native_vm_harness.rs.in",
+            "local_sha256": "2610cec20c06dcb0172da5ca43bc698b3bdd99f0e5dee9fdb4e1234fdb1986f0",
+            "current_published_equivalent_sha256": "2610cec20c06dcb0172da5ca43bc698b3bdd99f0e5dee9fdb4e1234fdb1986f0"
+          },
+          {
+            "path": "tests/host/test_chromium_native_vm.py",
+            "local_sha256": "a609476f0382f87a4fcecac660b35ebbac66599d0d6df381769a3a94e2064870",
+            "current_published_equivalent_sha256": "a609476f0382f87a4fcecac660b35ebbac66599d0d6df381769a3a94e2064870"
+          }
+        ]
+      }
+    ]
+  },
+  "known_toolchain": {
+    "env": "/workspace/scratch/a7aee6c706d9/toolchain/env.sh",
+    "rustc": "/workspace/scratch/a7aee6c706d9/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+    "sdk": "/workspace/scratch/a7aee6c706d9/toolchain/chromium-sdk",
+    "runtime": "/workspace/scratch/647a7e52cf85/sdk_dynamic_inputs/runtime",
+    "qemu": "/workspace/scratch/a7aee6c706d9/toolchain/qemu-source/build/qemu-system-aarch64"
+  },
+  "next_steps": [
+    "Recover R11 main native artifact and classify first failure without presuming R10 repeats",
+    "Finish reading four owner case raw checkpoints individually",
+    "Check old dirty worktree absorption before claiming all historical local changes published",
+    "Choose targeted observation or repair only after actual phase evidence; preserve budgets and success contract",
+    "Refresh PR status from real R11 evidence; keep draft and do not merge without authorization"
+  ],
+  "evidence_policy": {
+    "whole_git_repo_duplicated": false,
+    "published_source_recovered_from_github": true,
+    "raw_disks_or_private_keys_in_handoff": false,
+    "private_transfer_metadata_in_handoff": false,
+    "full_owner_artifact_zip_included": false
+  },
+  "owner_checkpoints": {
+    "continuation": {
+      "json_path": "/workspace/scratch/dab3c6bfbb1d/evidence/ci-r11-owner-continuation/HANDOFF_CHECKPOINT.json",
+      "sha256": "5c9b009cb4b12fc839c4b6a08168bb735d149740f53940c9ce988eb0d9eaf07b",
+      "status": "SAVED_AND_AGENT_STOPPED"
+    },
+    "thread": {
+      "json_path": "/workspace/scratch/dab3c6bfbb1d/evidence/ci-r11-owner-thread/HANDOFF_CHECKPOINT.json",
+      "sha256": "7d14e9c27b3f7445fc9b6aaecc0514bc7c78bb860903969684b320445f89fa97",
+      "status": "SAVED_AND_AGENT_STOPPED"
+    },
+    "arena": {
+      "json_path": "/workspace/scratch/dab3c6bfbb1d/evidence/ci-r11-owner-arena/HANDOFF_CHECKPOINT.json",
+      "sha256": "9bfe149660611dcc38171b595d5a30cef101ee151806fa636b3a8a0b8b87865b",
+      "status": "SAVED_AND_AGENT_STOPPED"
+    },
+    "fork-vm": {
+      "json_path": "/workspace/scratch/dab3c6bfbb1d/evidence/ci-r11-owner-fork-vm/HANDOFF_CHECKPOINT.json",
+      "sha256": "8018503887e0862b2347146985debf87f9d7617509932de458df9ed7430b0159",
+      "status": "SAVED_AND_AGENT_STOPPED"
+    }
+  },
+  "all_subagents_stopped_new_diagnosis": true
+}

@@ -315,8 +315,32 @@ jobs:
       - name: Build the fixed QEMU with the existing PMU and CNTPCT patches
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          # This job only: do not consult optional Microsoft/other image
+          # repositories. Ubuntu Release/package signatures remain required.
+          owner_apt_sources="$RUNNER_TEMP/native-owner-ubuntu.sources"
+          owner_apt_lists="$RUNNER_TEMP/native-owner-apt-lists"
+          test -s /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          mkdir -p "$owner_apt_lists/partial"
+          cat > "$owner_apt_sources" <<'SOURCES'
+          Types: deb
+          URIs: https://archive.ubuntu.com/ubuntu
+          Suites: noble noble-updates noble-backports
+          Components: main universe
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: https://security.ubuntu.com/ubuntu
+          Suites: noble-security
+          Components: main universe
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          SOURCES
+          owner_apt_options=(-o "Dir::Etc::sourcelist=$owner_apt_sources" \
+                             -o 'Dir::Etc::sourceparts=-' -o "Dir::State::lists=$owner_apt_lists" \
+                             -o 'Acquire::AllowInsecureRepositories=false')
+          sudo apt-get "${owner_apt_options[@]}" update -qq
+          sudo apt-get "${owner_apt_options[@]}" install -y --no-install-recommends \
             make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev python3-venv openssl
           qemu_source="$RUNNER_TEMP/native-owner-qemu"
           git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qemu_source"

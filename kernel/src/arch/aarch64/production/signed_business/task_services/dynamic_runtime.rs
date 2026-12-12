@@ -59,6 +59,7 @@ struct Fd {
 // it cannot alias or inherit the older pipe-only trial's descriptor table.
 #[derive(Clone, Copy)]
 enum Work {
+    Output,
     Read {
         object: usize,
         fd: usize,
@@ -213,6 +214,19 @@ struct Source<'a> {
     received: bool,
 }
 impl Source<'_> {
+    fn check(&self) -> Result<(), paged::ReadError> {
+        file::check_execution_object(
+            self.space.actor.generation,
+            self.space.actor,
+            self.space.root(),
+            self.space.asid,
+            self.token,
+            &self.object,
+        )
+        .map(|_| ())
+        .map_err(|_| paged::ReadError::Denied)
+    }
+
     fn poll_page(
         &mut self,
         page: &mut OwnedPageRead,
@@ -253,15 +267,7 @@ impl paged::AsyncSource for Source<'_> {
         {
             return Err(paged::ReadError::Denied);
         }
-        file::check_execution_object(
-            self.space.actor.generation,
-            self.space.actor,
-            self.space.root(),
-            self.space.asid,
-            self.token,
-            &self.object,
-        )
-        .map_err(|_| paged::ReadError::Denied)?;
+        self.check()?;
         match file::poll_read_execution(
             self.space.actor.generation,
             self.space.actor,
@@ -275,6 +281,35 @@ impl paged::AsyncSource for Source<'_> {
             Ok(true) => {
                 self.received = true;
                 add(10, 1);
+                bit(8, self.object.role() as usize - 1);
+                Ok(paged::ReadStatus::Complete)
+            }
+            Err(error) if file_errno(error) == -11 => Ok(paged::ReadStatus::Pending),
+            Err(_) => Err(paged::ReadError::Io),
+        }
+    }
+}
+impl paged::AsyncPageSource for Source<'_> {
+    fn poll_file_page_at(
+        &mut self,
+        offset: u64,
+        out: &mut [u8],
+    ) -> Result<paged::ReadStatus, paged::ReadError> {
+        self.check()?;
+        match file::poll_read_execution_page(
+            self.space.actor.generation,
+            self.space.actor,
+            self.space.root(),
+            self.space.asid,
+            self.token,
+            offset,
+            out,
+        ) {
+            Ok(false) => Ok(paged::ReadStatus::Pending),
+            Ok(true) => {
+                self.check()?;
+                // Each chunk was independently ACKed before page publication.
+                add(10, out.len().div_ceil(paged::READ_BYTES) as u64);
                 bit(8, self.object.role() as usize - 1);
                 Ok(paged::ReadStatus::Complete)
             }
@@ -381,18 +416,34 @@ impl Group {
             .map_err(posix)?;
         Ok(count as i64)
     }
+    fn dynamic_output(&mut self, regs: &[u64; 31]) -> Result<i64, i64> {
+        match regs[8] {
+            64 => self.dynamic_write(regs[0], regs[1], regs[2]),
+            66 => self.dynamic_writev(regs),
+            _ => Err(-22),
+        }
+    }
     fn dynamic_writev(&mut self, regs: &[u64; 31]) -> Result<i64, i64> {
         if regs[2] > 8 {
             return Err(-22);
         }
         let mut done = 0;
         for i in 0..regs[2] {
-            let mut iov = [0u8; 16];
-            self.runtime_copy_in(regs[1].checked_add(i * 16).ok_or(-14)?, &mut iov)
-                .map_err(posix)?;
-            let address = u64::from_le_bytes(iov[..8].try_into().unwrap());
-            let length = u64::from_le_bytes(iov[8..].try_into().unwrap()).min(256 - done);
-            done += self.dynamic_write(regs[0], address, length)? as u64;
+            let part = (|| {
+                let mut iov = [0u8; 16];
+                self.runtime_copy_in(regs[1].checked_add(i * 16).ok_or(-14)?, &mut iov)
+                    .map_err(posix)?;
+                let address = u64::from_le_bytes(iov[..8].try_into().unwrap());
+                let length = u64::from_le_bytes(iov[8..].try_into().unwrap()).min(256 - done);
+                self.dynamic_write(regs[0], address, length)
+            })();
+            match part {
+                Ok(count) => done += count as u64,
+                // A prior vector has already published this prefix. Report
+                // a short write so a retry can never duplicate those bytes.
+                Err(-11) if done != 0 => break,
+                Err(error) => return Err(error),
+            }
             if done == 256 {
                 break;
             }
@@ -545,6 +596,15 @@ impl Group {
         let work = self.dynamic.pending.as_ref().ok_or(-22)?.work;
         let space = self.owner;
         match work {
+            Work::Output => {
+                let regs = self.dynamic.pending.as_ref().ok_or(-22)?.context.regs;
+                // Return terminal errno values to the original caller. Only
+                // an uncommitted transient copy retries on a later paid turn.
+                match self.dynamic_output(&regs) {
+                    Err(-11) => Ok(None),
+                    Ok(value) | Err(value) => Ok(Some(value)),
+                }
+            }
             Work::Read {
                 object,
                 fd,
@@ -719,8 +779,12 @@ impl Group {
                         token: self.dynamic.tokens[object].as_ref().unwrap(),
                         received: false,
                     };
-                    if source
-                        .poll_page(self.dynamic.page.as_mut().unwrap())
+                    if self
+                        .dynamic
+                        .page
+                        .as_mut()
+                        .unwrap()
+                        .poll_file_page(&mut source)
                         .map_err(|_| -5)?
                         .is_none()
                     {
@@ -1093,8 +1157,10 @@ impl Group {
                 Ok(None) => Ok(0),
                 Err(error) => Err(error),
             },
-            64 => self.dynamic_write(regs[0], regs[1], regs[2]),
-            66 => self.dynamic_writev(&regs),
+            64 | 66 => match self.dynamic_output(&regs) {
+                Err(-11) => return Some(self.dynamic_keep(context, Work::Output)),
+                result => result,
+            },
             80 => self.dynamic_stat(regs[0], regs[1]),
             79 => {
                 let mut path = [0u8; 256];
@@ -1459,11 +1525,34 @@ impl Group {
                     token: self.dynamic.tokens[index].as_ref().unwrap(),
                     received: false,
                 };
-                if source
-                    .poll_page(self.dynamic.page.as_mut().unwrap())
-                    .map_err(|_| -5)?
-                    .is_none()
-                {
+                // Delegate only a complete file-backed LOAD page to the
+                // existing mmap reader. The plan still selects the bytes,
+                // permissions and destination; partial pages and BSS keep
+                // their exact fragment and zero-fill behavior.
+                let whole = self.dynamic.plans[index]
+                    .as_ref()
+                    .unwrap()
+                    .loads()
+                    .any(|load| {
+                        let Some(delta) = page.address.checked_sub(load.address) else {
+                            return false;
+                        };
+                        load.file_bytes.saturating_sub(delta) >= PAGE as u64
+                            && load
+                                .file_offset
+                                .checked_add(delta)
+                                .is_some_and(|offset| offset.is_multiple_of(PAGE as u64))
+                    });
+                let ready = if whole {
+                    self.dynamic
+                        .page
+                        .as_mut()
+                        .unwrap()
+                        .poll_file_page(&mut source)
+                } else {
+                    source.poll_page(self.dynamic.page.as_mut().unwrap())
+                };
+                if ready.map_err(|_| -5)?.is_none() {
                     return Ok(false);
                 }
                 file::check_execution_object(

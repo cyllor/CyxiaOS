@@ -1,0 +1,20 @@
+
+running 16 tests
+test owner::linux_process::tests::accepted_pending_error_keeps_context_and_native_obligations ... ok
+test owner::linux_process::tests::admission_fence_preserves_pending_without_new_vm_admission ... ok
+test owner::linux_process::tests::close_retains_custody_until_native_retirement_is_observed ... ok
+test owner::linux_process::tests::complete_call_changes_only_x0_and_records_one_key ... ok
+test owner::linux_process::tests::each_physical_retirement_counter_blocks_final_publication ... ok
+test owner::linux_process::tests::every_decoded_vm_call_is_captured_before_vm_work ... ok
+test owner::linux_process::tests::first_resumed_vm_refusal_restores_errno_without_acceptance ... ok
+test owner::linux_process::tests::fresh_dispatch_revalidates_saved_binding_and_root_before_vm ... ok
+test owner::linux_process::tests::invalid_registration_geometry_is_rejected_before_use ... ok
+test owner::linux_process::tests::linux_collision_numbers_never_reach_native_or_vm ... ok
+test owner::linux_process::tests::linux_exit_and_exit_group_close_abi_before_retirement ... ok
+test owner::linux_process::tests::pending_moves_full_context_and_refuses_a_later_syscall ... ok
+test owner::linux_process::tests::request_ids_increase_for_new_calls_and_never_wrap ... ok
+test owner::linux_process::tests::resume_reuses_original_key_call_root_and_restores_full_context ... ok
+test owner::linux_process::tests::unaccepted_retry_can_return_error_without_closing_registration ... ok
+test owner::linux_process::tests::wrong_captured_root_or_holder_closes_before_decoder_and_vm ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

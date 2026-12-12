@@ -1,0 +1,6 @@
+test_build_cache_and_production_evidence_bind_the_same_driver_inputs (tools.test_cdcf_dpt.DriverBuildTests.test_build_cache_and_production_evidence_bind_the_same_driver_inputs) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.368s
+
+OK

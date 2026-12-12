@@ -99,7 +99,7 @@ def harness_source():
         "fn begin_execution_fence(", "fn finish_execution_fence(", "fn cancel_unpublished_execution_fence(",
         "fn completion_runs(", "fn check_mapping_range(", "fn reserve_owned(",
         "pub(super) fn reserve(", "pub(super) fn map(",
-        "fn mapping(&self,", "pub(super) fn fault(", "fn retained_table_pages(&self)",
+        "fn mapping(&self,", "fn expected_leaf_table(", "pub(super) fn fault(", "fn retained_table_pages(&self)",
         "pub(super) fn unmap(", "fn unmap_owned(", "fn begin_unmap_batch(", "fn unmap_request(",
         "pub(super) fn advance_unmap(", "fn advance_unmap_inner(", "fn validate_leaves(", "fn drop_page(",
         "pub(super) fn retire(",
@@ -276,6 +276,9 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "linux_pending_unmap_keeps_native_request_and_prevents_new_effects",
             "linux_committed_permissions_use_bbm_and_preserve_backing_through_none",
             "linux_permission_pending_keeps_key_pins_and_blocks_other_work",
+            "linux_protect_separates_begin_from_settle_for_seventeen_page_loader_gap",
+            "linux_protect_without_mappings_completes_without_synthetic_pending",
+            "linux_protect_preaccept_refusal_keeps_original_mapping_and_retry_key",
             "linux_hole_noop_receipt_does_not_unmap_later_va_reuse",
             "linux_mprotect_unbacked_subrange_preserves_neighbor_permissions",
             "linux_native_selector_and_foreign_context_cannot_change_permissions",
@@ -295,6 +298,18 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "linux_pending_unmap_retains_request_id_across_retries_and_replay",
         ):
             self.assertIn(f"::{case} ... ok", result.stdout)
+
+    def test_negative_control_protect_cannot_settle_in_its_first_accepted_turn(self):
+        source = harness_source()
+        protect = block(source, "pub(super) fn protect_owned(")
+        boundary = "            Err(Errno::Again)\n        } else {\n            Ok(())"
+        self.assertEqual(protect.count(boundary), 1)
+        inline = protect.replace(boundary, "            self.advance_protect()\n        } else {\n            Ok(())", 1)
+        result = execute(source.replace(protect, inline, 1), "negative-protect-inline-settle", (
+            "--exact", "production::tests::linux_protect_separates_begin_from_settle_for_seventeen_page_loader_gap"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("accepted protect must yield before ACK or settlement in its first turn",
+                      result.stdout + result.stderr)
 
     def test_negative_control_paid_exit_cannot_reuse_recovery_batch(self):
         source = harness_source()
@@ -332,17 +347,90 @@ class ChromiumNativeVmTests(unittest.TestCase):
     def test_negative_control_leaf_correspondence_requires_both_directions(self):
         source = harness_source()
         original = block(source, "fn validate_leaves(&self)")
-        forward = block(original, "for (slot, offset, state) in self.states.iter()")
-        reverse = block(original, "self.tables.validate_present_leaves(") + ")"
-        for direction, omitted, replacement, message in (
-            ("forward", forward, "", "forward correspondence must detect a missing PTE"),
-            ("reverse", reverse, "Ok(())", "reverse correspondence must detect an untracked PTE"),
+        coverage = block(original, "if covered != present {")
+        self.assertEqual(original.count(coverage), 1)
+        image = block(source, "pub(super) fn validate_expected_leaves(")
+        comparison = "if actual != wanted {"
+        self.assertEqual(image.count(comparison), 1)
+        # Keep coverage and recorded-word checks while omitting only the
+        # reverse rejection of untracked words. The real Tables owner's same
+        # corruption is tested separately in test_chromium_page_tables.
+        skipped_zero = image.replace(comparison, "if wanted != 0 && actual != wanted {", 1)
+        for direction, changed, message in (
+            ("coverage", source.replace(original, original.replace(coverage, "", 1), 1),
+             "forward correspondence must detect a missing PTE"),
+            ("reverse", source.replace(image, skipped_zero, 1),
+             "reverse correspondence must detect an untracked PTE"),
         ):
             with self.subTest(direction=direction):
-                self.assertEqual(original.count(omitted), 1)
-                changed = original.replace(omitted, replacement)
-                result = execute(source.replace(original, changed), "negative-leaf-" + direction,
+                result = execute(changed, "negative-leaf-" + direction,
                     ("--exact", "production::tests::native_leaf_correspondence_rejects_missing_mismatched_and_untracked_ptes"))
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout + result.stderr)
+
+    def test_leaf_table_images_avoid_repeated_sparse_search_and_keep_zero_owners(self):
+        source = harness_source()
+        # Count the real sparse get predicate and real image-fill iterator.
+        # No lookup result, descriptor or ownership decision is substituted.
+        virtual = VIRTUAL.read_text()
+        get = block(virtual, "pub fn get(&self, region: usize, page: u64)")
+        predicate = ".find(|entry| entry.region == region && entry.page == page)"
+        self.assertEqual(get.count(predicate), 1)
+        counted = get.replace(predicate, ".find(|entry| { "
+            "crate::REVIEW_KEY_COMPARISONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); "
+            "entry.region == region && entry.page == page })")
+        virtual = virtual.replace(get, counted, 1)
+        self.assertEqual(source.count("pub mod virtual_ranges;"), 1)
+        source = source.replace("pub mod virtual_ranges;", "pub mod virtual_ranges {\n" + virtual + "\n}", 1)
+        fill = block(source, "fn expected_leaf_table(")
+        self.assertEqual(fill.count("self.states.iter()"), 1)
+        counted = fill.replace("self.states.iter()", "self.states.iter().inspect(|_| { "
+            "crate::REVIEW_STATE_VISITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); })")
+        source = source.replace(fill, counted, 1)
+        leaf = "pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {"
+        self.assertEqual(source.count(leaf), 1)
+        source = source.replace(leaf, leaf + "\n"
+            "                crate::REVIEW_LEAF_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);", 1)
+        source += "\nstatic REVIEW_KEY_COMPARISONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
+        source += "static REVIEW_STATE_VISITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
+        source += "static REVIEW_LEAF_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
+        filters = ("production::tests::leaf_table_", "--nocapture")
+        result = execute(source, "leaf-table-image", filters,
+                         features=("v0303-browser-capacity-trial", "leaf-validation-cost-probe"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("5 passed; 0 failed", result.stdout)
+        self.assertIn("sparse_key_comparisons=0 state_visits=936 leaf_reads=1024", result.stdout)
+
+        # Restore only the previous reverse walk. Real descriptor checks
+        # still succeed, but its 468 independent searches must fail the bound.
+        validation = block(source, "fn validate_leaves(&self)")
+        current = block(validation, "self.tables.validate_expected_leaves(") + ")?;"
+        previous = "self.tables.validate_present_leaves(|page| {\n" \
+            "            let expected = self.mapping(page).map_or(Ok(0), |mapping| mapping.descriptor())?;\n" \
+            "            covered += usize::from(expected != 0);\n" \
+            "            Ok(expected)\n        })?;"
+        self.assertEqual(source.count(current), 1)
+        result = execute(source.replace(current, previous, 1), "negative-leaf-table-search",
+                         ("--exact", "production::tests::leaf_table_468_pages_scan_once_per_l3", "--nocapture"),
+                         features=("v0303-browser-capacity-trial", "leaf-validation-cost-probe"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("sparse_key_comparisons=109746 state_visits=0", result.stdout)
+        self.assertIn("reverse validation must not search sparse ownership per PTE", result.stdout + result.stderr)
+
+        geometry = block(validation, "if self.tables.anonymous_region() != Some(self.header.region) {")
+        address = "self.header\n                .region\n                .page_address(page)\n                .ok_or(SvcError::Conflict)?;"
+        self.assertEqual(validation.count(address), 1)
+        for name, omitted, case, message in (
+            ("geometry", geometry, "leaf_table_vm_and_table_apertures_must_match",
+             "VM and Tables aperture bases must match before image validation"),
+            ("aperture", address, "leaf_table_invalid_offsets_and_missing_regions_are_refused",
+             "a region-owned page outside the VM aperture must be refused directly"),
+        ):
+            with self.subTest(guard=name):
+                changed = source.replace(validation, validation.replace(omitted, "", 1), 1)
+                result = execute(changed, "negative-leaf-" + name,
+                                 ("--exact", "production::tests::" + case),
+                                 features=("v0303-browser-capacity-trial", "leaf-validation-cost-probe"))
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(message, result.stdout + result.stderr)
 
