@@ -7,6 +7,10 @@ use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::LOCK_TICKET_PA
 use cyxia_kernel_core::frame_meta_v0199::{Handle, Ledger, Owner, Reference};
 use cyxia_kernel_core::security::linux_vm::{self, Permissions, Protection};
 use cyxia_kernel_core::security::memory::browser_layout::{BrowserLayout, Purpose};
+#[cfg(feature = "v0303-browser-runtime-trial")]
+use cyxia_kernel_core::security::memory::browser_layout::{
+    ProcessClass, ProcessLayout, V8_RESERVATION_BYTES,
+};
 use cyxia_kernel_core::security::memory::mapped_backing::{Kind as BackingKind, MappingLease};
 use cyxia_kernel_core::security::memory::process_owner::{ExecutionSet, OwnerBinding};
 use cyxia_kernel_core::security::memory::table_budget::{SlotLimit, TableBudget};
@@ -53,6 +57,8 @@ use crate::machine::table_window::Entry;
 pub(super) const MAX_PAGES: usize = 8;
 const CAPACITY_PROFILE: DeploymentProfile = if cfg!(feature = "v0303-group-arena-trial") {
     DeploymentProfile::browser_group_capacity_trial_v3()
+} else if cfg!(feature = "v0303-browser-runtime-trial") {
+    DeploymentProfile::browser_resident_trial_v5()
 } else if cfg!(feature = "v0303-browser-capacity-trial") {
     DeploymentProfile::browser_capacity_trial_v2()
 } else {
@@ -157,8 +163,31 @@ impl Mapping {
     }
 }
 
+// Only the canonical FrameMeta handle is needed between reservation
+// and commitment. Rebuild its physical address under the same ledger
+// gate as the eventual retain/commit/reclaim. An independent owned
+// Mapping may coexist with this reservation and keeps its full record.
+#[cfg(feature = "v0303-browser-runtime-trial")]
+#[derive(Clone, Copy)]
+struct PendingFrame {
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
+    #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+    handle: Handle,
+}
+
+#[cfg(feature = "v0303-browser-runtime-trial")]
+impl From<Frame> for PendingFrame {
+    fn from(frame: Frame) -> Self {
+        Self { handle: frame.handle.into() }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct PageState {
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    reserved: Option<PendingFrame>,
+    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
     reserved: Option<Frame>,
     reserved_committed: bool,
     mapping: Option<Mapping>,
@@ -168,6 +197,8 @@ struct PageState {
     cleanup_stage: u8,
 }
 
+#[cfg(feature = "v0303-segmented-runtime-trial")]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
 type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 const PAGE_STATE_BYTES: u64 = core::mem::size_of::<PageStates>() as u64;
 /// Initialize storage at its final arena address, one actual Rust `None`
@@ -258,6 +289,8 @@ pub(super) struct VmState {
     last_memory_request: u64,
     base: u64,
     region: placement::AnonymousRegion,
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    browser_class: ProcessClass,
     owner: Owner,
     owner_binding: OwnerBinding,
     execution: ExecutionSet<VM_EXECUTION_CPUS>,
@@ -325,7 +358,7 @@ pub(super) const METADATA_BYTES: usize =
 #[unsafe(export_name = "V0303_VM_CAPACITY_REPORT")]
 static CAPACITY_REPORT: [u64; 13] = [
     0x4359_5856_4d43_4150,
-    CAPACITY_PROFILE.revision as u64,
+    VmPool::implementation_profile().revision as u64,
     MAX_PAGES as u64,
     SPARSE_PAGE_SLOTS as u64,
     REGION_SLOTS as u64,
@@ -1197,7 +1230,7 @@ impl Vm<'_> {
     }
 
     fn browser_trial(&self) -> bool {
-        self.header.region.geometry() == placement::AnonymousGeometry::BrowserTrial256GiBV1
+        self.header.region.geometry().sparse_browser()
     }
 
     fn usage(&self) -> Result<VmUsage, Errno> {
@@ -1262,6 +1295,10 @@ impl Vm<'_> {
     }
 
     fn check_mapping_range(&self, address: u64, length: u64) -> Result<(), Errno> {
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if let Some(layout) = self.process_layout() {
+            return managed(layout.check_process_mapping(address, length));
+        }
         if self.browser_trial() {
             managed(BrowserLayout::trial_v1().check_mapping(
                 Purpose::V8Reservation,
@@ -1412,6 +1449,14 @@ impl Vm<'_> {
                 ..VmUsage::ZERO
             })?;
             let region = self.regions.free_slot().ok_or(Errno::Capacity)?;
+            #[cfg(feature = "v0303-browser-runtime-trial")]
+            let hint = if self.process_layout().is_some() && permissions.is_none() {
+                // Native Reserve has no backing intent and cannot claim an
+                // executable or FILE class by supplying an arbitrary VA.
+                self.process_reserve_address(hint, pages, flags)?
+            } else {
+                hint
+            };
             let start = self.choose(hint, pages)?;
             let descriptor = managed(Region::new(start, pages))?;
             if flags == 1 {
@@ -1442,7 +1487,7 @@ impl Vm<'_> {
                                 region,
                                 offset as u64,
                                 PageState {
-                                    reserved: Some(frame),
+                                    reserved: Some(frame.into()),
                                     reserved_committed: false,
                                     mapping: None,
                                     retirement_pin: false,
@@ -2116,7 +2161,7 @@ impl Vm<'_> {
         }
         if state.cleanup_stage == 3 {
             if let Some(frame) = state.reserved {
-                reclaim(ledger, frame)?;
+                reclaim(ledger, frame_for(ledger, frame.handle.into()))?;
             }
             state.cleanup_stage = 4;
         }
@@ -2414,7 +2459,7 @@ impl Vm<'_> {
                 if esr & 0x3f != 0x07 {
                     return Err(SvcError::Conflict);
                 }
-                frame
+                frame_for(ledger, frame.handle.into())
             } else {
                 let frames = self.tables.prepare_range(
                     ledger,
@@ -2425,7 +2470,7 @@ impl Vm<'_> {
                     || admit_vm(subject, None),
                 )?;
                 let frame = frames[0].unwrap_or_else(|| fatal(BUSINESS_FAULT));
-                state.reserved = Some(frame);
+                state.reserved = Some(frame.into());
                 if defer_anonymous {
                     // The large browser view has already paid for pool/usage
                     // scans and table preparation. Retain its canonical data

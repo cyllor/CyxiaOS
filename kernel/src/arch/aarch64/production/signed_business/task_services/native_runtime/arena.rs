@@ -473,6 +473,8 @@ impl Group {
             hash.update(identity.to_le_bytes());
             if descriptor.kind==4{continue;}
             let destination=if fork||descriptor.kind!=0{descriptor.source}else{i32::try_from(descriptor.destination).map_err(|_|RuntimeError::Rejected(-9))?};
+            #[cfg(feature="v0303-native-ipc-trial")]
+            if !(0..i32::from(child_role.max_fds())).contains(&destination){return Err(RuntimeError::Rejected(-9));}
             mappings[mapped]=Mapping{source:descriptor.source,destination,description:identity};mapped+=1;
         }
         let digest:[u8;32]=hash.finalize().into();
@@ -508,7 +510,14 @@ impl Group {
                 reservation:None,lease:None,prepared:None,registration:None,charge:None,phase:ConstructionPhase::Root,
                 page:0,pending:None,admission:None,receipt:None,failure:-12};
             match self.runtime.processes[table].descriptors.as_ref().unwrap().prepare_child(actor.id as u32,&mappings[..mapped],fork){
-                Ok(descriptors)=>self.runtime.processes[process_slot].descriptors=Some(descriptors),
+                Ok(descriptors)=>{
+                    self.runtime.processes[process_slot].descriptors=Some(descriptors);
+                    #[cfg(feature="v0303-native-ipc-trial")]
+                    if self.runtime.processes[process_slot].descriptors.as_mut().unwrap()
+                        .restrict_fds(usize::from(child_role.max_fds())).is_err(){
+                        txn.failure=-13;txn.phase=ConstructionPhase::Abort;
+                    }
+                },
                 Err(error)=>{txn.failure=match RuntimeError::from(error){RuntimeError::Rejected(code)=>code,_=>-11};txn.phase=ConstructionPhase::Abort;}
             }
             self.runtime.processes[process_slot].actions=if fork{self.runtime.processes[table].actions.for_fork()}else{Actions::new()};
@@ -579,7 +588,11 @@ impl Group {
                     let registration=Registration::new(package,txn.actor,space.root()|u64::from(space.asid)<<48).map_err(|_|RuntimeError::Retained)?;
                     if !txn.fork{self.runtime.contexts[txn.context.slot()].saved=Some(txn.lease.as_ref().unwrap().initial_context(&image).map_err(|_|RuntimeError::Retained)?);}
                     self.runtime.contexts[txn.context.slot()].saved.as_mut().unwrap().regs[0]=0;
-                    self.vm.install_space(txn.destination,space,None,&mut txn.lease,self.grant.owned_pages).map_err(RuntimeError::from)?;
+                    self.vm.install_space(txn.destination,space,None,&mut txn.lease,self.grant.owned_pages,
+                        #[cfg(feature = "v0303-browser-runtime-trial")]
+                        cyxia_kernel_core::security::memory::browser_layout::ProcessClass::for_runtime_role(txn.role)
+                            .map_err(|_|RuntimeError::Rejected(-13))?,
+                    ).map_err(RuntimeError::from)?;
                     self.runtime.processes[txn.process.slot()].record.attach_space(txn.process,txn.destination).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
                     self.runtime.processes[txn.process.slot()].linux=Some(linux);
                     self.runtime.processes[txn.process.slot()].sandbox=Some(sandbox);
@@ -587,6 +600,19 @@ impl Group {
                         registration,request:txn.request,digest:txn.digest,sandbox,released:false,reaped:false});
                     Ok(())
                 }).map_err(|_|RuntimeError::Retained)??;
+                // An existing constructor owns every resource on failure,
+                // including the installed but still-unpublished root and any
+                // partial imported Share. Never retry Install after moving it.
+                #[cfg(feature="v0303-native-ipc-trial")]
+                if txn.role == 2 && txn.fork {
+                    if let Err(error) = self.runtime_stage_ipc_page(
+                        txn.request, txn.process, txn.destination, txn.prepared.as_ref().unwrap(),
+                    ) {
+                        txn.failure=match error {RuntimeError::Rejected(code)=>code,_=>-11};
+                        txn.phase=ConstructionPhase::Abort;
+                        return Err(RuntimeError::Retained);
+                    }
+                }
                 txn.phase=ConstructionPhase::Memory;Err(RuntimeError::Retained)
             },
             ConstructionPhase::Memory=>{
@@ -750,7 +776,10 @@ impl Group {
         let space=txn.lease.as_ref().ok_or(RuntimeError::Retained)?.space().map_err(|_|RuntimeError::Retained)?;
         if space.actor!=txn.actor{return Err(RuntimeError::Retained);}
         owner_context::with_prepared(txn.prepared.as_ref().unwrap(),||{
-            self.vm.install_space(txn.destination,space,None,&mut txn.lease,0)
+            self.vm.install_space(txn.destination,space,None,&mut txn.lease,0,
+                #[cfg(feature = "v0303-browser-runtime-trial")]
+                cyxia_kernel_core::security::memory::browser_layout::ProcessClass::Service,
+            )
         }).map_err(|_|RuntimeError::Retained)?.map_err(|_|RuntimeError::Retained)?;
         self.runtime.processes[txn.process.slot()].record.attach_space(txn.process,txn.destination)
             .unwrap_or_else(|_|fatal(BUSINESS_FAULT));
@@ -898,6 +927,10 @@ impl Group {
         if !self.runtime_authenticate(space.root()|u64::from(space.asid)<<48){
             context.regs[0]=125;context.regs[8]=93;return Some(self.runtime_arena_finish_exit(context,deadline));
         }
+        #[cfg(feature="v0303-native-ipc-trial")]
+        if self.runtime.contexts[key.slot()].ipc_input.is_some() {
+            return Some(self.runtime_ipc_call(context,space.root()|u64::from(space.asid)<<48));
+        }
         if let Some(state)=self.runtime_linux_resume(context,deadline){return Some(state);}
         if let Some(state)=self.resume_native_owner(context,deadline){return Some(state);}
         if let Some(state)=self.runtime_resume_wait(context,deadline){return Some(state);}
@@ -941,6 +974,8 @@ impl Group {
         // Retain the stopped Context before checking the remaining dispatch.
         // An expired syscall turn must wake this same exit, never reenter EL0.
         self.runtime.contexts[key.slot()].exit_pending=true;
+        #[cfg(feature="v0303-native-ipc-trial")]
+        { self.runtime.contexts[key.slot()].ipc_input=None; }
         if expired(){return RunState::Blocked;}
         if self.runtime.processes[slot].record.phase()==Phase::Live{
             if !self.runtime_thread_exit(key.slot()){

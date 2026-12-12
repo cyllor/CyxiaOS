@@ -107,13 +107,18 @@ struct Job{request_id:u64,operation:u16,cap:u64,frame:[u8;IO_PREFIX],response:[u
  response_len:usize,terminal_evidence:Option<[u8;32]>,admitted:bool}
 struct ReadState{binding:Binding,cap:u64,runtime_manifest:Option<[u8;32]>,execution:Leases,job:Option<Job>,
  fetching:Option<u8>,work_credit:bool,queue:Option<Queue>,client:Option<StoppedStack>,volatile_hi:u64,
- data:Vec<u8>,counts:[usize;4],cache_ready:bool,cancel_on_retire:bool}
+ data:Vec<u8>,counts:[usize;4],cache_ready:bool,cancel_on_retire:bool,hold_prefetch:bool}
 impl ReadState{
  // Pending I/O cannot publish a READ job. The cache itself has separate
  // actual-source tests; no cache implementation is substituted into them.
  fn prepare_execution_read(&mut self,b:Binding,offset:u64,len:usize)->Result<(),i64>{
   if b!=self.binding||offset.checked_add(len as u64).is_none_or(|end|end>b.file_bytes){return Err(E_STALE);}
   if !self.cache_ready{self.fetching=Some(1);return Err(EAGAIN);}self.fetching=None;Ok(())}
+ // The cache harness executes the actual overlap. Here the CPU0 seam
+ // can hold its slot pending to exercise bridge cancellation and drain.
+ fn prefetch_open(&mut self,_:Binding,offset:u64,end:u64){
+  if offset==0 && end>BLOCK as u64 && self.hold_prefetch {self.fetching=Some(2);}
+ }
  // Explicit owner seam: each READ must still be admitted, completed and
  // work-ACKed before the real bridge may client-ACK it and advance real SHA.
  fn start_volatile(&mut self,_:StoppedStack,_:usize,r:Request<'_>,frame:&[u8])->Result<(),i64>{
@@ -141,7 +146,7 @@ fn fixture(bytes:usize)->(ReadState,Mail){
   service:(12,4),fs_uuid:[3;16],cap:0xf211,inode:1,inode_generation:3,acl_generation:8,file_bytes:bytes as u64,write_seq:2};
  let object=VerifiedRuntimeObject{manifest:[11;32],generation:1,digest:Sha256::digest(&data).into(),offset:0,bytes:bytes as u64,container:bytes as u64};
  let s=ReadState{binding,cap:binding.cap,runtime_manifest:Some(object.manifest),execution:Leases::new(),job:None,
-  fetching:None,work_credit:false,queue:Some(Queue{pending:0}),client:Some(StoppedStack),volatile_hi:0,data,counts:[0;4],cache_ready:true,cancel_on_retire:false};
+  fetching:None,work_credit:false,queue:Some(Queue{pending:0}),client:Some(StoppedStack),volatile_hi:0,data,counts:[0;4],cache_ready:true,cancel_on_retire:false,hold_prefetch:false};
  let m=Mail{caller:Caller{epoch:7,actor:Identity{id:258,generation:7},root:binding.root,asid:binding.asid},
   command:Command::Open(object),verifier:None,read_id:None,copied:0,failure:None,reply:None};(s,m)}
 fn prime(s:&mut ReadState,m:&mut Mail){assert!(matches!(drive_one(s,m),Ok(None)));assert_eq!(s.counts,[1,0,0,0]);assert_eq!(m.read_id,Some(1));}
@@ -235,6 +240,24 @@ fn page(c:Caller,t:&ExecutableToken,offset:u64,out:&mut[u8])->Result<bool,i64>{
  assert!(s.job.is_none()&&m.read_id.is_none()&&s.fetching.is_some());let v=m.verifier.as_ref().unwrap();
  assert_eq!(s.execution.cursor(v,s.binding).unwrap().verified,256);assert_eq!(s.execution.cancel(v,s.binding,true),Err(LeaseError::Pending));
  assert!(!s.execution.mutation_allowed(s.binding.inode,s.binding.inode_generation));}
+#[test]fn cancel_during_overlapped_open_waits_for_completed_fetch_and_real_work_ack(){
+ let(mut s,mut m)=fixture(4*BLOCK);s.hold_prefetch=true;
+ durable::TERMINAL.store(false,Ordering::Release);
+ prime(&mut s,&mut m);assert_eq!(s.fetching,Some(2));
+ CANCEL.store(true,Ordering::Release);
+ assert!(matches!(drive_one(&mut s,&mut m),Ok(None)));
+ assert_eq!(s.counts,[1,0,0,0]);assert!(m.read_id.is_some()&&s.work_credit);
+ s.complete_work();assert!(matches!(drive_one(&mut s,&mut m),Ok(None)));
+ assert!(m.read_id.is_none()&&s.job.is_none());assert_eq!(s.counts,[1;4]);
+ for _ in 0..3{
+  assert!(matches!(drive_one(&mut s,&mut m),Err(EAGAIN)));
+  assert!(m.verifier.is_some()&&!s.execution.is_empty()&&s.fetching.is_some());
+  assert!(ACTIVE.iter().all(|c|c.load(Ordering::Acquire)==0));
+ }
+ durable::TERMINAL.store(true,Ordering::Release);
+ assert!(matches!(drive_one(&mut s,&mut m),Ok(Some(Reply::Done))));
+ assert!(m.verifier.is_none()&&s.execution.is_empty()&&s.fetching.is_none());assert_eq!(s.counts,[1;4]);
+}
 #[test]fn cancellation_during_ack_prevents_next_read_or_token(){
  for bytes in [256,512]{let(mut s,mut m)=fixture(bytes);prime(&mut s,&mut m);s.complete_work();s.cancel_on_retire=true;
   assert!(matches!(drive_one(&mut s,&mut m),Ok(Some(Reply::Done))),"post-ACK cancellation skipped");assert_eq!(s.counts,[1;4]);

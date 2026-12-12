@@ -4,6 +4,13 @@
 //! consumers. This module owns no scheduler, VM, capability or filesystem.
 //! The kernel keeps prepared descriptors private until its sandbox and native
 //! scheduler transaction commit. Linux FD integers are lookup inputs only.
+#[cfg(feature = "native-ipc-trial")]
+pub mod ipc;
+#[cfg(feature = "native-ipc-trial")]
+mod stream;
+#[cfg(feature = "native-ipc-trial")]
+pub(crate) use stream::Streams;
+
 use crate::open_description::Handle;
 use crate::pipe::Pipes;
 use crate::{Errno, OPEN_MAX, Object, OpenDescriptions, Process, Released};
@@ -19,6 +26,8 @@ pub struct Mapping {
 
 pub struct Descriptors<'a> {
     process: Process<'a>,
+    #[cfg(feature = "native-ipc-trial")]
+    page: Option<stream::GroupPage>,
 }
 
 /// One non-copyable native operation reference. A close/reuse of the original
@@ -94,6 +103,8 @@ impl<'a> Descriptors<'a> {
     pub const fn empty(objects: &'a OpenDescriptions, owner: u32) -> Self {
         Self {
             process: Process::empty(objects, owner),
+            #[cfg(feature = "native-ipc-trial")]
+            page: None,
         }
     }
 
@@ -186,17 +197,37 @@ impl<'a> Descriptors<'a> {
         Ok(flags & if write { 0x4 | 0x8 } else { 0x1 | 0x10 } != 0)
     }
 
-    /// This trial exposes only pipe IPC. It must never drop a file pin against
-    /// an invented filesystem or silently discard a different backend release.
+    fn native_object(object: Object) -> bool {
+        match object {
+            Object::Pipe(_) => true,
+            #[cfg(feature = "native-ipc-trial")]
+            Object::Socket(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Never drop a file pin against an invented filesystem or silently
+    /// discard a different backend release.
     pub fn close(&mut self, pipes: &mut Pipes, fd: i32) -> Result<(), Errno> {
         let handle = self.process.description(fd)?;
-        if !matches!(self.process.objects.get(handle)?.object, Object::Pipe(_)) {
+        let native = Self::native_object(self.process.objects.get(handle)?.object);
+        #[cfg(feature = "native-ipc-trial")]
+        let native = native || self.shared_page(fd).is_ok();
+        if !native {
             return Err(Errno::Access);
         }
         let release = self.process.objects.release_without_filesystem(handle)?;
         self.process.fds[fd as usize] = None;
         self.process.cloexec[fd as usize] = false;
         match release {
+            #[cfg(feature = "native-ipc-trial")]
+            Some(Released::Socket { owner, handle }) => self.close_stream(pipes, owner, handle),
+            // This OFD names a VM-owned group page. The source and borrowed
+            // Shares remain charged to their VM until native retirement.
+            #[cfg(feature = "native-ipc-trial")]
+            Some(Released::Memfd { handle }) if self.page.is_some_and(|p| p.epoch == handle) => {
+                Ok(())
+            }
             Some(Released::Pipe { owner, handle }) => pipes.close(owner, handle),
             None => Ok(()),
             _ => Err(Errno::Io),
@@ -238,7 +269,7 @@ impl<'a> Descriptors<'a> {
             self.process
                 .validate_description_identity(map.source, map.description)?;
             let handle = self.process.description(map.source)?;
-            if !matches!(self.process.objects.get(handle)?.object, Object::Pipe(_)) {
+            if !Self::native_object(self.process.objects.get(handle)?.object) {
                 return Err(Errno::Access);
             }
             fds[target] = Some(handle);
@@ -254,7 +285,11 @@ impl<'a> Descriptors<'a> {
         process.resource_limits = self.process.resource_limits;
         process.seccomp = self.process.seccomp.clone();
         process.mask = self.process.mask;
-        Ok(Self { process })
+        Ok(Self {
+            process,
+            #[cfg(feature = "native-ipc-trial")]
+            page: None,
+        })
     }
 
     /// Exec unshares the table and closes CLOEXEC using actual OFD references.
@@ -263,6 +298,8 @@ impl<'a> Descriptors<'a> {
     pub fn prepare_exec(&self) -> Result<Self, Errno> {
         Ok(Self {
             process: self.process.prepare_exec_descriptors()?,
+            #[cfg(feature = "native-ipc-trial")]
+            page: self.page,
         })
     }
 

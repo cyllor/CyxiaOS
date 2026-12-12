@@ -42,6 +42,24 @@ fn browser_trial_geometry_matches_complete_v8_reservation_without_changing_defau
 }
 
 #[test]
+fn process_aperture_excludes_bootstrap_and_stack_and_has_no_placement_entropy() {
+    let geometry = AnonymousGeometry::BrowserProcess352GiBV2;
+    let draws = [0u64.to_le_bytes(), 1u64.to_le_bytes()];
+    let region = select_anonymous_region(&draws, geometry).unwrap();
+    assert!(geometry.sparse_browser());
+    assert_eq!(region.base(), PIE_WINDOW.end);
+    assert_eq!(region.end(), STACK_TOP_WINDOW.start);
+    assert_eq!(region.pages(), (352 << 30) / PAGE_BYTES);
+    assert_eq!(
+        select_anonymous_region_aslr(&draws, geometry),
+        Err(Error::Exhausted)
+    );
+    for base in [region.base() - (4 << 30), region.base() + (4 << 30)] {
+        assert_eq!(AnonymousRegion::new(geometry, base), Err(Error::Invalid));
+    }
+}
+
+#[test]
 fn anonymous_geometry_legacy_keeps_old_extent_and_selector() {
     assert_eq!(EL0_LEAF_BYTES, 2 * 1024 * 1024);
     for word in [0, 1, 51_117, ANONYMOUS_LEAVES - 1, u64::MAX] {

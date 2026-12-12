@@ -1,0 +1,155 @@
+"""V2 loader controls and segmented package integrity at the G1 size boundary."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+from tests.host.test_chromium_sdk import image
+from tools import chromium_runtime_package as package
+from tools import chromium_segmented_runtime as segments
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import native_browser_runtime_fixture as fixture
+
+
+def objects(n):
+    libs = ["lib" + str(i) + ".so" for i in range(n - 2)]
+    return [("/app/host", image(interp=fixture.LOADER, needed=libs)), (fixture.LOADER, image()),
+            *((fixture.LIB + name, image(soname=name, entry=0)) for name in libs)]
+
+
+class BrowserBundle(unittest.TestCase):
+    def test_signed_inputs_have_disjoint_ordinals_and_alias_free_geometry(self):
+        for count in range(3, 7):
+            manifest, data, table = fixture.assemble(objects(count), bytes([7]) * 32)
+            self.assertEqual(len(manifest), 128 + count * 160)
+            self.assertEqual(manifest[:8], b"CYXDSDK2")
+            self.assertEqual(manifest[32:64], sha256(data).digest())
+            self.assertEqual(struct.unpack_from("<4I", manifest, 64), (count, 4096, 2048, 64))
+            for i, row in enumerate(table):
+                self.assertEqual(manifest[128 + i * 160], min(3, i + 1))
+                self.assertGreaterEqual(row["base"], 336 << 30)
+                self.assertLessEqual(row["base"] + row["span"], 352 << 30)
+                if i:
+                    self.assertLessEqual(table[i-1]["base"] + table[i-1]["span"] + 65536, row["base"])
+
+    def test_v3_requires_real_present_pages_before_and_after_jit(self):
+        words = [0x4359585245533031, 1, 2104, 2048, 2048]
+        pack = lambda values: struct.pack("<5Q", *values)
+        self.assertEqual(fixture.check_resident(pack(words), 2048)["sampled_private_pages"], 2104)
+        for index, value in ((0, 0), (1, 2), (2, 2048), (2, 2305), (3, 2047), (4, 0)):
+            bad = words.copy()
+            bad[index] = value
+            with self.assertRaises(ValueError):
+                fixture.check_resident(pack(bad), 2048)
+        with self.assertRaises(ValueError):
+            fixture.check_resident(pack(words)[:-1], 2048)
+        with self.assertRaises(ValueError):
+            fixture.check_resident(pack(words), 32)
+
+    def test_v3_signs_real_cross_file_bytes_and_preserves_v2_limits(self):
+        values = objects(4)
+        size = fixture.sdk.MAX_CONTAINER_BYTES
+        loader, raw = values[1]
+        values[1] = (loader, raw + b"L" * (fixture.PAGE + 3))
+        label = bytes([7]) * 32
+        manifest, data, rows = fixture.assemble(values, label, segmented=True)
+        self.assertEqual(manifest[:8], b"CYXDSDK3")
+        self.assertEqual(struct.unpack_from("<I", manifest, 8)[0], 3)
+        self.assertEqual(struct.unpack_from("<I", manifest, 72)[0], 2304)
+        self.assertEqual(manifest[32:64], sha256(data).digest())
+        self.assertEqual(fixture.part_count(data), 2)
+        self.assertEqual(rows[1]["offset"], size - fixture.PAGE)
+        self.assertGreater(rows[1]["bytes"], fixture.PAGE)
+        end = rows[1]["offset"] + rows[1]["bytes"]
+        self.assertEqual(data[size - fixture.PAGE:end], values[1][1])
+        self.assertEqual(manifest[336:368], sha256(values[1][1]).digest())
+        name, library = values[-1]
+        values[-1] = name, library + bytes(size)
+        self.assertGreater(len(values[-1][1]), size)
+        with self.assertRaises(ValueError):
+            fixture.assemble(values, label)
+        with self.assertRaises(ValueError):
+            fixture.assemble(values, label, segmented=True, pages=2305)
+        _, data, rows = fixture.assemble(values, label, segmented=True)
+        self.assertEqual(fixture.part_count(data), 3)
+        start = rows[-1]["offset"]
+        self.assertEqual(data[start:start + len(values[-1][1])], values[-1][1])
+
+    def test_reject_unsupported_envelopes_missing_dependencies_and_overlaps(self):
+        original = objects(4)
+        for bad in [objects(2), objects(7), original[:-1], original + [original[-1]],
+                    [("/app/..", original[0][1]), *original[1:]],
+                    [*original[:2], (fixture.LIB + "lib0.so", image(soname="wrong")), original[3]],
+                    [*original[:-1], (original[-1][0], original[-1][1] + bytes(segments.EXTENT))]]:
+            with self.assertRaises(ValueError):
+                fixture.assemble(bad, bytes([7]) * 32)
+        for kwargs in [{"fds": 65}, {"fds": 3}, {"pages": 2049}, {"pages": 3}, {"generation": 0}]:
+            with self.assertRaises(ValueError):
+                fixture.assemble(original, bytes([7]) * 32, **kwargs)
+
+    def test_manifest_and_jit_report_must_agree_with_real_output_and_cleanup(self):
+        work = fixture.BrowserWorkload({})
+        work.rows = fixture.assemble(objects(4), bytes([7]) * 32)[2]
+        row = bytearray(fixture.sdk.REPORT_BYTES)
+        app, ld = (v["base"] + v["entry"] for v in work.rows[:2])
+        struct.pack_into("<13Q", row, 0, fixture.sdk.REPORT_MAGIC, 1, 4, ld, ld, app, 1,
+                         15, 15, 15, 100, 8, len(fixture.STDOUT))
+        row[256:256 + len(fixture.STDOUT)] = fixture.STDOUT
+        jit = struct.pack("<16Q", 0x4359584A49543131, 1, 2, 2, 1, 1, 2, 4, 4, 4, 2, 0, 10, 0, 0, 1)
+        captures = {"dynamic-sdk": bytes(row), "jit": jit}
+        protected = {"status": "PASS", "state": 4}
+        self.assertEqual(work.verify_extra(captures, protected)["dynamic-sdk"]["status"], "PASS")
+        for name, offsets in (("dynamic-sdk", (2, 3, 7, 8, 9, 14, 15, 16, 17, 18, 19, 32)),
+                              ("jit", range(16))):
+            for index in offsets:
+                bad = bytearray(captures[name])
+                bad[8 * index] ^= 1
+                with self.assertRaises(ValueError):
+                    work.verify_extra({**captures, name: bytes(bad)}, protected)
+
+
+class SegmentedPackage(unittest.TestCase):
+    def test_reassembles_and_rejects_swapped_truncated_or_replaced_extents(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            app, runtime, source, staged = [base / name for name in ("app", "sys", "package", "parts")]
+            app.mkdir()
+            (runtime / "lib").mkdir(parents=True)
+            (runtime / "lib/ld-linux-aarch64.so.1").write_bytes(image())
+            main = app / "main"
+            main.write_bytes(image(interp=fixture.LOADER) + bytes(segments.EXTENT))
+            main.chmod(0o755)
+            graph = package.package(app, runtime, source, "/app/main")
+            digest = graph["closure_sha256"]
+            stats = segments.stage(source, digest, staged)
+            self.assertEqual(stats["max_extents"], 2)
+            self.assertFalse(stats["guest_execution"])
+            index = staged / "extents.json"
+            data = json.loads(index.read_bytes())
+            parts = data["files"]["/app/main"]["extents"]
+            with self.assertRaises(ValueError):
+                segments.stage(source, digest, staged)
+            parts.reverse()
+            index.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                segments.verify(staged, source, digest)
+            parts.reverse()
+            index.write_text(json.dumps(data))
+            last = staged / parts[-1]
+            original = last.read_bytes()
+            for replacement in (original[1:], b"x" * len(original)):
+                last.write_bytes(replacement)
+                with self.assertRaises(ValueError):
+                    segments.verify(staged, source, digest)
+            last.unlink()
+            last.symlink_to(main)
+            with self.assertRaises(ValueError):
+                segments.verify(staged, source, digest)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -28,7 +28,10 @@ pub(super) fn build_initial_stack(
     main: &Plan<Region>,
     interpreter: &Plan<Region>,
     random: [u8; 16],
+    #[cfg(feature = "v0303-browser-runtime-trial")] executable_path: &[u8],
 ) -> Result<DynamicEntry, Error> {
+    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+    let executable_path = EXECUTABLE_PATH;
     let config = StackConfig {
         phdr: main.phdr_address(),
         phnum: main.phnum(),
@@ -50,10 +53,10 @@ pub(super) fn build_initial_stack(
     let initial = build_dynamic_stack(
         stack,
         base,
-        &[EXECUTABLE_PATH],
+        &[executable_path],
         &[RUNTIME_LIBRARY_ENVIRONMENT],
         &config,
-        EXECUTABLE_PATH,
+        executable_path,
         ImageAbi::Aarch64,
         main.profile(),
         main,

@@ -56,7 +56,7 @@ mod production { pub mod owner { pub mod client {
     }
     fn proof_shape()->VerifiedRuntimeObject {
         VerifiedRuntimeObject { manifest:[11;32],generation:1,container_bytes:8192,
-            offset:4096,bytes:5,bias:0,base:0,span:4096,digest:[9;32],role:Role::Executable,
+            offset:4096,bytes:5,bias:0,base:0,span:4096,digest:[9;32],role:Role::Executable,index:0,
             path:[0;64],path_len:0 }
     }
     fn mail(command:Command, reply:Result<Reply,i64>)->Mail {

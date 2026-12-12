@@ -1,0 +1,1300 @@
+{
+  "date": "2026-12-12",
+  "base": "90981489e99b849447cd7c916066ccfb93aa9350",
+  "target": "CyxiaOS V0.30.3 / Chromium 158.0.8127.107",
+  "host_reference": "Debian Chromium 156.0.8078.149",
+  "segmented": {
+    "closure_sha256": "83dfd4fbb14c1f3956c52480bc882c5b7c3442ce6c7393aea5a9a510c31d99cf",
+    "objects": 90,
+    "assets": 11,
+    "bytes": 342268871,
+    "distinct_extents": 132,
+    "max_extents": 24,
+    "guest_execution": false,
+    "native_runtime_authorized": false,
+    "staged_objects": 90,
+    "pages": 73861,
+    "errors": {},
+    "entrypoints": {
+      "/app/chromium-shell": {
+        "pages": 48565,
+        "pages_sha256": "3afb0065cdb644f5eb46e36ebba3b2470df970cbe8dcc8d7c4ce42c94d1e9769"
+      }
+    }
+  },
+  "production_acceptance": false,
+  "chromium_executed": false,
+  "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+  "runs": {
+    "browser1": {
+      "feature": "v0303-browser-runtime-trial",
+      "source_manifest_sha256": "d2956272733f6d3326f23e1ba9506a5ef88389149a0ade148c2e94dc1641c395",
+      "kernel_sha256": "8c7a776cde6124b67cda047235097fc789babb2cbbf878a59c469dd4b4916145",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "PASS",
+          "run_sha256": "e964e1ecae0566957b855730f20af842e8281f484a199e849050f0ab016bac8c",
+          "timeout_s": 120,
+          "diagnostic_finished_ns": 50012234992,
+          "exit_code": 0,
+          "kernel_metadata_bytes_limit_base": [
+            515189,
+            524288,
+            503341
+          ],
+          "slow_io": [
+            1624,
+            0,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            1557,
+            1557,
+            1557,
+            1557
+          ],
+          "elf": {
+            "verified_mask": 15,
+            "file_read_mask": 15,
+            "mapped_mask": 15,
+            "read_calls": 742,
+            "map_calls": 53,
+            "stdout_hex": "63797869612d6c69627261726965733a34320a",
+            "live_fds": 0,
+            "live_leases": 0,
+            "live_vm_pages": 0,
+            "reservations": 0,
+            "pending": 0
+          }
+        }
+      ]
+    },
+    "browser2": {
+      "feature": "v0303-browser-runtime-trial",
+      "source_manifest_sha256": "e3b5817425f760fecfdf7ef5c892fabab75fe7a80b21d96d332087f35327ee88",
+      "kernel_sha256": "7323810ca72b2eaf1d150d6a0c5162ec7e6a2c3a41ee867e8cea6d5862d0fa6c",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "a0a87562378fadd4563acd0336cff1223ca6fba4acb371c7068e7614c6f7bcb6",
+          "timeout_s": 120,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 5659181008,
+            "deadline_ns": 5655533008,
+            "late_ns": 3648000
+          },
+          "read_issued_admitted_completed_acked": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "resident_deadline_observation": {
+            "actor": 0,
+            "end_ns": 5659181008,
+            "deadline_ns": 5655533008,
+            "late_ns": 3648000
+          }
+        },
+        {
+          "capture": "guest2",
+          "status": "FAIL",
+          "run_sha256": "4e5300604c2d56187e10c978d66be0ab8626a941bac43b6ea4e23edf299ab083",
+          "timeout_s": 120,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 9063407008,
+            "deadline_ns": 9052736016,
+            "late_ns": 10670992
+          },
+          "read_issued_admitted_completed_acked": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "resident_deadline_observation": {
+            "actor": 0,
+            "end_ns": 9063407008,
+            "deadline_ns": 9052736016,
+            "late_ns": 10670992
+          }
+        }
+      ]
+    },
+    "browser3": {
+      "feature": "v0303-browser-runtime-trial",
+      "source_manifest_sha256": "47b40c9c461baeba1296ac3512828f87ea320b32f9653bf2c6b72235b1bc9086",
+      "kernel_sha256": "a4ed2179eb88857297dba2384587e43dfb4168348a78cc5331f969f31d8d6ac5",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "PASS",
+          "run_sha256": "72666a7ea702ba0ff159fb8bba1515fbd818b590a70c19e996d0e8f5a9518e4b",
+          "timeout_s": 120,
+          "diagnostic_finished_ns": 48911878000,
+          "exit_code": 0,
+          "kernel_metadata_bytes_limit_base": [
+            515189,
+            524288,
+            503341
+          ],
+          "slow_io": [
+            1601,
+            0,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            1566,
+            1566,
+            1566,
+            1566
+          ],
+          "elf": {
+            "verified_mask": 15,
+            "file_read_mask": 15,
+            "mapped_mask": 15,
+            "read_calls": 747,
+            "map_calls": 53,
+            "stdout_hex": "63797869612d6c69627261726965733a34320a",
+            "live_fds": 0,
+            "live_leases": 0,
+            "live_vm_pages": 0,
+            "reservations": 0,
+            "pending": 0
+          },
+          "jit": [
+            4853007149549498673,
+            1,
+            2,
+            2,
+            1,
+            1,
+            2,
+            4,
+            4,
+            4,
+            2,
+            0,
+            10,
+            0,
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    "browser4": {
+      "feature": "v0303-browser-runtime-trial",
+      "source_manifest_sha256": "da35227e6c2a9bf49da4a038f5023bf9e8cbff5032d36727174c3bfbbcec55f6",
+      "kernel_sha256": "ef30f26ba14f4c8bc7a16673a5f761ebc6921178ead1a9fbf0336312a9dcbf27",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "6d69c02ced5a0abfc45a06a59560282cd11f2707b60d8a0535a36b0034126e84",
+          "timeout_s": 120,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 1801505008,
+            "deadline_ns": 1751985008,
+            "late_ns": 49520000
+          },
+          "read_issued_admitted_completed_acked": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "resident_deadline_observation": {
+            "actor": 0,
+            "end_ns": 1801505008,
+            "deadline_ns": 1751985008,
+            "late_ns": 49520000
+          }
+        },
+        {
+          "capture": "guest2",
+          "status": "FAIL",
+          "run_sha256": "ed4f3a140846bafa5f073acf119a4f5f8e0faebd0c84470881639ecc731238d5",
+          "timeout_s": 120,
+          "error": "dynamic root exited unsuccessfully or retains VM obligations",
+          "kernel_metadata_bytes_limit_base": [
+            515189,
+            524288,
+            503341
+          ],
+          "slow_io": [
+            2083,
+            0,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            1568,
+            1568,
+            1568,
+            1568
+          ]
+        }
+      ]
+    },
+    "browser5": {
+      "feature": "v0303-browser-runtime-trial",
+      "source_manifest_sha256": "5a7868c327ca2208d508553ab56c5684085f511bb9a1821674fa74fc2744bff0",
+      "kernel_sha256": "ef3396220125426794e8abdde897978f60806354170441e9ec073c07daf33efe",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "PASS",
+          "run_sha256": "b2e01501f1449e985023c663a12a27833613498a2b23f23a50c62aeb1b106557",
+          "timeout_s": 120,
+          "diagnostic_finished_ns": 28701894000,
+          "exit_code": 0,
+          "kernel_metadata_bytes_limit_base": [
+            515189,
+            524288,
+            503341
+          ],
+          "slow_io": [
+            817,
+            0,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            1568,
+            1568,
+            1568,
+            1568
+          ],
+          "elf": {
+            "verified_mask": 15,
+            "file_read_mask": 15,
+            "mapped_mask": 15,
+            "read_calls": 747,
+            "map_calls": 53,
+            "stdout_hex": "63797869612d6c69627261726965733a34320a",
+            "live_fds": 0,
+            "live_leases": 0,
+            "live_vm_pages": 0,
+            "reservations": 0,
+            "pending": 0
+          },
+          "jit": [
+            4853007149549498673,
+            1,
+            2,
+            2,
+            1,
+            1,
+            2,
+            4,
+            4,
+            4,
+            2,
+            0,
+            10,
+            0,
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    "browser6": {
+      "feature": "v0303-browser-runtime-trial",
+      "source_manifest_sha256": "0f26fdaf0a33d66e4c06ee24a69d0acdaef3ff21ce46d62ef818dd5e43b1cffb",
+      "kernel_sha256": "d9e84794e7f8d730d6b9bc4e35fc275a5986414989cb4e96ed7a116ffed4a6f4",
+      "exact_final_sources": true,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "PASS",
+          "run_sha256": "0fdf527f2bfe3ff33d8a24799128409f48d002a46d814d863fce1a0e5ecf3828",
+          "timeout_s": 120,
+          "diagnostic_finished_ns": 61915862000,
+          "exit_code": 0,
+          "kernel_metadata_bytes_limit_base": [
+            515189,
+            524288,
+            503341
+          ],
+          "slow_io": [
+            2221,
+            0,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            1568,
+            1568,
+            1568,
+            1568
+          ],
+          "elf": {
+            "verified_mask": 15,
+            "file_read_mask": 15,
+            "mapped_mask": 15,
+            "read_calls": 747,
+            "map_calls": 53,
+            "stdout_hex": "63797869612d6c69627261726965733a34320a",
+            "live_fds": 0,
+            "live_leases": 0,
+            "live_vm_pages": 0,
+            "reservations": 0,
+            "pending": 0
+          },
+          "jit": [
+            4853007149549498673,
+            1,
+            2,
+            2,
+            1,
+            1,
+            2,
+            4,
+            4,
+            4,
+            2,
+            0,
+            10,
+            0,
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    "combined1": {
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_manifest_sha256": "4254866a5987f67f00973bd4ef832dd1cc84697f504d8c1a93b57b14644669b5",
+      "kernel_sha256": "81845a3c1f562c1e86d6481e5ad543dcf11f0845d0825d9feae117dcb07b8bca",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "PASS",
+          "run_sha256": "6fe97d620572e9287320fc7778c868a5e2f5cc4f89a4691789a55ac994117f24",
+          "timeout_s": 120.0,
+          "diagnostic_finished_ns": 99609682992,
+          "exit_code": 0,
+          "kernel_metadata_bytes_limit_base": [
+            503877,
+            524288,
+            492029
+          ],
+          "slow_io": [
+            1161,
+            2,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            15013,
+            15013,
+            15013,
+            15013
+          ],
+          "elf": {
+            "verified_mask": 7,
+            "file_read_mask": 7,
+            "mapped_mask": 7,
+            "read_calls": 7488,
+            "map_calls": 486,
+            "stdout_hex": "63797869616f732d73646b3a370a",
+            "live_fds": 0,
+            "live_leases": 0,
+            "live_vm_pages": 0,
+            "reservations": 0,
+            "pending": 0
+          }
+        }
+      ]
+    },
+    "combined2": {
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_manifest_sha256": "da35227e6c2a9bf49da4a038f5023bf9e8cbff5032d36727174c3bfbbcec55f6",
+      "kernel_sha256": "fbca4562475c01577d6e4a7527eea6cfd02b9e4049a2361a5b1be64194de8ad7",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "9afa9d7cd8379c21a331bbf30f1a18fce6b8d1683a90de87aa516b73800f9fac",
+          "timeout_s": 120.0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 6298241008,
+            "deadline_ns": 6259869008,
+            "late_ns": 38372000
+          },
+          "read_issued_admitted_completed_acked": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "resident_deadline_observation": {
+            "actor": 0,
+            "end_ns": 6298241008,
+            "deadline_ns": 6259869008,
+            "late_ns": 38372000
+          }
+        },
+        {
+          "capture": "guest2",
+          "status": "PASS",
+          "run_sha256": "7089e90e06139782587a9f213fefb874a8be61ad016b0f56f933393239aa87d8",
+          "timeout_s": 120.0,
+          "diagnostic_finished_ns": 105453270992,
+          "exit_code": 0,
+          "kernel_metadata_bytes_limit_base": [
+            503877,
+            524288,
+            492029
+          ],
+          "slow_io": [
+            1949,
+            2,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            15013,
+            15013,
+            15013,
+            15013
+          ],
+          "elf": {
+            "verified_mask": 7,
+            "file_read_mask": 7,
+            "mapped_mask": 7,
+            "read_calls": 7488,
+            "map_calls": 486,
+            "stdout_hex": "63797869616f732d73646b3a370a",
+            "live_fds": 0,
+            "live_leases": 0,
+            "live_vm_pages": 0,
+            "reservations": 0,
+            "pending": 0
+          }
+        }
+      ]
+    },
+    "combined3": {
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_manifest_sha256": "5a7868c327ca2208d508553ab56c5684085f511bb9a1821674fa74fc2744bff0",
+      "kernel_sha256": "f86fdff08a288fd6dd3237f85a25d46c3c0c5e3d8514012d4a562c4b690f63fd",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "43ebaae7d2267d01d1267a7b900b2747a7615adf18b3ac965ea1af2d62a2509d",
+          "timeout_s": 120.0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 26690272016,
+            "deadline_ns": 26687262016,
+            "late_ns": 3010000
+          },
+          "read_issued_admitted_completed_acked": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "resident_deadline_observation": {
+            "actor": 0,
+            "end_ns": 26690272016,
+            "deadline_ns": 26687262016,
+            "late_ns": 3010000
+          }
+        }
+      ]
+    },
+    "combined4": {
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_manifest_sha256": "0f26fdaf0a33d66e4c06ee24a69d0acdaef3ff21ce46d62ef818dd5e43b1cffb",
+      "kernel_sha256": "7017111b21a1d033b3965db5fdec5d760a5adf963f8c34953f0291169f998b49",
+      "exact_final_sources": true,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "PASS",
+          "run_sha256": "b766bb0b5e5f01d4f02997c2d49c8b807ddda5293ecb95551d729cc7d3678b14",
+          "timeout_s": 120.0,
+          "diagnostic_finished_ns": 111340866000,
+          "exit_code": 0,
+          "kernel_metadata_bytes_limit_base": [
+            503877,
+            524288,
+            492029
+          ],
+          "slow_io": [
+            2392,
+            2,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            15013,
+            15013,
+            15013,
+            15013
+          ],
+          "elf": {
+            "verified_mask": 7,
+            "file_read_mask": 7,
+            "mapped_mask": 7,
+            "read_calls": 7488,
+            "map_calls": 486,
+            "stdout_hex": "63797869616f732d73646b3a370a",
+            "live_fds": 0,
+            "live_leases": 0,
+            "live_vm_pages": 0,
+            "reservations": 0,
+            "pending": 0
+          }
+        }
+      ]
+    },
+    "ipc-run-1": {
+      "feature": "v0303-native-ipc-trial",
+      "source_manifest_sha256": "2efb970b74a3243e17687a1bdaf3bd86f4d124c813b4df8745347cfebbef8745",
+      "kernel_sha256": "38d1bb19f524700aad8813f22a5e938f60c4fad061164c752fc45695f58246ce",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "7752531e7a8a15e3bfc4935ff425dfdcd98866e85289c4a71b5a643429908b98",
+          "timeout_s": 60,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 8853678016,
+            "deadline_ns": 8851228016,
+            "late_ns": 2450000
+          }
+        },
+        {
+          "capture": "guest2",
+          "status": "FAIL",
+          "run_sha256": "009bba0da85414d5c2c26d386dffd21dbe2e25d78d418e2e69574b52f4360bdc",
+          "timeout_s": 60,
+          "error": "arena EL0 assertion or conservative close: 4",
+          "kernel_metadata_bytes_limit_base": [
+            514571,
+            524288,
+            503523
+          ],
+          "slow_io": [
+            454,
+            0,
+            0
+          ],
+          "last_arena_samples": [
+            {
+              "actor": 258,
+              "x8": 94,
+              "x19": 4,
+              "at_ns": 13154610992
+            },
+            {
+              "actor": 288,
+              "x8": 94,
+              "x19": 8,
+              "at_ns": 13183754000
+            },
+            {
+              "actor": 289,
+              "x8": 94,
+              "x19": 10,
+              "at_ns": 13159634000
+            }
+          ]
+        }
+      ]
+    },
+    "ipc-run-2": {
+      "feature": "v0303-native-ipc-trial",
+      "source_manifest_sha256": "79a6123586a0f059df3dbe6ac9a86b283a7fc8eaed47a1cde59289023af043b2",
+      "kernel_sha256": "ead2e506ddfc16c77bc3a38af92422850c27c2c06341df355c9ddb4a67ce28ce",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "b1a952be86a6914da2c1f7d22623656c37ef4594c77386aeb70f053cc22455ad",
+          "timeout_s": 60,
+          "error": "arena EL0 assertion or conservative close: 125",
+          "kernel_metadata_bytes_limit_base": [
+            514571,
+            524288,
+            503523
+          ],
+          "slow_io": [
+            1173,
+            2,
+            0
+          ],
+          "last_arena_samples": [
+            {
+              "actor": 258,
+              "x8": 29,
+              "x19": 3,
+              "at_ns": 25654044000
+            },
+            {
+              "actor": 0,
+              "x8": 0,
+              "x19": 0,
+              "at_ns": 0
+            },
+            {
+              "actor": 0,
+              "x8": 0,
+              "x19": 0,
+              "at_ns": 0
+            }
+          ]
+        },
+        {
+          "capture": "guest2",
+          "status": "FAIL",
+          "run_sha256": "a01b40afd4d57934e8e856e9f8d52653c4c16b1a799a1484cd288931d89e34af",
+          "timeout_s": 60,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 5298884016,
+            "deadline_ns": 5286076016,
+            "late_ns": 12808000
+          }
+        },
+        {
+          "capture": "guest3",
+          "status": "PASS",
+          "run_sha256": "de87787471bd6a0dfd4bcc8da10a7a92dda61233bd9a541e72dba2411ab5a4e8",
+          "timeout_s": 60,
+          "diagnostic_finished_ns": 14671256992,
+          "exit_code": 0,
+          "kernel_metadata_bytes_limit_base": [
+            514571,
+            524288,
+            503523
+          ],
+          "slow_io": [
+            467,
+            0,
+            0
+          ],
+          "arena": {
+            "status": "PASS",
+            "magic": 4853007111044812337,
+            "version": 1,
+            "published_processes": 3,
+            "peak_live_at_actual_role_entry": 3,
+            "entered_roles": 7,
+            "retired_roles": 7,
+            "browser_pid": 258,
+            "zygote_pid": 288,
+            "renderer_pid": 289,
+            "browser_root": 1081638912,
+            "zygote_root": 1168117760,
+            "renderer_root": 1168240640,
+            "successful_waits": 2,
+            "exit_error_or": 0,
+            "retired_processes": 3,
+            "epoch": 1
+          },
+          "ipc": {
+            "status": "PASS",
+            "magic": 4853007145370857521,
+            "version": 1,
+            "pairs": 1,
+            "sendmsg": 2,
+            "recvmsg": 2,
+            "ppoll": 2,
+            "rights_queued": 1,
+            "rights_consumed": 1,
+            "sender_roles": 5,
+            "receiver_roles": 5,
+            "renderer_pair_denials": 1
+          },
+          "runtime": {
+            "bytes_read": 1,
+            "bytes_written": 1,
+            "live_ofd_refs": 0
+          },
+          "last_arena_samples": [
+            {
+              "actor": 258,
+              "x8": 94,
+              "x19": 5,
+              "at_ns": 14671254000
+            },
+            {
+              "actor": 288,
+              "x8": 93,
+              "x19": 8,
+              "at_ns": 14663172992
+            },
+            {
+              "actor": 289,
+              "x8": 93,
+              "x19": 19,
+              "at_ns": 14642490000
+            }
+          ]
+        }
+      ]
+    },
+    "ipc-run-3": {
+      "feature": "v0303-native-ipc-trial",
+      "source_manifest_sha256": "5a7868c327ca2208d508553ab56c5684085f511bb9a1821674fa74fc2744bff0",
+      "kernel_sha256": "d882d991a2926d2ac5ae1d146a8b7537f1d92d19aa15b6c1a90ccba59e87aea8",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "d115db7bb7fcddcb6c5461aa51ef07aaaad1b552c60aff28cbacf5be2383c102",
+          "timeout_s": 60,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 25086292016,
+            "deadline_ns": 25052581008,
+            "late_ns": 33711008
+          }
+        },
+        {
+          "capture": "guest2",
+          "status": "FAIL",
+          "run_sha256": "f820df6f093a20b35148c310532d479c3d221fe27fee259e2d8b7a9ece2ff18b",
+          "timeout_s": 60,
+          "error": "arena EL0 assertion or conservative close: 4",
+          "kernel_metadata_bytes_limit_base": [
+            514731,
+            524288,
+            503683
+          ],
+          "slow_io": [
+            536,
+            2,
+            0
+          ],
+          "last_arena_samples": [
+            {
+              "actor": 258,
+              "x8": 94,
+              "x19": 4,
+              "at_ns": 15704618000
+            },
+            {
+              "actor": 288,
+              "x8": 94,
+              "x19": 8,
+              "at_ns": 15748626992
+            },
+            {
+              "actor": 289,
+              "x8": 94,
+              "x19": 19,
+              "at_ns": 15730266992
+            }
+          ]
+        },
+        {
+          "capture": "guest3",
+          "status": "FAIL",
+          "run_sha256": "e0e62a5587ce5527cbb27d26530eee6018e4c36146a9675f13240959eaa108a9",
+          "timeout_s": 60,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 12296118016,
+            "deadline_ns": 12254831008,
+            "late_ns": 41287008
+          }
+        },
+        {
+          "capture": "guest4",
+          "status": "FAIL",
+          "run_sha256": "54c816b064f719841ff8922b67c4774f013a3bd0af2a7ed4ae7a36a570ec3486",
+          "timeout_s": 60,
+          "error": "arena EL0 assertion or conservative close: 4",
+          "kernel_metadata_bytes_limit_base": [
+            514731,
+            524288,
+            503683
+          ],
+          "slow_io": [
+            1134,
+            2,
+            0
+          ],
+          "last_arena_samples": [
+            {
+              "actor": 258,
+              "x8": 94,
+              "x19": 4,
+              "at_ns": 30867338000
+            },
+            {
+              "actor": 288,
+              "x8": 94,
+              "x19": 8,
+              "at_ns": 30857136000
+            },
+            {
+              "actor": 289,
+              "x8": 94,
+              "x19": 10,
+              "at_ns": 30831024992
+            }
+          ]
+        },
+        {
+          "capture": "guest5",
+          "status": "FAIL",
+          "run_sha256": "7beee6fe9cabd44e5415766d38415228f7808ab44d6c184b96ee83c6c336894c",
+          "timeout_s": 60,
+          "error": "arena EL0 assertion or conservative close: 4",
+          "kernel_metadata_bytes_limit_base": [
+            514731,
+            524288,
+            503683
+          ],
+          "slow_io": [
+            1293,
+            0,
+            0
+          ],
+          "last_arena_samples": [
+            {
+              "actor": 258,
+              "x8": 94,
+              "x19": 4,
+              "at_ns": 35262666000
+            },
+            {
+              "actor": 288,
+              "x8": 94,
+              "x19": 8,
+              "at_ns": 35301966992
+            },
+            {
+              "actor": 289,
+              "x8": 94,
+              "x19": 18,
+              "at_ns": 35278778000
+            }
+          ]
+        },
+        {
+          "capture": "guest6",
+          "status": "FAIL",
+          "run_sha256": "c8f64a78ce0c861fde9d38e18675cb67b50094d7e0293fd86f1cf837fa75ea0d",
+          "timeout_s": 60,
+          "error": "arena EL0 assertion or conservative close: 4",
+          "kernel_metadata_bytes_limit_base": [
+            514731,
+            524288,
+            503683
+          ],
+          "slow_io": [
+            848,
+            0,
+            0
+          ],
+          "last_arena_samples": [
+            {
+              "actor": 258,
+              "x8": 94,
+              "x19": 4,
+              "at_ns": 23153684992
+            },
+            {
+              "actor": 288,
+              "x8": 94,
+              "x19": 8,
+              "at_ns": 23206280000
+            },
+            {
+              "actor": 289,
+              "x8": 94,
+              "x19": 18,
+              "at_ns": 23171418000
+            }
+          ]
+        }
+      ]
+    },
+    "ipc-run-4": {
+      "feature": "v0303-native-ipc-trial",
+      "source_manifest_sha256": "0f26fdaf0a33d66e4c06ee24a69d0acdaef3ff21ce46d62ef818dd5e43b1cffb",
+      "kernel_sha256": "9a9e0c06f8ec66843a2f138167559cbf911ff6f9c45436d7662ce183069e8ee3",
+      "exact_final_sources": true,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "PASS",
+          "run_sha256": "a3d3c447681dfc4b2c02dba7757945cfdfd7276def445a65ba4688e495fe0bd8",
+          "timeout_s": 60,
+          "diagnostic_finished_ns": 27532740000,
+          "exit_code": 0,
+          "kernel_metadata_bytes_limit_base": [
+            514731,
+            524288,
+            503683
+          ],
+          "slow_io": [
+            979,
+            2,
+            0
+          ],
+          "arena": {
+            "status": "PASS",
+            "magic": 4853007111044812337,
+            "version": 1,
+            "published_processes": 3,
+            "peak_live_at_actual_role_entry": 3,
+            "entered_roles": 7,
+            "retired_roles": 7,
+            "browser_pid": 258,
+            "zygote_pid": 288,
+            "renderer_pid": 289,
+            "browser_root": 1081638912,
+            "zygote_root": 1168117760,
+            "renderer_root": 1168240640,
+            "successful_waits": 2,
+            "exit_error_or": 0,
+            "retired_processes": 3,
+            "epoch": 1
+          },
+          "ipc": {
+            "status": "PASS",
+            "magic": 4853007145370857521,
+            "version": 1,
+            "pairs": 1,
+            "sendmsg": 2,
+            "recvmsg": 2,
+            "ppoll": 2,
+            "rights_queued": 1,
+            "rights_consumed": 1,
+            "sender_roles": 5,
+            "receiver_roles": 5,
+            "renderer_pair_denials": 1
+          },
+          "runtime": {
+            "bytes_read": 1,
+            "bytes_written": 1,
+            "live_ofd_refs": 0
+          },
+          "last_arena_samples": [
+            {
+              "actor": 258,
+              "x8": 94,
+              "x19": 5,
+              "at_ns": 27532736992
+            },
+            {
+              "actor": 288,
+              "x8": 93,
+              "x19": 8,
+              "at_ns": 27524240992
+            },
+            {
+              "actor": 289,
+              "x8": 93,
+              "x19": 19,
+              "at_ns": 27495528000
+            }
+          ]
+        },
+        {
+          "capture": "guest2",
+          "status": "PASS",
+          "run_sha256": "517a4d8e3e18263d46960a7e9e3d067c139531d7c148e56c52b0300e691dea56",
+          "timeout_s": 60,
+          "diagnostic_finished_ns": 28989510000,
+          "exit_code": 0,
+          "kernel_metadata_bytes_limit_base": [
+            514731,
+            524288,
+            503683
+          ],
+          "slow_io": [
+            1113,
+            0,
+            0
+          ],
+          "arena": {
+            "status": "PASS",
+            "magic": 4853007111044812337,
+            "version": 1,
+            "published_processes": 3,
+            "peak_live_at_actual_role_entry": 3,
+            "entered_roles": 7,
+            "retired_roles": 7,
+            "browser_pid": 258,
+            "zygote_pid": 288,
+            "renderer_pid": 289,
+            "browser_root": 1081638912,
+            "zygote_root": 1168117760,
+            "renderer_root": 1168240640,
+            "successful_waits": 2,
+            "exit_error_or": 0,
+            "retired_processes": 3,
+            "epoch": 1
+          },
+          "ipc": {
+            "status": "PASS",
+            "magic": 4853007145370857521,
+            "version": 1,
+            "pairs": 1,
+            "sendmsg": 2,
+            "recvmsg": 2,
+            "ppoll": 2,
+            "rights_queued": 1,
+            "rights_consumed": 1,
+            "sender_roles": 5,
+            "receiver_roles": 5,
+            "renderer_pair_denials": 1
+          },
+          "runtime": {
+            "bytes_read": 1,
+            "bytes_written": 1,
+            "live_ofd_refs": 0
+          },
+          "last_arena_samples": [
+            {
+              "actor": 258,
+              "x8": 94,
+              "x19": 5,
+              "at_ns": 28989506992
+            },
+            {
+              "actor": 288,
+              "x8": 93,
+              "x19": 8,
+              "at_ns": 28969360992
+            },
+            {
+              "actor": 289,
+              "x8": 93,
+              "x19": 19,
+              "at_ns": 28955230000
+            }
+          ]
+        },
+        {
+          "capture": "guest3",
+          "status": "FAIL",
+          "run_sha256": "94b3d70d6cc79658536ce0eeca5b7fde887c9b2594c2d46b9abe4f126b493ded",
+          "timeout_s": 60,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 1373204016,
+            "deadline_ns": 1354692016,
+            "late_ns": 18512000
+          }
+        }
+      ]
+    },
+    "original": {
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_manifest_sha256": "06bfa7569b45f19002d1f80b599d4978b4872bca44a01539dc5a3069de00c51d",
+      "kernel_sha256": "daca74d976f817da5e42ef5b9b20009872a113c7beaa6f9d51349792eab309be",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "3054e39f5dcec8ae559397857b99d8b466182764c28f9548b55c052d76dca0ec",
+          "timeout_s": 120.0,
+          "error": "protected Linux process did not retire before the capture deadline",
+          "kernel_metadata_bytes_limit_base": [
+            503861,
+            524288,
+            492013
+          ],
+          "slow_io": [
+            1153,
+            2,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            10780,
+            10779,
+            10779,
+            10779
+          ]
+        }
+      ]
+    },
+    "volume2": {
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_manifest_sha256": "da35227e6c2a9bf49da4a038f5023bf9e8cbff5032d36727174c3bfbbcec55f6",
+      "kernel_sha256": "fbca4562475c01577d6e4a7527eea6cfd02b9e4049a2361a5b1be64194de8ad7",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "4fbfd45a2aa1b14dc781242809792f5179cb5abd8776b35fc514eb23116f6edc",
+          "timeout_s": 120.0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 795356016,
+            "deadline_ns": 687274016,
+            "late_ns": 108082000
+          },
+          "read_issued_admitted_completed_acked": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "resident_deadline_observation": {
+            "actor": 0,
+            "end_ns": 795356016,
+            "deadline_ns": 687274016,
+            "late_ns": 108082000
+          }
+        },
+        {
+          "capture": "guest2",
+          "status": "FAIL",
+          "run_sha256": "10b2658967a7bb3aeb2876eeaf302e5e0fcc99201395f31a450a62accfc64b91",
+          "timeout_s": 120.0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "slow_io": [
+            4,
+            0,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    "volume3": {
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_manifest_sha256": "5a7868c327ca2208d508553ab56c5684085f511bb9a1821674fa74fc2744bff0",
+      "kernel_sha256": "f86fdff08a288fd6dd3237f85a25d46c3c0c5e3d8514012d4a562c4b690f63fd",
+      "exact_final_sources": false,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "981943c1623962f990c01477a6e5604791ddd6c6f5aef3d3f9924b0d4e5af1ee",
+          "timeout_s": 120.0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "deadline": {
+            "actor": 0,
+            "end_ns": 43053433008,
+            "deadline_ns": 43053068016,
+            "late_ns": 364992
+          },
+          "read_issued_admitted_completed_acked": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "resident_deadline_observation": {
+            "actor": 0,
+            "end_ns": 43053433008,
+            "deadline_ns": 43053068016,
+            "late_ns": 364992
+          }
+        }
+      ]
+    },
+    "volume4": {
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_manifest_sha256": "0f26fdaf0a33d66e4c06ee24a69d0acdaef3ff21ce46d62ef818dd5e43b1cffb",
+      "kernel_sha256": "7017111b21a1d033b3965db5fdec5d760a5adf963f8c34953f0291169f998b49",
+      "exact_final_sources": true,
+      "attempts": [
+        {
+          "capture": "guest",
+          "status": "FAIL",
+          "run_sha256": "34e2bed27cbca2c2e82cf3c10c412a13036ca6176ce699683ffcad7773081a46",
+          "timeout_s": 120.0,
+          "error": "guest reported PANIC_STOP during before_linux_retirement",
+          "kernel_metadata_bytes_limit_base": [
+            503877,
+            524288,
+            492029
+          ],
+          "slow_io": [
+            1919,
+            4,
+            0
+          ],
+          "read_issued_admitted_completed_acked": [
+            5811,
+            5811,
+            5811,
+            5811
+          ],
+          "resident_deadline_observation": {
+            "actor": 0,
+            "end_ns": 69766548016,
+            "deadline_ns": 69350229008,
+            "late_ns": 416319008
+          },
+          "cpu2_terminal_reason": "0x53420001"
+        }
+      ]
+    }
+  },
+  "layout": {
+    "blockers": [
+      "NO_ALIGNED_PLACEMENT_IN_WINDOW",
+      "RESERVATION_EXCEEDS_ACTIVE_APERTURE",
+      "RESERVATION_EXCEEDS_CURRENT_VM_QUOTA",
+      "COMPLETE_BROWSER_LAYOUT_UNBOUND",
+      "ASLR_REQUIREMENTS_UNBOUND",
+      "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND",
+      "NATIVE_LINUX_VM_CONTRACT_UNBOUND",
+      "NATIVE_PROCESS_SANDBOX_UNBOUND",
+      "NATIVE_JIT_PUBLICATION_UNBOUND"
+    ],
+    "geometry": {
+      "aligned_candidate_count": 0,
+      "candidate_segments": [],
+      "example_regions": null,
+      "first_candidate_base": null,
+      "fits": false,
+      "full_reservation_bytes": 274877906944,
+      "placement_window_bytes": 206158430208,
+      "user_va_bytes": 549755813888
+    },
+    "native_ready": false,
+    "native_sources_verified": true,
+    "source_lock_sha256": "94864256375c992c5bc3a9cb1c5cc2253e5c23221a9c118f366ca6e69ee559e5",
+    "status": "BLOCKED_NATIVE_RUNTIME",
+    "target_built": false,
+    "target_runtime": "NOT_RUN"
+  }
+}

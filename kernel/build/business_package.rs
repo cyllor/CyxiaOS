@@ -95,8 +95,13 @@ pub(super) fn build(default_catalog: bool) {
         (Ok(true), Ok(true)) if owner_inputs == file_owner.len() => true,
         _ => panic!("file client manifest and signature require the signed file-owner package"),
     };
+    let multi_library = env::var_os("CARGO_FEATURE_V0303_BROWSER_RUNTIME_TRIAL").is_some();
     let dynamic_inputs = [
-        ("dynamic-sdk-manifest.bin", 608, 608),
+        (
+            "dynamic-sdk-manifest.bin",
+            608,
+            if multi_library { 128 + 6 * 160 } else { 608 },
+        ),
         ("dynamic-sdk-manifest.sig", 64, 64),
     ];
     let dynamic_count = dynamic_inputs
@@ -170,9 +175,13 @@ pub(super) fn build(default_catalog: bool) {
         println!("cargo:rustc-cfg=cyxia_file_owner_package");
     }
     if has_file_client {
-        for (name, len) in [("file-client.bin", 64), ("file-client.sig", 64)] {
-            fs::write(out.join(name), load(input, name, len, len)).expect(name);
-        }
+        let segmented = env::var_os("CARGO_FEATURE_V0303_SEGMENTED_RUNTIME_TRIAL").is_some();
+        let (min, max) = if segmented { (128, 32 * 64) } else { (64, 64) };
+        let clients = load(input, "file-client.bin", min, max);
+        assert_eq!(clients.len() % 64, 0, "partial FILE client grant");
+        let signatures = load(input, "file-client.sig", clients.len(), clients.len());
+        fs::write(out.join("file-client.bin"), clients).expect("file-client.bin");
+        fs::write(out.join("file-client.sig"), signatures).expect("file-client.sig");
         println!("cargo:rustc-cfg=cyxia_file_read_client");
     }
     if has_grants {

@@ -245,8 +245,20 @@ def restore_checkpoint(directory, work, binding):
 
 
 def live_process_group(group):
-    """Linux zombies cannot write; every other remaining group member can."""
+    """Return live writers. Unreadable process state prevents checkpointing."""
     result = []
+    if sys.platform == "darwin":
+        # Darwin lacks procfs. Query the kernel process table via the system
+        # tool and require a complete successful snapshot, including when the
+        # leader already exited and the group contains only descendants.
+        table = subprocess.run(["/bin/ps", "-axo", "pid=,pgid=,state="],
+                               check=True, capture_output=True, text=True, timeout=10)
+        sdk.require(table.stdout.strip(), "Cannot inspect build process group")
+        for line in table.stdout.splitlines():
+            pid, pgid, state = line.split()
+            if int(pgid) == group and state[0] != "Z":
+                result.append(int(pid))
+        return result
     for entry in Path("/proc").iterdir():
         if not entry.name.isdecimal():
             continue
