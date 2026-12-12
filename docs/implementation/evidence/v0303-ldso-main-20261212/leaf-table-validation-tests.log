@@ -1,0 +1,10 @@
+test_actual_metadata_reserve_map_and_core_ranges (tests.host.test_chromium_native_vm.ChromiumNativeVmTests.test_actual_metadata_reserve_map_and_core_ranges) ... ok
+test_negative_control_leaf_correspondence_requires_both_directions (tests.host.test_chromium_native_vm.ChromiumNativeVmTests.test_negative_control_leaf_correspondence_requires_both_directions) ... ok
+test_leaf_table_images_avoid_repeated_sparse_search_and_keep_zero_owners (tests.host.test_chromium_native_vm.ChromiumNativeVmTests.test_leaf_table_images_avoid_repeated_sparse_search_and_keep_zero_owners) ... ok
+test_tree_validation_keeps_exact_rejections_and_bounds_sparse_lookups (tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_tree_validation_keeps_exact_rejections_and_bounds_sparse_lookups) ... ok
+test_complete_leaf_images_keep_canonical_tree_and_all_descriptor_checks (tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_complete_leaf_images_keep_canonical_tree_and_all_descriptor_checks) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 26.535s
+
+OK

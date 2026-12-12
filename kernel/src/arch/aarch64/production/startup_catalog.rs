@@ -410,6 +410,16 @@ pub(super) fn qualify_native_owner_runtime(
     )
 }
 
+#[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial"))]
+pub(super) fn qualify_dynamic_runtime(
+    config: &VerifiedOfflineConfig<'_>,
+    owner: VerifiedNativeOwnerRuntime,
+) -> Result<cyxia_kernel_core::security::dynamic_runtime::VerifiedRuntimeBundle, Error> {
+    CATALOG.qualify_dynamic_runtime(config, owner,
+        include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/dynamic-sdk-manifest.bin")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/dynamic-sdk-manifest.sig")))
+}
+
 #[cfg(cyxia_file_owner_package)]
 pub(super) fn qualify_file_owner(
     config: &VerifiedOfflineConfig<'_>,
@@ -434,7 +444,11 @@ pub(super) fn qualify_file_client(
 ) -> Result<cyxia_kernel_core::security::startup_catalog_v0199::file_owner::FileClientGrant, Error>
 {
     use cyxia_kernel_core::security::startup_catalog_v0199::file_owner::FileClientGrant;
-    FileClientGrant::verify(
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let verify = FileClientGrant::verify_dynamic_sdk;
+    #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
+    let verify = FileClientGrant::verify;
+    verify(
         &CATALOG,
         config,
         business,

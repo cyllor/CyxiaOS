@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "source_commit": "89c04827008615004c53535821568ed2b5352adb",
+  "source_tree": "669164317eaa0ef0e5a4ad00fb6e15b64e9b74b4",
+  "run_url": "https://github.com/cyllor/CyxiaOS/actions/runs/48916701470",
+  "artifact_id": 16591094067,
+  "artifact_zip_sha256": "eb5f63183ea22aae51121e4111c1ba2c108d9454b7b3c00c05c58ff8f813796a",
+  "guest_execution": true,
+  "status": "FAIL",
+  "failure": "stage6 initial-stack copy EFAULT; ld.so not entered",
+  "kernel_sha256": "c7ebdac170a27fe4e029c66b21a39ffc2363f11afa1de84262ffc810e49c3c87",
+  "archive": "ci-89c04827-captures.tar.gz",
+  "archive_bytes": 334771,
+  "archive_sha256": "4929b19d7a580ca09a2aea0219a25551bf4a3e1955d1b8692028851ce2faf5a8",
+  "excluded": "actual kernel, QEMU and compressed disposable disk remain in the original GitHub artifact; archive contains unchanged raw reports and capture transport",
+  "files": [
+    {
+      "path": "trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "5d05ddc097d44359f81772a54c2cd01b60d7acff1a5400f08dd315192001e67a"
+    },
+    {
+      "path": "trial/guest/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "119742379e9124eb196273c70f535ac9eb87772f7baac4307b3283e560434080"
+    },
+    {
+      "path": "trial/guest/failure-cpu0-budget-trace.bin",
+      "bytes": 266240,
+      "sha256": "0a20ce108a68614ab91e59a5f25b5b696ed7dbc6dc9e89a6fce01ed817ac1682"
+    },
+    {
+      "path": "trial/guest/failure-irq-timing.bin",
+      "bytes": 1536,
+      "sha256": "d8bcd8632cbab98eb4d790966a8741398a738a929f485582222581752ddeccd5"
+    },
+    {
+      "path": "trial/guest/failure-startup-wait-trace.bin",
+      "bytes": 328,
+      "sha256": "e2b1034051ea5a924a2b5729738f4c3bde9678788b39a9f76aa9c80b645e3890"
+    },
+    {
+      "path": "trial/guest/native-dynamic-file-custody.bin",
+      "bytes": 128,
+      "sha256": "f5ff31aee104ab79d106763ac0780a0371ff6346be58ee1a49bcef56f12b8cb5"
+    },
+    {
+      "path": "trial/guest/native-dynamic-sdk.bin",
+      "bytes": 768,
+      "sha256": "c4f03f94317fa99db1d24112c231feb9e2ad745e61db1e5268e28346b5870078"
+    },
+    {
+      "path": "trial/guest/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "4c169f378a315a65e7d3c0457222f69e933659b63a2191ff23b5756b520b0df1"
+    },
+    {
+      "path": "trial/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "trial/guest/qmp.jsonl",
+      "bytes": 2660279,
+      "sha256": "e15953a8809d5c13cd2cc2f6d36711271e8e7c753f12d46a0d767caae403f084"
+    },
+    {
+      "path": "trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "6bd4ab469791ee8712589e05af85dcfd686893bb428eb14971bb9d7911556af0"
+    },
+    {
+      "path": "trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "6bd4ab469791ee8712589e05af85dcfd686893bb428eb14971bb9d7911556af0"
+    },
+    {
+      "path": "trial/guest/run.json",
+      "bytes": 29380,
+      "sha256": "17c4c263cbf4d2de211bb5358745fa2205f23704fd372040f01c0cfc57907c1f"
+    },
+    {
+      "path": "trial/guest/serial.bin",
+      "bytes": 87363,
+      "sha256": "135f3a2287b4c4d6b7f5cb06d0a9085b375977f76b3bff8690386dab28defcfd"
+    },
+    {
+      "path": "trial/guest/serial.txt",
+      "bytes": 58257,
+      "sha256": "d712e98c12b629f2cc7820d539acf95dad1cd6a2bce55341d70b17b66cd27aa6"
+    },
+    {
+      "path": "trial/guest/terminal-cpu-0.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "trial/guest/terminal-cpu-1.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "trial/guest/terminal-cpu-2.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "trial/guest/terminal-cpu-3.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "trial/guest/terminal-stop.bin",
+      "bytes": 4096,
+      "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+    },
+    {
+      "path": "trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "trial/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    {
+      "path": "trial/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "trial/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "4c169f378a315a65e7d3c0457222f69e933659b63a2191ff23b5756b520b0df1"
+    },
+    {
+      "path": "trial/source-inputs.json",
+      "bytes": 390750,
+      "sha256": "121b08362329b716cc33c9c3aae324abf4e801d2858a5b3992342ee90c68f25b"
+    },
+    {
+      "path": "trial/summary.json",
+      "bytes": 27889,
+      "sha256": "66b25985d937cb375cc5a947bbf9c1a4f1bcb6c841c7cfd64e633b41d3f1fc6d"
+    }
+  ]
+}

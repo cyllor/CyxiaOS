@@ -43,3 +43,4 @@ cyxia-contracts = { path = "../contracts" }
 
 [dev-dependencies]
 cyxia-kernel-core = { path = "../kernel-core" }
+sha2 = { version = "=0.10.9", default-features = false }

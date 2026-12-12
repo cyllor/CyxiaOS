@@ -1,0 +1,37 @@
+# R5 mprotect phase separation — independent source and test review
+
+**Verdict: no blocking finding in the reviewed three-file change. Native acceptance remains unproved.** This is a read-only review by `runtime_evidence`; it did not edit production/tests or run new builds, tests, QEMU or Actions.
+
+The fixed patch is `../protect-phase-review/protect-phase-boundary.patch`, 15,935 bytes, SHA-256 `8696cbb51689e15eb5e187ad0827f62ddfaa8b050609cf1e98b670d4732cd5b4`, against `9e0824d4fff38f6d9b1e9da6301a756901fb37e6`. The focused three-file Git diff exactly equals that patch. `source-hashes.json` records independent hashes for all three files, eight unchanged caller/authority files, and the existing test evidence inspected. The review covers this patch, not all other uncommitted R5 changes.
+
+## Behavioral and custody review
+
+| Concern | Finding |
+| --- | --- |
+| No mappings or no descriptor changes | `begin_protect_batch` retains its `count == 0` metadata-only path, including admission, backing aggregate publication, permissions and original completion receipt. It leaves no `pending_protect`, so `protect_owned` still returns `Ok(())` immediately. No artificial pending turn is added. |
+| Custody before yielding | A successful nonempty begin publishes `PendingProtect` with original receipt, operation, range, protection, fence, tickets and offsets before the first pin or descriptor break. Each affected frame remains pinned, leaves have been broken and the execution set is invalidated before the new `Err(Again)` return. Mapping/permission metadata is not falsely settled. |
+| Preaccept refusal and incomplete break | Metadata/admission/transition errors before custody use the existing cancellation path; `cancel_memory_without_custody` refuses to cancel any retained pending/frozen/stop obligation. Failures during pin, break or invalidation remain fail-stopped with the pending record already published. This patch neither creates a new recoverable partial-break error nor removes existing invariant checks. These partial-break invariants were inspected in source, not newly fault-injected. |
+| Exact next paid turn | The Linux adapter maps `Again` with retained `pending_protect` to `Outcome::Pending`. `Process::resume` sets accepted custody and returns Blocked without restoring the saved user context. Both ordinary and parallel worker paths return after one continuation, settle that dispatch, and obtain a new dispatch/deadline before another resume. `finish_owner_work` cannot consume the pending Linux request. Original binding, captured root, call, request ID and context checks are unchanged. |
+| Migration and ACK | The execution fence stays frozen; `observe_enter` refuses while protection is pending. Next-turn `acknowledge_targets` still requires target-written TLBI/DSB/ISB receipts with the original owner, fence and target generations. Whole-batch invalid-PTE verification precedes every make or pin release. A stale generation cannot settle another CPU's debt. |
+| Refusal and retirement | Final make still revalidates the live admission/backing authority. Refusal keeps broken mappings inaccessible, records the original error and settles pins only after the ACK boundary. An error after Process acceptance closes the process while retaining custody. Retirement still marks retiring first, drains protection and releases the retained physical obligations using its existing path. |
+| First and later batches | Only the first nonempty batch changes: begin now yields before ACK/revalidation/settlement. Existing later-batch behavior already yields after a new `begin_protect_batch`, and the separate settle-to-next-batch boundary remains intact. Prefix permissions, next-fence sequence and original receipt handling are unchanged. |
+| Deadline and budget | Initial metadata admission still checks the supplied current dispatch deadline. The scheduler still charges and checks the full measured continuation, and the next call receives a fresh dispatch deadline. The inner `advance_protect` still has no deadline argument or new time/page-granularity yield; later-batch begin still uses its pre-existing `u64::MAX` admission parameter. This patch does not establish that either resulting phase fits 2 ms. |
+| W^X and authority | The Linux protection enum/decoder still refuses `PROT_EXEC`; JIT overlap exclusion, initial backing protection check, make-boundary backing revalidation, descriptor generation and publication rules are unchanged. The new return grants no new mapping or executable authority. |
+
+Relevant source context was checked in `task_vm/protect.rs`, `task_vm/linux.rs`, `task_vm.rs`, `task_services/linux_process.rs`, `task_services/owner_context.rs`, `task_services/parallel.rs`, `task_services.rs`, `signed_business.rs` and `crates/kernel-core/src/security/linux_vm.rs` under `/workspace/scratch/a31a9061ea46/CyxiaOS`.
+
+## Existing evidence independently checked
+
+The author's final `manifest.json`, current source bytes, focused Git diff, all 20 listed harness/log artifacts and their compile/run receipt fields match. The final actual, full-Rust and restored-inline negative-control receipts bind the same three current source hashes.
+
+- Baseline compiled successfully. Two of the three new cases failed behaviorally because the original first accepted turn completed inline; the metadata-only case already passed.
+- The final Rust harness has **180 passed, 0 failed**. Its three new cases cover the first/next-turn custody boundary, no-mapping immediate completion, and a preaccept metadata refusal followed by retry of the same key.
+- The final Python gate has **14 passed**. Restoring the original inline `advance_protect()` compiles and fails the targeted boundary assertion with `Complete(0)` versus `Pending`; this is a behavioral negative control.
+- The 17-VA/8-resident-page case checks eight retained pins, broken leaves, unchanged first-turn permission metadata, absence of first-turn target-ACK TLBI callback in the host seam, exact original fence/receipt, rejection of another ID or altered arguments, same-key completion, preserved backing frames and neighboring permission, and replay with no repeated effects. This does not claim the absence of native maintenance TLBI during leaf edit-window operations.
+- Existing migration, exact ACK, injected post-TLBI Busy, final-make refusal and pin/backing assertions remain. Their added resume calls reach the same original assertions after the new paid boundary; they do not relax the expected authority or cleanup results.
+
+The new geometric case uses **anonymous sparse host mappings** to represent 17 VA pages with eight materialized pages. It does not execute file EOF loading, `ld.so`, libc, physical frame lifecycle or real TLB instructions. The receipts correctly retain those host-seam limitations.
+
+## Native acceptance still required
+
+R4's extended diagnostic had completed request 7 munmap, then measured request 8 mprotect's whole continuation at 2,786,089 ns against a 2,000,000 ns grant and failed settlement. This patch separates initial begin from advance; R4 raw evidence did not identify which entry path incurred the overrun. There is no measured per-phase native timing for the new patch. The next exact-tree native run must still establish progress past this mprotect, truthful standard/extended scope, main/stdout evidence and complete retirement. A host or review success is not runtime acceptance.

@@ -93,6 +93,9 @@ v0303-native-owner-trial = ["v0303-linux-process-trial", "cyxia-kernel-core/v030
 v0303-group-parallel-trial = ["v0303-native-owner-trial"]
 # Independent aggregate VM capacity; signed grants still control admission.
 v0303-browser-capacity-trial = ["v0303-native-owner-trial", "cyxia-posix/native-owner-metadata-v1"]
+# One signed FILE-backed SDK executable/interpreter/libc closure. No fork,
+# browser acceptance, generic executable mmap or inherited authority is implied.
+v0303-dynamic-runtime-trial = ["v0303-browser-capacity-trial", "cyxia-kernel-core/v0303-dynamic-runtime-trial", "cyxia-posix/linux-elf"]
 # Independent-root eager anonymous fork; inherits the bounded aggregate supply.
 v0303-native-fork-vm-trial = ["v0303-browser-capacity-trial", "v0303-group-parallel-trial"]
 # Three independently retired address spaces under a separately signed group

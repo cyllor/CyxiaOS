@@ -1,0 +1,9 @@
+{
+  "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+  "mutation": null,
+  "selected": "cpu3_cases",
+  "returncode": 0,
+  "source_sha256": "8da0556c0dc84c08454f8f321c2384dfde927356284935c40e6498b7649b3655",
+  "binary_sha256": "ea902136a214be646ce7deb7f9a4be9d3f37993e804b000afcaeabeb4c1aa7b2",
+  "binary_size": 7177608
+}

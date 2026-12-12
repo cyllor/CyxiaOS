@@ -10,7 +10,7 @@ use crate::machine::table_window::{self, Entry};
 use cyxia_kernel_core::security::memory::process_owner::OwnerBinding;
 use cyxia_kernel_core::security::memory::table_budget::{Account, Charge, TableBudget};
 
-const ENTRIES: usize = PAGE / core::mem::size_of::<u64>();
+pub(super) const ENTRIES: usize = PAGE / core::mem::size_of::<u64>();
 const TABLE_RO_FLAGS: u64 = DIRECT_FLAGS | (1 << 7);
 pub(super) const NODES: usize = TABLE_PATH_SLOTS;
 // At most eight consecutive pages can cross one 2 MiB and one 1 GiB boundary.
@@ -196,6 +196,9 @@ impl<'a> Tables<'a> {
     }
     pub(super) fn space(&self) -> Space {
         self.header.space
+    }
+    pub(super) fn anonymous_region(&self) -> Option<placement::AnonymousRegion> {
+        self.header.space.layout.anonymous
     }
 }
 
@@ -1000,11 +1003,14 @@ impl Tables<'_> {
                 }
             }
         }
-        let mut linked = 0;
-        for root in self.root_slots() {
-            // SAFETY: root_entry bounds the retained authenticated root.
-            linked += usize::from(self.root_read(root)? != 0);
-        }
+        let roots = self.root_slots();
+        // The managed root keeps one read pin across this bounded scan;
+        // every physical word and its RO alias are still checked. Repeating
+        // owner/registry acquisition for each empty slot wastes a live turn.
+        let linked = self.header.provenance.count_nonzero_entries(
+            self.header.binding,
+            usize::from(*roots.start())..usize::from(*roots.end()) + 1,
+        )?;
         // Each unique registered key proved its exact nonzero slot above.
         // Equality at the root and separately at each middle therefore also
         // rejects every unregistered nonzero link, including out-of-range
@@ -1085,6 +1091,39 @@ impl Tables<'_> {
         Ok(())
     }
 
+    /// Check the complete descriptor image of each retained L3 table. The
+    /// caller fills one bounded image from its sparse responsibilities, so
+    /// a populated table needs one sparse walk instead of a search for every
+    /// nonzero PTE. Keep the scratch page in this separate call frame; it is
+    /// neither retained metadata nor an extension of every VM caller's frame.
+    #[inline(never)]
+    pub(super) fn validate_expected_leaves(
+        &self,
+        mut expected: impl FnMut(u64, &mut [u64; ENTRIES]) -> Result<(), SvcError>,
+    ) -> Result<(), SvcError> {
+        self.validate_tree()?;
+        for node in self.nodes.iter().flatten() {
+            let Key::Leaf { root, middle } = node.key else {
+                continue;
+            };
+            let base = (u64::from(root) << 30) | (u64::from(middle) << 21);
+            let mut wanted = [0u64; ENTRIES];
+            expected(base, &mut wanted)?;
+            let table = readonly(node.frame.address)?;
+            for (index, &wanted) in wanted.iter().enumerate() {
+                let address = base + index as u64 * PAGE as u64;
+                // SAFETY: validate_tree authenticated this retained L3 and
+                // readonly verified the full aligned RO/NX alias. Compare
+                // every word, including zeros and words outside the aperture.
+                let actual = unsafe { table.add(index).read_volatile() };
+                if actual != wanted || (!self.header.region.contains(address) && wanted != 0) {
+                    return Err(SvcError::Conflict);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn parent_word(&self, parent: Parent) -> Result<u64, SvcError> {
         match parent {
             Parent::Root { root, index } => {
@@ -1158,6 +1197,18 @@ impl Tables<'_> {
         self.nodes.remove(slot);
     }
 
+    /// Finish at most one canonical table reclaim in a live Linux turn. After
+    /// a reclaim, yield only once unlink, TLBI, references and charge settle;
+    /// the caller retains the same unmap fence until a later no-work scan.
+    pub(super) fn prune_empty_step(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+        retained_pages: &[u64],
+    ) -> Result<(), SvcError> {
+        self.prune_empty_inner(ledger, budget, retained_pages, true)
+    }
+
     /// Caller supplies region-relative indices with real eager data-frame
     /// reservations. It must first finish any data unmap transition and pins;
     /// a temporarily zero PTE during WAIT_ACK is not permission to prune.
@@ -1166,6 +1217,16 @@ impl Tables<'_> {
         ledger: &mut Ledger<'_>,
         budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
         retained_pages: &[u64],
+    ) -> Result<(), SvcError> {
+        self.prune_empty_inner(ledger, budget, retained_pages, false)
+    }
+
+    fn prune_empty_inner(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+        retained_pages: &[u64],
+        yield_after_reclaim: bool,
     ) -> Result<(), SvcError> {
         self.active()?;
         self.check_budget(budget)?;
@@ -1202,6 +1263,9 @@ impl Tables<'_> {
                 }
                 self.remove(ledger, budget, slot);
                 removed += 1;
+                if yield_after_reclaim {
+                    return Err(SvcError::Busy);
+                }
             }
         }
         for slot in 0..NODES {
@@ -1216,6 +1280,9 @@ impl Tables<'_> {
                 }
                 self.remove(ledger, budget, slot);
                 removed += 1;
+                if yield_after_reclaim {
+                    return Err(SvcError::Busy);
+                }
             }
         }
         Ok(())
@@ -1225,6 +1292,25 @@ impl Tables<'_> {
         &mut self,
         ledger: &mut Ledger<'_>,
         budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+    ) -> Result<(), SvcError> {
+        self.retire_inner(ledger, budget, false)
+    }
+
+    /// A paid process-exit turn keeps the root and table charge until one
+    /// complete canonical reclaim has settled, then returns to its caller.
+    pub(super) fn retire_step(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+    ) -> Result<(), SvcError> {
+        self.retire_inner(ledger, budget, true)
+    }
+
+    fn retire_inner(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<{ pool::TABLE_ACCOUNTS }>,
+        bounded: bool,
     ) -> Result<(), SvcError> {
         self.context()?;
         self.check_budget(budget)?;
@@ -1237,7 +1323,11 @@ impl Tables<'_> {
                 return Err(SvcError::Busy);
             }
         }
-        self.prune_empty(ledger, budget, &[])?;
+        if bounded {
+            self.prune_empty_step(ledger, budget, &[])?;
+        } else {
+            self.prune_empty(ledger, budget, &[])?;
+        }
         if self.nodes.iter().any(Option::is_some) {
             fatal(BUSINESS_FAULT);
         }

@@ -10,7 +10,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from doctor import RUST_BIN, env
-from test_governance_billing_priority import function
+if __package__:
+    from .test_governance_billing_priority import function
+else:
+    from test_governance_billing_priority import function
 
 
 class DynamicEntryCredit(unittest.TestCase):

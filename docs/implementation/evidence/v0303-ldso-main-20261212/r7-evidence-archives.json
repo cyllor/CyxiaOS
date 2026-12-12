@@ -1,0 +1,12 @@
+[
+  {
+    "file": "r7-journal-zero-host.zip",
+    "bytes": 32569,
+    "sha256": "3cf73f40970c96de95acd4ac1ee08800eba9be647273fb80e7d3938208db904e"
+  },
+  {
+    "file": "r6-local-first-fault.zip",
+    "bytes": 193454,
+    "sha256": "f70de472ee0d899925bcc56d7daa9dde219d5ff6c6b44426e990a5557b5d9fa7"
+  }
+]

@@ -1,0 +1,17 @@
+
+running 1 test
+test owner::linux_process::tests::every_decoded_vm_call_is_captured_before_vm_work ... FAILED
+
+failures:
+
+---- owner::linux_process::tests::every_decoded_vm_call_is_captured_before_vm_work stdout ----
+
+thread 'owner::linux_process::tests::every_decoded_vm_call_is_captured_before_vm_work' (30) panicked at /workspace/scratch/a31a9061ea46/evidence/linux-vm-svc-boundary-review/tests/red-initial-capture/harness.rs:1753:21:
+captured VM syscall must wait for its next paid dispatch
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    owner::linux_process::tests::every_decoded_vm_call_is_captured_before_vm_work
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s

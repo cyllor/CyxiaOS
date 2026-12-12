@@ -1,0 +1,63 @@
+   Compiling version_check v0.9.5
+   Compiling cyxia-contracts v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/crates/contracts)
+   Compiling typenum v1.20.1
+   Compiling semver v1.0.28
+   Compiling cfg-if v1.0.5
+   Compiling cpufeatures v0.2.17
+   Compiling signature v2.2.0
+   Compiling subtle v2.6.1
+   Compiling cyxia-control-model v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/crates/control-model)
+   Compiling zeroize v1.9.2
+   Compiling ed25519 v2.2.3
+   Compiling cyxia-kernel v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/kernel)
+   Compiling generic-array v0.14.7
+   Compiling cyxia-arch-aarch64 v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/crates/arch-aarch64)
+   Compiling cyxia-ai-fs v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/crates/ai-fs)
+   Compiling cyxia-driver-pl011 v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/crates/driver-pl011)
+   Compiling rustc_version v0.4.1
+   Compiling cyxia-driver-gicv2 v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/crates/driver-gicv2)
+   Compiling cyxia-platform-virt v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/crates/platform-virt)
+   Compiling cyxia-arch v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/crates/arch)
+   Compiling cyxia-driver-virtio v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/crates/driver-virtio)
+   Compiling curve25519-dalek v4.1.3
+   Compiling cyxia-posix v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/crates/posix)
+error: failed to run custom build command for `cyxia-kernel v0.1.0 (/workspace/scratch/a31a9061ea46/CyxiaOS/kernel)`
+
+Caused by:
+  process didn't exit successfully: `/workspace/scratch/a31a9061ea46/target-db8b1709/release/build/cyxia-kernel-1ce83f6354d6369b/build-script-build` (exit status: 101)
+  --- stdout
+  cargo:rerun-if-env-changed=CYXIA_CONTROL_PLANE
+  cargo:rustc-check-cfg=cfg(cyxia_control_plane_disabled)
+  cargo:rustc-check-cfg=cfg(cyxia_signed_resident)
+  cargo:rustc-cfg=cyxia_control_plane_disabled
+  cargo:rerun-if-changed=../crates/contracts/src/user_layout.rs
+  cargo:rerun-if-changed=../crates/contracts
+  cargo:rerun-if-changed=../crates/driver-virtio
+  cargo:rerun-if-changed=../Cargo.toml
+  cargo:rerun-if-changed=../Cargo.lock
+  cargo:rerun-if-changed=../tools/cdcf_dpt.py
+  cargo:rerun-if-changed=../tools/cdcf_compiler_inputs.py
+  cargo:rerun-if-changed=../tools/elf64.py
+  cargo:rerun-if-changed=build/cdcf-policy.json
+
+  --- stderr
+  warning: failed to connect to jobserver from environment variable `CARGO_MAKEFLAGS="-j --jobserver-fds=8,9 --jobserver-auth=8,9"`: cannot open file descriptor 8 from the jobserver environment variable value: Bad file descriptor (os error 9)
+    |
+    = note: the build environment is likely misconfigured
+
+  Traceback (most recent call last):
+    File "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/../tools/cdcf_dpt.py", line 386, in <module>
+      main()
+    File "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/../tools/cdcf_dpt.py", line 370, in main
+      build = build_manifest(source_manifest(ROOT), args.target, toolchain)
+                             ^^^^^^^^^^^^^^^^^^^^^
+    File "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/../tools/cdcf_dpt.py", line 230, in source_manifest
+      require(observed == approved, f'review {name} inputs: expected {approved}, observed {observed}')
+    File "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/../tools/cdcf_dpt.py", line 41, in require
+      raise ValueError('CDCF: ' + detail)
+  ValueError: CDCF: review cyxia-driver-virtio inputs: expected 6a0af1f3e570affc6df259384597458551a4939cfcc55d6db0c81dc0b7d43a45, observed 3f41bc6c5fe75389303b3c396e3abbd16756778682c7ca6f0c0d25e9dd8ed961
+
+  thread 'main' (501) panicked at kernel/build.rs:65:5:
+  CDCF driver build inputs rejected
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+warning: build failed, waiting for other jobs to finish...

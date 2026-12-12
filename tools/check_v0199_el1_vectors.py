@@ -271,7 +271,7 @@ def stack_gate_sequences(symbols):
             ("x5", gate), "mov x4,#0x1", "stlr x4,[x5]", "str x1,[x0,#0x198]", "str x3,[x0,#0x1a0]",
             "mrs x2,elr_el1", "mrs x3,esr_el1", "stp x2,x3,[x0,#0x1a8]", "mrs x2,far_el1",
             "str x2,[x0,#0x1b8]", "add x2,x0,#0x190", "mov x3,#0x2", "stlr x3,[x2]",
-            "mov x0,x1", f"b {symbols['exception_quiescent_stop']:#x}",
+            "dsb ishst", "sev", "mov x0,x1", f"b {symbols['exception_quiescent_stop']:#x}",
         ],
         "exception_unregistered": [("x0", gate), "mov x1,#0x1", "stlr x1,[x0]"],
         "exception_stop": [

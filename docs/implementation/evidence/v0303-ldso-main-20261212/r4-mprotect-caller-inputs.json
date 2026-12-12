@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "kind": "R4_MPROTECT_READ_ONLY_REVIEW_INPUTS",
+  "review_date": "2026-12-12",
+  "baseline_commit": "9e0824d4fff38f6d9b1e9da6301a756901fb37e6",
+  "baseline_tree": "cf18df0b43812c7c9558fe82c1561fa5a24efbe4",
+  "working_head_at_manifest": "9e0824d4fff38f6d9b1e9da6301a756901fb37e6",
+  "artifact_inputs": [
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/trial/summary.json",
+      "bytes": 28884,
+      "sha256": "1a7eecfafe51026b229eaf94a8263a2c90b946b224daf2e8fe8fb044eaf7622f"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/trial/source-inputs.json",
+      "bytes": 392209,
+      "sha256": "f028465cbdc30bf4a80606d7b0a8f553388127364dbbce1f78109ea624cabce5"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/trial/fixture/prepare.json",
+      "bytes": 23320,
+      "sha256": "9c6ed3d981bad43e675385ddabe25443fda50a43e38b3f3d249a6b7d324819f8"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/trial/kernel.elf",
+      "bytes": 3060800,
+      "sha256": "3c4f24557f860f0d6847c88fe4ccd8a5f66dd40ca514c85aacb11baa22b28e33"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/extended-diagnostic/run.json",
+      "bytes": 33402,
+      "sha256": "ab2c5dcc4cd17a85e72bcb1e48799a919b50ec3a8322b46d932ef70b7e65bd03"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/extended-diagnostic/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "05354e98b9159fe2a741d1aff566d7963b862ad6fef598f742a9be2f4b8fef62"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/extended-diagnostic/report-latest.bin",
+      "bytes": 96,
+      "sha256": "67e2134970012f5747478c48df36a3a50b457da5b40cf72bee10202417f66974"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/extended-diagnostic/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "a27b8c5bab3e3f1bb235a9b01e2e636ea15324bd8dcce32b73eb08a653efeb3c"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/extended-diagnostic/native-dynamic-sdk.bin",
+      "bytes": 768,
+      "sha256": "c42ef1a3d4b907e44267772c557d93acda3bce2457d05e04180da13416aff226"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/extended-diagnostic/native-dynamic-worker-observation.bin",
+      "bytes": 128,
+      "sha256": "11b5f88404be4f76d1047bfc0a06c23d0f3b0ece94f7ea084e5fdf22e3a8e8e6"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/extended-diagnostic/native-dynamic-file-custody.bin",
+      "bytes": 128,
+      "sha256": "b3e296373c2042fc6aa3fcfb1f47eae72f517733a56397ef7f531997de409aca"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/extended-diagnostic/native-resident-fence-observation.bin",
+      "bytes": 80,
+      "sha256": "5b6fb58e61fa475939767d68a446f97f1bff02c0e5935a3ea8bb51e6515783d8"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/extended-diagnostic/serial.txt",
+      "bytes": 77433,
+      "sha256": "fd33241c233b71555b3540d89b654b07c7a096da12bcf80f42d29d758058ac2c"
+    }
+  ],
+  "source_inputs": [
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/Cargo.toml",
+      "repository_path": "kernel/Cargo.toml",
+      "bytes": 18345,
+      "sha256": "6bc59d8fcead370279ae69c121ed06d27dc7856ca30038145fde55cf7c5acae3",
+      "baseline_sha256": "6bc59d8fcead370279ae69c121ed06d27dc7856ca30038145fde55cf7c5acae3",
+      "matches_baseline": true
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/src/arch/aarch64/production/signed_business.rs",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_business.rs",
+      "bytes": 79335,
+      "sha256": "76870b0fd30d46f7a9fb416bb2cf9fe534408b07ae03777e2796a4c5f3f40bd9",
+      "baseline_sha256": "76870b0fd30d46f7a9fb416bb2cf9fe534408b07ae03777e2796a4c5f3f40bd9",
+      "matches_baseline": true
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+      "bytes": 61095,
+      "sha256": "c19123595161db6ecd6dd2a7b41278f10f41de7f5bd5b90ee42e3a488a184297",
+      "baseline_sha256": "c19123595161db6ecd6dd2a7b41278f10f41de7f5bd5b90ee42e3a488a184297",
+      "matches_baseline": true
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+      "bytes": 101355,
+      "sha256": "fc7b7280b42e9d43a9d75c156fd85da70bca63084625d16ceaf3b90aabccb1f8",
+      "baseline_sha256": "fc7b7280b42e9d43a9d75c156fd85da70bca63084625d16ceaf3b90aabccb1f8",
+      "matches_baseline": true
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",
+      "bytes": 23265,
+      "sha256": "76e4029d4a3b3994ecfcdaa7d6035aa74a196ecfcc0cd15d7e9be739b9c94ac8",
+      "baseline_sha256": "76e4029d4a3b3994ecfcdaa7d6035aa74a196ecfcc0cd15d7e9be739b9c94ac8",
+      "matches_baseline": true
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs",
+      "bytes": 19890,
+      "sha256": "7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300",
+      "baseline_sha256": "0ad8ab5c9f35af916d7661713fd7f8cc5073895f3a370aabd5df6e6d80fd4393",
+      "matches_baseline": false
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_vm/runtime_image.rs",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_business/task_vm/runtime_image.rs",
+      "bytes": 17101,
+      "sha256": "5b1eb0bed1d9338ec48a35db517ddb3fb3019516246578afe7cabe9890c9e135",
+      "baseline_sha256": "5b1eb0bed1d9338ec48a35db517ddb3fb3019516246578afe7cabe9890c9e135",
+      "matches_baseline": true
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
+      "bytes": 12776,
+      "sha256": "7fc1cc469468b214df1f694c8b1bb094bb74815b7c771ba206dec5faeac62eb4",
+      "baseline_sha256": "7fc1cc469468b214df1f694c8b1bb094bb74815b7c771ba206dec5faeac62eb4",
+      "matches_baseline": true
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+      "bytes": 56719,
+      "sha256": "6f0aa77aca0e4fe0dd833de4014453d7695d76b6879a344b17b8397c9f928a77",
+      "baseline_sha256": "6f0aa77aca0e4fe0dd833de4014453d7695d76b6879a344b17b8397c9f928a77",
+      "matches_baseline": true
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
+      "bytes": 24654,
+      "sha256": "4f024d8ecb4f5eec16368952a8e5dc687b4f626e9c9e9f62cc6b5437928c5116",
+      "baseline_sha256": "4f024d8ecb4f5eec16368952a8e5dc687b4f626e9c9e9f62cc6b5437928c5116",
+      "matches_baseline": true
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+      "bytes": 139896,
+      "sha256": "2c94ef9b582147923f27ef6e1da257a22090ba715cbf47ae1049ff6cad31d3a7",
+      "baseline_sha256": "2c94ef9b582147923f27ef6e1da257a22090ba715cbf47ae1049ff6cad31d3a7",
+      "matches_baseline": true
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/CyxiaOS/ports/chromium/native/native_owner.cc",
+      "repository_path": "ports/chromium/native/native_owner.cc",
+      "bytes": 14219,
+      "sha256": "1ec1e89cfa408a3697f77142872956e1d7a4762df0ea02739f11330a5042f3b9",
+      "baseline_sha256": "1ec1e89cfa408a3697f77142872956e1d7a4762df0ea02739f11330a5042f3b9",
+      "matches_baseline": true
+    }
+  ],
+  "fixed_sdk_inputs": [
+    {
+      "path": "/workspace/scratch/647a7e52cf85/sdk_dynamic_inputs/runtime/rootfs/lib/ld-linux-aarch64.so.1",
+      "bytes": 201344,
+      "sha256": "8839358cf3489b3399256c8ad6daff5147e61023cc3dd584966dfb3eb1928035"
+    },
+    {
+      "path": "/workspace/scratch/647a7e52cf85/sdk_dynamic_inputs/runtime/rootfs/lib/aarch64-linux-gnu/libc.so.6",
+      "bytes": 1716616,
+      "sha256": "8ca3645e66bacafe8f1f0d3a1919ec2b1f3931ec99015beec432a88ec5a4704e"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/runtime_evidence/ci-9e0824d4/artifact/trial/c-probe/sdk-probe",
+      "bytes": 8048,
+      "sha256": "cdb3b6f21e317442123d17e383442db5321f40181d67cf718f4432682ed98c56"
+    }
+  ],
+  "notes": [
+    "The first-fault raw capture predates the proposed protect_owned begin/advance split.",
+    "No guest, compiler, or test was run for this read-only review.",
+    "Other agents own repository changes; this reviewer wrote only the named evidence directory.",
+    "The implementation owner applied the reviewed protect_owned boundary while this read-only review was running; current and baseline source hashes are separately retained."
+  ],
+  "source_review_delta": {
+    "only_expected_candidate_diff": true,
+    "reviewer_modified_production_source": false,
+    "changed_repository_paths": [
+      "kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs"
+    ],
+    "unchanged_reviewed_source_files": 11,
+    "diff_sha256": "649708a3a5290d2115875aea57227f62ce5a3cc79149f43ef1b18d343c0f9cba",
+    "diff": "diff --git a/kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs b/kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs\nindex 4aa7e924..58b742b5 100644\n--- a/kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs\n+++ b/kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs\n@@ -54,7 +54,10 @@ impl Vm<'_> {\n             return Err(error);\n         }\n         if self.header.pending_protect.is_some() {\n-            self.advance_protect()\n+            // The accepted batch owns its original receipt, fence and pins.\n+            // Return with the leaves broken; ACK, revalidation and settlement\n+            // consume the next paid continuation instead of this preflight turn.\n+            Err(Errno::Again)\n         } else {\n             Ok(())\n         }\n"
+  }
+}

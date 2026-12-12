@@ -114,6 +114,10 @@ CASES = r'''
             let call = linux_vm::Call::Mprotect { address, length: pages as u64 * PAGE as u64,
                 protection: Protection::Read };
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            // Acceptance breaks the first batch; its ACK and settlement need
+            // the next paid turn before injecting the later-batch refusal.
+            assert!(!v.pending_protect.unwrap().batch_complete);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
             assert!(v.pending_protect.unwrap().batch_complete);
             EFFECTS.with(|e| e.borrow_mut().metadata_error = Some(Errno::NoMemory));
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::NoMemory));
@@ -193,6 +197,12 @@ CASES = r'''
             assert_eq!(v.tables.read_leaf(0).unwrap(), original);
             let stop = v.execution_stop.unwrap();
             parallel_peer_return(&mut v);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.execution_stop, Some(stop));
+            assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
+            // A completed execution stop does not ACK the new BBM batch.
+            // The next paid turn services CPU2 while CPU0 still owes its TLB ACK.
+            assert_eq!(v.execution.pending_mask(), (1 << 0) | (1 << 2));
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
             assert_eq!(v.execution_stop, Some(stop));
             assert_eq!(v.tables.read_leaf(0).unwrap(), 0);

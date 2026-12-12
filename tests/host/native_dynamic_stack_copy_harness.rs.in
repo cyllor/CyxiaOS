@@ -1,0 +1,291 @@
+#![allow(dead_code, unused_imports)]
+use std::cell::{Cell, RefCell};
+use std::mem::MaybeUninit;
+use std::ptr::{addr_of, addr_of_mut};
+const PAGE: usize = 4096;
+const PAGE_SIZE: u64 = PAGE as u64;
+const IMAGE_BYTES: usize = PAGE;
+const ROLE_STACK_BYTES: usize = 2 * PAGE;
+const IMAGE: u64 = 0x4000_0000;
+const STACK: u64 = 0x4020_0000;
+const DYNAMIC: u64 = 0x8000_0000;
+// ACTUAL_IDENTITY
+mod svc { // ACTUAL_ERROR
+}
+mod rpc { // ACTUAL_ERRNO
+}
+use svc::Error as SvcError;
+use rpc::Error as Errno;
+type Error = SvcError;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)] struct FrameOwner { slot: u32, generation: u64 }
+// ACTUAL_BINDING
+// ACTUAL_SPAN
+// ACTUAL_MANAGED
+// ACTUAL_RUNTIME_ERROR
+#[derive(Clone, Copy, Debug, Eq, PartialEq)] struct PhysAddr(u64);
+fn pa(pointer: *const u8) -> PhysAddr { PhysAddr(pointer as usize as u64) }
+mod mmu { use super::PhysAddr; // ACTUAL_MMU
+}
+#[repr(C, align(4096))] struct Page([u64; 512]);
+#[repr(C, align(4096))]
+struct Backing {
+    root: Page, image_middle: Page, image_leaf: Page,
+    stack_middle: Page, stack_leaf: Page,
+    image: [u8; IMAGE_BYTES], stack: [u8; ROLE_STACK_BYTES],
+}
+#[derive(Clone, Copy)] struct Layout { image: u64, stack_top: u64 }
+#[derive(Clone, Copy)] struct RootProvenance(u64);
+impl RootProvenance { fn address(self) -> u64 { self.0 } }
+mod cyxia_kernel_core { pub mod frame_meta_v0199 { pub type Handle = u64; } }
+// ACTUAL_SPACE
+// ACTUAL_COPY
+thread_local! {
+    static CANONICAL: Cell<Option<OwnerBinding>> = const { Cell::new(None) };
+    static SELECTED: Cell<Option<OwnerBinding>> = const { Cell::new(None) };
+    static REGISTRATION_BUSY: Cell<bool> = const { Cell::new(false) };
+    static COPY_COUNT: Cell<usize> = const { Cell::new(0) };
+    static SCOPE_COUNT: Cell<usize> = const { Cell::new(0) };
+    static OBSERVED: Cell<u64> = const { Cell::new(0) };
+}
+mod owner_context {
+    use super::*;
+    // Publication, actual CPU activation and metadata lock are host seams.
+    // Binding's actor/root/ASID comparison below is the production function.
+    // ACTUAL_REGISTRATION
+    pub fn staging() -> bool { false }
+    fn registered_binding(actor: Identity) -> Result<Option<OwnerBinding>, SvcError> {
+        Ok(CANONICAL.get().filter(|b| b.subject() == actor))
+    }
+    fn authorize(actor: Identity) -> Result<(OwnerBinding, usize, u64), SvcError> {
+        SELECTED.get().filter(|b| b.subject() == actor)
+            .map(|b| (b, 2, actor.generation)).ok_or(SvcError::Unauthorized)
+    }
+    // ACTUAL_OWNER_BINDING_GATE
+    pub fn with_registration<T>(token: Registration, access: impl FnOnce() -> T) -> Result<T, SvcError> {
+        if REGISTRATION_BUSY.get() { return Err(SvcError::Busy); }
+        if CANONICAL.get() != Some(token.binding) || token.epoch != token.binding.subject().generation {
+            return Err(SvcError::Stale);
+        }
+        SCOPE_COUNT.set(SCOPE_COUNT.get() + 1);
+        struct Restore(Option<OwnerBinding>);
+        impl Drop for Restore { fn drop(&mut self) { SELECTED.set(self.0); } }
+        let _restore = Restore(SELECTED.replace(Some(token.binding)));
+        Ok(access())
+    }
+}
+mod copy_window {
+    use super::*;
+    // Host backing copy replaces the architectural temporary mapping and
+    // FrameMeta pin. Assert the selected registration survives every fragment.
+    pub unsafe fn copy_out_and_check(physical: u64, actor: Identity, asid: u8, bytes: &[u8]) -> Result<bool, SvcError> {
+        let b = SELECTED.get().ok_or(SvcError::Unauthorized)?;
+        if b != CANONICAL.get().unwrap() || b.subject() != actor || b.asid() != u16::from(asid) {
+            return Err(SvcError::Unauthorized);
+        }
+        COPY_COUNT.set(COPY_COUNT.get() + 1);
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), physical as *mut u8, bytes.len()); }
+        Ok(unsafe { std::slice::from_raw_parts(physical as *const u8, bytes.len()) } == bytes)
+    }
+}
+mod vm {
+    use super::*;
+    const ADDRESS_SPACES: usize = 1;
+    const REGION_SLOTS: usize = 1;
+    // ACTUAL_KEY
+    impl AddressSpaceKey {
+        fn slot(self) -> usize { self.slot as usize }
+        fn scope(self) -> Result<(), Errno> { Ok(()) }
+    }
+    #[derive(Clone, Copy)] pub struct Region { base: u64, end: u64 }
+    impl Region {
+        fn end(self) -> u64 { self.end }
+        fn contains(self, address: u64) -> bool { (self.base..self.end).contains(&address) }
+        fn owns(self, _: u64) -> bool { false }
+        fn start(self) -> u64 { 0 }
+    }
+    #[derive(Clone, Copy)] struct Frame { address: u64, handle: u64 }
+    #[derive(Clone, Copy)] struct Mapping { frame: Frame }
+    struct PageState { mapping: Option<Mapping> }
+    struct Pages;
+    impl Pages {
+        fn scoped_reserving(&mut self, _: (), _: ()) -> Result<(), SvcError> { Ok(()) }
+        fn get(&self, _: usize, _: u64) -> Option<&PageState> { None }
+    }
+    struct RegionRow { owner: Option<AddressSpaceKey>, region: Option<Region> }
+    struct Regions { rows: [RegionRow; 1] }
+    impl Regions { fn view(&mut self, _: AddressSpaceKey, _: usize) {} }
+    struct Rows { rows: [u8; 1] }
+    struct ReceiptView<'a> { rows: &'a mut [u8; 1], key: AddressSpaceKey, limit: usize }
+    type JitReceiptView<'a> = ReceiptView<'a>;
+    #[derive(Clone, Copy)] struct Capacity;
+    struct Limits { region_slots: u8, receipt_slots: u8 }
+    impl Capacity { fn profile(self) -> Limits { Limits { region_slots: 1, receipt_slots: 1 } } }
+    pub struct State {
+        pub space: Space, pub registration: Option<owner_context::Registration>,
+        pub owner_binding: OwnerBinding, pub base: u64, pub region: Region,
+    }
+    struct StoredTables;
+    impl StoredTables {
+        fn read_shared(&self, _: &(), _: AddressSpaceKey, _: Space, _: u64) -> Result<u64, SvcError> { Err(SvcError::Invalid) }
+    }
+    struct VmHeader { state: State, tables: StoredTables }
+    mod tables {
+        use super::*;
+        pub struct Tables;
+        impl Tables { pub fn view(_: &mut StoredTables, _: &mut (), _: AddressSpaceKey, _: ()) -> Self { Self } }
+    }
+    pub struct Vm<'a> {
+        header: &'a mut State, tables: tables::Tables, table_budget: &'a mut (), budget: &'a (),
+        budget_subject: Identity, capacity: Capacity, other_usage: (), other_completion_debt: (),
+        states: (), regions: (), receipts: ReceiptView<'a>, jit_receipts: JitReceiptView<'a>,
+    }
+    impl Vm<'_> {
+        pub fn contains(&self, address: u64) -> bool { self.header.region.contains(address) }
+        pub fn fragment(&self, _: Space, _: u64, _: usize, _: bool) -> Result<Fragment, Errno> { Err(Errno::Fault) }
+    }
+    pub struct VmPool {
+        headers: [MaybeUninit<VmHeader>; 1], keys: [Option<AddressSpaceKey>; 1], initialized: [bool; 1],
+        root: AddressSpaceKey, nodes: (), pages: Pages, regions: Regions, receipts: Rows,
+        jit_receipts: Rows, jit_limit: usize, table_budget: (), budget: (),
+        budget_subject: Identity, capacity: Capacity,
+    }
+    impl VmPool {
+        // ACTUAL_POOL
+        fn stored_usage(&self, _: Option<AddressSpaceKey>) -> Result<(), Errno> { Ok(()) }
+        fn completion_debt(&self, _: Option<AddressSpaceKey>) -> Result<(), Errno> { Ok(()) }
+        fn withheld_pages(&self, _: AddressSpaceKey) -> Result<(), Errno> { Ok(()) }
+        fn table_promises(&self) -> Result<(), Errno> { Ok(()) }
+        pub fn state(&mut self) -> &mut State { &mut unsafe { self.headers[0].assume_init_mut() }.state }
+        pub fn fixture(space: Space, binding: OwnerBinding) -> Self {
+            let key = AddressSpaceKey { slot: 0, generation: 1 };
+            Self {
+                headers: [MaybeUninit::new(VmHeader { state: State {
+                    space, registration: Some(owner_context::Registration { slot: 0, binding, epoch: space.actor.generation }),
+                    owner_binding: binding, base: DYNAMIC, region: Region { base: DYNAMIC, end: DYNAMIC + PAGE as u64 },
+                }, tables: StoredTables })],
+                keys: [Some(key)], initialized: [true], root: key, nodes: (), pages: Pages,
+                regions: Regions { rows: [RegionRow { owner: None, region: None }] },
+                receipts: Rows { rows: [0] }, jit_receipts: Rows { rows: [0] }, jit_limit: 1,
+                table_budget: (), budget: (), budget_subject: space.actor, capacity: Capacity,
+            }
+        }
+    }
+    pub fn pinned<T>(fragment: Fragment, copy: impl FnOnce(u64) -> Result<T, SvcError>) -> Result<T, Errno> {
+        assert!(fragment.managed.is_none(), "only fixed-root stack is exercised");
+        managed(copy(fragment.physical))
+    }
+}
+mod user {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct Context { pub pc: u64, pub sp: u64, pub tpidr_el0: u64 }
+    impl Context { pub fn empty() -> Self { Self { pc: 0, sp: 0, tpidr_el0: 0 } } }
+}
+struct Dynamic { stage: u8, stack: [u8; 2 * PAGE], entropy: [u8; 16], plans: [Option<()>; 2] }
+struct Group { owner: Space, vm: vm::VmPool, dynamic: Dynamic }
+struct Entry { pc: u64, sp: u64, tpidr_el0: u64 }
+// Builder's ELF/auxv semantics have separate tests. The seam gives this copy
+// test an exact, nonzero two-page payload and a distinguishable entry context.
+fn build_initial_stack(out: &mut [u8; 2 * PAGE], base: u64, _: &(), _: &(), entropy: &[u8; 16]) -> Result<Entry, ()> {
+    for (i, b) in out.iter_mut().enumerate() { *b = (i % 251 + 1) as u8; }
+    out[..16].copy_from_slice(entropy);
+    Ok(Entry { pc: 0x8888, sp: base + 0x800, tpidr_el0: 0x9999 })
+}
+fn observe(at: usize, value: u64) { assert_eq!(at, 2); OBSERVED.set(value); }
+impl Group {
+    fn stage6(&mut self, context: &mut user::Context) -> Result<bool, i64> {
+        let space = self.owner;
+        match self.dynamic.stage {
+            // ACTUAL_STAGE
+            _ => return Err(-22),
+        }
+        #[allow(unreachable_code)] Ok(false)
+    }
+}
+#[cfg(test)] mod tests {
+    use super::*;
+    fn fixture() -> (Box<Backing>, Group, user::Context) {
+        let mut backing = Box::new(Backing { root: Page([0; 512]), image_middle: Page([0; 512]),
+            image_leaf: Page([0; 512]), stack_middle: Page([0; 512]), stack_leaf: Page([0; 512]),
+            image: [0x55; IMAGE_BYTES], stack: [0; ROLE_STACK_BYTES] });
+        let b = &mut *backing;
+        b.root.0[(IMAGE >> 30 & 511) as usize] = pa(addr_of!(b.image_middle).cast()).0 | 3;
+        b.image_middle.0[(IMAGE >> 21 & 511) as usize] = pa(addr_of!(b.image_leaf).cast()).0 | 3;
+        b.image_leaf.0[(IMAGE >> 12 & 511) as usize] = mmu::encode_user_leaf(pa(b.image.as_ptr()), false, true).unwrap();
+        // Put stack in a different 1 GiB window so both actual leaf ancestors
+        // can be checked independently by Space::leaf in this small fixture.
+        let stack = STACK + (1 << 30);
+        b.root.0[(stack >> 30 & 511) as usize] = pa(addr_of!(b.stack_middle).cast()).0 | 3;
+        b.stack_middle.0[(stack >> 21 & 511) as usize] = pa(addr_of!(b.stack_leaf).cast()).0 | 3;
+        for i in 0..2 {
+            b.stack_leaf.0[((stack >> 12) as usize + i) & 511] = mmu::encode_user_leaf(pa(b.stack.as_ptr().wrapping_add(i * PAGE)), true, false).unwrap();
+        }
+        let actor = Identity { id: 0x101, generation: 7 };
+        let root = pa(addr_of!(b.root).cast()).0;
+        let space = Space { actor, backing: b, layout: Layout { image: IMAGE, stack_top: stack + ROLE_STACK_BYTES as u64 },
+            asid: 9, tables: Some(RootProvenance(root)) };
+        let binding = OwnerBinding::new(actor, FrameOwner { slot: 4, generation: 7 }, root, 9, 1).unwrap();
+        CANONICAL.set(Some(binding)); SELECTED.set(None); REGISTRATION_BUSY.set(false);
+        COPY_COUNT.set(0); SCOPE_COUNT.set(0); OBSERVED.set(0);
+        let group = Group { owner: space, vm: vm::VmPool::fixture(space, binding),
+            dynamic: Dynamic { stage: 6, stack: [0; 2 * PAGE], entropy: [0xa5; 16], plans: [Some(()); 2] } };
+        (backing, group, user::Context { pc: 1, sp: 2, tpidr_el0: 3 })
+    }
+    fn fixed_stack(group: &Group) -> u64 { group.owner.layout.stack_top - ROLE_STACK_BYTES as u64 }
+    #[test] fn fixed_stack_stage6_copies_both_pages_and_publishes_only_after_copy() {
+        let (backing, mut group, mut context) = fixture();
+        let result = group.stage6(&mut context);
+        if result.is_err() { assert_eq!(COPY_COUNT.get(), 0); }
+        assert_eq!(result, Ok(true));
+        assert_eq!(COPY_COUNT.get(), 2); assert_eq!(SCOPE_COUNT.get(), 1); assert_eq!(SELECTED.get(), None);
+        assert_eq!(&backing.stack[..16], &[0xa5; 16]);
+        for (i, &b) in backing.stack.iter().enumerate().skip(16) { assert_eq!(b, (i % 251 + 1) as u8); }
+        assert!(group.dynamic.stack.iter().all(|&b| b == 0)); assert_eq!(group.dynamic.entropy, [0; 16]);
+        assert_eq!(group.dynamic.stage, 7); assert_eq!(OBSERVED.get(), 2);
+        assert_eq!((context.pc, context.sp, context.tpidr_el0), (0x8888, fixed_stack(&group) + 0x800, 0x9999));
+    }
+    #[test] fn busy_registration_preserves_stage_input_and_context_without_writing() {
+        let (backing, mut group, mut context) = fixture(); let original = context;
+        REGISTRATION_BUSY.set(true);
+        for _ in 0..2 {
+            assert_eq!(group.stage6(&mut context), Err(-11)); assert_eq!(context, original);
+            assert_eq!(group.dynamic.stage, 6); assert_eq!(group.dynamic.entropy, [0xa5; 16]);
+            assert!(group.dynamic.stack.iter().any(|&b| b != 0)); assert_eq!(COPY_COUNT.get(), 0);
+            assert_eq!(SCOPE_COUNT.get(), 0); assert_eq!(OBSERVED.get(), 0); assert_eq!(SELECTED.get(), None);
+            assert!(backing.stack.iter().all(|&b| b == 0));
+        }
+        REGISTRATION_BUSY.set(false); assert_eq!(group.stage6(&mut context), Ok(true));
+    }
+    #[test] fn fixed_guard_outside_span_and_readonly_image_are_rejected_without_copy() {
+        let (backing, mut group, _) = fixture(); let space = group.owner;
+        let stack = fixed_stack(&group);
+        for address in [stack - PAGE as u64, space.layout.stack_top, IMAGE, u64::MAX] {
+            assert_eq!(group.vm.with_space(group.vm.root_key(), |vm| copy_out(space, Some(vm), address, &[1])), Err(Errno::Fault));
+            assert_eq!(COPY_COUNT.get(), 0); assert_eq!(SELECTED.get(), None);
+        }
+        assert!(backing.stack.iter().all(|&b| b == 0)); assert!(backing.image.iter().all(|&b| b == 0x55));
+    }
+    #[test] fn readonly_stack_leaf_and_bad_ancestor_refuse_before_any_write() {
+        for bad_ancestor in [false, true] {
+            let (mut backing, mut group, mut context) = fixture(); let original = context;
+            let stack = fixed_stack(&group);
+            if bad_ancestor { backing.root.0[(stack >> 30 & 511) as usize] = 0; }
+            else { backing.stack_leaf.0[(stack >> 12 & 511) as usize] = mmu::encode_user_leaf(pa(backing.stack.as_ptr()), false, false).unwrap(); }
+            assert_eq!(group.stage6(&mut context), Err(-14)); assert_eq!(COPY_COUNT.get(), 0);
+            assert_eq!(group.dynamic.stage, 6); assert_eq!(context, original); assert_eq!(SELECTED.get(), None);
+            assert!(backing.stack.iter().all(|&b| b == 0));
+        }
+    }
+    #[test] fn canonical_pool_actor_root_and_asid_must_match_registration() {
+        // Corrupt each canonical metadata join, not an invented user-mintable
+        // token. The actual pool invoke and owner_context::binding must reject.
+        for field in 0..4 {
+            let (backing, mut group, mut context) = fixture(); let original = context;
+            let stored = &mut group.vm.state().space;
+            match field { 0 => stored.actor.id += 1, 1 => stored.actor.generation += 1,
+                2 => stored.tables = Some(RootProvenance(stored.root() + PAGE as u64)), _ => stored.asid += 1 }
+            assert!(matches!(group.stage6(&mut context), Err(-13 | -116)));
+            assert_eq!(COPY_COUNT.get(), 0); assert_eq!(context, original); assert_eq!(group.dynamic.stage, 6);
+            assert_eq!(SELECTED.get(), None); assert!(backing.stack.iter().all(|&b| b == 0));
+        }
+    }
+}

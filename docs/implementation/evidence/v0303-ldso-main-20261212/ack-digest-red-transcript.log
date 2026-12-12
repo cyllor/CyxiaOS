@@ -1,0 +1,21 @@
+Recorded tool stdout/stderr from the pre-change cost counterexample. No rerun.
+Command: tests.host.test_file_execution_lease.execute(..., selected=("executable_reads_skip_digest_but_preserve_duplicate_ack_guard",))
+Source: baseline 1d5e97d1 execution_lease.rs with the new real-sha2 counting harness.
+
+running 1 test
+test production::owner::client::executable_reads_skip_digest_but_preserve_duplicate_ack_guard ... FAILED
+
+failures:
+
+failures:
+    production::owner::client::executable_reads_skip_digest_but_preserve_duplicate_ack_guard
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+
+thread 'production::owner::client::executable_reads_skip_digest_but_preserve_duplicate_ack_guard' (162) panicked at /tmp/cyx-eager-digest-baseline-vruut475/harness.rs:316:9:
+assertion `left == right` failed: Executable READ calculated an unused chunk digest
+  left: 16
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+EXPECTED BASELINE FAILURE: 16 redundant digests for 16 Executable READs

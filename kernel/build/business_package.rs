@@ -6,6 +6,7 @@ const MAX_ELF_BYTES: usize = 128 * 1024;
 pub(super) fn build(default_catalog: bool) {
     let linux_process = env::var_os("CARGO_FEATURE_V0303_LINUX_PROCESS_TRIAL").is_some();
     let native_owner = env::var_os("CARGO_FEATURE_V0303_NATIVE_OWNER_TRIAL").is_some();
+    let dynamic_runtime = env::var_os("CARGO_FEATURE_V0303_DYNAMIC_RUNTIME_TRIAL").is_some();
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_package)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_task_services)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_owner_package)");
@@ -94,6 +95,27 @@ pub(super) fn build(default_catalog: bool) {
         (Ok(true), Ok(true)) if owner_inputs == file_owner.len() => true,
         _ => panic!("file client manifest and signature require the signed file-owner package"),
     };
+    let dynamic_inputs = [
+        ("dynamic-sdk-manifest.bin", 608, 608),
+        ("dynamic-sdk-manifest.sig", 64, 64),
+    ];
+    let dynamic_count = dynamic_inputs
+        .iter()
+        .filter(|(name, _, _)| {
+            input
+                .join(name)
+                .try_exists()
+                .expect("dynamic runtime input metadata")
+        })
+        .count();
+    assert!(
+        (dynamic_runtime
+            && native_owner
+            && has_file_client
+            && dynamic_count == dynamic_inputs.len())
+            || (!dynamic_runtime && dynamic_count == 0),
+        "Dynamic SDK assets require the explicit trial, signed FILE owner/client and complete manifest/signature pair"
+    );
     // Watch the directory when the optional pair is absent so adding both
     // deployment assets causes Cargo to rebuild the immutable inventory.
     println!("cargo:rerun-if-changed={}", input.display());
@@ -129,6 +151,11 @@ pub(super) fn build(default_catalog: bool) {
     }
     if native_owner {
         for (name, min, max) in native_owner_inputs {
+            fs::write(out.join(name), load(input, name, min, max)).expect(name);
+        }
+    }
+    if dynamic_runtime {
+        for (name, min, max) in dynamic_inputs {
             fs::write(out.join(name), load(input, name, min, max)).expect(name);
         }
     }

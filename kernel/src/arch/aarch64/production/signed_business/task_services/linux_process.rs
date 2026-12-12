@@ -165,8 +165,8 @@ impl Process {
         space: Space,
         captured_root: u64,
         context: &mut user::Context,
-        vm: &mut vm::Vm,
-        deadline_ns: u64,
+        _vm: &mut vm::Vm,
+        _deadline_ns: u64,
     ) -> RunState {
         // A later call cannot overwrite an in-flight key, arguments or context.
         if self.pending() {
@@ -201,33 +201,19 @@ impl Process {
                     self.close();
                     return RunState::Exited;
                 };
-                let result = vm.linux_vm(space, deadline_ns, request_id, call);
-                observe_vm(1, &result);
-                match result {
-                    Ok(vm::linux::Outcome::Complete(value)) => {
-                        context.regs[0] = value;
-                        RunState::Runnable
-                    }
-                    Ok(vm::linux::Outcome::Refused(error)) => {
-                        context.regs[0] = error as i64 as u64;
-                        RunState::Runnable
-                    }
-                    result @ (Ok(vm::linux::Outcome::Pending) | Err(LinuxError::Again)) => {
-                        self.pending = Some(PendingCall {
-                            binding: current,
-                            root_asid: captured_root,
-                            request_id,
-                            call,
-                            accepted: matches!(result, Ok(vm::linux::Outcome::Pending)),
-                            context: core::mem::replace(context, user::Context::empty()),
-                        });
-                        RunState::Blocked
-                    }
-                    Err(error) => {
-                        context.regs[0] = error as i64 as u64;
-                        RunState::Runnable
-                    }
-                }
+                // The captured EL0 return already spent this dispatch's entry
+                // and execution time. Keep the exact stopped call for a fresh
+                // paid turn instead of starting VM preflight in its exit margin.
+                // Capture alone admits no VM effects and owns no native receipt.
+                self.pending = Some(PendingCall {
+                    binding: current,
+                    root_asid: captured_root,
+                    request_id,
+                    call,
+                    accepted: false,
+                    context: core::mem::replace(context, user::Context::empty()),
+                });
+                RunState::Blocked
             }
             // A Linux registration can never fall back to a native dispatcher.
             _ => {

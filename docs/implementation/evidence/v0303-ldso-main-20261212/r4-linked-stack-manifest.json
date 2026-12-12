@@ -1,0 +1,47 @@
+{
+  "kind": "read-only-r4-local-stack-review",
+  "elf": "/workspace/scratch/a31a9061ea46/evidence/native-vm-preflight-r4/kernel.elf",
+  "elf_sha256": "fcbb8617e55dfe7264a54e371ed758fec7002f7001b754d08c917af05cec4f07",
+  "source_head": "67e12acc6e904df999d948a480bafae4c2930f90",
+  "source_tree": "cf18df0b43812c7c9558fe82c1561fa5a24efbe4",
+  "compilation_performed": false,
+  "guest_executed_for_this_review": false,
+  "production_source_modified": false,
+  "artifacts": [
+    {
+      "file": "r4-stack-review.md",
+      "bytes": 12041,
+      "sha256": "30a09b14210b08788626534afbb88d84776027d331b0d7cf7da410e2a46f23db"
+    },
+    {
+      "file": "r4-stack-analysis.json",
+      "bytes": 28564,
+      "sha256": "9dc3b886abefa4181ad041ca125e6a5e944d9d374730078d916a51c717e1d436"
+    },
+    {
+      "file": "r4-stack-disassembly.txt",
+      "bytes": 145398,
+      "sha256": "01f4a8480a63cf1c4375825e492ec8d4d3a2773c29f2967b49854c4ae978403d"
+    },
+    {
+      "file": "r4-buffer-callers.json",
+      "bytes": 68315,
+      "sha256": "9f3b8cac3a4d287f365c1c6cafe3f74fd0cb11c3c44329624a9bbfde960ad676"
+    },
+    {
+      "file": "r4-resume-linux-jump-tables.json",
+      "bytes": 2082,
+      "sha256": "b112407d74f33c4bbc456cb9d9fb3263e898abfa4f45691a37a80cbdae8a7a81"
+    },
+    {
+      "file": "r4-irq-instructions.txt",
+      "bytes": 2492,
+      "sha256": "f07e4032ed4f42ea0061c3d04168371264535749f25c37d2b7b9fa2a3b825d6a"
+    },
+    {
+      "file": "r4-all-daif-writes.json",
+      "bytes": 19619,
+      "sha256": "b5bd9288215ebaea054d6087c355744c85a5f97fde82b0287beb0076609b1e9b"
+    }
+  ]
+}
