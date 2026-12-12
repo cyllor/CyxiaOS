@@ -1,0 +1,266 @@
+name: Fork-VM archived-binary controlled replay (diagnostic)
+
+# One bounded diagnostic PR. Do not merge this expiring-artifact recipe as a
+# permanent gate. Historical source and new orchestration source are distinct.
+on:
+  pull_request:
+    branches: ['work/v0303-unified-integration']
+    paths: ['.github/workflows/v0303-fork-vm-controlled-replay.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  replay:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/v0303-r341-fork-vm-controlled-replay'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind actual orchestration tree
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/fork-vm-replay/inputs
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/fork-vm-replay/orchestration-source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/fork-vm-replay/run-identity.txt
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 366986d2e7ffd11e894ff211504341648a71ffd1
+          path: historical-fork
+          persist-credentials: false
+      - name: Obtain and authenticate the original public Actions archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = cyllor/CyxiaOS
+          cd artifacts/fork-vm-replay/inputs
+          for artifact in 16636740108 16638443584; do
+            curl --fail --silent --show-error --location --max-time 120 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" \
+              -o "$artifact.zip"
+          done
+          sha256sum -c <<'SUMS'
+          5b368b599f43d732d554f844d61cea351e37f1fc475bdfba29f341b774a519b9  16636740108.zip
+          badf5699b1d8c664b9fd9953c54402ad20077461582c2aef7d8640b5ffaeae7c  16638443584.zip
+          SUMS
+      - name: Obtain a common firmware tree and signed Ubuntu runtime dependencies
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/fork-vm-replay"
+          test "$(git -C historical-fork rev-parse HEAD)" = 366986d2e7ffd11e894ff211504341648a71ffd1
+          test "$(git -C historical-fork rev-parse 'HEAD^{tree}')" = c324695cec14337f26af0cc2be700f22b53f656f
+          git -C historical-fork rev-parse HEAD HEAD^{tree} > "$out/historical-source.txt"
+          apt_sources="$RUNNER_TEMP/fork-replay-ubuntu.sources"
+          apt_lists="$RUNNER_TEMP/fork-replay-apt-lists"
+          mkdir -p "$apt_lists/partial"
+          test -s /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          cat > "$apt_sources" <<'SOURCES'
+          Types: deb
+          URIs: https://archive.ubuntu.com/ubuntu
+          Suites: noble noble-updates noble-backports
+          Components: main universe
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: https://security.ubuntu.com/ubuntu
+          Suites: noble-security
+          Components: main universe
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          SOURCES
+          opts=(-o "Dir::Etc::sourcelist=$apt_sources" \
+                -o 'Dir::Etc::sourceparts=-' -o "Dir::State::lists=$apt_lists" \
+                -o 'Acquire::AllowInsecureRepositories=false')
+          sudo apt-get "${opts[@]}" update -qq
+          sudo apt-get "${opts[@]}" install -y --no-install-recommends \
+            libglib2.0-dev libpixman-1-dev libfdt-dev openssl
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$RUNNER_TEMP/fork-firmware"
+          test "$(git -C "$RUNNER_TEMP/fork-firmware" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          (uname -a; cat /etc/os-release; lscpu; dpkg-query -W) > "$out/runner.txt"
+      - name: Execute all four archived-binary replays with identical seed and unchanged judge
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import gzip, hashlib, json, os, re, shutil, signal, subprocess, sys, time, zipfile
+          from pathlib import Path
+
+          root = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+          out = root / "artifacts/fork-vm-replay"
+          hist = root / "historical-fork"
+          scratch = Path(os.environ["RUNNER_TEMP"]) / "fork-replay-inputs"
+          scratch.mkdir()
+          firmware = Path(os.environ["RUNNER_TEMP"]) / "fork-firmware/pc-bios"
+          archive_a = out / "inputs/16636740108.zip"
+          archive_b = out / "inputs/16638443584.zip"
+          expected = {
+              "A": "28c796548ac61bb4a350097716217b7f49d24f8741410be6c2055279aefb0e34",
+              "B": "32d8368c6ec2ff7ec4dcfb9fd5de6110faa2b6575731d3d826719a29428276ba",
+          }
+          kernel_sha = "e594cc23793676938ccb40ad68ed3f0b50d3755b8b8780cfb65419a9dc10ef00"
+          seed_sha = "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876"
+
+          def digest(path):
+              with path.open("rb") as f:
+                  return hashlib.file_digest(f, "sha256").hexdigest()
+
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+
+          def write_json(path, data):
+              path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+          def extract(z, name, dest):
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              with z.open(name) as src, dest.open("xb") as dst:
+                  shutil.copyfileobj(src, dst, 1024 * 1024)
+
+          fixture = scratch / "fixture"
+          kernel = scratch / "kernel.elf"
+          binaries = {}
+          source_count = 0
+          with zipfile.ZipFile(archive_a) as a, zipfile.ZipFile(archive_b) as b:
+              for z in (a, b):
+                  require(len(z.namelist()) == len(set(z.namelist())), "duplicate archive names")
+                  require(z.testzip() is None, "archive CRC failure")
+              for name, z in (("A", a), ("B", b)):
+                  summary = json.loads(z.read("trial/summary.json"))
+                  require(summary["case"] == "runtime-fork-vm", "wrong historical case")
+                  require(summary["source_commit"] == {"A": "c9b3ba02e1f370df2288e6567a00ac9ba94fc6ff", "B": "366986d2e7ffd11e894ff211504341648a71ffd1"}[name], "historical commit mismatch")
+                  require(summary["status"] == {"A": "PASS", "B": "FAIL"}[name], "historical status mismatch")
+                  require(hashlib.sha256(z.read("trial/kernel.elf")).hexdigest() == kernel_sha, "historical kernel mismatch")
+                  p = scratch / ("qemu-" + name)
+                  extract(z, "tools/qemu-system-aarch64", p)
+                  require(digest(p) == expected[name], "actual QEMU bytes differ")
+                  p.chmod(0o700)
+                  binaries[name] = p
+              for name in ("trial/fixture/catalog/linux-process.elf", "trial/fixture/catalog/offline-config.bin",
+                           "tools/qemu-applied.patch", "tools/qemu-configure.log"):
+                  require(a.read(name) == b.read(name), "historical shared input mismatch: " + name)
+              manifest = json.loads(b.read("trial/source-inputs.json"))
+              for name, sha in manifest.items():
+                  p = (hist / name).resolve()
+                  require(p.is_relative_to(hist) and p.is_file() and digest(p) == sha, "historical source mismatch: " + name)
+                  source_count += 1
+              require(source_count > 3000, "incomplete historical input manifest")
+              extract(b, "trial/kernel.elf", kernel)
+              for item in b.infolist():
+                  if item.is_dir() or not item.filename.startswith("trial/fixture/"):
+                      continue
+                  rel = Path(item.filename).relative_to("trial/fixture")
+                  p = fixture / rel
+                  require(p.resolve().is_relative_to(fixture), "unsafe fixture path")
+                  extract(b, item.filename, p)
+          seed = fixture / "seed.raw"
+          with gzip.open(fixture / "seed.raw.gz", "rb") as src, seed.open("xb") as dst:
+              count = 0
+              while chunk := src.read(1024 * 1024):
+                  count += len(chunk)
+                  require(count <= 536870912, "seed exceeds exact bound")
+                  dst.write(chunk)
+          require(count == 536870912 and digest(seed) == seed_sha, "seed identity mismatch")
+
+          fw = {str(p.relative_to(firmware)): digest(p) for p in sorted(firmware.rglob("*")) if p.is_file()}
+          require(fw, "missing common firmware")
+          env = {k: v for k, v in os.environ.items()
+                 if not k.startswith(("CYXIA_", "CARGO_PROFILE_")) and k not in
+                 ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER")}
+          env.update(CYXIA_CONTROL_PLANE="off", CYXIA_PINNED_QEMU_FIRMWARE=str(firmware))
+          dependencies = {}
+          for name, binary in binaries.items():
+              ld = subprocess.check_output(["ldd", str(binary)], text=True, timeout=20, env=env)
+              (out / ("ldd-" + name + ".txt")).write_text(ld)
+              require("not found" not in ld, "QEMU dependency unavailable")
+              libs = {}
+              for path in re.findall(r"(?:=>\s+|^\s*)(/\S+)\s+\(", ld, re.M):
+                  p = Path(path).resolve()
+                  require(p.is_file(), "missing runtime library")
+                  libs[str(p)] = digest(p)
+              dependencies[name] = libs
+              version = subprocess.check_output([str(binary), "--version"], text=True, timeout=15, env=env)
+              require(version.splitlines()[0] == "QEMU emulator version 10.2.2 (v10.2.2-dirty)", "QEMU version differs")
+          identity = {"proof_class": "RUNTIME_QEMU_DIAGNOSTIC", "formal_verdict": False,
+                      "historical_source": "366986d2e7ffd11e894ff211504341648a71ffd1",
+                      "historical_tree": "c324695cec14337f26af0cc2be700f22b53f656f",
+                      "source_input_count": source_count, "kernel_sha256": kernel_sha,
+                      "seed_sha256": seed_sha, "qemu_sha256": expected, "firmware": fw,
+                      "runtime_dependencies": dependencies,
+                      "fixed_order": ["A", "B", "B", "A"], "guest_timeout_seconds": 60,
+                      "rng": "unmodified driver uses /dev/urandom; entropy not fixed",
+                      "limitations": ["new common runner; not identical to historical runners",
+                                      "host scheduling and RNG not controlled",
+                                      "diagnostic replay of historical kernel; not current-tree acceptance"]}
+          write_json(out / "input-identity.json", identity)
+          rows = []
+          for index, name in enumerate(identity["fixed_order"], 1):
+              binary = binaries[name]
+              capture = out / ("sample-%d-%s" % (index, name))
+              require(digest(seed) == seed_sha and digest(kernel) == kernel_sha and digest(binary) == expected[name],
+                      "input mutated before replay")
+              argv = [sys.executable, "-B", "tools/native_owner_native_ci.py", "guest",
+                      "--case", "runtime-fork-vm", "--qemu", str(binary), "--kernel", str(kernel),
+                      "--fixture", str(fixture), "--output", str(capture), "--timeout", "60", "--host-qmp-timing"]
+              row = {"sample": index, "binary": name, "argv": argv, "exit_code": None,
+                     "guest_execution": None, "status": "UNKNOWN", "host_load_before": Path("/proc/loadavg").read_text()}
+              start = time.monotonic()
+              with (out / ("sample-%d.stdout" % index)).open("wb") as log:
+                  proc = subprocess.Popen(argv, cwd=hist, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                          start_new_session=True)
+                  try:
+                      row["exit_code"] = proc.wait(timeout=120)
+                  except subprocess.TimeoutExpired:
+                      os.killpg(proc.pid, signal.SIGKILL)
+                      proc.wait()
+                      row["status"] = "OUTER_TIMEOUT"
+              row["host_elapsed_seconds"] = time.monotonic() - start
+              row["host_load_after"] = Path("/proc/loadavg").read_text()
+              receipt = capture / "run.json"
+              if receipt.is_file():
+                  try:
+                      report = json.loads(receipt.read_text())
+                      row["guest_execution"] = report.get("guest_execution")
+                      row["qemu_started"] = report.get("qemu_started")
+                      row["guest_result"] = report.get("status")
+                      row["error"] = report.get("error")
+                      row["qemu_exit"] = report.get("qemu_exit")
+                      row["receipt_sha256"] = digest(receipt)
+                      valid = report.get("kernel", {}).get("sha256") == kernel_sha and report.get("qemu", {}).get("sha256") == expected[name]
+                      if row["status"] != "OUTER_TIMEOUT":
+                          row["status"] = "PASS" if (valid and row["exit_code"] == 0 and row["guest_result"] == "PASS" and row["guest_execution"] is True and row["qemu_started"] is True and row["qemu_exit"] == 0) else ("FAIL" if valid and row["guest_execution"] is True else "EVIDENCE_INCOMPLETE")
+                  except (ValueError, OSError, TypeError) as exc:
+                      row["receipt_error"] = str(exc)
+              disk = capture / "disposable.raw"
+              if disk.is_file():
+                  row["final_disk_bytes"] = disk.stat().st_size
+                  row["final_disk_sha256"] = digest(disk)
+                  with disk.open("rb") as src, (capture / "disposable.raw.gz").open("xb") as dst:
+                      with gzip.GzipFile(filename="", fileobj=dst, mode="wb", compresslevel=1, mtime=0) as packed:
+                          shutil.copyfileobj(src, packed, 1024 * 1024)
+              row["inputs_unchanged"] = digest(seed) == seed_sha and digest(kernel) == kernel_sha and digest(binary) == expected[name]
+              rows.append(row)
+              write_json(out / "samples.json", rows)
+              print(json.dumps(row), flush=True)
+              require(row["inputs_unchanged"], "input mutated after replay")
+          # Preserve all samples, including failures. A diagnostic never grants
+          # a formal verdict and does not overwrite the historical results.
+          if len(rows) != 4 or not all(row["status"] == "PASS" for row in rows):
+              raise SystemExit("One or more diagnostic samples failed or lacked complete evidence")
+          PY
+      - name: Preserve all raw diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fork-vm-controlled-replay
+          path: |
+            artifacts/fork-vm-replay/
+            !artifacts/fork-vm-replay/**/*.raw
+          if-no-files-found: error
+          retention-days: 14
