@@ -140,6 +140,31 @@ fn first_fit_jumps_over_huge_extents_and_handles_no_space() {
 }
 
 #[test]
+fn aligned_fit_stays_inside_the_selected_process_class() {
+    let rows = [
+        VirtualReservation::<4>::new(0, 7).unwrap(),
+        VirtualReservation::<4>::new(8, 16)
+            .unwrap()
+            .removed(8..12)
+            .unwrap(),
+        VirtualReservation::<4>::new(32, 8).unwrap(),
+    ];
+    let fit = |range, count, alignment| {
+        first_fit_aligned_regions(40, range, count, alignment, rows.iter())
+    };
+    assert_eq!(fit(7..32, 4, 8), Ok(16));
+    assert_eq!(fit(7..32, 5, 8), Ok(24));
+    assert_eq!(fit(7..32, 9, 8), Err(Error::Exhausted));
+    assert_eq!(fit(7..32, 4, 3), Err(Error::Invalid));
+    assert_eq!(fit(7..41, 4, 8), Err(Error::Invalid));
+    assert_eq!(fit(32..32, 1, 1), Err(Error::Invalid));
+    assert_eq!(
+        first_fit_aligned_regions(u64::MAX, u64::MAX - 1..u64::MAX, 1, 4, rows.iter()),
+        Err(Error::Exhausted),
+    );
+}
+
+#[test]
 fn first_fit_reuses_live_holes_without_reusing_reservation_identity() {
     let first = VirtualReservation::<4>::new(0, 8)
         .unwrap()

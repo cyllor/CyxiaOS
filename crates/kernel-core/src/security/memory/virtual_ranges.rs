@@ -317,10 +317,27 @@ pub fn first_fit_regions<'a, const RUNS: usize>(
     needed_pages: u64,
     regions: impl Iterator<Item = &'a VirtualReservation<RUNS>> + Clone,
 ) -> Result<u64, Error> {
-    if window_pages == 0 || needed_pages == 0 {
+    first_fit_aligned_regions(window_pages, 0..window_pages, needed_pages, 1, regions)
+}
+
+/// Search only the active process class window. Offsets and alignment are
+/// in pages relative to an aligned aperture base. No page-wise scan is
+/// permitted: each unsuccessful iteration skips at least one live run.
+pub fn first_fit_aligned_regions<'a, const RUNS: usize>(
+    window_pages: u64,
+    allowed: Range<u64>,
+    needed_pages: u64,
+    alignment: u64,
+    regions: impl Iterator<Item = &'a VirtualReservation<RUNS>> + Clone,
+) -> Result<u64, Error> {
+    if allowed.start >= allowed.end
+        || allowed.end > window_pages
+        || needed_pages == 0
+        || !alignment.is_power_of_two()
+    {
         return Err(Error::Invalid);
     }
-    if needed_pages > window_pages {
+    if needed_pages > allowed.end - allowed.start {
         return Err(Error::Exhausted);
     }
     for region in regions.clone() {
@@ -328,11 +345,14 @@ pub fn first_fit_regions<'a, const RUNS: usize>(
             return Err(Error::Invalid);
         }
     }
-    let mut candidate = 0u64;
+    let mut candidate = allowed.start;
     loop {
+        candidate = candidate
+            .checked_next_multiple_of(alignment)
+            .ok_or(Error::Exhausted)?;
         let end = candidate
             .checked_add(needed_pages)
-            .filter(|&end| end <= window_pages)
+            .filter(|&end| end <= allowed.end)
             .ok_or(Error::Exhausted)?;
         let mut next = candidate;
         for region in regions.clone() {
