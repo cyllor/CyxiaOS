@@ -2,7 +2,7 @@
 
 日期：2026-12-12。实现起点：`c9c4dc82ea1c59527984c9a350dd67e6546ec6da`，分支 `work/v0303-content-shell-milestone-20261212`。本次新增实现尚未由该起点提交的既有 CI 覆盖。
 
-**当前状态：IMPLEMENTED_CANDIDATE；原生动态执行尚未通过。** 本地 R1、R2 实际启动原生内核，在 FILE 冷启动预算路径被保守关闭。R3 已越过启动，进入 dynamic phase 1，并完成 20 次真实 FILE owner READ/ACK、累计校验 5,120 B；随后 CPU2 D01 结算触发 `PANIC_STOP`。三轮均未进入 `ld.so` 或 C `main`。后续运行必须保留自己的构建和原始报告身份。本记录不会将宿主测试、成功构建或旧 native-owner 用例移作本用例的 Guest PASS。
+**当前状态：IMPLEMENTED_CANDIDATE；原生动态执行尚未通过。** 最新独立 CI `89c04827` 已完成三个真实 ELF 的内容校验、主程序及解释器 48 页装载，在 stage 6 初始栈复制时返回 EFAULT，随后实际回收全部 VM、FILE、FD 和 pending 责任；尚未进入 `ld.so` 或 C `main`。固定栈路由修复已有 AArch64 构建及定向 host 回归，待独立原生验证。此前本地 R1–R5 的启动或派发失败继续保留各自身份，不用后续结果覆盖。本记录不会将宿主测试、成功构建或旧 native-owner 用例移作本用例的 Guest PASS。
 
 目标是让固定的真实 AArch64 C ELF 经批准的原始 `ld.so` 加载真实 `libc.so.6`，进入 `main`，产生精确 stdout，以 0 退出，并完成 VM、FILE 和调度上下文退休。本用例仅覆盖这个有限闭包；不构成 `content_shell`、Chromium、V8 JIT、浏览器 B2/B3、生产 BrowserProfile 或独立 TLS 测试通过。C 源码声明了一个 `_Thread_local` 值，但没有独立的 TLS 初始化、隔离、多线程或动态模块断言。
 
@@ -208,4 +208,19 @@ cargo run --locked --offline -p cyxia-posix --example check_async_runtime \
 
 同一运行的 [native-build job 150445357213](https://github.com/cyllor/CyxiaOS/actions/runs/48916701632/job/150445357213) 完成各项 AArch64 编译后，在 WP-05 linked terminal checker 仍要求旧的 `STLR → MOV` 尾序列时失败。后续 checker 严格要求已经发布的 `STLR → DSB ISHST → SEV → MOV → terminal handoff` 顺序；普通与 software PAN 布局均新增缺 DSB、缺 SEV、交换 DSB/SEV 三类拒绝控制，不通过跳过指令来接受新 ELF。原 job 的失败身份保持不变；host checker 回归通过不代替下一提交的 linked ELF / Guest 检查。
 
+后续 `b05d626ba0ab33297e6bcd30ad9a40db84366de8` 的 [Foundation 运行 48917548542](https://github.com/cyllor/CyxiaOS/actions/runs/48917548542) 已通过原源码绑定步骤及完整 native-build / linked WP-05 检查；source-and-host 随后在 WP-02 拒绝过期的 B0 候选依赖摘要。此次仅重绑定 `profile_binding_candidates.json` 中涉及 `upstream.lock.json`、`sandbox_profiles.json`、`task_vm.rs` 的 19 个 `evidence_refs.sha256`，所有候选值、38 个键、9 个 CANDIDATE / 29 个 STILL_UNBOUND、NOT_RUN、冻结设计及历史重绑定记录保持不变。原 WP-02 的 44 项测试在旧摘要下重现失败，重绑定后连同既有负对照全部通过；b05 的原失败记录保留，新的来源一致性检查不提升任何运行验收状态。
+
 更新后的 checker 已另行检查本地真实 R4 ELF（SHA-256 `a1556baa90ec1e47a087b099d17f7a2d2fbcff54cedefdc479630c58ac2ee7b9`），其 linked vectors / stack gate 检查通过。该 ELF 的原生动态用例仍保留前述启动失败结果；静态 linked 检查没有改变它的 Guest 结论。
+
+
+### 独立 CI 首轮：已验证真实内容和装载，初始栈路径拒绝
+
+[89c04827 的独立动态 SDK 运行 48916701470](https://github.com/cyllor/CyxiaOS/actions/runs/48916701470) 已真实启动 Guest。实际报告为 phase 255、failure stage 6、errno -14、exit 126；`first_pc=0`，未进入 ld.so。三个原始 ELF 的 verified/read masks 均为 7，主程序和解释器的 mapped mask 为 3、已装 48 页。FILE issued/admitted/completed/client ACK 均为 8,223（完整对象校验 7,525 次加后续读取 698 次），退出后 FD、执行租约、VM、reservation 和 pending 五项余额全部为零。这是失败后的真实回收证据，不能作为成功执行证据。
+
+确定根因是 stage 6 使用 `copy_out_pool`：其 `VmPool::fragment` 只接受动态 VMA 区间，而初始栈位于已有固定根的 stack 区。修复改为在同一个 canonical `VmPool::with_space` 注册作用域中调用 `copy_out`，由 `Space::fragment` 检查固定栈的实际 span、祖先页表、物理页和 RW 权限。未扩大动态区间、权限或任何预算。实际生产分支与 walker 的 host 回归保留旧路径 RED（合法固定栈返回 EFAULT，零复制）；新路径五项通过，覆盖固定栈成功、Busy 保留、guard/越界/只读拒绝、错误页表及身份拒绝。原 AArch64 release 构建已通过。构建、host 路由及 CI 原始捕获的作用域分别保留；下一提交仍需真实 Guest 验证修复。
+
+本地 R5（kernel SHA-256 `3b3f745074e723f3fdcb8e48bd8da7aaf6a7c647bf447aaf870e2a3a0000bdd0`）已经运行修复候选，但在启动阶段出现 SECURE_DEGRADED，动态报告尚未初始化，故不能验证 stage 6 修复。本地未用重复运行、放宽预算或更换判据取得通过。
+
+首轮 CI 还暴露原流程耗时：动态失败时 finished_ns 为 111,123,011,168；CPU0 的 519 次 FILE runtime 窗口实际 CPU 总计 719,256,847 ns。每 100 ms 窗口仅完成一个冷页获取，单次平均约 1.386 ms CPU，形成明显空等。尚未执行的 libc 文件装载至少涉及 6,657 个 256 B 请求及约 415 个冷页。后续性能优化须保留同一 8 ms Recovery、2 ms Coordination、120 s 总期限、真实 FILE 回执和完整身份检查；本记录不把这个趋势推算当作尚未发生的超时。
+
+原始独立 CI 报告、UART/QMP 和身份清单保存于 `ci-89c04827-captures.tar.gz`，逐项摘要见 `ci-89c04827-index.json`；它们继续绑定原提交和失败结果。

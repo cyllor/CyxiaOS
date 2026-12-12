@@ -1447,7 +1447,13 @@ impl Group {
                     state.entropy[..16].try_into().unwrap(),
                 )
                 .map_err(|_| -8)?;
-                copy_out_pool(space, &self.vm, self.vm.root_key(), base, &state.stack)
+                // The initial stack belongs to the sealed fixed root, outside
+                // the dynamic VMA pool. Hold its canonical registration while
+                // Space::fragment checks the actual writable stack leaf.
+                self.vm
+                    .with_space(self.vm.root_key(), |vm| {
+                        copy_out(space, Some(vm), base, &state.stack)
+                    })
                     .map_err(native)?;
                 state.stack.fill(0);
                 state.entropy[..16].fill(0);
