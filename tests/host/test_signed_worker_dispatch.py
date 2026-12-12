@@ -16,6 +16,7 @@ from test_chromium_native_vm import ROOT, block, declaration
 
 BUSINESS = ROOT / "kernel/src/arch/aarch64/production/signed_business.rs"
 OBSERVER = BUSINESS.with_suffix("") / "worker_observation.rs"
+FILE_OBSERVER = BUSINESS.with_suffix("") / "file_worker_observation.rs"
 
 
 def source(historical=False):
@@ -43,6 +44,7 @@ def source(historical=False):
                        "|scheduler| {")
     # Inner module documentation precedes its unchanged production items.
     code += (HARNESS.replace("// ACTUAL_ROUTE", route).replace("// ACTUAL_OBSERVER", observer)
+             .replace("// ACTUAL_FILE_OBSERVER", FILE_OBSERVER.read_text())
              .replace("// ACTUAL_DISPATCH", dispatch.replace("|scheduler|", "|scheduler: &mut Scheduler|", 1))
              .replace("// ACTUAL_SETTLEMENT", settlement.replace("|scheduler|", "|scheduler: &mut Scheduler|", 1)))
     return code
@@ -83,6 +85,9 @@ const MAX_SLICE_NS:u64=2_000_000;const HEADROOM_NS:u64=5_000_000;
 static EPOCH:AtomicU64=AtomicU64::new(7);
 static WALL_NS:AtomicU64=AtomicU64::new(1);static NEXT_WALL_NS:AtomicU64=AtomicU64::new(1);
 static CPU_NS:AtomicU64=AtomicU64::new(0);
+static TURNS:[AtomicU64;3]=[const{AtomicU64::new(0)};3];
+struct Context{esr:u64,far:u64,pc:u64}
+mod file_owner {pub const CPU:usize=3;}
 fn now_ns()->u64{WALL_NS.swap(NEXT_WALL_NS.load(Ordering::Acquire),Ordering::AcqRel)}
 mod timer{pub fn cpu_elapsed_ns(start:u64)->u64{super::CPU_NS.load(super::Ordering::Acquire)-start}}
 use observer as worker_observation;
@@ -94,12 +99,14 @@ fn key(id:u64)->ObjectKey{ObjectKey{id,generation:7}}
 fn placement()->CpuLayout{CpuLayout{business_mask:14,healthy_mask:15,generation:7}}
 fn native_dispatch(scheduler:&mut Scheduler,now:u64,next_now:u64,exit_margin:u64)->Result<Option<Dispatch>,Error>{
  let slot=2;let epoch=7;let thread=key(258);let placement=placement();
+ let index=slot-1;let context=&Context{esr:0x15000000,far:0,pc:0x80000};
  WALL_NS.store(now,Ordering::Release);NEXT_WALL_NS.store(next_now,Ordering::Release);
  let operation=// ACTUAL_DISPATCH
  ;operation(scheduler)
 }
 fn native_settle(scheduler:&mut Scheduler,dispatch:Dispatch,cost:u64,finished:u64)->(Result<(),Error>,u64,u64){
  let slot=2;let epoch=7;let thread=key(258);let placement=placement();let started=0;
+ let index=slot-1;let context=&Context{esr:0x15000000,far:0,pc:0x80000};
  let next=RunState::Runnable;let entered=true;let failed=false;
  CPU_NS.store(cost,Ordering::Release);WALL_NS.store(finished,Ordering::Release);NEXT_WALL_NS.store(finished,Ordering::Release);
  let operation=// ACTUAL_SETTLEMENT
@@ -135,6 +142,17 @@ fn busy_fixture()->(Scheduler,Dispatch,ObjectKey,Result<Option<Dispatch>,Error>)
  assert_eq!(refused,Err(Error::Busy));assert!(s.active(2).is_none());assert_eq!(s.active(3),Some(held));
  assert_eq!(s.stats().dispatches,count);assert_eq!(s.cpu_spent_ns(2),Ok(c2));assert_eq!(s.cpu_spent_ns(3),Ok(c3));
  (s,held,peer,refused)
+}
+mod file_worker_observation {
+// ACTUAL_FILE_OBSERVER
+#[cfg(test)]pub(crate) fn test_reset(slot:usize){
+ for word in &REPORT{word.store(0,Ordering::Release);}
+ cpu::SLOT.store(slot as u64,Ordering::Release);
+}
+#[cfg(test)]pub(crate) fn test_snapshot()->[u64;32]{
+ core::array::from_fn(|i|REPORT[i].load(Ordering::Acquire))
+}
+#[cfg(test)]pub(crate) fn test_claim_without_publish(){REPORT[0].store(1,Ordering::Release);}
 }
 #[test]fn busy_keeps_receipt_then_legally_dispatches(){
  let(mut s,held,peer,refused)=busy_fixture();

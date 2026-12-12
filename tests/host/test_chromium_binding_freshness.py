@@ -49,6 +49,7 @@ PAGED_STARTUP_SOURCES = (
 DYNAMIC_STARTUP_SOURCES = (
     "crates/prototype/src/domains/tasks/scheduler.rs",
     "kernel/src/arch/aarch64/production/signed_business/worker_observation.rs",
+    "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs",
     "kernel/src/arch/aarch64/production/signed_resident.rs",
     "kernel/src/arch/aarch64/production/signed_resident/fence_observation.rs",
 )

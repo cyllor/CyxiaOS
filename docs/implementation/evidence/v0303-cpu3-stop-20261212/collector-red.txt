@@ -1,0 +1,2 @@
+BASE=1fef266a9c71ac65b18f6f807e50be5f29a09823
+RED: CPU3 first-stop report is absent from the real dynamic collector

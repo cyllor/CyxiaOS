@@ -73,6 +73,7 @@ TERMINAL_STOP_UART_FIELDS = ("began", "ended", "sequence", "written", "status")
 FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
 FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
 FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
+FAILURE_WORKER_REGISTERS_MAX_BYTES = 64 * 1024
 BLOCK_BUDGET_OBSERVATION_SYMBOL = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION"
 BLOCK_BUDGET_OBSERVATION_FILE = "failure-block-budget-observation.bin"
 BLOCK_BUDGET_OBSERVATION_MAGIC = 0x4359584242473031
@@ -210,6 +211,64 @@ def capture_failure_startup_observations(elf, parsed, capture):
                 observations[name]["observation"] = decode_block_budget_observation(raw)
         except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
             errors[name] = str(error)
+    return observations, errors
+
+
+def capture_stopped_worker_registers(qmp, output, cpus):
+    """Sample explicitly registered CPUs once, inside the existing allowance.
+
+    Called last on an already-failed, stopped VM. The unparsed original text
+    is diagnostic evidence only: it cannot certify retirement, a budget,
+    an instruction's cause, or a successful guest outcome. Never resume,
+    retry, renew the shared QMP deadline, or select an implicit current CPU.
+    """
+    observations, errors = {}, {}
+    key = "registration"
+    try:
+        require(type(cpus) is tuple and len(cpus) <= TERMINAL_CPUS
+                and all(type(cpu) is int and 0 <= cpu < TERMINAL_CPUS for cpu in cpus)
+                and len(set(cpus)) == len(cpus),
+                "invalid stopped worker CPU registration")
+        if not cpus:
+            return observations, errors
+        key = "query-status"
+        deadline = qmp.deadline
+        require(type(deadline) in (int, float) and 0 < deadline < float("inf"),
+                "stopped registers require the existing finite QMP allowance")
+        require(time.monotonic() < deadline, "stopped register capture deadline")
+        status = qmp.execute("query-status")
+        require(type(status) is dict and status.get("running") is False,
+                "QMP did not confirm all CPUs stopped")
+        for cpu in cpus:
+            key = "cpu_" + str(cpu)
+            require(time.monotonic() < deadline, "stopped register capture deadline")
+            response = qmp.execute("human-monitor-command", {
+                "command-line": "info registers", "cpu-index": cpu})
+            require(time.monotonic() < deadline, "stopped register capture deadline")
+            require(type(response) is str and 0 < len(response) <= FAILURE_WORKER_REGISTERS_MAX_BYTES,
+                    "invalid or oversized stopped register response")
+            raw = response.encode("utf-8", errors="strict")
+            require(len(raw) <= FAILURE_WORKER_REGISTERS_MAX_BYTES,
+                    "oversized stopped register UTF-8 response")
+            filename = f"failure-cpu-{cpu}-registers.txt"
+            with (output / filename).open("xb") as stream:
+                stream.write(raw)
+            observation = {"authoritative": False, "cpu_index": cpu,
+                           "command": "info registers", "running_confirmed": False,
+                           "encoding": "utf-8", "file": filename, "bytes": len(raw),
+                           "sha256": sha256(raw).hexdigest(), "register_format_valid": False,
+                           "interpretation": "STOPPED_CPU_REGISTER_TEXT_NOT_A_VERDICT"}
+            observations[key] = observation
+            require(time.monotonic() < deadline, "stopped register capture deadline")
+            # A bounded HMP error string is still preserved, but not described
+            # as a register dump. Do not parse these values into any oracle.
+            require(all(len(re.findall(r"(?<![A-Za-z0-9_])" + register
+                        + r"=[0-9a-fA-F]{16}(?![0-9a-fA-F])", response)) == 1
+                        for register in ("PC", "SP", "PSTATE")),
+                    "unrecognized stopped AArch64 register text")
+            observation["register_format_valid"] = True
+    except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError, AttributeError) as error:
+        errors[key] = str(error)[:1024]
     return observations, errors
 
 
@@ -1061,12 +1120,18 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                                     "filename": str(path)})
             return path.read_bytes()
 
-        def snapshot():
+        def snapshot(*, failure=False):
             raw = capture("report.bin")
             diagnostic_read()
             result["last_report"] = dict(zip(REPORT_FIELDS,
                                              struct.unpack("<12Q", raw), strict=True))
-            captured, capture_errors = capture_extra_reports(extra_locations, capture,
+            failure_only = getattr(workload, "failure_only_observation_reports", frozenset())
+            # New failure diagnostics must not consume the successful trial's
+            # capture deadline. Only stop_snapshot's already-failed path reads
+            # them, within its original shared diagnostic allowance.
+            capture_locations = {name: location for name, location in extra_locations.items()
+                                 if failure or name not in failure_only}
+            captured, capture_errors = capture_extra_reports(capture_locations, capture,
                 getattr(workload, "optional_observation_reports", frozenset()))
             extra_captures.clear()
             extra_captures.update(captured)
@@ -1076,6 +1141,11 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                 # workload's success oracle is called.
                 observations, observation_errors = extra_capture_observations(
                     workload, extra_captures, extra_location_errors, capture_errors)
+                if not failure:
+                    for name in failure_only:
+                        observations[name] = {"authoritative": False,
+                                              "capture_status": "NOT_REQUESTED_ON_SUCCESS_PATH"}
+                        observation_errors.pop(name, None)
                 result["native_observations"] = observations
                 result["native_observation_capture_errors"] = observation_errors
             # snapshot is called only after QMP stop. This independent bounded
@@ -1107,7 +1177,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
             qmp.deadline = time.monotonic() + 5.0
             try:
                 try:
-                    return snapshot()
+                    return snapshot(failure=True)
                 finally:
                     # Optional raw evidence survives a short read; its own
                     # decoder records the error without accepting the record.
@@ -1124,6 +1194,11 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                     result["failure_budget_trace_capture_errors"] = budget_errors
                     result["failure_startup_observations"] = startup_observations
                     result["failure_startup_observation_errors"] = startup_errors
+                    registers, register_errors = capture_stopped_worker_registers(
+                        qmp, output, getattr(workload, "failure_register_cpus", ()))
+                    if registers or register_errors:
+                        result["failure_worker_registers"] = registers
+                        result["failure_worker_register_capture_errors"] = register_errors
             finally:
                 qmp.deadline = previous
 

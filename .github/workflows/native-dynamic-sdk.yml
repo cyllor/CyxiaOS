@@ -75,6 +75,9 @@ jobs:
               tests.host.test_signed_scheduler_settlement \
               tests.host.test_signed_worker_dispatch \
               tests.host.test_dynamic_worker_observation \
+              tests.host.test_file_worker_observation \
+              tests.host.test_file_worker_observation_writer \
+              tests.host.test_stopped_worker_registers \
               tests.host.test_signed_resident_fence \
               tests.host.test_resident_fence_observation \
               tests.host.test_unmap_preflight_observation \

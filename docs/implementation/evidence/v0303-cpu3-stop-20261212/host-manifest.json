@@ -1,0 +1,61 @@
+{
+  "kind": "CPU3_FIRST_STOP_HOST_EVIDENCE",
+  "base_commit": "1fef266a9c71ac65b18f6f807e50be5f29a09823",
+  "integrated_python_gates": 133,
+  "binding_python_gates": 74,
+  "actual_cpu3_writer_rust_cases": 11,
+  "cpu3_mutation_negative_controls": 5,
+  "cargo_fmt_check": true,
+  "diff_check": true,
+  "new_observer_bytes": 256,
+  "failure_only_capture_bytes": 12088,
+  "native_execution": "NOT_RUN_AT_SOURCE_CHECKPOINT",
+  "independent_review": "NO_BLOCKING_FINDING_IN_REVIEWED_DIFF",
+  "source_sha256": {
+    ".github/workflows/native-dynamic-sdk.yml": "4648ee4ac13b36cbbbeda0aca106d283fe4cfa6b0a424a968c8fa13978677399",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "3cf7828b2170080a3eba3ab860728f92a27f8f3e5ca657e8c9a9335fb890b522",
+    "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs": "0ba0b70e8e7be099dec877d35651abe143d99153da5a5fbdf76ab770338e305e",
+    "kernel/src/arch/aarch64/production/signed_resident.rs": "b79618a99623f1d592181824047c96e602bc63ce0cfce19a31f99beb3764386b",
+    "tools/native_dynamic_sdk_fixture.py": "fba35ccd84e06b155ee8dba82f2f819b3cf933aa7e92ff17a1a08d1aba9f5726",
+    "tools/v0303_linux_process_fixture.py": "e8a6b1420f8f572991460ebbcb8de9d22d0e51d9aface7ec91b4302234b71bdb",
+    "tools/file_worker_observation.py": "af820f1cd7562bb7c227dbe8d55904bd8e0ef476b7f503ef9f7cdfa9aa7ef078",
+    "tools/chromium_va_layout.py": "ac915accfb25d1ed034f4d4a605feea6135c4bfafba602e5215f1f4fe794a277",
+    "tests/host/test_file_worker_observation.py": "67051385843b3ef099d774fa8c1fd79c58ba7eb5509ac58c65dbb6eada52dd64",
+    "tests/host/test_file_worker_observation_writer.py": "817d7d67d77eebc56e21f313001f5b6de4d0074ce45d7766421fb6a2da19077f",
+    "tests/host/native_file_worker_observation_harness.rs.in": "1787c50af64ce1ee6c516b8188e48252b719bdd3803c9229905bcbf54448f6c7",
+    "tests/host/test_stopped_worker_registers.py": "9dd689cac23bbdc5f071b62cce3a8582890b2a79084f3661a0bd48842f4536a1",
+    "tests/host/test_signed_worker_dispatch.py": "54b8ca2a3d8308e613cb7b6777b050f8d3925e2531aa59fdf1f3599601c4e97a",
+    "tests/host/test_signed_resident_fence.py": "d4853bd7f92499962f6d14d95a32f110a4dfbe355ad7470549b2a7cd00b10a4d",
+    "tests/host/test_native_dynamic_sdk_fixture.py": "7b06bda94aff6f01b7fc95769e221133589bc490f8469ff9477be68aaaaa7edb",
+    "tests/host/test_chromium_binding_freshness.py": "839c94889d74921f364a2d86ce2d47056f9bf5ed9ddb5424ff87ca8a60483649",
+    "ports/chromium/sandbox_profiles.json": "0dc3f9042cba7f8914a82f15244d0e627cccf7b64986fbc0343b3324df561685",
+    "ports/chromium/upstream.lock.json": "5c8e415fd542d8434be1a4849586449578f066398ae46aaaaf49adc7fe0e4986",
+    "ports/chromium/profile_binding_candidates.json": "b67fd26697d72c6e03420dad978cf87e394f7711fe1f462efd53d9f842a64df0"
+  },
+  "evidence_sha256": {
+    "writer-host-receipts.json": "0302f4a12f4288d7567d90b05861609fde9cbe95d97f83e75690f0b2d1d94aa5",
+    "host-writer-record.bin": "62bd5bb0b7870537e20b90fc225385c5265875a4c2fd77a3bb3a994a806db522",
+    "actual-writer-decoded.json": "d34a1c9e78a85bb46031099c55b5200de0270393485c8550bff0b5f2133864f7",
+    "source-rebinding.json": "ef9001ee957d812d4dcc413faaaddc8ba236f3a2eb1644512a8726a567568f58",
+    "collector-tests.log": "67a662244fada152af9b914c0395c57bb3f4b9170f9e6b13eaab0d83f0981baf",
+    "writer-source-sha256.json": "de996caf79146a69f96bb222d94a05e9ef625f0242780fc4f56cb3c8ba167928",
+    "format-check.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "integrated-tests.log.gz": "1d5a07293edb4355e2c5ba8060cdda773292df0e7c3c66bab12166e621040892",
+    "final-integrated-tests.log.gz": "e744c571aa74d89c281a32927860e9eed92857ef1a8056ee0b240110d66adeb0",
+    "binding-tests.log": "b8e503d6e1e0fb31bf1a3dfe3b66b42012f6db26fca15e296273341bbd504652",
+    "unchanged-contracts.json": "b4c41b948dc8caf5412fec92a79b4f4b1f3df7631a727ca241d2189a5899bf94",
+    "collector-red.txt": "3c3e054217f8ad750c81ffd9e4cba1f938e22a0e378d641b9a61c84b5f13db30"
+  },
+  "lossless_compressed_logs": {
+    "integrated-tests.log.gz": {
+      "uncompressed_name": "integrated-tests.log",
+      "uncompressed_sha256": "6bc8a711201f92ffdf2e543d807f9ea938fe3b739c13455a4713250f5cd9d4ab",
+      "uncompressed_bytes": 29347
+    },
+    "final-integrated-tests.log.gz": {
+      "uncompressed_name": "final-integrated-tests.log",
+      "uncompressed_sha256": "f2373c780da06bdbca59225d65223a853fce9581e62a26bc50340088c96d81f7",
+      "uncompressed_bytes": 30209
+    }
+  }
+}
