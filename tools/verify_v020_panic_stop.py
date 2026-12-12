@@ -182,9 +182,10 @@ def validate_dma_record(data, stop, with_dma):
 
 def read_mmio32(qmp, address):
     reply = qmp.execute("human-monitor-command", {"command-line": f"xp /1wx {address:#x}"})
-    value = re.fullmatch(r"[0-9a-f]+:\s+0x([0-9a-f]{8})\s*", reply, re.IGNORECASE)
+    value = re.fullmatch(r"([0-9a-f]+):\s+0x([0-9a-f]{8})\s*", reply, re.IGNORECASE)
     require(value is not None, f"failed to observe device MMIO register at {address:#x}")
-    return int(value[1], 16)
+    require(int(value[1], 16) == address, f"MMIO response address differs from request at {address:#x}")
+    return int(value[2], 16)
 
 
 def validate_device_registers(qmp, stop, rows):
