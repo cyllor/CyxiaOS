@@ -117,7 +117,7 @@ mod network_worker{pub fn close(){super::effect("network-close")}}
 struct Signer;impl Signer{fn discard_deployment_input(){effect("discard")}}
 mod signed_business{
  pub const DYNAMIC_WORKER_OBSERVATION_BYTES:usize=128;
- pub const FILE_WORKER_OBSERVATION_BYTES:usize=256;
+ pub const FILE_WORKER_OBSERVATION_BYTES:usize=296;
  pub fn close(){super::effect("business-close")}
 }
 #[derive(Debug)]struct Handoff{banner:Option<&'static[u8]>,ledger:u64,suffix:Vec<u8>,witness:Option<(&'static str,[u64;3])>,cursor:Option<u64>}

@@ -9,7 +9,7 @@ fn reset(){
  EPOCH.store(7,Ordering::Release);
  for turns in &TURNS{turns.store(0,Ordering::Release);}
 }
-fn snapshot()->[u64;32]{file_worker_observation::test_snapshot()}
+fn snapshot()->[u64;37]{file_worker_observation::test_snapshot()}
 fn context()->Context{Context{esr:0x56000000,far:0x11220000,pc:0x2040}}
 fn scheduler(actor:ObjectKey,budget:u64)->Scheduler{
  let mut s=Scheduler::new();let group=key(0x3000);
@@ -27,6 +27,9 @@ fn native_dispatch(scheduler:&mut Scheduler,now:u64,next_now:u64,exit_margin:u64
 fn native_settle(scheduler:&mut Scheduler,dispatch:Dispatch,cost:u64,finished:u64)->(Result<(),Error>,u64,u64){
  let slot=3;let epoch=7;let thread=key(259);let placement=placement();let started=0;
  let index=slot-1;let context=&context();let next=RunState::Runnable;let entered=true;let failed=false;
+ let linux_setup_ns=100;let linux_before_settle_ns=200;let wall=1_499_900;let exit_margin=500_000;
+ let turn_path=if dispatch.thread==thread{file_worker_observation::TurnPath::Timer}
+  else{file_worker_observation::TurnPath::FileOwner};
  CPU_NS.store(cost,Ordering::Release);WALL_NS.store(finished,Ordering::Release);NEXT_WALL_NS.store(finished,Ordering::Release);
  let operation=// ACTUAL_SETTLEMENT
  ;operation(scheduler)
@@ -42,6 +45,9 @@ fn native_exit(dispatch:Dispatch,owner_turn:bool,failed:bool)->u8{
   let slot=3;let index=2;let epoch=7;let thread=key(259);let placement=placement();
   let storage=core::ptr::null_mut();let context=&mut context();let next=RunState::Exited;
   let entered=true;let _cost=50_000;let _finished_ns=100_000;let mut rounds=0;
+  let linux_setup_ns=5_000;let linux_before_settle_ns=40_000;let wall=1_495_000;let exit_margin=500_000;
+  let turn_path=if failed{file_worker_observation::TurnPath::TerminateTask}
+   else{file_worker_observation::TurnPath::Syscall};
   loop{
    rounds+=1;if rounds>1{return 2;}
    // ACTUAL_EXIT
@@ -71,6 +77,7 @@ fn epoch_record(origin:u64){
   assert_eq!(&r[5..8],&[3,7,8]);assert_eq!(&r[9..14],&[259,7,NONE,NONE,0]);
   assert_eq!(&r[14..23],&[NONE;9]);assert_eq!(&r[24..27],&[NONE;3]);
   assert_eq!(&r[27..30],&[0x56000000,0x11220000,0x2040]);assert_eq!(r[31],0);
+  assert_eq!(&r[32..],&[NONE;5]);
  }
 }
 #[test]fn cpu3_first_record_survives_fallback(){
@@ -81,16 +88,18 @@ fn epoch_record(origin:u64){
 #[test]fn cpu3_wrong_cpu_and_partial_are_not_claimed(){
  reset();file_worker_observation::record(2,file_worker_observation::Origin::LoopEpoch,None,
   7,8,10,key(258),None,placement(),None,None,0);
- assert_eq!(snapshot(),[0;32],"wrong CPU claimed the CPU3 record");
- cpu::SLOT.store(2,Ordering::Release);epoch_record(2);assert_eq!(snapshot(),[0;32]);
+ assert_eq!(snapshot(),[0;37],"wrong CPU claimed the CPU3 record");
+ cpu::SLOT.store(2,Ordering::Release);epoch_record(2);assert_eq!(snapshot(),[0;37]);
  cpu::SLOT.store(3,Ordering::Release);file_worker_observation::test_claim_without_publish();
- epoch_record(2);assert_eq!(snapshot()[0],1);assert_eq!(&snapshot()[1..],&[0;31]);
+ epoch_record(2);assert_eq!(snapshot()[0],1);assert_eq!(&snapshot()[1..],&[0;36]);
 }
 #[test]fn cpu3_error_zero_is_format_and_metadata_is_exact(){
  reset();let s=Scheduler::new();
  file_worker_observation::record(3,file_worker_observation::Origin::DispatchRejected,Some(Error::Format),
   7,7,10,key(259),None,placement(),Some(&s),None,0);
- assert_eq!(snapshot()[4],0);assert_eq!(file_worker_observation::METADATA_BYTES,256);
+ assert_eq!(snapshot()[4],0);assert_eq!(file_worker_observation::METADATA_BYTES,296);
+ assert_eq!(&snapshot()[1..3],&[0x4359_5846_574f_4231,2]);
+ assert_eq!(&snapshot()[32..],&[NONE;5]);
  assert_eq!(s.stats().dispatches,0);assert_eq!(s.quarantine_mask(),0);
 }
 #[test]fn cpu3_dispatch_rejection_keeps_actual_clock(){
@@ -99,6 +108,7 @@ fn epoch_record(origin:u64){
  assert_eq!(native_dispatch(&mut s,100,100,500_000),Err(Error::Stale));
  let r=snapshot();assert_eq!(&r[3..5],&[4,Error::Stale as u64]);assert_eq!(r[8],100);
  assert_eq!(r[13],0);assert_eq!(r[20],200);assert_eq!(s.last_now_ns(),200);
+ assert_eq!(&r[32..],&[NONE;5]);
 }
 #[test]fn cpu3_cancel_failure_keeps_owner_grant_and_no_cpu_claim(){
  reset();let owner=key(0xf003);let mut s=scheduler(owner,300_000);
@@ -107,12 +117,13 @@ fn epoch_record(origin:u64){
  assert_eq!(r[3],6);assert_eq!(r[8],99);assert_eq!(&r[9..13],&[259,7,owner.id,7]);
  assert_eq!(&r[13..19],&[grant.sequence,300_000,NONE,100,NONE,0]);
  assert_eq!(&r[19..23],&[8,100,0,0]);assert_eq!(&r[24..30],&[NONE;6]);
+ assert_eq!(&r[32..],&[NONE;5]);
  assert_eq!(s.cpu_spent_ns(3),Ok(300_000));assert_eq!(s.active(3),Some(grant));
 }
 #[test]fn cpu3_settlement_preserves_owner_actor(){
  reset();let owner=key(0xf003);let mut s=scheduler(owner,20_000_000);
  let grant=native_dispatch(&mut s,100,100,500_000).unwrap().unwrap();
- assert_eq!(snapshot(),[0;32]);let cost=grant.reserved_ns+1;let finished=3_000_100;
+ assert_eq!(snapshot(),[0;37]);let cost=grant.reserved_ns+1;let finished=3_000_100;
  assert_eq!(native_settle(&mut s,grant,cost,finished),(Err(Error::Budget),cost,finished));
  let r=snapshot();assert_eq!(r[0],2,"missing CPU3 settlement record");
  println!("CPU3_WRITER_RECORD={r:?}");
@@ -120,16 +131,17 @@ fn epoch_record(origin:u64){
  assert_eq!(&r[3..5],&[5,Error::Budget as u64]);assert_eq!(&r[9..11],&[259,7]);
  assert_eq!(&r[13..19],&[grant.sequence,grant.reserved_ns,cost,100,finished,0]);
  assert_eq!(&r[19..24],&[0,finished,8,0,15]);assert_eq!(&r[24..30],&[1,1,0,NONE,NONE,NONE]);
+ assert_eq!(&r[32..],&[100,200,2,1_499_900,500_000],"timing samples misplaced");
  assert!(s.active(3).is_none());assert_eq!(s.cpu_spent_ns(3),Ok(cost));
 }
 #[test]fn cpu3_success_and_recoverable_busy_do_not_publish(){
  reset();let mut s=scheduler(key(259),20_000_000);
  let grant=native_dispatch(&mut s,100,100,500_000).unwrap().unwrap();
  assert_eq!(native_settle(&mut s,grant,1000,1100),(Ok(()),1000,1100));
- assert_eq!(snapshot(),[0;32]);
+ assert_eq!(snapshot(),[0;37]);
  let mut s=scheduler(key(259),20_000_000);let held=native_dispatch(&mut s,100,100,500_000).unwrap().unwrap();
  assert_eq!(native_dispatch(&mut s,101,101,500_000),Err(Error::Busy));
- assert_eq!(snapshot(),[0;32]);assert_eq!(s.active(3),Some(held));
+ assert_eq!(snapshot(),[0;37]);assert_eq!(s.active(3),Some(held));
 }
 #[test]fn cpu3_base_exit_and_fault_are_terminal_and_keep_context(){
  for failed in [false,true]{
@@ -139,17 +151,112 @@ fn epoch_record(origin:u64){
   assert_eq!(r[3],if failed{8}else{7});assert_eq!(r[4],NONE);assert_eq!(r[11],259);
   assert_eq!(&r[19..23],&[NONE;4]);assert_eq!(&r[24..27],&[3,1,u64::from(failed)]);
   assert_eq!(&r[27..30],&[0x56000000,0x11220000,0x2040]);
+  assert_eq!(&r[32..],&[5_000,40_000,if failed{8}else{9},1_495_000,500_000]);
  }
 }
 #[test]fn cpu3_owner_exit_does_not_retire_worker(){
  reset();let mut s=scheduler(key(0xf003),20_000_000);
  let grant=native_dispatch(&mut s,100,100,500_000).unwrap().unwrap();
  assert_eq!(native_exit(grant,true,false),2,"owner exit falsely retired whole worker");
- assert_eq!(file_owner::RETIRES.load(Ordering::Acquire),1);assert_eq!(snapshot(),[0;32]);
+ assert_eq!(file_owner::RETIRES.load(Ordering::Acquire),1);assert_eq!(snapshot(),[0;37]);
 }
 #[test]fn cpu3_fallback_records_entry_only(){
  reset();let _=std::panic::catch_unwind(||retire(3,key(259),core::ptr::null_mut(),&mut context()));
  let r=snapshot();assert_eq!(r[3],10);assert_eq!(r[4],NONE);assert_eq!(r[13],0);
  assert_eq!(&r[19..23],&[NONE;4]);assert_eq!(&r[24..27],&[NONE;3]);
+ assert_eq!(&r[32..],&[NONE;5]);
+}
+
+mod sampled_turn {
+use super::*;
+const SETUP:u64=111_111;
+const STOPPED:u64=1_800_111;
+const HANDLED:u64=1_900_111;
+const COST:u64=2_255_015;
+const BUSINESS_FAULT:u64=1;
+mod signed_exec_trap {
+ #[derive(Clone,Copy)]pub enum Return{Timer,Yield,Emulated,TerminateTask,Syscall,FailStop}
+}
+use signed_exec_trap::Return;
+#[derive(Clone,Copy)]enum Mode{Base,NotEntered,FileOwner,GroupChild,Continuation,Refused}
+struct Identity{id:u64,generation:u64}
+struct Exec{event:Return,refused:bool}
+struct Stopped{event:Return,root_asid:u64}
+struct Group{continuation:bool}
+impl Group {
+ fn child_key(&self)->ObjectKey{key(0xc003)}
+ fn drive_child(&mut self,_:&mut Exec,_:u64)->(RunState,u64,bool){
+  CPU_NS.store(HANDLED,Ordering::Release);(RunState::Runnable,0,true)}
+ fn resume_linux(&mut self,_:&mut Context,_:u64)->Option<RunState>{
+  if self.continuation{CPU_NS.store(HANDLED,Ordering::Release);Some(RunState::Runnable)}else{None}}
+ fn authenticate_linux_stop(&mut self,_:u64){}
+ fn fault(&mut self,_:&Context,_:u64)->bool{false}
+ fn dynamic_fault_exit(&mut self,_:&mut Context,_:u64)->RunState{RunState::Exited}
+ fn syscall(&mut self,_:&mut Context,_:&mut u64,_:u64,_:u64)->RunState{
+  CPU_NS.store(HANDLED,Ordering::Release);RunState::Runnable}
+}
+fn fatal(_:u64)->!{std::panic::panic_any("mock-fail-stop")}
+mod recovery{
+ pub fn record_business_failure(_:super::Identity,_:u64,_:u64)->Result<(),()>{
+  super::CPU_NS.store(super::HANDLED,super::Ordering::Release);Ok(())}
+}
+fn enter_tracked(_:usize,_:&mut Context,_:&(),exec:&mut Exec,_:u64,_:Option<&mut Group>)->Option<Stopped>{
+ CPU_NS.store(STOPPED,Ordering::Release);
+ if exec.refused{None}else{Some(Stopped{event:exec.event,root_asid:0x1234})}
+}
+fn lifecycle_syscall(_:&mut Context,_:&mut u64)->RunState{
+ CPU_NS.store(HANDLED,Ordering::Release);RunState::Runnable
+}
+// Native entry, service execution and scheduler contention use distinct supplied
+// CPU milestones. The production sampling statements and turn branches stay in
+// their original order. This cannot measure IRQ latency or native lock costs.
+fn run(mode:Mode,event:Return,expected_path:u64,expected_before:u64){
+ reset();let actor=match mode{Mode::FileOwner=>key(0xf003),Mode::GroupChild=>key(0xc003),_=>key(259)};
+ let mut scheduler=scheduler(actor,20_000_000);
+ let dispatch=native_dispatch(&mut scheduler,100,100,500_000).unwrap().unwrap();
+ let slot=3;let index=2;let epoch=7;let thread=key(259);let placement=placement();let started=0;
+ let mut saved_context=context();let context=&mut saved_context;let tables=&();
+ let mut executor=Exec{event,refused:matches!(mode,Mode::Refused)};let exec=&mut executor;
+ let owner_turn=matches!(mode,Mode::FileOwner);let exit_margin=500_000;
+ let wall=if matches!(mode,Mode::NotEntered){0}else{1_388_889};let now=100u64;
+ let latest=100_000_000-exit_margin;let deadline=u128::from(now+wall);let mut sleeping_until=0;
+ let mut group_storage=Group{continuation:matches!(mode,Mode::Continuation)};
+ let mut group=matches!(mode,Mode::GroupChild|Mode::Continuation).then_some(&mut group_storage);
+ CPU_NS.store(SETUP,Ordering::Release);
+ // ACTUAL_SAMPLED_TURN
+ // The real closure takes its cost sample only after settle_scheduler obtains
+ // the lock. Inject that later milestone before invoking this exact closure.
+ CPU_NS.store(COST,Ordering::Release);WALL_NS.store(2_321_364,Ordering::Release);
+ NEXT_WALL_NS.store(2_321_364,Ordering::Release);
+ let operation=// ACTUAL_SETTLEMENT
+ ;let (settled,cost,finished)=operation(&mut scheduler);
+ assert_eq!((settled,cost,finished),(Err(Error::Budget),COST,2_321_364));
+ let r=snapshot();assert_eq!(r[0],2);
+ assert_eq!(r[32],SETUP,"setup sample moved past turn");
+ assert_eq!(r[33],expected_before,"before-settlement sample moved before turn");
+ assert_eq!(r[34],expected_path,"actual return path mislabeled");
+ assert_eq!(&r[35..],&[wall,exit_margin]);
+ assert_eq!(r[15],COST);assert_eq!(r[27],if actor==thread{0x56000000}else{NONE});
+ if matches!(mode,Mode::Base)&&matches!(event,Return::Timer){println!("CPU3_TIMED_WRITER_RECORD={r:?}");}
+}
+#[test]fn cpu3_actual_phase_samples_and_return_paths(){
+ for (event,path,before) in [(Return::Timer,5,STOPPED),(Return::Yield,6,STOPPED),
+  (Return::Emulated,7,STOPPED),(Return::TerminateTask,8,HANDLED),(Return::Syscall,9,HANDLED)]{
+  // The unchanged SVC-shaped saved ESR deliberately accompanies every event.
+  run(Mode::Base,event,path,before);
+ }
+}
+#[test]fn cpu3_non_event_paths_keep_actual_phase_samples(){
+ for (mode,path,before) in [(Mode::NotEntered,1,SETUP),(Mode::FileOwner,2,HANDLED),
+  (Mode::GroupChild,3,HANDLED),(Mode::Continuation,4,HANDLED),(Mode::Refused,10,STOPPED)]{
+  run(mode,Return::Timer,path,before);
+ }
+}
+#[test]fn cpu3_fail_stop_keeps_terminal_path_and_no_ordinary_record(){
+ let stopped=std::panic::catch_unwind(||run(Mode::Base,Return::FailStop,11,STOPPED));
+ assert_eq!(*stopped.unwrap_err().downcast::<&str>().unwrap(),"mock-fail-stop");
+ assert_eq!(snapshot(),[0;37]);
+ assert_eq!(file_worker_observation::TurnPath::FailStop as u64,11);
+}
 }
 }

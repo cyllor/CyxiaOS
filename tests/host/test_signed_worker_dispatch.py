@@ -108,6 +108,9 @@ fn native_settle(scheduler:&mut Scheduler,dispatch:Dispatch,cost:u64,finished:u6
  let slot=2;let epoch=7;let thread=key(258);let placement=placement();let started=0;
  let index=slot-1;let context=&Context{esr:0x15000000,far:0,pc:0x80000};
  let next=RunState::Runnable;let entered=true;let failed=false;
+ // CPU2 never publishes this CPU3-only timing seam; the real closure keeps its guard.
+ let linux_setup_ns=100;let linux_before_settle_ns=200;
+ let turn_path=file_worker_observation::TurnPath::Timer;let wall=1_499_900;let exit_margin=500_000;
  CPU_NS.store(cost,Ordering::Release);WALL_NS.store(finished,Ordering::Release);NEXT_WALL_NS.store(finished,Ordering::Release);
  let operation=// ACTUAL_SETTLEMENT
  ;operation(scheduler)
@@ -149,7 +152,7 @@ mod file_worker_observation {
  for word in &REPORT{word.store(0,Ordering::Release);}
  cpu::SLOT.store(slot as u64,Ordering::Release);
 }
-#[cfg(test)]pub(crate) fn test_snapshot()->[u64;32]{
+#[cfg(test)]pub(crate) fn test_snapshot()->[u64;37]{
  core::array::from_fn(|i|REPORT[i].load(Ordering::Acquire))
 }
 #[cfg(test)]pub(crate) fn test_claim_without_publish(){REPORT[0].store(1,Ordering::Release);}

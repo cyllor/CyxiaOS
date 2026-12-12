@@ -3,7 +3,8 @@
 The new first-stop record has an explicit publication state. Existing FILE
 records keep their original layouts: independent atomics are not retroactively
 made transactional, and the budget prefix shares the WINDOWS publication
-sequence. An invalid settlement is useful evidence, not a decoding failure.
+sequence. Rejected window witnesses remain useful evidence; they are not a
+count of scheduler budget failures.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import struct
 UNOBSERVED = (1 << 64) - 1
 MAGIC = 0x43595846574F4231
 REPORTS = {
-    "file-worker-observation": ("V0303_FILE_WORKER_OBSERVATION", 32 * 8),
+    "file-worker-observation": ("V0303_FILE_WORKER_OBSERVATION", 37 * 8),
     "business-retired": ("V020_SIGNED_BUSINESS_RETIRED", 8),
     "file-owner-evidence": ("V020_SIGNED_FILE_OWNER_EVIDENCE", 9 * 8),
     "file-read-custody": ("V020_SIGNED_FILE_READ_CUSTODY", 4 * 8),
@@ -30,6 +31,12 @@ FIELDS = (
     "layout_healthy_mask", "run_state", "entered", "failed", "context_esr",
     "context_far", "context_pc", "base_turns", "reserved",
 )
+TIMING_FIELDS = ("setup_cpu_ns", "before_settlement_cpu_ns", "turn_path",
+                 "wall_budget_ns", "exit_margin_ns")
+FIELDS_V2 = FIELDS + TIMING_FIELDS
+TURN_PATHS = (None, "not_entered", "file_owner", "group_child",
+              "linux_continuation", "timer", "yield", "emulated",
+              "terminate_task", "syscall", "entry_refused", "fail_stop")
 ORIGINS = (None, "after_take_epoch", "loop_epoch", "after_permit_epoch",
            "dispatch_rejected", "settlement_failed", "unstarted_cancel_failed",
            "base_exited", "base_faulted", "retirement_requested", "retire_fallback")
@@ -58,14 +65,42 @@ def require(condition, message):
 
 
 def words(name, raw):
-    extent = REPORTS[name][1]
-    require(type(raw) is bytes and len(raw) == extent,
+    extents = (32 * 8, 37 * 8) if name == "file-worker-observation" else (REPORTS[name][1],)
+    require(type(raw) is bytes and len(raw) in extents,
             "incomplete optional " + name + " record")
-    return struct.unpack("<" + str(extent // 8) + "Q", raw)
+    return struct.unpack("<" + str(len(raw) // 8) + "Q", raw)
 
 
 def record(fields, values):
     return dict(zip(fields, values, strict=True))
+
+
+def cpu_phases(row, dispatch):
+    result = {"timing_complete": False, "timing_usable": False,
+              "turn_path_name": None, "cpu_phases_ns": None}
+    if row["version"] == 1:
+        return {**result, "timing_status": "NOT_RECORDED_IN_V1"}
+    present = [row[field] != UNOBSERVED for field in TIMING_FIELDS]
+    if not any(present):
+        return {**result, "timing_status": "NOT_RECORDED_FOR_THIS_STOP"}
+    if not all(present):
+        return {**result, "timing_status": "INCOMPLETE_TIMING_FIELDS"}
+    result["timing_complete"] = True
+    path = row["turn_path"]
+    if not 1 <= path < len(TURN_PATHS):
+        return {**result, "timing_status": "UNKNOWN_TURN_PATH"}
+    result["turn_path_name"] = TURN_PATHS[path]
+    if not dispatch or row["actual_ns"] == UNOBSERVED:
+        return {**result, "timing_status": "MISSING_DISPATCH_OR_TOTAL_CPU"}
+    setup, before, total = (row["setup_cpu_ns"], row["before_settlement_cpu_ns"], row["actual_ns"])
+    if not setup <= before <= total:
+        # Preserve the actual first-stop fields. A reversed optional sample
+        # must not create a wrapped duration or erase the underlying failure.
+        return {**result, "timing_status": "NONMONOTONIC_CPU_SAMPLES"}
+    return {**result, "timing_usable": True, "timing_status": "OBSERVED",
+            "cpu_phases_ns": {"setup": setup, "turn_body": before - setup,
+                              "settlement_phase": total - before},
+            "timing_limitation": "Turn body includes entry, return and service work; settlement phase includes gate acquisition and work before the final CPU sample. It excludes settle_dispatch, observer publication and retirement."}
 
 
 def decode_worker(raw):
@@ -78,8 +113,9 @@ def decode_worker(raw):
         # magic or origin, is yet safe to interpret as a completed record.
         return {"authoritative": False, "recorded": False, "state": 1,
                 "state_name": "incomplete", "raw_words": list(values)}
-    row = record(FIELDS, values)
-    require(row["state"] == 2 and row["magic"] == MAGIC and row["version"] == 1
+    row = record(FIELDS if len(values) == 32 else FIELDS_V2, values)
+    require(row["state"] == 2 and row["magic"] == MAGIC
+            and (row["version"], len(values)) in ((1, 32), (2, 37))
             and row["reserved"] == 0, "unsupported CPU3 first-stop record")
     require(1 <= row["origin"] < len(ORIGINS), "invalid CPU3 first-stop origin")
     require(row["cpu"] == 3 and row["base_thread_id"] == 0x103
@@ -118,6 +154,7 @@ def decode_worker(raw):
             "dispatch_observed": dispatch, "wall_elapsed_ns": wall,
             "actual_exceeds_reserved": cpu_overrun,
             "scheduler_fields_observed": row["scheduler_active_mask"] != UNOBSERVED,
+            **cpu_phases(row, dispatch),
             "interpretation": "FIRST_CPU3_WORKER_STOP_OBSERVATION_NOT_A_VERDICT"}
 
 
@@ -157,7 +194,7 @@ def decode_snapshot(name, raw):
     return {**result, "initialized": header["boot_epoch"] != 0,
             "publication_complete": True, "header": header,
             "closed_windows": rows, "open_window": opened,
-            "limitation": "Failed settlements increment invalid; last_finish_ns is the last valid settlement."}
+            "limitation": "invalid counts rejected window witnesses, including custody/actor consistency failures; it is not a budget-failure count. last_finish_ns is the last tracker-accepted settlement, not the scheduler's latest successful settlement."}
 
 
 def observations(captures):

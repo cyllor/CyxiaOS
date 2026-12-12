@@ -1,0 +1,9 @@
+{
+  "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+  "mutation": "replace_dispatch_actor",
+  "selected": "cpu3_settlement_preserves_owner_actor",
+  "returncode": 101,
+  "source_sha256": "50361aaccca554ffbf0667a3106d9db6dc82d5f8adc15dcd83a16342de337b71",
+  "binary_sha256": "f993dc39e30e27c8a5982e5184fbf4a287d9adbab6c6646cb30242a1a461b50e",
+  "binary_size": 7177656
+}

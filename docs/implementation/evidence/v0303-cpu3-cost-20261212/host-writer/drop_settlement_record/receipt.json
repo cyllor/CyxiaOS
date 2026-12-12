@@ -1,0 +1,9 @@
+{
+  "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+  "mutation": "drop_settlement_record",
+  "selected": "cpu3_settlement_preserves_owner_actor",
+  "returncode": 101,
+  "source_sha256": "13abf6ede3fad7715b4ac00890972f5edaf121ff5d38a3ff5258adc281e3264c",
+  "binary_sha256": "e4a630c64008ac8e4db1b7452f31c9b7fed6af6ce06fefedaa7eae46357425b9",
+  "binary_size": 7175664
+}

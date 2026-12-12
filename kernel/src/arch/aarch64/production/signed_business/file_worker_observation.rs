@@ -1,7 +1,7 @@
 //! Optional first CPU3 worker-retirement record, never execution authority.
 //!
 //! State 0 is unclaimed, 1 is an incomplete one-shot publication, and 2
-//! publishes all 32 words. No path retries, waits, allocates, or takes a lock.
+//! publishes all 37 words. No path retries, waits, allocates, or takes a lock.
 //! An absent record does not prove progress or exclude a different stop path.
 
 use super::{CpuLayout, ObjectKey, RunState, Scheduler, cpu, file_owner};
@@ -12,8 +12,8 @@ const MAGIC: u64 = 0x4359_5846_574f_4231;
 const UNOBSERVED: u64 = u64::MAX;
 #[used]
 #[unsafe(export_name = "V0303_FILE_WORKER_OBSERVATION")]
-static REPORT: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];
-pub(super) const METADATA_BYTES: usize = core::mem::size_of::<[AtomicU64; 32]>();
+static REPORT: [AtomicU64; 37] = [const { AtomicU64::new(0) }; 37];
+pub(super) const METADATA_BYTES: usize = core::mem::size_of::<[AtomicU64; 37]>();
 
 #[derive(Clone, Copy)]
 #[repr(u64)]
@@ -32,6 +32,35 @@ pub(super) enum Origin {
     RetireFallback = 10,
 }
 
+/// The branch actually taken by this turn, independent of saved ESR contents.
+#[derive(Clone, Copy)]
+#[repr(u64)]
+pub(super) enum TurnPath {
+    NotEntered = 1,
+    FileOwner = 2,
+    GroupChild = 3,
+    LinuxContinuation = 4,
+    Timer = 5,
+    Yield = 6,
+    Emulated = 7,
+    TerminateTask = 8,
+    Syscall = 9,
+    EntryRefused = 10,
+    // This path terminates through fatal, with no ordinary publication promise.
+    FailStop = 11,
+}
+
+/// Existing cumulative CPU samples and computed entry envelope. Retaining
+/// these values may have a cost even though no additional counter is read.
+#[derive(Clone, Copy)]
+pub(super) struct Timing {
+    pub(super) setup_cpu_ns: u64,
+    pub(super) before_settlement_cpu_ns: u64,
+    pub(super) turn_path: TurnPath,
+    pub(super) wall_budget_ns: u64,
+    pub(super) exit_margin_ns: u64,
+}
+
 /// Supplied values from the actual failed/completed operation. In particular,
 /// actual_ns is its pre-observer CPU sample, not this record's publication cost.
 #[derive(Clone, Copy)]
@@ -42,6 +71,7 @@ pub(super) struct Turn {
     pub(super) state: Option<RunState>,
     pub(super) entered: Option<bool>,
     pub(super) failed: Option<bool>,
+    pub(super) timing: Option<Timing>,
 }
 
 /// Record only an existing whole-worker retirement. Scheduler fields may be
@@ -87,17 +117,20 @@ pub(super) fn record(
             ]
         });
     let dispatch = turn.map(|turn| turn.dispatch);
+    let timing = turn.and_then(|turn| turn.timing);
     let [esr, far, pc] = context.unwrap_or([UNOBSERVED; 3]);
-    // Schema v1: state, magic, version, origin, raw_error, cpu, expected_epoch,
+    // Schema v2: state, magic, version, origin, raw_error, cpu, expected_epoch,
     // observed_epoch, operation_now_ns, base_id, base_generation, dispatch_id,
     // dispatch_generation, sequence, reserved_ns, actual_ns, started_ns,
     // finished_ns, window, active_mask, last_now_ns, quarantine_mask,
     // recovery_floor, healthy_mask, run_state, entered, failed, ESR, FAR,
-    // saved ELR/pc, base_turns, reserved(0). Missing values are UNOBSERVED;
+    // saved ELR/pc, base_turns, reserved(0), setup_cpu_ns,
+    // before_settlement_cpu_ns, turn_path, wall_budget_ns, exit_margin_ns.
+    // The original 32-word prefix retains its order. Missing values are UNOBSERVED;
     // no dispatch has sequence 0. RunState is frozen as 1/2/3, not its Rust ABI.
     let fields = [
         MAGIC,
-        1,
+        2,
         origin as u64,
         error.map_or(UNOBSERVED, |error| error as u64),
         slot as u64,
@@ -134,6 +167,11 @@ pub(super) fn record(
         pc,
         base_turns,
         0,
+        timing.map_or(UNOBSERVED, |timing| timing.setup_cpu_ns),
+        timing.map_or(UNOBSERVED, |timing| timing.before_settlement_cpu_ns),
+        timing.map_or(UNOBSERVED, |timing| timing.turn_path as u64),
+        timing.map_or(UNOBSERVED, |timing| timing.wall_budget_ns),
+        timing.map_or(UNOBSERVED, |timing| timing.exit_margin_ns),
     ];
     for (cell, value) in REPORT[1..].iter().zip(fields) {
         cell.store(value, Ordering::Relaxed);

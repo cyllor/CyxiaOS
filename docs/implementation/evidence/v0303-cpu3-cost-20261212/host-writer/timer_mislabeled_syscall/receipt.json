@@ -1,0 +1,9 @@
+{
+  "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+  "mutation": "timer_mislabeled_syscall",
+  "selected": "cpu3_actual_phase_samples_and_return_paths",
+  "returncode": 101,
+  "source_sha256": "cf12853e8a10e1a31a2b3897cf8933cb178245064f8db31c473cfc108dfefe97",
+  "binary_sha256": "c60f6d51a3d1f99db8fb3f6eb632358510e12ae5e9cb0c83e2dd1b0f66ff03d0",
+  "binary_size": 7177608
+}

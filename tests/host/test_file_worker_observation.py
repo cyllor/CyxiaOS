@@ -23,6 +23,14 @@ def worker_record(**changes):
     return struct.pack("<32Q", *(row[field] for field in observer.FIELDS))
 
 
+def worker_record_v2(*, timing=None, **changes):
+    values = list(struct.unpack("<32Q", worker_record(**changes)))
+    values[2] = 2
+    if timing is None:
+        timing = (100_000, 300_000, 9, 1_300_000, 500_000)
+    return struct.pack("<37Q", *(values + list(timing)))
+
+
 def windows_record(*, sequence=2, invalid=1, closed=1, omitted=12):
     header = (sequence, 1, 7, closed, omitted, invalid, 20, 90, 123, 99_000_000,
               4, 4, 4, 3, 1, 0)
@@ -34,6 +42,70 @@ def windows_record(*, sequence=2, invalid=1, closed=1, omitted=12):
 
 
 class WorkerDecodeTests(unittest.TestCase):
+    def test_v2_partitions_existing_samples_without_calling_it_pure_lock_wait(self):
+        row = observer.decode_worker(worker_record_v2(actual_ns=2_255_015))
+        self.assertTrue(row["actual_exceeds_reserved"])
+        self.assertEqual(row["cpu_phases_ns"],
+                         {"setup": 100_000, "turn_body": 200_000, "settlement_phase": 1_955_015})
+        self.assertEqual(sum(row["cpu_phases_ns"].values()), row["actual_ns"])
+        self.assertEqual(row["turn_path_name"], "syscall")
+        self.assertEqual((row["wall_budget_ns"], row["exit_margin_ns"]), (1_300_000, 500_000))
+        self.assertTrue(row["timing_usable"])
+        self.assertFalse(row["authoritative"])
+
+    def test_v2_uses_actual_return_path_even_when_esr_still_encodes_svc(self):
+        row = observer.decode_worker(worker_record_v2(
+            context_esr=0x56000000, timing=(10_000, 100_000, 5, 1_500_000, 400_000)))
+        self.assertEqual(row["turn_path_name"], "timer")
+        self.assertEqual(row["context_esr"], 0x56000000)
+
+    def test_v1_and_absent_v2_timing_do_not_invent_a_cost_breakdown(self):
+        for raw, status in ((worker_record(), "NOT_RECORDED_IN_V1"),
+                            (worker_record_v2(timing=(observer.UNOBSERVED,) * 5),
+                             "NOT_RECORDED_FOR_THIS_STOP")):
+            row = observer.decode_worker(raw)
+            self.assertTrue(row["recorded"])
+            self.assertFalse(row["timing_complete"])
+            self.assertFalse(row["timing_usable"])
+            self.assertIsNone(row["cpu_phases_ns"])
+            self.assertEqual(row["timing_status"], status)
+
+    def test_v2_partial_or_reversed_samples_preserve_stop_without_negative_durations(self):
+        cases = (( (observer.UNOBSERVED, 300_000, 9, 1_300_000, 500_000),
+                   "INCOMPLETE_TIMING_FIELDS"),
+                 ( (400_000, 300_000, 9, 1_300_000, 500_000),
+                   "NONMONOTONIC_CPU_SAMPLES"),
+                 ( (100_000, 1_000_001, 9, 1_300_000, 500_000),
+                   "NONMONOTONIC_CPU_SAMPLES"),
+                 ( (100_000, 300_000, 99, 1_300_000, 500_000),
+                   "UNKNOWN_TURN_PATH"))
+        for timing, status in cases:
+            with self.subTest(status=status, timing=timing):
+                row = observer.decode_worker(worker_record_v2(timing=timing))
+                self.assertTrue(row["recorded"])
+                self.assertEqual(row["raw_error_name"], "Budget")
+                self.assertFalse(row["timing_usable"])
+                self.assertIsNone(row["cpu_phases_ns"])
+                self.assertEqual(row["timing_status"], status)
+
+    def test_v2_missing_total_and_version_extent_mismatch_are_not_usable_timings(self):
+        row = observer.decode_worker(worker_record_v2(actual_ns=observer.UNOBSERVED))
+        self.assertTrue(row["recorded"])
+        self.assertEqual(row["timing_status"], "MISSING_DISPATCH_OR_TOTAL_CPU")
+        self.assertIsNone(row["cpu_phases_ns"])
+        raw = bytearray(worker_record_v2())
+        struct.pack_into("<Q", raw, 16, 1)
+        with self.assertRaises(ValueError):
+            observer.decode_worker(bytes(raw))
+        self.assertEqual(observer.REPORTS["file-worker-observation"][1], 296)
+
+    def test_v2_empty_and_interrupted_payload_never_exposes_phase_interpretation(self):
+        self.assertEqual(observer.decode_worker(bytes(296))["state_name"], "empty")
+        partial = observer.decode_worker(struct.pack("<37Q", 1, *((observer.UNOBSERVED,) * 36)))
+        self.assertEqual(partial["state_name"], "incomplete")
+        self.assertNotIn("cpu_phases_ns", partial)
+        self.assertNotIn("turn_path_name", partial)
+
     def test_failing_settlement_keeps_real_actor_and_distinct_cpu_wall_costs(self):
         row = observer.decode_worker(worker_record())
         self.assertFalse(row["authoritative"])
@@ -141,7 +213,7 @@ class DynamicIntegrationTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(workload.extra_reports[name], location)
                 self.assertIn(name, workload.optional_observation_reports)
-        self.assertEqual(sum(extent for _, extent in observer.REPORTS.values()), 12088)
+        self.assertEqual(sum(extent for _, extent in observer.REPORTS.values()), 12128)
         self.assertEqual(workload.failure_register_cpus, (3,))
         self.assertEqual(workload.failure_only_observation_reports, frozenset(observer.REPORTS))
         self.assertIn(fixture.ROOT / "tools/file_worker_observation.py", workload.extra_sources)

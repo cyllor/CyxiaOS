@@ -1779,6 +1779,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                     let turn = rejected_dispatch.map(|dispatch| file_worker_observation::Turn {
                         dispatch, actual_ns: None, finished_ns: None,
                         state: None, entered: None, failed: None,
+                        timing: None,
                     });
                     let base_context = rejected_dispatch
                         .is_none_or(|dispatch| dispatch.thread == thread)
@@ -1930,6 +1931,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         let linux_setup_ns = timer::cpu_elapsed_ns(started);
         #[cfg(feature = "v0303-linux-process-trial")]
         let mut linux_continued = false;
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        let mut turn_path = file_worker_observation::TurnPath::NotEntered;
         let next = 'turn: {
             if !entered {
                 break 'turn RunState::Runnable;
@@ -1937,12 +1940,16 @@ pub(crate) fn worker(slot: usize) -> ! {
             let deadline = u64::try_from(deadline).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             #[cfg(cyxia_file_owner_package)]
             if owner_turn {
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                { turn_path = file_worker_observation::TurnPath::FileOwner; }
                 let (state, ran) = file_owner::drive(slot, epoch, exec, deadline);
                 entered = ran;
                 break 'turn state;
             }
             #[cfg(cyxia_business_task_services)]
             if dispatch.thread != thread {
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                { turn_path = file_worker_observation::TurnPath::GroupChild; }
                 let group = group
                     .as_mut()
                     .filter(|group| group.child_key() == dispatch.thread)
@@ -1960,6 +1967,8 @@ pub(crate) fn worker(slot: usize) -> ! {
                 // second EL0 entry or a replacement Linux request key.
                 linux_continued = true;
                 entered = false;
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                { turn_path = file_worker_observation::TurnPath::LinuxContinuation; }
                 break 'turn state;
             }
             let returned = enter_tracked(
@@ -1973,11 +1982,24 @@ pub(crate) fn worker(slot: usize) -> ! {
             );
             let Some(returned) = returned else {
                 entered = false;
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                { turn_path = file_worker_observation::TurnPath::EntryRefused; }
                 break 'turn RunState::Runnable;
             };
             #[cfg(feature = "v0303-linux-process-trial")]
             if let Some(group) = group.as_mut() {
                 group.authenticate_linux_stop(returned.root_asid);
+            }
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            {
+                turn_path = match &returned.event {
+                    signed_exec_trap::Return::Timer => file_worker_observation::TurnPath::Timer,
+                    signed_exec_trap::Return::Yield => file_worker_observation::TurnPath::Yield,
+                    signed_exec_trap::Return::Emulated => file_worker_observation::TurnPath::Emulated,
+                    signed_exec_trap::Return::TerminateTask => file_worker_observation::TurnPath::TerminateTask,
+                    signed_exec_trap::Return::Syscall => file_worker_observation::TurnPath::Syscall,
+                    signed_exec_trap::Return::FailStop => file_worker_observation::TurnPath::FailStop,
+                };
             }
             match returned.event {
                 signed_exec_trap::Return::Timer
@@ -2062,6 +2084,11 @@ pub(crate) fn worker(slot: usize) -> ! {
                         Some(file_worker_observation::Turn {
                             dispatch, actual_ns: Some(cost), finished_ns: Some(finished_ns),
                             state: Some(next), entered: Some(entered), failed: Some(failed),
+                            timing: Some(file_worker_observation::Timing {
+                                setup_cpu_ns: linux_setup_ns,
+                                before_settlement_cpu_ns: linux_before_settle_ns,
+                                turn_path, wall_budget_ns: wall, exit_margin_ns: exit_margin,
+                            }),
                         }), placement, Some(scheduler),
                         (dispatch.thread == thread).then_some([context.esr, context.far, context.pc]),
                         TURNS[index].load(Ordering::Acquire),
@@ -2130,6 +2157,11 @@ pub(crate) fn worker(slot: usize) -> ! {
                     Some(file_worker_observation::Turn {
                         dispatch, actual_ns: Some(_cost), finished_ns: Some(_finished_ns),
                         state: Some(next), entered: Some(entered), failed: Some(failed),
+                        timing: Some(file_worker_observation::Timing {
+                            setup_cpu_ns: linux_setup_ns,
+                            before_settlement_cpu_ns: linux_before_settle_ns,
+                            turn_path, wall_budget_ns: wall, exit_margin_ns: exit_margin,
+                        }),
                     }), placement, None, Some([context.esr, context.far, context.pc]),
                     TURNS[index].load(Ordering::Acquire),
                 );

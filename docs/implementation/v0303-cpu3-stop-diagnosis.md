@@ -1,5 +1,9 @@
 # CPU3 first-stop diagnosis — 2026-12-12
 
+Subsequent canonical CI evidence and the version-2 cost observation follow-up
+are recorded in [CPU3 charged-span diagnosis](v0303-cpu3-cost-breakdown.md).
+This document retains the original observer checkpoint and local native result.
+
 ## Scope and current conclusion
 
 This change follows the fixed AArch64 `ld.so + libc` trial on

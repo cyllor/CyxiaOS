@@ -1,0 +1,9 @@
+{
+  "kind": "HOST_EXTRACTED_PRODUCTION_CONTROL_FLOW",
+  "mutation": "wrong_cpu_guard",
+  "selected": "cpu3_wrong_cpu_and_partial_are_not_claimed",
+  "returncode": 101,
+  "source_sha256": "342cd357d038cf4f072a069185ade5ec4f72e509c2987b6b05069ef35aaeb885",
+  "binary_sha256": "0f9e63c88a1112518c0191ba48d5088a36a0efedec4f1804096a99ea22a99d5f",
+  "binary_size": 7177608
+}
