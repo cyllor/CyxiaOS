@@ -66,6 +66,7 @@ jobs:
               tests.host.test_native_dynamic_wake \
               tests.host.test_native_dynamic_read_submit \
               tests.host.test_linux_process_owner \
+              tests.host.test_parallel_vm_refusal \
               tests.host.test_sparse_vm_cost \
               tests.host.test_chromium_native_vm \
               tests.host.test_chromium_page_tables \

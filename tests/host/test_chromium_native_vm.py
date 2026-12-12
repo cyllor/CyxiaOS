@@ -276,6 +276,9 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "linux_pending_unmap_keeps_native_request_and_prevents_new_effects",
             "linux_committed_permissions_use_bbm_and_preserve_backing_through_none",
             "linux_permission_pending_keeps_key_pins_and_blocks_other_work",
+            "linux_protect_separates_begin_from_settle_for_seventeen_page_loader_gap",
+            "linux_protect_without_mappings_completes_without_synthetic_pending",
+            "linux_protect_preaccept_refusal_keeps_original_mapping_and_retry_key",
             "linux_hole_noop_receipt_does_not_unmap_later_va_reuse",
             "linux_mprotect_unbacked_subrange_preserves_neighbor_permissions",
             "linux_native_selector_and_foreign_context_cannot_change_permissions",
@@ -295,6 +298,18 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "linux_pending_unmap_retains_request_id_across_retries_and_replay",
         ):
             self.assertIn(f"::{case} ... ok", result.stdout)
+
+    def test_negative_control_protect_cannot_settle_in_its_first_accepted_turn(self):
+        source = harness_source()
+        protect = block(source, "pub(super) fn protect_owned(")
+        boundary = "            Err(Errno::Again)\n        } else {\n            Ok(())"
+        self.assertEqual(protect.count(boundary), 1)
+        inline = protect.replace(boundary, "            self.advance_protect()\n        } else {\n            Ok(())", 1)
+        result = execute(source.replace(protect, inline, 1), "negative-protect-inline-settle", (
+            "--exact", "production::tests::linux_protect_separates_begin_from_settle_for_seventeen_page_loader_gap"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("accepted protect must yield before ACK or settlement in its first turn",
+                      result.stdout + result.stderr)
 
     def test_negative_control_paid_exit_cannot_reuse_recovery_batch(self):
         source = harness_source()

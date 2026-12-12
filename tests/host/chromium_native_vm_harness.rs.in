@@ -1363,6 +1363,118 @@ mod production {
         }
 
         #[test]
+        fn linux_protect_separates_begin_from_settle_for_seventeen_page_loader_gap() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let address = BrowserLayout::trial_v1().v8().sandbox.start;
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(address, 18, Protection::Read, true))), address);
+            // The loader's 17-page gap has eight materialized pages and nine
+            // EOF holes. One further page observes the untouched neighbor.
+            for page in 0..8 { finish_anonymous_fault(&mut v, address + page * PAGE as u64, false); }
+            let frames = (0..8).map(|page|
+                v.states.get(0, page).unwrap().mapping.unwrap().frame.handle).collect::<Vec<_>>();
+            let commits = EFFECTS.with(|e| e.borrow().commits.len());
+            let timeline = EFFECTS.with(|e| e.borrow().timeline.len());
+            let call = linux_vm::Call::Mprotect { address, length: 17 * PAGE as u64, protection: Protection::None };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "accepted protect must yield before ACK or settlement in its first turn");
+            let pending = v.header.pending_protect.unwrap();
+            assert_eq!(pending.receipt.id, 2);
+            assert!(pending.receipt.operation == Operation::Linux(call));
+            assert_eq!(pending.offsets.iter().flatten().count(), 8);
+            assert_eq!(pending.tickets.iter().flatten().count(), 8);
+            assert!(!pending.batch_complete);
+            assert_eq!(v.header.execution.frozen_request(), Some(pending.fence));
+            assert_eq!(v.receipts.completed().count(), 1,
+                "accepted protect must retain its completion receipt until the paid resume");
+            for page in 0..17 {
+                assert_eq!(v.tables.leaf(SPACE, address + page * PAGE as u64), Ok(0));
+                assert_eq!(v.regions.permissions(0).as_ref().unwrap().at(page), Some(Protection::Read));
+                if page < 8 {
+                    assert!(v.states.get(0, page).unwrap().mapping.unwrap().present,
+                        "begin breaks the PTE without settling mapping metadata");
+                } else { assert!(v.states.get(0, page).is_none(), "EOF holes must not acquire data"); }
+            }
+            LEDGER.with(|l| { let l = l.borrow();
+                assert_eq!(l.pins.len(), 8); assert_eq!(l.retained.len(), 8);
+                assert!(frames.iter().all(|frame| l.pins.contains(frame)));
+            });
+            EFFECTS.with(|e| { let e = e.borrow();
+                assert!(e.timeline[timeline..].contains(&"break-barrier"));
+                assert!(!e.timeline[timeline..].contains(&"tlbi"), "first accepted turn must not ACK its new batch");
+            });
+            assert_eq!(v.linux_vm(SPACE, 123, 3, call), Err(linux_vm::Error::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+                address, length: 16 * PAGE as u64, protection: Protection::None,
+            }), Err(linux_vm::Error::Invalid));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert!(v.header.pending_protect.is_none());
+            assert_eq!(v.header.execution.frozen_request(), None);
+            assert_eq!(v.receipts.completed().count(), 2);
+            assert_eq!(v.states.len(), 8);
+            for page in 0..17 {
+                assert_eq!(v.tables.leaf(SPACE, address + page * PAGE as u64), Ok(0));
+                assert_eq!(v.regions.permissions(0).as_ref().unwrap().at(page), Some(Protection::None));
+                if page < 8 {
+                    let mapping = v.states.get(0, page).unwrap().mapping.unwrap();
+                    assert!(!mapping.present); assert_eq!(mapping.frame.handle, frames[page as usize]);
+                } else { assert!(v.states.get(0, page).is_none()); }
+            }
+            assert_eq!(v.regions.permissions(0).as_ref().unwrap().at(17), Some(Protection::Read),
+                "the adjacent mapping's permission stays outside the loader gap");
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.pins.is_empty()); assert_eq!(l.retained.len(), 8); });
+            assert_eq!(EFFECTS.with(|e| e.borrow().commits.len()), commits);
+            assert!(EFFECTS.with(|e| e.borrow().reclaimed.is_empty()));
+            let settled_timeline = EFFECTS.with(|e| e.borrow().timeline.len());
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert_eq!(EFFECTS.with(|e| e.borrow().timeline.len()), settled_timeline,
+                "exact replay must not repeat ACK, publication or pin settlement");
+            v.validate_leaves().unwrap();
+        }
+
+        #[test]
+        fn linux_protect_without_mappings_completes_without_synthetic_pending() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let address = BrowserLayout::trial_v1().v8().sandbox.start;
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(address, 17, Protection::Read, true))), address);
+            let call = linux_vm::Call::Mprotect { address, length: 17 * PAGE as u64, protection: Protection::None };
+            for id in [2, 3] {
+                assert_eq!(v.linux_vm(SPACE, 123, id, call), Ok(linux::Outcome::Complete(0)));
+                assert!(v.header.pending_protect.is_none());
+                assert_eq!(v.header.execution.frozen_request(), None);
+            }
+            assert!(v.states.is_empty() && v.tables.paths.is_empty());
+            assert_eq!(v.header.fence_sequence, 0);
+            LEDGER.with(|l| assert!(l.borrow().pins.is_empty() && l.borrow().retained.is_empty()));
+            EFFECTS.with(|e| { let e = e.borrow(); assert!(e.commits.is_empty());
+                assert!(!e.timeline.contains(&"break-barrier") && !e.timeline.contains(&"tlbi"));
+            });
+        }
+
+        #[test]
+        fn linux_protect_preaccept_refusal_keeps_original_mapping_and_retry_key() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::Read, false)));
+            finish_anonymous_fault(&mut v, address, false);
+            let original = v.tables.read_leaf(0).unwrap();
+            let call = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection: Protection::None };
+            EFFECTS.with(|e| e.borrow_mut().metadata_error = Some(Errno::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::Again));
+            assert!(v.header.pending_protect.is_none());
+            assert_eq!(v.header.execution.frozen_request(), None);
+            assert_eq!(v.tables.read_leaf(0), Ok(original));
+            assert_eq!(v.regions.permissions(0).as_ref().unwrap().at(0), Some(Protection::Read));
+            assert!(matches!(v.retry(2, Operation::Linux(call)), Ok(None)));
+            LEDGER.with(|l| assert!(l.borrow().pins.is_empty()));
+            EFFECTS.with(|e| e.borrow_mut().metadata_error = None);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert_eq!(v.tables.read_leaf(0), Ok(0));
+            assert!(v.header.pending_protect.is_none());
+        }
+
+        #[test]
         fn linux_committed_permissions_use_bbm_and_preserve_backing_through_none() {
             let mut v = vm();
             let address = complete(v.linux_vm(SPACE, 123, 1,
@@ -1372,6 +1484,8 @@ mod production {
             let commits = EFFECTS.with(|e| e.borrow().commits.len());
             for (id, protection) in [(2, Protection::Read), (3, Protection::None), (4, Protection::ReadWrite)] {
                 let call = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection };
+                assert_eq!(v.linux_vm(SPACE, 123, id, call), Ok(linux::Outcome::Pending),
+                    "the first turn retains the accepted native permission batch");
                 assert_eq!(complete(v.linux_vm(SPACE, 123, id, call)), 0,
                     "committed mprotect must complete through native permission BBM");
                 assert_eq!(v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, original,
@@ -1406,6 +1520,9 @@ mod production {
             assert_eq!(v.linux_vm(SPACE, 123, 3, call), Err(linux_vm::Error::Again));
             assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Munmap { address, length: PAGE as u64 }),
                 Err(linux_vm::Error::Invalid));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "the next turn reaches the injected post-TLBI Busy without losing custody");
+            LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
             assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
             LEDGER.with(|l| { let l = l.borrow(); assert!(l.pins.is_empty()); assert_eq!(l.retained.len(), 1); });
             assert_eq!(v.tables.read_leaf(0).unwrap() & 2, 0);
@@ -1426,6 +1543,9 @@ mod production {
                 linux_mmap(0, 1, Protection::ReadWrite, false)));
             assert!(v.fault(SPACE, &current_fault(&v, address, true)));
             let protect = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection: Protection::Read };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, protect), Ok(linux::Outcome::Pending));
+            assert_eq!(v.execution.pending_mask(), (1 << 0) | (1 << 2),
+                "begin does not acknowledge even the initiating CPU in the same turn");
             assert_eq!(v.linux_vm(SPACE, 123, 2, protect), Ok(linux::Outcome::Pending));
             assert_eq!(v.execution.pending_mask(), 1);
             assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
@@ -1461,6 +1581,8 @@ mod production {
             let call = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection: Protection::Read };
             EFFECTS.with(|e| e.borrow_mut().busy_after_tlbi = true);
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "the paid ACK turn stops at the injected Busy before final make admission");
             EFFECTS.with(|e| e.borrow_mut().admission_error = Some(SvcError::Unauthorized));
             let publications = EFFECTS.with(|e| e.borrow().publications);
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::Access));
@@ -1796,9 +1918,11 @@ mod production {
             let (_, _, state) = v.states.iter().next().unwrap();
             assert!(!state.mapping.unwrap().write);
             assert_eq!(v.usage().unwrap().committed_pages, 3);
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect {
+            let writable = linux_vm::Call::Mprotect {
                 address: sandbox, length: PAGE as u64, protection: Protection::ReadWrite,
-            })), 0);
+            };
+            assert_eq!(v.linux_vm(SPACE, 123, 3, writable), Ok(linux::Outcome::Pending));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, writable)), 0);
             assert_eq!(v.used, 3);
             let unmap = linux_vm::Call::Munmap { address: v.base, length: pages * PAGE as u64 };
             assert_eq!(finish_unmap(&mut v, 4, unmap), 0);
@@ -1878,9 +2002,11 @@ mod production {
             assert_eq!(complete(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect {
                 address: address + PAGE as u64, length: 2 * PAGE as u64, protection: Protection::ReadWrite,
             })), 0);
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, linux_vm::Call::Mprotect {
+            let inaccessible = linux_vm::Call::Mprotect {
                 address: address + PAGE as u64, length: 2 * PAGE as u64, protection: Protection::None,
-            })), 0);
+            };
+            assert_eq!(v.linux_vm(SPACE, 123, 4, inaccessible), Ok(linux::Outcome::Pending));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, inaccessible)), 0);
             assert_eq!(v.permissions[0].as_ref().unwrap().at(1), Some(Protection::None));
             assert_eq!(v.states.iter().count(), 2);
             assert_eq!(v.used, 4);

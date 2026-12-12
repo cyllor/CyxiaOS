@@ -246,9 +246,11 @@
             assert!(v.header.pending_protect.is_none());
             assert_ne!(v.tables.read_leaf(0).unwrap(), 0);
             v.header.backings.revoke(BACKING_SHARED).unwrap();
-            complete(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+            let remove_access = linux_vm::Call::Mprotect {
                 address, length: PAGE as u64, protection: Protection::None,
-            }));
+            };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, remove_access), Ok(linux::Outcome::Pending));
+            complete(v.linux_vm(SPACE, 124, 2, remove_access));
             assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
             assert_eq!(v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, original);
             assert_eq!(EFFECTS.with(|e| e.borrow().publications), publications);
@@ -271,9 +273,12 @@
                 assert_eq!(v.linux_vm(SPACE, 123, 2, upgrade), Ok(linux::Outcome::Pending));
                 assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
                 LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
+                // Begin owns the broken leaf; a separate paid resume reaches
+                // the original Busy-after-TLBI boundary before revocation.
+                assert_eq!(v.linux_vm(SPACE, 124, 2, upgrade), Ok(linux::Outcome::Pending));
                 if revoke { v.header.backings.revoke(BACKING_SHARED).unwrap(); }
                 else { v.header.backings.seal_write(BACKING_SHARED).unwrap(); }
-                assert_eq!(v.linux_vm(SPACE, 123, 2, upgrade), Err(linux_vm::Error::Access));
+                assert_eq!(v.linux_vm(SPACE, 125, 2, upgrade), Err(linux_vm::Error::Access));
                 assert!(v.header.pending_protect.is_none());
                 assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
                 let mapping = v.states.get(0, 0).unwrap().mapping.unwrap();
@@ -393,16 +398,19 @@
             for offset in [0, PAGE as u64] {
                 assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
             }
-            complete(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+            let lower = linux_vm::Call::Mprotect {
                 address: address + PAGE as u64, length: PAGE as u64, protection: Protection::Read,
-            }));
+            };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, lower), Ok(linux::Outcome::Pending));
+            complete(v.linux_vm(SPACE, 124, 2, lower));
             let upgrade = linux_vm::Call::Mprotect {
                 address, length: 2 * PAGE as u64, protection: Protection::ReadWrite,
             };
             EFFECTS.with(|e| e.borrow_mut().busy_after_tlbi = true);
             assert_eq!(v.linux_vm(SPACE, 123, 3, upgrade), Ok(linux::Outcome::Pending));
+            assert_eq!(v.linux_vm(SPACE, 124, 3, upgrade), Ok(linux::Outcome::Pending));
             v.header.backings.revoke(BACKING_SHARED).unwrap();
-            assert_eq!(v.linux_vm(SPACE, 123, 3, upgrade), Err(linux_vm::Error::Access));
+            assert_eq!(v.linux_vm(SPACE, 125, 3, upgrade), Err(linux_vm::Error::Access));
             // The first page already had the requested permission and never
             // entered this BBM batch. Its still-writable PTE must remain in
             // the aggregate until a real permission retirement removes it.
@@ -410,9 +418,11 @@
             assert_eq!(v.regions.permissions(0).unwrap().at(0), Some(Protection::ReadWrite));
             assert_eq!(v.regions.permissions(0).unwrap().at(1), Some(Protection::None));
             assert_eq!(v.header.backings.seal_write(BACKING_SHARED), Err(linux_vm::Error::Again));
-            complete(v.linux_vm(SPACE, 123, 4, linux_vm::Call::Mprotect {
+            let remove_access = linux_vm::Call::Mprotect {
                 address, length: 2 * PAGE as u64, protection: Protection::None,
-            }));
+            };
+            assert_eq!(v.linux_vm(SPACE, 123, 4, remove_access), Ok(linux::Outcome::Pending));
+            complete(v.linux_vm(SPACE, 124, 4, remove_access));
             v.header.backings.seal_write(BACKING_SHARED).unwrap();
             v.retire(); backing_assert_empty(&v);
         }

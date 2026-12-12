@@ -54,7 +54,10 @@ impl Vm<'_> {
             return Err(error);
         }
         if self.header.pending_protect.is_some() {
-            self.advance_protect()
+            // The accepted batch owns its original receipt, fence and pins.
+            // Return with the leaves broken; ACK, revalidation and settlement
+            // consume the next paid continuation instead of this preflight turn.
+            Err(Errno::Again)
         } else {
             Ok(())
         }

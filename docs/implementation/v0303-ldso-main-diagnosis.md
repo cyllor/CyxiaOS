@@ -245,3 +245,146 @@ Ledger-backed Tables tests pass. Removing forward validation, exact reverse
 comparison or parent validation makes the corresponding negative controls
 fail. Both patches passed independent source review. Relevant tests are
 also added to the dynamic lane before expensive SDK/QEMU work.
+
+## Published 9e0824d4: unmap completed, then mprotect settlement failed
+
+Published source `9e0824d4fff38f6d9b1e9da6301a756901fb37e6` has tree
+`cf18df0b43812c7c9558fe82c1561fa5a24efbe4`, exactly matching local source
+`67e12acc6e904df999d948a480bafae4c2930f90`. Both local AArch64 builds and
+PUBLIC signing succeeded. That local guest stopped during media startup with
+Recovery at 13,715,712 ns against 8,000,000 ns, before the dynamic report or
+protected Linux process initialized. It was ineligible for extended diagnosis.
+Its stopped observations and source identity remain preserved separately.
+
+The published Native dynamic run 48937834920 passed host rejection checks,
+fixed SDK/runtime authentication, both native builds and signing. Its standard
+120-second run reached the actual loader entry with masks 7/7/7 and then timed
+out cleanly while mapping libc: 2,713 read calls, 173 map calls and 10,238 FILE
+ACKs. The separately scoped diagnostic preserved all standard receipt bytes
+and source, kernel, QEMU, fixture and judge identities. Thirty-five integrity
+checks passed, and all 3,393 source-input records matched immutable Git blobs.
+
+In that extended run, munmap request 7 completed. Its observer records two
+returned turns, `last_phase=finalize`, `return_state=completed`, no remaining
+pages and `data_retired_at_exit=1`. The selected second internal unmap interval
+was 213,581 ns; this is not the complete worker dispatch cost. The record
+explicitly does not describe the later request 8.
+
+The next observed syscall was
+`mprotect(0x200319c000, 0x11000, PROT_NONE)`. At wall 164.438365216 seconds,
+CPU2 settled 2,786,089 ns against its existing 2,000,000 ns grant and failed
+with `Budget`. The first resident-fence record remained empty. The diagnostic
+has `vm_stage=2`, `vm_result=1`, `continued=1`: native VM returned
+`Complete(0)` to `Process::resume`, which restored the stopped Context, but the
+worker did not enter EL0 again before the rejected settlement. Thus ld.so had
+not received this successful return through another execution turn.
+
+The measured resume/VM interval was 2,777,378 ns (2,784,414 ns before settlement
+minus 7,036 ns setup). No protect subphase timing or incoming accepted-state
+was captured. The evidence does not identify how much of that interval was
+initial preflight, BBM setup, acknowledgement, publication or wrapper work.
+The cumulative pending-resume count is not a request-specific turn count.
+
+### Reconstruct the sparse range from the fixed file and installation path
+
+The 17-page virtual range contains eight initial file mappings and nine holes.
+This is a code-and-input reconstruction, not a sampled list of pending offsets:
+libc is `0x1a3188` bytes, ending in page `0x1a3000`. The initial linear mapping
+installs `[base+0x19c000, base+0x1a4000)` through the real
+`runtime_install_file_page`/`runtime_publish_page` path. For complete pages
+beyond EOF, `Work::Map` advances its cursor without publishing a PTE. The
+remaining range up to `base+0x1ad000` therefore stays inaccessible. The later
+LOAD begins at `base+0x1ad080`, outside that gap. The preceding alignment-slack
+unmap is disjoint from it.
+
+`protect_owned` already limits each BBM batch to eight changed mappings. For
+this sparse range, however, its first accepted call can perform global
+preflight, break all eight mappings and immediately call `advance_protect`
+inside the same paid turn. An existing pending request may also finish through
+`advance_protect`; the raw record does not distinguish these entry paths.
+The next correction separates that first accepted break from its completion:
+retain the existing pending record and return Pending, then acknowledge,
+verify and settle under the next dispatch. A range requiring no mapping
+transition keeps its immediate completion behavior. The existing batch size,
+full checks, table editor, authority revalidation and retirement drain remain.
+
+### Linked frame and regression evidence
+
+The actual local signed ELF binds the new descriptor-image frame to 4,304 B,
+with one 4 KiB image and one 64 B occupancy bitmap. Its normal callee subtree
+peaks at 4,992 B; the selected Linux unmap chain totals 28,544 B within the
+configured 64 KiB secondary stack. The image subtree has no recursive or
+checkpoint edge. This is a local linked-code check, not a whole-kernel stack
+proof. A statically concatenated NativeOwner fallback chain reaches 65,024 B;
+the fixed dynamic configuration excludes that chain through its actual
+initialization and syscall routing invariants. It does not establish a stack
+bound for every other feature configuration. The detailed disassembly and
+limitations are preserved in `r4-linked-stack-code.zip`.
+
+The exact published foundation run passed all three jobs. Linux process
+native passed on merge `32df33a10d8e1919a0f48ba09f4e403228674f22`, whose tree
+is the same cf18 tree. NativeOwner continuation, tombstone and provider passed.
+The first provider-dynamic attempt failed at an HTTP 500 source download; its
+single-job retry passed the native workload. Other NativeOwner failures remain
+recorded. In particular, the runtime-fork failure occurred during media startup
+before Process initialized (Recovery 10,411,017 ns / 8,000,000 ns).
+
+The owner host lane also exposed a test whose setup still assumed immediate
+VM acceptance at syscall capture. Its seven real Process/wrapper cases now
+assert effect-free capture, then perform a fresh resume before the original
+accepted-refusal checks. All seven cases and four Python gates pass; all three
+negative controls still reach the original EACCES, delayed-cleanup and
+accepted-partial-error assertions. Production refusal behavior was not changed.
+This existing refusal suite is added to the dynamic lane's early host step.
+
+The dynamic SDK still has no accepted main output, zero exit and complete
+dynamic retirement. Outer failure retirement with exit 125 does not settle
+the retained dynamic FDs, leases and image reservations. Both original failed
+receipts remain failed; the extended run does not qualify for the standard
+120-second gate.
+
+## R5: yield after the initial accepted protect batch
+
+The production correction changes the first nonempty `protect_owned` batch:
+after `begin_protect_batch` establishes custody and breaks the affected PTEs,
+return `Again` instead of calling `advance_protect` inline. The Linux adapter
+already turns this retained obligation into `Pending`. The stopped Process
+keeps its original binding, root, request, arguments and Context; the worker
+settles the current dispatch before the existing continuation performs ACK,
+whole-batch validation and final settlement. A metadata-only operation with
+no mapping transition continues to return Complete immediately.
+
+There is no new pending structure, page-table API, budget, deadline policy or
+batch size. The execution fence, target generations, transition tickets,
+retained pins, backing authority checks, failure receipts and retirement drain
+keep their existing ownership. Subsequent batches already separate begin and
+settlement. Independent source reviews found no caller treating this valid
+first Pending as a permanent errno or repeating first-call effects. The source
+binding for `protect.rs` is
+`7ee48e04922e61f219929785994a7de0bcb992a3e6befdbe891391ce91d77300`;
+only that binding and its derived manifest references were refreshed.
+
+The actual host VM harness passes 180 Rust cases and 14 Python gates. A new
+17-VA/8-resident-page case checks retained pins, broken leaves, unchanged
+first-turn permission metadata, original fence and receipt, rejection of a
+different request or altered call, next-turn completion, preserved backing,
+neighbor permissions and effect-free exact replay. It uses anonymous sparse
+host mappings to reproduce the shape; it does not execute file EOF loading.
+The no-transition and preaccept-refusal cases also pass. Restoring the old
+inline `advance_protect` compiles and fails the first-turn Pending assertion.
+Existing migration, ACK, post-TLBI Busy, authority-refusal and cleanup checks
+retain their original assertions after an explicit same-key resume.
+
+The caller suites also pass: 12 file-backing cases, four browser-geometry
+cases and seven expanded-VM cases under five Python gates. Their five changed
+test setups add explicit same-key continuation calls. Both existing unmap
+negative controls still compile and fail at their original safety assertions.
+The 74 source-binding/profile/layout checks and `cargo fmt --all -- --check`
+also pass. Exact host harnesses, logs, receipts, source hashes, negative
+controls and review limitations are retained in `r5-protect-phase-host.tar.xz`
+and its adjacent manifests. This proves the intended continuation boundary,
+not native timing. R4's raw diagnostic did not identify whether its overrun
+entered through initial begin or an already-pending advance. Each resulting
+phase must still satisfy the original 2 ms grant in a new native run; the
+120-second standard gate, real main output and complete retirement remain
+unproved at this commit.

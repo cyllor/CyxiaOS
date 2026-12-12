@@ -1,0 +1,939 @@
+{
+  "kind": "READ_ONLY_LINKED_AARCH64_VM_BUFFER_FRAME_REVIEW",
+  "guest_execution": false,
+  "compilation_performed": false,
+  "whole_kernel_stack_proved": false,
+  "elf": "/workspace/scratch/a31a9061ea46/evidence/native-vm-preflight-r4/kernel.elf",
+  "elf_sha256": "fcbb8617e55dfe7264a54e371ed758fec7002f7001b754d08c917af05cec4f07",
+  "source_head": "67e12acc6e904df999d948a480bafae4c2930f90",
+  "source_tree": "cf18df0b43812c7c9558fe82c1561fa5a24efbe4",
+  "buffer_frame": {
+    "address": "0xffffffc0404ce464",
+    "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::validate_expected_leaves::hd1e05f058207f14f",
+    "frame_bytes": 4304,
+    "allocations": [
+      {
+        "pc": "0xffffffc0404ce464",
+        "bytes": 96,
+        "instruction": "stp x29, x30, [sp, #-0x60]!"
+      },
+      {
+        "pc": "0xffffffc0404ce47c",
+        "bytes": 4096,
+        "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+      },
+      {
+        "pc": "0xffffffc0404ce480",
+        "bytes": 112,
+        "instruction": "str xzr, [sp], #-0x70"
+      }
+    ],
+    "sp_instructions": [
+      {
+        "pc": "0xffffffc0404ce464",
+        "instruction": "stp x29, x30, [sp, #-0x60]!"
+      },
+      {
+        "pc": "0xffffffc0404ce47c",
+        "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+      },
+      {
+        "pc": "0xffffffc0404ce480",
+        "instruction": "str xzr, [sp], #-0x70"
+      },
+      {
+        "pc": "0xffffffc0404ce8dc",
+        "instruction": "add sp, sp, #0x1, lsl #12 // =0x1000"
+      },
+      {
+        "pc": "0xffffffc0404ce8e0",
+        "instruction": "add sp, sp, #0x70"
+      },
+      {
+        "pc": "0xffffffc0404ce8f8",
+        "instruction": "ldp x29, x30, [sp], #0x60"
+      }
+    ]
+  },
+  "buffer_layout": {
+    "spills_offset": 0,
+    "spills_bytes": 48,
+    "wanted_offset": 48,
+    "wanted_bytes": 4096,
+    "seen_offset": 4144,
+    "seen_bytes": 64,
+    "saved_registers_offset": 4208,
+    "saved_registers_bytes": 96
+  },
+  "expected_leaf_table_has_separate_linked_symbol": false,
+  "normal_buffer_and_callee_peak_bytes": 4992,
+  "normal_callee_frames": [
+    {
+      "address": "0xffffffc0404cceb0",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::leaf_frame::hd4283fa342fc92c8",
+      "frame_bytes": 64,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404cceb0",
+          "bytes": 64,
+          "instruction": "sub sp, sp, #0x40"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404cceb0",
+          "instruction": "sub sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cced4",
+          "instruction": "add sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404ccff0",
+          "instruction": "add sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cd0ec",
+          "instruction": "add sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cd10c",
+          "instruction": "add sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cd11c",
+          "instruction": "add sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cd138",
+          "instruction": "add sp, sp, #0x40"
+        }
+      ]
+    },
+    {
+      "address": "0xffffffc0404ce464",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::validate_expected_leaves::hd1e05f058207f14f",
+      "frame_bytes": 4304,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404ce464",
+          "bytes": 96,
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404ce47c",
+          "bytes": 4096,
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404ce480",
+          "bytes": 112,
+          "instruction": "str xzr, [sp], #-0x70"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404ce464",
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404ce47c",
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404ce480",
+          "instruction": "str xzr, [sp], #-0x70"
+        },
+        {
+          "pc": "0xffffffc0404ce8dc",
+          "instruction": "add sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404ce8e0",
+          "instruction": "add sp, sp, #0x70"
+        },
+        {
+          "pc": "0xffffffc0404ce8f8",
+          "instruction": "ldp x29, x30, [sp], #0x60"
+        }
+      ]
+    },
+    {
+      "address": "0xffffffc0404cedc4",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::middle::h8bac2e8cdba14935",
+      "frame_bytes": 64,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404cedc4",
+          "bytes": 64,
+          "instruction": "sub sp, sp, #0x40"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404cedc4",
+          "instruction": "sub sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cede8",
+          "instruction": "add sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cee44",
+          "instruction": "add sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cf01c",
+          "instruction": "add sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cf03c",
+          "instruction": "add sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cf0b4",
+          "instruction": "add sp, sp, #0x40"
+        },
+        {
+          "pc": "0xffffffc0404cf0d0",
+          "instruction": "add sp, sp, #0x40"
+        }
+      ]
+    },
+    {
+      "address": "0xffffffc0404cdb50",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::validate_tree::h37b77a4d3a8d9b97",
+      "frame_bytes": 240,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404cdb50",
+          "bytes": 240,
+          "instruction": "sub sp, sp, #0xf0"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404cdb50",
+          "instruction": "sub sp, sp, #0xf0"
+        },
+        {
+          "pc": "0xffffffc0404cdbb0",
+          "instruction": "add sp, sp, #0xf0"
+        }
+      ]
+    },
+    {
+      "address": "0xffffffc0404cfe88",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::context::h899a7c94bd2fb019",
+      "frame_bytes": 432,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404cfe88",
+          "bytes": 432,
+          "instruction": "sub sp, sp, #0x1b0"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404cfe88",
+          "instruction": "sub sp, sp, #0x1b0"
+        },
+        {
+          "pc": "0xffffffc0404cfecc",
+          "instruction": "add sp, sp, #0x1b0"
+        },
+        {
+          "pc": "0xffffffc0404d0098",
+          "instruction": "add sp, sp, #0x1b0"
+        },
+        {
+          "pc": "0xffffffc0404d00ac",
+          "instruction": "add sp, sp, #0x1b0"
+        }
+      ]
+    },
+    {
+      "address": "0xffffffc0404ac9b0",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::root_provenance::RootProvenance::validate_binding::h1edcf023b4bb762f",
+      "frame_bytes": 16,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404ac9b0",
+          "bytes": 16,
+          "instruction": "str x30, [sp, #-0x10]!"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404ac9b0",
+          "instruction": "str x30, [sp, #-0x10]!"
+        },
+        {
+          "pc": "0xffffffc0404acb04",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc0404acb14",
+          "instruction": "ldr x30, [sp], #0x10"
+        }
+      ]
+    },
+    {
+      "address": "0xffffffc0405bbe34",
+      "symbol": "memset",
+      "frame_bytes": 0,
+      "allocations": [],
+      "sp_instructions": []
+    },
+    {
+      "address": "0xffffffc0404983d4",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::owner_context::binding::ha9520cebab82b31f",
+      "frame_bytes": 16,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404983d4",
+          "bytes": 16,
+          "instruction": "str x30, [sp, #-0x10]!"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404983d4",
+          "instruction": "str x30, [sp, #-0x10]!"
+        },
+        {
+          "pc": "0xffffffc040498450",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc0404987fc",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc0404988e4",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc0404988fc",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc04049894c",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc040498a04",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc040498a1c",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc040498a34",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc040498a8c",
+          "instruction": "ldr x30, [sp], #0x10"
+        }
+      ]
+    },
+    {
+      "address": "0xffffffc0405bbf78",
+      "symbol": "memcpy",
+      "frame_bytes": 0,
+      "allocations": [],
+      "sp_instructions": []
+    }
+  ],
+  "selected_linux_munmap_chain": [
+    {
+      "address": "0xffffffc040567588",
+      "symbol": "secondary_entry",
+      "frame_bytes": 32,
+      "allocations": [
+        {
+          "pc": "0xffffffc040567588",
+          "bytes": 32,
+          "instruction": "str x30, [sp, #-0x20]!"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc040567588",
+          "instruction": "str x30, [sp, #-0x20]!"
+        }
+      ],
+      "next_call_sites": [
+        {
+          "pc": "0xffffffc040567784",
+          "opcode": "bl",
+          "target": "0xffffffc0404e1c5c"
+        }
+      ],
+      "live_bytes_at_selected_child": 32
+    },
+    {
+      "address": "0xffffffc0404e1c5c",
+      "symbol": "cyxia_kernel::smp::production::signed_business::worker::h432ae7f7377c4099",
+      "frame_bytes": 4240,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404e1c5c",
+          "bytes": 96,
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404e1c74",
+          "bytes": 4096,
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404e1c78",
+          "bytes": 48,
+          "instruction": "str xzr, [sp], #-0x30"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404e1c5c",
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404e1c74",
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404e1c78",
+          "instruction": "str xzr, [sp], #-0x30"
+        }
+      ],
+      "next_call_sites": [
+        {
+          "pc": "0xffffffc0404e4ad0",
+          "opcode": "bl",
+          "target": "0xffffffc0404d63b0"
+        }
+      ],
+      "live_bytes_at_selected_child": 4240
+    },
+    {
+      "address": "0xffffffc0404d63b0",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::Group::resume_linux::hb0699dbe24002f2e",
+      "frame_bytes": 12992,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404d63b0",
+          "bytes": 96,
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404d63c8",
+          "bytes": 4096,
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404d63d0",
+          "bytes": 4096,
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404d63d8",
+          "bytes": 4096,
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404d63e0",
+          "bytes": 608,
+          "instruction": "sub sp, sp, #0x260"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404d63b0",
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404d63c8",
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404d63d0",
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404d63d8",
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404d63e0",
+          "instruction": "sub sp, sp, #0x260"
+        },
+        {
+          "pc": "0xffffffc0404d8cf0",
+          "instruction": "add sp, sp, #0x3, lsl #12 // =0x3000"
+        },
+        {
+          "pc": "0xffffffc0404d8cf4",
+          "instruction": "add sp, sp, #0x260"
+        },
+        {
+          "pc": "0xffffffc0404d8d0c",
+          "instruction": "ldp x29, x30, [sp], #0x60"
+        }
+      ],
+      "next_call_sites": [
+        {
+          "pc": "0xffffffc0404d7764",
+          "opcode": "bl",
+          "target": "0xffffffc0404c0a58"
+        },
+        {
+          "pc": "0xffffffc0404d77cc",
+          "opcode": "bl",
+          "target": "0xffffffc0404c0a58"
+        },
+        {
+          "pc": "0xffffffc0404d9954",
+          "opcode": "bl",
+          "target": "0xffffffc0404c0a58"
+        }
+      ],
+      "live_bytes_at_selected_child": 12992
+    },
+    {
+      "address": "0xffffffc0404c0a58",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::pool::VmPool::with_space::_$u7b$$u7b$closure$u7d$$u7d$::h3c92ddd3de1af528",
+      "frame_bytes": 2960,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404c0a58",
+          "bytes": 96,
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404c0a70",
+          "bytes": 2864,
+          "instruction": "sub sp, sp, #0xb30"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404c0a58",
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404c0a70",
+          "instruction": "sub sp, sp, #0xb30"
+        },
+        {
+          "pc": "0xffffffc0404c0bd4",
+          "instruction": "add sp, sp, #0xb30"
+        },
+        {
+          "pc": "0xffffffc0404c0bec",
+          "instruction": "ldp x29, x30, [sp], #0x60"
+        }
+      ],
+      "next_call_sites": [
+        {
+          "pc": "0xffffffc0404c0e78",
+          "opcode": "bl",
+          "target": "0xffffffc0404cb6f8"
+        }
+      ],
+      "live_bytes_at_selected_child": 2960
+    },
+    {
+      "address": "0xffffffc0404cb6f8",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::linux::_$LT$impl$u20$cyxia_kernel..smp..production..signed_business..task_services..vm..Vm$GT$::linux_vm::h50cabe333fea1518",
+      "frame_bytes": 1824,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404cb6f8",
+          "bytes": 96,
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404cb710",
+          "bytes": 1728,
+          "instruction": "sub sp, sp, #0x6c0"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404cb6f8",
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404cb710",
+          "instruction": "sub sp, sp, #0x6c0"
+        },
+        {
+          "pc": "0xffffffc0404cb79c",
+          "instruction": "add sp, sp, #0x6c0"
+        },
+        {
+          "pc": "0xffffffc0404cb7b4",
+          "instruction": "ldp x29, x30, [sp], #0x60"
+        }
+      ],
+      "next_call_sites": [
+        {
+          "pc": "0xffffffc0404cbaec",
+          "opcode": "bl",
+          "target": "0xffffffc0404ae1d0"
+        }
+      ],
+      "live_bytes_at_selected_child": 1824
+    },
+    {
+      "address": "0xffffffc0404ae1d0",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::Vm::unmap_owned::hfd2e4253dd97aa56",
+      "frame_bytes": 1504,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404ae1d0",
+          "bytes": 96,
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404ae1e8",
+          "bytes": 1408,
+          "instruction": "sub sp, sp, #0x580"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404ae1d0",
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404ae1e8",
+          "instruction": "sub sp, sp, #0x580"
+        },
+        {
+          "pc": "0xffffffc0404ae260",
+          "instruction": "add sp, sp, #0x580"
+        },
+        {
+          "pc": "0xffffffc0404ae278",
+          "instruction": "ldp x29, x30, [sp], #0x60"
+        }
+      ],
+      "next_call_sites": [
+        {
+          "pc": "0xffffffc0404ae654",
+          "opcode": "bl",
+          "target": "0xffffffc0404aef34"
+        }
+      ],
+      "live_bytes_at_selected_child": 1504
+    },
+    {
+      "address": "0xffffffc0404aef34",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::Vm::validate_leaves::hdf4822a8f633a45c",
+      "frame_bytes": 160,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404aef34",
+          "bytes": 160,
+          "instruction": "sub sp, sp, #0xa0"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404aef34",
+          "instruction": "sub sp, sp, #0xa0"
+        },
+        {
+          "pc": "0xffffffc0404af1dc",
+          "instruction": "add sp, sp, #0xa0"
+        },
+        {
+          "pc": "0xffffffc0404af208",
+          "instruction": "add sp, sp, #0xa0"
+        }
+      ],
+      "next_call_sites": [
+        {
+          "pc": "0xffffffc0404af1e0",
+          "opcode": "b",
+          "target": "0xffffffc0404ce464"
+        }
+      ],
+      "live_bytes_at_selected_child": 0
+    },
+    {
+      "address": "0xffffffc0404ce464",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::validate_expected_leaves::hd1e05f058207f14f",
+      "frame_bytes": 4304,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404ce464",
+          "bytes": 96,
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404ce47c",
+          "bytes": 4096,
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404ce480",
+          "bytes": 112,
+          "instruction": "str xzr, [sp], #-0x70"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404ce464",
+          "instruction": "stp x29, x30, [sp, #-0x60]!"
+        },
+        {
+          "pc": "0xffffffc0404ce47c",
+          "instruction": "sub sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404ce480",
+          "instruction": "str xzr, [sp], #-0x70"
+        },
+        {
+          "pc": "0xffffffc0404ce8dc",
+          "instruction": "add sp, sp, #0x1, lsl #12 // =0x1000"
+        },
+        {
+          "pc": "0xffffffc0404ce8e0",
+          "instruction": "add sp, sp, #0x70"
+        },
+        {
+          "pc": "0xffffffc0404ce8f8",
+          "instruction": "ldp x29, x30, [sp], #0x60"
+        }
+      ],
+      "next_call_sites": [
+        {
+          "pc": "0xffffffc0404ce48c",
+          "opcode": "bl",
+          "target": "0xffffffc0404cdb50"
+        }
+      ],
+      "live_bytes_at_selected_child": 4304
+    },
+    {
+      "address": "0xffffffc0404cdb50",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::validate_tree::h37b77a4d3a8d9b97",
+      "frame_bytes": 240,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404cdb50",
+          "bytes": 240,
+          "instruction": "sub sp, sp, #0xf0"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404cdb50",
+          "instruction": "sub sp, sp, #0xf0"
+        },
+        {
+          "pc": "0xffffffc0404cdbb0",
+          "instruction": "add sp, sp, #0xf0"
+        }
+      ],
+      "next_call_sites": [
+        {
+          "pc": "0xffffffc0404cdb78",
+          "opcode": "bl",
+          "target": "0xffffffc0404cfe88"
+        }
+      ],
+      "live_bytes_at_selected_child": 240
+    },
+    {
+      "address": "0xffffffc0404cfe88",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::context::h899a7c94bd2fb019",
+      "frame_bytes": 432,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404cfe88",
+          "bytes": 432,
+          "instruction": "sub sp, sp, #0x1b0"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404cfe88",
+          "instruction": "sub sp, sp, #0x1b0"
+        },
+        {
+          "pc": "0xffffffc0404cfecc",
+          "instruction": "add sp, sp, #0x1b0"
+        },
+        {
+          "pc": "0xffffffc0404d0098",
+          "instruction": "add sp, sp, #0x1b0"
+        },
+        {
+          "pc": "0xffffffc0404d00ac",
+          "instruction": "add sp, sp, #0x1b0"
+        }
+      ],
+      "next_call_sites": [
+        {
+          "pc": "0xffffffc0404cfeb0",
+          "opcode": "bl",
+          "target": "0xffffffc0404983d4"
+        }
+      ],
+      "live_bytes_at_selected_child": 432
+    },
+    {
+      "address": "0xffffffc0404983d4",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::owner_context::binding::ha9520cebab82b31f",
+      "frame_bytes": 16,
+      "allocations": [
+        {
+          "pc": "0xffffffc0404983d4",
+          "bytes": 16,
+          "instruction": "str x30, [sp, #-0x10]!"
+        }
+      ],
+      "sp_instructions": [
+        {
+          "pc": "0xffffffc0404983d4",
+          "instruction": "str x30, [sp, #-0x10]!"
+        },
+        {
+          "pc": "0xffffffc040498450",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc0404987fc",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc0404988e4",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc0404988fc",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc04049894c",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc040498a04",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc040498a1c",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc040498a34",
+          "instruction": "ldr x30, [sp], #0x10"
+        },
+        {
+          "pc": "0xffffffc040498a8c",
+          "instruction": "ldr x30, [sp], #0x10"
+        }
+      ],
+      "live_bytes_at_selected_child": 16
+    }
+  ],
+  "selected_chain_sum_bytes": 28544,
+  "selected_chain_arithmetic_distance_to_64k": 36992,
+  "stack_symbol": "ffffffc0409d8000 0000000000088000 b cyxia_kernel::smp::STACKS::haf47fbff338e32a4",
+  "stack_slots": 8,
+  "stack_slot_bytes": 69632,
+  "guard_bytes_per_slot": 4096,
+  "execution_bytes_per_slot": 65536,
+  "nesting_check": {
+    "direct_reachable_functions_including_terminal_paths": 26,
+    "indirect_branches": [],
+    "checkpoint_symbol_reachable": false,
+    "cycle_back_to_buffer": false,
+    "names": [
+      "exception_emergency_with_reason",
+      "exception_unregistered",
+      "cyxia_terminal_stop",
+      "exception_software_stop",
+      "__rustc::rust_begin_unwind",
+      "cyxia_kernel::smp::production::signed_business::task_services::owner_context::binding::ha9520cebab82b31f",
+      "cyxia_kernel::smp::production::signed_business::task_services::root_provenance::RootProvenance::validate_binding::h1edcf023b4bb762f",
+      "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::leaf_frame::hd4283fa342fc92c8",
+      "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::validate_tree::h37b77a4d3a8d9b97",
+      "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::validate_expected_leaves::hd1e05f058207f14f",
+      "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::middle::h8bac2e8cdba14935",
+      "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::context::h899a7c94bd2fb019",
+      "cyxia_kernel::smp::stop_failed::hd95f582f44700018",
+      "cyxia_kernel::smp::fatal::h95c6f0f3086af496",
+      "cyxia_kernel::machine::panic_stop::coordinate::h08862f78c600383f",
+      "cyxia_kernel::machine::panic_stop::elect::h82ba9c3f8485e2d9",
+      "cyxia_stop_park",
+      "exception_quiescent_stop",
+      "core::panicking::panic_fmt",
+      "core::panicking::panic_bounds_check",
+      "core::option::expect_failed",
+      "cyxia_driver_gicv2::CpuTargets::target_mask::h0fbf4d337719e120",
+      "__udivti3",
+      "compiler_builtins::int::specialized_div_rem::u128_div_rem",
+      "memset",
+      "memcpy"
+    ]
+  },
+  "limits": [
+    "Selected normal image-live Linux chain only; not a global maximum over every entrypoint or phase.",
+    "Terminal panic/fault/emergency and recoverable synchronous exception paths are not included in normal frame sums.",
+    "Normal maskable IRQ is masked on the selected foreground VM path; this is a source/linked-instruction invariant, not a runtime DAIF measurement.",
+    "The 65024-byte NativeOwner graph candidate leaves only 512 arithmetic bytes and is excluded for the fixed dynamic workload by the documented pending/child invariant; other feature variants require their own assessment.",
+    "The current ELF stopped during startup Recovery and never executed the dynamic runtime.",
+    "The 16 KiB default configuration is a different compilation and has not been proved by this ELF."
+  ],
+  "tool_commands": [
+    [
+      "/workspace/scratch/a7aee6c706d9/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-nm",
+      "-S",
+      "-C",
+      "/workspace/scratch/a31a9061ea46/evidence/native-vm-preflight-r4/kernel.elf"
+    ],
+    [
+      "/workspace/scratch/a7aee6c706d9/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-objdump",
+      "-d",
+      "--demangle",
+      "--no-show-raw-insn",
+      "/workspace/scratch/a31a9061ea46/evidence/native-vm-preflight-r4/kernel.elf"
+    ]
+  ],
+  "supplemental_report": "r4-stack-review.md",
+  "native_owner_fallback": {
+    "classification": "unpruned linked-graph candidate; not observed maximum or overflow proof",
+    "frame_sum_bytes": 65024,
+    "arithmetic_distance_to_64k_bytes": 512,
+    "with_registration_wrapper_bytes": 128,
+    "fixed_dynamic_exclusion": "Initial native_owner.pending=None and child=None; parent endpoint cfg-excluded; syscall 29 handled by dynamic, child/fork/exec/wait entry rejected; exit/retirement cannot create pending; resume_native_owner exits at pending_for. Stage 7 alone does not establish exclusion.",
+    "other_feature_configurations_proved": false
+  },
+  "irq_mask_review": {
+    "scope": "normal foreground worker-to-VM validation path in this ELF",
+    "normal_maskable_irq_masked": true,
+    "mechanism": "Secondary DAIFSet #15; WFI clears I only during idle and sets I before work; EL0 transition restores prior EL1 DAIF; selected validation subtree does not unmask.",
+    "runtime_daif_sample_collected": false,
+    "synchronous_and_terminal_exception_stack_proved": false,
+    "evidence": [
+      "r4-irq-instructions.txt",
+      "r4-all-daif-writes.json"
+    ]
+  },
+  "selected_chain_indirect_branch_review": {
+    "blr_in_selected_chain_functions": false,
+    "resume_linux_br_count": 2,
+    "all_resume_linux_br_targets_are_local": true,
+    "jump_table_evidence": "r4-resume-linux-jump-tables.json",
+    "all_elf_entrypoints_resolved": false
+  }
+}

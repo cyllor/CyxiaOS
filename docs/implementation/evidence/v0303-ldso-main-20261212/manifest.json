@@ -146,6 +146,140 @@
     "r4-source-binding-host.log": {
       "bytes": 11398,
       "sha256": "527b2e7db1406c90fcfc875118f6e505a696ebc36e1620ff9df0e1c90eb2808d"
+    },
+    "local-67e12acc-startup-review.md": {
+      "bytes": 5993,
+      "sha256": "350799c4aa3fd8504a44aedbd357391fad16ce8d766fbf51efdbec6b385544b4"
+    },
+    "local-67e12acc-first-fault.json": {
+      "bytes": 8353,
+      "sha256": "1c1d239c31cac68ce1a4003d2b7816d8d0c47c6c4efe878d7b42a18e19639905"
+    },
+    "parallel-vm-refusal-capture-tests.json": {
+      "bytes": 7516,
+      "sha256": "6f2150d10d1379c370135e5b6d82db46fadc0989b3f81581e1c4b546c16a142b"
+    },
+    "parallel-vm-refusal-capture-red.log": {
+      "bytes": 7240,
+      "sha256": "dc464ab379c8853af8ca0cf32b7c501be6c85042402a37d068675c344fe0b654",
+      "original_bytes": 7241,
+      "original_sha256": "0ee1813ff96de03d1819fd345d65478367aced30d4b6398516b6b948cc69d18f",
+      "normalization": "Removed line-ending spaces only; exact original retained in the session evidence directory"
+    },
+    "parallel-vm-refusal-capture-green.log": {
+      "bytes": 808,
+      "sha256": "a21e817991853e4d9113999d99c0a4fa1e0b0b1a65f54facf9433aa672324b53"
+    },
+    "parallel-vm-refusal-capture-real-green.log": {
+      "bytes": 895,
+      "sha256": "3de601cf4b9c26c879203464efc659db48c7f8d88e4948d1b31a4b27331eba4e",
+      "original_bytes": 896,
+      "original_sha256": "f67b56bf5d5b4afb70aa3721e8ce20116ebe2a3fbf4276599ea0ced61ef4508a",
+      "normalization": "Removed terminal blank lines only; exact original retained in the session evidence directory"
+    },
+    "runtime-closure-static-review.md": {
+      "bytes": 6661,
+      "sha256": "b0e92d3b90a6b9ddf961f69ed4f16b484e7979e54248a4e4c8773179206e2834"
+    },
+    "runtime-closure-static-inputs.json": {
+      "bytes": 2243,
+      "sha256": "b9148d739b974e724f6756cbc60ebab64b43535aacd188e884692ba97d4df4db"
+    },
+    "local-67e12acc-captures.zip": {
+      "bytes": 207253,
+      "sha256": "b99dfe0b4c125a7202d48a850ad3385418f7245ec352f25928fe4c443b210f74"
+    },
+    "ci-9e0824d4-review.md": {
+      "bytes": 9652,
+      "sha256": "5e75e4bd30891e63d8d647c74c94dbbcc281b387e32278f7633ccdf0d56beaa5"
+    },
+    "ci-9e0824d4-identity-audit.json": {
+      "bytes": 2077,
+      "sha256": "a23d6826d0752d3c541e2974ffd31dfc330a4f70ea0490cf58f926d1c075d159"
+    },
+    "r4-linked-stack-review.md": {
+      "bytes": 12041,
+      "sha256": "30a09b14210b08788626534afbb88d84776027d331b0d7cf7da410e2a46f23db"
+    },
+    "r4-linked-stack-analysis.json": {
+      "bytes": 28564,
+      "sha256": "9dc3b886abefa4181ad041ca125e6a5e944d9d374730078d916a51c717e1d436"
+    },
+    "r4-linked-stack-manifest.json": {
+      "bytes": 1593,
+      "sha256": "bd780d44e978d33eee81acbe5a2744135232ac7f2a794214739f7ea4c3dfed73"
+    },
+    "ci-9e0824d4-captures.zip": {
+      "bytes": 534552,
+      "sha256": "f4ef5173de0e70c285acd9c059f2cbf1391d5870e6befe48ce1702aa320ffa94"
+    },
+    "r4-linked-stack-code.zip": {
+      "bytes": 36044,
+      "sha256": "068263f4789b79cc3ee1e6739d62a6d46c85dd4429fbeff6965c1992e79b67b0"
+    },
+    "r4-mprotect-caller-review.md": {
+      "bytes": 11750,
+      "sha256": "53378dfd4b6c0b0846397c958a469d8effb965c8b7e9dc69fe26f82e0614dad6"
+    },
+    "r4-mprotect-caller-inputs.json": {
+      "bytes": 11393,
+      "sha256": "bc5d895571762b333155290421292777335723c0430da057e65a1d6669b61f46"
+    },
+    "r4-mprotect-caller-summary.json": {
+      "bytes": 10952,
+      "sha256": "71a7b2e7e70f0771bcf45e3464239f9696466a28f610d43b90a021c82eb94373"
+    },
+    "r4-mprotect-caller-files.json": {
+      "bytes": 663,
+      "sha256": "cde092a4c17395dbbd77e58a8d91b2d89719ee87a95253dc682c820f43f6612a"
+    },
+    "r5-source-binding-refresh.json": {
+      "bytes": 5605,
+      "sha256": "626a8c7d8c0948123534e06cebd7998a9bbe9596b46169d8bbaa2cd68fbec4e8"
+    },
+    "r5-source-binding-host.log": {
+      "bytes": 11398,
+      "sha256": "cca5da7d337a9c92d66338dd513f618234772f54fc0761681011e66eada5836f"
+    },
+    "r5-protect-phase-review.md": {
+      "bytes": 6039,
+      "sha256": "b0625499e784c017e9b03fe48b160fcff6ab8d5684630ce6e0e0b88cae510609"
+    },
+    "r5-protect-phase-manifest.json": {
+      "bytes": 11483,
+      "sha256": "b352f92f2fbbe24464cd7d8b53dfc1a1316001d997754c29e7283bc43d9e11d0"
+    },
+    "r5-protect-phase-independent-review.md": {
+      "bytes": 7438,
+      "sha256": "d21b84ab72063941348d5ae0cbc91791ae43d10de86f31a4a8382e2716cd4b2e"
+    },
+    "r5-protect-phase-independent-hashes.json": {
+      "bytes": 13399,
+      "sha256": "3c7ddfcfafdedb6e520d6434ed7892239b6de5c147d73d3b3b614dff8e8053f0"
+    },
+    "r5-root-validation.json": {
+      "bytes": 657,
+      "sha256": "fa8ffa4f85daa34fba44a0e1ff68682453e283e4a8ecee3c296c4e03382ba892"
+    },
+    "r5-protect-caller-review.md": {
+      "bytes": 6606,
+      "sha256": "ef1ce4c6a131d811dcb15bd4b13f2318cd62ce4e19d582105438c4daa8158966"
+    },
+    "r5-protect-caller-summary.json": {
+      "bytes": 11537,
+      "sha256": "87bfdc2514d9d00bb1fd284aea04adf6b86ce5e155302069877f070a751c089e"
+    },
+    "r5-protect-phase-host.tar.xz": {
+      "bytes": 73572,
+      "sha256": "c661fc20717abf29665865cf33d9d685b2be6fab33810b9dc4302950d9f52704",
+      "scope": "Exact existing host harnesses, command/receipt logs and source review; no guest or host executable binaries",
+      "entries": 107
+    },
+    "r5-protect-caller-host.tar.xz": {
+      "bytes": 72936,
+      "sha256": "90a505d68480754d1722a666a63b29605e96ae0e39f8e3332a2f35d4cde5d5ff",
+      "scope": "Exact existing host harnesses, command/receipt logs and source review; no guest or host executable binaries",
+      "entries": 55
     }
   },
   "subsequent_runs": [
@@ -159,6 +293,32 @@
       "extended_status": "FAIL_WORKER_BUDGET",
       "main": "NOT_ESTABLISHED",
       "archive_scope": "Stopped-guest captures, UART and receipts; excludes kernel/QEMU/seed binaries; not a standalone native execution proof"
+    },
+    {
+      "commit": "67e12acc6e904df999d948a480bafae4c2930f90",
+      "same_tree_published_commit": "9e0824d4fff38f6d9b1e9da6301a756901fb37e6",
+      "tree": "cf18df0b43812c7c9558fe82c1561fa5a24efbe4",
+      "scope": "LOCAL_STANDARD_120_SECOND_TRIAL",
+      "standard_status": "FAIL_STARTUP_RECOVERY_BUDGET",
+      "extended_status": "NOT_ELIGIBLE",
+      "main": "NOT_ESTABLISHED",
+      "kernel_sha256": "fcbb8617e55dfe7264a54e371ed758fec7002f7001b754d08c917af05cec4f07",
+      "run_sha256": "a6eaa458f3ff994312749b3ff5400740de250d06978575f1cf34a7603b51a1e1",
+      "capture_scope": "Exact stopped observations and source identity; excludes kernel, QEMU, runtime/seed disks; not a standalone execution proof"
+    },
+    {
+      "commit": "9e0824d4fff38f6d9b1e9da6301a756901fb37e6",
+      "tree": "cf18df0b43812c7c9558fe82c1561fa5a24efbe4",
+      "ci_run": 48937834920,
+      "artifact": 16602350569,
+      "artifact_sha256": "ee47cd407e62bf3c5ca906a7b8eb5e3445bbf6d0158e201c32d4c6701ade7592",
+      "standard_status": "FAIL_CAPTURE_TIMEOUT",
+      "extended_status": "FAIL_WORKER_BUDGET_AFTER_MPROTECT_COMPLETE",
+      "main": "NOT_ESTABLISHED",
+      "munmap_request_7": "COMPLETED_BEFORE_SUBSEQUENT_FAULT",
+      "integrity_checks_passed": 35,
+      "source_input_blobs_matched": 3393,
+      "capture_scope": "Exact stopped captures, UART, failed receipts and source identity; excludes kernel/QEMU, signed runtime and seed/runtime disk bytes; not standalone native execution evidence"
     }
   ]
 }
