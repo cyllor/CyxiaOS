@@ -360,6 +360,10 @@ struct PendingUnmap {
     tickets: [Option<TransitionKey>; MAX_PAGES],
     // Actual sparse responsibilities, never an array sized by virtual length.
     offsets: [Option<u64>; MAX_PAGES],
+    // Immutable offsets and tickets stay with this fence. Only a completely
+    // finished transition and removal may advance the retired prefix.
+    #[cfg(feature = "v0303-browser-image-trial")]
+    retired_prefix: u8,
     data_retired: bool,
     released_backing: Option<Identity>,
 }
@@ -1814,6 +1818,8 @@ impl Vm<'_> {
                     remaining,
                     tickets: [None; MAX_PAGES],
                     offsets: [None; MAX_PAGES],
+                    #[cfg(feature = "v0303-browser-image-trial")]
+                    retired_prefix: 0,
                     data_retired: false,
                     released_backing: None,
                 },
@@ -1911,6 +1917,8 @@ impl Vm<'_> {
                     next.fence = fence;
                     next.tickets = tickets;
                     next.offsets = offsets;
+                    #[cfg(feature = "v0303-browser-image-trial")]
+                    { next.retired_prefix = 0; }
                     next.data_retired = false;
                     self.header.pending_unmap = Some(next);
                     for (n, i) in offsets
@@ -2017,9 +2025,15 @@ impl Vm<'_> {
         }
         let index = pending.receipt.region;
         let region = self.regions[index].unwrap();
+        // Every lookup of an already-removed sparse key scans the entire
+        // image. Resume at the first unsettled offset while preserving the
+        // original indices for all transition and acknowledgement checks.
+        #[cfg(feature = "v0303-browser-image-trial")]
+        let first_live = usize::from(pending.retired_prefix);
+        #[cfg(not(feature = "v0303-browser-image-trial"))]
+        let first_live = 0;
         if !pending.data_retired
-            && pending
-                .offsets
+            && pending.offsets[first_live..]
                 .iter()
                 .flatten()
                 .all(|offset| self.states.get(index, *offset).is_none())
@@ -2041,6 +2055,7 @@ impl Vm<'_> {
                         .offsets
                         .iter()
                         .enumerate()
+                        .skip(first_live)
                         .filter_map(|(n, p)| p.map(|p| (n, p)))
                     {
                         if let Some(ticket) =
@@ -2066,6 +2081,7 @@ impl Vm<'_> {
                         .offsets
                         .iter()
                         .enumerate()
+                        .skip(first_live)
                         .filter_map(|(n, offset)| offset.map(|i| (n, i)))
                     {
                         let Some(state) = self.states.get(index, i).copied() else {
@@ -2095,7 +2111,11 @@ impl Vm<'_> {
                                 self.tables.read_leaf(page)?,
                             )?;
                         }
-                        self.states.remove(index, i);
+                        self.states.remove(index, i).ok_or(SvcError::Conflict)?;
+                        #[cfg(feature = "v0303-browser-image-trial")]
+                        {
+                            self.header.pending_unmap.as_mut().unwrap().retired_prefix = (n + 1) as u8;
+                        }
                         removed = true;
                         #[cfg(feature = "v0303-linux-process-trial")]
                         diagnostic.removed_page();

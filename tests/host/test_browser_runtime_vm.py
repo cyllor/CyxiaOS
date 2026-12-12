@@ -345,6 +345,17 @@ CASES = r'''
                 assert_eq!(result, linux::Outcome::Pending);
                 let pending = v.pending_unmap.unwrap();
                 assert_eq!(pending.receipt.id, 3);
+                #[cfg(feature = "v0303-browser-image-trial")]
+                {
+                    let first = usize::from(pending.retired_prefix);
+                    let prior = previous.filter(|old| old.offsets == pending.offsets)
+                        .map_or(0, |old| usize::from(old.retired_prefix));
+                    assert_eq!(first, prior + (before - v.states.len()));
+                    assert!(first <= MAX_PAGES);
+                    for (n, offset) in pending.offsets.iter().flatten().enumerate() {
+                        assert_eq!(v.states.get(pending.receipt.region, *offset).is_none(), n < first);
+                    }
+                }
                 if let Some(old) = previous {
                     let rotated = u64::from(old.offsets != pending.offsets);
                     assert_eq!(pending.fence, old.fence + rotated);
