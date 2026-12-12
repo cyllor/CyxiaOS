@@ -16,6 +16,14 @@ on:
       - 'tools/verify_qemu_attestation.py'
       - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
       - 'tests/host/test_v0303_realtime.py'
+      - 'Cargo.lock'
+      - 'crates/kernel-core/Cargo.toml'
+      - 'kernel/Cargo.toml'
+      - 'crates/kernel-core/src/v0302/time.rs'
+      - 'crates/kernel-core/src/v0302/topology.rs'
+      - 'crates/arch-aarch64/src/timer.rs'
+      - 'tools/transport.py'
+      - 'docs/design/v0.30.3/包清单.json'
   push:
     branches: ['work/v0303-unified-integration']
     paths:
@@ -32,6 +40,14 @@ on:
       - 'tools/verify_qemu_attestation.py'
       - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
       - 'tests/host/test_v0303_realtime.py'
+      - 'Cargo.lock'
+      - 'crates/kernel-core/Cargo.toml'
+      - 'kernel/Cargo.toml'
+      - 'crates/kernel-core/src/v0302/time.rs'
+      - 'crates/kernel-core/src/v0302/topology.rs'
+      - 'crates/arch-aarch64/src/timer.rs'
+      - 'tools/transport.py'
+      - 'docs/design/v0.30.3/包清单.json'
   workflow_dispatch:
 
 permissions:
@@ -66,6 +82,35 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat
           rustc -vV > artifacts/realtime-trial/tools/rustc.txt
           cargo fetch --locked
+      - name: Bind inherited R2 and historical R1.2 design sources separately
+        run: |
+          set -euo pipefail
+          main_design=af39191ee6028e7fddd29835e881681ea7e6ca1f
+          rt_design=9277fc98139ba4196b86e775a112e63625ab9830
+          manifest='docs/design/v0.30.3/包清单.json'
+          rt_dir=docs/design/v0.30.3-realtime/r1.2
+          test "$(python3 -c 'import json; print(json.load(open("docs/implementation/v0301-parallel-work.json"))["design_commit"])')" = "$main_design"
+          test "$(git rev-parse "HEAD:$manifest")" = 4af343225e6174daeebd22ea4327a6ec8458a402
+          git fetch --no-tags --depth=1 origin "$main_design" "$rt_design"
+          test "$(git rev-parse "$main_design:$manifest")" = "$(git rev-parse "HEAD:$manifest")"
+          test "$(git rev-parse "$rt_design:$rt_dir/SHA256SUMS.txt")" = bd9764c08de820b429eb941b744c0d4cf7283bfe
+          test "$(git rev-parse "$rt_design:$rt_dir/manifest.json")" = 697fcc86bee1f9a76495cb037ed72f556775da12
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          git archive "$rt_design" "$rt_dir" | tar -x -C "$tmp"
+          (cd "$tmp/$rt_dir"; sha256sum --strict -c SHA256SUMS.txt) | tee artifacts/realtime-trial/tools/rt-design-check.log
+          python3 -c 'from tools.verify_v0303_realtime import PROFILE; import sys; assert PROFILE["design_commit"] == sys.argv[1]' "$rt_design"
+          {
+            printf 'main_design_commit=%s\n' "$main_design"
+            printf 'main_manifest_blob=%s\n' "$(git rev-parse "HEAD:$manifest")"
+            printf 'main_manifest_sha256=%s\n' "$(sha256sum "$manifest" | cut -d' ' -f1)"
+            printf 'rt_design_commit=%s\n' "$rt_design"
+            printf 'rt_manifest_blob=%s\n' "$(git rev-parse "$rt_design:$rt_dir/manifest.json")"
+            printf 'rt_manifest_sha256=%s\n' "$(sha256sum "$tmp/$rt_dir/manifest.json" | cut -d' ' -f1)"
+            printf 'rt_checksum_blob=%s\n' "$(git rev-parse "$rt_design:$rt_dir/SHA256SUMS.txt")"
+            printf 'formal_verdict=false\n'
+          } | tee artifacts/realtime-trial/tools/design-source.txt
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Run the actual opt-in Rust tests and independent verifier controls
         run: |
           set -euo pipefail
