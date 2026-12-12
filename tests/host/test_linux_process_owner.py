@@ -150,6 +150,9 @@ class LinuxProcessOwnerTests(unittest.TestCase):
         result = execute(harness_source(), "actual")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         cases = (
+            "every_decoded_vm_call_is_captured_before_vm_work",
+            "fresh_dispatch_revalidates_saved_binding_and_root_before_vm",
+            "first_resumed_vm_refusal_restores_errno_without_acceptance",
             "complete_call_changes_only_x0_and_records_one_key",
             "linux_collision_numbers_never_reach_native_or_vm",
             "pending_moves_full_context_and_refuses_a_later_syscall",
@@ -173,6 +176,21 @@ class LinuxProcessOwnerTests(unittest.TestCase):
         result = execute(harness_source(source.replace(old, new)), name, case)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(diagnostic, result.stdout + result.stderr)
+
+    def test_negative_control_vm_work_in_capture_is_detected(self):
+        capture = "                self.pending = Some(PendingCall {"
+        self.negative(
+            capture,
+            "                let _ = _vm.linux_vm(space, _deadline_ns, request_id, call);\n" + capture,
+            "negative-vm-before-fresh-turn",
+            "every_decoded_vm_call_is_captured_before_vm_work",
+            "captured VM syscall must wait for its next paid dispatch")
+
+    def test_negative_control_capture_is_not_acceptance(self):
+        self.negative(
+            "accepted: false,", "accepted: true,", "negative-capture-accepted",
+            "every_decoded_vm_call_is_captured_before_vm_work",
+            "capturing a call is not native VM acceptance")
 
     def test_negative_control_context_not_moved_is_detected(self):
         self.negative(

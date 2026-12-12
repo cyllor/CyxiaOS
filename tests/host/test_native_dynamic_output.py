@@ -1,0 +1,193 @@
+"""Run the real Linux output and continuation branches with a fallible copy-in.
+
+The host supplies stopped registers, user bytes and VM copy failures. It does
+not emulate native admission, scheduling, or signature checks.
+"""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+if __package__:
+    from .test_file_execution_lease import rust_item
+else:
+    from test_file_execution_lease import rust_item
+
+ROOT = Path(__file__).resolve().parents[2]
+DYNAMIC = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs"
+
+
+def source(dynamic):
+    # Retain the syscall entry checks, output arms and the real completion
+    # tail. Other syscalls and unrelated VM/FILE work are outside this test.
+    syscall = rust_item(dynamic, "fn dynamic_syscall(")
+    start = syscall.index("            64 ")
+    end = syscall.index("            80 =>", start)
+    syscall = (syscall[:syscall.index("            56 =>")] + syscall[start:end]
+               + syscall[syscall.index("            _ => return None,", end):])
+    work = rust_item(dynamic, "fn dynamic_work(")
+    # In the historical implementation both of these prefixes are empty.
+    work = work[:work.index("Work::Read {")] + "}}"
+    variants = rust_item(dynamic, "enum Work {").split("Read {", 1)[0] + "}"
+    methods = [rust_item(dynamic, "fn " + name + "(") for name in (
+        "dynamic_fd", "dynamic_write", "dynamic_writev", "dynamic_keep", "dynamic_resume")]
+    if "fn dynamic_output(" in dynamic:
+        methods.append(rust_item(dynamic, "fn dynamic_output("))
+    return (HARNESS.replace("// METHODS", "\n".join([syscall, work, *methods]))
+            .replace("// POSIX", rust_item(dynamic, "fn posix("))
+            .replace("// OBSERVE", rust_item(dynamic, "fn observe("))
+            .replace("// WORK", variants)
+            .replace("// PENDING", rust_item(dynamic, "struct Pending {")))
+
+
+class DynamicOutput(unittest.TestCase):
+    def test_output_continuation(self):
+        with tempfile.TemporaryDirectory(prefix="dynamic-output-") as temp:
+            code, binary = Path(temp) / "output.rs", Path(temp) / "output"
+            code.write_text(source(DYNAMIC.read_text()))
+            for command in ([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                             str(code), "-o", str(binary)], [str(binary), "--test-threads=1"]):
+                result = subprocess.run(command, text=True, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            print(result.stdout)
+
+
+HARNESS = r"""
+#![allow(dead_code, unused_variables, unreachable_code)]
+use core::sync::atomic::{AtomicU64, Ordering};
+const OUTPUT:usize=256;
+static REPORT:[AtomicU64;96]=[const {AtomicU64::new(0)};96];
+// OBSERVE
+enum RuntimeError { Rejected(i64), Retained }
+// POSIX
+#[derive(Clone,Copy,Debug,PartialEq)]
+enum RunState { Blocked, Runnable }
+mod user {
+    #[derive(Debug,PartialEq,Clone)]
+    pub struct Context { pub regs:[u64;31], pub pc:u64, pub sp:u64 }
+    impl Context {
+        pub fn empty()->Self { Self{regs:[0;31],pc:0,sp:0} }
+    }
+}
+#[derive(Clone,Copy)] struct Fd;
+#[derive(Clone,Copy)]
+// WORK
+// PENDING
+struct State {
+    stage:u8, pending:Option<Pending>, fds:[Option<Fd>;16],
+    stdout:[u8;OUTPUT], stderr:[u8;OUTPUT], stdout_bytes:usize, stderr_bytes:usize,
+}
+impl State { fn report_balances(&self) {} }
+struct Group {
+    dynamic:State, owner:(), memory:[u8;512],
+    fail_at:u64, failures:usize, error:i64, copies:usize,
+}
+impl Group {
+    fn new(fail_at:u64, failures:usize)->Self {
+        for cell in &REPORT { cell.store(0, Ordering::Relaxed); }
+        let mut memory=[0;512];
+        // Two iovecs at 32 and 48 point to independent payloads.
+        for (index,word) in [128u64,3,144,2].iter().enumerate(){
+            memory[32+index*8..40+index*8].copy_from_slice(&word.to_le_bytes());
+        }
+        memory[128..131].copy_from_slice(b"abc");
+        memory[144..146].copy_from_slice(b"de");
+        let mut fds=[None;16]; fds[1]=Some(Fd); fds[2]=Some(Fd);
+        Self{dynamic:State{stage:7,pending:None,fds,stdout:[0;OUTPUT],stderr:[0;OUTPUT],
+             stdout_bytes:0,stderr_bytes:0},owner:(),memory,fail_at,failures,error:-11,copies:0}
+    }
+    fn runtime_copy_in(&mut self,address:u64,out:&mut [u8])->Result<(),RuntimeError>{
+        self.copies+=1;
+        if self.failures>0 && address==self.fail_at {
+            self.failures-=1;
+            return Err(RuntimeError::Rejected(self.error));
+        }
+        let start=address as usize;
+        out.copy_from_slice(&self.memory[start..start+out.len()]);
+        Ok(())
+    }
+    fn dynamic_boot_step(&mut self,_:&mut user::Context,_:u64)->Result<bool,i64>{panic!("boot")}
+    fn dynamic_fail(&mut self,_:&mut user::Context,_:i64)->RunState{panic!("unexpected exit")}
+    // METHODS
+}
+fn call(nr:u64, fd:u64)->user::Context {
+    let mut c=user::Context {regs:[0x55;31],pc:0x1904,sp:0x2200};
+    c.regs[0]=fd; c.regs[8]=nr;
+    (c.regs[1],c.regs[2])=if nr==64 {(128,3)} else {(32,2)};
+    c
+}
+fn retained(nr:u64,fail_at:u64,expected:&[u8]) {
+    let mut g=Group::new(fail_at,2);
+    let mut c=call(nr,1);
+    let mut original=c.clone();
+    for turn in 0..2 {
+        let state=if turn==0 {g.dynamic_syscall(&mut c,10)} else {g.dynamic_resume(&mut c,20)};
+        assert_eq!(state,Some(RunState::Blocked),"temporary copy failure escaped");
+        assert_eq!(g.dynamic.pending.as_ref().unwrap().context,original);
+        assert_eq!(c,user::Context::empty());
+        assert_eq!(g.dynamic.stdout_bytes,0);
+        assert_eq!(REPORT[12].load(Ordering::Acquire),0);
+        assert_eq!(g.failures,1-turn);
+    }
+    assert_eq!(g.dynamic_resume(&mut c,30),Some(RunState::Runnable));
+    original.regs[0]=expected.len() as u64;
+    assert_eq!(c,original);
+    assert!(g.dynamic.pending.is_none());
+    let copies=g.copies;
+    assert_eq!(g.dynamic_resume(&mut c,40),None);
+    assert_eq!(g.copies,copies);
+    assert_eq!(g.dynamic.stdout_bytes,expected.len());
+    assert_eq!(&g.dynamic.stdout[..expected.len()],expected);
+    assert_eq!(g.dynamic.stderr_bytes,0);
+    assert_eq!(REPORT[30].load(Ordering::Acquire),expected.len() as u64);
+}
+#[test] fn write_busy_repeatedly(){ retained(64,128,b"abc"); }
+#[test] fn writev_iov_busy(){ retained(66,32,b"abcde"); }
+#[test] fn writev_first_payload_busy(){ retained(66,128,b"abcde"); }
+#[test] fn writev_second_iov_or_payload_busy_returns_committed_prefix(){
+    for at in [48,144] {
+        let mut g=Group::new(at,1);
+        let mut c=call(66,1);
+        assert_eq!(g.dynamic_syscall(&mut c,10),Some(RunState::Runnable));
+        assert_eq!(c.regs[0],3,"already published prefix must not be replayed");
+        assert_eq!(g.failures,0);
+        assert!(g.dynamic.pending.is_none());
+        assert_eq!(g.dynamic_resume(&mut c,20),None);
+        assert_eq!(g.dynamic.stdout_bytes,3);
+        assert_eq!(&g.dynamic.stdout[..3],b"abc");
+    }
+}
+#[test] fn permanent_copy_fault_is_a_syscall_result(){
+    for nr in [64,66] {
+        for retry in [false,true] {
+            let mut g=Group::new(128,1+usize::from(retry));
+            let mut c=call(nr,1);
+            if retry {assert_eq!(g.dynamic_syscall(&mut c,10),Some(RunState::Blocked));}
+            g.error=-14;
+            let result=if retry {g.dynamic_resume(&mut c,20)} else {g.dynamic_syscall(&mut c,10)};
+            assert_eq!(result,Some(RunState::Runnable));
+            assert_eq!(c.regs[0] as i64,-14);
+            assert!(g.dynamic.pending.is_none());
+            assert_eq!(g.dynamic.stdout_bytes,0);
+        }
+    }
+}
+#[test] fn retained_stderr_is_separate_from_stdout(){
+    let mut g=Group::new(32,1);
+    let mut out=call(64,1);
+    assert_eq!(g.dynamic_syscall(&mut out,10),Some(RunState::Runnable));
+    let mut err=call(66,2);
+    assert_eq!(g.dynamic_syscall(&mut err,20),Some(RunState::Blocked));
+    assert_eq!(g.dynamic_resume(&mut err,30),Some(RunState::Runnable));
+    assert_eq!(&g.dynamic.stdout[..g.dynamic.stdout_bytes],b"abc");
+    assert_eq!(&g.dynamic.stderr[..g.dynamic.stderr_bytes],b"abcde");
+    for (index,length) in [(12,3),(13,5),(30,5)] {
+        assert_eq!(REPORT[index].load(Ordering::Acquire),length);
+    }
+}
+"""
+
+
+if __name__ == "__main__":
+    unittest.main()

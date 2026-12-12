@@ -1,0 +1,46 @@
+{
+  "authority_change": "Only the reviewed driver input digest changes; no policy algorithm, version, dependency, license, feature, firmware or budget changes.",
+  "changed_sources": {
+    "crates/driver-virtio/src/block/batched.rs": {
+      "after_sha256": "bed9daca49ab8853111e62ee99ec51a2496c107e81dd2a74058532b6b6b561cb",
+      "before_sha256": "42f537f9178162fb0a0a58bab9cadf7d1e8e896790b4aa3d30b6a499fa86e0d7"
+    },
+    "crates/driver-virtio/src/lib.rs": {
+      "after_sha256": "34c15857eb80ce901b8e34555ee7491a98477001e3a16127ad43058c6c627a5e",
+      "before_sha256": "08f854749d6669bab91f34b0f6fd2e0b6d17f7c2ed8a322e2ed9450cba323c9a"
+    },
+    "crates/driver-virtio/src/queue.rs": {
+      "after_sha256": "4a6a2f55ececa2c71d2509a08f6391b0fd8a60e0ceeaf57d365cb40a2bcf3c0f",
+      "before_sha256": "0dab091b0b6e200139240f5fd973d4ed23cd06c411ed18ea78e9fdfbd89b610d"
+    }
+  },
+  "contracts_inputs_unchanged": "605f59b0bc59b61e030998a7d0a953877b295590ff97ef029433fc554d6a0d91",
+  "current_source_commit": "db8b170900d6f90afffcdf01650f98c4e97c77f6",
+  "driver_inputs": {
+    "after": "3f41bc6c5fe75389303b3c396e3abbd16756778682c7ca6f0c0d25e9dd8ed961",
+    "before": "6a0af1f3e570affc6df259384597458551a4939cfcc55d6db0c81dc0b7d43a45"
+  },
+  "native_execution": "NOT_RUN_FOR_REFRESH",
+  "patch_sha256": "7ae85585108ca431573ccdc34c76b74c62496321ce123ed5b334ffcb7629659f",
+  "policy_file": {
+    "after_sha256": "fc7645242e85e729695b5a938646313f7d027b916ffd5f6577b164fd7852b1f2",
+    "before_sha256": "cbbb70cbbbe4aa6efb88080791f5e4afa80447df6ccff5483090ab75ffd1cf85"
+  },
+  "policy_path": "kernel/build/cdcf-policy.json",
+  "previous_approved_driver_commit": "1d5e97d1e2c625406e27e8229cc8c7e872ceb14d",
+  "validation": {
+    "after": {
+      "prelink_returncode": 0,
+      "prelink_stamp": "d07f3010d34537583781bfa0913558860b8e8cccfc58bce646edaa1230b660a0",
+      "source_manifest_digest": "35162804d4e5b936784654e35084d63f35511b1fa8f21929ea1c8b77e453ae71"
+    },
+    "before": {
+      "prelink_returncode": 0,
+      "prelink_stamp": "352db396141718895d3f20470e90af597d0e2c92721beacbd8b7f378a3cd742b",
+      "source_manifest_digest": "256786fd84727f5bfa8b62b2654d9b88326d5d6bb1cc6986e3aa9d6ab95558fe"
+    },
+    "deferred_full_checkout_test": "test_build_cache_and_production_evidence_bind_the_same_driver_inputs",
+    "existing_guard_tests": 12,
+    "stale_policy_rejected": "CDCF: review cyxia-driver-virtio inputs: expected 6a0af1f3e570affc6df259384597458551a4939cfcc55d6db0c81dc0b7d43a45, observed 3f41bc6c5fe75389303b3c396e3abbd16756778682c7ca6f0c0d25e9dd8ed961"
+  }
+}

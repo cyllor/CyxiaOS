@@ -2,17 +2,14 @@
 """Verify real memfd metadata admission, unchanged page bounds and slot reuse."""
 import argparse
 from pathlib import Path
-import re
 from os_signal_restart import run_probe, rights_snapshot
 import x86_64 as pc
 
 
-def observe_reclamation(console):
-    start = len(console.raw)
-    ofds = rights_snapshot(console)['objects']
-    matches = re.findall(rb'^SHARED_OBJECTS ([^\r\n]+)', console.raw[start:], re.MULTILINE)
-    pc.require(len(matches) == 1, 'Missing actual shared-object reclamation receipt')
-    values = {key.decode(): int(value) for key, value in re.findall(rb'(\w+)=(\d+)', matches[0])}
+def observe_reclamation(console, *, replay_at=None):
+    snapshot = rights_snapshot(console, include_shared_objects=True, replay_at=replay_at)
+    ofds = snapshot['objects']
+    values = snapshot['shared_objects']
     pc.require(all(values[key] == 0 for key in ('objects', 'pages', 'mappings', 'description_refs',
                'mapping_refs', 'grant_reserved', 'grant_used'))
                and values['metadata_capacity'] == 16 and values['page_capacity'] == values['free_pages'] == 4096

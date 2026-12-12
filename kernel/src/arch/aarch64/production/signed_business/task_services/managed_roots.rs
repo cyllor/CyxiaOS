@@ -256,6 +256,28 @@ impl RootToken {
         let _access = super::runtime_registry::root_access(self.registry_slot, binding)?;
         read_table(self.tables[ROOT], index)
     }
+    pub(super) fn count_nonzero_entries(
+        self,
+        binding: OwnerBinding,
+        indices: core::ops::Range<usize>,
+    ) -> Result<usize, SvcError> {
+        if indices.start > indices.end || indices.end > 512 {
+            return Err(SvcError::Invalid);
+        }
+        if binding != self.binding || owner_context::authorize(binding.subject())?.0 != binding {
+            return Err(SvcError::Stale);
+        }
+        // One immutable pin protects the complete architectural scan. A
+        // concurrent finalizer may revoke new readers, but cannot free this
+        // root until the last checked load has returned and this pin drops.
+        let _access = super::runtime_registry::root_access(self.registry_slot, binding)?;
+        let mut linked = 0;
+        for index in indices {
+            // Keep the exact RO alias check for every physical table word.
+            linked += usize::from(read_table(self.tables[ROOT], index)? != 0);
+        }
+        Ok(linked)
+    }
     pub(super) fn with_entry<T>(
         self,
         ledger: &Ledger<'_>,

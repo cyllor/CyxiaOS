@@ -190,6 +190,54 @@ fn delegated_wall_late_receipt_carries_broker_and_caller_without_double_charging
 }
 
 #[test]
+fn sparse_scheduler_preserves_last_slot_and_delegated_carry_after_low_slot_reuse() {
+    let mut s = Scheduler::new();
+    let placement = layout(1);
+    s.register_group(key(1)).unwrap();
+    let last = 10 + MAX_THREADS as u64 - 1;
+    for id in 10..last {
+        s.admit(spec(id, 1, 1, 0, 10_000), placement, 0).unwrap();
+    }
+    let tail = s
+        .prepare_admission(spec(last, 1, 1, 0, 10_000), placement, 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(tail.key(), key(last));
+    assert_eq!(s.thread_count(), MAX_THREADS);
+    assert_eq!(
+        s.admit(spec(1000, 1, 0, 0, 10_000), placement, 0),
+        Err(Error::Capacity)
+    );
+    for id in 10..last {
+        s.remove(key(id)).unwrap();
+    }
+    s.admit(spec(1000, 1, 0, 0, 10_000), placement, 0).unwrap();
+    assert_eq!(s.thread_count(), 2);
+    s.set_runnable(tail.key(), false, 1).unwrap();
+    let service = s
+        .dispatch_service(tail.key(), 0, placement, WINDOW_NS - 5_000, 5_000)
+        .unwrap()
+        .unwrap();
+    s.complete(service, 3_000, RunState::Runnable, WINDOW_NS + 1)
+        .unwrap();
+    let grant = s
+        .dispatch(1, placement, WINDOW_NS + 2, 10_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(grant.thread, tail.key());
+    assert_eq!(grant.reserved_ns, 7_000);
+    assert_eq!(s.cpu_window_usage(0, WINDOW_NS + 2), Ok((3_000, 0)));
+    s.complete(grant, 7_000, RunState::Runnable, WINDOW_NS + 7_002)
+        .unwrap();
+    assert_eq!(s.dispatch(1, placement, WINDOW_NS + 7_002, 1), Ok(None));
+    let next = s
+        .dispatch(1, placement, 2 * WINDOW_NS, 10_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!((next.thread, next.reserved_ns), (tail.key(), 10_000));
+}
+
+#[test]
 fn scheduler_executes_minima_before_weighted_surplus() {
     let mut s = Scheduler::new();
     for (i, weight) in [1, 2, 4, 8].into_iter().enumerate() {

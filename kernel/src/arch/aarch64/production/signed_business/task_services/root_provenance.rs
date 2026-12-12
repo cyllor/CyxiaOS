@@ -102,6 +102,22 @@ impl RootProvenance {
             Self::Managed(root) => root.read_entry(binding, index),
         }
     }
+    pub(super) fn count_nonzero_entries(self, binding: OwnerBinding,
+        indices: core::ops::Range<usize>) -> Result<usize, SvcError> {
+        if indices.start > indices.end || indices.end > 512 { return Err(SvcError::Invalid); }
+        if self.address() != binding.root_pa() || u16::from(self.asid()) != binding.asid() {
+            return Err(SvcError::Stale);
+        }
+        match self {
+            Self::Fixed(_) => {
+                let mut linked = 0;
+                for index in indices { linked += usize::from(self.read_entry(binding, index)? != 0); }
+                Ok(linked)
+            },
+            #[cfg(feature = "v0303-group-arena-trial")]
+            Self::Managed(root) => root.count_nonzero_entries(binding, indices),
+        }
+    }
     pub(super) fn with_entry<T>(self, ledger: &Ledger<'_>, binding: OwnerBinding, index: usize,
         operation: impl FnOnce(&mut Entry<'_>) -> Result<T, SvcError>) -> Result<T, SvcError> {
         self.validate(ledger, binding)?;

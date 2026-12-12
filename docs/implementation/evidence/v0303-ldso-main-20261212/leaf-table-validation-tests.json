@@ -1,0 +1,15 @@
+{
+  "base": "aefd59a196103cf713d30512b4e0d46aad03754f",
+  "patch_sha256": "c6e7b2fddc53f935af1d6fcc359d515bc8dac6ba1fdf83cc051e08a2e5b8a656",
+  "patch_bytes": 28425,
+  "files": {
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "fc7b7280b42e9d43a9d75c156fd85da70bca63084625d16ceaf3b90aabccb1f8",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": "dc35f28d7abb681d42452349b88e6a9708f5a0c393095d3ad09e5c8553efb766",
+    "tests/host/chromium_native_vm_harness.rs.in": "206370c45530248863fff94c7b51e024eea1733764e201c58067793ca5d3602f",
+    "tests/host/test_chromium_native_vm.py": "81e4fa0533ecbdec93784b781407e9a54a512b12fce179b1e7e25772fbebeca7",
+    "tests/host/test_chromium_page_tables.py": "9b3e83fae6c97be34003477cb37f0615ebb985205a055a55e80793960d290952"
+  },
+  "source_mutations_complete": true,
+  "native_guest_executed": false,
+  "updated_native_stack_pending": true
+}

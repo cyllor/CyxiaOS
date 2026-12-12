@@ -1,0 +1,445 @@
+{
+  "schema_version": 1,
+  "kind": "cyxiaos.file_startup_local_diagnostic_samples",
+  "recorded_date": "2026-12-12",
+  "date_timezone": "Asia/Shanghai",
+  "scope": "All four local FILE startup attempts; no native FILE PASS and no Chromium content_shell execution.",
+  "production_acceptance": false,
+  "diagnostics_authoritative": false,
+  "formal_acceptance_unchanged": true,
+  "source": {
+    "baseline_commit": "528f537a1755703708734a7b108d0bd4a7314be3",
+    "built_commit": "f8d3890f6f06ccb6fa24e95bc6a001366d803c34",
+    "tracked_tree_clean_at_build": true,
+    "uncommitted_source_patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+    "features": [
+      "prototype-memory"
+    ],
+    "control_plane": "on"
+  },
+  "profile": {
+    "kind": "public_readonly_FILE_startup_fixture",
+    "positive_read": true,
+    "positive_write": false,
+    "recovery_budget_ns": 8000000,
+    "machine": "virt-10.2,gic-version=2,secure=off,virtualization=off",
+    "cpu": "cortex-a53",
+    "vcpus": 4,
+    "memory": "1024M",
+    "acceleration": "tcg,thread=multi",
+    "network": "none",
+    "scratch_disk_bytes": 536870912,
+    "fresh_seed_clone_per_attempt": true,
+    "qemu_version": "10.2.2 (v10.2.2-dirty)",
+    "qemu_sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+    "oracle_path": "tools/verify_v020_file_owner.py",
+    "oracle_sha256": "d3dc28a590ff16b2bb11a3cb474444e74e526c917d7048c674b9bb3385237626",
+    "adapted_runner_sha256": "54631e0d45b12aa0ed03f88bf985d97cecf35e1a5db05ce95d4064e0fd9dd7b2",
+    "adapter_scope": "Host QMP/serial transport only; existing guest oracle predicates unchanged."
+  },
+  "fixture_difference": {
+    "mismatched_public_readonly": {
+      "signed_root_owner": [
+        2,
+        1
+      ],
+      "fixture_acl_owner": [
+        1,
+        1
+      ],
+      "volume_manifest_sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    "matching_public_readonly": {
+      "signed_root_owner": [
+        1,
+        1
+      ],
+      "fixture_acl_owner": [
+        1,
+        1
+      ],
+      "volume_manifest_sha256": "0c219a224db9fb7939c846372b2d910eaf7dba6636a31fd462b0247afda76112"
+    },
+    "signing_scope": "Existing public test key and existing public fixture rights only; no production authority."
+  },
+  "limits": [
+    "Host start/end timestamps, full host elapsed time and host load were not recorded for these four attempts; null does not mean zero.",
+    "The reported guest duration is the populated unsealed trace prefix between its origin and last row, not end-to-end runtime or accepted timing evidence.",
+    "No clean-host performance attribution is asserted. No threshold, timeout or signature bypass was used to turn these failures into a pass.",
+    "The two matching-fixture samples retain the same kernel SHA. Both failures are retained; later progress does not supersede the earlier failure.",
+    "Local origins are provenance hints only, not durable evidence links. The compact ZIP is supplied separately for combined persistence; this summary records its hash but no durable URI. Kernel ELF, 512 MiB raw disks and source-code copies are omitted."
+  ],
+  "raw_bundle": {
+    "filename": "file-startup-local-observations-20261212.zip",
+    "local_origin_only": "/workspace/scratch/a7aee6c706d9/file-startup-evidence/file-startup-local-observations-20261212.zip",
+    "bytes": 58584,
+    "sha256": "61d8fa03c55e4d27bc8cbf29f18bf73183015092ed60169d43035a994cc424f8",
+    "members": 44,
+    "format": "ZIP with manifest.json recording per-member bytes and SHA-256",
+    "durable_uri": null
+  },
+  "samples": [
+    {
+      "sample_id": "pr304-run-1",
+      "status": "FAIL",
+      "failure_classification": "HOST_TRANSPORT_SETUP_FAILED",
+      "guest_execution": false,
+      "business_ready_observed": false,
+      "file_business_exercised": false,
+      "kernel_sha256": "8c20c4aab4dc24b7db7b6d03d5442d4885320d08680dd53020908a4822994162",
+      "qemu_sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+      "fixture_id": "mismatched_public_readonly",
+      "host_transport": "unix_qmp",
+      "host_elapsed_seconds": null,
+      "host_load_recorded": false,
+      "configured_timeout_seconds": 45.0,
+      "first_fault": {
+        "stage": "host_qmp_socket_creation",
+        "serial_marker": null,
+        "serial_line_1_based": null,
+        "fields": null,
+        "host_error": "[Errno 1] Operation not permitted"
+      },
+      "failure_markers": [],
+      "diagnostic_budget_prefix": null,
+      "file_observation_words": null,
+      "interpretation": "QEMU could not create its Unix QMP socket. No guest execution or kernel defect is established by this attempt.",
+      "raw_members": {
+        "diagnostic.json": {
+          "archive_member": "pr304-run-1/diagnostic.json",
+          "bytes": 3453,
+          "sha256": "1b6eeec4ba6c9e394668ac6439044a900557c8ab7ac3aa704f6d6403522bae84"
+        },
+        "qemu-stderr.log": {
+          "archive_member": "pr304-run-1/qemu-stderr.log",
+          "bytes": 145,
+          "sha256": "03fd0811d8ed9f7fce1b5e0cb91db16fdcbcf752da6be2a0d0d2f7301a260eef"
+        },
+        "serial.txt": {
+          "archive_member": "pr304-run-1/serial.txt",
+          "bytes": 1,
+          "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+        }
+      },
+      "local_origin_only": "/workspace/scratch/a7aee6c706d9/file-startup-evidence/pr304-run-1"
+    },
+    {
+      "sample_id": "pr304-run-2",
+      "status": "FAIL",
+      "failure_classification": "FIXTURE_AUTHORITY_MISMATCH",
+      "guest_execution": true,
+      "business_ready_observed": false,
+      "file_business_exercised": false,
+      "kernel_sha256": "8c20c4aab4dc24b7db7b6d03d5442d4885320d08680dd53020908a4822994162",
+      "qemu_sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+      "fixture_id": "mismatched_public_readonly",
+      "host_transport": "repository_PipeTransport_with_ringbuf",
+      "host_elapsed_seconds": null,
+      "host_load_recorded": false,
+      "configured_timeout_seconds": 45.0,
+      "first_fault": {
+        "stage": "boot_media_reconcile",
+        "serial_marker": "V020_SEC_D_BOOT_RECONCILE_REFUSED a=1 b=1 c=0",
+        "serial_line_1_based": 17,
+        "fields": {
+          "a": 1,
+          "b": 1,
+          "c": 0
+        },
+        "host_error": null
+      },
+      "failure_markers": [
+        "V020_SEC_D_BOOT_RECONCILE_REFUSED a=1 b=1 c=0",
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_media_unavailable command=status"
+      ],
+      "diagnostic_budget_prefix": {
+        "sealed": false,
+        "authoritative": false,
+        "decode": "Contiguous nonzero rows beginning at byte 176; header magic/version/count were zero. This is a diagnostic prefix, not acceptance replay.",
+        "raw_sha256": "d5fe7bc579045f6c1167e0c0b89add9c2b97f5f199488321abe66d9307817004",
+        "raw_bytes": 266240,
+        "populated_rows": 96,
+        "guest_wall_ns_since_trace_origin": 1867117584,
+        "cpu_ns_since_trace_origin": 73703205,
+        "max_recovery_cpu_ns": 6380256,
+        "max_coordination_gap_cpu_ns": 364398,
+        "first_reserved_budget_overrun": null,
+        "independent_signature_turns_cpu_ns": [
+          534753,
+          1317994,
+          1266079,
+          544940
+        ]
+      },
+      "file_observation_words": {
+        "V020_SIGNED_FILE_OWNER_EVIDENCE": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "V020_SIGNED_FILE_READ_CUSTODY": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "V020_SIGNED_FILE_READ_CPU_NS": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "interpretation": "The reused public volume grant named root owner (2,1), while the readonly fixture ACLs used the first signed principal (1,1). The later valid fixture re-signed only the matching public test grant; this sample is not evidence of a code regression.",
+      "raw_members": {
+        "diagnostic.json": {
+          "archive_member": "pr304-run-2/diagnostic.json",
+          "bytes": 5990,
+          "sha256": "ef2503dead4979e795987d1353a1db250094972058bb1cd22c30ee404a88519e"
+        },
+        "failure-cpu0-budget-trace.bin": {
+          "archive_member": "pr304-run-2/failure-cpu0-budget-trace.bin",
+          "bytes": 266240,
+          "sha256": "d5fe7bc579045f6c1167e0c0b89add9c2b97f5f199488321abe66d9307817004"
+        },
+        "qemu-stderr.log": {
+          "archive_member": "pr304-run-2/qemu-stderr.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "qmp.jsonl": {
+          "archive_member": "pr304-run-2/qmp.jsonl",
+          "bytes": 23787,
+          "sha256": "0aa67ab73ea7925178dff83f861d88d04a83a841a87828b77d27cb40ed5d37f4"
+        },
+        "serial.txt": {
+          "archive_member": "pr304-run-2/serial.txt",
+          "bytes": 1073,
+          "sha256": "55fce8ada0397d8a4884908646bbf0094ddf7a671722406606aa4b9d603ddc92"
+        }
+      },
+      "local_origin_only": "/workspace/scratch/a7aee6c706d9/file-startup-evidence/pr304-run-2"
+    },
+    {
+      "sample_id": "pr304-valid-run-1",
+      "status": "FAIL",
+      "failure_classification": "EARLY_BOOT_RECOVERY_BUDGET_EXCEEDED",
+      "guest_execution": true,
+      "business_ready_observed": false,
+      "file_business_exercised": false,
+      "kernel_sha256": "21f3f8cdf9ebdd0a5b4259fb2c5bd5d9f505dd91e01be28c99dbc53960cbb0ad",
+      "qemu_sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+      "fixture_id": "matching_public_readonly",
+      "host_transport": "repository_PipeTransport_with_ringbuf",
+      "host_elapsed_seconds": null,
+      "host_load_recorded": false,
+      "configured_timeout_seconds": 45.0,
+      "first_fault": {
+        "stage": "bring_up_production_before_frame_metadata",
+        "serial_marker": "V020_SIGNED_RESIDENT_OVERRUN a=0 b=11805682 c=8000000",
+        "serial_line_1_based": 9,
+        "fields": {
+          "a": 0,
+          "b": 11805682,
+          "c": 8000000
+        },
+        "host_error": null
+      },
+      "failure_markers": [
+        "V020_SIGNED_RESIDENT_OVERRUN a=0 b=11805682 c=8000000",
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "diagnostic_budget_prefix": {
+        "sealed": false,
+        "authoritative": false,
+        "decode": "Contiguous nonzero rows beginning at byte 176; header magic/version/count were zero. This is a diagnostic prefix, not acceptance replay.",
+        "raw_sha256": "16b8b6558835b87167e9f766f0acd962aa2c8933d3dc97126b99819cf996e4b3",
+        "raw_bytes": 266240,
+        "populated_rows": 1,
+        "guest_wall_ns_since_trace_origin": 25310336,
+        "cpu_ns_since_trace_origin": 11805682,
+        "max_recovery_cpu_ns": 11805682,
+        "max_coordination_gap_cpu_ns": null,
+        "first_reserved_budget_overrun": {
+          "populated_row_zero_based": 0,
+          "category": "Recovery",
+          "cpu_ns": 11805682,
+          "reserved_ns": 8000000,
+          "guest_wall_ns": 25310336
+        },
+        "independent_signature_turns_cpu_ns": null
+      },
+      "file_observation_words": {
+        "V020_SIGNED_FILE_OWNER_EVIDENCE": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "V020_SIGNED_FILE_READ_CUSTODY": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "V020_SIGNED_FILE_READ_CPU_NS": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "interpretation": "The first Recovery slice failed before frame metadata, signature qualification, or FILE media initialization. The same ELF was retained for the next sample; this failure remains part of the record.",
+      "raw_members": {
+        "diagnostic.json": {
+          "archive_member": "pr304-valid-run-1/diagnostic.json",
+          "bytes": 6002,
+          "sha256": "fafde22e3686fcc3836218c0a885fd34dbcf497918ac1f7b779dc46247b3065e"
+        },
+        "failure-cpu0-budget-trace.bin": {
+          "archive_member": "pr304-valid-run-1/failure-cpu0-budget-trace.bin",
+          "bytes": 266240,
+          "sha256": "16b8b6558835b87167e9f766f0acd962aa2c8933d3dc97126b99819cf996e4b3"
+        },
+        "qemu-stderr.log": {
+          "archive_member": "pr304-valid-run-1/qemu-stderr.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "qmp.jsonl": {
+          "archive_member": "pr304-valid-run-1/qmp.jsonl",
+          "bytes": 4279,
+          "sha256": "e2e0ababf152ed0f8aea15f53c35a2d226f407df5ab0eda236d483708e76aa31"
+        },
+        "serial.txt": {
+          "archive_member": "pr304-valid-run-1/serial.txt",
+          "bytes": 371,
+          "sha256": "41479ec31a0163a66046069437b21919d3260a50c59feb1956b552b81711af10"
+        }
+      },
+      "local_origin_only": "/workspace/scratch/a7aee6c706d9/file-startup-evidence/pr304-valid-run-1"
+    },
+    {
+      "sample_id": "pr304-valid-run-2",
+      "status": "FAIL",
+      "failure_classification": "FILE_JOURNAL_READ_RECOVERY_BUDGET_EXCEEDED",
+      "guest_execution": true,
+      "business_ready_observed": false,
+      "file_business_exercised": false,
+      "kernel_sha256": "21f3f8cdf9ebdd0a5b4259fb2c5bd5d9f505dd91e01be28c99dbc53960cbb0ad",
+      "qemu_sha256": "346f881c2fedb7874662f74bce8ab27206575d2706fc7f74dc95c853386b4bc8",
+      "fixture_id": "matching_public_readonly",
+      "host_transport": "repository_PipeTransport_with_ringbuf",
+      "host_elapsed_seconds": null,
+      "host_load_recorded": false,
+      "configured_timeout_seconds": 45.0,
+      "first_fault": {
+        "stage": "RuntimeJournal::open_after_media_mount",
+        "serial_marker": "V020_SEC_F_JOURNAL_REFUSED a=1 b=6 c=0",
+        "serial_line_1_based": 25,
+        "fields": {
+          "a": 1,
+          "b": 6,
+          "c": 0
+        },
+        "host_error": null
+      },
+      "failure_markers": [
+        "V020_SEC_F_JOURNAL_REFUSED a=1 b=6 c=0",
+        "V020_SIGNED_RESIDENT_OVERRUN a=0 b=83153912 c=8000000",
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "diagnostic_budget_prefix": {
+        "sealed": false,
+        "authoritative": false,
+        "decode": "Contiguous nonzero rows beginning at byte 176; header magic/version/count were zero. This is a diagnostic prefix, not acceptance replay.",
+        "raw_sha256": "be51ee6ce19e1a34a4bdf90cf20d5640826c6e08b8963f7bc89f723f2f42bcf0",
+        "raw_bytes": 266240,
+        "populated_rows": 1056,
+        "guest_wall_ns_since_trace_origin": 21166828096,
+        "cpu_ns_since_trace_origin": 1045091328,
+        "max_recovery_cpu_ns": 83153912,
+        "max_coordination_gap_cpu_ns": 866078,
+        "first_reserved_budget_overrun": {
+          "populated_row_zero_based": 1055,
+          "category": "Recovery",
+          "cpu_ns": 83153912,
+          "reserved_ns": 8000000,
+          "guest_wall_ns": 90950560
+        },
+        "independent_signature_turns_cpu_ns": [
+          553273,
+          1298050,
+          1146562,
+          789921
+        ]
+      },
+      "file_observation_words": {
+        "V020_SIGNED_FILE_OWNER_EVIDENCE": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "V020_SIGNED_FILE_READ_CUSTODY": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "V020_SIGNED_FILE_READ_CPU_NS": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "interpretation": "The same ELF passed early Recovery, all four independent signature turns and boot media mount, then journal opening refused with Unknown(6). Recovery exceeded 8 ms before business entry. The causal source of the long interval is unresolved; no Coordination-overrun marker was observed.",
+      "raw_members": {
+        "diagnostic.json": {
+          "archive_member": "pr304-valid-run-2/diagnostic.json",
+          "bytes": 6002,
+          "sha256": "4fcc6ef8d5be28b22697ff9515076fcf99382935df7e40f559cf2ecc6cb75edf"
+        },
+        "failure-cpu0-budget-trace.bin": {
+          "archive_member": "pr304-valid-run-2/failure-cpu0-budget-trace.bin",
+          "bytes": 266240,
+          "sha256": "be51ee6ce19e1a34a4bdf90cf20d5640826c6e08b8963f7bc89f723f2f42bcf0"
+        },
+        "qemu-stderr.log": {
+          "archive_member": "pr304-valid-run-2/qemu-stderr.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "qmp.jsonl": {
+          "archive_member": "pr304-valid-run-2/qmp.jsonl",
+          "bytes": 217767,
+          "sha256": "7ab91bd18c964c2c455ea0af086b583aa1051fa151eb21a67e9c677217687171"
+        },
+        "serial.txt": {
+          "archive_member": "pr304-valid-run-2/serial.txt",
+          "bytes": 1382,
+          "sha256": "537adb617dacfdddde52475a49f7ebfca6df6bafac928b09850115aeefcca819"
+        }
+      },
+      "local_origin_only": "/workspace/scratch/a7aee6c706d9/file-startup-evidence/pr304-valid-run-2"
+    }
+  ]
+}

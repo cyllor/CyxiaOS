@@ -1,0 +1,12 @@
+{
+  "command": [
+    "cargo",
+    "fmt",
+    "--all",
+    "--",
+    "--check"
+  ],
+  "returncode": 0,
+  "checked_utc": "2026-12-12T09:33:02.051334+00:00",
+  "toolchain": "1.95.0-x86_64-unknown-linux-gnu"
+}

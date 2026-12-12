@@ -75,6 +75,8 @@ v020-el1-kaslr = ["v020-production", "prototype-memory"]
 v0301-sharded-tickets = []
 # Explicit V0.30.2 implementation trial. Legacy ABI and media versions stay selected.
 v0302-candidate = ["cyxia-kernel-core/v0302-candidate"]
+# Isolated four-vCPU EL0 trial, no application or production boot admission.
+v0303-realtime-selftest = ["smp-selftest", "cyxia-kernel-core/v0303-realtime-trial"]
 # Internal multi-level anonymous table trial. This changes only candidate
 # geometry; signed task/VM grants and browser release gates stay unchanged.
 v0303-vm-table-trial = ["v0302-candidate", "prototype-memory"]
@@ -93,6 +95,9 @@ v0303-native-owner-trial = ["v0303-linux-process-trial", "cyxia-kernel-core/v030
 v0303-group-parallel-trial = ["v0303-native-owner-trial"]
 # Independent aggregate VM capacity; signed grants still control admission.
 v0303-browser-capacity-trial = ["v0303-native-owner-trial", "cyxia-posix/native-owner-metadata-v1"]
+# One signed FILE-backed SDK executable/interpreter/libc closure. No fork,
+# browser acceptance, generic executable mmap or inherited authority is implied.
+v0303-dynamic-runtime-trial = ["v0303-browser-capacity-trial", "cyxia-kernel-core/v0303-dynamic-runtime-trial", "cyxia-posix/linux-elf"]
 # Independent-root eager anonymous fork; inherits the bounded aggregate supply.
 v0303-native-fork-vm-trial = ["v0303-browser-capacity-trial", "v0303-group-parallel-trial"]
 # Three independently retired address spaces under a separately signed group

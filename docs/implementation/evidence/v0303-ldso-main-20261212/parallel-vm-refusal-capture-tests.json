@@ -1,0 +1,150 @@
+{
+  "kind": "HOST_PROCESS_VM_REFUSAL_CAPTURE_STAGE_ADAPTATION",
+  "source_commit": "9e0824d4fff38f6d9b1e9da6301a756901fb37e6",
+  "changed_production_sources": false,
+  "changed_test_inputs": [
+    "tests/host/test_parallel_vm_refusal.py"
+  ],
+  "guest_execution": false,
+  "formal_model_check": false,
+  "baseline": {
+    "python_total": 4,
+    "python_failures": 2,
+    "actual_rust_total": 7,
+    "actual_rust_passed": 1,
+    "actual_rust_failed": 6,
+    "expected_red": true
+  },
+  "updated": {
+    "python_total": 4,
+    "python_passed": 4,
+    "actual_rust_total": 7,
+    "actual_rust_passed": 7,
+    "negative_controls": 3,
+    "negative_controls_reached_original_assertions": true
+  },
+  "patch_sha256": "c9462d5b192e63bdf9d1cf50b6bacccd509601f1bd8ac2b8a74fd4330a644c9b",
+  "baseline_test_sha256": "29ef696d7048a545396ed68c80307692a0bb20b6f93795026b3bcf38f0db9834",
+  "updated_test_sha256": "445b437656948fc752533e69220721de42db8528d1b4e2e2fb3b4f365d7ef9b7",
+  "runs": {
+    "red/parallel-refusal": {
+      "compile_exit": 0,
+      "run_exit": 101,
+      "harness_sha256": "dea2aff086e62debff06e4f138b9462cb3f0f23361858c2cfa80b4a3a38fdbb2",
+      "receipt_sha256": "93e622f6e83ce1bec4dbeec2d3be0f73f09bdd810e951f22f0429cdfeb6c4c01",
+      "run_log_sha256": "46c5c1fe7483ea3d612afda81e7c149ce426a604f324fa01d4fd3fe0a93c6e83",
+      "compile_log_sha256": "cd1d10cc86134722451edf43d940c388d471bb4a2df71faa765a38b2ee654e6c",
+      "expected_failure_assertion": null
+    },
+    "red/parallel-refusal-negative-accepted-error": {
+      "compile_exit": 0,
+      "run_exit": 101,
+      "harness_sha256": "90ae7079cc392ae5e018defdbf4169b520654c6cdee8bef0ec708fffc44cf160",
+      "receipt_sha256": "541a9143249242c822e8e1c92205382383f7b1c6d67db13440a926cd7952dd0b",
+      "run_log_sha256": "396b8de5dfd16763187f023d8135c548bdc7935375bcdcb5b39f07713dfc1d6c",
+      "compile_log_sha256": "d026cf92b594d7dcf533139931eb042dadd9f180f4bcba98b565ab09bddba167",
+      "expected_failure_assertion": null
+    },
+    "red/parallel-refusal-negative-old-error": {
+      "compile_exit": 0,
+      "run_exit": 101,
+      "harness_sha256": "9c94215950ab351dcacbf1c556c8add6ff95211cc2cfbc14360a76a89aa1635e",
+      "receipt_sha256": "a58cc09e4d5713a5ef1406df3518fb07609a0bbc86c917aa93626165179c65bb",
+      "run_log_sha256": "b425ccc335632fe5382b3d94cc0e863b102314c63d7b5f57da4aa08e827cab12",
+      "compile_log_sha256": "5bc36d6378ad9a4af39151aa6bc252066ce9469e8c88cd0071198926777827f2",
+      "expected_failure_assertion": null
+    },
+    "red/parallel-refusal-negative-skipped-cleanup": {
+      "compile_exit": 0,
+      "run_exit": 101,
+      "harness_sha256": "3d97645224ceb454983a9f4c154e0021ece4e922291681c447db927db5c72231",
+      "receipt_sha256": "f6f01df03b2795cb216c5c2056bcc0d354c2e6919b77e1101bd9127730b4a23a",
+      "run_log_sha256": "7ac3a279fa7125477333c2f8241f9fae7a5fc5a648b1b7506914a9dbd77c9415",
+      "compile_log_sha256": "5de62e2f37496a7eb809566361c44182c50569019e45e823d13ff13dc32cd9bd",
+      "expected_failure_assertion": null
+    },
+    "green/parallel-refusal": {
+      "compile_exit": 0,
+      "run_exit": 0,
+      "harness_sha256": "f7f04ab8bf9678965ef164f3cf23dfa5119000f9e0c60d2b607c314b8736d864",
+      "receipt_sha256": "31eaf7a5fa813fb7534c1d1633a83a94465f150aab5c3fb8142172f61a06294c",
+      "run_log_sha256": "f67b56bf5d5b4afb70aa3721e8ce20116ebe2a3fbf4276599ea0ced61ef4508a",
+      "compile_log_sha256": "5ddaeb5565720b2473554508330324a165b3b998029c5470f36de39d6eebfc56",
+      "expected_failure_assertion": null
+    },
+    "green/parallel-refusal-negative-accepted-error": {
+      "compile_exit": 0,
+      "run_exit": 101,
+      "harness_sha256": "1a17e7c2b5bff6fcd75a4f914e603a8eee28fbb442a8e5b37cfbafd263e1a819",
+      "receipt_sha256": "d97802b7befa07cc6408f725098bc4b3b4934bc0b11657855743760bb88b2819",
+      "run_log_sha256": "c73b8a9d5f64347dee75a43a5754a788e76c5d5606ad0cdff330a0ff51a9ca6b",
+      "compile_log_sha256": "bd42afe5836c5b1442d83f7bb1903d6fb3f3bb5ce47aae878f6c5c5f8c8cd70e",
+      "expected_failure_assertion": "accepted partial protect error must remain fail closed"
+    },
+    "green/parallel-refusal-negative-old-error": {
+      "compile_exit": 0,
+      "run_exit": 101,
+      "harness_sha256": "96f040ec30f9c1ad97aefa98a70339efa5bcf50f5dbfbcfd6d1cd07bfcc5deab",
+      "receipt_sha256": "3ba899d1f041325fdfa38ffeba1032462f7cdeceeb760c1249995fd42e38e13c",
+      "run_log_sha256": "25b77691ff5e65d389e15d2a68c1402f633fd0398bfeb511c4a157ca5fba7b4c",
+      "compile_log_sha256": "0e7e1a37fa1f56b32074a39a31942cfa0a28bc799906a88e384aa556304b959c",
+      "expected_failure_assertion": "terminal JIT refusal must return EACCES instead of closing the process"
+    },
+    "green/parallel-refusal-negative-skipped-cleanup": {
+      "compile_exit": 0,
+      "run_exit": 101,
+      "harness_sha256": "9257603cdaa48b8b9dc60b3dd3b2251213c70cb204284c0a4d3b7b349b05fd76",
+      "receipt_sha256": "0819f10dc87a591faf7d6bd40e4a925a0cdde20184284dfc2d12c1ab445cc247",
+      "run_log_sha256": "31811e35a1cb9e2f6464ac95e60cc3cc708527da1d5acd78f95fe1aa6d528aac",
+      "compile_log_sha256": "b18ef332e8a3e77e8b3de7fbcfcf787eb52f9e4ed504301cc13e29dd5f63ceb6",
+      "expected_failure_assertion": "cleanup delay is not terminal completion"
+    }
+  },
+  "removed_rebuildable_binaries": [
+    {
+      "path": "/workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal/harness",
+      "bytes": 7029280,
+      "sha256": "b2932ef4f944a8bece0a69712d398b94579e9ce2de1501b437b0cc0013f47a38"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal-negative-accepted-error/harness",
+      "bytes": 7029384,
+      "sha256": "e9a658a3549e34ac75c654679f115a3c1849b1dd7c1bce6569985930c839b5af"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal-negative-old-error/harness",
+      "bytes": 7029328,
+      "sha256": "474d1656cbb55f39d1a0c6163b2aa4613246dfe341425acf3d82a970b19effe4"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/red/parallel-refusal-negative-skipped-cleanup/harness",
+      "bytes": 7027728,
+      "sha256": "ed4b93ef256dbb8553bc2223de3c5ef0f26ee11f3be962a86c0dda8c2d455ced"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/green/parallel-refusal/harness",
+      "bytes": 7033976,
+      "sha256": "f76bf26e075258c57b0da4477ba4f2995cec1eb4311be2a16dc1c28c3eb03175"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/green/parallel-refusal-negative-accepted-error/harness",
+      "bytes": 7033928,
+      "sha256": "3403334ef2eb1e27ff03cb689be197b1bc27dfc513fa735d5ed7d351c75adf81"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/green/parallel-refusal-negative-old-error/harness",
+      "bytes": 7034008,
+      "sha256": "33058f863e1ebc9e8b4fe3729d912403fb7adf1162ca3fd745d1a20fcd30ae6f"
+    },
+    {
+      "path": "/workspace/scratch/a31a9061ea46/evidence/parallel-vm-refusal-capture-review/green/parallel-refusal-negative-skipped-cleanup/harness",
+      "bytes": 7032416,
+      "sha256": "c0bca3b16c6ecaa2ca881e15a7d9f6e20bd1f2f718e14dba73a37abdcd53646d"
+    }
+  ],
+  "cleanup": {
+    "available_before_bytes": 180449280,
+    "available_after_bytes": 236720128,
+    "freed_bytes": 56270848
+  }
+}
