@@ -57,7 +57,7 @@ class RuntimeReportingTests(unittest.TestCase):
 
     def summary(self, suite="realtime", **overrides):
         arguments = dict(suite=suite, evidence_root=self.evidence,
-                         source_sha=SOURCE, run_url=RUN_URL, run_attempt=1,
+                         source_sha=SOURCE, source_tree=TREE, run_url=RUN_URL, run_attempt=1,
                          job_result="success", registry=self.registry)
         if suite == "cdcf":
             arguments["build_root"] = self.build
@@ -351,7 +351,7 @@ class RuntimeReportingTests(unittest.TestCase):
         completed = subprocess.run([
             sys.executable, str(ROOT / "tools/summarize_control_plane_runtime.py"),
             "--suite", "realtime", "--evidence-root", str(self.evidence),
-            "--source-sha", SOURCE, "--run-url", RUN_URL, "--run-attempt", "1",
+            "--source-sha", SOURCE, "--source-tree", TREE, "--run-url", RUN_URL, "--run-attempt", "1",
             "--job-result", "failure", "--registry", str(self.registry),
             "--json", str(output), "--markdown", str(markdown),
         ], cwd=ROOT, capture_output=True, text=True, timeout=20)
