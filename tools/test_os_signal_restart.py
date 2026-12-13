@@ -266,11 +266,32 @@ class TerminalTests(unittest.TestCase):
             def terminate(self): self.returncode = -15
             def kill(self): self.returncode = -9
         process = Process()
+        # Use real snapshot parsing for these synthetic terminal-window controls.
+        def rights_frame(initial):
+            counters = COUNTERS
+            if initial:
+                for key, value in ((b'granted', b'2'), (b'released', b'2'),
+                                   (b'grant_units', b'4'), (b'release_units', b'4')):
+                    counters = counters.replace(b' ' + key + b'=' + value,
+                                                b' ' + key + b'=0')
+            return b'\n'.join((b'AI_SYSTEM schema=1',
+                               b'AI_DOMAIN name=ancillary_messages' + counters,
+                               b'AI_DOMAIN name=ancillary_references' + counters,
+                               OBJECTS, b'AI_SYSTEM_END', b''))
+        def rights_suffix(kind):
+            return {
+                'noise': b'UNRELATED asynchronous diagnostic\n',
+                'duplicate': OBJECTS + b'\n',
+                'conflict': OBJECTS.replace(b'live=0', b'live=1') + b'\n',
+                'end': b'AI_SYSTEM_END\n',
+                'frame': rights_frame(False),
+            }[kind]
         class Console:
             def __init__(self, sock, process, capture_path):
                 self.raw = bytearray(); self.commands = []; self.capture_path = capture_path
                 capture_path.write_bytes(b''); self.drained = False; self.after_quit = False
                 self.sock = self
+                self.rights_snapshots = 0
             def recv(self, size, flags=0):
                 if scenario == 'missing_eof': raise BlockingIOError()
                 return b''
@@ -278,7 +299,14 @@ class TerminalTests(unittest.TestCase):
                 self.raw.extend(raw)
                 with self.capture_path.open('ab') as stream: stream.write(raw)
             def command(self, command):
+                if (command == 'ai system' and self.rights_snapshots == 1
+                        and scenario.startswith('rights_before_')):
+                    self.append(rights_suffix(scenario[len('rights_before_'):]))
                 at = len(self.raw); self.commands.append({'command':command, 'serial_offset':at})
+                if command == 'ai system' and verify_reclamation:
+                    self.append(rights_frame(self.rights_snapshots == 0))
+                    self.rights_snapshots += 1
+                    return at
                 if command == 'ai system' and marker == 'SHARED_OBJECT_PROBE':
                     self.append(shared_frame())
                     return at
@@ -331,6 +359,8 @@ class TerminalTests(unittest.TestCase):
                         'shared_postquit_noise': b'UNRELATED asynchronous diagnostic\n',
                     }
                     if scenario in suffixes: self.append(suffixes[scenario])
+                    if scenario.startswith('rights_after_'):
+                        self.append(rights_suffix(scenario[len('rights_after_'):]))
                 if re.search(rb'_PROBE (?:RESULT )?FAIL[\s:]', self.raw):
                     raise ValueError('guest failure')
         class Qmp:
@@ -341,11 +371,6 @@ class TerminalTests(unittest.TestCase):
                     process.returncode = 7 if scenario == 'shutdown_nonzero' else 0
         def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
         def write_json(path, obj): path.write_text(json.dumps(obj, indent=2)+'\n')
-        def snapshot(console):
-            n = len(console.commands)
-            return dict(objects=dict(capacity=128, live=0), domains={
-                k:dict(granted=n, released=n, grant_units=n, release_units=n, cancelled=0)
-                for k in ('ancillary_messages', 'ancillary_references')})
         path = Path(__file__).with_name('os_signal_restart.py')
         env = dict(__file__=str(path), Path=Path, json=json, re=re, socket=socket,
             pc=SimpleNamespace(require=require, sha=digest, read_json=lambda p:json.loads(p.read_text()),
@@ -358,14 +383,17 @@ class TerminalTests(unittest.TestCase):
                                                TimeoutExpired=TimeoutError),
             time=SimpleNamespace(monotonic=lambda:0.,sleep=lambda x:None), tempfile=tempfile,
             native_lease=lambda *a:contextlib.nullcontext(), DEFAULT_NATIVE_LOCK=None,
-            idle_native_host=lambda:None, create_disk=lambda p:p, rights_snapshot=snapshot)
+            idle_native_host=lambda:None, create_disk=lambda p:p)
         function = next(node for node in ast.parse(path.read_bytes()).body
                         if isinstance(node, ast.FunctionDef) and node.name == 'run_probe')
         exec(compile(ast.Module(body=[function], type_ignores=[]), str(path), 'exec'), env)
         observe = None
+        if verify_reclamation:
+            snapshot_fn = next(node for node in ast.parse(path.read_bytes()).body
+                               if isinstance(node, ast.FunctionDef) and node.name == 'rights_snapshot')
+            exec(compile(ast.Module(body=[snapshot_fn], type_ignores=[]), str(path), 'exec'), env)
         if marker == 'SHARED_OBJECT_PROBE':
-            # Use the actual two production-facing observer functions, not the
-            # synthetic ancillary snapshot stub used for the other tests.
+            # Use the actual two production-facing observer functions.
             snapshot_fn = next(node for node in ast.parse(path.read_bytes()).body
                                if isinstance(node, ast.FunctionDef) and node.name == 'rights_snapshot')
             shared_path = path.with_name('os_shared_object_probe.py')
@@ -509,6 +537,27 @@ class TerminalTests(unittest.TestCase):
         for timeout in (0,121):
             with self.subTest(timeout=timeout), self.assertRaises(ValueError):
                 self.exercise('clean', probe_timeout=timeout)
+
+    def test_rights_snapshot_terminal_windows(self):
+        # No Guest or hardware is involved. Two valid original observations
+        # must remain unambiguous within their respective command windows.
+        cases = [('rights_clean', 0)]
+        for window in ('before', 'after'):
+            cases.extend((f'rights_{window}_{kind}', int(kind != 'noise'))
+                         for kind in ('noise', 'duplicate', 'conflict', 'end', 'frame'))
+        for marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE'):
+            for scenario, expected in cases:
+                with self.subTest(marker=marker, scenario=scenario):
+                    rc, result, raw, actual = self.exercise(scenario, marker=marker)
+                    self.assertTrue(result['serial_eof'])
+                    self.assertEqual(actual, 0)
+                    self.assertEqual(result['serial_sha256'], hashlib.sha256(raw).hexdigest())
+                    if expected:
+                        self.assertTrue(any('final rights snapshots:' in error
+                                            for error in result['terminal_errors']))
+                    self.assertEqual((rc, result['status'], result['reclamation']['status']),
+                                     (expected, 'FAIL' if expected else 'PASS',
+                                      'FAIL' if expected else 'PASS'))
 
     def test_clean_without_reclamation(self):
         rc,result,_,_=self.exercise('clean',False)
