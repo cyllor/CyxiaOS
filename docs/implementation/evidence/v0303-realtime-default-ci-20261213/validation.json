@@ -1,0 +1,88 @@
+{
+  "source_parent": "928f5565042f682229c8f0e3add929b067785990",
+  "pull_request": 336,
+  "change_scope": [
+    "Rust module declaration order",
+    "normal-default feature source expectation; preserve absence of RT selftest transitively",
+    "reviewed source-digest refresh only"
+  ],
+  "runtime_algorithm_changed": false,
+  "local_verification": {
+    "workspace": {
+      "passed": 3484,
+      "failed": 0,
+      "ignored": 1,
+      "suites": 263
+    },
+    "development_python": {
+      "passed": 219
+    },
+    "chromium_source_host": {
+      "passed": 130
+    },
+    "source_binding_and_cdcf": {
+      "passed": 87
+    },
+    "rustfmt": "PASS"
+  },
+  "initial_ci_findings": {
+    "development_host": "rustfmt rejected two module declarations; corrected",
+    "native_owner_host": "same rustfmt rejection after passing method tests; corrected",
+    "chromium_source_host": "historical default-feature expectation lacked realtime; corrected without removing selftest isolation",
+    "chromium_sdk": "HTTP 429 obtaining the adapter source; retained as an external fetch failure, not a compiler or RT result"
+  },
+  "preserved_local_invocation_error": "The first extra CDCF source test invocation omitted the task-local Rust PATH. Its log is preserved; corrected environment passed all 87 tests.",
+  "native_acceptance": "UNCHANGED_PENDING_CI; the nine earlier local guest sessions are not relabeled",
+  "files": {
+    "workspace.log.gz": {
+      "original_bytes": 478248,
+      "original_sha256": "041b95d0d037ae780a585cd47943099790b92ce9213d1b8bb94544b0312b2575",
+      "stored_sha256": "e6f9f60de6054b85bfeee17208fa02482b986549f9140e42a5eff13b6446a9f3"
+    },
+    "source-binding-tests.log.gz": {
+      "original_bytes": 186,
+      "original_sha256": "a2e93613cd18dfd992f0f9198d966a61aadfca608106aa6b151c01ed2e4ecb4c",
+      "stored_sha256": "73db199e70dcc8a9a788436930340f72461b5b355ad532a90365a36d33e60464"
+    },
+    "source-binding-tests-initial-env-missing-rustc.log.gz": {
+      "original_bytes": 1442,
+      "original_sha256": "b89b3928281ac98fda49e95d1badf09a97cc5a0d243b49d283b26d9240098c8c",
+      "stored_sha256": "5da8245e5d99f909a3444c7568d5ffaecbe3060dd1dd7792e60bae0f20b0dc9d"
+    },
+    "chromium-source-host.log.gz": {
+      "original_bytes": 230,
+      "original_sha256": "9dcf39ded6a49db2e04694a508d0eb62dce03db122555f5df4eb3b4c2920880b",
+      "stored_sha256": "63fbeb0fc4f44a55dbbd383352833a2bf88df1f08dc1d9f1f0fc2566c0dcdf1f"
+    },
+    "development-python.log.gz": {
+      "original_bytes": 6982,
+      "original_sha256": "728ad6f1bfc0e9a0028418e2c1b7b24b9608aa974860a74e5b3402ffbe8a2360",
+      "stored_sha256": "d6bf7cfe410f0c7c0c6ab02f6f4ec1a5b86b93a3ba6bf10ee4f21e5524e62e19"
+    },
+    "source-rebinding.json.gz": {
+      "original_bytes": 4159,
+      "original_sha256": "a65d76e1353b106f5318e39406ef88904826400e527dae89a9cd5d9b80da4539",
+      "stored_sha256": "6f48aa3eac6e97b69cbb0b6728df74c5bfe03add1145d1f099212dcb809af879"
+    },
+    "job-150869557014.log.gz": {
+      "original_bytes": 74067,
+      "original_sha256": "a2eac173301238d546029291fda7e79a6064b5bb08d91d3121a5886ee5664fc9",
+      "stored_sha256": "168bc337afbf124a5a45f7e093de6e0b51a25df74521d1d9340acd062a6e11be"
+    },
+    "job-150869556405.log.gz": {
+      "original_bytes": 61548,
+      "original_sha256": "6dca832daede64ce7316062321083d977646485b256507d66e27a28c38b94cdd",
+      "stored_sha256": "cbcc8170cff0f25edefc8e32362acf33241f1ef31515d0da7351f5978f1f1523"
+    },
+    "job-150869556836.log.gz": {
+      "original_bytes": 655816,
+      "original_sha256": "3b12b521b2ad4e0decb3523a02d4095d5ea6c9ec4bc22a8b2e47d5b36cead661",
+      "stored_sha256": "f803eebf95ca6dee476a21c5bae5aeab099fe414a766aa97fbc0a6c856bb8c9a"
+    },
+    "job-150869556707.log.gz": {
+      "original_bytes": 49064,
+      "original_sha256": "33cfc637ed7c7fbf0064bedd3180e7e0aa9d7f0c56cb324d08d1734137a74659",
+      "stored_sha256": "0e4cdc89b31f0076f3db590d501641aef9efbaba70ed2b523e2ecec6e5efc84b"
+    }
+  }
+}

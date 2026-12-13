@@ -530,7 +530,18 @@ class NativeSecurityWiring(unittest.TestCase):
     def test_v020_default_production_keeps_fixture_builds_isolated(self):
         # Default production must not silently change a historical fixture.
         manifest = source(ROOT / "kernel/Cargo.toml")
-        self.assertIn('default = ["v0199-local-native", "v020-production"]', manifest)
+        features = tomllib.loads(manifest)["features"]
+        self.assertEqual(features["default"],
+                         ["v0199-local-native", "v020-production", "v0303-realtime"])
+        enabled = set()
+        pending = list(features["default"])
+        while pending:
+            feature = pending.pop()
+            if feature not in enabled:
+                enabled.add(feature)
+                pending.extend(features.get(feature, []))
+        self.assertNotIn("v0303-realtime-selftest", enabled)
+        self.assertNotIn("v0303-realtime-strict-selftest", enabled)
         cases = (
             ("ai-control-native", 3),
             ("smp-native", 4),

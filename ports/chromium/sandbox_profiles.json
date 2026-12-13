@@ -561,8 +561,8 @@
       },
       {
         "path": "crates/contracts/src/lib.rs",
-        "sha256": "871e5807b555886b8297cee694caade380d0c1702a2f31df547fb36e6d7b78f2",
-        "drift_reason": "2026-12-13 RT_SOFT default integration: signed per-task contracts, staged common activation and the original scheduler CPU ledger; source identity only, no browser runtime or strict qualification claim."
+        "sha256": "6e317fced1b24513f9b8ca7bbd9cd7952f760fed0ba4c0c46f4a171002444352",
+        "drift_reason": "2026-12-13 RT_SOFT default integration: signed per-task contracts, staged common activation and the original scheduler CPU ledger; source identity only, no browser runtime or strict qualification claim. 2026-12-13 PR336 CI formatting follow-up: sort the pure realtime module declaration as required by rustfmt; no runtime, authority, capacity or qualification change. Previous digest 871e5807b555886b8297cee694caade380d0c1702a2f31df547fb36e6d7b78f2."
       },
       {
         "path": "crates/contracts/src/realtime.rs",

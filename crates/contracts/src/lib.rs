@@ -2,10 +2,10 @@
 #![forbid(unsafe_code)]
 mod audit;
 pub mod cpu;
-pub mod realtime;
 mod ids;
 mod image;
 mod platform;
+pub mod realtime;
 mod resource;
 pub use audit::*;
 pub use ids::*;
