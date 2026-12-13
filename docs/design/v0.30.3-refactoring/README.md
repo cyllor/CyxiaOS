@@ -5,6 +5,7 @@
 | 阅读对象 | 入口与用途 |
 | --- | --- |
 | 当前实施 | [首批实施记录](../../implementation/v0303-refactoring-r1.md)：真实调用链、已实施切片、验证边界及后续记录 |
+| 原生 epoll 后续切片 | [epoll 实施与验证](../../implementation/v0303-refactoring-r1-epoll-20261213.md)：20/21/22 接线、原等待责任、三进程运行及仍阻断 CI 的启动失败 |
 | 当前机器映射 | [refactoring-r1-map.json](../../implementation/refactoring-r1-map.json)：基线、增量、case、回退和遥测读取合同分别登记 |
 | 本轮复核 | [R1 缺口复核](../../implementation/v0303-refactoring-r1-reaudit-20261213.md)：方案待决事项、实施剩余范围和阶段退出条件 |
 | 历史提案与审计 | [R1 固定快照](r1/README.md)：11 个工作包、18 个 RF 候选组及原件摘要；历史状态不覆盖后续证据 |

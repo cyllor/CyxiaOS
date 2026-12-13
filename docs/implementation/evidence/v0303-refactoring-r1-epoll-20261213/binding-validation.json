@@ -1,0 +1,54 @@
+{
+  "kind": "SOURCE_BINDING_FOLLOWUP_HOST_VALIDATION",
+  "worktree_base_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+  "source_files": {
+    "tools/chromium_va_layout.py": {
+      "sha256": "7f76ef5542b99cc73528ef2814683abbd9296238f59daa5db93902d7409c65a4",
+      "bytes": 40448
+    },
+    "tests/host/test_chromium_binding_freshness.py": {
+      "sha256": "7d2687490e4ed848510619e90bbc3ecfd2dfea7ac9feba909c50f40f1d3e7622",
+      "bytes": 12445
+    },
+    "ports/chromium/sandbox_profiles.json": {
+      "sha256": "c77f603e48b88eb3c335f97f90eb8857e2a3eb3fde455fd8fb0a9eb7959c2695",
+      "bytes": 148481
+    },
+    "ports/chromium/upstream.lock.json": {
+      "sha256": "5db566f54b75bc682ed4bd93d2cbfe163286332b7190de1e155e0ced5836aac4",
+      "bytes": 7206
+    },
+    "ports/chromium/profile_binding_candidates.json": {
+      "sha256": "2002960f6c4b2a3089f0d8c381bd87aeb1062c6a015cd6a15ec73bda7d76e2ee",
+      "bytes": 206673
+    }
+  },
+  "runs": [
+    {
+      "log": "chromium-binding-final.log",
+      "sha256": "733bf5ece99e882868ed358a76a38a4eb531ba82814b80e0191cbf8386c53481",
+      "tests": 220,
+      "status": "PASS",
+      "guest_execution": false
+    },
+    {
+      "log": "chromium-foundation-green.log",
+      "sha256": "4378673ed49309418367e44af2e29af56f3a6eb1c8adcab0f8371df1ed712fda",
+      "tests": 230,
+      "status": "PASS",
+      "guest_execution": false
+    }
+  ],
+  "counting_policy": "Overlapping suites are not added. Original 587 CI failures remain unchanged.",
+  "candidate_values_unchanged": true,
+  "historical_rebindings_preserved": 58,
+  "bound_source_count": 129,
+  "candidate_evidence_refs": 107,
+  "candidate_classification": {
+    "candidate": 9,
+    "unbound": 29
+  },
+  "runtime_ready": false,
+  "formal_gate_status_changed": false,
+  "next_commit_ci": "PENDING_SEPARATE_SOURCE_IDENTITY"
+}

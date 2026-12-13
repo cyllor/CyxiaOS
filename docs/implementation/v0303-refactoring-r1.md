@@ -2,9 +2,9 @@
 
 日期：2026-12-13（Asia/Shanghai）。本轮代码基线：`ed4bbb006c95f94fa69b3582e4372518fbc3383f`，分支 `work/v0303-refactor-r1-20261213`，集成目标 `work/v0303-unified-integration`。
 
-**最新已执行结果见第 13 节：**提交 `e775fc94…` 已包含当前集成基线 `0deb5db0…`，8 条 PR 工作流成功；默认 RT 三例、10 个原生 owner 场景、两个原先失败的 host 门和三个平台必需检查均通过。Native dynamic SDK 按原条件 skipped，不计通过。第 12 节及更早部分保留各自源码的历史结果。完整缺口见[本轮复核](v0303-refactoring-r1-reaudit-20261213.md)。11 个 WP / 18 个 RF 候选组仍未整体完成。
+**最新实现与固定验证见第 14 节及[原生 epoll 交付记录](v0303-refactoring-r1-epoll-20261213.md)：**`587db4d9…` 已接入 AArch64 epoll 20/21/22、复用原 RuntimeOwner 等待并通过 CI 的新增三进程 epoll guest。该源码 native 矩阵为 9/11 success，provider、runtime-continuation 在业务前失败；默认 RT 工作流也失败。两条 Chromium host 门另因来源摘要漂移失败，后续绑定修复取得本地验证，须由自己的新 CI 验证。第 13 节 e775 的全部工程门通过是历史事实，不提升为 587 或后续提交的结果。11 个 WP / 18 个 RF 候选组仍未整体完成。
 
-**历史交付摘要（截至 `ffb030c…/42f6f60…`）：**以下两段和第 8–11 节保留各自源码时点的事实；不作为 b763 或后续提交的实时状态。机器映射的当前组合 CI 入口为 `latest_ci_snapshot`，`latest_validation` / `latest_source_manifest` 继续保存 b763 固定来源，旧 `current_validation` / `final_source_manifest` 作为有来源的历史记录保留。
+**历史交付摘要（截至 `ffb030c…/42f6f60…`）：**以下两段和第 8–11 节保留各自源码时点的事实；不作为 b763 或后续提交的实时状态。机器映射的当前固定入口为 `native_epoll_slice_20261213`；`latest_ci_snapshot` 保留 e775 的历史组合 CI，`latest_validation` / `latest_source_manifest` 继续保存 b763 固定来源，旧 `current_validation` / `final_source_manifest` 作为有来源的历史记录保留。
 
 本文及 [机器映射](refactoring-r1-map.json) 是本轮工作的登记入口。当前范围是按 R1 分批实施的**首批有界切片**，不是 11 个工作包或 18 个 RF 候选组全部完成。首批代码已有宿主回归支持；默认 RT 与 native-owner 均在业务开始前触发预算保护，原生门禁仍为 FAIL。x86 正式构建曾暴露测试文件与制品源码闭包差异；测试布局修正后，最后源码的正式构建与制品验证通过，状态为 BUILT_NOT_RUN。交付入口为 Draft PR #350；原生门禁尚未通过，PR 不合并。
 
@@ -287,3 +287,13 @@ RT 工作流补齐四个实际源依赖的 PR/push paths，8 个单文件选择�
 默认 RT ON/OFF/budget-off 三例通过，3,023 项源摘要匹配当前不可变 Git blob，新 capture 的 judge 只读重放一致。隔离 cold OFF 与 strict trial 各五次成功，配置独立。没有放宽原资源、时间或测试判据；正式/硬件资格及完整 Browser 边界仍保持。新增 IPC 两套各 7 个 Rust case、FILE 两模块 15 个包装方法有原日志与退出码，不将重复内嵌计数累加。
 
 完整 ID、原始日志和小型二进制报告见[当前 CI 快照](evidence/v0303-refactoring-r1-followup-20261213/ci-e775-snapshot.json)及[证据说明第 6 节](evidence/v0303-refactoring-r1-followup-20261213/README.md)。本节固定绑定 e775；后续文档提交保留独立身份和 CI。首批工程门通过后，仍按缺口复核逐项推进动态共享/等待、完整应用资源视图、V8 精确引用终结、合法回退和真实应用工作流，不能据此将整项 WP/RF 标记完成。
+
+## 14. 原生 epoll 等待适配与 587 固定结果
+
+实现提交 `587db4d9171ca34bb512608bbecce4690143d2fa`（tree `bfa1099fd12165e76297d033f14815ba13f39b07`）完成 WP03 的原生 epoll 有界切片。20/21/22 接到既有 Descriptors/OpenDescriptions 和 RuntimeOwner；单次等待复用原 Poll slot，事件在复制成功后提交，原 epfd/ctl target 身份绑定以及信号/输出竞争获得实际行为回归。原十个 native case 保留，新增第十一例 runtime-epoll。
+
+新增三进程 epoll guest 在 CI 通过，固定 587 的原判定器只读重放通过，三个进程/地址空间退休，VM、OFD、等待余额归零。原生 metadata 为 515643/524288 字节，2048 行容量保留；signed dynamic-channel 的独立真实目录编译/链接通过，但没有动态 epoll 运行证据。
+
+当前 native 矩阵 9/11 success，provider 与 runtime-continuation 分别在业务前遇到 Recovery deadline 和 CPU 预算失败；默认 RT ON 因控制器角色 503177/500000 ns 拒绝，OFF 和 budget-off 通过。本地 epoll 首轮另有启动 Coordination 3839597/2000000 ns 失败，所有历史和当前失败独立保留。两条 Chromium host 门因源码绑定遗漏失败，后续修复已通过本地检查；新提交 CI 不继承 e775 或 587 的结果。
+
+完整支持范围、原 RF/LA/BP 子场景、源码绑定修复、配置、原始记录及回退边界见[原生 epoll 实施记录](v0303-refactoring-r1-epoll-20261213.md)与[证据说明](evidence/v0303-refactoring-r1-epoll-20261213/README.md)。本切片不关闭整项 WP03 或正式 G/L/B 门；Draft PR #350 保持未合并。

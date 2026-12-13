@@ -2,7 +2,7 @@
 
 日期：2026-12-13（Asia/Shanghai）。复核基线：`b7632052e2ccb84df541cf953db5072b10e66d8d`，tree `69ebfff8692a239193bd3484e932a4fa3ec5ddb6`；本地验证提交 `ee2883292f2ca485bca06a8c6ceb97342eb7fa9a` 的 tree 相同。本文区分方案、实现和运行证据，不将旧结果提升为当前正式验收，也不把未运行解释为没有实现。
 
-**后续验收补录：**当前代码/测试组合 `e775fc94…` 已包含最新 target `0deb5db0…` 并完成全部执行项 CI；两条原 host 失败、默认 RT 三例及 10 个 native case 均通过。下文 b763 的观察时点继续保留；接线、Profile 与应用工作流缺口不会因这次 CI 通过而自动关闭。最新固定结果见[实施记录第 13 节](v0303-refactoring-r1.md)与[CI 快照](evidence/v0303-refactoring-r1-followup-20261213/ci-e775-snapshot.json)。
+**后续验收补录：**`e775fc94…` 曾在 target `0deb5db0…` 上完成全部执行项 CI；原结果保留在[实施记录第 13 节](v0303-refactoring-r1.md)与[CI 快照](evidence/v0303-refactoring-r1-followup-20261213/ci-e775-snapshot.json)。更新的 `587db4d9…` 已补原生 epoll 等待适配，新增 guest 通过；整体 CI 尚有启动期失败和来源绑定失败，不能继承 e775 的绿色状态。当前切片、来源、失败与剩余范围见[epoll 交付记录](v0303-refactoring-r1-epoll-20261213.md)。下文 b763 的静态观察继续保留其历史含义。
 
 ## 1. 复核结论
 
@@ -52,6 +52,8 @@
 原生 `runtime_futex` 已有真实 FrameMeta 身份及 WAIT/WAKE/bitset；pipe/poll 的续执行、单终态发布、D01 唤醒也已存在。`crates/posix/src/epoll.rs` 已有 LT、ET、ONESHOT 等模型，较广的 `FutexDomain` 则明确未接生产 dispatch。
 
 所审原生 `runtime_syscall`、`dynamic_syscall` 与 `Descriptors::local_ipc` 没有接入 AArch64 epoll 20/21/22。下一项应按应用实际调用接入既有 epoll 或所需 futex 操作，使用受保护对象、真实 readiness/存储键和同一等待责任；不新建第二调度器或全局等待权威。
+
+**587 后续实施：**上述 epoll 接线缺口已完成一个有界切片：20/21/22 委托原 Descriptors/OpenDescriptions，长期 interest 与单次等待分离，复制成功后才消费 ET/ONESHOT。原 `Wait::Poll`、ContextRuntime 和 D01 继续负责等待与唤醒。CI 的 `runtime-epoll` 三进程 fixture 已通过；signed dynamic-channel 路径已真实编译/链接，尚未运行其动态 epoll 工作负载。共享 FD 表并发 close、临时信号掩码、网络/nested epoll 及更广 futex 仍有独立出口，不将整个 WP03 标记完成。
 
 出口对应 WP03、RF-T01/07/08：注册与就绪竞争、close 后复用、对象代际变化、取消/超时/信号竞争、重复唤醒及长期订阅重新登记。模型通过和真实原生路径通过分别记录。
 

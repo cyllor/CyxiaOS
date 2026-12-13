@@ -5327,6 +5327,17 @@
       "runtime_algorithm_changed": false,
       "new_source_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
       "final_driver_input_digest": "c7e0b718e2de23ace4f7a0d473bb8de35ea6e8c21a4ab78ffa42274c71a2a10a"
+    },
+    {
+      "slice": "native_epoll_runtime_owner",
+      "work_packages": [
+        "WP03"
+      ],
+      "record_pointer": "native_epoll_slice_20261213",
+      "source_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+      "source_tree": "bfa1099fd12165e76297d033f14815ba13f39b07",
+      "status": "NATIVE_EPOLL_CI_PASS_OVERALL_CI_FAIL",
+      "no_second_wait_authority": true
     }
   ],
   "current_validation": {
@@ -7185,22 +7196,32 @@
       "remote_equivalent_source_commit": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
       "source_tree": "5a7d3c6052362b11e52f298d6b6116d74273820a",
       "ci_snapshot": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/ci-e775-snapshot.json"
+    },
+    {
+      "scope": "native-epoll-runtime-owner",
+      "source_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+      "source_tree": "bfa1099fd12165e76297d033f14815ba13f39b07",
+      "record_pointer": "native_epoll_slice_20261213",
+      "ci_snapshot": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/workflow-snapshot.json"
     }
   ],
   "reader_contract": {
-    "current_fixed_validation_pointer": "latest_ci_snapshot",
-    "current_fixed_source_pointer": "latest_ci_snapshot",
+    "current_fixed_validation_pointer": "native_epoll_slice_20261213",
+    "current_fixed_source_pointer": "native_epoll_slice_20261213.implementation_source",
     "historical_fields": [
       "baseline_commit",
       "baseline_chains",
       "source_manifest",
       "current_validation",
-      "final_source_manifest"
+      "final_source_manifest",
+      "latest_source_manifest",
+      "latest_validation",
+      "latest_ci_snapshot"
     ],
     "historical_fields_policy": "Preserved byte values and source attribution. current_validation and final_source_manifest describe the previous ffb030c/42f6f60 delivery, not b763 or a later PR head.",
     "live_delivery_url": "https://github.com/cyllor/CyxiaOS/pull/350",
     "scope": "A source-bound fixed record, not a live CI or merge attestation.",
-    "product_source_and_runtime_history": "latest_source_manifest/latest_validation preserve the b763 product-source snapshot; latest_ci_snapshot binds the tested e775 integration and harness combination."
+    "product_source_and_runtime_history": "Prior b763/e775 records keep their fixed values. native_epoll_slice_20261213 binds implementation 587, its distinct CI and local observations, and a later digest-bound source-binding followup. Live PR status is separate."
   },
   "latest_source_manifest": {
     "kind": "FOLLOWUP_PRODUCT_SOURCE_FIXED_SNAPSHOT",
@@ -7591,5 +7612,190 @@
     "snapshot_path": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/ci-e775-snapshot.json",
     "record_archive_sha256": "d2eb825ea9583a4f44a6b983f57a297621cc39ab3feab6a7d72a3fc12c150286",
     "scope": "Fixed e775 CI snapshot. latest_validation retains b763 and its local-failure/CI split; current PR state is not inferred for later documentation commits."
+  },
+  "native_epoll_slice_20261213": {
+    "kind": "BOUNDED_NATIVE_EPOLL_RUNTIME_OWNER_SLICE",
+    "source_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+    "source_tree": "bfa1099fd12165e76297d033f14815ba13f39b07",
+    "implementation_source": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/implementation-source.json",
+    "local_equivalent_commit": "4c22814007ab9e51ce6d933752aace84b6df85d5",
+    "implementation_record": "docs/implementation/v0303-refactoring-r1-epoll-20261213.md",
+    "work_packages": [
+      "WP03"
+    ],
+    "dependencies": [
+      "WP02",
+      "WP04"
+    ],
+    "requirement_subscopes": {
+      "refactoring": [
+        "RF-T01",
+        "RF-T05",
+        "RF-T07",
+        "RF-T08"
+      ],
+      "lac": [
+        "LA-T01",
+        "LA-T08",
+        "LA-T09",
+        "LA-T11"
+      ],
+      "browser_dependencies": [
+        "BP-T21-01",
+        "BP-T21-03"
+      ]
+    },
+    "claim_scope": "Subscenarios only; no whole WP/RF/LA/BP group or formal gate is closed.",
+    "entry": {
+      "abi": "AArch64 Linux",
+      "syscalls": [
+        20,
+        21,
+        22
+      ],
+      "owner": "Existing native RuntimeOwner / Descriptors / OpenDescriptions",
+      "wait": "Existing ContextRuntime.poll and Wait::Poll",
+      "event_publication": "Copy to user succeeds before pending/ONESHOT/cursor commit",
+      "identity": "Original epfd and ctl target OFD identities captured and checked before continuation"
+    },
+    "profiles": {
+      "native_runtime": "v0303-native-ipc-trial",
+      "guest_platform": "Cortex-A53, 4 vCPU, control plane OFF, PUBLIC isolated fixture",
+      "dynamic_route": "v0303-dynamic-channel-trial; signed compile only",
+      "event_bytes": 16,
+      "event_data_offset": 8,
+      "maxevents": 16,
+      "guest_maxevents": 1,
+      "temporary_signal_mask": "NON_NULL_REJECTED"
+    },
+    "host": {
+      "posix_metadata_library": 352,
+      "posix_default_library": 350,
+      "native_epoll_cases": 10,
+      "metadata_integrations": {
+        "epoll": 10,
+        "ipc": 7,
+        "process": 6,
+        "stream": 7
+      },
+      "runtime_actual_function_harness": {
+        "red_failures": 3,
+        "total": 9,
+        "green_passed": 9
+      },
+      "kernel_fixture_python": 108,
+      "fixture_ci_python": 113,
+      "overlapping_suites_not_summed": true,
+      "records": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/host-and-build-records.tar.xz"
+    },
+    "build": {
+      "native_ipc": "SIGNED_AARCH64_RELEASE_PASS",
+      "dynamic_channel": "CROSS_LINKED_NOT_RUN",
+      "dynamic_receipt": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/dynamic-build.json",
+      "linked_metadata_bytes": 515643,
+      "linked_metadata_limit_bytes": 524288,
+      "headroom_bytes": 8645,
+      "sparse_rows": 2048,
+      "metadata_record": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/linked-metadata.json"
+    },
+    "native_epoll_ci": {
+      "run_id": 49084830435,
+      "job_id": 150989016201,
+      "status": "PASS",
+      "original_judge_replay": "PASS_READ_ONLY",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "processes": 3,
+      "independent_roots": 3,
+      "retired_processes": 3,
+      "child_waits": 2,
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "live_ofd_refs": 0,
+      "pending_waits": 0,
+      "svc_graph_count": 81,
+      "static_assertion_phases": 35,
+      "phase_semantics": "Compiled branch graph; not a per-phase dynamic trace",
+      "binding_record": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/epoll-replay-binding.json"
+    },
+    "ci_snapshot": {
+      "workflow_snapshot": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/workflow-snapshot.json",
+      "workflow_counts": {
+        "success": 4,
+        "failure": 4,
+        "skipped": 1
+      },
+      "native_cases": {
+        "success": 9,
+        "failure": 2,
+        "total": 11
+      },
+      "native_failed_cases": [
+        "provider",
+        "runtime-continuation"
+      ],
+      "default_rt": {
+        "periodic-on": "FAIL_BEFORE_RT_ADMIT",
+        "periodic-off": "PASS",
+        "budget-off": "PASS"
+      },
+      "rt_merge_checkout": "c9062207876d6e30f47067646d3a2e20bcfc4509",
+      "rt_merge_tree": "bfa1099fd12165e76297d033f14815ba13f39b07",
+      "chromium_host_failures": "STALE_SOURCE_BINDING",
+      "overall": "FAIL"
+    },
+    "local_native_epoll": {
+      "status": "FAIL_PRELAUNCH_COORDINATION",
+      "guest_execution": true,
+      "linux_workload_entered": false,
+      "coordination_used_ns": 3839597,
+      "coordination_limit_ns": 2000000,
+      "diagnosis": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/local-first-run-diagnosis.json",
+      "archive": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/local-epoll-first-run.tar.xz"
+    },
+    "binding_followup": {
+      "status": "HOST_PASS_CI_PENDING_FOR_NEW_COMMIT",
+      "source_files_and_receipts": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/binding-validation.json",
+      "changed_bound_implementation_sources": 7,
+      "added_bound_source": "crates/posix/src/native_process/epoll.rs",
+      "exact_source_count": 129,
+      "candidate_values_changed": false,
+      "gate_status_changed": false,
+      "historical_rebindings_preserved": 58
+    },
+    "rollback": "NOT_RUN; no media format change; drain original waits/references and requalify target/current authority before controlled restart",
+    "not_closed": [
+      "shared-table close while epoll wait is enrolled",
+      "temporary signal mask",
+      "network and nested epoll",
+      "dynamic Thread caller epoll guest",
+      "wider futex/PI and worst-case supply",
+      "full dynamic FILE sharing",
+      "complete CLI/content_shell/Chromium",
+      "rollback exercise"
+    ],
+    "overall_r1_complete": false,
+    "formal_gate_status_changed": false,
+    "hardware_qualification": false,
+    "merge_ready": false,
+    "evidence_manifest": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/manifest.json",
+    "historical_results_preserved": true,
+    "independent_diagnostic": {
+      "source_commit": "00f9b8a97a144a4082241c8f6a82a41f5027b86d",
+      "source_tree": "38b09d50fe0f3c5c92cbc614089fd530a9294091",
+      "base_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+      "guest_executions": 1,
+      "status": "FAIL_PRELAUNCH_COORDINATION",
+      "applied_to_main_tree": false,
+      "receipt": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/diagnostic-single-run.json",
+      "metadata_bytes": 515739,
+      "metadata_delta_bytes": 96,
+      "pre_phase0_ns": 10726,
+      "coordination_used_ns": 2144393,
+      "coordination_limit_ns": 2000000,
+      "result": "Original pre-WFI hotspot did not recur. Cost moved to WFI return/timer disable region; no root cause or fix claim.",
+      "archive": "docs/implementation/evidence/v0303-refactoring-r1-epoll-20261213/diagnostic-prewfi.tar.xz"
+    }
   }
 }

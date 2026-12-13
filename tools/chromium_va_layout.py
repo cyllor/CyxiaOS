@@ -19,6 +19,7 @@ REFERENCE_SOURCES = frozenset((
     "crates/posix/src/executable/paged/segmented.rs",
     "crates/posix/src/native_process/stream.rs",
     "crates/posix/src/native_process/ipc.rs",
+    "crates/posix/src/native_process/epoll.rs",
     "kernel/src/arch/aarch64/scratch_blk.rs",
     "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_bridge.rs",
     "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_lease.rs",
@@ -671,7 +672,10 @@ def load_profiles(contract):
     reference = document.get("reference_backend")
     require(isinstance(reference, dict), "Reference backend is missing")
     evidence = reference.get("source_evidence")
-    require(isinstance(evidence, list) and 1 <= len(evidence) <= 128, "Reference source evidence is missing")
+    # Bound the list to the compiled-in source contract. A fixed numeric cap
+    # must not prevent binding a newly split implementation child.
+    require(isinstance(evidence, list) and 1 <= len(evidence) <= len(REFERENCE_SOURCES),
+            "Reference source evidence is missing or exceeds the exact source contract")
     require(all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in evidence),
             "Invalid reference source entry")
     require(len(evidence) == len(REFERENCE_SOURCES)
