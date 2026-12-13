@@ -2,6 +2,10 @@
 
 日期：2026-12-13（Asia/Shanghai）。本轮代码基线：`ed4bbb006c95f94fa69b3582e4372518fbc3383f`，分支 `work/v0303-refactor-r1-20261213`，集成目标 `work/v0303-unified-integration`。
 
+**最新固定结果见第 12 节：**发布源码 `b7632052…` 的默认 RT 三例和 10 个原生 owner 场景已通过；两条工作流因同一 host 提取夹具遗漏失败，后续修复已通过本地正例与负控，等待新提交 CI。Arena 元数据在原 512 KiB 限额内完成三进程运行及退休。后续 target 已移动至 `0deb5db0…`，新组合须单独验证。完整缺口见[本轮复核](v0303-refactoring-r1-reaudit-20261213.md)。11 个 WP / 18 个 RF 候选组仍未整体完成。
+
+**历史交付摘要（截至 `ffb030c…/42f6f60…`）：**以下两段和第 8–11 节保留各自源码时点的事实；不作为 b763 或后续提交的实时状态。机器映射的当前入口改由 `latest_validation` / `latest_source_manifest` 提供，旧 `current_validation` / `final_source_manifest` 作为有来源的历史记录保留。
+
 本文及 [机器映射](refactoring-r1-map.json) 是本轮工作的登记入口。当前范围是按 R1 分批实施的**首批有界切片**，不是 11 个工作包或 18 个 RF 候选组全部完成。首批代码已有宿主回归支持；默认 RT 与 native-owner 均在业务开始前触发预算保护，原生门禁仍为 FAIL。x86 正式构建曾暴露测试文件与制品源码闭包差异；测试布局修正后，最后源码的正式构建与制品验证通过，状态为 BUILT_NOT_RUN。交付入口为 Draft PR #350；原生门禁尚未通过，PR 不合并。
 
 **最后交付源码 `ffb030c…` 没有再次执行原生 guest。** 既有默认 RT 与 native-owner 的失败分别绑定第 9–10 节列出的历史源码；这些未通过门禁继续阻断集成，不把前序运行移标为最后提交的运行结果。
@@ -233,3 +237,43 @@ x86 的历史正式入口构建在 `9cad3a5…` 上完成并验证 manifest，�
 | WP10 CLI/Chromium | 动态 CLI、content_shell、完整浏览器均有独立未验范围 | 按 LAC L3 与 Browser B0–B5 原 case/条件逐级消费实际构建、运行闭包和清理余额；不把本批 host/RT/native-owner 计数包装成完整浏览器支持。 |
 
 回退继续按第 6 节消费：本批没有介质格式变更，程序回退不能复活撤销授权、降低水位、抹去 UNKNOWN 或遗弃原等待/引用。首批有限改动没有新增全局资源账本、权限位或公共 ABI。性能收益、实体设备资格、严格时限及完整应用支持都不在此次宿主通过声明中。
+
+## 12. 后续修复与重新复核（b763 源码快照）
+
+### 12.1 实际修复
+
+本地 `ee2883292f2ca485bca06a8c6ceb97342eb7fa9a` 与已发布 `b7632052e2ccb84df541cf953db5072b10e66d8d` 具有同一 tree `69ebfff8692a239193bd3484e932a4fa3ec5ddb6`。这次在原有限切片上处理两个实际阻断，并同步所有真实输入绑定。
+
+| 变化 | 原因与实际行为 | 不变的合同 |
+| --- | --- | --- |
+| Arena pending frame 紧凑表示 | 每行 120→96 字节，2,048 行节省 49,152 字节；完整 table/index/owner slot/owner generation/frame generation 保留 | 相同原生 owner、容量、页数和 FrameMeta 身份；元数据总额仍受原 512 KiB 检查 |
+| Arena 总额编译期门 | 编译期和原运行时共同使用 `kernel_metadata_charge()` 及原 Row 上限 | 防止将不能准入的元数据布局交给运行时才发现；未扩容 |
+| 原生 typed single-action 注册 | 由规范编码形成私有不可变 token，精确字节匹配后复用一次解析结果 | 原 wire API 保留；ABI、能力、授权、代际、hash、TTL、重试与拒绝语义不变 |
+| D01 quarantine 读取 | 用已有 `quarantine_mask()` 读取同一字段，避免为此执行无关 runnable 扫描 | 原 Scheduler 仍是唯一执行事实来源 |
+| Source-binding 与 harness 接线 | 补实际 RT 依赖及精确源摘要，提取真实 compact 类型；保留历史原始 serial 字节 | 不提高 candidate/native-ready/formal 状态；不替换判定器或改写历史失败 |
+
+实际旧 arena ELF 的 charge 为 **562,411 / 524,288 字节**；新 ELF 为 **513,259 / 524,288 字节**，余量 **11,029 字节**。两份链接产物报告分别绑定自己的 ELF 摘要。CI 串口又观察到同一新总额，并经原运行时检查进入业务。旧布局不能因可 git revert 就当作已验证的可运行回退目标。
+
+### 12.2 已执行的原生出口
+
+| 固定来源与配置 | 原判定结果 | 解释 |
+| --- | --- | --- |
+| b763 默认 RT 的 periodic-on / periodic-off / budget-off | **3/3 PASS** | 原 judge 独立重放相同；默认 RT_SOFT，formal/hardware 资格仍为 false |
+| b763 native-owner 的 10 个 case | **10/10 native-executors success** | native-inputs 同时通过；整个工作流仍受 host-contracts 失败阻断 |
+| b763 arena 三角色 fixture | **PASS / RUNTIME_QEMU** | 3 进程、3 地址空间、2 次 wait、3 次退休；VM/OFD/等待最终余额为零；完整 Chromium NOT_RUN |
+| 本地 ee288 RT periodic-on | **FAIL** | 业务前 Coordination 5,884,539 / 2,000,000 ns，启动等待区间占主要观测费用 |
+| 本地 ee288 arena | **FAIL** | 业务前 FrameMeta 启动步骤 16,056,108 / 8,000,000 ns，随后预算保护 |
+
+上表的本地失败和 CI 成功是不同运行的事实，全部保留。源树相同不能覆盖失败，也不能直接证明某一环境或硬件是根因。原 Coordination 2 ms、Decision 500 μs、Recovery 8 ms 与 snapshot TTL 100 ms 没有提高。成功 capture 不含 Resolve 精确耗时，未声明加速百分比。
+
+### 12.3 CI 后续修复及当前交付边界
+
+b763 的 development、Linux process native、SDK/runtime closure、LAC host、design/skills 及 RT 工作流成功；native-owner 与 Chromium foundation 的共同失败是 `test_native_vm_fault_cost.py` 三个包装用例提取旧表示后无法编译。它们是测试适配遗漏，不能仅因其他 case 成功就跳过。
+
+两文件修复让夹具导出真实 StoredHandle，并通过实际 `PendingFrames::handle` 和 `From<Frame>` 访问新表示；保留原页数/额度/工作量/提交/发布/回收断言。3 个包装用例由 RED 转 GREEN；正例 9 项 Rust case 通过，两负控均先编译成功、再因预期行为断言以 101 退出。默认共享 VM 185 项及 browser/segmented/image 的 6/6/8 项分别通过，编译失败不计负控成功。
+
+RT 工作流补齐四个实际源依赖的 PR/push paths，8 个单文件选择检查通过，其他 workflow 字段保持。当前文档索引区分默认 prototype Scheduler、各配置下已有 `v0302` 接线/候选模型与原生 RuntimeOwner，历史 R1 原件及 SHA256SUMS 保持原样。
+
+提交前发现集成目标已通过 PR #349 移动至 `0deb5db067f82a639ce289f71502c5a8d73c3d3f`，仅增加 opt-in native IPC/segmented FILE 的 CI 选择并适配其 fixture 签名。随后提交须包含这两项变更并取得新组合的结果。b763 旧基线的 CI 不自动提升为新集成结果，最终实时状态见 [PR #350](https://github.com/cyllor/CyxiaOS/pull/350)。
+
+完整原始证据、源码等价关系及精确 CI 链接见[后续证据包](evidence/v0303-refactoring-r1-followup-20261213/README.md)。工作包剩余范围和优先顺序见[缺口复核](v0303-refactoring-r1-reaudit-20261213.md)：动态 FILE/FD 共享、真实等待适配、应用原账只读视图和 V8 精确旧引用终结仍是后续实施；配置覆盖、合法回退目标、观测成本与完整应用工作流分别消费自己的出口证据。

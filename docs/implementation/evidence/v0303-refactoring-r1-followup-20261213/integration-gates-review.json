@@ -1,0 +1,700 @@
+{
+  "observed_at": "2026-12-13T14:38:45+08:00",
+  "repository": "cyllor/CyxiaOS",
+  "pull_request": {
+    "number": 350,
+    "url": "https://github.com/cyllor/CyxiaOS/pull/350",
+    "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+    "base_sha_in_pr_snapshot": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+    "draft": true,
+    "mergeable": true,
+    "mergeable_state": "behind",
+    "merge_commit_sha": "39c7236c304b21b53777e232da6456c840099444"
+  },
+  "target": {
+    "ref": "work/v0303-unified-integration",
+    "head_sha": "0deb5db067f82a639ce289f71502c5a8d73c3d3f",
+    "protected": true,
+    "protection_summary": {
+      "enabled": true,
+      "required_status_checks": {
+        "enforcement_level": "non_admins",
+        "contexts": [
+          "host",
+          "native-builds",
+          "reference-registers"
+        ],
+        "checks": [
+          {
+            "context": "host",
+            "app_id": 15368
+          },
+          {
+            "context": "native-builds",
+            "app_id": 15368
+          },
+          {
+            "context": "reference-registers",
+            "app_id": 15368
+          }
+        ]
+      }
+    }
+  },
+  "full_protection_read": {
+    "status": "FORBIDDEN",
+    "http": 403,
+    "message": "Resource not accessible by integration",
+    "limitation": "Full strictness/review/admin/bypass settings not readable; named required checks are available from public branch summary."
+  },
+  "rulesets": [
+    {
+      "id": 28407401,
+      "name": "CyxDev Single Writer",
+      "enforcement": "disabled"
+    },
+    {
+      "id": 28390350,
+      "name": "V0.30 production PR and CI gates",
+      "enforcement": "active"
+    },
+    {
+      "id": 28390443,
+      "name": "V0.30.1 development PR gate",
+      "enforcement": "active"
+    }
+  ],
+  "active_rulesets": [
+    {
+      "id": 28390350,
+      "name": "V0.30 production PR and CI gates",
+      "target": "branch",
+      "source_type": "Repository",
+      "source": "cyllor/CyxiaOS",
+      "enforcement": "active",
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "refs/heads/CyxiaOS-V0.30"
+          ]
+        }
+      },
+      "rules": [
+        {
+          "type": "deletion"
+        },
+        {
+          "type": "non_fast_forward"
+        },
+        {
+          "type": "pull_request",
+          "parameters": {
+            "required_approving_review_count": 0,
+            "dismiss_stale_reviews_on_push": true,
+            "required_reviewers": [],
+            "require_code_owner_review": false,
+            "require_last_push_approval": false,
+            "required_review_thread_resolution": true,
+            "require_extra_approval_for_unattributed_changes": true,
+            "allowed_merge_methods": [
+              "merge",
+              "squash",
+              "rebase"
+            ]
+          }
+        },
+        {
+          "type": "required_status_checks",
+          "parameters": {
+            "strict_required_status_checks_policy": true,
+            "do_not_enforce_on_create": false,
+            "required_status_checks": [
+              {
+                "context": "native-graph (aarch64-unknown-none-softfloat)",
+                "integration_id": 15368
+              },
+              {
+                "context": "native-graph (x86_64-unknown-none)",
+                "integration_id": 15368
+              },
+              {
+                "context": "local-network",
+                "integration_id": 15368
+              }
+            ]
+          }
+        }
+      ],
+      "node_id": "RRS_lACqUmVwb3NpdG9yec5VTnNwzgGxM84",
+      "created_at": "2026-11-30T20:24:49.464+08:00",
+      "updated_at": "2026-11-30T21:08:10.831+08:00",
+      "bypass_actors": [],
+      "current_user_can_bypass": "never",
+      "_links": {
+        "self": {
+          "href": "https://api.github.com/repos/cyllor/CyxiaOS/rulesets/28390350"
+        },
+        "html": {
+          "href": "https://github.com/cyllor/CyxiaOS/rules/28390350"
+        }
+      }
+    },
+    {
+      "id": 28390443,
+      "name": "V0.30.1 development PR gate",
+      "target": "branch",
+      "source_type": "Repository",
+      "source": "cyllor/CyxiaOS",
+      "enforcement": "active",
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "refs/heads/work/v0301-refactor-r01"
+          ]
+        }
+      },
+      "rules": [
+        {
+          "type": "deletion"
+        },
+        {
+          "type": "non_fast_forward"
+        },
+        {
+          "type": "pull_request",
+          "parameters": {
+            "required_approving_review_count": 0,
+            "dismiss_stale_reviews_on_push": true,
+            "required_reviewers": [],
+            "require_code_owner_review": false,
+            "require_last_push_approval": false,
+            "required_review_thread_resolution": true,
+            "require_extra_approval_for_unattributed_changes": true,
+            "allowed_merge_methods": [
+              "merge",
+              "squash",
+              "rebase"
+            ]
+          }
+        },
+        {
+          "type": "required_status_checks",
+          "parameters": {
+            "strict_required_status_checks_policy": false,
+            "do_not_enforce_on_create": false,
+            "required_status_checks": [
+              {
+                "context": "exact-source",
+                "integration_id": 15368
+              },
+              {
+                "context": "host-tests",
+                "integration_id": 15368
+              },
+              {
+                "context": "arm-build",
+                "integration_id": 15368
+              },
+              {
+                "context": "x86-build",
+                "integration_id": 15368
+              },
+              {
+                "context": "evidence-summary",
+                "integration_id": 15368
+              }
+            ]
+          }
+        }
+      ],
+      "node_id": "RRS_lACqUmVwb3NpdG9yec5VTnNwzgGxNCs",
+      "created_at": "2026-11-30T20:26:10.272+08:00",
+      "updated_at": "2026-11-30T21:16:32.445+08:00",
+      "bypass_actors": [],
+      "current_user_can_bypass": "never",
+      "_links": {
+        "self": {
+          "href": "https://api.github.com/repos/cyllor/CyxiaOS/rulesets/28390443"
+        },
+        "html": {
+          "href": "https://github.com/cyllor/CyxiaOS/rules/28390443"
+        }
+      }
+    }
+  ],
+  "required_check_results": [
+    {
+      "context": "host",
+      "app_id": 15368,
+      "matching_checks": [
+        {
+          "id": 150959246055,
+          "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+          "status": "completed",
+          "conclusion": "success",
+          "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747182/job/150959246055",
+          "app_id": 15368
+        }
+      ]
+    },
+    {
+      "context": "native-builds",
+      "app_id": 15368,
+      "matching_checks": [
+        {
+          "id": 150959245784,
+          "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+          "status": "completed",
+          "conclusion": "success",
+          "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747182/job/150959245784",
+          "app_id": 15368
+        }
+      ]
+    },
+    {
+      "context": "reference-registers",
+      "app_id": 15368,
+      "matching_checks": [
+        {
+          "id": 150959803395,
+          "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+          "status": "completed",
+          "conclusion": "success",
+          "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747182/job/150959803395",
+          "app_id": 15368
+        }
+      ]
+    }
+  ],
+  "target_advance": {
+    "from": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+    "to": "0deb5db067f82a639ce289f71502c5a8d73c3d3f",
+    "ahead_by": 3,
+    "behind_by": 0,
+    "commits": [
+      {
+        "sha": "0850e896c3f1d901098c9251f4c09eaa55354468",
+        "message": "ci: execute existing opt-in IPC and segmented FILE host contracts"
+      },
+      {
+        "sha": "68533f1876c9065234e9c25e1a508fded7621192",
+        "message": "test: adapt segmented file owner fixture to explicit non-browser mode"
+      },
+      {
+        "sha": "0deb5db067f82a639ce289f71502c5a8d73c3d3f",
+        "message": "Merge pull request #349 from cyllor/work/v0303-r346-host-optin-coverage\n\nCI: execute native IPC opt-in and segmented FILE host contracts"
+      }
+    ],
+    "files": [
+      {
+        "filename": ".github/workflows/v0302-development.yml",
+        "status": "modified",
+        "changes": 27
+      },
+      {
+        "filename": "tests/host/test_segmented_file_inputs.py",
+        "status": "modified",
+        "changes": 5
+      }
+    ]
+  },
+  "current_pr_merge_snapshot": {
+    "sha": "39c7236c304b21b53777e232da6456c840099444",
+    "parents": [
+      "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+      "b7632052e2ccb84df541cf953db5072b10e66d8d"
+    ],
+    "tree": "69ebfff8692a239193bd3484e932a4fa3ec5ddb6",
+    "message": "Merge b7632052e2ccb84df541cf953db5072b10e66d8d into ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+    "check_run_count": 0
+  },
+  "head_check_runs": [
+    {
+      "id": 150961135690,
+      "name": "Control plane runtime results",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747182/job/150961135690"
+    },
+    {
+      "id": 150960308758,
+      "name": "native-executors (runtime-thread)",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150960308758"
+    },
+    {
+      "id": 150960308741,
+      "name": "native-executors (runtime-fork-vm)",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150960308741"
+    },
+    {
+      "id": 150960308729,
+      "name": "native-executors (runtime-fork)",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150960308729"
+    },
+    {
+      "id": 150960308717,
+      "name": "native-executors (provider-dynamic)",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150960308717"
+    },
+    {
+      "id": 150960308710,
+      "name": "native-executors (runtime-continuation)",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150960308710"
+    },
+    {
+      "id": 150960308708,
+      "name": "native-executors (runtime-parallel)",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150960308708"
+    },
+    {
+      "id": 150960308700,
+      "name": "native-executors (jit)",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150960308700"
+    },
+    {
+      "id": 150960308683,
+      "name": "native-executors (jit-tombstone)",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150960308683"
+    },
+    {
+      "id": 150960308674,
+      "name": "native-executors (runtime-arena)",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150960308674"
+    },
+    {
+      "id": 150960308664,
+      "name": "native-executors (provider)",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150960308664"
+    },
+    {
+      "id": 150959803395,
+      "name": "reference-registers",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747182/job/150959803395"
+    },
+    {
+      "id": 150959247225,
+      "name": "dynamic-sdk",
+      "status": "completed",
+      "conclusion": "skipped",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747221/job/150959247225"
+    },
+    {
+      "id": 150959246313,
+      "name": "host-contracts",
+      "status": "completed",
+      "conclusion": "failure",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150959246313"
+    },
+    {
+      "id": 150959246153,
+      "name": "native-build",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747192/job/150959246153"
+    },
+    {
+      "id": 150959246093,
+      "name": "native-window",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747192/job/150959246093"
+    },
+    {
+      "id": 150959246055,
+      "name": "host",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747182/job/150959246055"
+    },
+    {
+      "id": 150959246027,
+      "name": "native-inputs",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185/job/150959246027"
+    },
+    {
+      "id": 150959245982,
+      "name": "app-net-optin",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747182/job/150959245982"
+    },
+    {
+      "id": 150959245977,
+      "name": "lac-security-host",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747176/job/150959245977"
+    },
+    {
+      "id": 150959245932,
+      "name": "source-and-host",
+      "status": "completed",
+      "conclusion": "failure",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747192/job/150959245932"
+    },
+    {
+      "id": 150959245897,
+      "name": "linux-process-native",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747166/job/150959245897"
+    },
+    {
+      "id": 150959245855,
+      "name": "target-sdk",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747174/job/150959245855"
+    },
+    {
+      "id": 150959245842,
+      "name": "documentation-skills-and-auxiliary-models",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747147/job/150959245842"
+    },
+    {
+      "id": 150959245784,
+      "name": "native-builds",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747182/job/150959245784"
+    },
+    {
+      "id": 150959245571,
+      "name": "rt-soft-reference",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747142/job/150959245571"
+    },
+    {
+      "id": 150959230346,
+      "name": "source-and-host",
+      "status": "completed",
+      "conclusion": "failure",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075742406/job/150959230346"
+    },
+    {
+      "id": 150959230345,
+      "name": "native-window",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075742406/job/150959230345"
+    },
+    {
+      "id": 150959230186,
+      "name": "native-build",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075742406/job/150959230186"
+    },
+    {
+      "id": 150959230126,
+      "name": "documentation-skills-and-auxiliary-models",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075742379/job/150959230126"
+    }
+  ],
+  "head_combined_commit_status": {
+    "state": "pending",
+    "total_count": 0
+  },
+  "rt_job_steps": [
+    {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 1
+    },
+    {
+      "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 2
+    },
+    {
+      "name": "Run ./.github/actions/cargo-cache",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 3
+    },
+    {
+      "name": "Bind exact source and locked toolchain",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 4
+    },
+    {
+      "name": "Bind inherited R2 and historical R1.2 design sources separately",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 5
+    },
+    {
+      "name": "Run the actual opt-in Rust tests and independent verifier controls",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 6
+    },
+    {
+      "name": "Build the isolated cold-OFF AArch64 image",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 7
+    },
+    {
+      "name": "Build exact PMU-patched QEMU (single patch required by attester)",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 8
+    },
+    {
+      "name": "Five predetermined cold starts, preserve every result",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 9
+    },
+    {
+      "name": "Summarize cold OFF execution and formal acceptance separately",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 10
+    },
+    {
+      "name": "Test strict admission, build the ten-task trial and replay five cold boots",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 11
+    },
+    {
+      "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 12
+    },
+    {
+      "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 13
+    },
+    {
+      "name": "Verify the default signed-task RT path with control ON, OFF and a budget stop",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 14
+    },
+    {
+      "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 15
+    },
+    {
+      "name": "Post Run ./.github/actions/cargo-cache",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 29
+    },
+    {
+      "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 30
+    },
+    {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 31
+    }
+  ],
+  "mutations_performed": false
+}

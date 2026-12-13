@@ -7171,6 +7171,382 @@
       "remote_equivalent_source_commit": "42f6f601d5aa8cad64e58256440ad5c68398df36",
       "source_tree": "02a431e63b071ddb121ec818c34a876828e984f5",
       "equivalence_record": "docs/implementation/evidence/v0303-refactoring-r1-final-20261213/records/source-equivalence-delivery.json"
+    },
+    {
+      "scope": "followup-compact-arena-and-typed-control",
+      "local_source_commit": "ee2883292f2ca485bca06a8c6ceb97342eb7fa9a",
+      "remote_equivalent_source_commit": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "source_tree": "69ebfff8692a239193bd3484e932a4fa3ec5ddb6",
+      "equivalence_record": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/source-provenance-r2.json"
     }
-  ]
+  ],
+  "reader_contract": {
+    "current_fixed_validation_pointer": "latest_validation",
+    "current_fixed_source_pointer": "latest_source_manifest",
+    "historical_fields": [
+      "baseline_commit",
+      "baseline_chains",
+      "source_manifest",
+      "current_validation",
+      "final_source_manifest"
+    ],
+    "historical_fields_policy": "Preserved byte values and source attribution. current_validation and final_source_manifest describe the previous ffb030c/42f6f60 delivery, not b763 or a later PR head.",
+    "live_delivery_url": "https://github.com/cyllor/CyxiaOS/pull/350",
+    "scope": "A source-bound fixed record, not a live CI or merge attestation."
+  },
+  "latest_source_manifest": {
+    "kind": "FOLLOWUP_PRODUCT_SOURCE_FIXED_SNAPSHOT",
+    "local_validation_commit": "ee2883292f2ca485bca06a8c6ceb97342eb7fa9a",
+    "published_commit": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+    "tree": "69ebfff8692a239193bd3484e932a4fa3ec5ddb6",
+    "prior_published_head": "4a0181d357bcfc4a981154d165e2cf6f5afa7366",
+    "paths": [
+      {
+        "path": ".gitattributes",
+        "git_blob": "ca3df4d7f42c0d421204254340fc661d27564a9f",
+        "sha256": "69db2a6e7ac28896360ce06c4da5671d2abb9e38a6156b76f68bb19f326aca9d",
+        "bytes": 4912
+      },
+      {
+        "path": "crates/kernel-core/src/control_plane/plan_wire_v2.rs",
+        "git_blob": "3b29761dbb6b7fede0db70cfc67e997573572ba7",
+        "sha256": "449b96c3a3e6504925bf4857dd01e68c7b92ef84f598025bfbddaeb20f8ee17a",
+        "bytes": 21732
+      },
+      {
+        "path": "crates/kernel-core/src/control_plane/svc_bridge_v3.rs",
+        "git_blob": "ef9f7ab8fcfcdc45489701c86b615111e487a154",
+        "sha256": "dac1b94e454680f14f8b2bf0cef38a8d87b87a01915168c3297e82921d5f8b2b",
+        "bytes": 70824
+      },
+      {
+        "path": "crates/kernel-core/src/frame_meta_v0199.rs",
+        "git_blob": "77756158ea97ac24e2c8d1a2a06894fe04d527f9",
+        "sha256": "767a9a80c0c07aeb9724ae27dd1e74788ccb299f13808bd969f6f344f2f7978b",
+        "bytes": 143635
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+        "git_blob": "e9c8b3a45be8edb1cfafe839b73ee510ca99f844",
+        "sha256": "f1af66e2a9ce9ae3098404068e5d0b862f732efc48cde77c0ef65e7d37079ba4",
+        "bytes": 122607
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_control/native.rs",
+        "git_blob": "5521486070ecf96553dc944922710abd94576b8d",
+        "sha256": "2fee04de09ba260b9e9d696de01218b8b7069883a04749d3e5215f897a541933",
+        "bytes": 48444
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_d01.rs",
+        "git_blob": "f1fa6ef3cfb5e593b0661c095751265d104657ad",
+        "sha256": "ddfa44354d914b48ec2d9da9d5c787b1480cd03785afe7d0b7e2689a88ac191a",
+        "bytes": 5335
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+        "git_blob": "86ed2b7e8d16385ac5a6d64b0877ae94c2397e8b",
+        "sha256": "5c717e7fed3d23a9d876e04031465cdfc8d3e65eec434fbe6746b055e84b0909",
+        "bytes": 149504
+      },
+      {
+        "path": "ports/chromium/profile_binding_candidates.json",
+        "git_blob": "85c349e763fab1137b4a6171fe3344f13dc9f357",
+        "sha256": "5d710447cf3c4b13aa37fd1064544b6e866e03f56164c5a3a12bc0f5f5dc1b2a",
+        "bytes": 203501
+      },
+      {
+        "path": "ports/chromium/sandbox_profiles.json",
+        "git_blob": "96fcfff8d778a6530e2da80d1f9b311f7ca85d7a",
+        "sha256": "ee0c2e35573288305095d3807463b5d810d826d2f70c9167f1a56993d1ecd7d3",
+        "bytes": 144495
+      },
+      {
+        "path": "ports/chromium/upstream.lock.json",
+        "git_blob": "20a98c5242fb1a088019af1f452d4f79da3c7d27",
+        "sha256": "56dff186397b310dec0e3c6391e55002af9c34dc3f2d5b11f86927377e59a70f",
+        "bytes": 7206
+      },
+      {
+        "path": "tests/host/native_vm_pool_harness.rs.in",
+        "git_blob": "ad1d312c629850c44ab63e8466068a0a383c8d5c",
+        "sha256": "a682f889ebd127d88e1dbc573f2d726caaac3bd524f4f7f7dd548a0ca9f7be56",
+        "bytes": 33147
+      },
+      {
+        "path": "tests/host/test_chromium_va_layout.py",
+        "git_blob": "8823271d87b8203aaee3cee8e857a9d5712a489f",
+        "sha256": "78c118eba11a74ab92c7a1d67cc79a6d9371b9b18f95effc569a294c1b37f1ad",
+        "bytes": 15290
+      },
+      {
+        "path": "tests/host/test_native_vm_pool.py",
+        "git_blob": "c831ea8445ce6115fab0377e320befcb67ec5331",
+        "sha256": "d3ac1713cb65aba699a4b53752691c15ea05620fabf966891d8588182dbe81a8",
+        "bytes": 10795
+      },
+      {
+        "path": "tools/chromium_va_layout.py",
+        "git_blob": "751d0983f2b81fad1c40db9c079673564c72bace",
+        "sha256": "64992d4a0a73dcd7411e24268248021bbc83dcfa27f63aa970fdea2a2060ba1c",
+        "bytes": 40188
+      }
+    ],
+    "path_count": 15,
+    "equivalence_record": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/source-provenance-r2.json",
+    "rt_ci_merge_checkout": "39c7236c304b21b53777e232da6456c840099444",
+    "rt_ci_merge_tree": "69ebfff8692a239193bd3484e932a4fa3ec5ddb6",
+    "post_snapshot_changes": [
+      "tests/host/chromium_native_vm_harness.rs.in",
+      "tests/host/test_native_vm_fault_cost.py",
+      ".github/workflows/v0303-realtime-trial.yml",
+      "documentation and evidence"
+    ],
+    "post_snapshot_test_binding": "Actual file SHA-256 and patch identity in records.zip:host-fixes/vm-fault/. Not relabelled as execution on a future commit.",
+    "new_integration_target": "0deb5db067f82a639ce289f71502c5a8d73c3d3f",
+    "target_delta_paths": [
+      ".github/workflows/v0302-development.yml",
+      "tests/host/test_segmented_file_inputs.py"
+    ],
+    "new_combination_validation": "REQUIRED_ON_SUBSEQUENT_HEAD"
+  },
+  "latest_validation": {
+    "status": "B763_NATIVE_RT_PASS_TWO_HOST_HARNESS_GATES_FAILED_FOLLOWUP_LOCAL_GREEN",
+    "observed_at": "2026-12-13T14:30:34+08:00",
+    "source_commit": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+    "source_tree": "69ebfff8692a239193bd3484e932a4fa3ec5ddb6",
+    "overall_r1_complete": false,
+    "formal_gate_status_changed": false,
+    "hardware_qualification": false,
+    "evidence_readme": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/README.md",
+    "archive": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/records.zip",
+    "archive_sha256": "935b9c61d15cd689c5c3856a9a10d7bfa9b147de5fcbc87c3e6e1f94036fcfd2",
+    "member_manifest": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/manifest.json",
+    "workflow_snapshot": {
+      "source_commit": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "observed_at": "2026-12-13 06:30:34 UTC",
+      "runs": [
+        {
+          "id": 49075747221,
+          "name": "Native dynamic SDK",
+          "status": "completed",
+          "conclusion": "skipped",
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747221"
+        },
+        {
+          "id": 49075747147,
+          "name": "V0.30.3 design and skills preparation",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747147"
+        },
+        {
+          "id": 49075747176,
+          "name": "V0.30.3 opt-in LAC security host checks",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747176"
+        },
+        {
+          "id": 49075747174,
+          "name": "Chromium target SDK and runtime closure",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747174"
+        },
+        {
+          "id": 49075747166,
+          "name": "Linux process native trial",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747166"
+        },
+        {
+          "id": 49075747182,
+          "name": "V0.30.2 development checks",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747182"
+        },
+        {
+          "id": 49075747192,
+          "name": "Chromium port foundation",
+          "status": "completed",
+          "conclusion": "failure",
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747192"
+        },
+        {
+          "id": 49075747185,
+          "name": "Native owner executors",
+          "status": "completed",
+          "conclusion": "failure",
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747185"
+        },
+        {
+          "id": 49075747142,
+          "name": "V0.30.3 default realtime integration and isolated trial",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49075747142"
+        }
+      ]
+    },
+    "runtime_cases": {
+      "default_rt": {
+        "status": "PASS",
+        "cases": [
+          "periodic-on",
+          "periodic-off",
+          "budget-off"
+        ],
+        "original_judge_replay": "PASS",
+        "run_id": 49075747142,
+        "job_id": 150959245571,
+        "artifact_id": 16660287938,
+        "source_manifest_entries": 3023,
+        "source_mismatches": 0,
+        "formal_verdict": false,
+        "hardware_qualification": false
+      },
+      "native_owner": {
+        "status": "TEN_NATIVE_JOBS_PASS_WORKFLOW_FAIL_HOST_CONTRACTS",
+        "cases": [
+          "jit",
+          "jit-tombstone",
+          "runtime-thread",
+          "runtime-continuation",
+          "runtime-parallel",
+          "runtime-fork",
+          "runtime-fork-vm",
+          "runtime-arena",
+          "runtime-provider",
+          "runtime-provider-dynamic"
+        ],
+        "run_id": 49075747185
+      },
+      "arena": {
+        "status": "PASS_RUNTIME_QEMU",
+        "job_id": 150960308674,
+        "artifact_id": 16660431798,
+        "original_report_replay": "PASS",
+        "processes": 3,
+        "distinct_address_spaces": 3,
+        "peak_live_at_actual_third_entry": 3,
+        "successful_waits": 2,
+        "retired_processes": 3,
+        "final_balances": {
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "pending_resumes": 0,
+          "live_ofd_refs": 0,
+          "pending_waits": 0
+        },
+        "production_acceptance": false,
+        "native_ready": false,
+        "browser_execution": "NOT_RUN"
+      },
+      "local_rt": {
+        "status": "FAIL",
+        "source_commit": "ee2883292f2ca485bca06a8c6ceb97342eb7fa9a",
+        "case": "periodic-on",
+        "business_started": false,
+        "coordination_elapsed_ns": 5884539,
+        "coordination_cap_ns": 2000000,
+        "archive_prefix": "rt-periodic-on-evidence/"
+      },
+      "local_arena": {
+        "status": "FAIL",
+        "source_commit": "ee2883292f2ca485bca06a8c6ceb97342eb7fa9a",
+        "business_started": false,
+        "startup_frame_meta_step_ns": 16056108,
+        "startup_step_cap_ns": 8000000,
+        "archive_prefix": "arena-local/"
+      }
+    },
+    "metadata": {
+      "old_charge_bytes": 562411,
+      "new_charge_bytes": 513259,
+      "limit_bytes": 524288,
+      "saved_bytes": 49152,
+      "headroom_bytes": 11029,
+      "sparse_rows": 2048,
+      "same_compile_and_runtime_charge": true,
+      "row_limit_changed": false
+    },
+    "followup_host_harness": {
+      "source_base": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+      "status": "LOCAL_GREEN_REMOTE_CI_PENDING",
+      "wrapper_cases": 3,
+      "positive_rust_cases": 9,
+      "negative_controls": [
+        {
+          "kind": "continued-reservation",
+          "compile_exit": 0,
+          "run_exit": 101,
+          "expected_behavior_assertion_observed": true
+        },
+        {
+          "kind": "leaf-make",
+          "compile_exit": 0,
+          "run_exit": 101,
+          "expected_behavior_assertion_observed": true
+        }
+      ],
+      "shared_vm_cases": 185,
+      "browser_runtime_cases": 6,
+      "segmented_runtime_cases": 6,
+      "browser_image_cases": 8,
+      "compile_failure_counts_as_negative_success": false,
+      "receipt_inputs_rechecked": 29,
+      "archive_prefix": "host-fixes/vm-fault/"
+    },
+    "workflow_paths": {
+      "status": "LOCAL_SELECTION_PASS",
+      "single_file_cases": 8,
+      "all_non_path_fields_unchanged": true,
+      "record": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/rt-workflow-selection.json"
+    },
+    "latest_delivery": {
+      "pull_request": 350,
+      "draft_at_observation": true,
+      "merged_at_observation": false,
+      "reason": "Two source-specific host gates failed on b763; local repair requires its own new-head CI. Integration target moved to 0deb5db0 and needs combination evidence."
+    },
+    "counting_policy": "Overlapping host/Rust/wrapper counts and different configurations are not summed; skipped is not PASS. Existing RF/LAC/Browser denominators and formal statuses remain unchanged.",
+    "limitations": [
+      "Local startup timing failures preserved separately from CI PASS.",
+      "No exact successful Resolve timing or speedup percentage captured.",
+      "No hardware qualification, full content_shell/Chromium, V8 precise-reference GC, or live rollback acceptance claimed.",
+      "New branch head and integration target require their own checks."
+    ]
+  },
+  "review_followup_20261213": {
+    "report": "docs/implementation/v0303-refactoring-r1-reaudit-20261213.md",
+    "new_confirmed_p2_plan_findings": 0,
+    "original_suggestions": "RFA-S01..S04 documented in implementation sections 4..7; runtime exit obligations remain per slice.",
+    "conditional_design_risk": "RFA-R01 production reservation/ASLR geometry requires actual Profile binding.",
+    "formal_profile": {
+      "total_keys": 38,
+      "unbound": 38
+    },
+    "engineering_profile_classification": {
+      "candidate": 9,
+      "still_unbound": 29
+    },
+    "implementation_backlog": [
+      "Dynamic FILE/native FD-OFD shared semantics",
+      "Actual native epoll/needed futex adapters",
+      "Complete application resource view from original ledgers",
+      "Exact V8 live-process reference termination and allocator integration"
+    ],
+    "verification_backlog": [
+      "Per-case and configuration exit evidence",
+      "Admissible rollback image under current authority and watermarks",
+      "Observation-mode overhead and preregistered workload comparison",
+      "CLI/content_shell/full-browser separate runtime closure"
+    ],
+    "current_navigation": "docs/design/v0.30.3-refactoring/README.md",
+    "original_hashed_r1_files_changed": false,
+    "platform_gate_read_scope": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/integration-gates-review.json"
+  }
 }
