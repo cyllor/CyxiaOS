@@ -24,6 +24,39 @@ def comment_module(source):
 
 
 class ApplicationObservation(unittest.TestCase):
+    def test_optional_process_identity_pairs(self):
+        # Synthetic coherent owner sample: each optional identity is a pair.
+        words = [0] * 80
+        words[0] = words[79] = 2
+        words[1:6] = [decoder.MAGIC, 1, 1, 42, 1]
+        words[8:11] = [1, 1, 1]
+        words[40:52] = [0, 1, 258, 1, 1, 2, 3, 4, 3, 0, 0, 1]
+        words[52:76] = [decoder.UNKNOWN] * 24
+
+        def sample(row, latest):
+            present = struct.pack("<80Q", *row)
+            absent = bytes(80 * 8)
+            return decoder.decode_application(absent + present if latest else present + absent)[
+                "latest" if latest else "first"]["processes"][0]
+
+        for latest in (False, True):
+            with self.subTest(latest=latest, control="known"):
+                decoded = sample(words, latest)
+                self.assertEqual(decoded["parent"], {"slot": 1, "generation": 2})
+                self.assertEqual(decoded["address_space"], {"slot": 3, "generation": 4})
+            absent = words.copy()
+            absent[44:48] = [decoder.UNKNOWN] * 4
+            with self.subTest(latest=latest, control="unknown"):
+                decoded = sample(absent, latest)
+                self.assertIsNone(decoded["parent"])
+                self.assertIsNone(decoded["address_space"])
+            for position in (44, 45, 46, 47):
+                with self.subTest(latest=latest, incomplete_word=position):
+                    damaged = words.copy()
+                    damaged[position] = decoder.UNKNOWN
+                    with self.assertRaisesRegex(ValueError, "incomplete optional process identity"):
+                        sample(damaged, latest)
+
     def test_original_owner_projection_functions(self):
         source = Path(__file__).with_name("application_observation_harness.rs.in").read_text()
         scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs").read_text()

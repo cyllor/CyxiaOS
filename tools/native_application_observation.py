@@ -52,6 +52,9 @@ def _sample(words: tuple[int, ...]) -> dict | None:
             raise ValueError("invalid process row")
         if row[0] != index or row[1] == 0 or row[2] == 0 or row[3] == 0:
             raise ValueError("invalid process incarnation")
+        for slot, generation in ((row[4], row[5]), (row[6], row[7])):
+            if (slot == UNKNOWN) != (generation == UNKNOWN):
+                raise ValueError("incomplete optional process identity")
         processes.append({
             "process": {"slot": row[0], "generation": row[1]},
             "actor": {"id": row[2], "generation": row[3]},
