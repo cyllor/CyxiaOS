@@ -1,0 +1,203 @@
+name: R342 SDK archived-input replay (diagnostic only)
+on:
+  pull_request:
+    branches: ['work/v0303-unified-integration']
+    paths: ['.github/workflows/v0303-sdk-archived-input-replay.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  archived-input-replay:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 332
+            candidate: '01465cec913651dc1e47ea4a036f8a3b1712674d'
+            tree: 'cad378d757139277faa731e5b01f965ec038487d'
+            head: '3d2f35b40d1e32f5396dcdae1a8c90c47ce70108'
+          - pr: 333
+            candidate: '0b0fa32a8491e2213b3b5228b1f939f3c3a2553b'
+            tree: 'd0acdd5e1a4c9aa0d2fb1a185a05785c3733c844'
+            head: '2fb30b45ace81719c05b387bf0e586483e20c58b'
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      CANDIDATE: '${{ matrix.candidate }}'
+      CANDIDATE_TREE: '${{ matrix.tree }}'
+      CANDIDATE_HEAD: '${{ matrix.head }}'
+      BASE: 'e40d14d98e9ec553f2bf319279fca8df53add841'
+      ARCHIVE_SHA256: '95db5b1a1ed78a6a08b1c26dde5210b33759d75a2653b48b3a76e6f3383095bb'
+      ARCHIVE_BYTES: '163424213'
+      ARCHIVE_ID: '16621604304'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind orchestration tree
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p artifacts/replay
+          git rev-parse HEAD HEAD^{tree} > artifacts/replay/orchestration.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/replay/run.txt
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '${{ matrix.candidate }}'
+          path: candidate
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bind exact candidate merge tree and parents
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test "$(git rev-parse HEAD^1)" = "$BASE"
+          test "$(git rev-parse HEAD^2)" = "$CANDIDATE_HEAD"
+          git rev-parse HEAD HEAD^{tree} HEAD^1 HEAD^2 > ../artifacts/replay/candidate.txt
+          git ls-tree -r HEAD ports/chromium tools/chromium_runtime_ci.py > ../artifacts/replay/source-inputs.txt
+          python3 --version
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          command -v gpg
+          command -v g++
+          command -v readelf
+      - name: Read exact previously public artifact; never retry the failing upstream request
+        env:
+          GH_TOKEN: '${{ github.token }}'
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 20 --max-time 180 --max-filesize "$ARCHIVE_BYTES" \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARCHIVE_ID/zip" \
+            -o "$RUNNER_TEMP/sdk-source.zip"
+          test "$(stat -c %s "$RUNNER_TEMP/sdk-source.zip")" = "$ARCHIVE_BYTES"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" "$RUNNER_TEMP/sdk-source.zip" | sha256sum --check --strict
+      - name: Restore only bounded raw inputs and pinned GN; preserve independent inventory
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import hashlib, json, os, shutil, stat, zipfile
+          from pathlib import Path, PurePosixPath
+          root = Path(os.environ['RUNNER_TEMP']) / 'sdk-replay'
+          root.mkdir()
+          archive = root.parent / 'sdk-source.zip'
+          prefix = 'artifacts/chromium-sdk/'
+          records = []
+          counts = {'inputs': 0, 'source': 0, 'gn': 0}
+          total = 0
+          with zipfile.ZipFile(archive) as z:
+              names = z.namelist()
+              if len(names) != 1078 or len(set(names)) != len(names):
+                  raise ValueError('Unexpected archive member count or duplicate name')
+              if z.read(prefix + 'source.txt').decode().splitlines() != [
+                      '6c6cb3f584e2ef6621cfb71a1e664b7c8a502afc',
+                      'ce6529faccb88e4a15943efd92d8a465f12db5bc']:
+                  raise ValueError('Unexpected historical archive source identity')
+              for i in z.infolist():
+                  if i.filename.startswith(prefix + 'inputs/'):
+                      group, relative = 'inputs', i.filename[len(prefix + 'inputs/'):]
+                  elif i.filename.startswith(prefix + 'adapters/fetched/source/'):
+                      group, relative = 'source', i.filename[len(prefix + 'adapters/fetched/source/'):]
+                  elif i.filename == prefix + 'adapters/gn':
+                      group, relative = 'gn', 'gn'
+                  else:
+                      continue
+                  p = PurePosixPath(relative)
+                  if (not relative or p.is_absolute() or '\\' in relative or
+                      any(x in ('', '.', '..') for x in relative.split('/')) or
+                      i.is_dir() or stat.S_IFMT(i.external_attr >> 16) not in (0, stat.S_IFREG)):
+                      raise ValueError('Unsafe selected member')
+                  if group in ('inputs','gn') and len(p.parts) != 1:
+                      raise ValueError('Unexpected archive input path')
+                  if not 0 < i.file_size <= 64 * 1024 * 1024:
+                      raise ValueError('Selected member exceeds bound')
+                  total += i.file_size
+                  if total > 160 * 1024 * 1024:
+                      raise ValueError('Selected input total exceeds bound')
+                  dest = root / group / p
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  with z.open(i) as src, dest.open('xb') as dst:
+                      shutil.copyfileobj(src, dst, 1024 * 1024)
+                  if dest.stat().st_size != i.file_size:
+                      raise ValueError('Truncated input')
+                  with dest.open('rb') as f:
+                      digest = hashlib.file_digest(f, 'sha256').hexdigest()
+                  records.append({'member': i.filename, 'bytes': i.file_size, 'sha256': digest})
+                  counts[group] += 1
+          if counts != {'inputs': 11, 'source': 88, 'gn': 1}:
+              raise ValueError('Incomplete selected input set')
+          gn = root / 'gn/gn'
+          if hashlib.sha256(gn.read_bytes()).hexdigest() != 'b6d5532c6bc472c1f7ef6dccfec2d03a8404cb50053821bc7c52629bfd35bc8f':
+              raise ValueError('Archived GN mismatch')
+          gn.chmod(0o755)
+          Path('artifacts/replay/archived-inputs.json').write_text(json.dumps({
+              'artifact_id': int(os.environ['ARCHIVE_ID']), 'archive_sha256': os.environ['ARCHIVE_SHA256'],
+              'counts': counts, 'total_bytes': total, 'files': records,
+              'formal_verdict': False, 'scope': 'untrusted raw cache inputs; candidate validators must reverify'
+          }, indent=2) + '\n')
+          PY
+      - name: Execute existing host controls on the actual candidate tree
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest -v tests.host.test_chromium_sdk \
+            tests.host.test_chromium_runtime tests.host.test_chromium_content_shell \
+            tools.test_chromium_jit_bridge tests.host.test_chromium_port \
+            tests.host.test_chromium_binding_freshness \
+            2>&1 | tee ../artifacts/replay/unit-tests.log
+      - name: Reauthenticate and assemble SDK, Debian runtime and C++ sources without upstream fetch
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY' 2>&1 | tee ../artifacts/replay/assembly.log
+          from pathlib import Path
+          import os
+          from tools import chromium_sdk as sdk
+          from tools import chromium_debian_runtime as runtime
+          from tools import chromium_cxx as cxx
+          root = Path(os.environ['RUNNER_TEMP']) / 'sdk-replay'
+          cache = root / 'inputs'
+          locked = sdk.lock_inputs(sdk.DEFAULT_LOCK)
+          sdk.assemble(root / 'sdk', cache / (locked['clang']['archive_sha256'] + '.tar.xz'),
+                       cache / (locked['sysroot']['archive_sha256'] + '.tar.xz'))
+          runtime.assemble(cache, root / 'runtime')
+          cxx.prepare(cache, root / 'cxx-sources')
+          print('Reauthenticated input assembly complete; no runtime authorization')
+          PY
+      - name: Rebuild actual C and C++ target probes
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/sdk-replay"
+          evidence="$GITHUB_WORKSPACE/artifacts/replay"
+          python3 -B tools/chromium_sdk.py probe --sdk "$root/sdk" --runtime "$root/runtime" \
+            --output "$evidence/c-probe" 2>&1 | tee "$evidence/c-probe.log"
+          python3 -B tools/chromium_cxx.py build --sdk "$root/sdk" --sources "$root/cxx-sources" \
+            --runtime "$root/runtime" --output "$evidence/cxx-build" --jobs 4 2>&1 | tee "$evidence/cxx-build.log"
+      - name: Revalidate raw source closure and compile actual AArch64 adapters from local bytes
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/sdk-replay"
+          evidence="$GITHUB_WORKSPACE/artifacts/replay"
+          python3 -B tools/chromium_runtime_ci.py --sdk "$root/sdk" --cxx-sources "$root/cxx-sources" \
+            --source-root "$root/source" --gn "$root/gn/gn" --output "$evidence/adapters" \
+            2>&1 | tee "$evidence/adapters.log"
+          python3 -B tools/chromium_port.py build-plan --target-sdk "$root/sdk" \
+            --native-runtime --sandbox-profile cyxiaos-arm64-small-va > "$evidence/browser-build-plan.json"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+      - name: Preserve every available receipt and actual output even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r342-sdk-replay-pr${{ matrix.pr }}-${{ github.run_attempt }}
+          path: artifacts/replay/
+          if-no-files-found: error
+          retention-days: 14
