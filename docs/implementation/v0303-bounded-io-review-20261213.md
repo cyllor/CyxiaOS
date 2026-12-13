@@ -29,17 +29,17 @@
 环境为 macOS arm64、Rust 1.95.0 和 Python 3.15。以下套件存在重叠，分别计数。
 
 * Rust 工作区排除裸机内核后 3,216 项通过，1 项按仓库设置忽略。该项是需要指定输出目录的冷启动输入导出器。动态运行时内核核心套件 992 项通过，VirtIO 全特性 189 项通过。
-* 两个工作流的相关 Python 命令分别运行 252 项和 148 项，前者跳过 1 项 Linux 进程组检查，后者全部通过。CDCF 与控制面等补充套件 229 项中同一项跳过。测试登记表的 199 项一致性检查通过，正式验收状态保持原值。
+* 集成分支和 Chromium 基础工作流的相关 Python 命令分别运行 252 项和 174 项，前者跳过 1 项 Linux 进程组检查，后者全部通过。CDCF 与控制面等补充套件 229 项中同一项跳过。测试登记表的 199 项一致性检查通过，正式验收状态保持原值。
 * 格式检查、VirtIO 全目标严格 Clippy、CDCF 预链接、x86_64 裸机检查和使用公开测试签名目录的 AArch64 动态试验构建通过。
 * 使用固定版本 QEMU 10.2.2 和公开测试签名运行 AArch64 动态 SDK。初稿与 `fdfb5720` 的首次标准试验均在 120 秒截止时报告 `FAIL`。后者在同一签名内核下复测通过，客体末次结算为 101.385 秒。基线为 109.006 秒，独立延长诊断为 121.407 秒。完整结果见 [PR #339](https://github.com/cyllor/CyxiaOS/pull/339)。启动批次数有波动，这些样本不足以推断端到端性能变化。
 
-## Chromium SDK 下载复核
+## Chromium 源码下载复核
 
-两次 CI 在取得适配器输入时遇到 HTTP 429。SDK 工作流改为显式选择已有的 Chromium Gitiles 源，保留固定提交、文件大小、SHA-256、Git blob 与补丁结果校验。单次执行只使用所选源，GitHub 镜像仍可手动选择。
+两个工作流在取得源码时遇到 HTTP 429。SDK 适配器和基础源码下载现在共用 `SourceFetcher`，工作流显式选择已有的 Chromium Gitiles 源。保留固定提交、文件大小、SHA-256、Git blob 与补丁结果校验。单次执行只使用所选源，GitHub 镜像仍可手动选择。
 
 同一来源串行下载。每个文件最多 4 次请求，仅在打开请求收到 429 时退避。没有 `Retry-After` 时依次等待 15、30 和 60 秒。整批最多累计等待 180 秒，按单调时钟检查 600 秒期限。超出预算即失败并清理临时目录。已开始的阻塞读取可能迟于截止时间返回，发布前会再次检查。
 
-本地 Gitiles 实测在 429 后等待 15 秒恢复，88 个固定文件通过校验并完成补丁组合。40 项下载和适配器测试通过，包括累计等待、超时清理、重试后内容变化与永久错误。完整 SDK 主机套件 149 项中 147 项通过，本机未装 GnuPG，跳过 2 项。
+本地 Gitiles 实测在 429 后等待 15 秒恢复，适配器的 88 个固定文件通过校验并完成补丁组合。86 项源码、下载和适配器测试通过，包括只重试当前文件、累计等待、超时清理、重试后内容变化与永久错误。完整 SDK 主机套件 150 项中 148 项通过，本机未装 GnuPG，跳过 2 项。
 
 ## 复现主机检查
 
@@ -70,6 +70,6 @@ host_tests chromium_content_shell_ci chromium_content_shell_build chromium_bindi
 host_tests verify_ai_control control_remediation verify_smp  # 09 · 51
 host_tests preparation_skip_evidence verify_lac_gap3_evidence native_dynamic_sdk_ci native_owner_native_ci  # 10 · 111
 python3 -B -m unittest -v tools.test_summarize_control_plane_runtime tools.test_cdcf_dpt
-python3 -B -m unittest -v tests.host.test_chromium_runtime tests.host.test_range_download
+python3 -B -m unittest -v tests.host.test_chromium_port tests.host.test_chromium_runtime tests.host.test_range_download
 python3 -B -m tools.verify_v0302_test_registry_candidate --check
 ```

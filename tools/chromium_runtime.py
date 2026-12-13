@@ -7,23 +7,17 @@ No upstream build script, gclient hook, compiler, or target program is executed.
 """
 from __future__ import annotations
 import argparse
-import base64
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-import time
-from urllib.error import HTTPError
-from urllib.request import Request, build_opener
 
 if __package__:
     from . import chromium_port as port
-    from .range_download import retry_delay
 else:
     import chromium_port as port
-    from range_download import retry_delay
 
 RuntimeError = port.PortError
 sha256 = port.sha256
@@ -31,8 +25,6 @@ require = port.require
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ADAPTERS = ('ports/chromium/jit_adapter.json', 'ports/chromium/content_shell_adapter.json')
 MAX_ADAPTER_FILES = 256
-SOURCE_OPEN_ATTEMPTS = 4
-SOURCE_FETCH_SECONDS = 600
 
 
 def flat_path(entry):
@@ -151,70 +143,15 @@ def source_rows(contract, adapters):
 
 
 def fetch(contract, adapters, output, *, origin='gitiles'):
-    require(origin in ('gitiles', 'github-mirror'), 'Unknown source origin')
+    fetcher = port.SourceFetcher(origin, 'CyxiaOS-runtime-source/1')
     rows = source_rows(contract, adapters)
-    host = 'chromium.googlesource.com' if origin == 'gitiles' else 'raw.githubusercontent.com'
-    client = build_opener(port.FixedHTTPSRedirects(host))
-    # All files share one origin. Stop issuing requests during its cooldown,
-    # and cap the combined wait across the whole slice, not just each file.
-    wait_left = 180
-    deadline = time.monotonic() + SOURCE_FETCH_SECONDS
     output, stage = port.new_stage(output)
-
-    def remaining():
-        seconds = deadline - time.monotonic()
-        require(seconds > 0, 'Runtime source fetch deadline exceeded')
-        return seconds
-
-    def open_source(url):
-        nonlocal wait_left
-        for attempt in range(SOURCE_OPEN_ATTEMPTS):
-            request = Request(url, headers={'User-Agent': 'CyxiaOS-runtime-source/1'})
-            try:
-                return client.open(request, timeout=min(30, remaining()))
-            except HTTPError as error:
-                error.close()
-                if error.code != 429 or attempt + 1 == SOURCE_OPEN_ATTEMPTS:
-                    raise
-                header = error.headers.get('Retry-After') if error.headers else None
-                delay = retry_delay(header, attempt, time.time()) if header else 15 * 2 ** attempt
-                if delay > wait_left or delay >= remaining():
-                    raise
-                wait_left -= delay
-                print(f'{host} returned HTTP 429, waiting {delay:g}s before retrying', file=sys.stderr)
-                time.sleep(delay)
-
-    def download(row):
-        if origin == 'gitiles':
-            url = ('https://chromium.googlesource.com/' + port.REPOSITORIES[row['repository']]
-                   + '/+/' + row['commit'] + '/' + row['path'] + '?format=TEXT')
-            limit = 4 * ((row['bytes'] + 2) // 3) + 4096
-        else:
-            url = ('https://raw.githubusercontent.com/' + port.GITHUB_MIRRORS[row['repository']]
-                   + '/' + row['commit'] + '/' + row['path'])
-            limit = row['bytes']
-        with open_source(url) as res:
-            content = res.read(limit + 1)
-        remaining()
-        require(len(content) <= limit, 'Source response exceeds bound')
-        if origin == 'gitiles':
-            try:
-                content = base64.b64decode(b''.join(content.split()), validate=True)
-            except ValueError as error:
-                raise RuntimeError('Invalid Gitiles source encoding') from error
-        port.validate_bytes(row, content, git_blob=True)
-        return content
-
     try:
-        for key, row in rows.items():
-            content = download(row)
-            dest = stage / 'source' / key
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(content)
+        fetcher.fetch_into(rows, stage / 'source')
         report = {**port.base_report(contract, 'RUNTIME_SOURCE_FETCHED_NOT_BUILT'),
                   'file_count': len(rows), 'network': True, 'source_origin': origin,
                   'source_root': str(output / 'source'), 'adapters': identities(adapters)}
-        remaining()
+        fetcher.remaining()
         return port.publish(stage, output, report)
     finally:
         if stage.exists():

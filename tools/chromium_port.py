@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
-import concurrent.futures
 from dataclasses import dataclass
 import hashlib
 import json
@@ -24,13 +23,17 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
+from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 if __package__:
     from . import chromium_va_layout as va_layout
+    from .range_download import retry_delay
 else:
     import chromium_va_layout as va_layout
+    from range_download import retry_delay
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +41,8 @@ DEFAULT_LOCK = ROOT / "ports/chromium/upstream.lock.json"
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_SLICE_BYTES = 64 * 1024 * 1024
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+SOURCE_OPEN_ATTEMPTS = 4
+SOURCE_FETCH_SECONDS = 600
 REPOSITORIES = {"chromium": "chromium/src", "v8": "v8/v8"}
 GITHUB_MIRRORS = {"chromium": "chromium/chromium", "v8": "v8/v8"}
 
@@ -557,46 +562,89 @@ class FixedHTTPSRedirects(HTTPRedirectHandler):
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
-def fetch_slice(contract, output, *, opener=None, source="gitiles"):
-    """Explicit bounded retrieval; a mirror is selected, never an implicit fallback."""
-    require(source in ("gitiles", "github-mirror"), "Unknown source origin")
-    output, stage = new_stage(output)
+class SourceFetcher:
+    """Use one fixed origin and one deadline for a complete Chromium/V8 slice."""
 
-    def download(item):
-        key, entry = item
-        if source == "gitiles":
-            url = entry["source_url"].split("?", 1)[0] + "?format=TEXT"
+    def __init__(self, origin, user_agent, opener=None):
+        require(origin in ("gitiles", "github-mirror"), "Unknown source origin")
+        self.gitiles = origin == "gitiles"
+        self.host = "chromium.googlesource.com" if self.gitiles else "raw.githubusercontent.com"
+        self.client = opener or build_opener(FixedHTTPSRedirects(self.host))
+        self.user_agent = user_agent
+        self.wait_left = 180
+        self.deadline = time.monotonic() + SOURCE_FETCH_SECONDS
+
+    def remaining(self):
+        seconds = self.deadline - time.monotonic()
+        require(seconds > 0, "Source fetch deadline exceeded")
+        return seconds
+
+    def _open(self, url):
+        for attempt in range(SOURCE_OPEN_ATTEMPTS):
+            request = Request(url, headers={"User-Agent": self.user_agent})
+            try:
+                return self.client.open(request, timeout=min(30, self.remaining()))
+            except HTTPError as error:
+                error.close()
+                if error.code != 429 or attempt + 1 == SOURCE_OPEN_ATTEMPTS:
+                    raise
+                header = error.headers.get("Retry-After") if error.headers else None
+                delay = retry_delay(header, attempt, time.time()) if header else 15 * 2 ** attempt
+                if delay > self.wait_left or delay >= self.remaining():
+                    raise
+                self.wait_left -= delay
+                print(f"{self.host} returned HTTP 429, waiting {delay:g}s before retrying", file=sys.stderr)
+                time.sleep(delay)
+
+    def _download(self, entry):
+        suffix = entry["commit"] + "/" + entry["path"]
+        if self.gitiles:
+            url = ("https://chromium.googlesource.com/" + REPOSITORIES[entry["repository"]]
+                   + "/+/" + suffix + "?format=TEXT")
             limit = 4 * ((entry["bytes"] + 2) // 3) + 4096
         else:
-            require("mirror_url" in entry, "The selected source entry has no fixed mirror")
-            url = ("https://raw.githubusercontent.com/" + GITHUB_MIRRORS[entry["repository"]]
-                   + "/" + entry["commit"] + "/" + entry["path"])
+            url = "https://raw.githubusercontent.com/" + GITHUB_MIRRORS[entry["repository"]] + "/" + suffix
             limit = entry["bytes"]
-        client = opener or build_opener(FixedHTTPSRedirects(urlsplit(url).hostname))
-        with client.open(Request(url, headers={"User-Agent": "CyxiaOS-source-slice/1"}), timeout=30) as response:
+        with self._open(url) as response:
             raw = response.read(limit + 1)
+        self.remaining()
         require(len(raw) <= limit, "Source response exceeds fixed file bound")
-        if source == "gitiles":
+        if self.gitiles:
             try:
                 raw = base64.b64decode(b"".join(raw.split()), validate=True)
             except ValueError as error:
                 raise PortError("Invalid Gitiles TEXT encoding") from error
         validate_bytes(entry, raw, git_blob=True)
-        return key, raw, url
+        return raw, url
 
-    try:
+    def fetch_into(self, entries, root):
+        # Serial requests pause the whole origin on 429. Keep validated files
+        # in the private stage while retrying only the pending request.
         urls = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
-            for key, raw, url in workers.map(download, contract.entries.items()):
-                target = stage / "source" / key
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(raw)
-                urls.append(url)
+        for key, entry in entries.items():
+            raw, url = self._download(entry)
+            target = root / key
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            urls.append(url)
+        return urls
+
+
+def fetch_slice(contract, output, *, opener=None, source="gitiles"):
+    """Explicit bounded retrieval; a mirror is selected, never an implicit fallback."""
+    if source == "github-mirror":
+        require(all("mirror_url" in row for row in contract.entries.values()),
+                "The selected source entry has no fixed mirror")
+    fetcher = SourceFetcher(source, "CyxiaOS-source-slice/1", opener)
+    output, stage = new_stage(output)
+    try:
+        urls = fetcher.fetch_into(contract.entries, stage / "source")
         source_bytes(contract, stage / "source")
         report = {**base_report(contract, "SOURCE_SLICE_FETCHED_NOT_BUILT"),
                   "source_root": str(output / "source"), "network": True,
                   "source_origin": source, "download_urls": urls,
                   "source_code_executed": False, "file_count": len(contract.entries)}
+        fetcher.remaining()
         return publish(stage, output, report)
     finally:
         if stage.exists():

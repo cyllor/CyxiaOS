@@ -46,7 +46,7 @@ class RuntimeAdapterTests(unittest.TestCase):
         self.contract.inventory_sha256 = '4' * 64
         self.contract.jit_inventory = None
         self.output = self.root / 'fetched'
-        with patch.object(runtime, 'build_opener') as opener, patch('time.sleep') as self.sleep:
+        with patch.object(runtime.port, 'build_opener') as opener, patch('time.sleep') as self.sleep:
             self.request = opener.return_value.open
             self.request.side_effect = responses
             return runtime.fetch(self.contract, [self.load()], self.output, origin='github-mirror')
