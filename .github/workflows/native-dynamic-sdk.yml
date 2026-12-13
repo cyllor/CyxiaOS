@@ -2,6 +2,22 @@ name: Native dynamic SDK
 
 on:
   workflow_dispatch:
+  push:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'kernel/**'
+      - 'crates/**'
+      - 'user/**'
+      - 'vendor/**'
+      - 'ports/chromium/**'
+      - 'tools/**'
+      - 'tests/host/**'
+      - '.github/actions/cargo-cache/action.yml'
+      - '.github/workflows/native-dynamic-sdk.yml'
   pull_request:
     paths:
       - 'Cargo.toml'
@@ -32,15 +48,15 @@ env:
 
 jobs:
   host-contracts:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-'))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/cargo-cache
       - name: Bind the exact source and install pinned Rust
@@ -107,24 +123,24 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: native-dynamic-host-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          name: native-dynamic-host-${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}-${{ github.run_attempt }}
           path: artifacts/native-dynamic-sdk/tools/
           if-no-files-found: error
           retention-days: 14
 
   runtime-inputs:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-'))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
     outputs:
       artifact: ${{ steps.source.outputs.artifact }}
       manifest: ${{ steps.runtime.outputs.manifest }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - name: Bind runtime archives to the source and producing attempt
         id: source
@@ -148,18 +164,18 @@ jobs:
           retention-days: 14
 
   qemu-inputs:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-'))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
     outputs:
       artifact: ${{ steps.source.outputs.artifact }}
       manifest: ${{ steps.verify.outputs.manifest }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - name: Bind QEMU inputs to the source and producing attempt
         id: source
@@ -213,7 +229,7 @@ jobs:
 
   native-cases:
     needs: [runtime-inputs, qemu-inputs]
-    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-'))))) }}
     strategy:
       fail-fast: false
       matrix:
@@ -227,13 +243,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
       NATIVE_CASE: ${{ matrix.case }}
       CASE_OUTPUT: ${{ matrix.output }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/cargo-cache
       - name: Bind the exact source and install pinned Rust
@@ -388,7 +404,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: ${{ matrix.artifact }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          name: ${{ matrix.artifact }}-${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}-${{ github.run_attempt }}
           path: |
             artifacts/native-dynamic-sdk/
             !artifacts/native-dynamic-sdk/**/*.raw
@@ -397,16 +413,16 @@ jobs:
 
   dynamic-sdk:
     needs: [host-contracts, runtime-inputs, qemu-inputs, native-cases]
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-')) }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-')))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
       NEEDS_JSON: ${{ toJSON(needs) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - name: Require every preparation, host check and native case to succeed
         run: |

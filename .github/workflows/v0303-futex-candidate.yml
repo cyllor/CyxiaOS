@@ -1,0 +1,110 @@
+name: V303 opt-in Futex custody
+on:
+  push:
+    branches: ['work/v0303-unified-integration']
+    paths: ['crates/posix/src/futex.rs', 'crates/posix/Cargo.toml', 'Cargo.lock', '.github/workflows/v0303-futex-candidate.yml']
+  pull_request:
+    branches: ['work/v0303-unified-integration']
+    paths: ['crates/posix/src/futex.rs', 'crates/posix/Cargo.toml', 'Cargo.lock', '.github/workflows/v0303-futex-candidate.yml']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+jobs:
+  futex-candidate:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bind exact source and locked tools
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/futex-candidate
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/futex-candidate/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target x86_64-unknown-linux-gnu
+          rustc -vV > artifacts/futex-candidate/rustc.txt
+          cargo fetch --locked
+      - name: Exercise original and new opt-in component tests
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/futex-green-target"
+          cargo test --locked --offline --target x86_64-unknown-linux-gnu -p cyxia-posix --features futex-candidate --lib futex::tests:: -- --test-threads=1 2>&1 | tee artifacts/futex-candidate/green.log
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          src = Path('crates/posix/src/futex.rs').read_text()
+          log = Path('artifacts/futex-candidate/green.log').read_text()
+          expected = set(re.findall(r'#\[test\]\s*fn\s+(\w+)\(', src))
+          actual = re.findall(r'^test futex::tests::(\w+) \.\.\. (ok|FAILED|ignored)$', log, re.M)
+          assert len(expected) >= 37 and len(actual) == len(expected), (len(expected), len(actual))
+          assert {name for name, status in actual if status == 'ok'} == expected
+          print('Exact named Futex component tests:', len(expected))
+          PY
+      - name: Reproduce pre-fix behavior with identical inline test module (R301 only)
+        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 308 || github.head_ref == 'work/v0303-unified-prs-20261214')
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/futex-candidate"
+          file=crates/posix/src/futex.rs
+          test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
+          test "$(git rev-parse "$BASE_SHA:$file")" = 37cb403aef003ee9f2ef2cf49c9b60478efd0dda
+          git worktree add --detach "$RUNNER_TEMP/futex-red" "$BASE_SHA"
+          git -C "$RUNNER_TEMP/futex-red" rev-parse HEAD HEAD^{tree} > "$out/base-source.txt"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/futex-red-target"
+          cd "$RUNNER_TEMP/futex-red"
+          cargo test --locked --offline --target x86_64-unknown-linux-gnu -p cyxia-posix --features futex-candidate --lib futex::tests:: -- --test-threads=1 2>&1 | tee "$out/baseline.log"
+          python3 - "$GITHUB_WORKSPACE/$file" "$file" "$out/baseline.log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          candidate, original, log = map(Path, sys.argv[1:])
+          base = original.read_bytes()
+          after = candidate.read_bytes()
+          marker = b'#[cfg(test)]\nmod tests {'
+          assert base.count(marker) == after.count(marker) == 1
+          expected = set(re.findall(r'#\[test\]\s*fn\s+(\w+)\(', base.decode()))
+          actual = re.findall(r'^test futex::tests::(\w+) \.\.\. (ok|FAILED|ignored)$', log.read_text(), re.M)
+          assert len(expected) == len(actual) == 29
+          assert {n for n,s in actual if s == 'ok'} == expected
+          original.write_bytes(base.split(marker)[0] + marker + after.split(marker)[1])
+          PY
+          git add "$file"
+          git write-tree > "$out/red-fixture-tree.txt"
+          git diff --cached --binary > "$out/red-fixture.diff"
+          set +e
+          cargo test --locked --offline --target x86_64-unknown-linux-gnu -p cyxia-posix --features futex-candidate --lib futex::tests:: -- --test-threads=1 > "$out/red.log" 2>&1
+          rc=$?
+          set -e
+          echo "$rc" > "$out/red.exit"
+          cat "$out/red.log"
+          python3 - "$out/red.log" "$rc" <<'PY'
+          import re, sys
+          from pathlib import Path
+          log = Path(sys.argv[1]).read_text()
+          actual = re.findall(r'^test futex::tests::(\w+) \.\.\. (ok|FAILED|ignored)$', log, re.M)
+          expected = {
+              'exit_clear_tid_cross_slot_equal_generation_does_not_touch_replacement',
+              'exit_clear_tid_reports_second_waitv_link',
+              'exit_robust_reports_second_waitv_link',
+              'exit_robust_shared_reuse_fault_then_original_exit_completes',
+              'exit_unresolved_pending_never_captures_late_mapping',
+              'exit_partial_robust_retry_preserves_later_entry_and_cumulative_report',
+          }
+          failed = {n for n,s in actual if s == 'FAILED'}
+          assert int(sys.argv[2]) == 101 and len(actual) == 37, (sys.argv[2], len(actual))
+          assert expected <= failed, (expected - failed, failed)
+          print('Actual failing inline tests:', sorted(failed))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: futex-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/futex-candidate/
+          retention-days: 7

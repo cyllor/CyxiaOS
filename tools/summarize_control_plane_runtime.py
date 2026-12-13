@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path
 import re
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REGISTRY = ROOT / "docs/design/v0.30.2-test-registry-candidate.json"
@@ -114,8 +115,9 @@ class Evidence:
         lines = self.read(root, source).decode("ascii").splitlines()
         require(1 <= len(lines) <= 2 and lines[0] == self.context["source_sha"],
                 "source SHA mismatch: " + root + "/" + str(source))
-        require(len(lines) == 1 or COMMIT.fullmatch(lines[1]), "invalid source tree SHA")
-        capture = dict(root=root, source_sha=lines[0], binding="source-only legacy artifact",
+        require(len(lines) == 2 and lines[1] == self.context["source_tree"],
+                "source tree missing or mismatched: " + root + "/" + str(source))
+        capture = dict(root=root, source_sha=lines[0], source_tree=lines[1], binding="source/tree without run identity",
                        run_id=None, capture_attempt=None)
         if self.exists(root, run):
             fields = self.read(root, run).decode("ascii").splitlines()
@@ -177,7 +179,9 @@ def stop_inputs(evidence, directory, report):
     require(stop["status"] == "PASS" and stop.get("elf_sha256") == report.get("elf_sha256")
             and stop.get("qemu_sha256") == report.get("qemu_sha256"), "terminal report identity/status mismatch")
     require(stop.get("confirmed_mask") == 15 and stop.get("unknown_mask") == 0
-            and stop.get("dma", {}).get("confirmed_mask") == 7, "terminal stop is incomplete")
+            and stop.get("dma", {}).get("confirmed_mask") == 7
+            and type(stop.get("dma", {}).get("unknown_mask")) is int
+            and stop["dma"]["unknown_mask"] == 0, "terminal stop is incomplete")
 
 
 def check_device(evidence, directory, report, profile, plane, mode, unavailable=False):
@@ -339,6 +343,7 @@ def assess_realtime(context, number):
                 evidence.hashed("evidence_root", directory / "inputs.json", result.get("inputs_sha256"))
                 evidence.hashed("evidence_root", directory / "uart.bin", result.get("uart_sha256"))
                 evidence.hashed("evidence_root", "rt.elf", inputs.get("elf_sha256"))
+                evidence.hashed("evidence_root", "tools/qemu-system-aarch64", inputs.get("qemu_sha256"))
                 if __package__:
                     from .verify_v0303_realtime import replay
                 else:
@@ -371,17 +376,18 @@ def formal_snapshot(path):
         return dict(scope=scope, snapshot=snapshot, status="UNAVAILABLE", runtime_status="UNKNOWN", reason=str(error))
 
 
-def build_summary(*, suite, evidence_root, source_sha, run_url, run_attempt, job_result,
+def build_summary(*, suite, evidence_root, source_sha, source_tree, run_url, run_attempt, job_result,
                   build_root=None, registry=None):
     require(suite in ("cdcf", "realtime"), "unsupported suite")
     require(isinstance(source_sha, str) and COMMIT.fullmatch(source_sha), "source SHA must be 40 lowercase hex digits")
+    require(isinstance(source_tree, str) and COMMIT.fullmatch(source_tree), "source tree must be 40 lowercase hex digits")
     match = RUN_URL.fullmatch(run_url)
     require(match is not None, "run URL must identify a GitHub Actions run")
     require(type(run_attempt) is int and run_attempt > 0, "run attempt must be positive")
     require(job_result in JOB_RESULTS, "unsupported job result")
     context = dict(evidence_root=Path(evidence_root).resolve(),
                    build_root=Path(build_root).resolve() if build_root is not None else None,
-                   source_sha=source_sha, run_id=match[1], run_attempt=run_attempt, job_result=job_result)
+                   source_sha=source_sha, source_tree=source_tree, run_id=match[1], run_attempt=run_attempt, job_result=job_result)
     cases = [assess_cdcf(context, spec) for spec in cdcf_specs()] if suite == "cdcf" else [
         assess_realtime(context, i) for i in range(1, 6)]
     counts = {status: sum(case["status"] == status for case in cases) for status in STATUSES}
@@ -396,6 +402,7 @@ def build_summary(*, suite, evidence_root, source_sha, run_url, run_attempt, job
     else:
         status = "PASS"
     return dict(schema="cyxia-control-plane-runtime-summary/v1", suite=suite, source_sha=source_sha,
+                source_tree=source_tree,
                 run_url=run_url, run_attempt=run_attempt, formal_verdict=False,
                 execution=dict(status=status, job_result=job_result, counts=counts, cases=cases,
                                scope="Fixed CI producer cases; counts exclude nested evidence and formal registry cases."),
@@ -438,6 +445,7 @@ def main(argv=None):
     parser.add_argument("--evidence-root", type=Path, required=True)
     parser.add_argument("--build-root", type=Path)
     parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--source-tree", help="Independently verified tree for offline replay; defaults to the local Git commit tree.")
     parser.add_argument("--run-url", required=True)
     parser.add_argument("--run-attempt", type=int, required=True)
     parser.add_argument("--job-result", choices=JOB_RESULTS, required=True)
@@ -448,6 +456,15 @@ def main(argv=None):
     json_path, markdown_path = args.pop("json"), args.pop("markdown")
     try:
         require(json_path.resolve() != markdown_path.resolve(), "JSON and Markdown outputs must differ")
+        if args["source_tree"] is None:
+            # Resolve from Git, never from the downloaded evidence receipt.
+            require(COMMIT.fullmatch(args["source_sha"]), "invalid source SHA")
+            try:
+                args["source_tree"] = subprocess.check_output(
+                    ["git", "-C", str(ROOT), "rev-parse", "--verify", args["source_sha"] + "^{tree}"],
+                    text=True, stderr=subprocess.PIPE).strip()
+            except subprocess.CalledProcessError as error:
+                raise InvalidEvidence("cannot resolve trusted source tree") from error
         summary = build_summary(**args)
         for path in (json_path, markdown_path):
             path.parent.mkdir(parents=True, exist_ok=True)

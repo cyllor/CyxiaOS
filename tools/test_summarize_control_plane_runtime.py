@@ -57,7 +57,7 @@ class RuntimeReportingTests(unittest.TestCase):
 
     def summary(self, suite="realtime", **overrides):
         arguments = dict(suite=suite, evidence_root=self.evidence,
-                         source_sha=SOURCE, run_url=RUN_URL, run_attempt=1,
+                         source_sha=SOURCE, source_tree=TREE, run_url=RUN_URL, run_attempt=1,
                          job_result="success", registry=self.registry)
         if suite == "cdcf":
             arguments["build_root"] = self.build
@@ -296,6 +296,42 @@ class RuntimeReportingTests(unittest.TestCase):
                 self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
                 self.assertEqual(result["execution"]["counts"]["PASS"], 0)
 
+    def test_wrong_well_formed_tree_cannot_claim_runtime_pass(self):
+        self.realtime()
+        put(self.evidence / "tools/source.txt", SOURCE + "\n" + "c" * 40 + "\n")
+        result = self.summary()
+        self.assertEqual(result["execution"]["counts"]["PASS"], 0)
+        self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+
+    def test_dma_unknown_cannot_coexist_with_complete_stop(self):
+        self.native_off()
+        relative = "cdcf/native-off/available/terminal/summary.json"
+        for unknown in (1, None):
+            with self.subTest(unknown=unknown):
+                def mutate(row):
+                    if unknown is None:
+                        row["dma"].pop("unknown_mask", None)
+                    else:
+                        row["dma"]["unknown_mask"] = unknown
+                self.mutate_json(relative, mutate)
+                case = self.summary("cdcf")["execution"]["cases"][0]
+                self.assertEqual(case["status"], "INVALID_EVIDENCE")
+
+    def test_realtime_qemu_binary_mutation_cannot_reuse_pass(self):
+        self.realtime()
+        binary = self.evidence / "tools/qemu-system-aarch64"
+        binary.write_bytes(binary.read_bytes() + b"changed")
+        result = self.summary()
+        self.assertEqual(result["execution"]["counts"]["PASS"], 0)
+        self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+
+    def test_realtime_qemu_binary_missing_cannot_reuse_pass(self):
+        self.realtime()
+        (self.evidence / "tools/qemu-system-aarch64").unlink()
+        result = self.summary()
+        self.assertEqual(result["execution"]["counts"]["PASS"], 0)
+        self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+
     def test_markdown_identifies_raw_evidence_and_keeps_scope_separate(self):
         self.realtime()
         summary = self.summary()
@@ -315,7 +351,7 @@ class RuntimeReportingTests(unittest.TestCase):
         completed = subprocess.run([
             sys.executable, str(ROOT / "tools/summarize_control_plane_runtime.py"),
             "--suite", "realtime", "--evidence-root", str(self.evidence),
-            "--source-sha", SOURCE, "--run-url", RUN_URL, "--run-attempt", "1",
+            "--source-sha", SOURCE, "--source-tree", TREE, "--run-url", RUN_URL, "--run-attempt", "1",
             "--job-result", "failure", "--registry", str(self.registry),
             "--json", str(output), "--markdown", str(markdown),
         ], cwd=ROOT, capture_output=True, text=True, timeout=20)
