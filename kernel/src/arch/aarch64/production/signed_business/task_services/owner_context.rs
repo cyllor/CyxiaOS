@@ -91,7 +91,7 @@ static METADATA_HELD: AtomicBool = AtomicBool::new(false);
 static TRANSITIONS_HELD: AtomicBool = AtomicBool::new(false);
 
 #[unsafe(no_mangle)]
-#[unsafe(link_section = ".bss.sec_n")]
+#[cfg_attr(target_os = "none", unsafe(link_section = ".bss.sec_n"))]
 static mut V020_TASK_VM_LOCK_TICKETS: MetadataTickets = MetadataTickets::EMPTY;
 const _: () = assert!(core::mem::size_of::<MetadataTickets>() == LOCK_TICKET_PAGE_BYTES);
 

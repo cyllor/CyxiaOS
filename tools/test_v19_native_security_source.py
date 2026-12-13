@@ -530,7 +530,23 @@ class NativeSecurityWiring(unittest.TestCase):
     def test_v020_default_production_keeps_fixture_builds_isolated(self):
         # Default production must not silently change a historical fixture.
         manifest = source(ROOT / "kernel/Cargo.toml")
-        self.assertIn('default = ["v0199-local-native", "v020-production"]', manifest)
+        features = tomllib.loads(manifest)["features"]
+        self.assertEqual(features["default"],
+                         ["v0199-local-native", "v020-production", "v0303-realtime"])
+        enabled = set()
+        pending = list(features["default"])
+        while pending:
+            feature = pending.pop()
+            if feature not in enabled:
+                enabled.add(feature)
+                pending.extend(features.get(feature, []))
+        self.assertNotIn("v0303-realtime-selftest", enabled)
+        self.assertNotIn("v0303-realtime-strict-selftest", enabled)
+        self.assertIn("cyxia-kernel-core/v0303-realtime", enabled)
+        self.assertNotIn("v0302-candidate", enabled)
+        core = tomllib.loads(source(ROOT / "crates/kernel-core/Cargo.toml"))["features"]
+        self.assertEqual(core["default"], ["v0303-realtime"])
+        self.assertEqual(core["v0303-realtime"], [])
         cases = (
             ("ai-control-native", 3),
             ("smp-native", 4),
@@ -899,6 +915,11 @@ class NativeSecurityWiring(unittest.TestCase):
         )
         self.assertIn("CONTROL_STARTUP_REGISTER_INGRESS_NS: u64 = 200_000", signed)
         minimum = signed.split("fn minimum_decision_grant(", 1)[1].split("fn startup_work", 1)[0]
+        self.assertIn("Some(_) if staged && role == Role::Publisher => DECISION_DOMAIN_LIMIT_NS",
+                      minimum)
+        self.assertNotIn("startup_publisher_sample", minimum)
+        self.assertIn("minimum_decision_grant(policy.boot_epoch(), member.role, task)", signed)
+        self.assertIn("minimum_decision_grant(policy.boot_epoch(), role, &tasks[index])", signed)
         for phase, floor in (("Ingress", "CONTROL_STARTUP_REGISTER_INGRESS_NS"),
                              ("Resolve", "DECISION_DOMAIN_LIMIT_NS")):
             self.assertRegex(

@@ -1,6 +1,10 @@
 //! R1.2 CPU-only closed workload. CPU0 owns F02/F12, CPU1 has a single
 //! command slot. Handoff is committed before publication; only a matching
 //! reply after user::enter returns can discharge the execution obligation.
+#[cfg(feature = "v0303-realtime-strict-selftest")]
+#[path = "realtime/strict.rs"]
+mod strict;
+
 use super::{
     CODE, IRQS, Page, ROOTS, context, cpu, gic, phys, report, smp_user_start, timer, user, wait,
 };
@@ -12,13 +16,18 @@ use core::{
     },
 };
 use cyxia_contracts::{Generation, TaskId, TimeNs};
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
+use cyxia_kernel_core::v0302::{
+    time::{Timer, TimerClass, TimerKey},
+    topology::Requirements,
+};
 use cyxia_kernel_core::{
     control_plane::Identity,
     v0302::{
         budget::{Cadence, GrantKey, GrantRegistry, Interval},
         scheduling::{Owner, realtime::*},
-        time::{ExecutionSample, ExecutionTime, Instant, Timer, TimerClass, TimerKey},
-        topology::{CpuRef, CpuTopology, Qualification, Requirements},
+        time::{ExecutionSample, ExecutionTime, Instant},
+        topology::{CpuRef, CpuTopology, Qualification},
     },
 };
 
@@ -35,10 +44,13 @@ use cyxia_kernel_core::{
 compile_error!("use the isolated --no-default-features --features v0303-realtime-selftest image");
 
 const ONE: Nz = Nz::MIN;
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 const PERIOD: u64 = 500_000_000;
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 const NODE_Q: u64 = 100_000_000;
 const SLICE: u64 = 4_000_000;
 const TERMS: u64 = 8_000_000;
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 const MAX_LEASES: u16 = 64;
 const ZERO: AtomicU64 = AtomicU64::new(0);
 static TRAP_CPU: [AtomicU64; 2] = [ZERO, ZERO];
@@ -96,6 +108,15 @@ struct Capture {
 }
 
 fn execute(ctx: &mut user::Context, root: usize, until: u64) -> Capture {
+    let expected = if matches!(root, 2 | 4) {
+        TERMS * (TERMS + 1) + 1
+    } else {
+        TERMS * (TERMS + 1) / 2
+    };
+    execute_checked(ctx, root, until, expected)
+}
+
+fn execute_checked(ctx: &mut user::Context, root: usize, until: u64, expected: u64) -> Capture {
     let slot = cpu::slot();
     let address = phys(unsafe { core::ptr::addr_of!(ROOTS).cast::<Page>().add(root) } as u64);
     let ticks = (u128::from(until) * u128::from(timer::frequency())).div_ceil(1_000_000_000);
@@ -125,11 +146,6 @@ fn execute(ctx: &mut user::Context, root: usize, until: u64) -> Capture {
             assert_eq!(ctx.regs[3], 0);
             // The immutable result in the saved context, including the
             // join's arithmetic and validation, is the CPU endpoint.
-            let expected = if matches!(root, 2 | 4) {
-                TERMS * (TERMS + 1) + 1
-            } else {
-                TERMS * (TERMS + 1) / 2
-            };
             assert_eq!(ctx.regs[4], expected);
             (timer::cpu_ticks(), now().time.0)
         }
@@ -146,7 +162,7 @@ fn execute(ctx: &mut user::Context, root: usize, until: u64) -> Capture {
 }
 
 pub(super) fn worker(slot: usize) -> ! {
-    if slot != 1 {
+    if slot != 1 || cfg!(feature = "v0303-realtime-strict-selftest") {
         loop {
             timer::idle();
         }
@@ -182,11 +198,13 @@ pub(super) fn worker(slot: usize) -> ! {
 
 // Two static grants, at most two releases each, and a 16-bit lease serial.
 // No command is overwritten until its reply has been acquired.
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 fn key(run: Run) -> u64 {
     let job = run.ticket().job();
     ((job.grant.grant.id - 1) << 32) | (job.sequence.get() << 16) | u64::from(run.ticket().serial())
 }
 
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 fn until(run: Run) -> u64 {
     run.stop_at()
         .time
@@ -194,6 +212,7 @@ fn until(run: Run) -> u64 {
         .min(now().time.0 + SLICE.min(run.ticket().reserved_ns()))
 }
 
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 fn send(run: Run) {
     assert_eq!(run.ticket().node(), 1);
     assert_eq!(run.ticket().cpu().id(), 1);
@@ -207,6 +226,7 @@ fn send(run: Run) {
     REQUEST.store(key(run), Release);
 }
 
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 fn receive(run: Run) -> Capture {
     wait(|| ACK.load(Acquire) == key(run));
     let [start, end, before, after, kind, result] =
@@ -221,6 +241,7 @@ fn receive(run: Run) -> Capture {
     }
 }
 
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 fn retire<const N: usize>(task: &mut Task<N>, run: Run, cap: Capture, owner_start: u64) -> bool {
     let ticket = run.ticket();
     let sample = |ticks| ExecutionSample {
@@ -278,11 +299,13 @@ fn retire<const N: usize>(task: &mut Task<N>, run: Run, cap: Capture, owner_star
     cap.kind == 8
 }
 
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 fn dispatch<const N: usize>(task: &mut Task<N>, cpu: CpuRef, topology: &CpuTopology<2>) -> Run {
     let ticket = task.issue(cpu, now(), 3 * NODE_Q).unwrap();
     task.enter(ticket, cpu, now(), topology).unwrap()
 }
 
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 fn release<const N: usize>(
     task: &mut Task<N>,
     nominal: u64,
@@ -318,6 +341,7 @@ fn release<const N: usize>(
     (job, owner_start)
 }
 
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
 fn profile<const N: usize>(
     grant: GrantKey,
     anchor: u64,
@@ -349,6 +373,14 @@ pub(super) fn run(irq: u32) -> ! {
     gic().enable(irq).unwrap();
     // SAFETY: once on the boot CPU before this isolated fixture issues work.
     unsafe { timer::init_cpu_accounting() };
+    #[cfg(feature = "v0303-realtime-strict-selftest")]
+    strict::run();
+    #[cfg(not(feature = "v0303-realtime-strict-selftest"))]
+    run_soft()
+}
+
+#[cfg(not(feature = "v0303-realtime-strict-selftest"))]
+fn run_soft() -> ! {
     let mut topology = CpuTopology::<2>::new(0, ONE);
     let [a, b] = [0, 1].map(|id| {
         let cpu = topology.discover(id, 0).unwrap();

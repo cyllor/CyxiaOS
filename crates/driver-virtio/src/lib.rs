@@ -707,7 +707,8 @@ mod tests {
     fn queue_dma_denial_leaves_device_addresses_unpublished() {
         use core::cell::Cell;
 
-        struct RejectDma(Cell<Option<(usize, u32, u32, u64, usize)>>);
+        type QueueDmaRequest = (usize, u32, u32, u64, usize);
+        struct RejectDma(Cell<Option<QueueDmaRequest>>);
         // SAFETY: the test uses pinned boxed memory and no DMA hardware.
         unsafe impl Platform for RejectDma {
             fn physical(&self, address: usize, _: usize) -> Result<u64, Error> {

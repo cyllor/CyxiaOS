@@ -121,11 +121,17 @@ impl Vm<'_> {
             return Ok(None);
         };
         bytes.fill(0);
-        let frame = page.state.mapping.map(|m| m.frame).or_else(|| {
-            page.state
-                .reserved
-                .filter(|_| page.state.reserved_committed)
-        });
+        let mut frame = page.state.mapping.map(|m| m.frame);
+        if frame.is_none()
+            && page.state.reserved_committed
+            && let Some(pending) = page.state.reserved
+        {
+            // Resolve the physical address from the issuing ledger. pinned()
+            // then validates the handle under the canonical retain guard.
+            frame = Some(managed(with_business_ledger(|ledger| {
+                Ok(frame_for(ledger, pending.handle.into()))
+            }))?);
+        }
         if let Some(frame) = frame {
             pinned(
                 Fragment {
@@ -174,12 +180,12 @@ impl Vm<'_> {
         }
         with_business_ledger(|ledger| {
             let frame = if let Some(frame) = state.reserved {
-                frame
+                frame_for(ledger, frame.handle.into())
             } else {
                 let frames = tables
                     .prepare_range(ledger, budget, page, 1, 1, || admit_vm(space.actor, None))?;
                 let frame = frames[0].ok_or(SvcError::Conflict)?;
-                state.reserved = Some(frame);
+                state.reserved = Some(frame.into());
                 frame
             };
             if !state.reserved_committed {

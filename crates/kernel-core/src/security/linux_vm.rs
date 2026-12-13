@@ -166,8 +166,22 @@ pub fn classify_map_flags(flags: u64) -> Result<MapClass, Error> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Backing {
     Anonymous,
+    /// Internal native-owner allocation intent. Linux register decoding
+    /// cannot produce this variant. JIT intent never grants execution.
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    ProcessPrivate {
+        alignment: u64,
+        jit: bool,
+    },
+    /// Non-executable dynamic loader alignment slack in the FILE window.
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    RuntimePadding,
     AnonymousShared,
-    File { fd: u32, offset: u64, shared: bool },
+    File {
+        fd: u32,
+        offset: u64,
+        shared: bool,
+    },
 }
 
 /// Normalized request data, not an admitted operation or replay key.

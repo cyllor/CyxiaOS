@@ -277,6 +277,22 @@ impl Vm<'_> {
         if space.actor != self.subject()
             || request.request_id == 0 || request.session_id == 0 || !request.writer.valid()
         { return Err(Errno::Auth); }
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if let Some(layout) = self.process_layout() {
+            if layout.class() != ProcessClass::V8Host {
+                return Err(Errno::Auth);
+            }
+            // A sub-page object inherits the classification of every page
+            // it touches. Only the JIT window may ever enter code custody.
+            if !matches!(request.command, Command::BeginWrite | Command::EndWrite) {
+                let first = request.address & !(PAGE as u64 - 1);
+                let end = request.address.checked_add(request.length)
+                    .and_then(|end| end.checked_next_multiple_of(PAGE as u64))
+                    .ok_or(Errno::Format)?;
+                if request.length == 0 { return Err(Errno::Format); }
+                managed(layout.check_mapping(Purpose::JitCode, first, end - first))?;
+            }
+        }
         if let Some(receipt) = self.jit_receipts.completed()
             .find(|r| r.request.session_id == request.session_id
                 && r.request.request_id == request.request_id)
@@ -397,8 +413,15 @@ impl Vm<'_> {
         *stage = 23;
         // Stop, BBM and (for EndWrite) code publication each consume a distinct
         // internal key. Preflight before accepting any stop obligation.
-        self.header.fence_sequence.checked_add(if request.command == Command::EndWrite { 3 } else { 2 })
-            .ok_or(Errno::Capacity)?;
+        let phases = match request.command {
+            Command::BeginWrite | Command::EndWrite => {
+                let batches = SPARSE_PAGE_SLOTS.div_ceil(MAX_PAGES) as u64;
+                batches * if request.command == Command::EndWrite { 2 } else { 1 }
+            }
+            // The exact page-retirement span was already preflighted.
+            _ => 1,
+        };
+        self.header.fence_sequence.checked_add(1 + phases).ok_or(Errno::Capacity)?;
         self.reserve_completion(self.active_pages(), self.completion_runs())?;
         let stopped = try_metadata(self.subject(), deadline_ns, || {
             managed(admit_vm(self.subject(), Some(deadline_ns)))?;
@@ -491,8 +514,17 @@ impl Vm<'_> {
         previous_batch: Option<Pending>, stage: &mut u64,
     ) -> Result<(), Errno> {
         let cursor = previous_batch.map_or(0, |p| p.next_slot);
-        let mut remaining = previous_batch.map_or_else(|| self.states.len(), |p| p.remaining);
-        let width = MAX_PAGES.min(SPARSE_PAGE_SLOTS - cursor);
+        let mut remaining = previous_batch.map_or_else(|| {
+            if cfg!(feature = "v0303-browser-runtime-trial")
+                && self.header.jit.objects.iter().all(Option::is_none) {
+                // No registered code exists yet. The first real fence still
+                // closes the actual execution set before granting a writer.
+                0
+            } else {
+                self.states.len()
+            }
+        }, |p| p.remaining);
+        let width = if remaining == 0 { 0 } else { MAX_PAGES.min(SPARSE_PAGE_SLOTS - cursor) };
         if remaining != 0 && width == 0 { return Err(Errno::Conflict); }
         let mut pages = [None; MAX_PAGES];
         let mut requests = [None; MAX_PAGES];
@@ -517,6 +549,19 @@ impl Vm<'_> {
             pages[count] = Some(PageChange { slot, offset, previous, next,
                 transition: None, request: Some(transition_request) });
             count += 1;
+        }
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if count == 0 && let Some(previous) = previous_batch {
+            // The previous batch's real targets have already acknowledged
+            // its final fence and every pin has been released. The gate is
+            // still closed. Advance over one bounded window of unrelated
+            // data without issuing empty BBM and instruction-cache rounds.
+            // A final Commit revalidates live authority before reopening.
+            self.header.jit.pending = Some(Pending {
+                phase: if remaining == 0 { Phase::Commit } else { Phase::NextBatch },
+                next_slot: cursor + width, remaining, ..previous
+            });
+            return Ok(());
         }
         *stage = 4;
         try_metadata(self.subject(), deadline_ns, || {
@@ -980,9 +1025,38 @@ impl Vm<'_> {
             objects += 1;
             generation = generation.max(object.generation);
         }
-        if objects == 0 { return Err(Errno::Stale); }
-        if self.jit_tombstone_overlaps(start, length) { return Err(Errno::Conflict); }
-        let tombstone_slot = self.header.jit.tombstones.iter().position(Option::is_none)
+        // V8 can unregister individual allocations before UnregisterJitPage.
+        // A containing range may subsume their page guards. Never split a
+        // guard or consume it until every live page has finished retirement.
+        let mut covered = None;
+        for (index, entry) in self.header.jit.tombstones.iter().enumerate() {
+            let Some(old) = entry else { continue; };
+            let old_end = old.address + old.length;
+            if old.address >= rounded_end || old_end <= start { continue; }
+            if request.command != Command::RetireRange || old.address < start || old_end > rounded_end {
+                return Err(Errno::Conflict);
+            }
+            generation = generation.max(old.generation);
+            covered = Some(index);
+        }
+        if objects == 0 {
+            // The last registered allocation may have gone before V8 drops
+            // the page. Only seal untouched holes in that same reservation.
+            // A guard is never authority to free an unregistered live frame
+            // or to consume a neighbouring reservation.
+            if covered.is_none() { return Err(Errno::Stale); }
+            let page = (start - self.header.base) / PAGE as u64;
+            let (slot, region) = self.regions.iter().enumerate()
+                .find_map(|(i, r)| r.filter(|r| r.owns(page)).map(|r| (i, r)))
+                .ok_or(Errno::Stale)?;
+            let offset = (page - region.start()) * PAGE as u64;
+            let range = region.range(offset, length / PAGE as u64, PAGE as u64)
+                .map_err(|_| Errno::Stale)?;
+            if self.regions.backing(slot).is_some()
+                || self.states.iter().any(|(owner, at, _)| owner == slot && range.contains(&at))
+            { return Err(Errno::Stale); }
+        }
+        let tombstone_slot = covered.or_else(|| self.header.jit.tombstones.iter().position(Option::is_none))
             .ok_or(Errno::Capacity)?;
         let batches = (length / PAGE as u64).div_ceil(MAX_PAGES as u64);
         self.header.fence_sequence.checked_add(batches + 1).ok_or(Errno::Capacity)?;
@@ -1018,6 +1092,14 @@ impl Vm<'_> {
                 .ok_or(Errno::Fault)?;
             let offset = page - region.start();
             if (*self.regions.backing(slot)).is_some() { return Err(Errno::Auth); }
+            if self.jit_tombstone_covers(address, PAGE as u64) {
+                // A previous object's frame must already be gone. A stale
+                // responsibility or hardware leaf must never be freed twice.
+                if self.states.get(slot, offset).is_some() || managed(self.tables.read_leaf(page))? != 0 {
+                    return Err(Errno::Conflict);
+                }
+                continue;
+            }
             let Some(state) = self.states.get(slot, offset) else {
                 if managed(self.tables.read_leaf(page))? != 0 { return Err(Errno::Conflict); }
                 // A lazy anonymous hole has no physical obligation. Its VA
@@ -1163,6 +1245,12 @@ impl Vm<'_> {
 
     fn jit_advance_page_retirement(&mut self, deadline_ns: Option<u64>) -> Result<Outcome, Errno> {
         let pending = self.header.jit.page_retirement.ok_or(Errno::Stale)?;
+        // User turns may expire between any two phases. A retained range
+        // remains closed and keeps all pins until the next paid dispatch.
+        // VM teardown supplies None and drains the same bounded steps.
+        if deadline_ns.is_some_and(|deadline| now_ns() >= deadline) {
+            return Ok(Outcome::Pending);
+        }
         match pending.phase {
             RetirementPhase::Validate => return self.jit_validate_retirement_batch(pending),
             RetirementPhase::StartBatch => return self.jit_start_retirement_batch(pending, deadline_ns),
@@ -1173,7 +1261,9 @@ impl Vm<'_> {
             *ticket = page.and_then(|p| p.transition);
         }
         self.acknowledge_targets(pending.fence, &tickets)?;
-        if self.header.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
+        if self.header.execution.pending_mask() != 0
+            || deadline_ns.is_some_and(|deadline| now_ns() >= deadline)
+        { return Ok(Outcome::Pending); }
         if self.header.jit.objects.iter().flatten().any(|o| {
             o.overlaps(pending.tombstone.address, pending.tombstone.address + pending.tombstone.length)
                 && o.references != 0
@@ -1193,9 +1283,9 @@ impl Vm<'_> {
                                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                             self.header.jit.page_retirement.as_mut().unwrap().guard_released = true;
                         }
-                        let asid = self.asid();
                         Self::drop_page(ledger, &self.tables, &region, page.offset,
-                            self.states.get_mut(page.slot, page.offset).ok_or(SvcError::Stale)?, asid)?;
+                            self.states.get_mut(page.slot, page.offset).ok_or(SvcError::Stale)?,
+                            &mut self.header.pending_frames)?;
                         transitions.finish_invalid(page.transition.unwrap(), page.request.unwrap(), observed)?;
                         self.states.remove(page.slot, page.offset);
                         let current = self.header.jit.page_retirement.as_mut().unwrap();
@@ -1215,10 +1305,18 @@ impl Vm<'_> {
             return Ok(Outcome::Pending);
         }
         let tombstone = pending.tombstone;
-        if self.header.jit.tombstones[pending.tombstone_slot].is_some() || tombstone.generation == 0 {
+        let end = tombstone.address + tombstone.length;
+        let contained = |old: Tombstone| {
+            tombstone.address <= old.address && old.address + old.length <= end
+        };
+        if tombstone.generation == 0 || self.header.jit.tombstones[pending.tombstone_slot]
+            .is_some_and(|old| !contained(old)) {
             return Err(Errno::Conflict);
         }
         self.header.jit.tombstones[pending.tombstone_slot] = Some(tombstone);
+        for (i, slot) in self.header.jit.tombstones.iter_mut().enumerate() {
+            if i != pending.tombstone_slot && slot.is_some_and(contained) { *slot = None; }
+        }
         for object in &mut self.header.jit.objects {
             if object.is_some_and(|o| o.overlaps(tombstone.address, tombstone.address + tombstone.length)) {
                 *object = None;

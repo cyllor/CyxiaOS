@@ -46,6 +46,41 @@ pub struct DeploymentProfile {
 }
 
 impl DeploymentProfile {
+    /// The signed browser image can hold 14 MiB of combined ELF, anonymous and
+    /// JIT pages. The separately signed table budget still applies in full.
+    pub const fn browser_image_v6() -> Self {
+        let mut profile = Self::browser_resident_trial_v5();
+        profile.revision = 6;
+        profile.sparse_pages = 3584;
+        profile.vm.committed_pages = profile.sparse_pages as u64 + 8;
+        profile
+    }
+
+    /// Single-process browser implementation with compact native page rows.
+    /// This is a storage ceiling, not a signed grant. Lower grants continue
+    /// to bind physical admission. Group and V4 budgets stay independent.
+    pub const fn browser_resident_trial_v5() -> Self {
+        let mut profile = Self::browser_process_trial_v4(false);
+        profile.revision = 5;
+        profile.sparse_pages = 2304;
+        profile.vm.committed_pages = profile.sparse_pages as u64 + 8;
+        profile
+    }
+
+    /// Process layout trial. Widen the virtual aperture only. No growth of
+    /// physical commitments, sparse slots, table pages or receipt capacity.
+    /// A signed group quota can further restrict the aggregate VA budget.
+    pub const fn browser_process_trial_v4(group: bool) -> Self {
+        let mut profile = if group {
+            Self::browser_group_capacity_trial_v3()
+        } else {
+            Self::browser_capacity_trial_v2()
+        };
+        profile.revision = 4;
+        profile.vm.virtual_pages = ((352 << 30) / PAGE_SIZE) * if group { 3 } else { 1 };
+        profile
+    }
+
     /// Three ordinary AS headers share all sparse metadata. Fixed roots and
     /// dynamic paths together consume the unchanged group total of 128 pages.
     /// This finite structural profile does not qualify a browser workload.
@@ -375,6 +410,22 @@ mod tests {
         let mut p = DeploymentProfile::bounded_trial_v1();
         p.required_reservation_bytes = 1376 << 30;
         assert_eq!(bind(p), Err(Error::Capacity));
+    }
+
+    #[test]
+    fn browser_process_aperture_is_not_a_physical_or_table_budget_grant() {
+        for group in [false, true] {
+            let profile = DeploymentProfile::browser_process_trial_v4(group);
+            let mut baseline = if group {
+                DeploymentProfile::browser_group_capacity_trial_v3()
+            } else {
+                DeploymentProfile::browser_capacity_trial_v2()
+            };
+            baseline.revision = 4;
+            baseline.vm.virtual_pages = (352 << 30) / PAGE_SIZE * if group { 3 } else { 1 };
+            assert_eq!(profile, baseline);
+            assert_eq!(profile.required_reservation_bytes, 256 << 30);
+        }
     }
 
     #[test]

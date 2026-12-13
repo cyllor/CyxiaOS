@@ -19,6 +19,8 @@ use super::{
 };
 use crate::ImageAbi;
 
+pub mod segmented;
+
 pub use super::{plans_disjoint, region_disjoint_from_plan};
 
 pub const READ_BYTES: usize = 256;
@@ -829,9 +831,15 @@ fn parse<P: Copy + Into<Region>>(
     if image_type == 3 && (bias == 0 || !bias.is_multiple_of(PAGE_SIZE)) {
         return Err(super::Error::Alignment.into());
     }
-    let entry = wide(&elf, 24)?
-        .checked_add(bias)
-        .ok_or(super::Error::Bounds)?;
+    let raw_entry = wide(&elf, 24)?;
+    // Ordinary shared libraries have no process entry point. Preserve zero
+    // rather than manufacturing a PC at the (often read-only) ELF header.
+    let no_entry = matches!(role, DynamicRole::Library) && raw_entry == 0;
+    let entry = if no_entry {
+        0
+    } else {
+        raw_entry.checked_add(bias).ok_or(super::Error::Bounds)?
+    };
     let offset = wide(&elf, 32)?;
     let phnum = u16::from_le_bytes(number(&elf, 56)?);
     if phnum == 0 || usize::from(phnum) > MAX_HEADERS || offset < 64 || offset % 8 != 0 {
@@ -1019,14 +1027,15 @@ fn parse<P: Copy + Into<Region>>(
             return Err(super::Error::Headers.into());
         }
     }
-    if !entry.is_multiple_of(abi.entry_alignment())
-        || !plan.loads().any(|load| {
-            load.permissions.execute
-                && entry >= load.address
-                && entry
-                    .checked_add(abi.entry_alignment())
-                    .is_some_and(|end| end <= load.address + load.file_bytes)
-        })
+    if !no_entry
+        && (!entry.is_multiple_of(abi.entry_alignment())
+            || !plan.loads().any(|load| {
+                load.permissions.execute
+                    && entry >= load.address
+                    && entry
+                        .checked_add(abi.entry_alignment())
+                        .is_some_and(|end| end <= load.address + load.file_bytes)
+            }))
     {
         return Err(super::Error::Entry.into());
     }

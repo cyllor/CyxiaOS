@@ -356,10 +356,11 @@ mod tests {
                 Ok(addr as u64)
             }
             unsafe fn sync(&self, addr: usize, len: usize) {
-                if addr <= self.avail + 4 && self.avail + 6 <= addr + len {
-                    if unsafe { core::ptr::read_volatile((self.avail + 2) as *const u16) } == 0 {
-                        self.entry_visible.set(true);
-                    }
+                if addr <= self.avail + 4
+                    && self.avail + 6 <= addr + len
+                    && unsafe { core::ptr::read_volatile((self.avail + 2) as *const u16) } == 0
+                {
+                    self.entry_visible.set(true);
                 }
             }
             fn barrier(&self) {}

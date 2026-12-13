@@ -47,7 +47,7 @@ def bridge_items(source=None):
     return "\n".join(items)
 
 
-def execute(directory, source=None, selected=(), bridge_source=None):
+def execute(directory, source=None, selected=(), bridge_source=None, *, browser_image=False):
     rustc = Path(os.environ.get("RUSTC") or shutil.which("rustc") or "rustc")
     cargo = Path(os.environ.get("CARGO") or shutil.which("cargo") or "cargo")
     built = subprocess.run([str(cargo), "build", "--locked", "--offline", "-p", "sha2", "--lib",
@@ -77,6 +77,7 @@ def execute(directory, source=None, selected=(), bridge_source=None):
         .replace("// ACTUAL_BRIDGE_ITEMS", bridge_items(bridge_source)))
     dependencies = libs[0].parent if libs[0].parent.name == "deps" else libs[0].parent / "deps"
     compiled = subprocess.run([str(rustc), "--edition=2024", "--test", str(harness),
+        *(["--cfg", 'feature="v0303-browser-runtime-trial"', "--cfg", 'feature="v0303-browser-image-trial"'] if browser_image else []),
         "--extern", "sha2=" + str(libs[0]), "-L", "dependency=" + str(dependencies),
         "-o", str(binary)], capture_output=True, text=True, timeout=60)
     if compiled.returncode:
@@ -92,6 +93,12 @@ class FileExecutionLeaseTests(unittest.TestCase):
             result = execute(Path(tmp))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         print(result.stdout)
+
+    def test_browser_image_advances_only_through_acknowledged_page_bounded_reads(self):
+        with tempfile.TemporaryDirectory(prefix="cyx-file-execution-v4-") as temp:
+            result = execute(Path(temp), selected=("browser_image_cursor",), browser_image=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed", result.stdout)
 
     def test_digest_negative_control(self):
         self.assertTrue(MODULE.is_file(), "FILE immutable execution custody is not implemented")

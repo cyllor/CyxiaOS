@@ -9,7 +9,11 @@ extern crate self as cyxia_kernel_core;
 mod control_plane {
     // ACTUAL_IDENTITY
 }
-mod frame_meta_v0199 { pub use crate::production::Owner; }
+mod frame_meta_v0199 {
+    pub use crate::production::Owner;
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    pub use crate::production::StoredHandle;
+}
 mod security {
     // ACTUAL_SECURITY_ERROR
     // ACTUAL_LINUX_CORE
@@ -657,6 +661,7 @@ mod production {
                 page_count: 2,
                 owned,
                 owned_mapped: false,
+                pending_frames: PendingFrames::empty(),
                 backings: backing::NativeBackings::new(),
                 mapping_authority: 31,
                 next_backing_object: 1,
@@ -850,7 +855,7 @@ mod production {
                         "Vm must pass its authoritative owner to the ledger"
                     );
                     let state = v.states.get(0, offset as u64).unwrap();
-                    assert_eq!(state.reserved.unwrap().handle, *handle);
+                    assert_eq!(v.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), *handle);
                     assert!(state.mapping.is_none());
                 }
                 assert!(ledger.retained.is_empty());
@@ -986,21 +991,21 @@ mod production {
         fn eager_reserve_and_owned_map_retain_both_obligations() {
             let mut v = vm();
             assert_eq!(v.reserve(SPACE, 123, request(1, 2, 1)), Ok(()));
-            let first = v.states.get(0, 0).unwrap().reserved.unwrap().handle;
-            let second = v.states.get(0, 1).unwrap().reserved.unwrap().handle;
+            let first = v.header.pending_frames.handle(v.states.get(0, 0).unwrap().reserved.unwrap()).unwrap();
+            let second = v.header.pending_frames.handle(v.states.get(0, 1).unwrap().reserved.unwrap()).unwrap();
             let args = mapping(&v, 2);
             assert_eq!(v.map(124, args), Ok(()));
             for (offset, reserved) in [first, second].into_iter().enumerate() {
                 let state = v.states.get(0, offset as u64).unwrap();
                 assert_eq!(
-                    state.reserved.map(|frame| frame.handle),
+                    state.reserved.map(|frame| v.header.pending_frames.handle(frame).unwrap()),
                     Some(reserved),
                     "owned mapping discarded the eager reserved frame"
                 );
                 let mapped = state.mapping.unwrap();
                 assert_eq!(mapped.frame.handle, v.owned[offset].unwrap().handle);
                 assert!(mapped.owned && mapped.write);
-                assert_ne!(mapped.frame.handle, reserved);
+                assert_ne!(mapped.frame.handle, Handle::from(reserved));
             }
             assert_eq!(v.states.len(), 2);
             assert!(v.owned_mapped);
@@ -1165,12 +1170,12 @@ mod production {
                     .expect("acquired frame was lost before owner retirement");
                 LEDGER.with(|ledger| {
                     let ledger = ledger.borrow();
-                    assert_eq!(ledger.reserved, [retained.handle]);
-                    assert_eq!(retained.handle.owner, v.owner);
+                    assert_eq!(ledger.reserved, [v.header.pending_frames.handle(retained).unwrap()]);
+                    assert_eq!(v.header.pending_frames.handle(retained).unwrap().owner, v.owner);
                     assert!(ledger.retained.is_empty());
                 });
                 EFFECTS.with(|e| {
-                    assert_eq!(e.borrow().commits, [retained.handle]);
+                    assert_eq!(e.borrow().commits, [v.header.pending_frames.handle(retained).unwrap()]);
                     assert_eq!(e.borrow().publications, 0);
                 });
                 assert_eq!(unsafe { page_entry(0).read_volatile() }, 0);
@@ -1317,12 +1322,12 @@ mod production {
         #[test]
         fn eager_fault_reuses_reserved_path_and_rejects_missing_parent_level() {
             let mut v = vm(); assert_eq!(v.reserve(SPACE, 123, request(1, 1, 1)), Ok(()));
-            let saved = v.states.get(0, 0).unwrap().reserved.unwrap().handle;
+            let saved = v.header.pending_frames.handle(v.states.get(0, 0).unwrap().reserved.unwrap()).unwrap();
             assert!(!v.fault(SPACE, &translation_fault(v.base)));
             let proper = user::Context { esr: (0x24 << 26) | 7, far: v.base };
             assert!(v.fault(SPACE, &proper));
             EFFECTS.with(|e| assert_eq!(e.borrow().paths, [(0, 1, 1, 0)]));
-            LEDGER.with(|ledger| assert_eq!(ledger.borrow().reserved, [saved]));
+            LEDGER.with(|ledger| assert_eq!(ledger.borrow().reserved, [Handle::from(saved)]));
         }
 
         #[test]

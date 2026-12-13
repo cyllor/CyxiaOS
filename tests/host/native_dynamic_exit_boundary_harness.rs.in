@@ -68,10 +68,11 @@ struct Lease{held:bool}
 impl Lease{fn finish(&mut self,pipes:&mut usize)->Result<(),Errno>{if self.held{*pipes+=1;self.held=false;}Ok(())}}
 struct PipeOperation{lease:Lease,actor:Identity}
 struct ContextRuntime{
+ ipc_input:Option<u64>,poll:Option<u64>,
  pipe_operation:Option<PipeOperation>,wait:Option<u64>,wake_result:Option<i64>,retained:bool,
  robust_list:u64,clear_tid:u64,signals:Signals,signal_resume:bool,signal_stopped:bool,exit_pending:bool,
 }
-impl ContextRuntime{fn empty()->Self{Self{pipe_operation:None,wait:None,wake_result:None,retained:false,
+impl ContextRuntime{fn empty()->Self{Self{ipc_input:None,poll:None,pipe_operation:None,wait:None,wake_result:None,retained:false,
  robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,signal_stopped:false,exit_pending:false}}}
 struct ProcessRuntime{actions:()}
 struct Exec{caller:usize}
@@ -134,6 +135,8 @@ impl Group{
  fn runtime_pipe_io(&mut self,_:&[u64;31],_:bool)->Result<Option<i64>,RuntimeError>{panic!("unexpected pipe resume")}
  fn runtime_clone(&mut self,_:&mut user::Context)->Result<u64,RuntimeError>{panic!("unexpected clone")}
  fn runtime_current_space(&self)->Space{self.owner}
+ fn runtime_channel_enabled(&self)->bool{true}
+ fn runtime_ipc_call(&mut self,_:&mut user::Context,_:u64)->RunState{panic!("unexpected IPC resume")}
  fn runtime_syscall(&mut self,_:&mut user::Context,_:u64,_:u64)->Option<RunState>{panic!("unexpected new syscall")}
  fn runtime_parent_turn(&mut self){assert_eq!(self.runtime.current,0);}
  fn resume_native_owner(&mut self,_:&mut user::Context,_:u64)->Option<RunState>{None}
@@ -247,7 +250,9 @@ fn completed_root_phase_does_not_skip_a_different_context(){
  let(mut g,mut c)=setup();first_paid_turn(&mut g,&mut c);
  g.runtime.current=1;g.runtime.child=Some(Child{mode:Mode::Thread,released:true});
  c.regs[8]=93;g.runtime.contexts[1].pipe_operation=Some(PipeOperation{lease:Lease{held:true},actor:g.child.actor});
+ g.runtime.contexts[1].ipc_input=Some(1);g.runtime.contexts[1].poll=Some(7);
  assert_eq!(g.runtime_finish_exit(&mut c,1),RunState::Exited);
+ assert!(g.runtime.contexts[1].ipc_input.is_none()&&g.runtime.contexts[1].poll.is_none());
  assert_eq!(g.thread_calls.get(),2);assert_eq!(g.runtime.pipes,1);assert_eq!(g.vm.vm.calls,0);
 }
 
@@ -294,4 +299,24 @@ fn retirement_report_still_requires_original_state_and_file_custody_gates(){
   assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.dynamic_finish_retirement())).is_err());
   file::F.with(|f|f.borrow_mut().custody[index]=0);assert_eq!(report(2),3);}
  g.dynamic_finish_retirement();assert_eq!(report(2),4);
+}
+
+#[test]
+fn live_thread_prevents_dynamic_vm_and_file_release() {
+ for nr in [93,94] {
+  let (mut g,mut c)=setup();
+  g.runtime.child=Some(Child{mode:Mode::Thread,released:true});
+  c.regs[8]=nr;
+  assert_eq!(g.runtime_finish_exit(&mut c,1_000_000),RunState::Blocked);
+  assert!(g.runtime.parent_exited);
+  assert_eq!(g.runtime.terminate_group,nr==94);
+  assert_eq!(g.runtime.contexts[1].exit_pending,nr==94);
+  assert!(!g.dynamic_thread_exit_complete());
+  assert_eq!(g.vm.vm.calls,0);
+  assert!(g.dynamic.mappings.iter().all(Option::is_some));
+  g.runtime.child=None;
+  assert_eq!(g.runtime_resume_wait(&mut c,1_000_000),Some(RunState::Blocked));
+  assert!(g.dynamic_thread_exit_complete());
+  assert_eq!(g.vm.vm.calls,0);
+ }
 }

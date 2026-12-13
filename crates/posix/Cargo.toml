@@ -5,6 +5,8 @@ edition.workspace = true
 
 [features]
 native-owner-trial = []
+# Signed native group AF_UNIX transport, charged to the existing pipe quota.
+native-ipc-trial = ["native-owner-trial"]
 # Separate bounded metadata storage for the expanded native owner candidate.
 # Existing native-owner/default/full-os/COSMIC selections keep their limits.
 native-owner-metadata-v1 = ["native-owner-trial"]

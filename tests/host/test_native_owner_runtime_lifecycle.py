@@ -83,13 +83,17 @@ def wake_source():
     native_owner = (RUNTIME.parent / "native_owner.rs").read_text()
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    scheduler = scheduler.replace("mod realtime;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
+        + '"] mod realtime;', 1)
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     business = (SERVICES.parent.parent / "signed_business.rs").read_text()
     pool = (SERVICES.parent / "task_vm/pool.rs").read_text()
     template = Path(__file__).with_name("native_owner_wake_harness.rs.in").read_text()
     replacements = {
         "// ACTUAL_WINDOW": declaration((ROOT / "crates/contracts/src/resource.rs").read_text(),
-                                        "CPU_ACCOUNTING_WINDOW_NS"),
+                                        "CPU_ACCOUNTING_WINDOW_NS")
+            + '\n#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',
         "// ACTUAL_DOMAIN_TYPES": (ROOT / "crates/prototype/src/domains/types.rs").read_text(),
         "// ACTUAL_SCHEDULER_SUPPORT": "\n".join(declaration(tasks, name) for name in
             ("MAX_GROUPS", "MAX_THREADS", "UNSET", "EMPTY_KEY")) + "\n" + block(tasks, "fn valid_key("),
@@ -388,7 +392,7 @@ class NativeRuntimeLifecycleTests(unittest.TestCase):
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
                                  capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("8 passed", ran.stdout)
+            self.assertIn("10 passed", ran.stdout)  # Eight wake cases and two shared-contract cases.
 
     def test_actual_clone_discharges_only_an_admitted_unused_root(self):
         rustc = os.environ.get("RUSTC", "rustc")

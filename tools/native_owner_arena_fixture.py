@@ -63,7 +63,7 @@ def decode_progress(raw):
         if row['recorded']:
             row['context_phase_name']=phases.get(row['context_phase'],'unknown')
             row['process_phase_name']=phases.get(row['process_phase'],'unknown')
-            row['wait_name']={0:'none',1:'futex',2:'pipe',3:'legacy_child',4:'arena_child'}.get(row['wait_kind'],'unknown')
+            row['wait_name']={0:'none',1:'futex',2:'pipe',3:'legacy_child',4:'arena_child',5:'ppoll'}.get(row['wait_kind'],'unknown')
             row['pending']={name:bool(row['flags']&(1<<bit)) for bit,name in enumerate(
                 ('loaned','linux','exit','forced_exit','signal_resume','signal_stopped','native_owner','pipe_operation','wake_result'))}
             row['unknown_flags']=row['flags']&~511

@@ -141,16 +141,22 @@ def checkpoint_binding(work, source):
 
 
 class BoundedWriter:
-    """Limit compressed bytes before they enter the underlying file buffer."""
+    """Bound and hash the compressed bytes, including the closing gzip trailer."""
     def __init__(self, stream, limit):
         self.stream, self.limit, self.written = stream, limit, 0
+        self.digest = hashlib.sha256()
 
     def write(self, data):
         sdk.require(self.written + len(data) <= self.limit,
                     "Compressed checkpoint exceeds its byte bound")
         count = self.stream.write(data)
+        sdk.require(count == len(data), "Short write of compressed checkpoint")
+        self.digest.update(data)
         self.written += count
         return count
+
+    def identity(self):
+        return {"bytes": self.written, "sha256": self.digest.hexdigest()}
 
     def tell(self):
         return self.written
@@ -177,19 +183,19 @@ def save_checkpoint(work, output, binding):
     archive = output / "incremental.tar.gz"
     temporary = output / "incremental.tar.gz.part"
     try:
-        with temporary.open("xb") as output_file, tarfile.open(
-                fileobj=BoundedWriter(output_file, MAX_CHECKPOINT_ARCHIVE_BYTES),
-                mode="w:gz", compresslevel=1) as stream:
-            total = 0
-            for path in entries:
-                row = stream.gettarinfo(path, arcname=path.relative_to(work / "build/src").as_posix())
-                total += row.size
-                if row.isfile():
-                    with path.open("rb") as source:
-                        stream.addfile(row, source)
-                else:
-                    stream.addfile(row)
-        digest = identity(temporary, MAX_CHECKPOINT_ARCHIVE_BYTES)
+        with temporary.open("xb") as output_file:
+            writer = BoundedWriter(output_file, MAX_CHECKPOINT_ARCHIVE_BYTES)
+            with tarfile.open(fileobj=writer, mode="w:gz", compresslevel=1) as stream:
+                total = 0
+                for path in entries:
+                    row = stream.gettarinfo(path, arcname=path.relative_to(work / "build/src").as_posix())
+                    total += row.size
+                    if row.isfile():
+                        with path.open("rb") as source:
+                            stream.addfile(row, source)
+                    else:
+                        stream.addfile(row)
+        digest = writer.identity()
         temporary.rename(archive)
         report = {"schema_version": 1, "kind": "chromium.content_shell_incremental",
                   "binding": binding, "archive": digest, "expanded_bytes": total,
@@ -245,8 +251,17 @@ def restore_checkpoint(directory, work, binding):
 
 
 def live_process_group(group):
-    """Linux zombies cannot write; every other remaining group member can."""
-    result = []
+    """Return whether the build group could still have a writer."""
+    if sys.platform == "darwin":
+        # Darwin has no procfs. Require the whole group to disappear, even
+        # when the leader is already reaped. Propagate unexpected OS errors.
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            return False
+        return True
+    # Linux zombies cannot write. Keep checking the full table for errors.
+    found = False
     for entry in Path("/proc").iterdir():
         if not entry.name.isdecimal():
             continue
@@ -260,8 +275,8 @@ def live_process_group(group):
         fields = tail.split()
         sdk.require(separator and len(fields) >= 3, "Cannot inspect build process group")
         if int(fields[2]) == group and fields[0] not in ("Z", "X", "x"):
-            result.append(int(entry.name))
-    return result
+            found = True
+    return found
 
 
 def stop_build_group(process):
@@ -279,7 +294,10 @@ def stop_build_group(process):
     deadline = time.monotonic() + 30
     while live_process_group(process.pid):
         sdk.require(time.monotonic() < deadline, "Build process group did not stop")
-        kill_group()
+        # Darwin may still list an exiting orphan but refuse a second
+        # SIGKILL. Wait for disappearance after the initial group signal.
+        if sys.platform != "darwin":
+            kill_group()
         time.sleep(0.01)
 
 

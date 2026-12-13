@@ -194,7 +194,7 @@ def identity():
                 capture_sources_sha256={s: digest(ROOT / s) for s in SOURCES})
 
 
-def replay(path):
+def replay(path, *, identity_fn=identity, check_fn=check):
     """Directory replay checks local provenance as well as the framed UART.
 
     Offline replay never grants a runtime verdict or runs a recorded command.
@@ -203,11 +203,11 @@ def replay(path):
     uart = path / "uart.bin" if directory else path
     with uart.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
-    result = check(decode(raw))
+    result = check_fn(decode(raw))
     if directory:
         inputs = (path / "inputs.json").read_bytes()
         evidence = json.loads(inputs)
-        require(all(evidence.get(k) == v for k, v in identity().items())
+        require(all(evidence.get(k) == v for k, v in identity_fn().items())
                 and evidence.get("qemu_pmu_patch_attested") is True, "different trial identity")
         recorded = json.loads((path / "result.json").read_bytes())
         expected = dict(result, evidence_kind="QEMU_NATIVE",
@@ -218,7 +218,7 @@ def replay(path):
     return result
 
 
-def capture(elf, source, output):
+def capture(elf, source, output, *, identity_fn=identity, check_fn=check, terminal=b"RT_SERIAL "):
     from verify_qemu_attestation import attest_qemu
 
     binary = source / "build/qemu-system-aarch64"
@@ -230,7 +230,7 @@ def capture(elf, source, output):
             "-kernel", str(elf), "-no-reboot"]
     output.mkdir(parents=True, exist_ok=False)
     head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True)
-    evidence.update(argv=args, elf_sha256=digest(elf), worktree_base=head.strip(), **identity())
+    evidence.update(argv=args, elf_sha256=digest(elf), worktree_base=head.strip(), **identity_fn())
     (output / "inputs.json").write_text(json.dumps(evidence, indent=2) + "\n")
     uart = output / "uart.bin"
     decoder = FrameDecoder()
@@ -246,7 +246,7 @@ def capture(elf, source, output):
                         break
                     log.write(chunk)
                     require(log.tell() <= MAX_BYTES, "oversize UART")
-                    if any(f.startswith((b"RT_SERIAL ", b"PANIC")) for f in decoder.feed(chunk)):
+                    if any(f.startswith((terminal, b"PANIC")) for f in decoder.feed(chunk)):
                         break
                 else:
                     raise TimeoutError("guest deadline without terminal trace")
@@ -257,11 +257,11 @@ def capture(elf, source, output):
                 except subprocess.TimeoutExpired:
                     proc.kill()
     require(digest(elf) == evidence["elf_sha256"], "ELF changed during run")
-    result = check(decode(uart.read_bytes()))
+    result = check_fn(decode(uart.read_bytes()))
     result.update(evidence_kind="QEMU_NATIVE", uart_sha256=digest(uart),
                   inputs_sha256=digest(output / "inputs.json"))
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
-    replay(output)
+    replay(output, identity_fn=identity_fn, check_fn=check_fn)
     return result
 
 

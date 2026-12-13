@@ -5,6 +5,7 @@ use super::{FLUSH, Operation, READ_ONLY, SECTOR_BYTES};
 // This sentinel is never a start time and allocates no additional metadata.
 const COMPLETED_RETAINED: u64 = u64::MAX;
 const REQUEST_TIMEOUT_MS: u64 = 250;
+const CAPACITY_ATTEMPTS: usize = 8;
 
 use core::num::NonZeroU64;
 
@@ -36,6 +37,12 @@ pub struct BlockTerminalCustody {
 }
 
 pub type BatchedBlock = BatchedBlockIo<SECTOR_BYTES>;
+
+enum CapacityCheck {
+    PollEntry,
+    PollCompletion,
+    Drain,
+}
 
 enum Startup {
     Cold { mmio_reset_ns: Option<u64> },
@@ -460,7 +467,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         Ok((t.config_generation() == before && sectors != 0).then_some((before, sectors)))
     }
     fn read_capacity(t: &Transport, p: &impl Platform) -> Result<(u32, u64), Error> {
-        for _ in 0..8 {
+        for _ in 0..CAPACITY_ATTEMPTS {
             if let Some(capacity) = Self::capacity_snapshot(t, p)? {
                 return Ok(capacity);
             }
@@ -487,17 +494,33 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         &mut self,
         p: &impl Platform,
         checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+        check: CapacityCheck,
     ) -> Result<(), PollError<E>> {
+        // A known failure wins before any renewal. Fencing an already failed
+        // device would also freeze ACKs for independently verified completions.
         if self.state != DeviceState::Live {
             return Err(Error::Device.into());
         }
+        if matches!(check, CapacityCheck::PollEntry) {
+            checkpoint().map_err(PollError::Checkpoint)?;
+        }
+        let (status, snapshot) = match check {
+            CapacityCheck::PollEntry | CapacityCheck::PollCompletion => (
+                DiagnosticStage::BlockPollStatusChecked,
+                DiagnosticStage::BlockPollCapacitySnapshot,
+            ),
+            CapacityCheck::Drain => (
+                DiagnosticStage::BlockDrainStatusChecked,
+                DiagnosticStage::BlockDrainCapacitySnapshot,
+            ),
+        };
         if self.transport.status() != 15 {
             self.fail(p);
             return Err(Error::Device.into());
         }
-        p.diagnostic_stage(DiagnosticStage::BlockPollStatusChecked as u64);
+        p.diagnostic_stage(status as u64);
         checkpoint().map_err(PollError::Checkpoint)?;
-        for attempt in 0..8 {
+        for attempt in 1..=CAPACITY_ATTEMPTS {
             let capacity = match Self::capacity_snapshot(&self.transport, p) {
                 Ok(capacity) => capacity,
                 Err(_) => {
@@ -506,7 +529,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
                 }
             };
             if capacity.is_some_and(|value| value != (self.config_generation, self.sectors))
-                || (capacity.is_none() && attempt == 7)
+                || (capacity.is_none() && attempt == CAPACITY_ATTEMPTS)
             {
                 // Preserve require_capacity's established device fault. A
                 // later budget refusal cannot replace it with another cause.
@@ -516,7 +539,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             // Keep each generation/low/high/generation snapshot indivisible.
             // A grant may renew before the next retry or queue operation;
             // no callback is a configuration lease or a completion proof.
-            p.diagnostic_stage(DiagnosticStage::BlockPollCapacitySnapshot as u64);
+            p.diagnostic_stage(snapshot as u64);
             checkpoint().map_err(PollError::Checkpoint)?;
             if capacity.is_some() {
                 break;
@@ -629,40 +652,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         p: &impl Platform,
         checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
     ) -> Result<(), PollError<E>> {
-        // Preserve require_capacity's non-Live early return. In particular,
-        // retrying a fenced owner must not issue fail()/poison MMIO.
-        if self.state != DeviceState::Live {
-            return Err(Error::Device.into());
-        }
-        if self.transport.status() != 15 {
-            self.fail(p);
-            return Err(Error::Device.into());
-        }
-        p.diagnostic_stage(DiagnosticStage::BlockDrainStatusChecked as u64);
-        checkpoint().map_err(PollError::Checkpoint)?;
-        for attempt in 0..8 {
-            let capacity = match Self::capacity_snapshot(&self.transport, p) {
-                Ok(capacity) => capacity,
-                Err(_) => {
-                    // require_capacity maps every config read error to Device.
-                    self.fail(p);
-                    return Err(Error::Device.into());
-                }
-            };
-            if capacity.is_some_and(|value| value != (self.config_generation, self.sectors))
-                || (capacity.is_none() && attempt == 7)
-            {
-                // An already established device fault takes the original
-                // fail path before any later grant callback can refuse.
-                self.fail(p);
-                return Err(Error::Device.into());
-            }
-            p.diagnostic_stage(DiagnosticStage::BlockDrainCapacitySnapshot as u64);
-            checkpoint().map_err(PollError::Checkpoint)?;
-            if capacity.is_some() {
-                break;
-            }
-        }
+        self.require_capacity_with_checkpoint(p, checkpoint, CapacityCheck::Drain)?;
         p.diagnostic_stage(DiagnosticStage::BlockDrainCapacityMatched as u64);
         checkpoint().map_err(PollError::Checkpoint)?;
         // No callback inside queue.drain: private-state transitions, avail.idx
@@ -734,8 +724,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         p: &impl Platform,
         checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
     ) -> Result<Option<BlockCompletion>, PollError<E>> {
-        checkpoint().map_err(PollError::Checkpoint)?;
-        self.require_capacity_with_checkpoint(p, checkpoint)?;
+        self.require_capacity_with_checkpoint(p, checkpoint, CapacityCheck::PollEntry)?;
         // Sample the deadline before acquiring the used ring. An empty
         // observation made before the deadline cannot justify timing out after
         // a slow IRQ ACK/deschedule: the device may have completed meanwhile.
@@ -760,7 +749,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             // The queue acquires DMA and acknowledges the interrupt after its
             // initial status check. A reset in that interval cannot certify a
             // block result or authorize releasing its pinned buffers.
-            self.require_capacity_with_checkpoint(p, checkpoint)?;
+            self.require_capacity_with_checkpoint(p, checkpoint, CapacityCheck::PollCompletion)?;
             let Some((token, operation, _)) = self.pending[usize::from(c.token.slot)] else {
                 self.fail(p);
                 return Err(Error::Queue.into());
@@ -999,7 +988,7 @@ mod tests {
     #[test]
     fn writable_attach_waits_for_features_ok_before_queue_enable_and_driver_ok() {
         for reject in [false, true] {
-            let (mmio, platform, memory) = attach_fixture(u32::MAX & !READ_ONLY, reject);
+            let (mmio, platform, memory) = attach_fixture(!READ_ONLY, reject);
             let transport = unsafe { Transport::attach(mmio.address(), 4096).unwrap() };
             let result = BatchedBlock::attach_writable(transport, memory, &platform);
             if reject {
@@ -1770,6 +1759,16 @@ mod tests {
                         Err(PollError::Driver(Error::Device))
                     );
                     assert_eq!(block.poll(&mut [0; 512], &meter), Err(Error::Device));
+                    assert_eq!(
+                        block.poll_with_checkpoint(
+                            &mut [0; 512],
+                            &meter,
+                            &mut || -> Result<(), usize> {
+                                panic!("fenced poll invoked another checkpoint")
+                            }
+                        ),
+                        Err(PollError::Driver(Error::Device))
+                    );
                     assert_eq!(
                         block.begin(operation, &[0; 512], false, false, &meter),
                         Err(Error::Device)
@@ -2786,6 +2785,12 @@ mod tests {
         // never be reused or inferred cancelled.
         platform.clock.set(250_000_000);
         assert_eq!(block.poll(&mut out, &platform), Err(Error::Timeout));
+        // A retry must report the known fault. A fresh grant refusal here
+        // would fence the owner and prevent ACK of the first completion.
+        assert_eq!(
+            block.poll_with_checkpoint(&mut out, &platform, &mut || Err("no grant")),
+            Err(PollError::Driver(Error::Device))
+        );
         assert!(!block.is_quiescent());
         assert_eq!(block.free(), block.capacity() - 2);
         assert_eq!(

@@ -1,0 +1,421 @@
+// PUBLIC signed group local IPC fixture. No Chromium code is executed.
+.macro call nr
+    mov x8, #\nr
+    svc #0
+.endm
+.macro phase n
+    mov x19, #\n
+.endm
+.macro expect n
+    mov x9, #\n
+    cmp x0, x9
+    b.ne .Lfailed
+.endm
+.macro owner cmd
+    mov x9, #\cmd
+    str x9, [x24, #16]
+    add x23, x23, #1
+    str x23, [x24, #24]
+    str xzr, [x24, #104]
+    str xzr, [x24, #112]
+    str xzr, [x24, #168]
+    mov x0, #1023
+    mov x1, #0x5943
+    movk x1, #0xd000, lsl #16
+    mov x2, x24
+    call 29
+    cbnz x0, .Lfailed
+    ldr x9, [x24, #104]
+    cbnz x9, .Lfailed
+.endm
+
+// x20 scratch offsets: 0 pipe pair, 8 socket pair, 16 proof byte/status,
+// 32 msghdr, 96 iovec, 112 payload, 128 control, 160 pollfd, 176 timeout.
+.macro message_window fd
+    add x1,x20,#32
+    add x9,x20,#96
+    str x9,[x1,#16]
+    mov x10,#1
+    str x10,[x1,#24]
+    add x11,x20,#112
+    stp x11,x10,[x9]
+    mov x0,#\fd
+    mov x2,xzr
+.endm
+.macro with_right
+    add x9,x20,#128
+    str x9,[x1,#32]
+    mov x10,#24
+    str x10,[x1,#40]
+.endm
+.macro readable fd
+    add x0,x20,#160
+    mov w9,#\fd
+    str w9,[x0]
+    mov w9,#1
+    str w9,[x0,#4]
+    mov x1,#1
+    add x2,x20,#176
+    mov x3,xzr
+    mov x4,#8
+    call 73
+    expect 1
+    ldrh w9,[x20,#166]
+    tbz w9,#0,.Lfailed
+.endm
+.macro shared_map fd, prot
+    mov x0,xzr
+    mov x1,#4096
+    mov x2,#\prot
+    mov x3,#1
+    mov x4,#\fd
+    mov x5,xzr
+    call 222
+.endm
+.macro shared_unmap
+    mov x0,x25
+    mov x1,#4096
+    call 215
+    expect 0
+.endm
+.macro socket_pair
+    mov x0,#1
+    mov x1,#0x801
+    mov x2,xzr
+    add x3,x20,#8
+    call 199
+.endm
+.text
+.p2align 2
+.global _start
+.type _start,%function
+_start:
+    adrp x24, message
+    add x24, x24, :lo12:message
+    adrp x20, storage
+    add x20, x20, :lo12:storage
+    mov x9, #0x5231
+    movk x9, #0x574e, lsl #16
+    movk x9, #0x584f, lsl #32
+    movk x9, #0x4359, lsl #48
+    str x9, [x24]
+    mov x9, #1
+    str x9, [x24,#8]
+    mov x23, xzr
+    phase 1
+    owner 1
+    // Only the protected exec argument stack selects the Zygote branch.
+    ldr x9, [sp]
+    cmp x9, #1
+    b.ne .Lbrowser
+    ldr x9, [sp,#8]
+    cbz x9, .Lbrowser
+    ldrb w9,[x9]
+    cmp w9,#90
+    b.eq .Lzygote
+.Lbrowser:
+    phase 2
+    str xzr,[x24,#176]
+    owner 2
+    // First write must create a real, charged, canonical shared page.
+    phase 3
+    shared_map 4,3
+    tbnz x0,#63,.Lfailed
+    mov x25,x0
+    ldr x9,[x25]
+    cbnz x9,.Lfailed
+    mov x9,#0x731b
+    stlr x9,[x25]
+    phase 4
+    mov x0,x20
+    mov x1,xzr
+    call 59
+    expect 0
+    ldp w9,w10,[x20]
+    cbnz w9,.Lfailed
+    cmp w10,#1
+    b.ne .Lfailed
+    socket_pair
+    expect 0
+    ldp w9,w10,[x20,#8]
+    cmp w9,#2
+    b.ne .Lfailed
+    cmp w10,#3
+    b.ne .Lfailed
+    // The peer exists but has sent nothing. Wait for an actual deadline
+    // before publishing a message, while no other process is runnable.
+    add x0,x20,#160
+    mov w9,#2
+    str w9,[x0]
+    mov w9,#1
+    str w9,[x0,#4]
+    mov x1,#1
+    add x2,x20,#176
+    mov x9,#1
+    lsl x9,x9,#20
+    str x9,[x2,#8]
+    mov x3,xzr
+    mov x4,#8
+    call 73
+    expect 0
+    ldrh w9,[x20,#166]
+    cbnz w9,.Lfailed
+    str xzr,[x20,#184]
+    message_window 2
+    with_right
+    mov x10,#24
+    str x10,[x9]
+    mov w10,#1
+    stp w10,w10,[x9,#8]
+    str w10,[x9,#16]
+    mov w10,#4
+    str w10,[x9,#20]
+    mov w10,#0x42
+    strb w10,[x20,#112]
+    call 211
+    expect 1
+    // Close both original descriptions before either child exists.
+    mov x0,#4
+    call 57
+    expect 0
+    mov x0,#1
+    call 57
+    expect 0
+    // Only the peer socket, FD 3, is admitted through the child whitelist.
+    mov x9,#1
+    str x9,[x24,#176]
+    str x9,[x24,#184]
+    str x9,[x24,#192]
+    str xzr,[x24,#200]
+    mov x9,#34
+    str x9,[x24,#120]
+    mov w9,#3
+    str w9,[x24,#256]
+    str w9,[x24,#260]
+    mov w9,#1
+    str w9,[x24,#264]
+    str w9,[x24,#268]
+    mov w9,#90
+    strh w9,[x24,#288]
+    phase 5
+    owner 3
+    ldr x22,[x24,#168]
+    cbz x22,.Lfailed
+    mov x0,#3
+    call 57
+    expect 0
+    phase 6
+    // Wait for the Renderer response before reading its pipe proof.
+    mov x9,#30
+    str x9,[x20,#176]
+    readable 2
+    str xzr,[x20,#176]
+    mov x0,xzr
+    add x1,x20,#16
+    mov x2,#1
+    call 63
+    expect 1
+    ldrb w9,[x20,#16]
+    cmp w9,#0x5a
+    b.ne .Lfailed
+    // Renderer wrote through its mapping after closing its own page FD.
+    phase 7
+    ldar x9,[x25]
+    mov x10,#0x52ab
+    cmp x9,x10
+    b.ne .Lfailed
+    shared_unmap
+    readable 2
+    message_window 2
+    str xzr,[x1,#32]
+    str xzr,[x1,#40]
+    call 212
+    expect 1
+    ldrb w9,[x20,#112]
+    cmp w9,#0x53
+    b.ne .Lfailed
+    phase 8
+    mov x0,x22
+    add x1,x20,#20
+    mov x2,xzr
+    mov x3,xzr
+    call 260
+    cmp x0,x22
+    b.ne .Lfailed
+    ldr w9,[x20,#20]
+    cbnz w9,.Lfailed
+    mov x0,xzr
+    call 94
+    b .Lfailed
+.Lzygote:
+    phase 9
+    mov x9,#1
+    str x9,[x24,#176]
+    owner 2
+    call 172
+    mov x26,x0
+    call 173
+    cbz x0,.Lfailed
+    // A whitelisted socket authorizes forwarding, not page reception.
+    phase 10
+    shared_map 4,3
+    expect -13
+    message_window 3
+    with_right
+    mov x2,#0x40000000
+    call 212
+    expect -13
+    phase 11
+    mov x9,#1
+    str x9,[x24,#176]
+    str x9,[x24,#184]
+    str x9,[x24,#200]
+    mov x9,#2
+    str x9,[x24,#192]
+    mov x9,#34
+    str x9,[x24,#120]
+    mov w9,#3
+    str w9,[x24,#256]
+    str w9,[x24,#260]
+    mov w9,#1
+    str w9,[x24,#264]
+    str w9,[x24,#268]
+    mov w9,#82
+    strh w9,[x24,#288]
+    owner 3
+    ldr x22,[x24,#168]
+    cbz x22,.Lrenderer
+    phase 12
+    mov x0,x22
+    add x1,x20,#20
+    mov x2,xzr
+    mov x3,xzr
+    call 260
+    cmp x0,x22
+    b.ne .Lfailed
+    ldr w9,[x20,#20]
+    cbnz w9,.Lfailed
+    mov x0,xzr
+    call 93
+    b .Lfailed
+.Lrenderer:
+    phase 13
+    str xzr,[x24,#120]
+    owner 1
+    mov x9,#2
+    str x9,[x24,#176]
+    mov x9,#1
+    str x9,[x24,#184]
+    owner 2
+    call 173
+    cmp x0,x26
+    b.ne .Lfailed
+    mov x0,xzr
+    mov x1,#1
+    call 25
+    expect -9
+    // Renderer has no socket creation permission and no inherited pipe FD.
+    socket_pair
+    expect -38
+    // The pre-staged VM Share grants no ambient FD access.
+    phase 14
+    shared_map 4,3
+    expect -9
+    phase 15
+    readable 3
+    message_window 3
+    with_right
+    mov x2,#0x40000000
+    call 212
+    expect 1
+    phase 16
+    ldrb w9,[x20,#112]
+    cmp w9,#0x42
+    b.ne .Lfailed
+    phase 17
+    ldr x9,[x20,#72]
+    cmp x9,#24
+    b.ne .Lfailed
+    phase 18
+    ldr w9,[x20,#80]
+    cbnz w9,.Lfailed
+    phase 19
+    ldr x9,[x20,#128]
+    cmp x9,#24
+    b.ne .Lfailed
+    phase 20
+    ldp w9,w10,[x20,#136]
+    cmp w9,#1
+    b.ne .Lfailed
+    cmp w10,#1
+    b.ne .Lfailed
+    phase 21
+    ldp w9,w10,[x20,#144]
+    cbnz w9,.Lfailed
+    cmp w10,#1
+    b.ne .Lfailed
+    phase 22
+    mov x0,xzr
+    mov x1,#1
+    call 25
+    expect 1
+    phase 23
+    mov x0,#1
+    mov x1,#1
+    call 25
+    expect 1
+    shared_map 0,3
+    expect -9
+    shared_map 1,5
+    expect -13
+    phase 24
+    shared_map 1,3
+    tbnz x0,#63,.Lfailed
+    mov x25,x0
+    ldar x9,[x25]
+    mov x10,#0x731b
+    cmp x9,x10
+    b.ne .Lfailed
+    phase 25
+    mov x0,#1
+    call 57
+    expect 0
+    shared_map 1,3
+    expect -9
+    phase 26
+    mov x9,#0x52ab
+    stlr x9,[x25]
+    shared_unmap
+    phase 27
+    // Reply on the inherited stream, then prove liveness of the received FD.
+    message_window 3
+    str xzr,[x1,#32]
+    str xzr,[x1,#40]
+    mov w9,#0x53
+    strb w9,[x20,#112]
+    call 211
+    expect 1
+    phase 28
+    mov x0,xzr
+    adrp x1,byte
+    add x1,x1,:lo12:byte
+    mov x2,#1
+    call 64
+    expect 1
+    mov x0,xzr
+    call 93
+    b .Lfailed
+.size _start,.-_start
+.Lfailed:
+    // Keep the original failure phase as the exit status. The protected
+    // progress sample also retains the low 32 bits of the assertion operand.
+    mov x9,x0
+    mov x0,x19
+    bfi x19,x9,#32,#32
+    call 94
+    b .Lfailed
+.data
+.p2align 12
+message:.zero 4096
+storage:.zero 224
+byte:.byte 0x5a

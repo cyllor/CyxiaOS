@@ -370,6 +370,15 @@ pub(super) fn qualify_business_package(
     CATALOG.qualify_business_package(config, package_digest, signature)
 }
 
+#[cfg(cyxia_business_realtime)]
+pub(super) fn qualify_realtime(
+    config: &VerifiedOfflineConfig<'_>,
+    manifest: &[u8],
+    signature: &[u8; 64],
+) -> Result<cyxia_kernel_core::security::realtime::VerifiedRealtime, Error> {
+    CATALOG.qualify_realtime(config, manifest, signature)
+}
+
 #[cfg(all(cyxia_business_package, feature = "v0303-linux-process-trial"))]
 pub(super) fn qualify_linux_package(
     config: &VerifiedOfflineConfig<'_>,
@@ -387,11 +396,20 @@ pub(super) fn qualify_native_owner_runtime(
 ) -> Result<VerifiedNativeOwnerRuntime, Error> {
     #[cfg(feature = "v0303-group-arena-trial")]
     {
-        let manifest = include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/native-owner-runtime.bin"));
+        let manifest = include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/startup-catalog/native-owner-runtime.bin"
+        ));
         if manifest.get(..8) == Some(b"CYXGRP01") {
             return CATALOG.qualify_native_group_runtime(
-                config, package, elf, manifest,
-                include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/native-owner-runtime.sig")),
+                config,
+                package,
+                elf,
+                manifest,
+                include_bytes!(concat!(
+                    env!("OUT_DIR"),
+                    "/startup-catalog/native-owner-runtime.sig"
+                )),
             );
         }
     }
@@ -415,9 +433,18 @@ pub(super) fn qualify_dynamic_runtime(
     config: &VerifiedOfflineConfig<'_>,
     owner: VerifiedNativeOwnerRuntime,
 ) -> Result<cyxia_kernel_core::security::dynamic_runtime::VerifiedRuntimeBundle, Error> {
-    CATALOG.qualify_dynamic_runtime(config, owner,
-        include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/dynamic-sdk-manifest.bin")),
-        include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/dynamic-sdk-manifest.sig")))
+    CATALOG.qualify_dynamic_runtime(
+        config,
+        owner,
+        include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/startup-catalog/dynamic-sdk-manifest.bin"
+        )),
+        include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/startup-catalog/dynamic-sdk-manifest.sig"
+        )),
+    )
 }
 
 #[cfg(cyxia_file_owner_package)]
@@ -437,7 +464,17 @@ pub(super) fn qualify_file_owner(
 }
 
 #[cfg(cyxia_file_read_client)]
+const FILE_CLIENTS: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/file-client.bin"));
+#[cfg(cyxia_file_read_client)]
+const FILE_SIGNATURES: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/file-client.sig"));
+#[cfg(all(cyxia_file_read_client, feature = "v0303-segmented-runtime-trial"))]
+pub(super) const FILE_PARTS: usize = FILE_CLIENTS.len() / 64;
+
+#[cfg(cyxia_file_read_client)]
 pub(super) fn qualify_file_client(
+    #[cfg(feature = "v0303-segmented-runtime-trial")] index: usize,
     config: &VerifiedOfflineConfig<'_>,
     business: [u8; 32],
     owner: [u8; 32],
@@ -448,13 +485,23 @@ pub(super) fn qualify_file_client(
     let verify = FileClientGrant::verify_dynamic_sdk;
     #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
     let verify = FileClientGrant::verify;
+    #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+    let index = 0;
+    let grant = FILE_CLIENTS
+        .chunks_exact(64)
+        .nth(index)
+        .ok_or(Error::Invalid)?;
+    let sig = FILE_SIGNATURES
+        .chunks_exact(64)
+        .nth(index)
+        .ok_or(Error::Invalid)?;
     verify(
         &CATALOG,
         config,
         business,
         owner,
-        include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/file-client.bin")),
-        include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/file-client.sig")),
+        grant.try_into().unwrap(),
+        sig.try_into().unwrap(),
     )
 }
 
