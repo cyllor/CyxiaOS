@@ -20,8 +20,9 @@ CHECKS = ('REGISTRATION', 'READ_RESTART', 'READ_EINTR', 'POLL_EINTR', 'SLEEP_EIN
           'TIMER_RESTART', 'FUTEX_RESTART', 'TIMED_FUTEX_EINTR', 'FLOCK_RESTART', 'WAIT_RESTART')
 
 
-def rights_snapshot(console, *, include_shared_objects=False, replay_at=None):
+def rights_snapshot(console, *, include_shared_objects=False, replay_at=None, replay_end=None):
     if replay_at is None:
+        pc.require(replay_end is None, 'snapshot end requires an original command offset')
         at = console.command('ai system')
         console.until(rb'^AI_SYSTEM_END\r?\n', at)
     else:
@@ -29,7 +30,9 @@ def rights_snapshot(console, *, include_shared_objects=False, replay_at=None):
         at = replay_at
         pc.require(type(at) is int and 0 <= at < len(console.raw),
                    'invalid original snapshot command offset')
-    output = bytes(console.raw[at:])
+    pc.require(replay_end is None or (type(replay_end) is int
+               and at < replay_end <= len(console.raw)), 'invalid original snapshot end offset')
+    output = bytes(console.raw[at:replay_end])
     # The command window may contain a prompt or an unrelated asynchronous
     # suffix. It must not supply rows from outside the one complete frame.
     headers = list(re.finditer(rb'^AI_SYSTEM(?=[ \t]|\r?$)[^\r\n]*\r?$',
@@ -154,6 +157,19 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
     terminal_errors = []
     clean_shutdown = False
     shared_receipt_offset = None
+    rights_offsets = []
+
+    def capture_rights():
+        start = len(console.commands)
+        snapshot = rights_snapshot(console)
+        receipts = console.commands[start:]
+        pc.require(len(receipts) == 1 and receipts[0]['command'] == 'ai system'
+                   and type(receipts[0]['serial_offset']) is int
+                   and 0 <= receipts[0]['serial_offset'] < len(console.raw)
+                   and (not rights_offsets or rights_offsets[-1] < receipts[0]['serial_offset']),
+                   'rights observation lacks an ordered unique command window')
+        rights_offsets.append(receipts[0]['serial_offset'])
+        return snapshot
     with native_lease(DEFAULT_NATIVE_LOCK), tempfile.TemporaryDirectory(prefix='cyx-signal-') as temporary:
         idle_native_host()
         control = Path(temporary).resolve()
@@ -177,7 +193,7 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                 if prepare is not None:
                     prepare(console)
                 if verify_reclamation:
-                    before = rights_snapshot(console)
+                    before = capture_rights()
                     result['reclamation'] = dict(status='FAIL', before=before)
                     pc.require(before['objects']['capacity'] > 0 and
                                all(value == 0 for key, value in before['objects'].items()
@@ -213,7 +229,7 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                     pc.require(fragment in console.raw[at:], 'missing actual guest result: ' + repr(fragment))
                 elapsed = round(time.monotonic() - started, 3)
                 if verify_reclamation:
-                    after = rights_snapshot(console)
+                    after = capture_rights()
                     result['reclamation']['after'] = after
                     pc.require(after['objects'] == before['objects'], 'guest leaked OFD state')
                     for name, counters in after['domains'].items():
@@ -315,6 +331,15 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                             validate_signal_stages(console.raw[at:], checks, pid)
                         except ValueError as error:
                             terminal_errors.append('final signal stage identity: ' + str(error))
+                    if checks_passed and serial_eof and verify_reclamation:
+                        try:
+                            pc.require(len(rights_offsets) == 2, 'missing original rights observations')
+                            first, second = rights_offsets
+                            pc.require(rights_snapshot(console, replay_at=first, replay_end=second) == before
+                                       and rights_snapshot(console, replay_at=second) == after,
+                                       'rights receipt changed before serial EOF')
+                        except ValueError as error:
+                            terminal_errors.append('final rights snapshots: ' + str(error))
                     if checks_passed and serial_eof and marker == 'SHARED_OBJECT_PROBE':
                         try:
                             pc.require(shared_receipt_offset is not None and observe_exit is not None,

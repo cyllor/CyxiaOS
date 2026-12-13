@@ -303,7 +303,7 @@ class TerminalTests(unittest.TestCase):
                         and scenario.startswith('rights_before_')):
                     self.append(rights_suffix(scenario[len('rights_before_'):]))
                 at = len(self.raw); self.commands.append({'command':command, 'serial_offset':at})
-                if command == 'ai system' and scenario.startswith('rights_'):
+                if command == 'ai system' and verify_reclamation:
                     self.append(rights_frame(self.rights_snapshots == 0))
                     self.rights_snapshots += 1
                     return at
@@ -371,11 +371,6 @@ class TerminalTests(unittest.TestCase):
                     process.returncode = 7 if scenario == 'shutdown_nonzero' else 0
         def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
         def write_json(path, obj): path.write_text(json.dumps(obj, indent=2)+'\n')
-        def snapshot(console):
-            n = len(console.commands)
-            return dict(objects=dict(capacity=128, live=0), domains={
-                k:dict(granted=n, released=n, grant_units=n, release_units=n, cancelled=0)
-                for k in ('ancillary_messages', 'ancillary_references')})
         path = Path(__file__).with_name('os_signal_restart.py')
         env = dict(__file__=str(path), Path=Path, json=json, re=re, socket=socket,
             pc=SimpleNamespace(require=require, sha=digest, read_json=lambda p:json.loads(p.read_text()),
@@ -388,18 +383,17 @@ class TerminalTests(unittest.TestCase):
                                                TimeoutExpired=TimeoutError),
             time=SimpleNamespace(monotonic=lambda:0.,sleep=lambda x:None), tempfile=tempfile,
             native_lease=lambda *a:contextlib.nullcontext(), DEFAULT_NATIVE_LOCK=None,
-            idle_native_host=lambda:None, create_disk=lambda p:p, rights_snapshot=snapshot)
+            idle_native_host=lambda:None, create_disk=lambda p:p)
         function = next(node for node in ast.parse(path.read_bytes()).body
                         if isinstance(node, ast.FunctionDef) and node.name == 'run_probe')
         exec(compile(ast.Module(body=[function], type_ignores=[]), str(path), 'exec'), env)
         observe = None
-        if scenario.startswith('rights_'):
+        if verify_reclamation:
             snapshot_fn = next(node for node in ast.parse(path.read_bytes()).body
                                if isinstance(node, ast.FunctionDef) and node.name == 'rights_snapshot')
             exec(compile(ast.Module(body=[snapshot_fn], type_ignores=[]), str(path), 'exec'), env)
         if marker == 'SHARED_OBJECT_PROBE':
-            # Use the actual two production-facing observer functions, not the
-            # synthetic ancillary snapshot stub used for the other tests.
+            # Use the actual two production-facing observer functions.
             snapshot_fn = next(node for node in ast.parse(path.read_bytes()).body
                                if isinstance(node, ast.FunctionDef) and node.name == 'rights_snapshot')
             shared_path = path.with_name('os_shared_object_probe.py')
@@ -558,6 +552,9 @@ class TerminalTests(unittest.TestCase):
                     self.assertTrue(result['serial_eof'])
                     self.assertEqual(actual, 0)
                     self.assertEqual(result['serial_sha256'], hashlib.sha256(raw).hexdigest())
+                    if expected:
+                        self.assertTrue(any('final rights snapshots:' in error
+                                            for error in result['terminal_errors']))
                     self.assertEqual((rc, result['status'], result['reclamation']['status']),
                                      (expected, 'FAIL' if expected else 'PASS',
                                       'FAIL' if expected else 'PASS'))
