@@ -1,7 +1,7 @@
 //! Two non-migrating EL0 roots on a single CPU. While this owner is edited, user::enter
 //! has switched back to the empty root and drained its dynamic ASID. Other
 //! CPUs never receive this root. Table and frame pools are private to the run.
-use super::media::{ELFS, Media};
+use super::media::{ELFS, FILES, Media};
 use super::*;
 const TABLES: usize = 768;
 const AREAS: usize = 1536;
@@ -322,14 +322,16 @@ impl Vm {
             let prot = u64::from(rights.read)
                 | u64::from(rights.write) << 1
                 | u64::from(rights.execute) << 2;
-            self.insert(Area::new(
+            let mut area = Area::new(
                 lo,
                 hi,
                 prot,
                 file,
                 down(seg.file_offset),
                 seg.file_offset + seg.file_bytes,
-            ))?;
+            );
+            area.readonly = cfg!(feature = "v0303-browser-x11-selftest") && !rights.write;
+            self.insert(area)?;
         }
         Ok(())
     }
@@ -350,10 +352,10 @@ impl Vm {
         }
         let n = a.end.saturating_sub(ft).min(PAGE) as usize;
         if shm::file(a.file) {
-            if self.index != 0 || a.exec || n == 0 || ft >= 2 << 20 {
+            if self.index != 0 || a.exec || n == 0 || ft >= shm::SIZE || a.end > shm::SIZE {
                 return Err(-13);
             }
-            let pa = shm::address(a.file) + ft;
+            let pa = shm::START + ft;
             unsafe { slot.write_volatile(descriptor(pa, a.prot)) }
             self.faults += 1;
             self.resident += 1;
@@ -379,6 +381,20 @@ impl Vm {
                     asm!("dc cvau, {}",in(reg)x,options(nostack))
                 }
                 asm!("dsb ish", "ic ialluis", "dsb ish", "isb", options(nostack));
+            }
+            pa
+        } else if cfg!(feature = "v0303-browser-x11-selftest")
+            && a.readonly
+            && a.file < FILES
+            && n == PAGE as usize
+            && a.prot & 2 == 0
+            && (data.as_ptr() as u64).is_multiple_of(PAGE)
+        {
+            // Only verified complete pages whose region never accepts write
+            // permission may alias the sealed medium. Copy partial tails.
+            let pa = data.as_ptr() as u64 - HIGH;
+            if pa < MEDIA || pa + PAGE > END || pa % PAGE != 0 {
+                return Err(-13);
             }
             pa
         } else {

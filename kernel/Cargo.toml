@@ -57,6 +57,8 @@ cosmic-app-library-v1 = ["cosmic-bg-v1", "cyxia-posix/cosmic-app-library-v1"]
 # Four-vCPU native mechanism acceptance; not the desktop production boot.
 smp-selftest = ["selftest"]
 # Isolated native bootstrap of one pinned Chromium application. No deployment authority.
+# Cold CPU0 desktop diagnostic. Independent of the SMP startup gate.
+v0303-browser-x11-selftest = ["graphics", "ported", "prototype-memory", "cyxia-arch-aarch64/software-pan", "cyxia-posix/linux-elf", "cyxia-posix/browser-x11-session", "dep:ed25519-dalek", "dep:sha2"]
 v0303-browser-start-selftest = ["smp-selftest", "prototype-memory", "cyxia-arch-aarch64/software-pan", "cyxia-posix/linux-elf", "dep:ed25519-dalek", "dep:sha2"]
 # Dedicated V0.19.9 4-vCPU native CPU0 EL0 role/TTBR isolation fixture.
 # Not a certification of the 8 real control services or G4.

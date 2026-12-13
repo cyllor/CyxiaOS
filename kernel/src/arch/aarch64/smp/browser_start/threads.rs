@@ -2,7 +2,11 @@
 //! only mutator, so compare-and-queue is atomic with respect to both tasks.
 //! A blocked syscall is not returned to EL0 until its condition is resolved.
 use super::*;
-pub(super) const TASKS: usize = 24;
+pub(super) const TASKS: usize = if cfg!(feature = "v0303-browser-x11-selftest") {
+    40
+} else {
+    24
+};
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum State {
     Unused,
@@ -10,9 +14,13 @@ pub(super) enum State {
     Futex(u64, u32, u64),
     Poll(u64, u64, u64, u64),
     Epoll(u64, u64, u64, u64),
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    Stream(u64, u64, u16),
     Dead,
 }
 pub(super) struct Thread {
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    pub(super) ticks: u64,
     pub(super) saved: user::Context,
     pub(super) state: State,
     pub(super) clear: u64,
@@ -22,6 +30,8 @@ pub(super) struct Thread {
 impl Thread {
     pub(super) const fn empty() -> Self {
         Self {
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            ticks: 0,
             saved: user::Context::empty(),
             state: State::Unused,
             clear: 0,
@@ -190,6 +200,32 @@ impl Process<'_> {
         for offset in 1..=TASKS {
             let i = (self.p.current + offset) % TASKS;
             let state = self.p.threads[i].state;
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            if let State::Stream(fd, generation, mask) = state {
+                let live = self
+                    .get(fd)
+                    .is_ok_and(|f| f.index == STREAM && f.pos == generation);
+                if live
+                    && self
+                        .readiness(fd)
+                        .is_ok_and(|bits| bits & (mask | 0x38) == 0)
+                {
+                    continue;
+                }
+                let target = if self.p.current == i {
+                    &mut *ctx
+                } else {
+                    &mut self.p.threads[i].saved
+                };
+                if live {
+                    // Retry the interrupted SVC with its original fd and arguments.
+                    target.regs[0] = fd;
+                    target.pc -= 4;
+                } else {
+                    target.regs[0] = (-9i64) as u64;
+                }
+                self.p.threads[i].state = State::Ready;
+            }
             let res = match state {
                 State::Futex(_, _, end) if timer::ticks() >= end => Some((Err(-110), end)),
                 State::Poll(a, n, _, end) => Some((self.poll_ready(a, n), end)),

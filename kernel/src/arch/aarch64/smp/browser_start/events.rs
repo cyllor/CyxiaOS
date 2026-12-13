@@ -20,6 +20,8 @@ impl Process<'_> {
         match f.index {
             EVENT => Ok(u16::from(f.pos > 0) | u16::from(f.pos < u64::MAX - 1) * 4),
             EPOLL => Err(-95),
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            STREAM => browser_unix::inspect(|pool| self.stream_poll(pool, fd)),
             _ => Ok(0x145),
         }
     }
@@ -34,7 +36,10 @@ impl Process<'_> {
         if self.get(ep)?.index != EPOLL || ep == fd {
             return Err(-22);
         }
-        if !self.ipc.exists(fd) && self.get(fd)?.index != EVENT {
+        if !self.ipc.exists(fd)
+            && self.get(fd)?.index != EVENT
+            && !(cfg!(feature = "v0303-browser-x11-selftest") && self.get(fd)?.index == STREAM)
+        {
             return Err(-1);
         }
         let entry = self
@@ -62,7 +67,14 @@ impl Process<'_> {
         self.read(ptr, &mut data)?;
         let mask = u32::from_le_bytes(data[..4].try_into().unwrap());
         let token = u64::from_le_bytes(data[8..].try_into().unwrap());
-        if mask & !(IN | OUT | ERR | HUP) != 0 {
+        let allowed = IN | OUT | ERR | HUP;
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        let allowed = if self.get(fd).is_ok_and(|f| f.index == STREAM) {
+            allowed | cyxia_posix::epoll::RDHUP
+        } else {
+            allowed
+        };
+        if mask & !allowed != 0 {
             return Err(-95);
         }
         self.p.watches[idx] = Some(Watch {

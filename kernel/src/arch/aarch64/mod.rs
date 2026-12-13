@@ -63,7 +63,8 @@ pub(crate) use exceptions::hex;
 pub(crate) const HIGH: u64 = cyxia_platform_virt::HIGH_BASE;
 pub(crate) const SOFTWARE_PAN: u8 = cfg!(any(
     feature = "v020-production",
-    feature = "v0303-browser-start-selftest"
+    feature = "v0303-browser-start-selftest",
+    feature = "v0303-browser-x11-selftest"
 )) as u8;
 // Every executing secondary with pointer-bearing syscalls has a private
 // TTBR1 copy descriptor and performs its own window invalidation.

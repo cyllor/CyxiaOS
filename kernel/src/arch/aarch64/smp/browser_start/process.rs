@@ -10,6 +10,11 @@ use cyxia_posix::{
 };
 #[path = "events.rs"]
 mod events;
+#[cfg(feature = "v0303-browser-x11-selftest")]
+#[path = "xstream.rs"]
+mod xstream;
+#[cfg(feature = "v0303-browser-x11-selftest")]
+use crate::user::browser_unix;
 #[path = "threads.rs"]
 mod threads;
 use threads::{State, TASKS, Thread};
@@ -17,6 +22,20 @@ pub(super) const FDS: usize = 256;
 const URANDOM: usize = FILES;
 const EVENT: usize = FILES + 1;
 const STREAM: usize = FILES + 3;
+const CPUINFO: usize = 1_800_000;
+
+// The desktop profile has exactly one online Cortex-A53, with FP and ASIMD
+// advertised in AT_HWCAP. Do not present this model on another CPU.
+#[cfg(feature = "v0303-browser-x11-selftest")]
+fn cpuinfo() -> Result<&'static [u8]> {
+    let id: u64;
+    unsafe { asm!("mrs {}, midr_el1", out(reg) id, options(nomem, nostack, preserves_flags)) };
+    if id & 0xff00_fff0 != 0x4100_d030 {
+        return Err(-19);
+    }
+    Ok(b"processor\t: 0\nmodel name\t: ARM Cortex-A53\nFeatures\t: fp asimd\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU part\t: 0xd03\n\n")
+}
+
 #[derive(Clone, Copy)]
 struct Fd {
     index: usize,
@@ -31,6 +50,11 @@ struct Process<'a> {
     child: Option<(&'a mut Vm, &'a mut Option<Data>, &'a mut user::Context)>,
 }
 struct Data {
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    display: [bool; FDS],
+    // Unique open serials group dup aliases of a RAM file, independent of fd reuse.
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    descriptions: [u64; FDS],
     watches: [Option<events::Watch>; events::LIMIT],
     store: shm::Store,
     started: bool,
@@ -96,6 +120,11 @@ impl Process<'_> {
         if let Some(i) = self.p.scratch.lookup(&b[..n]) {
             return Ok(i);
         }
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        if &b[..n] == b"/proc/cpuinfo" {
+            cpuinfo()?;
+            return Ok(CPUINFO);
+        }
         if &b[..n] == b"/dev/urandom" {
             return Ok(URANDOM);
         }
@@ -145,6 +174,8 @@ impl Process<'_> {
                 16,
                 if idx == URANDOM {
                     0o20444u32
+                } else if idx == CPUINFO {
+                    0o100444
                 } else if directory {
                     0o40555u32
                 } else if idx < ELFS {
@@ -182,7 +213,12 @@ impl Process<'_> {
         if !matches!(fd, 1 | 2) {
             return Err(-9);
         }
-        let len = (count as usize).min(4096 - self.p.written);
+        let limit = if cfg!(feature = "v0303-browser-x11-selftest") {
+            16384
+        } else {
+            4096
+        };
+        let len = (count as usize).min(limit - self.p.written);
         if len == 0 && count > 0 {
             return Err(-28);
         }
@@ -220,7 +256,8 @@ impl Process<'_> {
                 let k = (n - done).min(4096) as usize;
                 unsafe {
                     ptr::copy_nonoverlapping(
-                        (HIGH + shm::address(f.index) + pos + done) as *const u8,
+                        (HIGH + shm::START + self.p.store.offset(f.index) + pos + done)
+                            as *const u8,
                         buf.as_mut_ptr(),
                         k,
                     )
@@ -229,9 +266,30 @@ impl Process<'_> {
                 done += k as u64;
             }
             if off.is_none() {
-                self.p.fd[fd as usize].as_mut().unwrap().pos += n;
+                #[cfg(feature = "v0303-browser-start-selftest")]
+                {
+                    self.p.fd[fd as usize].as_mut().unwrap().pos += n;
+                }
+                #[cfg(feature = "v0303-browser-x11-selftest")]
+                for (i, desc) in self.p.descriptions.iter().enumerate() {
+                    if *desc == self.p.descriptions[fd as usize] {
+                        self.p.fd[i].as_mut().unwrap().pos += n;
+                    }
+                }
             }
             return Ok(n);
+        }
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        if f.index == CPUINFO {
+            let data = cpuinfo()?
+                .get(off.unwrap_or(f.pos) as usize..)
+                .unwrap_or_default();
+            let n = data.len().min(len as usize);
+            self.write(va, &data[..n])?;
+            if off.is_none() {
+                self.p.fd[fd as usize].as_mut().unwrap().pos += n as u64;
+            }
+            return Ok(n as u64);
         }
         if f.index == events::EPOLL {
             return Err(-22);
@@ -343,7 +401,8 @@ impl Process<'_> {
                 if off + size > up(end)? {
                     return Err(-22);
                 }
-                let mut area = Area::new(lo, hi, p, idx, off, end);
+                let start = self.p.store.offset(idx);
+                let mut area = Area::new(lo, hi, p, idx, start + off, start + end);
                 area.file_map = true;
                 area.readonly = f.flags & 3 != 2;
                 self.vm.insert(area)?;
@@ -401,6 +460,18 @@ impl Process<'_> {
     fn time(&mut self, clock: u64, addr: u64) -> Result<u64> {
         let (seconds, ns) = match clock {
             0 | 5 => (crate::clock::seconds().ok_or(-19i64)?, 0),
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            2 | 3 => {
+                // Charge actual dispatch intervals only. Waiting on another
+                // thread or a desktop turn contributes no process CPU time.
+                let t = if clock == 3 {
+                    self.p.threads[self.p.current].ticks
+                } else {
+                    self.p.threads.iter().map(|t| t.ticks).sum()
+                };
+                let hz = timer::frequency();
+                (t / hz, (t % hz) * 1_000_000_000 / hz)
+            }
             1 | 7 => {
                 let hz = timer::frequency();
                 let t = timer::ticks();
@@ -423,7 +494,24 @@ impl Process<'_> {
         let mut header = [0u8; 56];
         self.read(addr, &mut header)?;
         let get = |p: usize| u64::from_le_bytes(header[p..p + 8].try_into().unwrap());
-        if get(0) != 0 || get(24) != 1 || get(40) != 0 {
+        if get(0) != 0 || get(24) != 1 {
+            return Err(-95);
+        }
+        if get(40) != 0 {
+            // This trial has no authority to export descriptors. In particular
+            // a fork packet must not reach the Zygote stripped of its rights.
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            if get(40) >= 20 && get(32) != 0 {
+                let mut control = [0; 16];
+                self.read(get(32), &mut control)?;
+                let len = u64::from_le_bytes(control[..8].try_into().unwrap());
+                if control[8..] == [1, 0, 0, 0, 1, 0, 0, 0]
+                    && (20..=get(40)).contains(&len)
+                    && len % 4 == 0
+                {
+                    report("V5_RIGHTS_DENIED", self.p.owner.pid, fd, (len - 16) / 4);
+                }
+            }
             return Err(-95);
         }
         let mut vec = [0u8; 16];
@@ -533,6 +621,17 @@ impl Process<'_> {
         creds.setgid(owner::USER).map_err(|_| -13i64)?;
         creds.setuid(owner::USER).map_err(|_| -13i64)?;
         let actor = self.p.owner.pid as u32;
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        let result = browser_unix::connect(|pool| {
+            pool.connect_with_credentials(
+                actor,
+                cyxia_posix::unix::Handle::from_raw(f.pos),
+                name,
+                actor,
+                &creds,
+            )
+        });
+        #[cfg(feature = "v0303-browser-start-selftest")]
         let result = self.ipc.local.connect_with_credentials(
             actor,
             cyxia_posix::unix::Handle::from_raw(f.pos),
@@ -540,9 +639,16 @@ impl Process<'_> {
             actor,
             &creds,
         );
-        let status = result.map_or_else(|e| e as u64, |_| 0);
+        #[cfg(feature = "v0303-browser-start-selftest")]
+        let result = result.map_err(|e| -(e as i64));
+        let status = result.map_or_else(i64::unsigned_abs, |_| 0);
         report("V5_X11", actor as u64, which, status);
         if status == 0 {
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            {
+                self.p.display[fd as usize] = true;
+                report("V5_XFD", actor as u64, fd, f.pos);
+            }
             Ok(0)
         } else {
             Err(-(status as i64))
@@ -551,6 +657,30 @@ impl Process<'_> {
     fn syscall(&mut self, n: u64, r: &[u64; 31]) -> Result<u64> {
         let (a, b, c, d) = (r[0], r[1], r[2], r[3]);
         match n {
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            63..=66 | 206 | 207 | 211 | 212 if self.get(a).is_ok_and(|f| f.index == STREAM) => {
+                let result = browser_unix::with(|pool| self.stream_io(pool, n, r));
+                let nonblocking = match n {
+                    206 | 207 => d & 0x40 != 0,
+                    211 | 212 => c & 0x40 != 0,
+                    _ => false,
+                };
+                let fd = self.get(a)?;
+                if result == Err(-11) && !nonblocking && fd.flags & 0x800 == 0 {
+                    let mask = if matches!(n, 64 | 66 | 206 | 211) {
+                        4
+                    } else {
+                        1
+                    };
+                    self.p.threads[self.p.current].state = State::Stream(a, fd.pos, mask);
+                }
+                if let Ok(bytes @ 1..) = result
+                    && self.p.display[a as usize]
+                {
+                    report("V5_XIO", n, a, bytes);
+                }
+                result
+            }
             20 if a & !0x80000 == 0 => {
                 let fd = self.free(3)?;
                 self.p.fd[fd] = Some(Fd {
@@ -572,6 +702,23 @@ impl Process<'_> {
                 report("V5_EVENT", self.p.owner.pid, fd as u64, a);
                 Ok(fd as u64)
             }
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            23 | 25
+                if (n == 23 || matches!(b, 0 | 1030))
+                    && self.get(a).is_ok_and(|f| shm::file(f.index)) =>
+            {
+                let first = if n == 23 { 3 } else { c.max(3) };
+                if first >= FDS as u64 {
+                    return Err(-22);
+                }
+                let new = self.free(first as usize)?;
+                let mut f = self.get(a)?;
+                f.flags = (f.flags & !0x80000) | (u64::from(n == 25 && b == 1030) << 19);
+                self.p.fd[new] = Some(f);
+                self.p.descriptions[new] = self.p.descriptions[a as usize];
+                report("V5_SHM_DUP", a, new as u64, f.index as u64);
+                Ok(new as u64)
+            }
             25 if !self.ipc.exists(a) => {
                 let f = self.get(a)?;
                 match b {
@@ -582,6 +729,12 @@ impl Process<'_> {
                         Ok(0)
                     }
                     3 => Ok(f.flags & !0x80000),
+                    #[cfg(feature = "v0303-browser-x11-selftest")]
+                    4 if f.index == STREAM && c & !0x802 == 0 => {
+                        self.p.fd[a as usize].as_mut().unwrap().flags =
+                            (f.flags & !0x800) | (c & 0x800);
+                        Ok(0)
+                    }
                     _ => Err(-22),
                 }
             }
@@ -634,6 +787,9 @@ impl Process<'_> {
                     uid: owner::USER,
                     gid: owner::USER,
                 };
+                #[cfg(feature = "v0303-browser-x11-selftest")]
+                let h = browser_unix::create(|pool| pool.socket_with_credentials(pid, peer))?;
+                #[cfg(feature = "v0303-browser-start-selftest")]
                 let h = self
                     .ipc
                     .local
@@ -647,6 +803,34 @@ impl Process<'_> {
                 Ok(fd as u64)
             }
             203 if self.p.owner.pid == owner::PID => self.connect(a, b, c),
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            199 if self.p.owner.pid == owner::PID && a == 1 && b & !0x80800 == 1 && c == 0 => {
+                let x = self.free(3)?;
+                let y = self.free(x + 1)?;
+                self.writable(d, 8)?;
+                let pid = owner::PID as u32;
+                let peer = cyxia_posix::credentials::PeerCredentials {
+                    pid,
+                    uid: owner::USER,
+                    gid: owner::USER,
+                };
+                let [left, right] =
+                    browser_unix::pair(|pool| pool.socketpair_with_credentials(pid, peer))?;
+                if let Err(e) = self.write(d, &(x as u64 | (y as u64) << 32).to_le_bytes()) {
+                    browser_unix::close(pid, left.raw())?;
+                    browser_unix::close(pid, right.raw())?;
+                    return Err(e);
+                }
+                for (fd, h) in [(x, left), (y, right)] {
+                    self.p.fd[fd] = Some(Fd {
+                        index: STREAM,
+                        pos: h.raw(),
+                        flags: (b & 0x80800) | 2,
+                    });
+                }
+                report("V5_STREAM_PAIR", pid as u64, x as u64, y as u64);
+                Ok(0)
+            }
             199 if a == 1 && b & !0x80000 == 5 && c == 0 => self.pair(d, true, b != 5),
             208 if b == 1 && c == 16 && r[4] == 4 => {
                 let mut v = [0; 4];
@@ -660,6 +844,14 @@ impl Process<'_> {
                 let mut data = [0; 4096];
                 self.read(c, &mut data)?;
                 if data[16..24] == 3u64.to_le_bytes() {
+                    #[cfg(feature = "v0303-browser-x11-selftest")]
+                    if let Some((role, seq)) =
+                        self.p.owner.reject_unenrolled(self.vm.root(), &mut data)?
+                    {
+                        report("V5_ROLE_DENIED", self.p.owner.pid, role, seq);
+                        self.write(c, &data)?;
+                        return Ok(0);
+                    }
                     let [s, cfd] = self.p.owner.child_request(self.vm.root(), &data)?;
                     self.writable(c, 4096)?;
                     let (child_vm, state, ctx) = self.child.take().ok_or(-13i64)?;
@@ -696,6 +888,20 @@ impl Process<'_> {
                 let i = self.lookup(b)?;
                 self.p.store.unlink(i)
             }
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            47 if b == 0 && self.get(a).is_ok_and(|f| shm::file(f.index)) => {
+                let f = self.get(a)?;
+                if f.flags & 3 == 0 {
+                    return Err(-9);
+                }
+                if c > i64::MAX as u64 || d == 0 || d > i64::MAX as u64 {
+                    return Err(-22);
+                }
+                // An extent is fully backed and zeroed at creation. Never truncate.
+                self.p
+                    .store
+                    .extend(f.index, self.p.store.size(f.index).max(c + d))
+            }
             46 if self.get(a).is_ok_and(|f| shm::file(f.index)) => {
                 let f = self.get(a)?;
                 if f.flags & 3 == 0 {
@@ -724,6 +930,10 @@ impl Process<'_> {
             }
             48 => {
                 let idx = self.lookup(b)?;
+                if cfg!(feature = "v0303-browser-x11-selftest") && idx == shm::DIR && c & !7 == 0 {
+                    // Private directory owned by the browser's effective uid, mode 0700.
+                    return Ok(0);
+                }
                 if c & 2 != 0 || c & 1 != 0 && idx >= ELFS {
                     Err(-13)
                 } else {
@@ -755,8 +965,14 @@ impl Process<'_> {
                     flags: c,
                 });
                 self.p.opened += 1;
+                #[cfg(feature = "v0303-browser-x11-selftest")]
+                if shm::file(i) {
+                    self.p.descriptions[fd] = self.p.opened;
+                }
                 if i >= shm::DIR {
                     report("V5_TMP", self.p.owner.pid, fd as u64, 0)
+                } else if i == CPUINFO {
+                    report("V5_CPUINFO", self.p.owner.pid, fd as u64, 0)
                 } else if i == URANDOM {
                     report("V5_RANDOM_DEVICE", self.p.owner.pid, fd as u64, 0)
                 } else {
@@ -767,6 +983,9 @@ impl Process<'_> {
             57 => {
                 let f = self.get(a)?;
                 if f.index == STREAM {
+                    #[cfg(feature = "v0303-browser-x11-selftest")]
+                    browser_unix::close(self.p.owner.pid as u32, f.pos)?;
+                    #[cfg(feature = "v0303-browser-start-selftest")]
                     self.ipc
                         .local
                         .close(
@@ -776,17 +995,23 @@ impl Process<'_> {
                         .map_err(|e| -(e as i64))?;
                 }
                 self.unwatch(a);
+                #[cfg(feature = "v0303-browser-x11-selftest")]
+                {
+                    self.p.descriptions[a as usize] = 0;
+                    self.p.display[a as usize] = false;
+                }
                 self.p.fd[a as usize] = None;
                 Ok(0)
             }
             62 => {
                 let f = self.get(a)?;
-                if f.index >= FILES {
+                if f.index >= FILES && f.index != CPUINFO {
                     return Err(-29);
                 }
                 let base = match c {
                     0 => 0,
                     1 => f.pos,
+                    2 if f.index == CPUINFO => return Err(-22),
                     2 => self.m.size(f.index),
                     _ => return Err(-22),
                 };
@@ -842,6 +1067,10 @@ impl Process<'_> {
                         && let Some(i) = self.p.store.lookup(name)
                     {
                         i
+                    } else if cfg!(feature = "v0303-browser-x11-selftest")
+                        && name == b"/proc/cpuinfo"
+                    {
+                        CPUINFO
                     } else if let Some(i) = self.p.scratch.lookup(name) {
                         i
                     } else if let Some(k) = (0..FILES).find(|&k| self.m.name(k) == name) {
@@ -1086,7 +1315,14 @@ fn prepare(
         b"--ozone-platform=x11",
         b"--disable-gpu",
         b"--no-unsandboxed-zygote",
+        // Use Chromium's built-in Linux theme. The signed closure has no Qt
+        // platform plugin. Ozone still creates real windows on X.Org.
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        b"--ui-toolkit=fallback",
+        #[cfg(feature = "v0303-browser-start-selftest")]
         b"about:blank",
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        include_bytes!("page.url"),
     ];
     let child_argv: &[&[u8]] = &[entry, b"--type=zygote"];
     let argv = if pid == owner::CHILD {
@@ -1125,6 +1361,10 @@ fn prepare(
     let owner = owner::Registration::install(vm.root(), m.manifest(), nonce, pid).ok_or(-13i64)?;
     let threads = threads::acquire(pid).ok_or(-13i64)?;
     let state = Data {
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        display: [false; FDS],
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        descriptions: [0; FDS],
         started: false,
         store: shm::Store::new(),
         watches: [None; events::LIMIT],
@@ -1158,6 +1398,7 @@ pub(super) fn launch(
     vms: &mut [Vm; 2],
     main: &paged::Plan<Region>,
     ld: &paged::Plan<Region>,
+    #[cfg(feature = "v0303-browser-x11-selftest")] pump: &mut impl FnMut(),
 ) -> Result<u64> {
     let [first, second] = vms;
     let (mut browser, mut initial) = prepare(m, first, main, ld, owner::PID)?;
@@ -1171,6 +1412,8 @@ pub(super) fn launch(
     let deadline = timer::ticks() + hz * 45;
     let mut calls = 0;
 
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    let mut next_desktop = timer::ticks();
     let mut code = Err(-110);
     for turn in 0..250000u64 {
         if m.corrupt {
@@ -1179,6 +1422,16 @@ pub(super) fn launch(
         }
         if timer::ticks() >= deadline {
             break;
+        }
+        // Run the desktop only between EL0 entries, with no socket pool borrowed.
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        if turn % 32 == 0 || idle >= 2 || timer::ticks() >= next_desktop {
+            pump();
+            next_desktop = timer::ticks() + (hz / 1000).max(1);
+            if idle >= 2 {
+                timer::idle();
+                idle = 0;
+            }
         }
         ipc.select(slot);
         let (mut proc, ctx) = if slot == 0 {
@@ -1211,6 +1464,7 @@ pub(super) fn launch(
             slot = usize::from(proc.p.owner.pid == owner::PID);
             launch_until = 0;
             idle += 1;
+            #[cfg(feature = "v0303-browser-start-selftest")]
             if idle >= 2 {
                 report("V5_STALLED", proc.tid(), calls, turn);
                 code = Err(-35);
@@ -1220,8 +1474,16 @@ pub(super) fn launch(
         }
         idle = 0;
         unsafe {
+            #[cfg(feature = "v0303-browser-start-selftest")]
             timer::arm(timer::ticks() + (hz / 500).max(1));
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            let entered = timer::ticks();
             user::enter(ctx, proc.vm.root());
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            {
+                proc.p.threads[proc.p.current].ticks += timer::ticks().saturating_sub(entered);
+            }
+            #[cfg(feature = "v0303-browser-start-selftest")]
             cpu::disable_timer();
         }
         if turn % 16384 == 16383 {
@@ -1302,7 +1564,14 @@ pub(super) fn launch(
                         report("V5_WAIT", proc.tid(), nr, ctx.pc);
                     }
                 } else if calls <= 12
-                    || (r.is_err() && r != Err(-2) && calls < 4000)
+                    || (r.is_err()
+                        && r != Err(-2)
+                        && calls
+                            < if cfg!(feature = "v0303-browser-x11-selftest") {
+                                10000
+                            } else {
+                                4000
+                            })
                     || (proc.p.started && calls <= 2600)
                 {
                     report("V5_CALL", nr, val, ctx.pc);
@@ -1331,6 +1600,13 @@ pub(super) fn launch(
             data.opened,
             second.resident as u64,
         )
+    }
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    {
+        for f in browser.fd.iter().flatten().filter(|f| f.index == STREAM) {
+            browser_unix::close(owner::PID as u32, f.pos)?;
+        }
+        pump();
     }
     ipc.finish();
     code

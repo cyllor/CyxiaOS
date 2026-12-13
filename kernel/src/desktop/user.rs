@@ -80,6 +80,8 @@ mod unix;
 #[cfg(target_arch = "aarch64")]
 use cyxia_contracts::PhysAddr;
 use threads::Thread;
+#[cfg(feature = "v0303-browser-x11-selftest")]
+pub(crate) use unix::browser_unix;
 #[cfg(target_arch = "x86_64")]
 #[path = "user/parallel.rs"]
 mod parallel;
@@ -1873,6 +1875,12 @@ impl Supervisor {
         if slot >= slots {
             return Err(Errno::Again);
         }
+        // The one-shot browser trial owns the PID/TID range starting at 258.
+        // Never alias an existing socket owner after repeated desktop launches.
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        if self.next_pid >= 258 {
+            return Err(Errno::Again);
+        }
         let pid = self.next_pid;
         let next = pid
             .checked_add(1)
@@ -2185,6 +2193,8 @@ impl Supervisor {
     }
 }
 pub fn poll(shell: &mut cyxia_shell::Shell, out: &mut impl Write) {
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    browser_unix::drain(shell.fs_mut()).expect("browser socket rights cleanup");
     #[cfg(feature = "openssh-server")]
     inet::turn();
     // CPU0 owns all process services and backing. Only owned architectural

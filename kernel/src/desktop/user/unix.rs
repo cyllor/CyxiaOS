@@ -119,6 +119,79 @@ pub(super) fn handle(raw: u64) -> Handle {
     Handle::from_raw(raw)
 }
 
+/// The diagnostic browser runs between desktop foreground turns. Finish each
+/// pool operation (including epoll observation) before dispatching either guest.
+#[cfg(feature = "v0303-browser-x11-selftest")]
+pub(crate) mod browser_unix {
+    use super::{Errno, UnixSockets, handle};
+    use cyxia_posix::ancillary::TicketBatch;
+
+    static mut DETACHED: TicketBatch = TicketBatch::new();
+
+    fn errno(e: Errno) -> i64 {
+        -(e as i64)
+    }
+
+    pub(crate) fn with<T>(f: impl FnOnce(&mut UnixSockets) -> Result<T, i64>) -> Result<T, i64> {
+        super::with(|pool| Ok(f(pool))).map_err(errno)?
+    }
+
+    pub(crate) fn inspect<T>(f: impl FnOnce(&UnixSockets) -> Result<T, i64>) -> Result<T, i64> {
+        super::inspect(|pool| Ok(f(pool))).map_err(errno)?
+    }
+
+    pub(crate) fn create<T>(
+        f: impl FnOnce(&mut UnixSockets) -> Result<T, Errno>,
+    ) -> Result<T, i64> {
+        super::admit(1, 0, 0, f).map_err(errno)
+    }
+
+    pub(crate) fn pair<T>(f: impl FnOnce(&mut UnixSockets) -> Result<T, Errno>) -> Result<T, i64> {
+        super::admit(2, 1, 0, f).map_err(errno)
+    }
+
+    pub(crate) fn connect<T>(
+        f: impl FnOnce(&mut UnixSockets) -> Result<T, Errno>,
+    ) -> Result<T, i64> {
+        // The server endpoint is reserved when queued, before accept.
+        super::admit(1, 1, 0, f).map_err(errno)
+    }
+
+    pub(crate) fn close(pid: u32, raw: u64) -> Result<(), i64> {
+        super::with(|pool| match pool.close(pid, handle(raw)) {
+            // Byte-only close refuses to proceed when *any* socket has rights.
+            // Close this generation now so the peer sees HUP. Only the desktop
+            // can release the detached tickets, never install them in the browser.
+            Err(Errno::Busy) => pool.close_with(pid, handle(raw), &mut |ticket| {
+                // SAFETY: CPU0 foreground serializes close and drain. Detached
+                // tickets stay charged to the same fixed pool until reclaimed.
+                unsafe { (&mut *core::ptr::addr_of_mut!(DETACHED)).push(ticket) }
+            }),
+            result => result,
+        })
+        .map_err(errno)
+    }
+
+    pub(in crate::user) fn drain(fs: &mut cyxia_ai_fs::FileSystem) -> Result<(), Errno> {
+        // SAFETY: the shell owns the foreground again, before the next dispatch.
+        let pending = unsafe { &mut *core::ptr::addr_of_mut!(DETACHED) };
+        if pending.as_slice().is_empty() {
+            return Ok(());
+        }
+        let tickets = core::mem::take(pending);
+        let reclaimed = super::with(|pool| {
+            super::super::objects::table().reclaim_socket_rights(
+                fs,
+                pool,
+                None,
+                tickets.as_slice(),
+                false,
+            )
+        })?;
+        super::super::objects::finish_reclaim(fs, reclaimed)
+    }
+}
+
 /// All socket effects are drained in one borrow; external effects follow it.
 fn discard(
     fs: &mut cyxia_ai_fs::FileSystem,

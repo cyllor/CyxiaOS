@@ -47,8 +47,9 @@ def parse_windows(data):
     return clients
 
 
-def windows(guest, timeout=15):
-    """Inspect through the guest X server and wait for the inspector to exit."""
+def windows(guest, timeout=15, *, wm='openbox'):
+    """Only callers expecting twm can accept its non-EWMH client list."""
+    ready = {'openbox': b'WM_READY', 'twm': b'TWM_READY'}[wm]
     start = len(guest.text)
     guest.command('posix exec x11-inspect')
     deadline = time.monotonic() + timeout
@@ -67,6 +68,9 @@ def windows(guest, timeout=15):
                     raise RuntimeError(data[-2000:].decode(errors='replace'))
                 if b'X11_INSPECT PASS' not in data:
                     raise RuntimeError('Window inspector exited without a complete result')
+                observed = re.findall(rb'(?m)^X11_INSPECT (WM_READY|TWM_READY)\r?$', data)
+                if observed != [ready]:
+                    raise RuntimeError(f'Expected a single {wm} window manager observation')
                 try:
                     return parse_windows(data)
                 except (ValueError, UnicodeDecodeError):

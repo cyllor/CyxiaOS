@@ -18,9 +18,17 @@ pub const PROFILE: ImageProfile = ImageProfile::FullOsV3;
 #[cfg(not(feature = "full-os"))]
 pub const PROFILE: ImageProfile = ImageProfile::Legacy;
 const LAYOUT: cyxia_contracts::user_layout::ImageLayout = PROFILE.layout();
-const PAGES: usize = LAYOUT.exec_pool_pages;
+// Sparse ELF segments retain the full virtual image window. Only the packed
+// physical pages (including the stack) consume a slot's backing and grant.
+const IMAGE_SLOTS: usize = LAYOUT.exec_pool_pages;
+const PAGES: usize = if cfg!(feature = "v0303-browser-x11-selftest") {
+    1024
+} else {
+    LAYOUT.exec_pool_pages
+};
 const IMAGE_TABLES: usize = LAYOUT.image_pages() / 512;
-const _: () = assert!(LAYOUT.image_pages() <= PAGES && PAGES < u16::MAX as usize);
+const _: () = assert!(LAYOUT.image_pages() <= IMAGE_SLOTS && IMAGE_SLOTS < u16::MAX as usize);
+const _: () = assert!(STACK_PAGES < PAGES && PAGES <= IMAGE_SLOTS);
 const _: () = assert!(LAYOUT.stack_pages <= 512 && LAYOUT.stack_base % 0x200000 == 0);
 const BYTES: u64 = PAGES as u64 * 4096;
 #[cfg(feature = "cosmic-session")]
@@ -30,6 +38,11 @@ mod arena;
 pub const RESERVED_BYTES: u64 = arena::BYTES;
 #[cfg(not(feature = "cosmic-session"))]
 pub const RESERVED_BYTES: u64 = BYTES * MAX_PROCESSES as u64;
+#[cfg(feature = "v0303-browser-x11-selftest")]
+const _: () = {
+    assert!(MAX_PROCESSES == 3 && cyxia_posix::usermem::PROCESS_RESERVE_PAGES == 1);
+    assert!(super::user_heap::RESERVED_BYTES == 24 << 20 && RESERVED_BYTES == 12 << 20);
+};
 // The session arena must hold at least one full per-image virtual window and
 // stays within the reviewed shared budget. The aggregate boot fit against the
 // 1 GiB machine is verified by the guest boot loop, not assumed here.
@@ -60,11 +73,16 @@ pub struct StackInput<'a> {
     pub envp: &'a [&'a [u8]],
     pub execfn: &'a [u8],
 }
+#[cfg_attr(feature = "v0303-browser-x11-selftest", repr(C))]
 pub struct ExecMemory {
     tables: [Table; IMAGE_TABLES],
     stack_table: Table,
-    slots: [u16; PAGES],
-    permissions: [u8; PAGES],
+    // The page after the aligned tables backs the process admission reserve
+    // in pinned kernel RAM. It is never mapped into a user root.
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    _process_reserve: [[u8; 4096]; cyxia_posix::usermem::PROCESS_RESERVE_PAGES],
+    slots: [u16; IMAGE_SLOTS],
+    permissions: [u8; IMAGE_SLOTS],
     base: u64,
     pages: u32,
     model: u64,
@@ -76,8 +94,10 @@ impl ExecMemory {
         Self {
             tables: [const { Table::empty() }; IMAGE_TABLES],
             stack_table: Table::empty(),
-            slots: [0; PAGES],
-            permissions: [0; PAGES],
+            #[cfg(feature = "v0303-browser-x11-selftest")]
+            _process_reserve: [[0; 4096]; cyxia_posix::usermem::PROCESS_RESERVE_PAGES],
+            slots: [0; IMAGE_SLOTS],
+            permissions: [0; IMAGE_SLOTS],
             base: 0,
             pages: 0,
             model: 0,

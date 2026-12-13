@@ -1,6 +1,8 @@
 //! Isolated, cold, dual-root AArch64 startup. This fixture has no network,
 //! production catalog, user disk or authority to admit another executable.
-use super::{BootInfo, PhysAddr, cpu, gic, mmu, phys, report, timer, user};
+use super::{BootInfo, PhysAddr, mmu, phys, report, timer, user};
+#[cfg(feature = "v0303-browser-start-selftest")]
+use super::{cpu, gic};
 use crate::machine::HIGH;
 use core::{arch::asm, ptr};
 use cyxia_posix::{
@@ -26,11 +28,18 @@ mod vm;
 const PAGE: u64 = 4096;
 const BASE: u64 = 336 << 30;
 const LOADER: u64 = 337 << 30;
+#[cfg(feature = "v0303-browser-start-selftest")]
 const PRIVATE: u64 = cyxia_platform_virt::KERNEL_POOL_END;
+#[cfg(feature = "v0303-browser-x11-selftest")]
+const PRIVATE: u64 = cyxia_platform_virt::KERNEL_POOL_END
+    + crate::user_heap::RESERVED_BYTES
+    + crate::exec_memory::RESERVED_BYTES;
+#[cfg(feature = "v0303-browser-x11-selftest")]
+const _: () = assert!(PRIVATE == 0x4640_0000 && PRIVATE < shm::START);
 const MEDIA: u64 = 0x4b00_0000;
 const ENTROPY: u64 = MEDIA - 65536;
 const END: u64 = cyxia_platform_virt::USER_RAM_END;
-const _: () = assert!(END == 0x8000_0000 && PRIVATE == 0x4400_0000);
+const _: () = assert!(END == 0x8000_0000 && cyxia_platform_virt::KERNEL_POOL_END == 0x4400_0000);
 type Result<T> = core::result::Result<T, i64>;
 
 fn stop(code: u64, a: u64, b: u64) -> ! {
@@ -74,7 +83,11 @@ fn seal_medium(info: &BootInfo) {
     }
 }
 
-pub(super) fn run(info: &BootInfo, irq: u32) -> ! {
+pub(super) fn run(
+    info: &BootInfo,
+    #[cfg(feature = "v0303-browser-start-selftest")] irq: u32,
+    #[cfg(feature = "v0303-browser-x11-selftest")] pump: &mut impl FnMut(),
+) -> ! {
     report("V5_BOOT", MEDIA, PRIVATE, END);
     seal_medium(info);
     let mut image = match media::Media::open() {
@@ -102,9 +115,17 @@ pub(super) fn run(info: &BootInfo, irq: u32) -> ! {
         loader.entry(),
         image.verified as u64,
     );
+    #[cfg(feature = "v0303-browser-start-selftest")]
     gic().enable(irq).unwrap();
     let owner = unsafe { vm::Vm::acquire() };
-    let result = process::launch(&mut image, owner, &main, &loader);
+    let result = process::launch(
+        &mut image,
+        owner,
+        &main,
+        &loader,
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        pump,
+    );
     for vm in owner {
         vm.finish()
     }

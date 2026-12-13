@@ -20,6 +20,7 @@ struct End {
     passcred: bool,
 }
 pub(super) struct Channels {
+    #[cfg(feature = "v0303-browser-start-selftest")]
     pub(super) local: cyxia_posix::unix::UnixSockets,
     pipes: Pipes,
     ends: [[Option<End>; SLOTS]; 2],
@@ -29,6 +30,7 @@ pub(super) struct Channels {
     packets: [Option<u64>; 2],
 }
 static mut LOCAL: Channels = Channels {
+    #[cfg(feature = "v0303-browser-start-selftest")]
     local: cyxia_posix::unix::UnixSockets::new(),
     pipes: Pipes::new(),
     ends: [[None; SLOTS]; 2],
@@ -103,7 +105,10 @@ impl Channels {
         if self.pipes.free() < 1 + usize::from(packet) {
             return Err(-23);
         }
-        if packet && self.packets.iter().all(Option::is_some) {
+        if packet
+            && self.packets.iter().all(Option::is_some)
+            && !cfg!(feature = "v0303-browser-x11-selftest")
+        {
             return Err(-23);
         }
         let [r, w] = self.pipes.pair(self.actor).map_err(errno)?;
@@ -132,8 +137,11 @@ impl Channels {
             };
             left.writer = Some(w2);
             right.reader = Some(r2);
-            let slot = if self.packets[0].is_none() { 0 } else { 1 };
-            self.packets[slot] = Some(if slot == 0 { w2 } else { w });
+            // Only the original two pairs are candidates for the one
+            // authenticated Zygote launch. Later packet pairs stay local.
+            if let Some(slot) = self.packets.iter().position(Option::is_none) {
+                self.packets[slot] = Some(if slot == 0 { w2 } else { w });
+            }
         }
         self.ends[self.selected][a] = Some(left);
         self.ends[self.selected][b] = Some(right);
@@ -242,6 +250,7 @@ impl Channels {
     pub(super) fn finish(&mut self) {
         for pid in [PID, CHILD] {
             self.pipes.close_owner(pid as u32);
+            #[cfg(feature = "v0303-browser-start-selftest")]
             self.local.close_owner(pid as u32);
         }
         self.ends.fill([None; SLOTS]);

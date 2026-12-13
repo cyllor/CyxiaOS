@@ -622,7 +622,9 @@ mod tests {
     fn failed_maps_and_full_global_pool_do_not_retain_or_create_files() {
         let objects = OpenDescriptions::new();
         let mut fs = FileSystem::new();
-        let mut processes: [Process<'_>; super::super::usermem::MAX_PROCESSES] =
+        // Exhaust the OFD table even when a guest profile runs fewer processes
+        // than the number of descriptor tables needed to fill it.
+        let mut processes: [Process<'_>; CAPACITY.div_ceil(OPEN_MAX)] =
             core::array::from_fn(|i| Process::new(&objects, i as u32 + 1).unwrap());
         for process in &mut processes {
             for _ in 3..OPEN_MAX {

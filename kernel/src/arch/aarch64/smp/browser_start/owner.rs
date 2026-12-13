@@ -41,6 +41,38 @@ impl Registration {
     }
     // Match the entire native_owner_protocol.h kLaunch message. There
     // is no arbitrary child executable or inherited ambient authority.
+    // A role not enrolled in this trial can be refused *before* staging.
+    // Return the protocol's definitive kRejected. An ambiguous error after
+    // taking custody must never be turned into a retryable rejection.
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    pub(super) fn reject_unenrolled(
+        &mut self,
+        root: u64,
+        buf: &mut [u8; 4096],
+    ) -> Result<Option<(u64, u64)>, i64> {
+        let word = |i: usize| u64::from_le_bytes(buf[i * 8..i * 8 + 8].try_into().unwrap());
+        let (role, kind, seq) = (word(24), word(25), word(3));
+        if role == 1 {
+            return Ok(None);
+        }
+        if self.root != root
+            || word(0) != MAGIC
+            || word(1) != 1
+            || word(2) != 3
+            || seq <= self.last
+            || buf[32..104] != self.identity
+            || word(13) | word(14) != 0
+            || word(15) > 4096 - 256
+            || buf[128..176] != [0; 48]
+            || !matches!((self.pid, role, kind), (PID, 3 | 4, 0) | (CHILD, 2, 1))
+        {
+            return Err(-13);
+        }
+        self.last = seq;
+        buf[104..112].copy_from_slice(&1u64.to_le_bytes());
+        buf[112..120].copy_from_slice(&(-13i64).to_le_bytes());
+        Ok(Some((role, seq)))
+    }
     pub(super) fn child_request(&mut self, root: u64, buf: &[u8; 4096]) -> Result<[u64; 2], i64> {
         const ARGS: &[u8] = b"/app/out/CyxiaOSArm64/content_shell\0--type=zygote\0";
         let word = |i: usize| u64::from_le_bytes(buf[i * 8..i * 8 + 8].try_into().unwrap());
