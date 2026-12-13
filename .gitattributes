@@ -44,3 +44,5 @@ docs/implementation/evidence/v0303-refactoring-r1-native-20261213/records/rt-bas
 docs/implementation/evidence/v0303-refactoring-r1-native-20261213/records/rt-default-native-fixed/budget-off/capture/serial.txt whitespace=-blank-at-eof
 docs/implementation/evidence/v0303-refactoring-r1-native-20261213/records/rt-default-native-fixed/periodic-off/capture/serial.txt whitespace=-blank-at-eof
 docs/implementation/evidence/v0303-refactoring-r1-native-20261213/records/rt-default-native-fixed/periodic-on/capture/serial.txt whitespace=-blank-at-eof
+# Preserve the original hash-bound concurrent review transcript's terminal newline.
+docs/implementation/evidence/v0303-refactoring-r1-signal-followup-20261213/reviews/concurrent-integration-host/host.log whitespace=-blank-at-eof

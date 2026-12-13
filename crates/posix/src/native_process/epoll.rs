@@ -83,7 +83,9 @@ impl<'a> Epoll<'a> {
         let handle = self.handle.ok_or(Errno::Badf)?;
         let table = descriptors.process.objects.inner.borrow();
         let entry = table.entry(handle)?;
-        if entry.inflight == 0 { return Err(Errno::Badf); }
+        if entry.inflight == 0 {
+            return Err(Errno::Badf);
+        }
         match entry.value.ok_or(Errno::Badf)?.object {
             Object::Epoll(index) => Ok(index),
             _ => Err(Errno::Badf),
@@ -99,20 +101,33 @@ impl<'a> Epoll<'a> {
     /// only the original subscription metadata, with no external backend
     /// stop obligation. Failed validation leaves the reference in custody.
     pub fn finish(&mut self, descriptors: &Descriptors<'_>) -> Result<(), Errno> {
-        if self.handle.is_none() { return Ok(()); }
+        if self.handle.is_none() {
+            return Ok(());
+        }
         self.check(descriptors)?;
         let handle = self.handle.unwrap();
-        let released = descriptors.process.objects.release_operation_without_filesystem(handle)?;
+        let released = descriptors
+            .process
+            .objects
+            .release_operation_without_filesystem(handle)?;
         self.handle = None;
-        if released.is_some() { return Err(Errno::Io); }
+        if released.is_some() {
+            return Err(Errno::Io);
+        }
         Ok(())
     }
 
-    fn sample(&self, descriptors: &Descriptors<'_>, pipes: &Pipes) -> Result<(usize, [u32; OPEN_MAX]), Errno> {
+    fn sample(
+        &self,
+        descriptors: &Descriptors<'_>,
+        pipes: &Pipes,
+    ) -> Result<(usize, [u32; OPEN_MAX]), Errno> {
         let index = self.check(descriptors)?;
-        let readiness = descriptors.process.sample_epoll(index, None::<fn() -> u64>, |source| {
-            source_state(descriptors.process.objects, pipes, source).map(|(ready, _)| ready)
-        })?;
+        let readiness = descriptors
+            .process
+            .sample_epoll(index, None::<fn() -> u64>, |source| {
+                source_state(descriptors.process.objects, pipes, source).map(|(ready, _)| ready)
+            })?;
         Ok((index, readiness))
     }
 
@@ -124,7 +139,9 @@ impl<'a> Epoll<'a> {
         now: u64,
     ) -> Result<bool, Errno> {
         let (index, readiness) = self.sample(descriptors, pipes)?;
-        Ok(descriptors.process.epoll_instance_readable(index, &readiness)?
+        Ok(descriptors
+            .process
+            .epoll_instance_readable(index, &readiness)?
             || self.deadline.is_some_and(|deadline| now >= deadline))
     }
 
@@ -136,7 +153,9 @@ impl<'a> Epoll<'a> {
         now: u64,
     ) -> Result<Option<i64>, Errno> {
         let (index, readiness) = self.sample(descriptors, pipes)?;
-        if !descriptors.process.epoll_instance_readable(index, &readiness)?
+        if !descriptors
+            .process
+            .epoll_instance_readable(index, &readiness)?
             && !self.deadline.is_some_and(|deadline| now >= deadline)
         {
             return Ok(None);

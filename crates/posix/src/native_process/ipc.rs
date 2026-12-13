@@ -170,7 +170,9 @@ impl Descriptors<'_> {
                 let result = if !pending.immediate() {
                     Err(Errno::Opnotsupp)
                 } else {
-                    pending.publish(self, pipes, memory, 0).and_then(|value| value.ok_or(Errno::Io))
+                    pending
+                        .publish(self, pipes, memory, 0)
+                        .and_then(|value| value.ok_or(Errno::Io))
                 };
                 pending.finish(self)?;
                 result

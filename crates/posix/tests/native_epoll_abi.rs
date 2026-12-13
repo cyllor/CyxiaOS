@@ -282,7 +282,7 @@ fn closed_epfd_keeps_the_accepted_wait_separate_from_the_reused_descriptor() {
         let old = fds.identity(ep).unwrap();
         fds.close(&mut pipes, ep).unwrap();
         assert_eq!(wait.ready(&fds, &pipes, 2), Ok(false));
-        assert_eq!(objects.snapshot().inflight_references,1);
+        assert_eq!(objects.snapshot().inflight_references, 1);
         let fresh = if replacement_is_epoll {
             create(&mut fds, &mut pipes, &memory, 0)
         } else {
@@ -295,7 +295,7 @@ fn closed_epfd_keeps_the_accepted_wait_separate_from_the_reused_descriptor() {
         wait.finish(&fds).unwrap();
         wait.finish(&fds).unwrap();
         assert_eq!(wait.ready(&fds, &pipes, 4), Err(Errno::Badf));
-        assert_eq!(objects.snapshot().inflight_references,0);
+        assert_eq!(objects.snapshot().inflight_references, 0);
         clean(&mut fds, &mut pipes, &objects);
     }
 }
