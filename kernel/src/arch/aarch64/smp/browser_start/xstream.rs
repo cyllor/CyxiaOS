@@ -1,4 +1,4 @@
-//! One foreground I/O attempt on the initial browser's connected X11 socket.
+//! One foreground I/O attempt on the initial browser's local stream.
 //! The caller owns scheduling and the desktop pool's observation/wake boundary.
 use super::{Process, Result, STREAM, owner};
 use cyxia_posix::{
@@ -18,7 +18,18 @@ fn word(bytes: &[u8], offset: usize) -> u64 {
 impl Process<'_> {
     fn stream_handle(&self, fd: u64) -> Result<Handle> {
         let f = self.get(fd)?;
-        if self.p.owner.pid != owner::PID || f.index != STREAM {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        let inherited = matches!(
+            self.p.owner.pid,
+            owner::GRAPHICS | owner::NETWORK | owner::RENDERER
+        ) && !self.p.display[fd as usize]
+            && ((fd == super::wstream::launch_fd(self.p.owner.pid)
+                && self.p.owner.mojo_handle() == Some(f.pos))
+                || self.broker_local(fd, f.pos)
+                || self.introduction_local(fd, f.pos));
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+        let inherited = false;
+        if (self.p.owner.pid != owner::PID && !inherited) || f.index != STREAM {
             return Err(-9);
         }
         Ok(Handle::from_raw(f.pos))
@@ -26,7 +37,7 @@ impl Process<'_> {
 
     pub(super) fn stream_poll(&self, pool: &UnixSockets, fd: u64) -> Result<u16> {
         let ready = pool
-            .poll(owner::PID as u32, self.stream_handle(fd)?)
+            .poll(self.p.owner.pid as u32, self.stream_handle(fd)?)
             .map_err(|e| -(e as i64))?;
         // poll(2) also supports the normal-data aliases POLLRDNORM/POLLWRNORM.
         Ok(((u32::from(ready.readable) * (IN | 0x40))
@@ -42,6 +53,8 @@ impl Process<'_> {
         r: &[u64; 31],
     ) -> Result<u64> {
         let handle = self.stream_handle(r[0])?;
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        let mut control = None;
         let writing = matches!(n, 64 | 66 | 206 | 211);
         let (addr, len) = (r[1], r[2]);
         let (base, count) = match n {
@@ -67,12 +80,26 @@ impl Process<'_> {
                 let mut header = [0; 56];
                 self.read(addr, &mut header)?;
                 if writing {
-                    // The display socket never transports rights or accepts a destination.
-                    if word(&header, 40) != 0 || word(&header, 8) as u32 != 0 {
+                    if word(&header, 8) as u32 != 0 {
                         return Err(-95);
                     }
                 } else {
                     self.writable(addr, header.len())?;
+                }
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                {
+                    control = self.wayland_control(
+                        pool,
+                        handle,
+                        &header,
+                        writing,
+                        r[2],
+                        self.p.display[r[0] as usize],
+                    )?;
+                }
+                #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+                if writing && word(&header, 40) != 0 {
+                    return Err(-95);
                 }
                 (word(&header, 16), word(&header, 24))
             }
@@ -111,18 +138,32 @@ impl Process<'_> {
             *vector = (ptr, take);
             used += take;
         }
-        let pid = owner::PID as u32;
+        let pid = self.p.owner.pid as u32;
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if writing && let Some(control) = control {
+            return self.wayland_send(pool, handle, control, &bytes[..used]);
+        }
         if writing {
-            return pool
+            let n = pool
                 .write(pid, handle, &bytes[..used])
-                .map(|k| k as u64)
-                .map_err(|e| -(e as i64));
+                .map_err(|e| -(e as i64))?;
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            if self.p.display[r[0] as usize] {
+                super::wstream::trace::observe(handle.raw(), true, &bytes[..n], &[]);
+            }
+            return Ok(n as u64);
         }
         // The byte-only API refuses pending ancillary tickets without taking
         // ownership. Empty and full rings propagate EAGAIN to the scheduler.
-        let got = pool
-            .read(pid, handle, &mut bytes[..used])
-            .map_err(|e| -(e as i64))?;
+        let mut read = |out: &mut [u8]| pool.read(pid, handle, out).map_err(|e| -(e as i64));
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        let got = if let Some(control) = control {
+            self.wayland_receive(pool, handle, control, addr, &mut bytes[..used])?
+        } else {
+            read(&mut bytes[..used])?
+        };
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+        let got = read(&mut bytes[..used])?;
         let mut copied = 0;
         for &(ptr, length) in &vectors[..count as usize] {
             let take = length.min(got - copied);
@@ -131,9 +172,17 @@ impl Process<'_> {
                 copied += take;
             }
         }
-        if n == 212 {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        let plain_recv = n == 212 && control.is_none();
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+        let plain_recv = n == 212;
+        if plain_recv {
             self.write(addr + 8, &[0; 4])?; // msg_namelen
             self.write(addr + 40, &[0; 12])?; // msg_controllen and msg_flags
+        }
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if self.p.display[r[0] as usize] {
+            super::wstream::trace::observe(handle.raw(), false, &bytes[..got], &[]);
         }
         Ok(got as u64)
     }

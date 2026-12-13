@@ -1,8 +1,11 @@
-//! Pinned extent RAM files for the browser. No executable mappings, remote
-//! backing or descriptor export. Unlinked extents remain charged until stop,
+//! Pinned extent RAM files for the browser. No executable mappings or remote
+//! backing. Unlinked extents remain charged until stop,
 //! so no live mapping can ever refer to a recycled object.
 use super::*;
-const DESKTOP: bool = cfg!(feature = "v0303-browser-x11-selftest");
+const DESKTOP: bool = cfg!(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+));
 const FILES: usize = if DESKTOP { 16 } else { 4 };
 const EXTENT: u64 = 2 << 20;
 pub(super) const SIZE: u64 = 8 << 20;
@@ -19,6 +22,8 @@ pub(super) struct Store {
     entries: [Entry; FILES],
     used: usize,
     charged: u64,
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    imported: bool,
 }
 pub(super) fn file(i: usize) -> bool {
     (DIR + 1..=DIR + FILES).contains(&i)
@@ -37,12 +42,59 @@ impl Store {
             }; FILES],
             used: 0,
             charged: 0,
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            imported: false,
         }
+    }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(super) fn exportable(&self, i: usize) -> bool {
+        if !file(i) || (!self.imported && i - DIR > self.used) {
+            return false;
+        }
+        let e = self.entries[i - DIR - 1];
+        e.len == 0
+            && e.bytes != 0
+            && e.bytes <= EXTENT
+            && e.offset % PAGE == 0
+            && e.offset
+                .checked_add(e.bytes)
+                .is_some_and(|n| n <= if self.imported { SIZE } else { self.charged })
+    }
+    /// Retain only approved, already charged byte ranges. The browser owns
+    /// each page for the lifetime of the session. Child aliases have no path
+    /// or allocator; None denotes an independently checked native memfd.
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(super) fn import_from(&mut self, parent: &Store, files: [Option<usize>; 2]) -> Result<()> {
+        if self.imported || self.used != 0 || self.charged != 0 {
+            return Err(-13);
+        }
+        for (j, &entry) in files.iter().enumerate() {
+            if let Some(i) = entry
+                && (!parent.exportable(i) || files[..j].contains(&entry))
+            {
+                return Err(-13);
+            }
+        }
+        self.imported = true;
+        for i in files.into_iter().flatten() {
+            let slot = i - DIR - 1;
+            self.entries[slot].bytes = parent.entries[slot].bytes;
+            self.entries[slot].offset = parent.entries[slot].offset;
+        }
+        Ok(())
+    }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(super) fn granted(&self, i: usize) -> bool {
+        self.imported && self.exportable(i)
     }
     pub(super) fn size(&self, i: usize) -> u64 {
         self.entries[i - DIR - 1].bytes
     }
     pub(super) fn lookup(&self, name: &[u8]) -> Option<usize> {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if self.imported {
+            return None;
+        }
         if name == b"/dev/shm" {
             return Some(DIR);
         }
@@ -55,6 +107,10 @@ impl Store {
             .map(|n| DIR + 1 + n)
     }
     pub(super) fn open(&mut self, name: &[u8], flags: u64) -> Result<usize> {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if self.imported {
+            return Err(-13);
+        }
         if let Some(i) = self.lookup(name) {
             if flags & 192 == 192 {
                 return Err(-17);
@@ -90,6 +146,10 @@ impl Store {
         Ok(i)
     }
     pub(super) fn unlink(&mut self, i: usize) -> Result<u64> {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if self.imported {
+            return Err(-13);
+        }
         if !file(i) {
             return Err(-13);
         }
@@ -97,6 +157,10 @@ impl Store {
         Ok(0)
     }
     pub(super) fn extend(&mut self, i: usize, length: u64) -> Result<u64> {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if self.imported {
+            return Err(-13);
+        }
         if length > EXTENT {
             return Err(-28);
         }

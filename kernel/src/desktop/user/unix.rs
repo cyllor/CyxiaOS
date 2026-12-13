@@ -121,7 +121,10 @@ pub(super) fn handle(raw: u64) -> Handle {
 
 /// The diagnostic browser runs between desktop foreground turns. Finish each
 /// pool operation (including epoll observation) before dispatching either guest.
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 pub(crate) mod browser_unix {
     use super::{Errno, UnixSockets, handle};
     use cyxia_posix::ancillary::TicketBatch;
@@ -157,19 +160,174 @@ pub(crate) mod browser_unix {
         super::admit(1, 1, 0, f).map_err(errno)
     }
 
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    use core::{
+        mem::MaybeUninit,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    type Files = cyxia_posix::Process<'static>;
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    static TAKEN: [AtomicBool; 5] = [const { AtomicBool::new(false) }; 5];
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    static mut FILES: [MaybeUninit<Files>; 5] = [const { MaybeUninit::uninit() }; 5];
+
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(crate) fn ofds(
+        pid: u32,
+        uid: u32,
+    ) -> Result<&'static mut cyxia_posix::Process<'static>, i64> {
+        acquire(0, pid, uid)
+    }
+
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(crate) fn exec_ofds(index: usize, pid: u32, uid: u32) -> Result<&'static mut Files, i64> {
+        if !(1..TAKEN.len()).contains(&index) {
+            return Err(-13);
+        }
+        acquire(index, pid, uid)
+    }
+
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    fn acquire(index: usize, pid: u32, uid: u32) -> Result<&'static mut Files, i64> {
+        if pid == 0 || uid == 0 || TAKEN[index].swap(true, Ordering::AcqRel) {
+            return Err(-13);
+        }
+        // SAFETY: CPU0 acquires a distinct slot before exposing its reference.
+        // A child slot can be reused only after return_exec consumes that
+        // reference. No mutable borrow of the entire array is ever formed.
+        let process = unsafe {
+            (&mut *core::ptr::addr_of_mut!(FILES[index])).write(cyxia_posix::Process::empty(
+                super::super::objects::table(),
+                pid,
+            ))
+        };
+        process.enable_linux_credentials();
+        process.credentials_mut().setgid(uid).map_err(errno)?;
+        process.credentials_mut().setuid(uid).map_err(errno)?;
+        Ok(process)
+    }
+
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(crate) fn return_exec(files: &'static mut Files) -> Result<(), i64> {
+        if (0..files.fd_limit()).any(|i| files.backend_owner(i as i32).is_ok()) {
+            return Err(-16);
+        }
+        let slots = core::ptr::addr_of_mut!(FILES).cast::<Files>();
+        let i = (1..TAKEN.len())
+            .find(|&i| core::ptr::eq(files, slots.wrapping_add(i)))
+            .ok_or(-13i64)?;
+        TAKEN[i].store(false, Ordering::Release);
+        Ok(())
+    }
+
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(crate) enum Transfer {
+        Memfds,
+        Broker(u64),
+        Introduction(u64),
+        Canvas(u32),
+    }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(crate) fn send_browser_rights(
+        pool: &mut UnixSockets,
+        process: &cyxia_posix::Process<'_>,
+        owner: u32,
+        stream: super::Handle,
+        bytes: &[u8],
+        fds: &[i32],
+        kind: Transfer,
+    ) -> Result<usize, i64> {
+        for (index, &fd) in fds.iter().enumerate() {
+            let backend = process.backend_owner(fd).map_err(errno)?;
+            let valid = match kind {
+                Transfer::Introduction(raw) => {
+                    backend == owner
+                        && fds.len() == 2
+                        && if index == 0 {
+                            process.socket(fd).map_err(errno)? == Some(raw)
+                        } else {
+                            process.memfd(fd).map_err(errno)?.is_some()
+                        }
+                }
+                Transfer::Broker(raw) => {
+                    backend == owner
+                        && fds.len() == 1
+                        && process.socket(fd).map_err(errno)? == Some(raw)
+                }
+                Transfer::Memfds => backend == owner && process.memfd(fd).map_err(errno)?.is_some(),
+                Transfer::Canvas(gpu) => {
+                    backend == gpu
+                        && fds.len() == 1
+                        && process.canvas_channel(fd, stream.raw()).is_ok()
+                        && process.memfd(fd).map_err(errno)?.is_some()
+                }
+            };
+            if !valid {
+                return Err(-13);
+            }
+        }
+        // The caller already holds the foreground pool borrow; do not reenter with().
+        let n = super::send_rights(
+            process,
+            bytes,
+            fds,
+            |ticket| pool.write_message(owner, stream, bytes, Some(ticket)),
+            |ticket| {
+                process.cancel_browser_rights(ticket)?;
+                super::receipt_release(fds.len(), true);
+                Ok(())
+            },
+        )
+        .map_err(errno)?;
+        if matches!(kind, Transfer::Canvas(_)) {
+            process
+                .commit_canvas(fds[0], stream.raw())
+                .expect("preflighted display target");
+        }
+        Ok(n)
+    }
+
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(crate) fn receive_browser_rights(
+        process: &mut cyxia_posix::Process<'_>,
+        ticket: cyxia_posix::ancillary::Ticket,
+        peer: u32,
+        limit: usize,
+        cloexec: bool,
+        route: cyxia_posix::ancillary::BrowserRights,
+    ) -> Result<cyxia_posix::ancillary::Received, i64> {
+        match process.receive_browser_rights(ticket, peer, limit, cloexec, route) {
+            Ok(received) => {
+                super::receipt_release(received.original_count, false);
+                Ok(received)
+            }
+            Err(error) => {
+                // Mixed batches may hold filesystem objects. Only the desktop
+                // can safely release them on the next foreground turn.
+                detach(ticket);
+                Err(errno(error))
+            }
+        }
+    }
+
+    fn detach(ticket: cyxia_posix::ancillary::Ticket) {
+        // SAFETY: CPU0 foreground serializes receive, close and drain. Detached
+        // tickets stay charged to the same fixed pool until reclaimed.
+        unsafe { (&mut *core::ptr::addr_of_mut!(DETACHED)).push(ticket) }
+    }
+
     pub(crate) fn close(pid: u32, raw: u64) -> Result<(), i64> {
-        super::with(|pool| match pool.close(pid, handle(raw)) {
+        super::with(|pool| close_in(pool, pid, raw)).map_err(errno)
+    }
+    pub(crate) fn close_in(pool: &mut UnixSockets, pid: u32, raw: u64) -> Result<(), Errno> {
+        match pool.close(pid, handle(raw)) {
             // Byte-only close refuses to proceed when *any* socket has rights.
             // Close this generation now so the peer sees HUP. Only the desktop
             // can release the detached tickets, never install them in the browser.
-            Err(Errno::Busy) => pool.close_with(pid, handle(raw), &mut |ticket| {
-                // SAFETY: CPU0 foreground serializes close and drain. Detached
-                // tickets stay charged to the same fixed pool until reclaimed.
-                unsafe { (&mut *core::ptr::addr_of_mut!(DETACHED)).push(ticket) }
-            }),
+            Err(Errno::Busy) => pool.close_with(pid, handle(raw), &mut detach),
             result => result,
-        })
-        .map_err(errno)
+        }
     }
 
     pub(in crate::user) fn drain(fs: &mut cyxia_ai_fs::FileSystem) -> Result<(), Errno> {
@@ -261,6 +419,22 @@ pub(super) fn write_rights(
     bytes: &[u8],
     fds: &[i32],
 ) -> Result<usize, Errno> {
+    send_rights(
+        process,
+        bytes,
+        fds,
+        |ticket| with(|s| s.write_message(owner, handle(raw), bytes, Some(ticket))),
+        |ticket| discard(fs, ticket, true),
+    )
+}
+
+fn send_rights(
+    process: &cyxia_posix::Process<'_>,
+    bytes: &[u8],
+    fds: &[i32],
+    send: impl FnOnce(cyxia_posix::ancillary::Ticket) -> Result<usize, Errno>,
+    cancel: impl FnOnce(cyxia_posix::ancillary::Ticket) -> Result<(), Errno>,
+) -> Result<usize, Errno> {
     use super::ai::{self, Domain};
     use cyxia_ai_runtime::accounting::Attempt;
     let mut attempts = [Attempt::default(); 2];
@@ -288,7 +462,7 @@ pub(super) fn write_rights(
         let ticket = process.stage_rights(fds)?;
         ai::record(domains[0], |c| c.grant(1));
         ai::record(domains[1], |c| c.grant(fds.len() as u64));
-        let result = with(|s| s.write_message(owner, handle(raw), bytes, Some(ticket)));
+        let result = send(ticket);
         if result.is_ok() {
             // All validation/allocation was completed while staging. CPU0
             // cannot interleave a close or another ticket transition here.
@@ -296,7 +470,7 @@ pub(super) fn write_rights(
                 .commit_rights(ticket)
                 .expect("owned staged rights");
         } else {
-            discard(fs, ticket, true)?;
+            cancel(ticket)?;
         }
         result
     })();

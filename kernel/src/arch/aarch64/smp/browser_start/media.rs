@@ -4,6 +4,14 @@ use super::*;
 use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "wayland_medium.rs"]
+mod profile;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+pub(super) use profile::{ELFS, FILES, PAGES};
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+use profile::{PAYLOAD, ROOT};
+#[cfg(not(feature = "v0303-browser-wayland-selftest"))]
 const ROOT: [u8; 32] = [
     0x1c, 0xf2, 0xd6, 0x02, 0x55, 0xe8, 0xba, 0x12, 0x71, 0x37, 0x40, 0x07, 0x29, 0xcc, 0x3e, 0xe1,
     0x72, 0x47, 0xe8, 0xd0, 0x18, 0x36, 0x08, 0x7f, 0x56, 0xc8, 0x0c, 0xbb, 0x37, 0x63, 0x97, 0xff,
@@ -12,9 +20,13 @@ const PUBLIC: [u8; 32] = [
     0xd7, 0x5a, 0x98, 0x01, 0x82, 0xb1, 0x0a, 0xb7, 0xd5, 0x4b, 0xfe, 0xd3, 0xc9, 0x64, 0x07, 0x3a,
     0x0e, 0xe1, 0x72, 0xf3, 0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68, 0xf7, 0x07, 0x51, 0x1a,
 ];
+#[cfg(not(feature = "v0303-browser-wayland-selftest"))]
 pub(super) const FILES: usize = 5334;
+#[cfg(not(feature = "v0303-browser-wayland-selftest"))]
 pub(super) const ELFS: usize = 95;
+#[cfg(not(feature = "v0303-browser-wayland-selftest"))]
 pub(super) const PAGES: usize = 213224;
+#[cfg(not(feature = "v0303-browser-wayland-selftest"))]
 const PAYLOAD: usize = 8196096;
 const HASHES: usize = 4096 + FILES * 256;
 const LEN: usize = PAYLOAD + PAGES * 4096;

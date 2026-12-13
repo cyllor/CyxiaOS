@@ -91,5 +91,10 @@ fn browser_desktop_keeps_three_arenas_and_a_backed_admission_reserve() {
     assert_eq!(MAX_PROCESSES, 3);
     assert_eq!(MAPPED_PAGES, 8);
     assert_eq!(POOL_PAGES - 3 * MAPPED_PAGES, 3);
-    assert_eq!(crate::vm::PAGE_COUNT * crate::vm::PAGE_SIZE, 8 << 20);
+    let mib = if cfg!(feature = "browser-wayland-session") {
+        48
+    } else {
+        8
+    };
+    assert_eq!(crate::vm::PAGE_COUNT * crate::vm::PAGE_SIZE, mib << 20);
 }

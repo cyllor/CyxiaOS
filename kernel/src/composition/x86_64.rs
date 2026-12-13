@@ -34,3 +34,6 @@ mod user_heap;
 #[path = "../platform/pc/virtio_platform.rs"]
 mod virtio_platform;
 pub(crate) use machine::{HIGH, halt, hex, log, try_log};
+
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+compile_error!("the browser Wayland trial requires the AArch64 CPU0 guest layout");

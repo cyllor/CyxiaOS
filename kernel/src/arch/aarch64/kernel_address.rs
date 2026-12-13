@@ -72,7 +72,11 @@ pub(crate) fn ram_pa(va: u64, len: u64) -> Option<u64> {
     None
 }
 
-#[cfg(any(feature = "smp-selftest", feature = "v0303-browser-x11-selftest"))]
+#[cfg(any(
+    feature = "smp-selftest",
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 pub(crate) fn direct_leaf(pa: u64) -> *mut u64 {
     unsafe extern "C" {
         static ram_l3: u8;

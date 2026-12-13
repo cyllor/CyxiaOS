@@ -80,7 +80,10 @@ mod unix;
 #[cfg(target_arch = "aarch64")]
 use cyxia_contracts::PhysAddr;
 use threads::Thread;
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 pub(crate) use unix::browser_unix;
 #[cfg(target_arch = "x86_64")]
 #[path = "user/parallel.rs"]
@@ -1462,6 +1465,7 @@ impl Supervisor {
             cyxia_ai_fs::Path::ROOT,
             "/dev/null",
         )?)?;
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         let uses_session_runtime = matches!(
             image_name,
             "cosmic-comp"
@@ -1485,6 +1489,9 @@ impl Supervisor {
                 | "dbus-send"
                 | "dbus-probe"
         );
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        crate::wayland_session::validate(fs)?;
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         if uses_session_runtime {
             cyxia_posix::runtime_directory::validate(fs)?;
         }
@@ -1496,6 +1503,15 @@ impl Supervisor {
         let slot = self.launch("idle", true)?;
         let runner = &mut self.runners[slot];
         let owner = runner.lease.ok_or(Errno::Io)?.0;
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        {
+            runner.process.enable_linux_credentials();
+            if let Err(error) = crate::wayland_session::configure(runner.process.credentials_mut())
+            {
+                self.kill_runner(slot, fs);
+                return Err(error);
+            }
+        }
         let normal_argv: &[&[u8]] = &[path.as_bytes()];
         let openssh_probe_argv: &[&[u8]] = &[
             path.as_bytes(),
@@ -1547,6 +1563,7 @@ impl Supervisor {
             b"--norc",
             b"/tests/bash/run.sh",
         ];
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         let bash_smoke_environment: &[&[u8]] = &[
             b"PATH=",
             b"LC_ALL=C",
@@ -1557,6 +1574,7 @@ impl Supervisor {
             b"TMPDIR=/bwork/tmp",
             b"CYX_BASH=/bin/bash",
         ];
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         let legacy_environment: &[&[u8]] = &[
             b"PATH=/bin",
             b"LANG=C",
@@ -1568,6 +1586,7 @@ impl Supervisor {
             b"GTK_USE_PORTAL=0",
             b"GTK_IM_MODULE=simple",
         ];
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         let session_environment: &[&[u8]] = &[
             b"PATH=/bin",
             b"LANG=en_US.UTF-8",
@@ -1604,6 +1623,7 @@ impl Supervisor {
         let filesystem_verify_argv: &[&[u8]] = &[path.as_bytes(), b"verify"];
         // The direct desktop shell entry targets the existing first compositor.
         // Session-launched children instead inherit its actual SetEnv handoff.
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         let settings_environment: &[&[u8]] = &[
             b"PATH=/bin",
             b"LANG=en_US.UTF-8",
@@ -1791,6 +1811,9 @@ impl Supervisor {
                 } else {
                     normal_argv
                 },
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                envp: crate::wayland_session::environment(image_name),
+                #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
                 envp: if name == "bash-smoke" {
                     bash_smoke_environment
                 } else if matches!(
@@ -1877,7 +1900,10 @@ impl Supervisor {
         }
         // The one-shot browser trial owns the PID/TID range starting at 258.
         // Never alias an existing socket owner after repeated desktop launches.
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         if self.next_pid >= 258 {
             return Err(Errno::Again);
         }
@@ -2193,7 +2219,10 @@ impl Supervisor {
     }
 }
 pub fn poll(shell: &mut cyxia_shell::Shell, out: &mut impl Write) {
-    #[cfg(feature = "v0303-browser-x11-selftest")]
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
     browser_unix::drain(shell.fs_mut()).expect("browser socket rights cleanup");
     #[cfg(feature = "openssh-server")]
     inet::turn();

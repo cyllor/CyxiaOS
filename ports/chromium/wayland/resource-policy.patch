@@ -1,0 +1,212 @@
+diff --git a/cyxia/runtime_owner.h b/cyxia/runtime_owner.h
+--- a/cyxia/runtime_owner.h
++++ b/cyxia/runtime_owner.h
+@@ -25,7 +25,7 @@
+ };
+ 
+ enum class ProcessRole { kBrowser, kZygote, kRenderer, kNetwork, kGraphics };
+-enum class EntryKind { kInitial, kZygoteChild };
++enum class EntryKind { kInitial, kZygoteChild, kResourcePolicy };
+ enum class LaunchKind { kExec, kZygoteFork };
+ enum class Status { kOk, kUnavailable, kDenied, kCapacity, kInvalid, kUnknown };
+ enum class DescriptorKind {
+diff --git a/cyxia/runtime_bridge.cc b/cyxia/runtime_bridge.cc
+--- a/cyxia/runtime_bridge.cc
++++ b/cyxia/runtime_bridge.cc
+@@ -194,8 +194,12 @@
+   const Status parsed = ParseProcessRole(arguments, &role);
+   if (parsed != Status::kOk)
+     return parsed;
+-  if (kind != EntryKind::kInitial && kind != EntryKind::kZygoteChild)
++  if (kind != EntryKind::kInitial && kind != EntryKind::kZygoteChild &&
++      kind != EntryKind::kResourcePolicy)
+     return Status::kInvalid;
++  if (kind == EntryKind::kResourcePolicy && role != ProcessRole::kGraphics &&
++      role != ProcessRole::kNetwork)
++    return Status::kDenied;
+   if (kind == EntryKind::kZygoteChild && role != ProcessRole::kRenderer)
+     return Status::kDenied;
+   const RuntimeIdentity expected = ExpectedRuntimeIdentity();
+diff --git a/sandbox/policy/linux/sandbox_linux.cc b/sandbox/policy/linux/sandbox_linux.cc
+--- a/sandbox/policy/linux/sandbox_linux.cc
++++ b/sandbox/policy/linux/sandbox_linux.cc
+@@ -128,7 +128,7 @@
+   return base::ScopedFD(ret_proc_fd);
+ }
+ 
+-bool UpdateProcessTypeAndEnableSandbox(
++[[maybe_unused]] bool UpdateProcessTypeAndEnableSandbox(
+     SandboxLinux::Options options,
+     const syscall_broker::BrokerSandboxConfig& policy) {
+   base::CommandLine::StringVector exec =
+@@ -579,6 +579,28 @@
+     const syscall_broker::BrokerCommandSet& allowed_command_set,
+     std::vector<syscall_broker::BrokerFilePermission> permissions,
+     const Options& options) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  // The offline Wayland profile exposes an immutable package, not Linux
++  // device nodes or arbitrary network context directories. The registered
++  // kernel owner mediates paths from exec onward. This hook must validate
++  // that exact role and policy before the caller loads resources.
++  const auto& args = base::CommandLine::ForCurrentProcess()->argv();
++  cyxia::ProcessRole role{};
++  CHECK(cyxia::ParseProcessRole(args, &role) == cyxia::Status::kOk);
++  using namespace syscall_broker;
++  const auto gpu = MakeBrokerCommandSet(
++      {COMMAND_ACCESS, COMMAND_OPEN, COMMAND_STAT});
++  const auto network = MakeBrokerCommandSet(
++      {COMMAND_ACCESS, COMMAND_MKDIR, COMMAND_OPEN, COMMAND_READLINK,
++       COMMAND_RENAME, COMMAND_RMDIR, COMMAND_STAT, COMMAND_UNLINK,
++       COMMAND_INOTIFY_ADD_WATCH});
++  CHECK((role == cyxia::ProcessRole::kGraphics && allowed_command_set == gpu) ||
++        (role == cyxia::ProcessRole::kNetwork && allowed_command_set == network));
++  CHECK(!permissions.empty());
++  // A Linux grant can never extend the native, read-only file namespace.
++  CHECK(cyxia::EnterContentProcess(args, cyxia::EntryKind::kResourcePolicy) ==
++        cyxia::Status::kOk);
++#else
+   // Use EACCES as the policy's default error number to remain consistent with
+   // other LSMs like AppArmor and Landlock. Some userspace code, such as
+   // glibc's |dlopen|, expect to see EACCES rather than EPERM. See
+@@ -594,6 +616,7 @@
+   // call broker_sandboxer_callback.
+   CHECK(broker_process_->Fork(
+       base::BindOnce(&UpdateProcessTypeAndEnableSandbox, options)));
++#endif
+ }
+ 
+ bool SandboxLinux::ShouldBrokerHandleSyscall(int sysno) const {
+diff --git a/sandbox/linux/services/namespace_sandbox.h b/sandbox/linux/services/namespace_sandbox.h
+--- a/sandbox/linux/services/namespace_sandbox.h
++++ b/sandbox/linux/services/namespace_sandbox.h
+@@ -47,6 +47,10 @@
+     // Fail if any of the namespace types are not supported. Defaults to false.
+     bool fail_on_unsupported_ns_type;
+   };
++
++  // Only in the isolated CyxiaOS Wayland source overlay. The native
++  // single-threaded fork returns without running libc fork handlers.
++  static void RefreshGlibcTidAfterNativeFork();
+ 
+   NamespaceSandbox() = delete;
+   NamespaceSandbox(const NamespaceSandbox&) = delete;
+diff --git a/sandbox/linux/services/namespace_sandbox.cc b/sandbox/linux/services/namespace_sandbox.cc
+--- a/sandbox/linux/services/namespace_sandbox.cc
++++ b/sandbox/linux/services/namespace_sandbox.cc
+@@ -138,6 +138,13 @@
+ 
+ }  // namespace
+ 
++// static
++void NamespaceSandbox::RefreshGlibcTidAfterNativeFork() {
++#if defined(LIBC_GLIBC)
++  MaybeUpdateGlibcTidCache();
++#endif
++}
++
+ NamespaceSandbox::Options::Options()
+     : ns_types(CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET),
+       fail_on_unsupported_ns_type(false) {}
+diff --git a/content/zygote/zygote_linux.cc b/content/zygote/zygote_linux.cc
+--- a/content/zygote/zygote_linux.cc
++++ b/content/zygote/zygote_linux.cc
+@@ -5,6 +5,7 @@
+ #include "content/zygote/zygote_linux.h"
+ 
+ #if defined(CYXIAOS_BROWSER_NATIVE)
++#include "base/threading/platform_thread_internal_posix.h"
+ #include "cyxia/runtime_bridge.h"
+ #endif
+ 
+@@ -454,6 +455,11 @@
+     if (native_launch.status != cyxia::Status::kOk)
+       return -1;
+     pid = static_cast<base::ProcessId>(native_launch.process_id);
++    if (pid == 0) {
++      // Same cache transition as the POSIX clone + namespace child.
++      base::internal::InvalidateTidCache();
++      sandbox::NamespaceSandbox::RefreshGlibcTidAfterNativeFork();
++    }
+ #else
+     if (sandbox_flags_ & sandbox::policy::SandboxLinux::kPIDNS &&
+         sandbox_flags_ & sandbox::policy::SandboxLinux::kUserNS) {
+diff --git a/mojo/public/cpp/bindings/direct_receiver.cc b/mojo/public/cpp/bindings/direct_receiver.cc
+--- a/mojo/public/cpp/bindings/direct_receiver.cc
++++ b/mojo/public/cpp/bindings/direct_receiver.cc
+@@ -361,13 +361,10 @@
+ namespace mojo {
+ 
+ bool IsDirectReceiverSupported() {
+-#if BUILDFLAG(IS_APPLE) && !BUILDFLAG(MOJO_USE_APPLE_CHANNEL)
+-  // Connecting a node hands over ipcz' node link memory as a Mach handle, but
+-  // ChannelPosix can only carry file descriptors. Affects tvOS only.
++  // CyxiaOS Wayland registers one ipcz node per child. A thread-local
++  // node cannot inherit the broker. Route the widget through the normal
++  // Mojo Receiver bound to the renderer compositor task runner.
+   return false;
+-#else
+-  return true;
+-#endif
+ }
+ 
+ bool IsAsyncIOSupported() {
+diff --git a/cyxia/native_owner.cc b/cyxia/native_owner.cc
+--- a/cyxia/native_owner.cc
++++ b/cyxia/native_owner.cc
+@@ -3,6 +3,7 @@
+ #include "cyxia/native_owner_protocol.h"
+ #include <atomic>
+ #include <limits>
++#include <sched.h>
+ 
+ #if defined(CYXIAOS_OWNER_TEST_TRANSPORT) && defined(CYXIAOS_BROWSER_NATIVE)
+ #error "test transport must never enter a native target build"
+@@ -36,15 +37,14 @@
+ }
+ 
+ std::atomic<std::uint64_t> sequence{0};
++std::atomic_flag submitting = ATOMIC_FLAG_INIT;
+ bool Initialize(Message& message, Operation operation) noexcept {
+-  auto current = sequence.load(std::memory_order_relaxed);
+-  do {
+-    if (current == std::numeric_limits<std::uint64_t>::max()) return false;
+-  } while (!sequence.compare_exchange_weak(current, current + 1,
+-                                          std::memory_order_relaxed));
++  // Reject exhausted sequences early. Call checks again under the guard.
++  if (sequence.load(std::memory_order_relaxed) ==
++      std::numeric_limits<std::uint64_t>::max()) return false;
+   message = {};
+   message[0] = kMagic; message[1] = kVersion;
+-  message[2] = static_cast<std::uint64_t>(operation); message[3] = current + 1;
++  message[2] = static_cast<std::uint64_t>(operation);
+   return true;
+ }
+ 
+@@ -103,8 +103,26 @@
+ 
+ Completion Call(Message& message, const OwnerSession* expected = nullptr,
+                 bool child_return = false) noexcept {
+-  const auto key = message[3], operation = message[2];
++  // A query and a GC worker may be preempted between allocating their
++  // sequence numbers and issuing ioctl. Serialize only submission. Pack
++  // arguments before the guard and check responses after releasing it.
++  // The single-threaded zygote and its child each return through Invoke
++  // with a private copy of the flag, then clear their own copy.
++  const auto operation = message[2];
++  while (submitting.test_and_set(std::memory_order_acquire)) {
++    sched_yield();
++  }
++  const auto current = sequence.load(std::memory_order_relaxed);
++  if (current == std::numeric_limits<std::uint64_t>::max()) {
++    submitting.clear(std::memory_order_release);
++    message[14] = static_cast<std::uint64_t>(-28);
++    return Completion::kRejected;
++  }
++  const auto key = current + 1;
++  sequence.store(key, std::memory_order_relaxed);
++  message[3] = key;
+   const auto status = Invoke(message);
++  submitting.clear(std::memory_order_release);
+   // These errors prove the endpoint was never selected. Other transport
+   // failures may follow acceptance (e.g. failed reply copy) and retain custody.
+   if (status == -38 || status == -25 || status == -9) {

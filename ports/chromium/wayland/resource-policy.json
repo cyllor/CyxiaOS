@@ -1,0 +1,74 @@
+{
+  "patch": {
+    "bytes": 9077,
+    "sha256": "814de758cbc9c09142eaf5db66175c74081d6c1e93f83cd04fdc6bd9a07d3c54"
+  },
+  "post": {
+    "content/zygote/zygote_linux.cc": {
+      "bytes": 25872,
+      "sha256": "65b5d3fa286601aec8d41822faa74aa12ae275ea74650937df54422e17873bef"
+    },
+    "cyxia/native_owner.cc": {
+      "bytes": 15005,
+      "sha256": "ab0de9e27a62b09de21603f4af3f2e40982be79b88fa28dfb842b9ced1d13c5b"
+    },
+    "cyxia/runtime_bridge.cc": {
+      "bytes": 11277,
+      "sha256": "cd0e7c8e602688a115347c0a254c30c6871df7dbd2cd25b840bcccd0c50639b6"
+    },
+    "cyxia/runtime_owner.h": {
+      "bytes": 5650,
+      "sha256": "668416f3e911d6fc5ab5e59a4aeec3be4914f19d681cecd799ffa3453c1b74ce"
+    },
+    "mojo/public/cpp/bindings/direct_receiver.cc": {
+      "bytes": 14280,
+      "sha256": "c775957dbc3db1c70f7d5dba4b66bf8fc45d575e2dce9093bf69cb3c3de9818f"
+    },
+    "sandbox/linux/services/namespace_sandbox.cc": {
+      "bytes": 9327,
+      "sha256": "89aac5cd311d656ede56cca1249be41f480b72f89520f10938ed43cd5401f0ad"
+    },
+    "sandbox/linux/services/namespace_sandbox.h": {
+      "bytes": 5549,
+      "sha256": "23c73842170c000d0e6e76292a8d724d5d58e4f7a7c0f787c7c1287cbcdb5f83"
+    },
+    "sandbox/policy/linux/sandbox_linux.cc": {
+      "bytes": 26066,
+      "sha256": "5c16b4cbe661ac1b8defb3fa6a5ef26b56eef764b0a95d3685cd1bb437d7515e"
+    }
+  },
+  "pre": {
+    "content/zygote/zygote_linux.cc": {
+      "bytes": 25607,
+      "sha256": "5da017a2e98ad619559b0470288eba13f398e2a3ce582238c900778bf9c7a4f9"
+    },
+    "cyxia/native_owner.cc": {
+      "bytes": 14219,
+      "sha256": "1ec1e89cfa408a3697f77142872956e1d7a4762df0ea02739f11330a5042f3b9"
+    },
+    "cyxia/runtime_bridge.cc": {
+      "bytes": 11090,
+      "sha256": "089edd9fccf19b6b1fbd5846a18d5e59eb66afd5f5a92a38eca3983594a871f1"
+    },
+    "cyxia/runtime_owner.h": {
+      "bytes": 5633,
+      "sha256": "b49c50fddeb77f5ed53ae2da17f915b6399c848c823ab80d6d6f9e4199e22446"
+    },
+    "mojo/public/cpp/bindings/direct_receiver.cc": {
+      "bytes": 14310,
+      "sha256": "dd6ffb6dccfa12804f861ff0c9c424f110652daeee1d4b7c89eda451f25dd161"
+    },
+    "sandbox/linux/services/namespace_sandbox.cc": {
+      "bytes": 9195,
+      "sha256": "ae3ecf1e474c970cfbe5413b1ec3aa99895f3dcced7c1ae774955c307218cd8c"
+    },
+    "sandbox/linux/services/namespace_sandbox.h": {
+      "bytes": 5361,
+      "sha256": "2460c51216621ad94f0ba62f7d928c28a1dd23c43abde9ecb7b67f1f493eb4c8"
+    },
+    "sandbox/policy/linux/sandbox_linux.cc": {
+      "bytes": 24819,
+      "sha256": "abb0c317fc0efa20defd9cd7e5c45af44d8064df07ba7b4c44fe869d8f620047"
+    }
+  }
+}

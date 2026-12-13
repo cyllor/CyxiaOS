@@ -1,6 +1,7 @@
 """V5 isolated Chromium startup trial. Fixed package, public test authority only."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import mmap
@@ -33,15 +34,29 @@ MAGIC = b"CYXSTART"
 ROOT = "1cf2d60255e8ba127137400729cc3ee17247e8d01836087f56c80cbb376397ff"
 
 
+@dataclass(frozen=True)
+class Binding:
+    """EL1 and host independently pin all dimensions and the signed header."""
+    root: str
+    closure: str
+    shell: str
+    files: int
+    elfs: int
+    base: int
+
+
+LEGACY = Binding(ROOT, CLOSURE, SHELL, 5334, 95, BASE)
+
+
 def aligned(size):
     return (size + PAGE - 1) & -PAGE
 
 
-def layout(count, size):
-    require(0 < count <= 6000 and 0 < size <= CAPACITY, "invalid dimensions")
+def layout(count, size, capacity=CAPACITY):
+    require(0 < count <= 6000 and 0 < size <= capacity, "invalid dimensions")
     pages = aligned(size) // PAGE
     offset = aligned(PAGE + count * ROW.size + pages * 32)
-    require(offset + aligned(size) <= CAPACITY, "guest volume too large")
+    require(offset + aligned(size) <= capacity, "guest volume too large")
     return offset, pages, offset + aligned(size)
 
 
@@ -53,13 +68,17 @@ def encode_name(path):
 
 
 def pack(package, extents, checker, output):
-    checked = segmented.verify(extents, package, CLOSURE, checker=checker)
-    require(not checked["errors"] and checked["staged_objects"] == 95, "loader plan failed")
+    return _pack(package, extents, checker, output, LEGACY)
+
+
+def _pack(package, extents, checker, output, binding, *, propose=False):
+    checked = segmented.verify(extents, package, binding.closure, checker=checker)
+    require(not checked["errors"] and checked["staged_objects"] == binding.elfs, "loader plan failed")
     graph = json.loads((package / "closure.json").read_bytes())
-    require(graph["entrypoints"] == [ENTRY] and graph["objects"][ENTRY]["sha256"] == SHELL, "entry")
+    require(graph["entrypoints"] == [ENTRY] and graph["objects"][ENTRY]["sha256"] == binding.shell, "entry")
     names = [ENTRY, LD] + sorted(graph["objects"].keys() - {ENTRY, LD}) + sorted(graph["assets"])
     objects = graph["objects"] | graph["assets"]
-    require(len(names) == len(objects) == 5334, "truncated closure")
+    require(len(names) == len(objects) == binding.files, "truncated closure")
     rows = []
     cursor = 0
     for name in names:
@@ -69,7 +88,7 @@ def pack(package, extents, checker, output):
             cursor = aligned(cursor)
         rows.append((name, cursor, item["bytes"], is_elf, bytes.fromhex(item["sha256"])))
         cursor += item["bytes"]
-    offset, pages, total = layout(len(rows), cursor)
+    offset, pages, total = layout(len(rows), cursor, 0x80000000 - binding.base)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         candidate = Path(tmp) / "media"
         with candidate.open("x+b") as stream:
@@ -97,24 +116,31 @@ def pack(package, extents, checker, output):
                     begin = offset + n * PAGE
                     dst[hashes+n*32:hashes+(n+1)*32] = sha256(dst[begin:begin+PAGE]).digest()
                 body = HEAD.pack(MAGIC, 5, len(rows), len(graph["objects"]), pages, offset, cursor,
-                                 bytes.fromhex(CLOSURE), sha256(dst[PAGE:offset]).digest())
+                                 bytes.fromhex(binding.closure), sha256(dst[PAGE:offset]).digest())
                 dst[:192] = body + sign_scratch_fixture(Path(tmp), body)
                 dst.flush()
-        result = verify(candidate)
+        if propose:
+            # The caller receives an unadmitted candidate. No authority file
+            # in the repository or running kernel is updated from this value.
+            from dataclasses import replace
+            require(not binding.root and binding.base > BASE, "invalid profile proposal")
+            with candidate.open("rb") as raw:
+                binding = replace(binding, root=sha256(raw.read(PAGE)).hexdigest())
+        result = verify(candidate, binding)
         os.link(candidate, output)
         return result
 
 
-def verify(path):
+def verify(path, binding=LEGACY):
     with path.open("rb") as stream:
-        require(PAGE <= path.stat().st_size <= CAPACITY, "invalid size")
+        require(PAGE <= path.stat().st_size <= 0x80000000 - binding.base, "invalid size")
         with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as img:
             magic, rev, count, elfs, pages, start, size, closure, digest = HEAD.unpack_from(img)
-            require((magic, rev, count, elfs, closure.hex()) == (MAGIC, 5, 5334, 95, CLOSURE), "identity")
-            require((start, pages, len(img)) == layout(count, size), "bounds")
+            require((magic, rev, count, elfs, closure.hex()) == (MAGIC, 5, binding.files, binding.elfs, binding.closure), "identity")
+            require((start, pages, len(img)) == layout(count, size, 0x80000000 - binding.base), "bounds")
             signature(PUBLIC, img[:128], img[128:192])
             root = sha256(img[:PAGE]).hexdigest()
-            require(root == ROOT, "unbound test media")
+            require(root == binding.root, "unbound test media")
             require(sha256(img[PAGE:start]).digest() == digest, "directory digest")
             hashes = PAGE + count * ROW.size
             for n in range(pages):
@@ -131,7 +157,7 @@ def verify(path):
                 require((aligned(pos) if kind else pos) == a and a + length <= size, "range")
                 require(sha256(memoryview(img)[start+a:start+a+length]).digest() == h, "file digest")
                 if i == 0:
-                    require(h.hex() == SHELL, "entry digest")
+                    require(h.hex() == binding.shell, "entry digest")
                 pos = a + length
                 seen.add(name)
             require(pos == size, "trailing payload")

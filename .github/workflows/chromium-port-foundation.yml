@@ -91,6 +91,14 @@ on:
       - 'kernel/src/arch/aarch64/smp/browser_start.rs'
       - 'kernel/src/arch/aarch64/smp/browser_start/**'
       - 'tests/host/chromium_x11_streams.rs.in'
+      - 'tests/host/chromium_wayland*'
+      - 'tools/build_cosmic_comp_aarch64.py'
+      - 'tools/check_cosmic_comp_aarch64.py'
+      - 'ports/cosmic/native-comp-aarch64/**'
+      - 'kernel/src/desktop/wayland_session.rs'
+      - 'crates/posix/src/unix.rs'
+      - 'crates/posix/src/unix/introduction.rs'
+      - 'crates/posix/src/shared_memory.rs'
       - 'user/ported/x11_inspect.c'
       - 'user/ported/x11_probe.c'
       - 'kernel/src/arch/aarch64/panic_stop.rs'
@@ -220,6 +228,14 @@ on:
       - 'kernel/src/arch/aarch64/smp/browser_start.rs'
       - 'kernel/src/arch/aarch64/smp/browser_start/**'
       - 'tests/host/chromium_x11_streams.rs.in'
+      - 'tests/host/chromium_wayland*'
+      - 'tools/build_cosmic_comp_aarch64.py'
+      - 'tools/check_cosmic_comp_aarch64.py'
+      - 'ports/cosmic/native-comp-aarch64/**'
+      - 'kernel/src/desktop/wayland_session.rs'
+      - 'crates/posix/src/unix.rs'
+      - 'crates/posix/src/unix/introduction.rs'
+      - 'crates/posix/src/shared_memory.rs'
       - 'user/ported/x11_inspect.c'
       - 'user/ported/x11_probe.c'
       - 'kernel/src/arch/aarch64/panic_stop.rs'
@@ -376,6 +392,15 @@ jobs:
             tests.host.test_chromium_x11 tests.host.test_chromium_x11_session \
             tests.host.test_chromium_x11_session_check \
             2>&1 | tee artifacts/chromium-ci/chromium-x11-host.log
+      - name: Check COSMIC and Chromium Wayland session contracts on the host
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" python3 -B -m unittest -v \
+            tests.host.test_chromium_wayland_build \
+            tests.host.test_chromium_wayland_policy tests.host.test_chromium_wayland_desktop \
+            tests.host.test_chromium_wayland_roles tests.host.test_chromium_wayland_streams \
+            tests.host.test_chromium_wayland_session \
+            2>&1 | tee artifacts/chromium-ci/chromium-wayland-host.log
       - name: Run Linux process feature security regressions
         run: |
           set -euo pipefail

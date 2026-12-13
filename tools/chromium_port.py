@@ -837,12 +837,18 @@ def main(argv=None):
     parser.add_argument("--native-runtime", action="store_true", help="Select the explicit native JIT/launcher source adapters")
     parser.add_argument("--gn", default="gn")
     parser.add_argument("--ninja", default="ninja")
+    parser.add_argument("--wayland", action="store_true", help="Build content_shell with native Ozone Wayland")
+    parser.add_argument("--prepared-lock", type=Path, help="Original source lock before a kernel evidence refresh")
     parser.add_argument("--out-dir")
     parser.add_argument("--sandbox-profile", help="Explicit source configuration; defaults to the locked upstream layout")
     args = parser.parse_args(argv)
     try:
         require(args.command == "build-content-shell" or not (args.mac_host or args.generate_only),
                 "--mac-host and --generate-only are only valid for build-content-shell")
+        require(args.command == "build-content-shell" or not (args.wayland or args.prepared_lock),
+                "--wayland and --prepared-lock are only valid for build-content-shell")
+        if args.out_dir is None and args.wayland:
+            args.out_dir = "out/CyxiaOSWaylandArm64"
         if args.out_dir is None:
             args.out_dir = "out/CyxiaOSMacArm64" if args.mac_host else "out/CyxiaOSArm64"
         if args.elf_map or args.process_class:
@@ -880,7 +886,8 @@ def main(argv=None):
                 output=args.output, gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
                 sandbox_profile=args.sandbox_profile, prepare_only=args.prepare_only,
                 resume=args.resume, jobs=args.jobs, host_inputs=args.host_inputs, shell_inputs=args.shell_inputs,
-                mac_host=args.mac_host, generate_only=args.generate_only)
+                mac_host=args.mac_host, generate_only=args.generate_only, wayland=args.wayland,
+                prepared_lock=args.prepared_lock)
         else:
             report = build_plan(contract, chromium_src=args.chromium_src, sysroot=args.sysroot,
                                 gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,

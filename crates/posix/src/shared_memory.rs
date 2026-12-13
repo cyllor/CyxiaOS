@@ -5,7 +5,12 @@ use crate::Errno;
 
 pub const PAGE_SIZE: usize = 4096;
 pub const PAGES: usize = 4096;
-pub const OBJECTS: usize = if cfg!(feature = "cosmic-notifications-applet-v1") {
+// Keep the same page budget. A compositor and four browser clients
+// retain more concurrent memfds than the single-client desktop profile.
+pub const OBJECTS: usize = if cfg!(any(
+    feature = "cosmic-notifications-applet-v1",
+    feature = "browser-wayland-session"
+)) {
     48
 } else if cfg!(feature = "cosmic-applets-v1") {
     32

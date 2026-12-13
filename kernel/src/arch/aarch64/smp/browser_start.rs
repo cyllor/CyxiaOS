@@ -1,4 +1,5 @@
-//! Isolated, cold, dual-root AArch64 startup. This fixture has no network,
+//! Cold AArch64 startup. The Wayland profile admits five distinct roots.
+//! This fixture has no network,
 //! production catalog, user disk or authority to admit another executable.
 use super::{BootInfo, PhysAddr, mmu, phys, report, timer, user};
 #[cfg(feature = "v0303-browser-start-selftest")]
@@ -30,12 +31,30 @@ const BASE: u64 = 336 << 30;
 const LOADER: u64 = 337 << 30;
 #[cfg(feature = "v0303-browser-start-selftest")]
 const PRIVATE: u64 = cyxia_platform_virt::KERNEL_POOL_END;
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 const PRIVATE: u64 = cyxia_platform_virt::KERNEL_POOL_END
     + crate::user_heap::RESERVED_BYTES
-    + crate::exec_memory::RESERVED_BYTES;
+    + crate::exec_memory::RESERVED_BYTES
+    + DISPLAY_BYTES;
 #[cfg(feature = "v0303-browser-x11-selftest")]
-const _: () = assert!(PRIVATE == 0x4640_0000 && PRIVATE < shm::START);
+const DISPLAY_BYTES: u64 = 0;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+const DISPLAY_BYTES: u64 = crate::shared_memory::RESERVED_BYTES;
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
+const _: () = assert!(PRIVATE < shm::START);
+#[cfg(feature = "v0303-browser-x11-selftest")]
+const _: () = assert!(PRIVATE == 0x4640_0000);
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+const _: () = assert!(PRIVATE == 0x5200_0000);
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+const MEDIA: u64 = 0x5880_0000;
+#[cfg(not(feature = "v0303-browser-wayland-selftest"))]
 const MEDIA: u64 = 0x4b00_0000;
 const ENTROPY: u64 = MEDIA - 65536;
 const END: u64 = cyxia_platform_virt::USER_RAM_END;
@@ -86,7 +105,11 @@ fn seal_medium(info: &BootInfo) {
 pub(super) fn run(
     info: &BootInfo,
     #[cfg(feature = "v0303-browser-start-selftest")] irq: u32,
-    #[cfg(feature = "v0303-browser-x11-selftest")] pump: &mut impl FnMut(),
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
+    pump: &mut impl FnMut() -> bool,
 ) -> ! {
     report("V5_BOOT", MEDIA, PRIVATE, END);
     seal_medium(info);
@@ -123,7 +146,10 @@ pub(super) fn run(
         owner,
         &main,
         &loader,
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         pump,
     );
     for vm in owner {

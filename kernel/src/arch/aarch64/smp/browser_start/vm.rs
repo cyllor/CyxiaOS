@@ -1,13 +1,39 @@
-//! Two non-migrating EL0 roots on a single CPU. While this owner is edited, user::enter
+//! Non-migrating EL0 roots on a single CPU. While this owner is edited, user::enter
 //! has switched back to the empty root and drained its dynamic ASID. Other
 //! CPUs never receive this root. Table and frame pools are private to the run.
 use super::media::{ELFS, FILES, Media};
 use super::*;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "display_mapping.rs"]
+mod display_mapping;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "native_memory.rs"]
+mod native_memory;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "publication.rs"]
+mod publication;
 const TABLES: usize = 768;
 const AREAS: usize = 1536;
 const PA: u64 = 0x0000_ffff_ffff_f000;
-const FRAMES: usize = ((shm::START - PRIVATE) / PAGE / 2) as usize;
-const POOL_BYTES: u64 = FRAMES as u64 * PAGE;
+const ROOTS: usize = owner::ACTORS.len();
+const TOTAL: usize = ((shm::START - PRIVATE) / PAGE) as usize;
+#[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+const LIMITS: [usize; ROOTS] = [TOTAL / 2; ROOTS];
+// Disjoint physical reservations in ACTORS order. Nothing in the socket or
+// page-fault path may borrow another role's pages or compositor storage.
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+const LIMITS: [usize; ROOTS] = [7168, 3456, 4096, 3072, TOTAL - 17792];
+const FRAMES: usize = LIMITS[0];
+const _: () = {
+    let mut i = 0;
+    let mut reserved = 0;
+    while i < ROOTS {
+        assert!(LIMITS[i] > 0 && LIMITS[i] <= FRAMES && LIMITS[i] <= u16::MAX as usize);
+        reserved += LIMITS[i];
+        i += 1;
+    }
+    assert!(reserved <= TOTAL);
+};
 pub(super) const LOW: u64 = 338 << 30;
 pub(super) const HIGH_MAP: u64 = 344 << 30;
 pub(super) const HEAP: u64 = 345 << 30;
@@ -21,7 +47,7 @@ pub(super) const ANON: usize = usize::MAX;
 #[repr(C, align(4096))]
 #[derive(Clone, Copy)]
 struct Table([u64; 512]);
-static mut TABLES_RAM: [[Table; TABLES]; 2] = [[Table([0; 512]); TABLES]; 2];
+static mut TABLES_RAM: [[Table; TABLES]; ROOTS] = [[Table([0; 512]); TABLES]; ROOTS];
 
 #[derive(Clone, Copy)]
 pub(super) struct Area {
@@ -35,6 +61,8 @@ pub(super) struct Area {
     exec: bool,
     pub(super) readonly: bool,
     pub(super) file_map: bool,
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    native: publication::Kind,
 }
 impl Area {
     pub(super) fn new(lo: u64, hi: u64, prot: u64, file: usize, offset: u64, end: u64) -> Self {
@@ -49,6 +77,8 @@ impl Area {
             exec: prot & 4 != 0,
             readonly: false,
             file_map: false,
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            native: publication::Kind::Ordinary,
         }
     }
     pub(super) fn anon(lo: u64, hi: u64, prot: u64) -> Self {
@@ -63,6 +93,10 @@ pub(super) fn down(v: u64) -> u64 {
 }
 
 pub(super) struct Vm {
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pins: [Option<display_mapping::Pin>; display_mapping::MAX],
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    publication: publication::Publication,
     index: usize,
     view: [Area; AREAS],
     count: usize,
@@ -75,8 +109,12 @@ pub(super) struct Vm {
     pub(super) faults: usize,
     pub(super) resident: usize,
 }
-static mut OWNERS: [Vm; 2] = [const {
+static mut OWNERS: [Vm; ROOTS] = [const {
     Vm {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        pins: [None; display_mapping::MAX],
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        publication: publication::Publication::empty(),
         index: 0,
         view: [Area {
             lo: 0,
@@ -89,6 +127,8 @@ static mut OWNERS: [Vm; 2] = [const {
             exec: false,
             readonly: false,
             file_map: false,
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            native: publication::Kind::Ordinary,
         }; AREAS],
         count: 0,
         tables: 1,
@@ -100,16 +140,37 @@ static mut OWNERS: [Vm; 2] = [const {
         faults: 0,
         resident: 0,
     }
-}; 2];
+}; ROOTS];
 impl Vm {
     // SAFETY: called exactly once by CPU0, with the secondary gates closed.
-    pub(super) unsafe fn acquire() -> &'static mut [Self; 2] {
-        let pair = unsafe { &mut *ptr::addr_of_mut!(OWNERS) };
-        pair[1].index = 1;
-        pair
+    pub(super) unsafe fn acquire() -> &'static mut [Self; ROOTS] {
+        let roots = unsafe { &mut *ptr::addr_of_mut!(OWNERS) };
+        for (i, root) in roots.iter_mut().enumerate() {
+            root.index = i;
+        }
+        roots
+    }
+    fn display_frame(&self, pa: u64) -> bool {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if matches!(
+            owner::ACTORS[self.index],
+            owner::PID | owner::GRAPHICS | owner::NETWORK | owner::RENDERER
+        ) && (PRIVATE - DISPLAY_BYTES..PRIVATE).contains(&pa)
+        {
+            return true;
+        }
+        let _ = pa;
+        false
     }
     fn pool(&self) -> u64 {
-        PRIVATE + self.index as u64 * POOL_BYTES
+        PRIVATE + LIMITS[..self.index].iter().sum::<usize>() as u64 * PAGE
+    }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(super) fn available_private(&self) -> u64 {
+        (LIMITS[self.index] - self.private) as u64 * PAGE
+    }
+    fn pool_end(&self) -> u64 {
+        self.pool() + LIMITS[self.index] as u64 * PAGE
     }
     fn tables(&self) -> *mut Table {
         ptr::addr_of_mut!(TABLES_RAM)
@@ -154,7 +215,14 @@ impl Vm {
             self.free -= 1;
             self.recycled[self.free] as usize
         } else {
-            if self.next == FRAMES {
+            if self.next == LIMITS[self.index] {
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                report(
+                    "V5_PRIVATE_FULL",
+                    owner::ACTORS[self.index],
+                    self.private as u64,
+                    self.resident as u64,
+                );
                 return Err(-12);
             }
             self.next += 1;
@@ -239,12 +307,16 @@ impl Vm {
                 unsafe { slot.write_volatile(descriptor(pa, p)) }
             } else {
                 self.resident -= 1;
-                if (self.pool()..self.pool() + POOL_BYTES).contains(&pa) {
+                if (self.pool()..self.pool_end()).contains(&pa) {
                     self.recycled[self.free] = ((pa - self.pool()) / PAGE) as u16;
                     self.free += 1;
                     self.private -= 1;
                 } else {
-                    assert!((shm::START..ENTROPY).contains(&pa) || (MEDIA..END).contains(&pa))
+                    assert!(
+                        (shm::START..ENTROPY).contains(&pa)
+                            || (MEDIA..END).contains(&pa)
+                            || self.display_frame(pa)
+                    )
                 }
             }
         }
@@ -255,6 +327,10 @@ impl Vm {
             return Err(-22);
         }
         let hi = lo.checked_add(up(length)?).ok_or(-22i64)?;
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if self.overlaps_native(lo, hi) {
+            return Err(-13);
+        }
         let mut cursor = lo;
         while cursor < hi {
             cursor = self.view[self.slot(cursor).ok_or(-12i64)?].hi;
@@ -274,6 +350,13 @@ impl Vm {
     // All requested changes are checked before the first mutation. EL0 is
     // quiescent, and the old translation cannot be observed between turns.
     pub(super) fn change(&mut self, lo: u64, hi: u64, protection: Option<u64>) -> Result<()> {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if self.overlaps_native(lo, hi) {
+            return Err(-13);
+        }
+        self.change_range(lo, hi, protection)
+    }
+    fn change_range(&mut self, lo: u64, hi: u64, protection: Option<u64>) -> Result<()> {
         if lo >= hi
             || hi > POOL_END
             || (lo < 32 << 30 && protection.is_some())
@@ -312,6 +395,10 @@ impl Vm {
             out += 1;
         }
         self.count = out;
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if protection.is_none() {
+            self.unpin_unused()?;
+        }
         Ok(())
     }
     pub(super) fn install(&mut self, file: usize, plan: &paged::Plan<Region>) -> Result<()> {
@@ -330,7 +417,10 @@ impl Vm {
                 down(seg.file_offset),
                 seg.file_offset + seg.file_bytes,
             );
-            area.readonly = cfg!(feature = "v0303-browser-x11-selftest") && !rights.write;
+            area.readonly = cfg!(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            )) && !rights.write;
             self.insert(area)?;
         }
         Ok(())
@@ -343,6 +433,14 @@ impl Vm {
         }
         let slot = self.pte(va, true)?.unwrap();
         let old = unsafe { slot.read_volatile() };
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if a.native == publication::Kind::Managed
+            && ((self.writer().is_none()
+                && (old == 0 || (access == 4 && !self.publication.overlaps(va, va + PAGE))))
+                || access == 4 && self.writer().is_some())
+        {
+            return Err(-13);
+        }
         if old != 0 {
             return Ok(old & PA);
         }
@@ -351,8 +449,32 @@ impl Vm {
             return Err(-14);
         }
         let n = a.end.saturating_sub(ft).min(PAGE) as usize;
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if let Some(pin) = display_mapping::index(a.file) {
+            let pa = self.display_page(pin, ft, n)?;
+            unsafe { slot.write_volatile(descriptor(pa, a.prot)) }
+            self.faults += 1;
+            self.resident += 1;
+            return Ok(pa);
+        }
         if shm::file(a.file) {
-            if self.index != 0 || a.exec || n == 0 || ft >= shm::SIZE || a.end > shm::SIZE {
+            // A non-browser RAM VMA can only originate from a read-only
+            // Store::import_from grant validated at mmap. Zygote is a courier.
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            let granted = matches!(
+                owner::ACTORS[self.index],
+                owner::GRAPHICS | owner::NETWORK | owner::RENDERER
+            ) && a.file_map
+                && a.readonly
+                && a.prot & 6 == 0;
+            #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+            let granted = false;
+            if (self.index != 0 && !granted)
+                || a.exec
+                || n == 0
+                || ft >= shm::SIZE
+                || a.end > shm::SIZE
+            {
                 return Err(-13);
             }
             let pa = shm::START + ft;
@@ -383,8 +505,10 @@ impl Vm {
                 asm!("dsb ish", "ic ialluis", "dsb ish", "isb", options(nostack));
             }
             pa
-        } else if cfg!(feature = "v0303-browser-x11-selftest")
-            && a.readonly
+        } else if cfg!(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        )) && a.readonly
             && a.file < FILES
             && n == PAGE as usize
             && a.prot & 2 == 0
@@ -423,8 +547,9 @@ impl Vm {
     pub(super) fn write(&mut self, m: &mut Media, mut va: u64, mut src: &[u8]) -> Result<()> {
         while !src.is_empty() {
             let pa = self.page(m, va, 2)?;
-            if !(self.pool()..self.pool() + POOL_BYTES).contains(&pa)
+            if !(self.pool()..self.pool_end()).contains(&pa)
                 && !(self.index == 0 && (shm::START..ENTROPY).contains(&pa))
+                && !self.display_frame(pa)
             {
                 return Err(-13);
             }
@@ -438,19 +563,92 @@ impl Vm {
         }
         Ok(())
     }
+    // Both roots are quiescent on CPU0. Immutable image pages are verified
+    // again on demand. A writable leaf is copied even when mprotect currently
+    // hides it. An untrusted mapping never becomes executable by this path.
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(super) fn fork_into(&mut self, child: &mut Self) -> Result<()> {
+        if self.writer().is_some()
+            || self.view[..self.count]
+                .iter()
+                .any(|a| a.native != publication::Kind::Ordinary)
+        {
+            return Err(-13);
+        }
+        if owner::ACTORS[self.index] != owner::CHILD
+            || owner::ACTORS[child.index] != owner::RENDERER
+            || child.count != 0
+            || child.next != 0
+            || child.tables != 1
+            || self.pins.iter().any(Option::is_some)
+            || self.view[..self.count].iter().any(|a| {
+                a.file != ANON && a.file >= FILES || a.exec && (!a.readonly || a.file >= ELFS)
+            })
+        {
+            return Err(-13);
+        }
+        child.view[..self.count].copy_from_slice(&self.view[..self.count]);
+        child.count = self.count;
+        for i in 0..self.count {
+            let area = self.view[i];
+            let mut va = area.lo;
+            while va < area.hi {
+                let Some(pte) = self.pte(va, false)? else {
+                    va = ((va >> 21) + 1) << 21;
+                    continue;
+                };
+                let pa = unsafe { pte.read_volatile() } & PA;
+                if (self.pool()..self.pool_end()).contains(&pa) {
+                    if area.exec || area.prot & 4 != 0 {
+                        return Err(-13);
+                    }
+                    let fresh = child.alloc()?;
+                    let target = child.pte(va, true)?.ok_or(-12i64)?;
+                    unsafe {
+                        ptr::copy_nonoverlapping(
+                            (HIGH + pa) as *const u8,
+                            (HIGH + fresh) as *mut u8,
+                            PAGE as usize,
+                        );
+                        target.write_volatile(descriptor(fresh, area.prot));
+                    }
+                    child.resident += 1;
+                } else if pa != 0 && (!(MEDIA..END).contains(&pa) || !area.readonly) {
+                    return Err(-13);
+                }
+                va += PAGE;
+            }
+        }
+        report(
+            "V5_FORK_COPY",
+            self.root(),
+            child.root(),
+            child.resident as u64,
+        );
+        Ok(())
+    }
     pub(super) fn finish(&mut self) {
+        if self.count == 0 && self.next == 0 && self.tables == 1 {
+            return;
+        }
         report(
             "V5_PAGES",
             self.faults as u64,
             self.peak as u64,
             self.tables as u64,
         );
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        self.restore_linear_map();
         // No other root shares these tables. End the entire bounded trial,
         // including any partial installation, before returning backing.
         unsafe { ptr::write_bytes(self.tables(), 0, self.tables) }
         barrier();
         unsafe { ptr::write_bytes((HIGH + self.pool()) as *mut u8, 0, self.next * 4096) }
         self.count = 0;
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if let Err(e) = self.unpin_unused() {
+            stop(7, self.index as u64, e.unsigned_abs());
+        }
         self.resident = 0;
         self.private = 0;
         report("V5_RETIRED", self.next as u64, self.free as u64, 0);

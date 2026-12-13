@@ -45,18 +45,33 @@ impl cyxia_ai_runtime::DeviceIo for Devices {
     }
 }
 // Use the desktop's foreground owner and its IRQ path. No nested EL0 entry.
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 #[path = "../arch/aarch64/smp/browser_start.rs"]
 mod browser_start;
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 use cyxia_arch_aarch64::{mmu, timer, user};
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 use cyxia_contracts::BootInfo;
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 fn phys(va: u64) -> u64 {
     crate::machine::kernel_address::ram_pa(va, 1).expect("pinned browser table")
 }
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 fn report(label: &str, a: u64, b: u64, c: u64) {
     let mut out = Output {
         bytes: [0; 96],
@@ -102,18 +117,30 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
         out.flush();
         cyxia_arch_aarch64::timer::idle();
     }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    {
+        crate::wayland_session::prepare(shell.fs_mut()).expect("private guest Wayland directory");
+        super::log(b"SESSION_RUNTIME_READY path=/run/user/1000 mode=0700 uid=1000\n");
+    }
     shell.banner(&mut out).unwrap();
     out.flush();
     let mut turn = || {
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         let mut launch = false;
         #[cfg(feature = "graphics")]
         super::graphics::poll();
         // Bounded drain; timer interrupts continue to preempt command handling.
         for _ in 0..64 {
             match uart.try_read() {
-                // The harness sends Ctrl-] once, after X.Org and the WM are up.
-                #[cfg(feature = "v0303-browser-x11-selftest")]
+                // Ctrl-] launches after display readiness. The Wayland harness
+                // sends it again after observing the page to request teardown.
+                #[cfg(any(
+                    feature = "v0303-browser-x11-selftest",
+                    feature = "v0303-browser-wayland-selftest"
+                ))]
                 Ok(Some(0x1d)) => launch = true,
                 Ok(Some(byte)) => shell.input(byte, &mut out).unwrap(),
                 Ok(None) => break,
@@ -143,19 +170,26 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
         super::interrupts::TEST_PROGRESS
             .foreground
             .fetch_add(1, Ordering::Relaxed);
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         {
             launch
         }
     };
     loop {
-        #[cfg(not(feature = "v0303-browser-x11-selftest"))]
+        #[cfg(not(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        )))]
         turn();
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         if turn() {
-            browser_start::run(info, &mut || {
-                turn();
-            })
+            browser_start::run(info, &mut turn)
         }
         cyxia_arch_aarch64::timer::idle();
     }

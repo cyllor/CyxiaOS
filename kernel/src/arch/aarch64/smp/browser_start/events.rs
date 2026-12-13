@@ -1,4 +1,4 @@
-//! A bounded, level-triggered event loop. No edge/one-shot emulation,
+//! A bounded level-triggered loop with explicit one-shot rearming. No edge,
 //! nested epolls, or third-party fds. Close removes all watches on that fd.
 use super::*;
 use cyxia_posix::epoll::{ERR, HUP, IN, OUT};
@@ -10,6 +10,7 @@ pub(super) struct Watch {
     fd: u64,
     mask: u32,
     token: u64,
+    armed: bool,
 }
 impl Process<'_> {
     pub(super) fn readiness(&self, fd: u64) -> Result<u16> {
@@ -20,7 +21,10 @@ impl Process<'_> {
         match f.index {
             EVENT => Ok(u16::from(f.pos > 0) | u16::from(f.pos < u64::MAX - 1) * 4),
             EPOLL => Err(-95),
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             STREAM => browser_unix::inspect(|pool| self.stream_poll(pool, fd)),
             _ => Ok(0x145),
         }
@@ -38,7 +42,10 @@ impl Process<'_> {
         }
         if !self.ipc.exists(fd)
             && self.get(fd)?.index != EVENT
-            && !(cfg!(feature = "v0303-browser-x11-selftest") && self.get(fd)?.index == STREAM)
+            && !(cfg!(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            )) && self.get(fd)?.index == STREAM)
         {
             return Err(-1);
         }
@@ -68,13 +75,19 @@ impl Process<'_> {
         let mask = u32::from_le_bytes(data[..4].try_into().unwrap());
         let token = u64::from_le_bytes(data[8..].try_into().unwrap());
         let allowed = IN | OUT | ERR | HUP;
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         let allowed = if self.get(fd).is_ok_and(|f| f.index == STREAM) {
             allowed | cyxia_posix::epoll::RDHUP
         } else {
             allowed
         };
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        let allowed = allowed | cyxia_posix::epoll::ONESHOT;
         if mask & !allowed != 0 {
+            report("V5_WATCH_DENIED", ep, fd, mask as u64);
             return Err(-95);
         }
         self.p.watches[idx] = Some(Watch {
@@ -82,6 +95,7 @@ impl Process<'_> {
             fd,
             mask,
             token,
+            armed: true,
         });
         report("V5_WATCH", ep, fd, mask as u64);
         Ok(0)
@@ -92,20 +106,33 @@ impl Process<'_> {
         }
         let mut data = [0u8; 16 * LIMIT];
         let mut n = 0;
-        for w in self.p.watches.iter().flatten().filter(|w| w.owner == ep) {
+        let mut disarm = 0u32;
+        for (index, watch) in self.p.watches.iter().enumerate() {
+            let Some(w) = watch.filter(|w| w.owner == ep && w.armed) else {
+                continue;
+            };
             let events = u32::from(self.readiness(w.fd)?) & (w.mask | ERR | HUP);
             if events == 0 {
                 continue;
             }
             data[n..n + 4].copy_from_slice(&events.to_le_bytes());
             data[n + 8..n + 16].copy_from_slice(&w.token.to_le_bytes());
+            if w.mask & cyxia_posix::epoll::ONESHOT != 0 {
+                disarm |= 1 << index;
+            }
             n += 16;
             if n as u64 == max * 16 {
                 break;
             }
         }
         if n > 0 {
-            self.write(addr, &data[..n])?
+            // A failed copy must leave the watch ready for the caller's retry.
+            self.write(addr, &data[..n])?;
+            while disarm != 0 {
+                let i = disarm.trailing_zeros() as usize;
+                self.p.watches[i].as_mut().unwrap().armed = false;
+                disarm &= disarm - 1;
+            }
         }
         Ok((n / 16) as u64)
     }

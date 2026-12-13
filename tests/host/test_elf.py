@@ -104,6 +104,12 @@ class BootProfileTests(unittest.TestCase):
  def test_native_prototype_profile(self):
   self.assertEqual(boot_profile(self.image(ram=1024,heap=2048)),
                    dict(version=1,ram_mib=1024,heap_pages=2048))
+ def test_wayland_desktop_profile_and_mismatched_pairs(self):
+  self.assertEqual(boot_profile(self.image(ram=1024,heap=12288)),
+                   dict(version=1,ram_mib=1024,heap_pages=12288))
+  for ram,heap in ((256,12288),(512,12288),(1024,12287),(1024,12289)):
+   with self.subTest(ram=ram,heap=heap), self.assertRaisesRegex(ValueError,"unsupported boot profile"):
+    boot_profile(self.image(ram=ram,heap=heap))
  def test_unsupported_or_unbacked_profile_rejected(self):
   for options in ({'version':2}, {'ram':256}, {'heap':2048}, {'size':16}, {'backed':False}):
    with self.subTest(options=options), self.assertRaises(ValueError):

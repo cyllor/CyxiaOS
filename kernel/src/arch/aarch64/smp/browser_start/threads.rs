@@ -2,7 +2,10 @@
 //! only mutator, so compare-and-queue is atomic with respect to both tasks.
 //! A blocked syscall is not returned to EL0 until its condition is resolved.
 use super::*;
-pub(super) const TASKS: usize = if cfg!(feature = "v0303-browser-x11-selftest") {
+pub(super) const TASKS: usize = if cfg!(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+)) {
     40
 } else {
     24
@@ -14,12 +17,24 @@ pub(super) enum State {
     Futex(u64, u32, u64),
     Poll(u64, u64, u64, u64),
     Epoll(u64, u64, u64, u64),
-    #[cfg(feature = "v0303-browser-x11-selftest")]
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
     Stream(u64, u64, u16),
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    Packet(u64, u64, u16),
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    WaitChild(u64, u64),
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    Sleep(u64),
     Dead,
 }
 pub(super) struct Thread {
-    #[cfg(feature = "v0303-browser-x11-selftest")]
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
     pub(super) ticks: u64,
     pub(super) saved: user::Context,
     pub(super) state: State,
@@ -30,7 +45,10 @@ pub(super) struct Thread {
 impl Thread {
     pub(super) const fn empty() -> Self {
         Self {
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             ticks: 0,
             saved: user::Context::empty(),
             state: State::Unused,
@@ -44,13 +62,11 @@ impl Thread {
 // of thread capacity. A failed setup cannot reacquire the same bank.
 pub(super) fn acquire(pid: u64) -> Option<&'static mut [Thread; TASKS]> {
     use core::sync::atomic::{AtomicBool, Ordering};
-    static USED: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
-    static mut BANKS: [[Thread; TASKS]; 2] = [const { [const { Thread::empty() }; TASKS] }; 2];
-    let slot = match pid {
-        owner::PID => 0,
-        owner::CHILD => 1,
-        _ => return None,
-    };
+    const BANK_COUNT: usize = owner::ACTORS.len();
+    static USED: [AtomicBool; BANK_COUNT] = [const { AtomicBool::new(false) }; BANK_COUNT];
+    static mut BANKS: [[Thread; TASKS]; BANK_COUNT] =
+        [const { [const { Thread::empty() }; TASKS] }; BANK_COUNT];
+    let slot = owner::ACTORS.iter().position(|&actor| actor == pid)?;
     if USED[slot].swap(true, Ordering::AcqRel) {
         return None;
     }
@@ -58,10 +74,11 @@ pub(super) fn acquire(pid: u64) -> Option<&'static mut [Thread; TASKS]> {
     Some(unsafe { &mut *core::ptr::addr_of_mut!(BANKS[slot]) })
 }
 impl Process<'_> {
-    fn id_at(&self, index: usize) -> u64 {
-        // Both initial PIDs retain a second contiguous slot, all further
-        // threads use disjoint even or odd IDs above that range.
-        if index < 2 {
+    pub(super) fn id_at(&self, index: usize) -> u64 {
+        // Keep the existing browser/zygote even and odd IDs below 384.
+        // The remaining actors each have their own consecutive 64-ID range.
+        const _: () = assert!(TASKS <= 63);
+        if index < 2 || self.p.owner.pid > owner::CHILD {
             self.p.owner.pid + index as u64
         } else {
             owner::PID + 2 * index as u64 + u64::from(self.p.owner.pid == owner::CHILD)
@@ -196,20 +213,55 @@ impl Process<'_> {
         }
         Ok(ready)
     }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(super) fn wait_packet(&mut self, fd: u64, mask: u16) -> Result<()> {
+        let handle = self.ipc.wait_endpoint(fd, mask)?;
+        self.p.threads[self.p.current].state = State::Packet(fd, handle, mask);
+        Ok(())
+    }
+
     pub(super) fn schedule(&mut self, ctx: &mut user::Context) -> bool {
         for offset in 1..=TASKS {
             let i = (self.p.current + offset) % TASKS;
             let state = self.p.threads[i].state;
-            #[cfg(feature = "v0303-browser-x11-selftest")]
-            if let State::Stream(fd, generation, mask) = state {
-                let live = self
-                    .get(fd)
-                    .is_ok_and(|f| f.index == STREAM && f.pos == generation);
-                if live
-                    && self
-                        .readiness(fd)
-                        .is_ok_and(|bits| bits & (mask | 0x38) == 0)
-                {
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            if let State::WaitChild(target, arg0) = state {
+                if self.wait_target(target) == Ok(None) {
+                    continue;
+                }
+                let retry = if i == self.p.current {
+                    &mut *ctx
+                } else {
+                    &mut self.p.threads[i].saved
+                };
+                retry.regs[0] = arg0;
+                retry.pc -= 4;
+                self.p.threads[i].state = State::Ready;
+            }
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
+            let waiting = match state {
+                State::Stream(fd, generation, mask) => {
+                    let live = self
+                        .get(fd)
+                        .is_ok_and(|f| f.index == STREAM && f.pos == generation);
+                    Some((fd, live, mask, self.readiness(fd)))
+                }
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                State::Packet(fd, generation, mask) => {
+                    let live = self.ipc.wait_endpoint(fd, mask) == Ok(generation);
+                    Some((fd, live, mask, self.ipc.poll(fd)))
+                }
+                _ => None,
+            };
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
+            if let Some((fd, live, mask, bits)) = waiting {
+                if live && bits.is_ok_and(|bits| bits & (mask | 0x38) == 0) {
                     continue;
                 }
                 let target = if self.p.current == i {
@@ -227,6 +279,8 @@ impl Process<'_> {
                 self.p.threads[i].state = State::Ready;
             }
             let res = match state {
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                State::Sleep(end) => Some((Ok(0), end)),
                 State::Futex(_, _, end) if timer::ticks() >= end => Some((Err(-110), end)),
                 State::Poll(a, n, _, end) => Some((self.poll_ready(a, n), end)),
                 State::Epoll(ep, a, n, end) => Some((self.collect(ep, a, n), end)),

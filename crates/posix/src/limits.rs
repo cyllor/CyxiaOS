@@ -60,6 +60,18 @@ pub const PROFILE: ObjectProfile = if cfg!(feature = "cosmic-applets-v1") {
         inotify_per_owner: 2,
         inotify_instances: 2,
     }
+} else if cfg!(feature = "browser-wayland-session") {
+    // cosmic-comp's calloop and config watchers exhaust the legacy two
+    // epoll slots during startup. Keep each owner inside a bounded profile.
+    ObjectProfile {
+        name: "browser-wayland-objects-v1",
+        fds_per_process: 64,
+        open_descriptions: 192,
+        epolls_per_owner: 16,
+        epoll_instances: 48,
+        inotify_per_owner: 8,
+        inotify_instances: 24,
+    }
 } else {
     ObjectProfile {
         name: "legacy-objects-v1",

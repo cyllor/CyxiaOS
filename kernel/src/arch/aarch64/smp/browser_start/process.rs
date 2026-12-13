@@ -8,15 +8,39 @@ use cyxia_posix::{
     auxv::{DynamicAuxv, build_dynamic_stack},
     executable::StackConfig,
 };
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 #[path = "counter.rs"]
 mod counter;
 #[path = "events.rs"]
 mod events;
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "font_assets.rs"]
+mod font_assets;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "fork_message.rs"]
+mod fork_message;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "role_runtime.rs"]
+mod role_runtime;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "role_syscalls.rs"]
+mod role_syscalls;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "wstream.rs"]
+mod wstream;
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 #[path = "xstream.rs"]
 mod xstream;
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 use crate::user::browser_unix;
 #[path = "threads.rs"]
 mod threads;
@@ -26,10 +50,14 @@ const URANDOM: usize = FILES;
 const EVENT: usize = FILES + 1;
 const STREAM: usize = FILES + 3;
 const CPUINFO: usize = 1_800_000;
+const DATA_BYTES: u64 = 32 << 20;
 
 // The desktop profile has exactly one online Cortex-A53, with FP and ASIMD
 // advertised in AT_HWCAP. Do not present this model on another CPU.
-#[cfg(feature = "v0303-browser-x11-selftest")]
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 fn cpuinfo() -> Result<&'static [u8]> {
     let id: u64;
     unsafe { asm!("mrs {}, midr_el1", out(reg) id, options(nomem, nostack, preserves_flags)) };
@@ -46,6 +74,8 @@ struct Fd {
     flags: u64,
 }
 struct Process<'a> {
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    roles: Option<role_runtime::Staging<'a>>,
     vm: &'a mut Vm,
     m: &'a mut Media,
     ipc: &'a mut ipc::Channels,
@@ -53,10 +83,28 @@ struct Process<'a> {
     child: Option<(&'a mut Vm, &'a mut Option<Data>, &'a mut user::Context)>,
 }
 struct Data {
-    #[cfg(feature = "v0303-browser-x11-selftest")]
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    broker: Option<wstream::Broker>,
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    introductions: wstream::Introductions,
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    fork: Option<fork_message::Pending>,
+    // Stale RAII owners in the fork snapshot can still close excluded fd
+    // numbers. Don't reuse those numbers or give the child their authority.
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    excluded: [bool; FDS],
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    wl: Option<&'static mut cyxia_posix::Process<'static>>,
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
     display: [bool; FDS],
     // Unique open serials group dup aliases of a RAM file, independent of fd reuse.
-    #[cfg(feature = "v0303-browser-x11-selftest")]
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
     descriptions: [u64; FDS],
     watches: [Option<events::Watch>; events::LIMIT],
     store: shm::Store,
@@ -89,6 +137,8 @@ fn text(path: &[u8], buf: &mut [u8; 288]) -> Result<usize> {
         buf[n..n + part.len()].copy_from_slice(part);
         n += part.len();
     }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    let n = font_assets::resolve(buf, n)?;
     Ok(n)
 }
 impl Process<'_> {
@@ -123,10 +173,17 @@ impl Process<'_> {
         if let Some(i) = self.p.scratch.lookup(&b[..n]) {
             return Ok(i);
         }
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         if &b[..n] == b"/proc/cpuinfo" {
             cpuinfo()?;
             return Ok(CPUINFO);
+        }
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if &b[..n] == font_assets::NAME {
+            return Ok(font_assets::DIRECTORY);
         }
         if &b[..n] == b"/dev/urandom" {
             return Ok(URANDOM);
@@ -138,7 +195,13 @@ impl Process<'_> {
     }
     fn free(&self, first: usize) -> Result<usize> {
         (first..FDS)
-            .find(|&f| self.p.fd[f].is_none() && !self.ipc.exists(f as u64))
+            .find(|&f| {
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                if self.p.excluded[f] {
+                    return false;
+                }
+                self.p.fd[f].is_none() && !self.ipc.exists(f as u64)
+            })
             .ok_or(-24)
     }
     fn pair(&mut self, ptr: u64, packet: bool, cloexec: bool) -> Result<u64> {
@@ -216,7 +279,10 @@ impl Process<'_> {
         if !matches!(fd, 1 | 2) {
             return Err(-9);
         }
-        let limit = if cfg!(feature = "v0303-browser-x11-selftest") {
+        let limit = if cfg!(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        )) {
             16384
         } else {
             4096
@@ -242,6 +308,10 @@ impl Process<'_> {
     }
     fn file_read(&mut self, fd: u64, va: u64, len: u64, off: Option<u64>) -> Result<u64> {
         let f = self.get(fd)?;
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if f.index == font_assets::DIRECTORY {
+            return Err(-21);
+        }
         if f.index >= scratch::START || f.index == shm::DIR {
             return Err(-21);
         }
@@ -273,7 +343,10 @@ impl Process<'_> {
                 {
                     self.p.fd[fd as usize].as_mut().unwrap().pos += n;
                 }
-                #[cfg(feature = "v0303-browser-x11-selftest")]
+                #[cfg(any(
+                    feature = "v0303-browser-x11-selftest",
+                    feature = "v0303-browser-wayland-selftest"
+                ))]
                 for (i, desc) in self.p.descriptions.iter().enumerate() {
                     if *desc == self.p.descriptions[fd as usize] {
                         self.p.fd[i].as_mut().unwrap().pos += n;
@@ -282,7 +355,10 @@ impl Process<'_> {
             }
             return Ok(n);
         }
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         if f.index == CPUINFO {
             let data = cpuinfo()?
                 .get(off.unwrap_or(f.pos) as usize..)
@@ -339,7 +415,11 @@ impl Process<'_> {
         // An immutable file has no writers. Even unaligned packed assets
         // can supply identical read-only pages to multiple mappings.
         let ram = flags == 1 && self.get(fd).is_ok_and(|f| shm::file(f.index));
-        let shared = flags == 1 && (p == 1 || ram && p <= 3);
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        let desktop_memfd = self.get(fd).is_ok_and(|f| f.index == wstream::MEMFD);
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+        let desktop_memfd = false;
+        let shared = flags == 1 && (p == 1 || (ram || desktop_memfd) && p <= 3);
         if p > 7
             || p & 6 == 6
             || (!shared
@@ -395,8 +475,28 @@ impl Process<'_> {
             Area::anon(lo, hi, p)
         } else {
             let idx = self.get(fd)?.index;
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            if desktop_memfd {
+                if !matches!(flags, 1 | 2) || p > 3 {
+                    return Err(-13);
+                }
+                let (handle, writable) = self.wayland_memfd(fd)?;
+                let region = Area::new(lo, hi, p, wstream::MEMFD, off, off + r[1]);
+                return self.vm.map_display(region, handle, writable, flags == 2);
+            }
             if ram {
                 let f = self.get(fd)?;
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                if self.p.owner.pid != owner::PID
+                    && (!matches!(
+                        self.p.owner.pid,
+                        owner::GRAPHICS | owner::NETWORK | owner::RENDERER
+                    ) || !self.p.store.granted(idx)
+                        || f.flags & 3 != 0
+                        || p & 6 != 0)
+                {
+                    return Err(-13);
+                }
                 if f.flags & 3 == 1 || p & 2 != 0 && f.flags & 3 != 2 {
                     return Err(-13);
                 }
@@ -444,7 +544,7 @@ impl Process<'_> {
                 }
             }
             let mut area = Area::new(lo, mapped_end, p, idx, off, self.m.size(idx));
-            area.readonly = shared;
+            area.readonly = shared || p & 4 != 0;
             area.file_map = true;
             if shared {
                 report("V5_SHARED", idx as u64, lo, r[1])
@@ -463,7 +563,10 @@ impl Process<'_> {
     fn time(&mut self, clock: u64, addr: u64) -> Result<u64> {
         let (seconds, ns) = match clock {
             0 | 5 => (crate::clock::seconds().ok_or(-19i64)?, 0),
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             2 | 3 => {
                 // Charge actual dispatch intervals only. Waiting on another
                 // thread or a desktop turn contributes no process CPU time.
@@ -474,6 +577,14 @@ impl Process<'_> {
                 };
                 let hz = timer::frequency();
                 (t / hz, (t % hz) * 1_000_000_000 / hz)
+            }
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            6 => {
+                // CLOCK_MONOTONIC_COARSE samples the same epoch as
+                // CLOCK_MONOTONIC, rounded down to one millisecond.
+                let t = timer::ticks();
+                let hz = timer::frequency();
+                (t / hz, ((t % hz) * 1000 / hz) * 1_000_000)
             }
             1 | 7 => {
                 let hz = timer::frequency();
@@ -500,10 +611,18 @@ impl Process<'_> {
         if get(0) != 0 || get(24) != 1 {
             return Err(-95);
         }
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if get(40) != 0 {
+            return self.wayland_fork_message(fd, get(16), get(32), get(40));
+        }
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         if get(40) != 0 {
             // This trial has no authority to export descriptors. In particular
             // a fork packet must not reach the Zygote stripped of its rights.
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             if get(40) >= 20 && get(32) != 0 {
                 let mut control = [0; 16];
                 self.read(get(32), &mut control)?;
@@ -550,6 +669,10 @@ impl Process<'_> {
         }
         self.writable(addr, 56)?;
         self.writable(buf, size)?;
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if self.p.fork.is_some() && fd == 3 {
+            return self.receive_fork(addr, header, buf, size);
+        }
         let sender = self.ipc.sender(fd)?;
         if sender.is_some() && cap >= 32 {
             self.writable(ctl, 32)?
@@ -580,6 +703,9 @@ impl Process<'_> {
         Ok(size.min(n) as u64)
     }
     fn random_bytes(&mut self, a: u64, b: u64) -> Result<u64> {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        let (_, limit) = role_runtime::entropy(self.p.owner.pid)?;
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         let limit = if self.p.owner.pid == owner::PID {
             32768
         } else {
@@ -612,7 +738,9 @@ impl Process<'_> {
         } else {
             raw.split(|&b| b == 0).next().unwrap()
         };
-        // Only the initial browser may use the isolated X11 display.
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        let which = wstream::display(name)?;
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         let which = if name == b"/tmp/.X11-unix/X0" {
             1
         } else if name == b"\0/tmp/.X11-unix/X0" {
@@ -624,7 +752,10 @@ impl Process<'_> {
         creds.setgid(owner::USER).map_err(|_| -13i64)?;
         creds.setuid(owner::USER).map_err(|_| -13i64)?;
         let actor = self.p.owner.pid as u32;
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         let result = browser_unix::connect(|pool| {
             pool.connect_with_credentials(
                 actor,
@@ -645,24 +776,70 @@ impl Process<'_> {
         #[cfg(feature = "v0303-browser-start-selftest")]
         let result = result.map_err(|e| -(e as i64));
         let status = result.map_or_else(i64::unsigned_abs, |_| 0);
-        report("V5_X11", actor as u64, which, status);
+        report(
+            if cfg!(feature = "v0303-browser-wayland-selftest") {
+                "V5_WL_CONNECT"
+            } else {
+                "V5_X11"
+            },
+            actor as u64,
+            which,
+            status,
+        );
         if status == 0 {
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             {
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                wstream::pin_display(self.p, f.pos)?;
                 self.p.display[fd as usize] = true;
-                report("V5_XFD", actor as u64, fd, f.pos);
+                report(
+                    if cfg!(feature = "v0303-browser-wayland-selftest") {
+                        "V5_WL_FD"
+                    } else {
+                        "V5_XFD"
+                    },
+                    actor as u64,
+                    fd,
+                    f.pos,
+                );
             }
             Ok(0)
         } else {
             Err(-(status as i64))
         }
     }
-    fn syscall(&mut self, n: u64, r: &[u64; 31]) -> Result<u64> {
+    fn syscall(
+        &mut self,
+        n: u64,
+        r: &[u64; 31],
+        #[cfg(feature = "v0303-browser-wayland-selftest")] ctx: &user::Context,
+    ) -> Result<u64> {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if let Some(result) = self.role_syscall(n, r) {
+            return result;
+        }
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if let Some(result) = self.wayland_fd(n, r) {
+            return result;
+        }
         let (a, b, c, d) = (r[0], r[1], r[2], r[3]);
         match n {
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             63..=66 | 206 | 207 | 211 | 212 if self.get(a).is_ok_and(|f| f.index == STREAM) => {
                 let result = browser_unix::with(|pool| self.stream_io(pool, n, r));
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                if let Err(e) = result
+                    && e != -11
+                {
+                    report("V5_STREAM_ERROR", self.p.owner.pid, n, a);
+                    report("V5_STREAM_ERRNO", self.tid(), n, e.unsigned_abs());
+                }
                 let nonblocking = match n {
                     206 | 207 => d & 0x40 != 0,
                     211 | 212 => c & 0x40 != 0,
@@ -680,7 +857,16 @@ impl Process<'_> {
                 if let Ok(bytes @ 1..) = result
                     && self.p.display[a as usize]
                 {
-                    report("V5_XIO", n, a, bytes);
+                    report(
+                        if cfg!(feature = "v0303-browser-wayland-selftest") {
+                            "V5_WL_IO"
+                        } else {
+                            "V5_XIO"
+                        },
+                        n,
+                        a,
+                        bytes,
+                    );
                 }
                 result
             }
@@ -705,7 +891,10 @@ impl Process<'_> {
                 report("V5_EVENT", self.p.owner.pid, fd as u64, a);
                 Ok(fd as u64)
             }
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             23 | 25
                 if (n == 23 || matches!(b, 0 | 1030))
                     && self.get(a).is_ok_and(|f| shm::file(f.index)) =>
@@ -732,7 +921,10 @@ impl Process<'_> {
                         Ok(0)
                     }
                     3 => Ok(f.flags & !0x80000),
-                    #[cfg(feature = "v0303-browser-x11-selftest")]
+                    #[cfg(any(
+                        feature = "v0303-browser-x11-selftest",
+                        feature = "v0303-browser-wayland-selftest"
+                    ))]
                     4 if f.index == STREAM && c & !0x802 == 0 => {
                         self.p.fd[a as usize].as_mut().unwrap().flags =
                             (f.flags & !0x800) | (c & 0x800);
@@ -760,6 +952,8 @@ impl Process<'_> {
                 Ok(8)
             }
             25 if b == 1 && self.ipc.exists(a) => self.ipc.cloexec(a),
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            25 if b == 3 && self.ipc.exists(a) => self.ipc.status_flags(a),
             57 if self.ipc.exists(a) => {
                 self.unwatch(a);
                 self.ipc.shut(a, None)
@@ -790,7 +984,10 @@ impl Process<'_> {
                     uid: owner::USER,
                     gid: owner::USER,
                 };
-                #[cfg(feature = "v0303-browser-x11-selftest")]
+                #[cfg(any(
+                    feature = "v0303-browser-x11-selftest",
+                    feature = "v0303-browser-wayland-selftest"
+                ))]
                 let h = browser_unix::create(|pool| pool.socket_with_credentials(pid, peer))?;
                 #[cfg(feature = "v0303-browser-start-selftest")]
                 let h = self
@@ -806,7 +1003,12 @@ impl Process<'_> {
                 Ok(fd as u64)
             }
             203 if self.p.owner.pid == owner::PID => self.connect(a, b, c),
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            199 if self.p.owner.pid != owner::PID && b & 15 == 1 => self.broker_pair(a, b, c, d),
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             199 if self.p.owner.pid == owner::PID && a == 1 && b & !0x80800 == 1 && c == 0 => {
                 let x = self.free(3)?;
                 let y = self.free(x + 1)?;
@@ -819,7 +1021,16 @@ impl Process<'_> {
                 };
                 let [left, right] =
                     browser_unix::pair(|pool| pool.socketpair_with_credentials(pid, peer))?;
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                if let Err(e) = wstream::pin_mojo(self.p, left.raw()) {
+                    browser_unix::close(pid, left.raw())?;
+                    browser_unix::close(pid, right.raw())?;
+                    return Err(e);
+                }
                 if let Err(e) = self.write(d, &(x as u64 | (y as u64) << 32).to_le_bytes()) {
+                    #[cfg(feature = "v0303-browser-wayland-selftest")]
+                    wstream::close_stream(self.p, left.raw())?;
+                    #[cfg(feature = "v0303-browser-x11-selftest")]
                     browser_unix::close(pid, left.raw())?;
                     browser_unix::close(pid, right.raw())?;
                     return Err(e);
@@ -846,8 +1057,69 @@ impl Process<'_> {
             29 if a == owner::ENDPOINT && b == owner::REQUEST => {
                 let mut data = [0; 4096];
                 self.read(c, &mut data)?;
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                if matches!(u64::from_le_bytes(data[16..24].try_into().unwrap()), 4..=10) {
+                    if self
+                        .vm
+                        .overlaps_native(c, c.checked_add(4096).ok_or(-14i64)?)
+                    {
+                        return Err(-13);
+                    }
+                    self.writable(c, 4096)?;
+                    let q = self
+                        .p
+                        .owner
+                        .memory(self.vm.root(), &data)
+                        .inspect_err(|e| {
+                            let op = u64::from_le_bytes(data[16..24].try_into().unwrap());
+                            report("V5_NATIVE_INPUT", self.p.owner.pid, op, e.unsigned_abs());
+                        })?;
+                    if q.op == 10
+                        && q.action != 0
+                        && q.address < c + 4096
+                        && c < q.address + q.length
+                    {
+                        return Err(-13);
+                    }
+                    if let Err(e) = self.vm.native_request(self.tid(), q, &mut data) {
+                        report("V5_NATIVE_RANGE", q.address, q.length, q.permission);
+                        data[104..112].copy_from_slice(&1u64.to_le_bytes());
+                        data[112..120].copy_from_slice(&e.to_le_bytes());
+                        report(
+                            "V5_NATIVE_DENIED",
+                            self.p.owner.pid,
+                            q.op * 16 + q.action,
+                            e.unsigned_abs(),
+                        );
+                    } else {
+                        report(
+                            "V5_NATIVE",
+                            self.p.owner.pid,
+                            q.op * 16 + q.action,
+                            q.length,
+                        );
+                    }
+                    self.write(c, &data)?;
+                    return Ok(0);
+                }
                 if data[16..24] == 3u64.to_le_bytes() {
-                    #[cfg(feature = "v0303-browser-x11-selftest")]
+                    #[cfg(feature = "v0303-browser-wayland-selftest")]
+                    if data[192..200] != 1u64.to_le_bytes() {
+                        let role = u64::from_le_bytes(data[192..200].try_into().unwrap());
+                        match self.launch_wayland_role(c, &data, ctx) {
+                            Ok(()) => return Ok(0),
+                            Err(e) => {
+                                report("V5_ROLE_REFUSED", self.p.owner.pid, role, e.unsigned_abs());
+                                if e == -115 {
+                                    return Err(e);
+                                }
+                            }
+                        }
+                    }
+                    #[cfg(any(
+                        feature = "v0303-browser-x11-selftest",
+                        feature = "v0303-browser-wayland-selftest"
+                    ))]
                     if let Some((role, seq)) =
                         self.p.owner.reject_unenrolled(self.vm.root(), &mut data)?
                     {
@@ -864,7 +1136,15 @@ impl Process<'_> {
                     report("V5_CHILD_REQUEST", s, cfd, owner::CHILD);
                     let main = self.m.plan(0, BASE + CHILD_SHIFT)?;
                     let ld = self.m.plan(1, LOADER + CHILD_SHIFT)?;
-                    let (child, entry) = prepare(self.m, child_vm, &main, &ld, owner::CHILD)?;
+                    let (child, entry) = prepare(
+                        self.m,
+                        child_vm,
+                        &main,
+                        &ld,
+                        owner::CHILD,
+                        #[cfg(feature = "v0303-browser-wayland-selftest")]
+                        None,
+                    )?;
                     self.ipc.transfer(s, cfd)?;
                     data[168..176].copy_from_slice(&owner::CHILD.to_le_bytes());
                     self.vm.write(self.m, c, &data)?;
@@ -876,6 +1156,13 @@ impl Process<'_> {
                 let (op, seq) = self.p.owner.handle(self.vm.root(), &mut data)?;
                 self.write(c, &data)?;
                 report("V5_OWNER", op, seq, self.p.owner.pid);
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                if op == 2
+                    && data[184..192] == 2u64.to_le_bytes()
+                    && self.p.owner.resource_bound(self.vm.root())
+                {
+                    report("V5_RESOURCE", self.p.owner.pid, self.vm.root(), seq);
+                }
                 Ok(0)
             }
             43 if self.p.owner.pid == owner::PID => {
@@ -891,7 +1178,10 @@ impl Process<'_> {
                 let i = self.lookup(b)?;
                 self.p.store.unlink(i)
             }
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             47 if b == 0 && self.get(a).is_ok_and(|f| shm::file(f.index)) => {
                 let f = self.get(a)?;
                 if f.flags & 3 == 0 {
@@ -912,6 +1202,10 @@ impl Process<'_> {
                 }
                 self.p.store.extend(f.index, b)
             }
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            34 | 35 | 38 | 276 if matches!(self.p.owner.pid, owner::GRAPHICS | owner::NETWORK) => {
+                Err(-13)
+            }
             34 => {
                 let mut path = [0; 288];
                 let n = self.path(b, &mut path)?;
@@ -924,6 +1218,10 @@ impl Process<'_> {
                 }
                 self.p.scratch.rmdir(i)
             }
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            61 if self.get(a).is_ok_and(|f| f.index == font_assets::DIRECTORY) => {
+                self.list_fonts(a, b, c)
+            }
             61 if self.get(a).is_ok_and(|f| f.index >= scratch::START) => {
                 if self.p.scratch.empty(self.get(a)?.index) {
                     Ok(0)
@@ -933,8 +1231,17 @@ impl Process<'_> {
             }
             48 => {
                 let idx = self.lookup(b)?;
-                if cfg!(feature = "v0303-browser-x11-selftest") && idx == shm::DIR && c & !7 == 0 {
+                if cfg!(any(
+                    feature = "v0303-browser-x11-selftest",
+                    feature = "v0303-browser-wayland-selftest"
+                )) && idx == shm::DIR
+                    && c & !7 == 0
+                {
                     // Private directory owned by the browser's effective uid, mode 0700.
+                    return Ok(0);
+                }
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                if idx == font_assets::DIRECTORY && c & !5 == 0 {
                     return Ok(0);
                 }
                 if c & 2 != 0 || c & 1 != 0 && idx >= ELFS {
@@ -947,6 +1254,19 @@ impl Process<'_> {
                 let mut path = [0; 288];
                 let n = self.path(b, &mut path)?;
                 let fd = self.free(3)?;
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                if &path[..n] == font_assets::NAME {
+                    if c & !(0x800 | 0x4000 | 0x8000 | 0x10000 | 0x20000 | 0x80000) != 0 {
+                        return Err(-13);
+                    }
+                    self.p.fd[fd] = Some(Fd {
+                        index: font_assets::DIRECTORY,
+                        flags: c,
+                        pos: 0,
+                    });
+                    self.p.opened += 1;
+                    return Ok(fd as u64);
+                }
                 let i = if self.p.owner.pid == owner::PID
                     && (&path[..n] == b"/dev/shm" || path[..n].starts_with(b"/dev/shm/"))
                 {
@@ -968,7 +1288,10 @@ impl Process<'_> {
                     flags: c,
                 });
                 self.p.opened += 1;
-                #[cfg(feature = "v0303-browser-x11-selftest")]
+                #[cfg(any(
+                    feature = "v0303-browser-x11-selftest",
+                    feature = "v0303-browser-wayland-selftest"
+                ))]
                 if shm::file(i) {
                     self.p.descriptions[fd] = self.p.opened;
                 }
@@ -988,6 +1311,8 @@ impl Process<'_> {
                 if f.index == STREAM {
                     #[cfg(feature = "v0303-browser-x11-selftest")]
                     browser_unix::close(self.p.owner.pid as u32, f.pos)?;
+                    #[cfg(feature = "v0303-browser-wayland-selftest")]
+                    wstream::close_stream(self.p, f.pos)?;
                     #[cfg(feature = "v0303-browser-start-selftest")]
                     self.ipc
                         .local
@@ -998,7 +1323,10 @@ impl Process<'_> {
                         .map_err(|e| -(e as i64))?;
                 }
                 self.unwatch(a);
-                #[cfg(feature = "v0303-browser-x11-selftest")]
+                #[cfg(any(
+                    feature = "v0303-browser-x11-selftest",
+                    feature = "v0303-browser-wayland-selftest"
+                ))]
                 {
                     self.p.descriptions[a as usize] = 0;
                     self.p.display[a as usize] = false;
@@ -1066,12 +1394,18 @@ impl Process<'_> {
                     let mut path = [0; 288];
                     let n = self.path(b, &mut path)?;
                     let name = &path[..n];
+                    #[cfg(feature = "v0303-browser-wayland-selftest")]
+                    if name == font_assets::NAME {
+                        return self.stat(font_assets::DIRECTORY, c);
+                    }
                     if self.p.owner.pid == owner::PID
                         && let Some(i) = self.p.store.lookup(name)
                     {
                         i
-                    } else if cfg!(feature = "v0303-browser-x11-selftest")
-                        && name == b"/proc/cpuinfo"
+                    } else if cfg!(any(
+                        feature = "v0303-browser-x11-selftest",
+                        feature = "v0303-browser-wayland-selftest"
+                    )) && name == b"/proc/cpuinfo"
                     {
                         CPUINFO
                     } else if let Some(i) = self.p.scratch.lookup(name) {
@@ -1108,6 +1442,29 @@ impl Process<'_> {
                 Ok(self.tid())
             }
             98 => self.futex(r),
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            179 => {
+                // AArch64 Linux sysinfo: real guest RAM, but only the
+                // caller's still allocatable private frames count as free.
+                let mut info = [0u8; 112];
+                let seconds = timer::ticks() / timer::frequency();
+                let total = END - cyxia_platform_virt::RAM_BASE as u64;
+                let free = self.vm.available_private();
+                let tasks = self
+                    .p
+                    .threads
+                    .iter()
+                    .filter(|t| !matches!(t.state, State::Unused | State::Dead))
+                    .count() as u16;
+                info[..8].copy_from_slice(&seconds.to_le_bytes());
+                info[32..40].copy_from_slice(&total.to_le_bytes());
+                info[40..48].copy_from_slice(&free.to_le_bytes());
+                info[80..82].copy_from_slice(&tasks.to_le_bytes());
+                info[104..108].copy_from_slice(&1u32.to_le_bytes());
+                self.write(a, &info)?;
+                report("V5_SYSINFO", self.p.owner.pid, total, free);
+                Ok(0)
+            }
             160 => {
                 let fields: &[&[u8]] = &[
                     b"CyxiaOS",
@@ -1139,6 +1496,10 @@ impl Process<'_> {
                 .write(b, &self.p.threads[self.p.current].name.clone())
                 .map(|_| 0),
             113 => self.time(a, b),
+            // sched_yield: the return path already advances to the next
+            // runnable thread after every SVC, respecting a live JIT writer.
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            124 => Ok(0),
             // AArch64 rt_sigaction has 64-bit handler, flags, restorer
             // and mask. Until we can deliver user frames accept only
             // SIG_DFL and SIG_IGN. SIGKILL and SIGSTOP are immutable.
@@ -1205,14 +1566,14 @@ impl Process<'_> {
             }
             172 => Ok(self.p.owner.pid),
             178 => Ok(self.tid()),
-            173 => Ok(if self.p.owner.pid == owner::CHILD {
+            173 => Ok(if self.p.owner.pid != owner::PID {
                 owner::PID
             } else {
                 1
             }),
             174..=177 => Ok(u64::from(owner::USER)),
             214 => {
-                if (HEAP..HEAP + (32 << 20)).contains(&a) {
+                if (HEAP..HEAP + DATA_BYTES).contains(&a) {
                     let old = up(self.p.brk)?;
                     let new = up(a)?;
                     if new > old {
@@ -1255,13 +1616,25 @@ impl Process<'_> {
             }
             261 if a == 0 && c == 0 && d != 0 => {
                 let limit = match b {
+                    #[cfg(feature = "v0303-browser-wayland-selftest")]
+                    2 => DATA_BYTES,
                     3 => 8 << 20,
+                    // Linux counts threads for RLIMIT_NPROC. Each of the
+                    // fixed session actors owns a distinct bounded bank.
+                    #[cfg(feature = "v0303-browser-wayland-selftest")]
+                    6 => (TASKS * owner::ACTORS.len()) as u64,
                     7 => FDS as u64,
                     13 => 0,
                     _ => return Err(-22),
                 };
-                self.write(d, &limit.to_le_bytes())?;
-                self.write(d + 8, &limit.to_le_bytes())?;
+                // Check both words before copying either. An inaccessible
+                // output pointer is EFAULT in the Linux syscall ABI.
+                self.writable(d, 16)
+                    .map_err(|e| if e == -13 { -14 } else { e })?;
+                let mut pair = [0; 16];
+                pair[..8].copy_from_slice(&limit.to_le_bytes());
+                pair[8..].copy_from_slice(&limit.to_le_bytes());
+                self.write(d, &pair)?;
                 Ok(0)
             }
             278 if c & !3 == 0 => self.random_bytes(a, b),
@@ -1278,9 +1651,16 @@ fn prepare(
     main: &paged::Plan<Region>,
     ld: &paged::Plan<Region>,
     pid: u64,
+    #[cfg(feature = "v0303-browser-wayland-selftest")] activation: Option<(
+        &owner::ExecPlan<'_>,
+        &owner::Registration,
+    )>,
 ) -> Result<(Data, user::Context)> {
     const STACK_BYTES: u64 = 8 << 20;
     let mut data = [0u8; 16384];
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    let (entropy, _) = role_runtime::entropy(pid)?;
+    #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
     let entropy = if pid == owner::PID { 0 } else { 32768 };
     let mut rand = [0; 16];
     unsafe {
@@ -1312,19 +1692,41 @@ fn prepare(
         platform: Some(b"aarch64"),
     };
     let entry = m.name(0);
-    // This immutable package can only request the sandboxed generic zygote.
+    // The browser and generic Zygote have separate immutable entry contracts.
     let argv: &[&[u8]] = &[
         entry,
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        b"--ozone-platform=wayland",
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        b"--content-shell-host-window-size=320x240",
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        b"--enable-features=NetworkServiceSandbox",
+        // Perform an actual synchronous GPU channel flush instead of
+        // sharing a second-hop flush-counter descriptor with the client.
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        b"--disable-features=ConditionallySkipGpuChannelFlush",
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         b"--ozone-platform=x11",
+        // This virt board presents a CPU scanout without a DRM render
+        // node. Request Viz DISPLAY_COMPOSITOR in the sandboxed GPU
+        // process; software pixels go through Ozone's Wayland Canvas.
         b"--disable-gpu",
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        b"--disable-software-rasterizer",
         b"--no-unsandboxed-zygote",
         // Use Chromium's built-in Linux theme. The signed closure has no Qt
-        // platform plugin. Ozone still creates real windows on X.Org.
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        // platform plugin. Ozone selects the session's native window system.
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         b"--ui-toolkit=fallback",
         #[cfg(feature = "v0303-browser-start-selftest")]
         b"about:blank",
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         include_bytes!("page.url"),
     ];
     let child_argv: &[&[u8]] = &[entry, b"--type=zygote"];
@@ -1333,9 +1735,32 @@ fn prepare(
     } else {
         argv
     };
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    let mut arguments = [b"".as_slice(); cyxia_posix::executable::MAX_ARGUMENTS];
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    let argv = if let Some((plan, _)) = activation {
+        if plan.pid != pid {
+            return Err(-13);
+        }
+        let count = role_runtime::arguments(plan, &mut arguments)?;
+        &arguments[..count]
+    } else {
+        argv
+    };
     let env: &[&[u8]] = &[
         b"LD_LIBRARY_PATH=/lib/aarch64-linux-gnu:/usr/lib/aarch64-linux-gnu:/app/out/CyxiaOSArm64",
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         b"DISPLAY=:0",
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        b"XDG_RUNTIME_DIR=/run/user/1000",
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        b"WAYLAND_DISPLAY=wayland-1",
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        b"XDG_SESSION_TYPE=wayland",
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        b"XDG_CURRENT_DESKTOP=COSMIC",
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        b"FONTCONFIG_FILE=/app/out/CyxiaOSArm64/etc/fonts/fonts.conf",
         b"HOME=/tmp",
     ];
     let sp_base = STACK - data.len() as u64;
@@ -1361,12 +1786,39 @@ fn prepare(
     ctx.pc = ld.entry();
     ctx.sp = stack.sp;
     let nonce = unsafe { ptr::read_volatile((HIGH + ENTROPY + entropy + 16) as *const u64) };
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    let owner = if let Some((plan, parent)) = activation {
+        parent.exec_registration(plan, vm.root(), nonce)?
+    } else {
+        owner::Registration::install(vm.root(), m.manifest(), nonce, pid).ok_or(-13i64)?
+    };
+    #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
     let owner = owner::Registration::install(vm.root(), m.manifest(), nonce, pid).ok_or(-13i64)?;
     let threads = threads::acquire(pid).ok_or(-13i64)?;
     let state = Data {
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        broker: None,
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        introductions: wstream::Introductions::new(),
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        fork: None,
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        excluded: [false; FDS],
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        wl: if pid == owner::PID {
+            Some(browser_unix::ofds(pid as u32, owner::USER)?)
+        } else {
+            None
+        },
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         display: [false; FDS],
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         descriptions: [0; FDS],
         started: false,
         store: shm::Store::new(),
@@ -1398,29 +1850,71 @@ fn prepare(
 
 pub(super) fn launch(
     m: &mut Media,
-    vms: &mut [Vm; 2],
+    vms: &mut [Vm; owner::ACTORS.len()],
     main: &paged::Plan<Region>,
     ld: &paged::Plan<Region>,
-    #[cfg(feature = "v0303-browser-x11-selftest")] pump: &mut impl FnMut(),
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
+    pump: &mut impl FnMut() -> bool,
 ) -> Result<u64> {
-    let [first, second] = vms;
-    let (mut browser, mut initial) = prepare(m, first, main, ld, owner::PID)?;
+    let [first, second, _others @ ..] = vms;
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    let roles = unsafe { role_runtime::acquire() };
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    let mut fatal = false;
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    let mut role_exited = false;
+    let (mut browser, mut initial) = prepare(
+        m,
+        first,
+        main,
+        ld,
+        owner::PID,
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        None,
+    )?;
     let mut child = None;
     let mut child_ctx = user::Context::empty();
     let ipc = unsafe { ipc::Channels::acquire() };
     let mut slot = 0;
     let mut idle = 0;
+    // Sleeping after the two bootstrap actors can stall a runnable Viz,
+    // network or renderer thread. Visit the entire actor set first.
+    let idle_sweep = owner::ACTORS.len();
     let mut launch_until = 0;
     let hz = timer::frequency();
-    #[cfg(feature = "v0303-browser-x11-selftest")]
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
     let mut counter_observed = false;
-    let deadline = timer::ticks() + hz * 45;
+    let deadline = timer::ticks()
+        + hz * if cfg!(feature = "v0303-browser-wayland-selftest") {
+            900
+        } else {
+            45
+        };
     let mut calls = 0;
 
-    #[cfg(feature = "v0303-browser-x11-selftest")]
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
     let mut next_desktop = timer::ticks();
     let mut code = Err(-110);
-    for turn in 0..250000u64 {
+    let budget = if cfg!(feature = "v0303-browser-wayland-selftest") {
+        2_000_000
+    } else {
+        250_000
+    };
+    for turn in 0..budget {
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        if fatal {
+            code = Err(-115);
+            break;
+        }
         if m.corrupt {
             code = Err(-5);
             break;
@@ -1429,20 +1923,37 @@ pub(super) fn launch(
             break;
         }
         // Run the desktop only between EL0 entries, with no socket pool borrowed.
-        #[cfg(feature = "v0303-browser-x11-selftest")]
-        if turn % 32 == 0 || idle >= 2 || timer::ticks() >= next_desktop {
-            pump();
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
+        if turn % 32 == 0 || idle >= idle_sweep || timer::ticks() >= next_desktop {
+            // Only the host harness can end the observation via serial.
+            // This records teardown, never an assertion that a page rendered.
+            if pump() && cfg!(feature = "v0303-browser-wayland-selftest") {
+                report("V5_OBSERVATION_END", turn, calls, 0);
+                code = Ok(0);
+                break;
+            }
             next_desktop = timer::ticks() + (hz / 1000).max(1);
-            if idle >= 2 {
+            if idle >= idle_sweep {
                 timer::idle();
                 idle = 0;
             }
         }
         ipc.select(slot);
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        let next = (slot + 1) % owner::ACTORS.len();
         let (mut proc, ctx) = if slot == 0 {
             slot = 1;
             (
                 Process {
+                    #[cfg(feature = "v0303-browser-wayland-selftest")]
+                    roles: Some(role_runtime::Staging {
+                        vms: &mut *_others,
+                        slots: &mut *roles,
+                        fatal: &mut fatal,
+                    }),
                     vm: &mut *first,
                     m,
                     ipc,
@@ -1451,11 +1962,31 @@ pub(super) fn launch(
                 },
                 &mut initial,
             )
-        } else {
-            slot = usize::from(timer::ticks() < launch_until);
-            let Some(data) = child.as_mut() else { continue };
+        } else if slot == 1 {
+            #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+            {
+                slot = usize::from(timer::ticks() < launch_until);
+            }
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            {
+                slot = if timer::ticks() < launch_until {
+                    1
+                } else {
+                    next
+                };
+            }
+            let Some(data) = child.as_mut() else {
+                slot = 0;
+                continue;
+            };
             (
                 Process {
+                    #[cfg(feature = "v0303-browser-wayland-selftest")]
+                    roles: Some(role_runtime::Staging {
+                        vms: &mut *_others,
+                        slots: &mut *roles,
+                        fatal: &mut fatal,
+                    }),
                     vm: &mut *second,
                     m,
                     ipc,
@@ -1464,9 +1995,50 @@ pub(super) fn launch(
                 },
                 &mut child_ctx,
             )
+        } else {
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            {
+                let index = slot - 2;
+                slot = next;
+                let Some((state, ctx)) = roles[index].live.as_mut() else {
+                    continue;
+                };
+                (
+                    Process {
+                        vm: &mut _others[index],
+                        m,
+                        ipc,
+                        p: state,
+                        child: None,
+                        roles: None,
+                    },
+                    ctx,
+                )
+            }
+            #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+            unreachable!()
         };
-        if !proc.schedule(ctx) {
-            slot = usize::from(proc.p.owner.pid == owner::PID);
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        let scheduled = if let Some(writer) = proc.vm.writer() {
+            if writer != proc.tid() || proc.p.threads[proc.p.current].state != State::Ready {
+                code = Err(-115);
+                break;
+            }
+            true
+        } else {
+            proc.schedule(ctx)
+        };
+        #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+        let scheduled = proc.schedule(ctx);
+        if !scheduled {
+            #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+            {
+                slot = usize::from(proc.p.owner.pid == owner::PID);
+            }
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            {
+                slot = next;
+            }
             launch_until = 0;
             idle += 1;
             #[cfg(feature = "v0303-browser-start-selftest")]
@@ -1481,10 +2053,16 @@ pub(super) fn launch(
         unsafe {
             #[cfg(feature = "v0303-browser-start-selftest")]
             timer::arm(timer::ticks() + (hz / 500).max(1));
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             let entered = timer::ticks();
             user::enter(ctx, proc.vm.root());
-            #[cfg(feature = "v0303-browser-x11-selftest")]
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
             {
                 proc.p.threads[proc.p.current].ticks += timer::ticks().saturating_sub(entered);
             }
@@ -1503,10 +2081,15 @@ pub(super) fn launch(
         }
         let ec = ctx.esr >> 26;
         if !proc.p.started && ctx.pc >= BASE && ctx.pc < LOADER {
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            report("V5_ROLE_PC", proc.p.owner.pid, proc.vm.root(), ctx.pc);
             report("V5_SHELL_PC", ctx.pc, ctx.esr, ctx.far);
             proc.p.started = true;
         }
-        #[cfg(feature = "v0303-browser-x11-selftest")]
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
         if ec == 0x18
             && counter::resume_read(ctx.esr, &mut ctx.pc, &mut ctx.regs, || {
                 let value: u64;
@@ -1565,6 +2148,16 @@ pub(super) fn launch(
                     }
                 }
                 if nr == 93 || nr == 94 {
+                    #[cfg(feature = "v0303-browser-wayland-selftest")]
+                    if proc.p.owner.pid != owner::PID {
+                        report("V5_ROLE_EXIT", proc.p.owner.pid, nr, ctx.regs[0]);
+                        if let Err(e) = proc.retire_role(ctx.regs[0] as u8) {
+                            code = Err(e);
+                            break;
+                        }
+                        role_exited = true;
+                        continue;
+                    }
                     report("V5_EXIT_BY", proc.tid(), nr, ctx.regs[0]);
                     report("V5_EXIT", nr, ctx.regs[0], ctx.pc);
                     code = Ok(ctx.regs[0] & 255);
@@ -1573,7 +2166,23 @@ pub(super) fn launch(
                 let r = if nr == 220 {
                     proc.clone_thread(ctx)
                 } else {
-                    proc.syscall(nr, &ctx.regs)
+                    proc.syscall(
+                        nr,
+                        &ctx.regs,
+                        #[cfg(feature = "v0303-browser-wayland-selftest")]
+                        ctx,
+                    )
+                };
+                #[cfg(feature = "v0303-browser-wayland-selftest")]
+                let r = if r == Err(-11)
+                    && matches!(nr, 63 | 64 | 211 | 212)
+                    && proc.ipc.exists(ctx.regs[0])
+                    && (!matches!(nr, 211 | 212) || ctx.regs[2] & 0x40 == 0)
+                {
+                    let mask = if matches!(nr, 63 | 212) { 1 } else { 4 };
+                    proc.wait_packet(ctx.regs[0], mask).map(|()| 0)
+                } else {
+                    r
                 };
                 // After the initial control packet, lend the remaining
                 // bootstrap quantum to the cold child, until it blocks.
@@ -1589,7 +2198,10 @@ pub(super) fn launch(
                     || (r.is_err()
                         && r != Err(-2)
                         && calls
-                            < if cfg!(feature = "v0303-browser-x11-selftest") {
+                            < if cfg!(any(
+                                feature = "v0303-browser-x11-selftest",
+                                feature = "v0303-browser-wayland-selftest"
+                            )) {
                                 10000
                             } else {
                                 4000
@@ -1615,7 +2227,7 @@ pub(super) fn launch(
         }
     }
     report("V5_TASK", calls, browser.opened, first.resident as u64);
-    if let Some(data) = child {
+    if let Some(data) = child.as_mut() {
         report(
             "V5_CHILD",
             data.owner.pid,
@@ -1630,6 +2242,27 @@ pub(super) fn launch(
         }
         pump();
     }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    let drained = {
+        let mut drained = role_runtime::close(&mut browser);
+        if let Some(data) = child.as_mut() {
+            drained = drained.and(role_runtime::close(data));
+        }
+        for role in roles {
+            if let Some((data, _)) = role.live.as_mut() {
+                drained = drained.and(role_runtime::close(data));
+            }
+            role.live = None;
+        }
+        pump();
+        drained
+    };
     ipc.finish();
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    drained?;
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    if role_exited && code.is_ok() {
+        return Err(-10);
+    }
     code
 }

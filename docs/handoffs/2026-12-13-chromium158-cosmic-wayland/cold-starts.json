@@ -1,0 +1,457 @@
+{
+  "build_host": "mac-arm64",
+  "source": {
+    "bytes": 4246942384,
+    "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+    "kind": "official-source-release",
+    "sha256": "63a5dcf07e1966bc357fccd8d49ff71b84b011ad7e532614920e8fbc2e0b8efe",
+    "version": "158.0.8127.107"
+  },
+  "sandbox_profile": "cyxiaos-arm64-small-va",
+  "ozone_wayland": {
+    "deps_sha256": "866e9244e31f18d9209d9538c23c293693810556558d38bdb0b79b28ee185942",
+    "target": "//ui/ozone/platform/wayland:wayland"
+  },
+  "status": "CONTENT_SHELL_BUILT",
+  "chromium_commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+  "v8_commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+  "source_lock_sha256": "3cfb72f2a6f8edc1bcea3c6eb9c12af0688e7201b293783c2c2dc4ed07f7f24e",
+  "binary": {
+    "bytes": 509881712,
+    "interpreter": "/lib/ld-linux-aarch64.so.1",
+    "machine": 183,
+    "sha256": "4f75c91c82cb0d6776010a98c9eca5762aa97057e017802afab5dd467be17538"
+  },
+  "gn_args": {
+    "cyxia_native_owner_trial": true,
+    "cyxia_native_runtime": true,
+    "is_clang": true,
+    "is_component_build": false,
+    "is_debug": false,
+    "ozone_platform": "wayland",
+    "ozone_platform_headless": false,
+    "symbol_level": 0,
+    "target_cpu": "arm64",
+    "target_os": "linux",
+    "use_custom_libcxx": true,
+    "use_lld": true,
+    "use_remoteexec": false,
+    "use_siso": false,
+    "use_sysroot": true,
+    "use_system_xcode": true,
+    "v8_cyxiaos_require_secure_sandbox": true,
+    "v8_cyxiaos_small_va_sandbox": true,
+    "v8_enable_sandbox": true
+  },
+  "resource_policy_sha256": "ee2e60e785819d983daf6108bbab5af1c2e99111e0f7c254245bf3be6518172b",
+  "medium": {
+    "root": "437215013c345067426a1c15eb3fd37015437e9c8f00e0738dc09f67eae5d28f",
+    "closure": "d97a9102f0d21d08ad0cbeee6fce642874aae9f9087e7fa28b3552c1ea58b954",
+    "shell": "4f75c91c82cb0d6776010a98c9eca5762aa97057e017802afab5dd467be17538",
+    "files": 77,
+    "elfs": 67,
+    "base": 1484783616
+  },
+  "sessions": [
+    {
+      "capture": "run28",
+      "display": "none",
+      "uart_sha256": "c8e36d2bd14f4a9ea2901cc89c3558788d2754c8e05be28510e3179e9f5231d8",
+      "qmp_sha256": "f02e787e88bf030d79b2a70666245c243d740aa3201c29dcb75a2aa2ccab21fa",
+      "result_sha256": "fab98850297c7198be86585a848aef39ff281b7605ee403352bef9e3c055145c",
+      "backend": "wayland",
+      "checks": {
+        "cosmic": true,
+        "healthy": true,
+        "input": true,
+        "ipc": true,
+        "one_guest": true,
+        "page_titles": true,
+        "rendering": true,
+        "roles": true,
+        "shutdown": true,
+        "wayland": true
+      },
+      "ipc": {
+        "384": 267,
+        "448": 273,
+        "512": 269
+      },
+      "production_acceptance": false,
+      "roots": {
+        "258": 1117835264,
+        "260": 1120980992,
+        "384": 1124126720,
+        "448": 1127272448,
+        "512": 1130418176
+      },
+      "sha256": {
+        "cosmic_comp": "74fca2dbd05fcd9ec12e3704fe5fe3b0b9f2ab733d24e5f88e151641ef81c0d8",
+        "image": "439e716854d1b62160f120ad5b5b1e7996a0f94918c27f47a37e2f16aebc11d5",
+        "kernel": "c06d120b57caabb97df1a97c11d52a1bff09eda9695cbdbb8419963ccc1353bf",
+        "page": "e86bcb07e3761262ebbc4d495330a2432dda4d29d36ea18fc222cfdc0b3e0646"
+      },
+      "status": "PASS",
+      "stop": [
+        [
+          0,
+          0,
+          25481
+        ]
+      ],
+      "surface": {
+        "handle": 1025,
+        "surface": 38,
+        "titles": [
+          1,
+          2,
+          3
+        ],
+        "toplevel": 43,
+        "xdg": 42
+      },
+      "target": "content_shell",
+      "views": [
+        {
+          "filename": "page-0-1.ppm",
+          "foreground": 482,
+          "matches": 1175,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "53f9d14687511041c2a498b8b79e48bf08089b847a88fe950efa8bfc209049f1",
+          "tested": 1200
+        },
+        {
+          "filename": "page-1-1.ppm",
+          "foreground": 342,
+          "matches": 1180,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "844c9e2eefe9d936f0c6e7234bd176a5df60a1143887a23ce4c864af3702cb67",
+          "tested": 1200
+        },
+        {
+          "filename": "page-2-1.ppm",
+          "foreground": 534,
+          "matches": 1170,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "6792eb608dfa57b8845e1323b4035bd38e8b2386ac434de2af245dceb4b383cb",
+          "tested": 1200
+        }
+      ]
+    },
+    {
+      "capture": "run29",
+      "display": "none",
+      "uart_sha256": "a8d66d09f6ca11eda34e0106e56bdb97a21d3f03a51b0b88d1ef0c48c91ce323",
+      "qmp_sha256": "bcf96c3200abd106e21f48ba6a1e916e53df4936f137ed5101c15a900d8eb197",
+      "result_sha256": "d6afb03d17e90c381bb6bebe3e56fd6d6ded2a14c0c56e308530c23cc21ebc5d",
+      "backend": "wayland",
+      "checks": {
+        "cosmic": true,
+        "healthy": true,
+        "input": true,
+        "ipc": true,
+        "one_guest": true,
+        "page_titles": true,
+        "rendering": true,
+        "roles": true,
+        "shutdown": true,
+        "wayland": true
+      },
+      "ipc": {
+        "384": 267,
+        "448": 271,
+        "512": 269
+      },
+      "production_acceptance": false,
+      "roots": {
+        "258": 1117835264,
+        "260": 1120980992,
+        "384": 1124126720,
+        "448": 1127272448,
+        "512": 1130418176
+      },
+      "sha256": {
+        "cosmic_comp": "74fca2dbd05fcd9ec12e3704fe5fe3b0b9f2ab733d24e5f88e151641ef81c0d8",
+        "image": "439e716854d1b62160f120ad5b5b1e7996a0f94918c27f47a37e2f16aebc11d5",
+        "kernel": "c06d120b57caabb97df1a97c11d52a1bff09eda9695cbdbb8419963ccc1353bf",
+        "page": "e86bcb07e3761262ebbc4d495330a2432dda4d29d36ea18fc222cfdc0b3e0646"
+      },
+      "status": "PASS",
+      "stop": [
+        [
+          0,
+          0,
+          25482
+        ]
+      ],
+      "surface": {
+        "handle": 1025,
+        "surface": 38,
+        "titles": [
+          1,
+          2,
+          3
+        ],
+        "toplevel": 43,
+        "xdg": 42
+      },
+      "target": "content_shell",
+      "views": [
+        {
+          "filename": "page-0-1.ppm",
+          "foreground": 482,
+          "matches": 1175,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "f11df262572ade5e63e854decb59922872a1aa9ee54f307c768961de2d027948",
+          "tested": 1200
+        },
+        {
+          "filename": "page-1-1.ppm",
+          "foreground": 342,
+          "matches": 1180,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "3fb17ea3b8d1a5a93db9ff3d029f473fe0876ff406b7633fbced03449636e2a2",
+          "tested": 1200
+        },
+        {
+          "filename": "page-2-1.ppm",
+          "foreground": 534,
+          "matches": 1170,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "3ef45176366e48a615c0c534eb46fe58643a809911e4081b368415058585fe03",
+          "tested": 1200
+        }
+      ]
+    },
+    {
+      "capture": "run30",
+      "display": "none",
+      "uart_sha256": "e0bf346711e9ee2c46e200e692fd8f30594619cbb6f80556aadaae715123f1d2",
+      "qmp_sha256": "4a2e585829c2c13f0d158fe05ac2a9d524c423e9be66362d5ee5592eef4ecd80",
+      "result_sha256": "a7e539d94b24fe2cdf6cc89cb1fbde495ff24ecc7a92a8fc85fd5d72bf59bef7",
+      "backend": "wayland",
+      "checks": {
+        "cosmic": true,
+        "healthy": true,
+        "input": true,
+        "ipc": true,
+        "one_guest": true,
+        "page_titles": true,
+        "rendering": true,
+        "roles": true,
+        "shutdown": true,
+        "wayland": true
+      },
+      "ipc": {
+        "384": 267,
+        "448": 271,
+        "512": 269
+      },
+      "production_acceptance": false,
+      "roots": {
+        "258": 1117835264,
+        "260": 1120980992,
+        "384": 1124126720,
+        "448": 1127272448,
+        "512": 1130418176
+      },
+      "sha256": {
+        "cosmic_comp": "74fca2dbd05fcd9ec12e3704fe5fe3b0b9f2ab733d24e5f88e151641ef81c0d8",
+        "image": "439e716854d1b62160f120ad5b5b1e7996a0f94918c27f47a37e2f16aebc11d5",
+        "kernel": "c06d120b57caabb97df1a97c11d52a1bff09eda9695cbdbb8419963ccc1353bf",
+        "page": "e86bcb07e3761262ebbc4d495330a2432dda4d29d36ea18fc222cfdc0b3e0646"
+      },
+      "status": "PASS",
+      "stop": [
+        [
+          0,
+          0,
+          25481
+        ]
+      ],
+      "surface": {
+        "handle": 1025,
+        "surface": 38,
+        "titles": [
+          1,
+          2,
+          3
+        ],
+        "toplevel": 43,
+        "xdg": 42
+      },
+      "target": "content_shell",
+      "views": [
+        {
+          "filename": "page-0-1.ppm",
+          "foreground": 482,
+          "matches": 1175,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "53f9d14687511041c2a498b8b79e48bf08089b847a88fe950efa8bfc209049f1",
+          "tested": 1200
+        },
+        {
+          "filename": "page-1-1.ppm",
+          "foreground": 342,
+          "matches": 1180,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "844c9e2eefe9d936f0c6e7234bd176a5df60a1143887a23ce4c864af3702cb67",
+          "tested": 1200
+        },
+        {
+          "filename": "page-2-1.ppm",
+          "foreground": 534,
+          "matches": 1170,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "6792eb608dfa57b8845e1323b4035bd38e8b2386ac434de2af245dceb4b383cb",
+          "tested": 1200
+        }
+      ]
+    },
+    {
+      "capture": "replay.sKwphN/capture",
+      "display": "cocoa",
+      "uart_sha256": "066aa89612c70ac1f08d8c0df0087bc5ccecd0eae76d9082e21782aa52942e63",
+      "qmp_sha256": "68d7fc3e8eec582d242b057b863beff31606d9bd12672a7960c9de302a3a8f22",
+      "result_sha256": "79597fba149bbd9e342b32eebaca2de5d57fd79dc9505e87a16fba7fee2c0a61",
+      "backend": "wayland",
+      "checks": {
+        "cosmic": true,
+        "healthy": true,
+        "input": true,
+        "ipc": true,
+        "one_guest": true,
+        "page_titles": true,
+        "rendering": true,
+        "roles": true,
+        "shutdown": true,
+        "wayland": true
+      },
+      "ipc": {
+        "384": 267,
+        "448": 271,
+        "512": 269
+      },
+      "production_acceptance": false,
+      "roots": {
+        "258": 1117835264,
+        "260": 1120980992,
+        "384": 1124126720,
+        "448": 1127272448,
+        "512": 1130418176
+      },
+      "sha256": {
+        "cosmic_comp": "74fca2dbd05fcd9ec12e3704fe5fe3b0b9f2ab733d24e5f88e151641ef81c0d8",
+        "image": "439e716854d1b62160f120ad5b5b1e7996a0f94918c27f47a37e2f16aebc11d5",
+        "kernel": "c06d120b57caabb97df1a97c11d52a1bff09eda9695cbdbb8419963ccc1353bf",
+        "page": "e86bcb07e3761262ebbc4d495330a2432dda4d29d36ea18fc222cfdc0b3e0646"
+      },
+      "status": "PASS",
+      "stop": [
+        [
+          0,
+          0,
+          25482
+        ]
+      ],
+      "surface": {
+        "handle": 1025,
+        "surface": 38,
+        "titles": [
+          1,
+          2,
+          3
+        ],
+        "toplevel": 43,
+        "xdg": 42
+      },
+      "target": "content_shell",
+      "views": [
+        {
+          "filename": "page-0-1.ppm",
+          "foreground": 482,
+          "matches": 1175,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "53f9d14687511041c2a498b8b79e48bf08089b847a88fe950efa8bfc209049f1",
+          "tested": 1200
+        },
+        {
+          "filename": "page-1-1.ppm",
+          "foreground": 342,
+          "matches": 1180,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "844c9e2eefe9d936f0c6e7234bd176a5df60a1143887a23ce4c864af3702cb67",
+          "tested": 1200
+        },
+        {
+          "filename": "page-2-1.ppm",
+          "foreground": 534,
+          "matches": 1170,
+          "region": [
+            352,
+            176,
+            664,
+            408
+          ],
+          "sha256": "6792eb608dfa57b8845e1323b4035bd38e8b2386ac434de2af245dceb4b383cb",
+          "tested": 1200
+        }
+      ]
+    }
+  ]
+}
