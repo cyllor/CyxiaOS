@@ -3,6 +3,7 @@
 from pathlib import Path
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,22 @@ from tools import v0303_ci_scope as scope
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
+
+
+def job_bodies(text):
+    """Read top-level job blocks without depending on a runner YAML package."""
+    jobs = text.split("\njobs:\n", 1)[1]
+    matches = list(re.finditer(r"(?m)^  ([A-Za-z][A-Za-z0-9_-]*):[ \t]*$", jobs))
+    return {match[1]: jobs[match.end():matches[i + 1].start() if i + 1 < len(matches) else len(jobs)]
+            for i, match in enumerate(matches)}
+
+
+def expanded_job(body):
+    """Include local composite steps when checking dependency-cache coverage."""
+    for name in re.findall(r"uses:[ \t]+(\./\.github/actions/[A-Za-z0-9_-]+)[ \t]*$", body, re.M):
+        if name != "./.github/actions/cargo-cache":
+            body += "\n" + (ROOT / name / "action.yml").read_text()
+    return body
 
 
 class AppNetSelection(unittest.TestCase):
@@ -61,16 +78,23 @@ class AppNetSelection(unittest.TestCase):
 class Workflows(unittest.TestCase):
     def test_development_packages_use_only_the_signed_ubuntu_helper(self):
         text = (WORKFLOWS / "v0302-development.yml").read_text()
+        action = ROOT / ".github/actions/native-build-shard/action.yml"
+        script = ROOT / "tools/v0303_native_build_shard.sh"
+        text += "\n" + action.read_text() + "\n" + script.read_text()
         self.assertFalse("apt-get" in text, "development must not read runner-global apt sources")
-        self.assertEqual(text.count("bash tools/native_owner_qemu_deps.sh compiler"), 2)
+        self.assertIn("bash tools/native_owner_qemu_deps.sh compiler", text)
         self.assertEqual(text.count("bash tools/native_owner_qemu_deps.sh build-network"), 2)
 
     def test_required_jobs_run_without_path_or_job_filters(self):
         text = (WORKFLOWS / "v0302-development.yml").read_text()
         self.assertNotIn("paths", text.partition("permissions:")[0])
-        for job in ("host", "native-builds", "reference-registers"):
-            body = text.split("\n  " + job + ":\n", 1)[1].split("    steps:", 1)[0]
-            self.assertNotIn("if:", body)
+        jobs = job_bodies(text)
+        for job in ("host", "reference-registers", "native-arm", "native-x86",
+                    "native-cdcf-native", "native-cdcf-compat", "native-support"):
+            body = jobs[job].split("    steps:", 1)[0]
+            self.assertNotIn("if:", body, job)
+        gate = jobs["native-builds"].split("    steps:", 1)[0]
+        self.assertRegex(gate, r"(?m)^    if: (?:always\(\)|\$\{\{\s*always\(\)\s*\}\})$")
         self.assertIn("tools/v0303_ci_scope.py", text.split("\n  app-net-optin:\n", 1)[1])
 
     def test_pr_concurrency_and_registry_cache(self):
@@ -84,8 +108,10 @@ class Workflows(unittest.TestCase):
                 else:
                     self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
                     self.assertIn("github.event.pull_request.number || github.run_id", text)
-                self.assertEqual(text.count("uses: ./.github/actions/cargo-cache"), sum(
-                    "cargo fetch --locked" in job for job in text.split("\n    steps:\n")))
+                for job_id, body in job_bodies(text).items():
+                    body = expanded_job(body)
+                    self.assertEqual(body.count("uses: ./.github/actions/cargo-cache"),
+                                     int("cargo fetch --locked" in body), (name, job_id))
                 if "    paths:" in text:
                     self.assertEqual(text.count("    paths:"), text.count(".github/actions/cargo-cache/action.yml"))
         action = (ROOT / ".github/actions/cargo-cache/action.yml").read_text()

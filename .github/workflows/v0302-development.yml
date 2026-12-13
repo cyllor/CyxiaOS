@@ -53,6 +53,8 @@ jobs:
             2>&1 | tee artifacts/v0302-host/workspace.log
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
             tools.test_v0303_ci_efficiency \
+            tests.host.test_native_build_parallel_ci tests.host.test_native_dynamic_parallel_ci \
+            tests.host.test_realtime_parallel_ci \
             tools.test_os_signal_restart tools.test_os_x86 tools.test_verify_v0302_x86 tools.test_verify_v020_resident \
             tools.test_verify_v0302_control_attachment \
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
@@ -187,153 +189,142 @@ jobs:
           path: artifacts/v0302-host/
           retention-days: 7
 
-  native-builds:
+  native-arm:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: ./.github/actions/cargo-cache
-      - name: Install the target toolchains
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.95.0 --profile minimal --no-self-update \
-            --target aarch64-unknown-none-softfloat --target aarch64-unknown-none --target x86_64-unknown-none
-          if ! command -v clang >/dev/null; then
-            bash tools/native_owner_qemu_deps.sh compiler
-          fi
-          cargo fetch --locked
-          cargo fetch --locked --manifest-path user/local-echo/Cargo.toml
-      - name: Check single-device dependency graphs
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts/v0302-native
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git rev-parse HEAD HEAD^{tree} > artifacts/v0302-native/source.txt
-          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/v0302-native/run.txt
-          cargo metadata --locked --offline --all-features --format-version 1 \
-            > artifacts/v0302-native/workspace.json
-          python3 -B tools/verify_v0199_local_link_graph.py artifacts/v0302-native/workspace.json \
-            --profile workspace --output artifacts/v0302-native/workspace-closure.json
-          for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
-            cargo tree --locked --offline -p cyxia-kernel --features v0302-candidate \
-              --target "$target" --edges normal,build --prefix none --format '{p} [{f}]' \
-              > "artifacts/v0302-native/$target.tree"
-            python3 -B tools/verify_v0199_local_link_graph.py \
-              "artifacts/v0302-native/$target.tree" --output "artifacts/v0302-native/$target.json"
-          done
-          cargo tree --locked --offline --manifest-path user/local-echo/Cargo.toml \
-            --features guest-resident --target aarch64-unknown-none \
-            --edges normal,build --prefix none --format '{p} [{f}]' \
-            > artifacts/v0302-native/local-echo.tree
-          python3 -B tools/verify_v0199_local_link_graph.py artifacts/v0302-native/local-echo.tree \
-            --profile local-echo --output artifacts/v0302-native/local-echo.json
-      - name: Link AArch64 and x86 candidate kernels
-        run: |
-          set -euo pipefail
-          cargo build --locked --offline -p cyxia-kernel \
-            --target aarch64-unknown-none-softfloat --features v0302-candidate \
-            2>&1 | tee artifacts/v0302-native/aarch64-build.log
-          sha256sum target/aarch64-unknown-none-softfloat/debug/cyxia-kernel \
-            > artifacts/v0302-native/aarch64-elf.sha256
-          python3 -B tools/os_x86.py build --feature v0302-candidate --output artifacts/v0302-x86
-      - name: Verify dependency graph of the actual x86 build profile
-        run: |
-          set -euo pipefail
-          python3 -B - <<'PY'
-          import json
-          from pathlib import Path
-          m = json.loads(Path('artifacts/v0302-x86/build-manifest.json').read_text())
-          expected = ['os-runtime', 'v0302-candidate']
-          argv = m['build_argv']
-          if (m['target'] != 'x86_64-unknown-none' or m['features'] != expected
-              or '--no-default-features' not in argv
-              or argv[argv.index('--features') + 1] != ','.join(expected)
-              or argv[argv.index('--target') + 1] != m['target']
-              or argv[argv.index('-p') + 1] != 'cyxia-kernel'):
-              raise SystemExit('x86 build profile mismatch')
-          PY
-          cargo tree --locked --offline -p cyxia-kernel --no-default-features \
-            --features os-runtime,v0302-candidate --target x86_64-unknown-none \
-            --edges normal,build --prefix none --format '{p} [{f}]' \
-            > artifacts/v0302-native/x86-os-runtime.tree
-          python3 -B tools/verify_v0199_local_link_graph.py \
-            artifacts/v0302-native/x86-os-runtime.tree \
-            --output artifacts/v0302-native/x86-os-runtime.json
-      - name: Build CDCF device profiles and verify compiler inputs before reusing the target
-        run: |
-          set -euo pipefail
-          target=aarch64-unknown-none-softfloat
-          for profile in native-off native-on linux-off linux-on port-off port-on irq-off irq-storm-off; do
-            case "$profile" in
-              native-*) feature=v0302-cdcf-bench-selftest ;;
-              linux-*) feature=v0302-cdcf-ring-selftest,v0302-cdcf-bench-selftest ;;
-              port-*) feature=v0302-cdcf-port-rng-selftest,v0302-cdcf-bench-selftest ;;
-              irq-off) feature=v0302-cdcf-irq-selftest ;;
-              irq-storm-off) feature=v0302-cdcf-irq-storm-selftest ;;
-            esac
-            plane="${profile##*-}"
-            out="artifacts/v0302-native/cdcf/$profile"
-            mkdir -p "$out"
-            CYXIA_CONTROL_PLANE="$plane" cargo build --locked --offline -p cyxia-kernel \
-              --target "$target" --release --no-default-features --features "$feature" \
-              --message-format=json-render-diagnostics > "$out/cargo.jsonl" 2> "$out/build.log"
-            cp "target/$target/release/cyxia-kernel" "$out/kernel.elf"
-            python3 -B tools/cdcf_dpt.py artifact --elf "$out/kernel.elf" \
-              --cargo-messages "$out/cargo.jsonl" --output "$out/receipt.json"
-            python3 -B tools/cdcf_dpt.py verify --elf "$out/kernel.elf" --receipt "$out/receipt.json"
-            python3 -B -c 'import json,sys; assert json.load(open(sys.argv[1]))["configuration"]["control_plane"] == sys.argv[2]' \
-              "$out/receipt.json" "$plane"
-            (cd "$out" && sha256sum kernel.elf receipt.json > SHA256SUMS)
-          done
-      - name: Build the A06 reference register profile
-        run: |
-          set -euo pipefail
-          python3 -B tools/build_v15_registers.py --output artifacts/v0302-native/register-build \
-            > artifacts/v0302-native/register-build-receipt.json
-          (cd artifacts/v0302-native; sha256sum register-build/registers.elf \
-            register-build/build-manifest.json register-build/build.log > register-build.sha256)
-      - name: Link the local Echo roles with public fixture identity
-        run: |
-          set -euo pipefail
-          identity="$(mktemp -d)"
-          trap 'rm -f -- "$identity/cert.der" "$identity/peer.pin"; rmdir -- "$identity"' EXIT
-          cp crates/net-transport/tests/fixtures/b-test-cert.der "$identity/cert.der"
-          PYTHONPATH=tools python3 -B -c \
-            'from pathlib import Path; import sys; from verify_v0199_sec_n import PEER_NODE; Path(sys.argv[1]).write_bytes(PEER_NODE)' \
-            "$identity/peer.pin"
-          CYXIA_LOCAL_ECHO_IDENTITY="$identity" \
-          CC_aarch64_unknown_none=clang \
-          CFLAGS_aarch64_unknown_none='--target=aarch64-none-elf -ffreestanding -fno-stack-protector -mno-outline-atomics -DRING_CORE_NOSTDLIBINC' \
-          RUSTFLAGS='-C relocation-model=static -C code-model=large -C strip=debuginfo' \
-            cargo build --locked --offline --release --manifest-path user/local-echo/Cargo.toml \
-              --features guest-resident --target aarch64-unknown-none \
-              2>&1 | tee artifacts/v0302-native/local-echo-build.log
-          sha256sum target/aarch64-unknown-none/release/cyxia-{local-echo,echo-signer,echo-ingress} \
-            > artifacts/v0302-native/local-echo-elf.sha256
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+      - uses: ./.github/actions/native-build-shard
+        id: build
         with:
-          name: v0302-native-builds-${{ github.sha }}
-          path: |
-            artifacts/v0302-native/
-            artifacts/v0302-x86/build-manifest.json
-            artifacts/v0302-x86/build.log
+          shard: arm
+
+  native-x86:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-build-shard
+        id: build
+        with:
+          shard: x86
+
+  native-cdcf-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-build-shard
+        id: build
+        with:
+          shard: cdcf-native
+
+  native-cdcf-compat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-build-shard
+        id: build
+        with:
+          shard: cdcf-compat
+
+  native-support:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-build-shard
+        id: build
+        with:
+          shard: support
+
+  native-builds:
+    needs: [native-arm, native-x86, native-cdcf-native, native-cdcf-compat, native-support]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact-name: ${{ steps.artifact-identity.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require every native producer before consuming artifacts
+        env:
+          SHARD_NEEDS: ${{ toJSON(needs) }}
+        run: python3 -B tools/v0303_native_artifacts.py check-needs
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-arm.outputs.artifact-name }}
+          path: native-downloads/arm
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-x86.outputs.artifact-name }}
+          path: native-downloads/x86
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-cdcf-native.outputs.artifact-name }}
+          path: native-downloads/cdcf-native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-cdcf-compat.outputs.artifact-name }}
+          path: native-downloads/cdcf-compat
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-support.outputs.artifact-name }}
+          path: native-downloads/support
+      - name: Verify all shard identities, complete cases and file digests
+        env:
+          SHARD_NEEDS: ${{ toJSON(needs) }}
+        run: python3 -B tools/v0303_native_artifacts.py aggregate --inputs native-downloads --output artifacts
+      - name: Identify this verified aggregate
+        id: artifact-identity
+        run: echo "artifact-name=v0302-native-builds-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.artifact-identity.outputs.artifact-name }}
+          path: artifacts/
+          if-no-files-found: error
           retention-days: 7
 
   reference-registers:
     needs: native-builds
     runs-on: ubuntu-24.04
     timeout-minutes: 80
+    outputs:
+      artifact-name: ${{ steps.artifact-identity.outputs.artifact-name }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Identify this reference execution attempt
+        id: artifact-identity
+        run: echo "artifact-name=v0302-reference-registers-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/cargo-cache
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: v0302-native-builds-${{ github.sha }}
+          name: ${{ needs.native-builds.outputs.artifact-name }}
           path: artifacts
       - name: Build the pinned ARM and PC QEMU targets
         run: |
@@ -654,9 +645,9 @@ jobs:
           require(physical_summary([(0,1<<30,True,False,False),(4096,4096,False,True,False)])["physical_wx_units"] == 1, "mixed leaf sizes")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && steps.artifact-identity.outcome == 'success'
         with:
-          name: v0302-reference-registers-${{ github.sha }}
+          name: ${{ steps.artifact-identity.outputs.artifact-name }}
           path: artifacts/v0302-registers/
           retention-days: 7
 
@@ -671,16 +662,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Read the build identities from this run
+        if: needs.native-builds.outputs.artifact-name != ''
         continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: v0302-native-builds-${{ github.sha }}
+          name: ${{ needs.native-builds.outputs.artifact-name }}
           path: artifacts
       - name: Read the native results from this run
+        if: needs.reference-registers.outputs.artifact-name != ''
         continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: v0302-reference-registers-${{ github.sha }}
+          name: ${{ needs.reference-registers.outputs.artifact-name }}
           path: artifacts/v0302-registers
       - name: Publish executed cases separately from formal acceptance
         if: always()
@@ -700,7 +693,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: control-plane-runtime-results-${{ github.sha }}-${{ github.run_attempt }}
+          name: control-plane-runtime-results-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/control-plane-runtime-summary.*
           if-no-files-found: error
           retention-days: 14
