@@ -1,0 +1,104 @@
+name: V303 R269 exact-base host diagnostic
+on:
+  pull_request:
+    branches: [work/v0303-unified-integration]
+    paths: ['.github/workflows/v0303-r269-exact-base-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  exact-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: r237
+            fixture: r237_retirement_probe
+            commit: a005607bfb1d47b1c947bba6e0a81b4da66790e4
+            directory: R279-NET-R269-EXACT-RED-VALIDATION-01
+            sha256: 874240a86080d46dd4204b7bbcd9cea3b70987ecc6052c60c50ba55c5c312ce7
+            bytes: 3533
+            blob: 999c1b9a4dea20f869a3f7241b35ed2b96fb6ed7
+            overlay: 974848d4c25c44bcb00d6fa1c722d1caee3605d9
+          - id: r289
+            fixture: r289_rx_staging_probe
+            commit: 4cb49a32a5a8474d3f83f68dcdddf9c1f3042fc0
+            directory: R289-NET-R269-RX-STAGING-PROBE-01
+            sha256: bc7e65caa6b70d4b261ccb366da827ddd1b9024baedcaad30029c4ef3ed12ec8
+            bytes: 6581
+            blob: 9aa195f728b384d4f78a8948bf49e17c565ae7c8
+            overlay: 51f570d48e192c27a1f835022477e52394d08604
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
+      EXACT_BASE: bee139cab99a07006ca96713dd381318f08fce22
+      EXACT_TREE: a43039be7871db70639c54e32f04c34aa971ef9b
+      CASE_ID: ${{ matrix.id }}
+      FIXTURE: ${{ matrix.fixture }}
+      FIXTURE_COMMIT: ${{ matrix.commit }}
+      FIXTURE_DIR: ${{ matrix.directory }}
+      FIXTURE_SHA256: ${{ matrix.sha256 }}
+      FIXTURE_BYTES: ${{ matrix.bytes }}
+      FIXTURE_BLOB: ${{ matrix.blob }}
+      EXPECTED_OVERLAY: ${{ matrix.overlay }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: bee139cab99a07006ca96713dd381318f08fce22
+          persist-credentials: false
+      - name: Bind exact clean source and public original fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r269-evidence"
+          mkdir -p "$out"
+          git rev-parse HEAD HEAD^{tree} | tee "$out/source.txt"
+          test "$(git rev-parse HEAD)" = "$EXACT_BASE"
+          test "$(git rev-parse HEAD^{tree})" = "$EXACT_TREE"
+          test -z "$(git status --porcelain)"
+          dst="crates/net-transport/tests/${FIXTURE}.rs"
+          test ! -e "$dst"
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 --output "$dst" "https://raw.githubusercontent.com/cyllor/CyxiaOS-integration-private/$FIXTURE_COMMIT/candidates/$FIXTURE_DIR/inputs/$FIXTURE.rs"
+          test "$(wc -c < "$dst" | tr -d '[:space:]')" = "$FIXTURE_BYTES"
+          printf '%s  %s\n' "$FIXTURE_SHA256" "$dst" > "$out/fixture.sha256"
+          sha256sum -c "$out/fixture.sha256"
+          test "$(git hash-object "$dst")" = "$FIXTURE_BLOB"
+          git add -- "$dst"
+          git write-tree | tee "$out/overlay.txt"
+          test "$(cat "$out/overlay.txt")" = "$EXPECTED_OVERLAY"
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_EVENT_NAME" > "$out/run.txt"
+      - name: Install pinned toolchain and fetch locked dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r269-evidence"
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          rustc -vV | tee "$out/rustc.txt"
+          cargo -V | tee "$out/cargo.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$out/rustc.txt"
+          sha256sum "$(rustup which rustc)" "$(rustup which cargo)" | tee "$out/toolchain.sha256"
+          cargo fetch --locked 2>&1 | tee "$out/fetch.log"
+      - name: Execute original bounded host command
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r269-evidence"
+          test "$(git write-tree)" = "$EXPECTED_OVERLAY"
+          printf '%s\n' "env RUSTUP_TOOLCHAIN=1.95.0 CARGO_NET_OFFLINE=true cargo test --locked --offline -p cyxia-net-transport --features tls --test $FIXTURE -- ${CASE_ID}_ --nocapture --test-threads=1" > "$out/command.txt"
+          set +e
+          env RUSTUP_TOOLCHAIN=1.95.0 CARGO_NET_OFFLINE=true cargo test --locked --offline -p cyxia-net-transport --features tls --test "$FIXTURE" -- "${CASE_ID}_" --nocapture --test-threads=1 2>&1 | tee "$out/test.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[0]}" > "$out/exit-code.txt"
+          test "${statuses[1]}" -eq 0
+          test "$(git rev-parse HEAD)" = "$EXACT_BASE"
+          test "$(git write-tree)" = "$EXPECTED_OVERLAY"
+          git diff --quiet
+          exit "${statuses[0]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r269-${{ matrix.id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/r269-evidence
+          retention-days: 7
