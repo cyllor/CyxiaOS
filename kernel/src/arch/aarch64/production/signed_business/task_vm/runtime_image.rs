@@ -327,7 +327,7 @@ impl Vm<'_> {
         if previous.cleanup_stage != 0
             || previous.retirement_pin
             || previous
-                .mapping
+                .mapping()
                 .is_some_and(|mapping| mapping.present || mapping.owned || mapping.shared)
             || self.tables.read_leaf(absolute).map_err(|_| Errno::Fault)? != 0
         {
@@ -346,7 +346,7 @@ impl Vm<'_> {
         let state = self.states.get_mut(slot, offset).unwrap();
         let result = with_business_ledger(|ledger| {
             admit_vm(subject, Some(deadline_ns))?;
-            let (frame, replacing) = if let Some(mapping) = state.mapping {
+            let (frame, replacing) = if let Some(mapping) = state.mapping() {
                 (mapping.frame, true)
             } else if let Some(frame) = state.reserved {
                 (
@@ -435,7 +435,7 @@ impl Vm<'_> {
                     })
                 }
             })?;
-            state.mapping = Some(mapping);
+            state.mapping = Some(mapping.into());
             self.header.pending_frames.clear(&mut state.reserved);
             state.reserved_committed = false;
             Ok(true)

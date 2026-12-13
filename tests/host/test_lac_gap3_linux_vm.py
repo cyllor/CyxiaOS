@@ -119,7 +119,7 @@ class OwnerNegativeControls(unittest.TestCase):
         # Republishing the leaf without syncing state.mapping.write must be
         # detected: the metadata would still claim the old write permission.
         source = native_vm.harness_source()
-        original = "                    self.states.get_mut(slot, offset).unwrap().mapping = Some(mapping);"
+        original = "                    self.states.get_mut(slot, offset).unwrap().mapping = Some(mapping.into());"
         self.assertEqual(source.count(original), 1, "metadata-sync anchor must be unique")
         mutant = source.replace(
             original,

@@ -98,6 +98,7 @@ impl Image {
 struct PageMapping { shared: bool, execute: bool }
 #[derive(Clone, Copy)]
 struct PageState { retirement_pin: bool, cleanup_stage: u8, mapping: Option<PageMapping> }
+impl PageState { fn mapping(&self) -> Option<PageMapping> { self.mapping } }
 struct States(Vec<PageState>);
 impl States {
     fn len(&self) -> usize { self.0.len() }

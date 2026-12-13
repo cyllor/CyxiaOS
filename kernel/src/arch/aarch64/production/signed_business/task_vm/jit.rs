@@ -534,7 +534,7 @@ impl Vm<'_> {
             let region = self.regions[slot].as_ref().ok_or(Errno::Stale)?;
             let address = self.header.base + (region.start() + offset) * PAGE as u64;
             if !self.jit_overlaps(address, PAGE as u64) { continue; }
-            let previous = state.mapping.ok_or(Errno::Stale)?;
+            let previous = state.mapping().ok_or(Errno::Stale)?;
             if previous.shared || previous.owned || !previous.present || count == MAX_PAGES {
                 return Err(Errno::Auth);
             }
@@ -731,7 +731,7 @@ impl Vm<'_> {
                             }
                             Ok(())
                         }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                        self.states.get_mut(change.slot, change.offset).unwrap().mapping = Some(mapping);
+                        self.states.get_mut(change.slot, change.offset).unwrap().mapping = Some(mapping.into());
                         Ok(())
                     })
                 }))?;
@@ -860,7 +860,7 @@ impl Vm<'_> {
         }
         let result = with_business_ledger(|ledger| {
             for (_, _, state) in self.states.iter() {
-                let Some(mapping) = state.mapping else { continue; };
+                let Some(mapping) = state.mapping() else { continue; };
                 // Resolve page address from sparse owner metadata below.
                 if mapping.execute { return Err(SvcError::Busy); }
             }
@@ -869,7 +869,7 @@ impl Vm<'_> {
                 if old.iter().flatten().any(|o| o.overlaps(address, address + PAGE as u64))
                     && !self.jit_overlaps(address, PAGE as u64)
                 {
-                    ledger.check_jit(state.mapping.ok_or(SvcError::Stale)?.frame.handle, 0)?;
+                    ledger.check_jit(state.mapping().ok_or(SvcError::Stale)?.frame.handle, 0)?;
                 }
             }
             for (slot, offset, state) in self.states.iter() {
@@ -877,7 +877,7 @@ impl Vm<'_> {
                 if old.iter().flatten().any(|o| o.overlaps(address, address + PAGE as u64))
                     && !self.jit_overlaps(address, PAGE as u64)
                 {
-                    ledger.release_jit(state.mapping.unwrap().frame.handle)
+                    ledger.release_jit(state.mapping().unwrap().frame.handle)
                         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 }
             }
@@ -1106,7 +1106,7 @@ impl Vm<'_> {
                 // still belongs to the complete range's permanent guard.
                 continue;
             };
-            let previous = state.mapping.ok_or(Errno::Fault)?;
+            let previous = state.mapping().ok_or(Errno::Fault)?;
             if !previous.present || previous.owned || previous.shared || (*self.regions.backing(slot)).is_some() {
                 return Err(Errno::Auth);
             }

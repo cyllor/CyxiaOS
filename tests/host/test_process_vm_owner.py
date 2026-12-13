@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -34,16 +33,12 @@ def mailbox_host_source(text):
 
 
 def owner_host_module(owner):
-    if sys.platform != "darwin":
-        return f'#[path = "{owner}"] mod owner_context;'
-    # Mach-O needs a segment and section. Only adapt the ticket page's ELF
-    # placement in this host harness, including for the mutated owner source.
-    source = owner.read_text()
-    ticket = '#[unsafe(link_section = ".bss.sec_n")]\nstatic mut V020_TASK_VM_LOCK_TICKETS:'
-    if source.count(ticket) != 1:
+    # The kernel already restricts the ELF section to bare metal. Compile the
+    # same owner source unchanged for Mach-O and the other host formats.
+    ticket = '#[cfg_attr(target_os = "none", unsafe(link_section = ".bss.sec_n"))]\nstatic mut V020_TASK_VM_LOCK_TICKETS:'
+    if owner.read_text().count(ticket) != 1:
         raise ValueError("expected exactly one VM lock-ticket section")
-    source = source.replace(ticket, ticket.replace(".bss.sec_n", "__DATA,__sec_n"))
-    return "mod owner_context {\n" + source + "\n}"
+    return f'#[path = "{owner}"] mod owner_context;'
 
 
 def native_types(include_vm_layout=False):

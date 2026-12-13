@@ -59,7 +59,7 @@ def native_source():
         "// ACTUAL_OWNER_BINDING": "\n".join(block(
             (CORE / "security/memory/process_owner.rs").read_text(), marker, True)
             for marker in ("pub struct OwnerBinding", "impl OwnerBinding")),
-        "// ACTUAL_PAGE_RECORDS": "\n".join(block(native, marker, True) for marker in ("struct Frame", "struct Mapping", "struct PageState", "enum Operation", "struct Receipt")),
+        "// ACTUAL_PAGE_RECORDS": "\n".join(block(native, marker, True) for marker in ("struct Frame", "struct Mapping", "struct PageState", "impl PageState {", "enum Operation", "struct Receipt")),
         "// ACTUAL_CONSTANTS": "\n".join(declaration(native, name) for name in ("MAX_PAGES", "CAPACITY_PROFILE", "SPARSE_PAGE_SLOTS", "REGION_SLOTS", "RECEIPTS", "TABLE_PATH_SLOTS"))
             + "\n" + declaration(pool, "ADDRESS_SPACES") + "\n" + declaration(pool, "TABLE_ACCOUNTS"),
         "// ACTUAL_KEY": block(pool, "pub(in super::super) struct AddressSpaceKey", True) + "\n" + block(pool, "impl AddressSpaceKey"),

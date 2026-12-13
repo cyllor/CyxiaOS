@@ -168,6 +168,14 @@ impl Mapping {
     }
 }
 
+// Compact rows only store user frames from this board's ledger.
+// Neither the VA width nor the physical backing of another board is assumed.
+#[cfg(any(
+    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-native-ipc-trial"
+))]
+const _: () = assert!(cyxia_platform_virt::USER_RAM_END <= 1 << 32 && PAGE == 4096);
+
 // Pending reservations remain independent from any MapOwned alias. In the
 // single-root image path only the short-lived reservations need a second
 // handle. Store those handles once per address space, rather than embedding
@@ -242,17 +250,23 @@ mod pending {
 )))]
 mod pending {
     use super::*;
-    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+    #[cfg(not(any(
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-native-ipc-trial"
+    )))]
     pub(super) type PendingFrame = Frame;
-    #[cfg(feature = "v0303-browser-runtime-trial")]
+    #[cfg(any(
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-native-ipc-trial"
+    ))]
     #[derive(Clone, Copy)]
     pub(super) struct PendingFrame {
-        #[cfg(feature = "v0303-segmented-runtime-trial")]
         pub(super) handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
-        #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
-        pub(super) handle: Handle,
     }
-    #[cfg(feature = "v0303-browser-runtime-trial")]
+    #[cfg(any(
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-native-ipc-trial"
+    ))]
     impl From<Frame> for PendingFrame {
         fn from(frame: Frame) -> Self {
             Self {
@@ -281,13 +295,79 @@ mod pending {
 }
 use pending::{PendingFrame, PendingFrames};
 
+#[cfg(any(
+    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-native-ipc-trial"
+))]
+mod compact {
+    use super::*;
+    use cyxia_kernel_core::frame_meta_v0199::StoredHandle;
+
+    // Only the in-memory sparse rows use this form. Keep both full generation
+    // counters, the table, owner and frame index. The five independent bits
+    // use otherwise zero PA alignment bits, never a hardware PTE or wire field.
+    #[derive(Clone, Copy)]
+    pub(super) struct StoredMapping {
+        handle: StoredHandle,
+        address_and_flags: u32,
+    }
+
+    impl From<Mapping> for StoredMapping {
+        fn from(mapping: Mapping) -> Self {
+            let address = u32::try_from(mapping.frame.address).expect("frame outside board RAM");
+            assert!(address.is_multiple_of(PAGE as u32));
+            Self {
+                handle: mapping.frame.handle.into(),
+                address_and_flags: address
+                    | u32::from(mapping.owned)
+                    | (u32::from(mapping.shared) << 1)
+                    | (u32::from(mapping.write) << 2)
+                    | (u32::from(mapping.execute) << 3)
+                    | (u32::from(mapping.present) << 4),
+            }
+        }
+    }
+
+    impl From<StoredMapping> for Mapping {
+        fn from(stored: StoredMapping) -> Self {
+            let word = stored.address_and_flags;
+            Self {
+                frame: Frame {
+                    handle: stored.handle.into(),
+                    address: u64::from(word & !31),
+                },
+                owned: word & 1 != 0,
+                shared: word & 2 != 0,
+                write: word & 4 != 0,
+                execute: word & 8 != 0,
+                present: word & 16 != 0,
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct PageState {
-    #[cfg(feature = "v0303-browser-runtime-trial")]
+    #[cfg(any(
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-native-ipc-trial"
+    ))]
     reserved: Option<PendingFrame>,
-    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+    #[cfg(not(any(
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-native-ipc-trial"
+    )))]
     reserved: Option<Frame>,
     reserved_committed: bool,
+    #[cfg(any(
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-native-ipc-trial"
+    ))]
+    mapping: Option<compact::StoredMapping>,
+    #[cfg(not(any(
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-native-ipc-trial"
+    )))]
     mapping: Option<Mapping>,
     retirement_pin: bool,
     // Completed cleanup phases survive Busy from external Share/Pin/DMA or
@@ -295,8 +375,25 @@ struct PageState {
     cleanup_stage: u8,
 }
 
-#[cfg(feature = "v0303-segmented-runtime-trial")]
-const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
+impl PageState {
+    fn mapping(&self) -> Option<Mapping> {
+        self.mapping.map(Mapping::from)
+    }
+}
+
+#[cfg(all(
+    feature = "v0303-browser-image-trial",
+    not(feature = "v0303-native-fork-vm-trial")
+))]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 48);
+
+#[cfg(feature = "v0303-browser-runtime-trial")]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 72);
+#[cfg(any(
+    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-native-ipc-trial"
+))]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
 type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 const PAGE_STATE_BYTES: u64 = core::mem::size_of::<PageStates>() as u64;
 /// Initialize storage at its final arena address, one actual Rust `None`
@@ -1356,7 +1453,7 @@ impl Vm<'_> {
                 u64::from(state.reserved.is_some())
                     + u64::from(
                         state
-                            .mapping
+                            .mapping()
                             .is_some_and(|mapping| !mapping.owned && !mapping.shared),
                     )
             })
@@ -1703,7 +1800,7 @@ impl Vm<'_> {
                 let mut state = self.states.get(index, i).copied().unwrap_or_default();
                 // An eager anonymous commitment is independent of this owned
                 // mapping. Retain both obligations until native unmap completes.
-                state.mapping = Some(mapping);
+                state.mapping = Some(mapping.into());
                 self.states
                     .upsert(index, i, state)
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -1927,7 +2024,7 @@ impl Vm<'_> {
                         .filter_map(|(n, offset)| offset.map(|i| (n, i)))
                         .filter(|&(n, _)| tickets[n].is_some())
                     {
-                        let frame = self.states.get(index, i).unwrap().mapping.unwrap().frame;
+                        let frame = self.states.get(index, i).unwrap().mapping().unwrap().frame;
                         self.tables
                             .with_leaf(ledger, region_start + i, |ledger, entry| {
                                 ledger.retain(frame.handle, Reference::Pin, |pa| {
@@ -1977,7 +2074,7 @@ impl Vm<'_> {
         region: &Region,
         i: u64,
     ) -> Result<Option<TransitionRequest>, SvcError> {
-        let Some(mapping) = self.states.get(region_index, i).and_then(|s| s.mapping) else {
+        let Some(mapping) = self.states.get(region_index, i).and_then(|s| s.mapping()) else {
             return Ok(None);
         };
         if !mapping.present {
@@ -2091,7 +2188,7 @@ impl Vm<'_> {
                         let page = region.start() + i;
                         let request = self.unmap_request(index, &region, i)?;
                         if self.tables.read_leaf(page)? != 0
-                            || (state.mapping.is_some_and(|m| m.present)
+                            || (state.mapping().is_some_and(|m| m.present)
                                 != pending.tickets[n].is_some())
                         {
                             return Err(SvcError::Conflict);
@@ -2220,7 +2317,7 @@ impl Vm<'_> {
         self.header.owned_mapped = self
             .states
             .iter()
-            .any(|(_, _, state)| state.mapping.is_some_and(|m| m.owned));
+            .any(|(_, _, state)| state.mapping().is_some_and(|m| m.owned));
         self.record(pending.receipt.id, pending.receipt.operation, index);
         #[cfg(feature = "v0303-linux-process-trial")]
         diagnostic.finalized();
@@ -2266,7 +2363,7 @@ impl Vm<'_> {
         pending_frames: &mut PendingFrames,
     ) -> Result<(), SvcError> {
         let page = region.start() + i;
-        if let Some(mapping) = state.mapping {
+        if let Some(mapping) = state.mapping() {
             if state.cleanup_stage == 0 {
                 tables.with_leaf(ledger, page, |ledger, entry| {
                     ledger.release_ref(mapping.frame.handle, Reference::Mapping, |pa| {
@@ -2320,7 +2417,7 @@ impl Vm<'_> {
             .find(|(_, region)| region.owns(index))?;
         self.states
             .get(slot, index - region.start())
-            .and_then(|state| state.mapping)
+            .and_then(|state| state.mapping())
     }
 
     fn expected_leaf_table(
@@ -2358,7 +2455,7 @@ impl Vm<'_> {
             }
             seen[word] |= mask;
             expected[index] = state
-                .mapping
+                .mapping()
                 .map_or(Ok(0), |mapping| mapping.descriptor())?;
         }
         Ok(())
@@ -2382,7 +2479,7 @@ impl Vm<'_> {
                 .region
                 .page_address(page)
                 .ok_or(SvcError::Conflict)?;
-            let expected = if let Some(mapping) = state.mapping {
+            let expected = if let Some(mapping) = state.mapping() {
                 mapping.descriptor()?
             } else {
                 0
@@ -2680,7 +2777,7 @@ impl Vm<'_> {
                     })
                 })
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            state.mapping = Some(mapping);
+            state.mapping = Some(mapping.into());
             self.header.pending_frames.clear(&mut state.reserved);
             state.reserved_committed = false;
             Ok(())
@@ -2754,7 +2851,7 @@ impl Vm<'_> {
                 self.header.retirement_batch = live;
                 for (slot, offset) in live.into_iter().flatten() {
                     let state = *self.states.get(slot, offset).unwrap();
-                    if let Some(mapping) = state.mapping {
+                    if let Some(mapping) = state.mapping() {
                         let page = self.regions[slot].unwrap().start() + offset;
                         self.tables
                             .with_leaf(ledger, page, |ledger, entry| {

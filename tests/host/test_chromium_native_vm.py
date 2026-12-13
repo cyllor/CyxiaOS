@@ -143,7 +143,7 @@ def harness_source():
                 "impl From<StoredHandle> for Handle", "pub enum Reference {")),
         "// ACTUAL_TYPES": "\n".join([
             *(block(native, signature, True) for signature in (
-                "struct Frame {", "struct Mapping {", "impl Mapping {", "struct PageState {",
+                "struct Frame {", "struct Mapping {", "impl Mapping {", "struct PageState {", "impl PageState {",
                 "enum Operation {", "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
                 "pub(super) struct VmState {", "pub(super) struct VmHeader {", "pub(super) struct Vm<'a> {")),
             native[native.index("// Pending reservations remain"):native.index("#[derive(Clone, Copy, Default)]\nstruct PageState")],

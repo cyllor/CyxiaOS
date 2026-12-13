@@ -90,7 +90,7 @@ impl Vm<'_> {
             .iter()
             .filter(|(r, p, _)| *r == slot && (first..end).contains(p))
         {
-            let Some(mapping) = state.mapping else {
+            let Some(mapping) = state.mapping() else {
                 continue;
             };
             if mapping.present == protection.readable() && mapping.write == protection.writable() {
@@ -127,7 +127,7 @@ impl Vm<'_> {
             .enumerate()
             .filter_map(|(n, p)| p.map(|p| (n, p)))
         {
-            let mapping = self.states.get(slot, offset).unwrap().mapping.unwrap();
+            let mapping = self.states.get(slot, offset).unwrap().mapping().unwrap();
             if mapping.present {
                 let next = Mapping {
                     present: protection.readable(),
@@ -244,7 +244,7 @@ impl Vm<'_> {
                         .enumerate()
                         .filter_map(|(n, p)| p.map(|p| (n, p)))
                     {
-                        let mapping = self.states.get(slot, offset).unwrap().mapping.unwrap();
+                        let mapping = self.states.get(slot, offset).unwrap().mapping().unwrap();
                         self.tables
                             .with_leaf(ledger, region.start() + offset, |ledger, entry| {
                                 ledger.retain(mapping.frame.handle, Reference::Pin, |pa| {
@@ -387,7 +387,7 @@ impl Vm<'_> {
                     .enumerate()
                     .filter_map(|(n, p)| p.map(|p| (n, p)))
                 {
-                    let previous = self.states.get(slot, offset).unwrap().mapping.unwrap();
+                    let previous = self.states.get(slot, offset).unwrap().mapping().unwrap();
                     let mapping = Mapping {
                         present: protection.readable(),
                         write: protection.writable(),
@@ -419,7 +419,7 @@ impl Vm<'_> {
                             Ok(())
                         })
                         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                    self.states.get_mut(slot, offset).unwrap().mapping = Some(mapping);
+                    self.states.get_mut(slot, offset).unwrap().mapping = Some(mapping.into());
                 }
                 if let Some(lease) = (*self.regions.backing(slot)) {
                     self.header

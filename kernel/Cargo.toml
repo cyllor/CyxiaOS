@@ -56,6 +56,8 @@ cosmic-bg-v1 = ["cosmic-notifications-applet-v1"]
 cosmic-app-library-v1 = ["cosmic-bg-v1", "cyxia-posix/cosmic-app-library-v1"]
 # Four-vCPU native mechanism acceptance; not the desktop production boot.
 smp-selftest = ["selftest"]
+# Isolated native bootstrap of one pinned Chromium application. No deployment authority.
+v0303-browser-start-selftest = ["smp-selftest", "prototype-memory", "cyxia-arch-aarch64/software-pan", "cyxia-posix/linux-elf", "dep:ed25519-dalek", "dep:sha2"]
 # Dedicated V0.19.9 4-vCPU native CPU0 EL0 role/TTBR isolation fixture.
 # Not a certification of the 8 real control services or G4.
 v0199-cpu0-role-selftest = ["smp-selftest"]
@@ -267,6 +269,7 @@ abi-trace = []
 large-memory = ["cyxia-posix/large-memory", "cyxia-platform-virt/large-memory"]
 
 [dependencies]
+ed25519-dalek = { version = "=2.2.0", default-features = false, optional = true }
 # Optional single-machine transport for sec-n-native and the explicit OpenSSH
 # compatibility profile. Neither selects rustls/ring in the bare-metal closure.
 cyxia-net-transport = { path = "../crates/net-transport", optional = true }

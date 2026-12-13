@@ -106,6 +106,9 @@ mod vm {
     #[derive(Clone, Copy)] struct Frame { address: u64, handle: u64 }
     #[derive(Clone, Copy)] struct Mapping { frame: Frame }
     struct PageState { mapping: Option<Mapping> }
+    impl PageState {
+        fn mapping(&self) -> Option<Mapping> { self.mapping }
+    }
     struct Pages;
     impl Pages {
         fn scoped_reserving(&mut self, _: (), _: ()) -> Result<(), SvcError> { Ok(()) }

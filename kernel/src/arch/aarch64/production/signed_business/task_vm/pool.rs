@@ -811,7 +811,7 @@ impl VmPool {
             add(
                 &mut usage.committed_pages,
                 u64::from(state.reserved.is_some())
-                    + u64::from(state.mapping.is_some_and(|m| !m.owned && !m.shared)),
+                    + u64::from(state.mapping().is_some_and(|m| !m.owned && !m.shared)),
             )?;
         }
         let _ = excluded;
@@ -854,7 +854,7 @@ impl VmPool {
         let mut probe = 0;
         const START: u64 = 128 << 30;
         for (region, page, state) in self.pages.iter() {
-            let Some(mapping) = state.mapping.filter(|m| m.present && !m.shared) else {
+            let Some(mapping) = state.mapping().filter(|m| m.present && !m.shared) else {
                 continue;
             };
             if region / REGION_SLOTS != self.root.slot() {
@@ -1674,7 +1674,7 @@ impl VmPool {
         let mapping = self
             .pages
             .get(namespace, page - region.start())
-            .and_then(|s| s.mapping)
+            .and_then(|s| s.mapping())
             .ok_or(Errno::Fault)?;
         let entry = header
             .tables

@@ -11,7 +11,7 @@ mod control_plane {
 }
 mod frame_meta_v0199 {
     pub use crate::production::Owner;
-    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-group-arena-trial"))]
     pub use crate::production::StoredHandle;
 }
 mod security {
@@ -1002,7 +1002,7 @@ mod production {
                     Some(reserved),
                     "owned mapping discarded the eager reserved frame"
                 );
-                let mapped = state.mapping.unwrap();
+                let mapped = state.mapping().unwrap();
                 assert_eq!(mapped.frame.handle, v.owned[offset].unwrap().handle);
                 assert!(mapped.owned && mapped.write);
                 assert_ne!(mapped.frame.handle, Handle::from(reserved));
@@ -1034,7 +1034,7 @@ mod production {
             for offset in 2..4 {
                 let state = v.states.get(0, offset).unwrap();
                 assert!(state.reserved.is_none());
-                assert!(state.mapping.unwrap().owned);
+                assert!(state.mapping().unwrap().owned);
             }
             LEDGER.with(|ledger| assert!(ledger.borrow().reserved.is_empty()));
         }
@@ -1195,7 +1195,7 @@ mod production {
             assert!(v.states.get(0, 5).is_none());
             let state = v.states.get(0, 3).unwrap();
             assert!(state.reserved.is_none());
-            let mapped = state.mapping.unwrap();
+            let mapped = state.mapping().unwrap();
             assert!(!mapped.owned && mapped.write);
             assert_eq!(v.mapping(5).unwrap().frame.handle, mapped.frame.handle);
             assert!(v.mapping(3).is_none());
@@ -1378,7 +1378,7 @@ mod production {
             // EOF holes. One further page observes the untouched neighbor.
             for page in 0..8 { finish_anonymous_fault(&mut v, address + page * PAGE as u64, false); }
             let frames = (0..8).map(|page|
-                v.states.get(0, page).unwrap().mapping.unwrap().frame.handle).collect::<Vec<_>>();
+                v.states.get(0, page).unwrap().mapping().unwrap().frame.handle).collect::<Vec<_>>();
             let commits = EFFECTS.with(|e| e.borrow().commits.len());
             let timeline = EFFECTS.with(|e| e.borrow().timeline.len());
             let call = linux_vm::Call::Mprotect { address, length: 17 * PAGE as u64, protection: Protection::None };
@@ -1397,7 +1397,7 @@ mod production {
                 assert_eq!(v.tables.leaf(SPACE, address + page * PAGE as u64), Ok(0));
                 assert_eq!(v.regions.permissions(0).as_ref().unwrap().at(page), Some(Protection::Read));
                 if page < 8 {
-                    assert!(v.states.get(0, page).unwrap().mapping.unwrap().present,
+                    assert!(v.states.get(0, page).unwrap().mapping().unwrap().present,
                         "begin breaks the PTE without settling mapping metadata");
                 } else { assert!(v.states.get(0, page).is_none(), "EOF holes must not acquire data"); }
             }
@@ -1422,7 +1422,7 @@ mod production {
                 assert_eq!(v.tables.leaf(SPACE, address + page * PAGE as u64), Ok(0));
                 assert_eq!(v.regions.permissions(0).as_ref().unwrap().at(page), Some(Protection::None));
                 if page < 8 {
-                    let mapping = v.states.get(0, page).unwrap().mapping.unwrap();
+                    let mapping = v.states.get(0, page).unwrap().mapping().unwrap();
                     assert!(!mapping.present); assert_eq!(mapping.frame.handle, frames[page as usize]);
                 } else { assert!(v.states.get(0, page).is_none()); }
             }
@@ -1486,7 +1486,7 @@ mod production {
             let address = complete(v.linux_vm(SPACE, 123, 1,
                 linux_mmap(0, 1, Protection::ReadWrite, false)));
             assert!(v.fault(SPACE, &current_fault(&v, address, true)));
-            let original = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            let original = v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle;
             let commits = EFFECTS.with(|e| e.borrow().commits.len());
             for (id, protection) in [(2, Protection::Read), (3, Protection::None), (4, Protection::ReadWrite)] {
                 let call = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection };
@@ -1494,7 +1494,7 @@ mod production {
                     "the first turn retains the accepted native permission batch");
                 assert_eq!(complete(v.linux_vm(SPACE, 123, id, call)), 0,
                     "committed mprotect must complete through native permission BBM");
-                assert_eq!(v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, original,
+                assert_eq!(v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle, original,
                     "PROT_NONE and permission restoration must retain the original backing");
                 let leaf = v.tables.read_leaf(0).unwrap();
                 assert_eq!(leaf != 0, protection.readable());
@@ -1832,7 +1832,7 @@ mod production {
             let address = complete(v.linux_vm(SPACE, 123, 1,
                 linux_mmap(0, 1, Protection::ReadWrite, false)));
             assert!(v.fault(SPACE, &current_fault(&v, address, true)));
-            let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            let frame = v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle;
             with_business_ledger(|l| l.retain(frame, Reference::Share, |_| Ok(()))).unwrap();
             let call = linux_vm::Call::Munmap { address, length: PAGE as u64 };
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
@@ -1922,7 +1922,7 @@ mod production {
             LEDGER.with(|l| assert!(l.borrow().reserved.is_empty()));
             finish_anonymous_fault(&mut v, sandbox, false);
             let (_, _, state) = v.states.iter().next().unwrap();
-            assert!(!state.mapping.unwrap().write);
+            assert!(!state.mapping().unwrap().write);
             assert_eq!(v.usage().unwrap().committed_pages, 3);
             let writable = linux_vm::Call::Mprotect {
                 address: sandbox, length: PAGE as u64, protection: Protection::ReadWrite,
@@ -2140,7 +2140,7 @@ mod production {
                 shared: false, write: true, execute: false, present: true };
             let descriptor = mapping.descriptor().unwrap();
             for offset in 0..pages {
-                v.states.insert(0, offset, PageState { mapping: Some(mapping), ..PageState::default() }).unwrap();
+                v.states.insert(0, offset, PageState { mapping: Some(mapping.into()), ..PageState::default() }).unwrap();
                 let page = first + offset;
                 v.tables.paths.insert((v.base + page * PAGE as u64) >> 21);
                 unsafe { page_entry(page).write(descriptor); }
@@ -2166,22 +2166,22 @@ mod production {
             let mapping = Mapping { frame: v.owned[0].unwrap(), owned: true,
                 shared: false, write: false, execute: false, present: false };
             for offset in 0..2 {
-                v.states.insert(0, offset, PageState { mapping: Some(mapping), ..PageState::default() }).unwrap();
+                v.states.insert(0, offset, PageState { mapping: Some(mapping.into()), ..PageState::default() }).unwrap();
             }
             assert!(v.tables.paths.is_empty());
             LEAVES.with(|leaves| assert!(leaves.borrow().is_empty()));
             assert_eq!(v.validate_leaves(), Ok(()),
                 "an absent subtree reads as zero; a zero responsibility must not require a new table");
-            v.states.get_mut(0, 1).unwrap().mapping.as_mut().unwrap().present = true;
+            v.states.get_mut(0, 1).unwrap().mapping = Some(Mapping { present: true, ..mapping }.into());
             assert_eq!(v.validate_leaves(), Err(SvcError::Conflict),
                 "nonzero sparse responsibility must be covered by an actual subtree");
-            v.states.get_mut(0, 0).unwrap().mapping.as_mut().unwrap().present = true;
-            let descriptor = v.states.get(0, 0).unwrap().mapping.unwrap().descriptor().unwrap();
+            v.states.get_mut(0, 0).unwrap().mapping = Some(Mapping { present: true, ..mapping }.into());
+            let descriptor = v.states.get(0, 0).unwrap().mapping().unwrap().descriptor().unwrap();
             v.tables.paths.insert((v.base + 511 * PAGE as u64) >> 21);
             unsafe { page_entry(511).write(descriptor); }
             assert_eq!(v.validate_leaves(), Err(SvcError::Conflict),
                 "one valid subtree cannot cover a missing second subtree");
-            v.states.get_mut(0, 1).unwrap().mapping.as_mut().unwrap().present = false;
+            v.states.get_mut(0, 1).unwrap().mapping = Some(Mapping { present: false, ..mapping }.into());
             assert_eq!(v.validate_leaves(), Ok(()),
                 "a zero owner in the absent second subtree must keep its prior meaning");
         }
@@ -2194,7 +2194,7 @@ mod production {
             let mapping = Mapping { frame: v.owned[0].unwrap(), owned: true,
                 shared: false, write: false, execute: false, present: false };
             for offset in 0..2 {
-                v.states.insert(0, offset, PageState { mapping: Some(mapping), ..PageState::default() }).unwrap();
+                v.states.insert(0, offset, PageState { mapping: Some(mapping.into()), ..PageState::default() }).unwrap();
                 v.tables.paths.insert((v.base + (first + offset) * PAGE as u64) >> 21);
             }
             v.validate_leaves().unwrap();
@@ -2205,7 +2205,7 @@ mod production {
             // Two distinct sparse keys can still describe the same VA if a
             // corrupted region overlaps. Equal zero descriptors cannot hide it.
             v.regions[1] = Some(Region::new(first, 1).unwrap());
-            v.states.insert(1, 0, PageState { mapping: Some(mapping), ..PageState::default() }).unwrap();
+            v.states.insert(1, 0, PageState { mapping: Some(mapping.into()), ..PageState::default() }).unwrap();
             assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "duplicate zero-descriptor owner must be refused");
             v.states.remove(1, 0);
             v.regions[1] = None;
@@ -2255,7 +2255,7 @@ mod production {
                 shared: false, write: true, execute: false, present: true };
             let descriptor = mapping.descriptor().unwrap();
             v.regions[0] = Some(Region::new(0, 1).unwrap());
-            v.states.insert(0, 0, PageState { mapping: Some(mapping), ..PageState::default() }).unwrap();
+            v.states.insert(0, 0, PageState { mapping: Some(mapping.into()), ..PageState::default() }).unwrap();
             v.tables.paths.insert(original.base() >> 21);
             unsafe { page_entry(0).write(descriptor); }
             assert_eq!(v.validate_leaves(), Ok(()));
@@ -2333,7 +2333,7 @@ mod production {
                 fixed_noreplace: false, backing: linux_vm::Backing::AnonymousShared,
             }));
             for page in 0..3 { finish_anonymous_fault(&mut v, address + page * PAGE as u64, true); }
-            let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            let frame = v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle;
             with_business_ledger(|ledger| ledger.retain(frame, Reference::Pin, |_| Ok(()))).unwrap();
             for _ in 0..16 {
                 assert_eq!(v.try_retire_step(), Err(Errno::Again));
