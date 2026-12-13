@@ -117,6 +117,7 @@ class NativeApplicationObservationTests(unittest.TestCase):
 
     def fixtures(self):
         import native_owner_ipc_fixture as ipc
+        import native_owner_epoll_fixture as epoll
         from tests.host import test_native_owner_arena_fixture as arena
         work = ci.NativeWorkload("jit")
         yield work, work.verify_report(report_bytes()), jit_captures(), {"jit": jit_bytes(end_completed=0)}
@@ -124,6 +125,9 @@ class NativeApplicationObservationTests(unittest.TestCase):
             captures = {"arena": arena.capture(), "runtime": arena.runtime()}
             if "ipc" in work.extra_reports:
                 captures["ipc"] = struct.pack(f"<{len(ipc.FIELDS)}Q", *ipc.EXPECTED)
+            if "epoll" in work.extra_reports:
+                captures["epoll"] = struct.pack("<8Q", epoll.EPOLL_MAGIC, 1,
+                    epoll.EPOLL_CALLS, 0, 0, 1, epoll.EPOLL_CALLS, 1)
             yield work, work.verify_report(arena.protected()), captures, {"runtime": arena.runtime(live_ofd_refs=1)}
 
     def test_every_native_source_closure_captures_both_optional_owner_views(self):

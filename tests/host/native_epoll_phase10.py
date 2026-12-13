@@ -1,8 +1,11 @@
-"""Execute the compiled phase-10 assertion graph with a controlled SVC seam.
+"""Execute only phase 10's immediate mask/ONESHOT subrange.
 
 This small, fail-closed AArch64 decoder is a fixture-oracle test. It never runs
-the kernel or claims target evidence. Production mask semantics are covered
-separately by test_native_wait_signal_mask's actual-source Rust harness.
+the kernel or the preceding signal/handler/sigreturn chain. Its explicit
+entry assumes an empty epfd=5, zero mask and clean scratch. The new finite
+signal graph is separately bound by EpollWaitSignalFixtureTests in the
+existing test_native_owner_epoll_fixture module;
+production semantics use the actual-source wait/sigreturn Rust harnesses.
 """
 import hashlib
 import json
@@ -17,6 +20,7 @@ from tools.native_owner_native_ci import RUNTIME_LINKER
 
 SCRATCH = 0x100000
 TAG = 0x1234000000000105
+SCOPE = "PHASE10_IMMEDIATE_MASK_SUBRANGE"
 FAULTS = frozenset((
     "reject-valid-mask", "leak-temporary-mask", "truncate-high-data",
     "drop-readiness-bit", "accept-bad-mask-size", "accept-zero-maxevents",
@@ -63,8 +67,8 @@ def signed(value, bits):
 
 
 class Phase10:
-    """Only instructions actually emitted for the bounded phase are accepted."""
-    def __init__(self, code, fault=None):
+    """Explicit independent entry; never silently skip a preceding signal."""
+    def __init__(self, code, fault=None, *, immediate_word):
         require(code and len(code) % 4 == 0, "invalid compiled phase code extent")
         require(fault is None or fault in FAULTS, "unknown phase fault")
         self.words = struct.unpack("<" + "I" * (len(code) // 4), code)
@@ -72,9 +76,14 @@ class Phase10:
         starts, ends = positions(10), positions(11)
         if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
             raise AssertionError("phase 10/11 machine-code boundary is not unique")
-        self.pc, self.end = starts[0], ends[0]
+        require(type(immediate_word) is int and starts[0] < immediate_word < ends[0]
+                and self.words[immediate_word - 1] == 0xa9107e9f
+                and self.words[immediate_word] == 0x91038283,
+                "explicit immediate-mask entry must start after cleanup at its epoll ADD")
+        self.pc, self.end = immediate_word, ends[0]
         self.begin = self.pc
         self.regs = [0] * 31
+        self.regs[19] = 10
         self.regs[20], self.regs[21] = SCRATCH, 5
         self.memory = bytearray(272)
         self.zero = False
@@ -103,15 +112,7 @@ class Phase10:
         r, nr = self.regs, self.regs[8]
         args = r[:6]
         entry = {"nr": nr, "args": args, "mask_before": self.mask}
-        if nr == 57:
-            require(r[0] == 5, "unexpected close descriptor")
-            self.watch = self.armed = False
-            result = 0
-        elif nr == 20:
-            require(r[0] == 0, "unexpected epoll creation flags")
-            self.watch = self.armed = False
-            result = 5
-        elif nr == 21:
+        if nr == 21:
             require(r[0] == 5 and r[1] in (1, 3) and r[2] == 3,
                     "unexpected epoll control arguments")
             require(self.access(r[3], 4) == 0x40000001, "unexpected epoll events")
@@ -162,14 +163,16 @@ class Phase10:
         self.put(0, result)
 
     def execute(self):
+        scope = {"scope": SCOPE, "signal_chain_executed": False,
+                 "initial_state": "EMPTY_EPOLL_5_MASK_ZERO_CLEAN_SCRATCH"}
         for _ in range(512):
             if self.pc == self.end:
-                return {"reached_phase_11": True, "calls": self.calls, "mask": self.mask,
+                return {**scope, "immediate_checks_completed": True, "calls": self.calls, "mask": self.mask,
                         "ppoll_timespec_after": list(self.memory[176:192])}
             if not self.begin <= self.pc < self.end:
                 if self.pc != len(self.words):
                     raise AssertionError("assertion did not branch to the original .Lfailed epilogue")
-                return {"reached_phase_11": False, "calls": self.calls,
+                return {**scope, "immediate_checks_completed": False, "calls": self.calls,
                         "failure_phase": self.regs[19], "assertion_operand": self.regs[0],
                         "branch_word_index": self.pc}
             word, at = self.words[self.pc], self.pc

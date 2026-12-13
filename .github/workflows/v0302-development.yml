@@ -29,6 +29,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/cargo-cache
+      - uses: ./.github/actions/native-fixture-tools
+        with:
+          evidence-directory: artifacts/v0302-host/fixture-tools
       - name: Bind source and fetch locked dependencies
         run: |
           set -euo pipefail

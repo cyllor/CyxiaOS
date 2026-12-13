@@ -39,6 +39,8 @@
 // x20 scratch offsets: 0 pipe pair, 8 socket pair, 16 proof byte/status,
 // 32 msghdr, 96 iovec, 112 payload, 128 control, 160 pollfd, 176 timeout,
 // 208 temporary signal mask, 256/264 original/restored signal masks.
+// Phase 10 alone borrows 32..95 for action/counter/pending/mask/saved-SP,
+// and 192 for its blocked mask. It clears every borrowed byte before IPC.
 .macro message_window fd
     add x1,x20,#32
     add x9,x20,#96
@@ -252,6 +254,8 @@ _start:
     ep_event 0x104
     ep_wait 0
     expect 0
+.type epoll_phase10_prefix,%function
+epoll_phase10_prefix:
     phase 10
     mov x0,x21
     call 57
@@ -263,6 +267,136 @@ _start:
     // Reused integer has a fresh epoll object, with no old watches.
     ep_wait 0
     expect 0
+.size epoll_phase10_prefix,.-epoll_phase10_prefix
+.type epoll_wait_signal,%function
+epoll_wait_signal:
+    // One pre-pending signal: no child, additional FD or alternate stack.
+    // The normal mask, temporary mask and handler mask are all distinct.
+    mov x0,xzr
+    mov x1,xzr
+    add x2,x20,#256
+    mov x3,#8
+    call 135
+    expect 0
+    ldr x9,[x20,#256]
+    cbnz x9,.Lfailed
+    add x1,x20,#32
+    adrp x9,epoll_signal_handler
+    add x9,x9,:lo12:epoll_signal_handler
+    str x9,[x1]
+    mov x9,#4
+    movk x9,#0x400,lsl #16 // RESTORER | SIGINFO; no restart or altstack.
+    str x9,[x1,#8]
+    adrp x9,epoll_signal_restorer
+    add x9,x9,:lo12:epoll_signal_restorer
+    str x9,[x1,#16]
+    mov x9,#2048          // SIGUSR2 joins the mask only inside the handler.
+    str x9,[x1,#24]
+    mov x0,#10
+    mov x2,xzr
+    mov x3,#8
+    call 134
+    expect 0
+    mov x9,#8704          // Original mask: SIGUSR1 | SIGALRM.
+    str x9,[x20,#192]
+    mov x0,#2
+    add x1,x20,#192
+    mov x2,xzr
+    mov x3,#8
+    call 135
+    expect 0
+    call 178
+    mov x1,#10
+    call 130
+    expect 0
+    ldr x9,[x20,#64]
+    cbnz x9,.Lfailed
+    add x0,x20,#72
+    mov x1,#8
+    call 136
+    expect 0
+    ldr x9,[x20,#72]
+    cmp x9,#512
+    b.ne .Lfailed
+    mov x9,sp
+    str x9,[x20,#88]
+    mov x26,#0x5a63
+    mov x9,#0x7788
+    fmov d0,x9
+    mov x10,#0x5566
+    mov v0.d[1],x10
+    mov x9,#16384         // Temporary mask: SIGTERM; SIGUSR1 becomes ready.
+    str x9,[x20,#208]
+    mov x0,x21
+    add x1,x20,#240
+    mov x2,#1
+    mov x3,#1             // Finite 1ms: zero would commit a timeout first.
+    add x4,x20,#208
+    mov x5,#8
+    call 22
+    expect -4            // Only a real frame return restores this EINTR.
+    ldr x9,[x20,#64]
+    cmp x9,#1
+    b.ne .Lfailed
+    mov x9,sp
+    ldr x10,[x20,#88]
+    cmp x9,x10
+    b.ne .Lfailed
+    mov x9,#0x5a63
+    cmp x26,x9
+    b.ne .Lfailed
+    umov x9,v0.d[0]
+    mov x10,#0x7788
+    cmp x9,x10
+    b.ne .Lfailed
+    umov x9,v0.d[1]
+    mov x10,#0x5566
+    cmp x9,x10
+    b.ne .Lfailed
+    mov x0,xzr
+    mov x1,xzr
+    add x2,x20,#264
+    mov x3,#8
+    call 135
+    expect 0
+    ldr x9,[x20,#264]
+    mov x10,#8704
+    cmp x9,x10
+    b.ne .Lfailed
+    add x0,x20,#72
+    mov x1,#8
+    call 136
+    expect 0
+    ldr x9,[x20,#72]
+    cbnz x9,.Lfailed
+    ep_wait 0
+    expect 0
+    ldr x9,[x20,#64]
+    cmp x9,#1
+    b.ne .Lfailed
+    // Restore the ambient mask/disposition before the existing IPC graph.
+    stp xzr,xzr,[x20,#32]
+    stp xzr,xzr,[x20,#48]
+    mov x0,#10
+    add x1,x20,#32
+    mov x2,xzr
+    mov x3,#8
+    call 134
+    expect 0
+    mov x0,#2
+    add x1,x20,#256
+    mov x2,xzr
+    mov x3,#8
+    call 135
+    expect 0
+    stp xzr,xzr,[x20,#64]
+    stp xzr,xzr,[x20,#80]
+    stp xzr,xzr,[x20,#192]
+    str xzr,[x20,#208]
+    stp xzr,xzr,[x20,#256]
+.size epoll_wait_signal,.-epoll_wait_signal
+.type epoll_immediate_mask,%function
+epoll_immediate_mask:
     ep_ctl 1,3,0x40000001,0x105
     mov x0,x21
     add x1,x20,#240
@@ -273,7 +407,7 @@ _start:
     call 22
     expect -22
     // Compare two independent queries of this context's original mask.
-    // This fresh process has made no earlier signal-mask changes.
+    // No signal-mask change may survive the preceding signal cleanup.
     mov x0,xzr
     mov x1,xzr
     add x2,x20,#256
@@ -333,6 +467,7 @@ _start:
     ep_event 0x105
     ep_wait 0
     expect 0
+.size epoll_immediate_mask,.-epoll_immediate_mask
     phase 11
     stream_read 3,0x62
     ep_ctl 3,3,0x80000001,0x106
@@ -615,6 +750,8 @@ _start:
     call 93
     b .Lfailed
 .size _start,.-_start
+.type epoll_failure,%function
+epoll_failure:
 .Lfailed:
     // Keep the original failure phase as the exit status. The protected
     // progress sample also retains the low 32 bits of the assertion operand.
@@ -623,6 +760,35 @@ _start:
     bfi x19,x9,#32,#32
     call 94
     b .Lfailed
+.size epoll_failure,.-epoll_failure
+.type epoll_signal_handler,%function
+epoll_signal_handler:
+    expect 10
+    adrp x27,storage
+    add x27,x27,:lo12:storage
+    mov x0,xzr
+    mov x1,xzr
+    add x2,x27,#80
+    mov x3,#8
+    call 135
+    expect 0
+    ldr x9,[x27,#80]
+    mov x10,#18944        // Temporary | SIGUSR1 | sa_mask, not original.
+    cmp x9,x10
+    b.ne .Lfailed
+    ldr x9,[x27,#64]
+    cbnz x9,.Lfailed
+    add x9,x9,#1
+    str x9,[x27,#64]
+    mov x26,#0xdead
+    movi v0.16b,#0xa5
+    ret
+.size epoll_signal_handler,.-epoll_signal_handler
+.type epoll_signal_restorer,%function
+epoll_signal_restorer:
+    call 139
+    b .Lfailed
+.size epoll_signal_restorer,.-epoll_signal_restorer
 .data
 .p2align 12
 message:.zero 4096

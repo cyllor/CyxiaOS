@@ -1,0 +1,44 @@
+name: Locked native fixture tools
+description: Verify and install the repository's locked Clang and LLD for compiled host fixtures.
+inputs:
+  evidence-directory:
+    description: Directory within the job's existing artifact tree.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Restore only the locked Clang archive
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ${{ runner.temp }}/native-owner-inputs/clang.tar.xz
+        key: native-clang-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ports/chromium/upstream.lock.json') }}
+    - name: Verify the archive and expose both fixture tools
+      shell: bash
+      env:
+        FIXTURE_TOOL_EVIDENCE: ${{ inputs.evidence-directory }}
+      run: |
+        set -euo pipefail
+        python3 -B - <<'PY'
+        import os
+        from pathlib import Path
+        import subprocess
+        from tools import chromium_sdk as sdk
+        from tools import native_owner_ci_inputs as inputs
+        temporary = Path(os.environ['RUNNER_TEMP'])
+        archive = temporary / 'native-owner-inputs/clang.tar.xz'
+        root = temporary / 'native-owner-clang'
+        evidence = Path(os.environ['FIXTURE_TOOL_EVIDENCE'])
+        evidence.mkdir(parents=True, exist_ok=True)
+        sdk.fetch_archive(archive, sdk.lock_inputs()['clang'])
+        inputs.install_clang(archive, root, evidence)
+        versions = []
+        for name in ('clang', 'ld.lld'):
+            binary = root / 'bin' / name
+            versions.append(subprocess.check_output([str(binary), '--version'], text=True))
+        (evidence / 'versions.txt').write_text('\n'.join(versions))
+        (evidence / 'lld.sha256').write_text(inputs.build_ci.digest(root / 'bin/ld.lld') + '\n')
+        with open(os.environ['GITHUB_PATH'], 'a') as stream:
+            stream.write(str(root / 'bin') + '\n')
+        with open(os.environ['GITHUB_ENV'], 'a') as stream:
+            stream.write('CYXIA_CC=' + str(root / 'bin/clang') + '\n')
+        PY

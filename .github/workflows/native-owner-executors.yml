@@ -20,6 +20,7 @@ on:
       - 'tools/native_owner_*.py'
       - 'tools/native_owner_qemu_deps.sh'
       - '.github/actions/cargo-cache/action.yml'
+      - '.github/actions/native-fixture-tools/action.yml'
       - 'tools/chromium_sdk.py'
       - 'tools/chromium_cxx.py'
       - 'tools/chromium_debian_runtime.py'
@@ -90,6 +91,7 @@ on:
       - 'tools/native_owner_*.py'
       - 'tools/native_owner_qemu_deps.sh'
       - '.github/actions/cargo-cache/action.yml'
+      - '.github/actions/native-fixture-tools/action.yml'
       - 'tools/chromium_sdk.py'
       - 'tools/chromium_cxx.py'
       - 'tools/chromium_debian_runtime.py'
@@ -166,6 +168,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/cargo-cache
+      - uses: ./.github/actions/native-fixture-tools
+        with:
+          evidence-directory: artifacts/native-owner-host/fixture-tools
       - name: Pin the actual source and Rust compiler
         id: toolchain
         env:

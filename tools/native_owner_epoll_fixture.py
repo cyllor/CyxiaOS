@@ -8,12 +8,60 @@ from hashlib import sha256
 from pathlib import Path
 import struct
 
-from elf64 import require
+from elf64 import require, symbol
 from native_owner_ipc_fixture import IpcWorkload
 from native_owner_native_ci import DRIVER as RUNNER, ROOT
 
 
 DRIVER = Path(__file__).resolve()
+EPOLL_FIELDS = ("magic", "version", "calls", "thread_parked_mask",
+                "thread_terminal_mask", "arena_parked_mask", "terminals", "eintr")
+EPOLL_MAGIC = 0x43595845504F4C31
+WAIT_SIGNAL_CALLS = (135, 134, 135, 178, 130, 136, 22, 135, 136, 22, 134, 135)
+# The entire finite graphs are bound below, not only their syscall lists.
+# Linker-resolved ADRP/ADD targets and failure branches are normalized only
+# after validating the actual target. Other instruction bits remain exact.
+SIGNAL_GRAPHS = {
+    "epoll_phase10_prefix": """
+d2800153 aa1503e0 d2800728 d4000001 b5000000 aa1f03e0 d2800288 d4000001
+f100141f 54000001 aa0003f5 aa1503e0 9103c281 d2800022 d2800003 aa1f03e4
+d2800105 d28002c8 d4000001 b5000000
+""",
+    "epoll_wait_signal": """
+aa1f03e0 aa1f03e1 91040282 d2800103 d28010e8 d4000001 b5000000 f9408289
+b5000009 91008281 00000000 00000000 f9000029 d2800089 f2a08009 f9000429
+00000000 00000000 f9000829 d2810009 f9000c29 d2800140 aa1f03e2 d2800103
+d28010c8 d4000001 b5000000 d2844009 f9006289 d2800040 91030281 aa1f03e2
+d2800103 d28010e8 d4000001 b5000000 d2801648 d4000001 d2800141 d2801048
+d4000001 b5000000 f9402289 b5000009 91012280 d2800101 d2801108 d4000001
+b5000000 f9402689 f108013f 54000001 910003e9 f9002e89 d28b4c7a d28ef109
+9e670120 d28aacca 4e181d40 d2880009 f9006a89 aa1503e0 9103c281 d2800022
+d2800023 91034284 d2800105 d28002c8 d4000001 b100101f 54000001 f9402289
+f100053f 54000001 910003e9 f9402e8a eb0a013f 54000001 d28b4c69 eb09035f
+54000001 4e083c09 d28ef10a eb0a013f 54000001 4e183c09 d28aacca eb0a013f
+54000001 aa1f03e0 aa1f03e1 91042282 d2800103 d28010e8 d4000001 b5000000
+f9408689 d284400a eb0a013f 54000001 91012280 d2800101 d2801108 d4000001
+b5000000 f9402689 b5000009 aa1503e0 9103c281 d2800022 d2800003 aa1f03e4
+d2800105 d28002c8 d4000001 b5000000 f9402289 f100053f 54000001 a9027e9f
+a9037e9f d2800140 91008281 aa1f03e2 d2800103 d28010c8 d4000001 b5000000
+d2800040 91040281 aa1f03e2 d2800103 d28010e8 d4000001 b5000000 a9047e9f
+a9057e9f a90c7e9f f9006a9f a9107e9f
+""",
+    "epoll_signal_handler": """
+f100281f 54000001 00000000 00000000 aa1f03e0 aa1f03e1 91014362 d2800103
+d28010e8 d4000001 b5000000 f9402b69 d289400a eb0a013f 54000001 f9402369
+b5000009 91000529 f9002369 d29bd5ba 4f05e4a0 d65f03c0
+""",
+    "epoll_signal_restorer": "d2801168 d4000001 14000000",
+    "epoll_failure": "aa0003e9 aa1303e0 b3607d33 d2800bc8 d4000001 14000000",
+}
+SIGNAL_GRAPHS = {name: tuple(int(word, 16) for word in words.split())
+                 for name, words in SIGNAL_GRAPHS.items()}
+SIGNAL_ADDRESSES = {
+    "epoll_wait_signal": ((10, 9, "epoll_signal_handler"),
+                          (16, 9, "epoll_signal_restorer")),
+    "epoll_signal_handler": ((2, 27, "storage"),),
+}
 # Frozen static branch graph: deterministic epoll checks execute before any
 # child exists, then one further epoll wait consumes the Renderer response.
 # These are source/code-identity checks, not dynamic syscall counts.
@@ -23,7 +71,8 @@ SETUP_CALLS = (
     21, 22, 22,                            # ET emits once
     63, 64, 22, 22,                        # drain/refill creates another edge
     21, 22, 22, 21, 22, 22,                # ONESHOT and MOD rearm
-    57, 20, 22, 21, 22,                    # epfd reuse and invalid maxevents
+    57, 20, 22, *WAIT_SIGNAL_CALLS,         # empty epfd reuse and real EINTR
+    21, 22,                               # ADD and invalid maxevents
     135, 22, 22, 135, 22, 21,              # bad-size/valid mask, restore, MOD rearm
     22, 22, 22,                           # failed copyout preserves ONESHOT
     63, 21, 22, 21, 22, 21,                # drain, DEL and new target
@@ -39,6 +88,59 @@ CALLS = (
     215, 211, 64, 93,
 )
 
+# All nr22 calls are in the single Browser path, with no loop or child nr22.
+# The full CALLS tuple otherwise remains a static, not dynamic, call count.
+EPOLL_CALLS = 24
+require(CALLS.count(22) == EPOLL_CALLS, "epoll lifecycle oracle differs from the guest graph")
+
+
+def branch_target(word, pc, bits, shift):
+    displacement = (word >> shift) & ((1 << bits) - 1)
+    if displacement & (1 << (bits - 1)):
+        displacement -= 1 << bits
+    return pc + displacement * 4
+
+
+def signal_graph(raw, parsed, name, failure):
+    load = parsed["segments"][0]
+    item = symbol(raw, name, [load])
+    expected = SIGNAL_GRAPHS[name]
+    require(item["size"] == 4 * len(expected)
+            and item["va"] + item["size"] <= load["va"] + load["size"],
+            "epoll signal graph extent differs: " + name)
+    offset = load["offset"] + item["va"] - load["va"]
+    code = raw[offset:offset + item["size"]]
+    words = struct.unpack("<" + "I" * len(expected), code)
+    normalized = list(words)
+    for at, register, target in SIGNAL_ADDRESSES.get(name, ()):
+        adrp, add = words[at:at + 2]
+        require(adrp & 0x9f00001f == 0x90000000 | register
+                and add & 0xffc003ff == 0x91000000 | register << 5 | register,
+                "epoll signal address construction differs: " + name)
+        delta = ((adrp >> 5) & 0x7ffff) << 2 | (adrp >> 29) & 3
+        if delta & (1 << 20):
+            delta -= 1 << 21
+        address = ((item["va"] + at * 4) & ~4095) + delta * 4096 + ((add >> 10) & 4095)
+        require(address == symbol(raw, target, parsed["segments"])["va"],
+                "epoll signal address targets a different object: " + name)
+        normalized[at:at + 2] = [0, 0]
+    for at, word in enumerate(words):
+        if word & 0xff000010 == 0x54000000 or word & 0x7e000000 == 0x34000000:
+            bits, shift = 19, 5
+        elif word & 0xfc000000 == 0x14000000:
+            bits, shift = 26, 0
+        else:
+            continue
+        require(branch_target(word, item["va"] + at * 4, bits, shift) == failure,
+                "epoll signal assertion lost its real failure edge: " + name)
+        normalized[at] = word & ~(((1 << bits) - 1) << shift)
+    require(tuple(normalized) == expected,
+            "epoll signal reachable instruction graph differs: " + name)
+    calls = [(words[at - 1] >> 5) & 0xffff
+             for at, word in enumerate(words) if at and word == 0xd4000001]
+    return item, {"code_sha256": sha256(code).hexdigest(), "svc_numbers": calls,
+                  "graph": "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"}
+
 
 class EpollWorkload(IpcWorkload):
     # The shared runner performs source/ELF binding, guest capture and report
@@ -53,6 +155,75 @@ class EpollWorkload(IpcWorkload):
         self.phases = 35
         self.source = ROOT / "tools/fixtures/v0303-native-epoll.S"
         self.extra_sources = (*self.extra_sources, DRIVER)
+        self.extra_reports["epoll"] = ("V0303_NATIVE_EPOLL_REPORT", 64)
+
+    def contract(self, raw, parsed):
+        result = super().contract(raw, parsed)
+        load = parsed["segments"][0]
+        start = symbol(raw, "_start", [load])
+        failure = symbol(raw, "epoll_failure", [load])
+        require(failure["va"] == start["va"] + start["size"],
+                "epoll signal failure block moved away from the original exit")
+        items, graphs = {}, {}
+        for name in SIGNAL_GRAPHS:
+            items[name], graphs[name] = signal_graph(raw, parsed, name, failure["va"])
+        immediate = symbol(raw, "epoll_immediate_mask", [load])
+        prefix, signal = items["epoll_phase10_prefix"], items["epoll_wait_signal"]
+        handler, restorer = items["epoll_signal_handler"], items["epoll_signal_restorer"]
+        main_offset = load["offset"] + start["va"] - load["va"]
+        main = struct.unpack("<" + "I" * (start["size"] // 4),
+                             raw[main_offset:main_offset + start["size"]])
+        phase10 = [i for i, word in enumerate(main) if word == 0xd2800153]
+        phase11 = [i for i, word in enumerate(main) if word == 0xd2800173]
+        require(len(phase10) == len(phase11) == 1
+                and prefix["va"] == start["va"] + phase10[0] * 4
+                and prefix["va"] + prefix["size"] == signal["va"]
+                and signal["va"] + signal["size"] == immediate["va"]
+                and immediate["size"] > 0 and immediate["size"] % 4 == 0
+                and immediate["va"] + immediate["size"] == start["va"] + phase11[0] * 4,
+                "epoll signal graph is not the fallthrough phase-10 path")
+        # The prior zero-result check must fall through into phase 10, not
+        # branch around the signal path while retaining its dead bytes.
+        require(phase10[0] > 1 and main[phase10[0] - 2] == 0xd4000001
+                and main[phase10[0] - 1] & 0xff00001f == 0xb5000000
+                and branch_target(main[phase10[0] - 1], prefix["va"] - 4, 19, 5) == failure["va"],
+                "epoll phase-10 entry is not the original zero-result fallthrough")
+        require(failure["va"] + failure["size"] == handler["va"]
+                and handler["va"] + handler["size"] == restorer["va"]
+                and restorer["va"] + restorer["size"] == load["va"] + load["size"],
+                "epoll signal helper extents are not bound after the success graph")
+        result["wait_signal"] = {
+            "signal": 10, "handler_deliveries": 1, "wait_timeout_ms": 1,
+            "original_mask": 8704, "temporary_mask": 16384, "handler_mask": 18944,
+            "entry": "PRE_PENDING_SELF_SIGNAL_BEFORE_FIRST_ENROLLMENT",
+            "return_path": "REAL_HANDLER_AND_RT_SIGRETURN",
+            "exact_sp_and_integer_fpsimd_restoration": True,
+            "ambient_mask_after_cleanup": 0, "scratch_bytes": 272,
+            "ordinary_stack": True, "signal_after_parking_covered": False,
+            "copy_busy_injected": False, "graphs": graphs,
+        }
+        result["immediate_mask_subrange"] = {
+            "begin_word": (immediate["va"] - start["va"]) // 4,
+            "end_word": phase11[0],
+            "host_scope": "PHASE10_IMMEDIATE_MASK_SUBRANGE",
+            "host_initial_state": "EMPTY_EPOLL_5_MASK_ZERO_CLEAN_SCRATCH",
+            "host_signal_chain_executed": False,
+        }
+        result["epoll_retirement_oracle"] = {
+            "calls": EPOLL_CALLS, "terminals": EPOLL_CALLS, "eintr": 1,
+            "source": "V0303_NATIVE_EPOLL_REPORT_AFTER_PHYSICAL_RETIREMENT",
+        }
+        return result
+
+    def verify_extra(self, captures, protected):
+        result = super().verify_extra(captures, protected)
+        raw = captures["epoll"]
+        require(len(raw) == 64, "incomplete epoll terminal report")
+        values = struct.unpack("<8Q", raw)
+        require(values == (EPOLL_MAGIC, 1, EPOLL_CALLS, 0, 0, 1, EPOLL_CALLS, 1),
+                "epoll must terminate every actual call with exactly one EINTR")
+        result["epoll"] = {"status": "PASS", **dict(zip(EPOLL_FIELDS, values, strict=True))}
+        return result
 
     def instruction_contract(self, code):
         require(code and len(code) % 4 == 0, "invalid epoll code extent")
@@ -78,7 +249,7 @@ class EpollWorkload(IpcWorkload):
             "derivation": ["browser:exec:zygote", "zygote:fork:renderer"],
             "epoll_event_bytes": 16,
             "bounded_maxevents": 1,
-            "sigmask": "TEMPORARY_8_BYTE_MASK_IMMEDIATE_RESTORE",
+            "sigmask": "TEMPORARY_8_BYTE_MASK_IMMEDIATE_AND_SIGNAL_FRAME_RESTORE",
             "checks": [
                 "epoll_create1 CLOEXEC is a descriptor property",
                 "empty epoll wait reaches its finite deadline",
@@ -90,6 +261,9 @@ class EpollWorkload(IpcWorkload):
                 "invalid maxevents, signal-mask size and output address reject",
                 "nonzero temporary mask delivers full data and restores the original mask",
                 "independent rt_sigprocmask queries compare original and restored masks",
+                "pre-pending SIGUSR1 becomes deliverable only through the non-NULL temporary mask",
+                "one EINTR reaches a real handler and rt_sigreturn restores the original context",
+                "signal cleanup restores the ambient mask, disposition and original scratch",
                 "failed output validation does not consume ONESHOT",
                 "DEL removes the subscription before retargeting",
                 "Browser epoll waits for the Renderer response",
@@ -98,7 +272,8 @@ class EpollWorkload(IpcWorkload):
             ],
             "not_covered": [
                 "concurrent epfd close during an enrolled shared-table wait",
-                "temporary-mask EINTR handler and sigreturn restoration",
+                "signal arriving after the epoll wait has parked",
+                "ppoll guest signal-frame restoration", "target signal-copy busy injection",
                 "network sockets", "nested epoll",
                 "full dynamic CLI or Chromium execution",
             ],
