@@ -11,7 +11,7 @@ mod control_plane {
 }
 mod frame_meta_v0199 {
     pub use crate::production::Owner;
-    #[cfg(any(feature = "v0303-browser-runtime-trial", feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial"))]
     pub use crate::production::StoredHandle;
 }
 mod security {
@@ -618,6 +618,11 @@ mod production {
                         for address in [0, 0x4000_0000, 1u64 << 63, u64::MAX] {
                             let handle = Handle { index: 42, table, generation,
                                 owner: Owner { slot: u32::MAX - 1, generation: owner_generation } };
+                            let mut pending = PendingFrames::empty();
+                            let mut held = Some(pending.hold(Frame { handle, address }));
+                            assert_eq!(pending.handle(held.unwrap()).unwrap(), handle);
+                            pending.clear(&mut held);
+                            assert!(held.is_none());
                             for flags in 0u8..32 {
                                 // Representation preserves even combinations
                                 // which a separate VM admission would refuse.
@@ -648,15 +653,16 @@ mod production {
         }
 
         #[test]
-        fn mapping_storage_only_compacts_the_browser_page_record() {
+        fn mapping_storage_only_compacts_the_dynamic_page_record() {
             assert_eq!(core::mem::size_of::<Mapping>(), 48);
             assert_eq!(core::mem::align_of::<Mapping>(), 8);
-            #[cfg(feature = "v0303-browser-runtime-trial")]
+            #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"))]
             {
                 assert_eq!(core::mem::size_of::<Option<StoredMapping>>(), 40);
+                #[cfg(feature = "v0303-browser-runtime-trial")]
                 assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
             }
-            #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+            #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial")))]
             {
                 assert_eq!(core::mem::size_of::<Option<StoredMapping>>(),
                     core::mem::size_of::<Option<Mapping>>());
@@ -664,6 +670,27 @@ mod production {
                 #[cfg(not(feature = "v0303-group-arena-trial"))]
                 assert_eq!(core::mem::size_of::<Option<PageEntry<PageState>>>(), 120);
             }
+        }
+
+        #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(feature = "v0303-browser-runtime-trial")))]
+        #[test]
+        fn mapping_storage_sdk_keeps_full_page_keys_and_original_capacity() {
+            assert_eq!(SPARSE_PAGE_SLOTS, 2048);
+            assert_eq!(TABLE_PATH_SLOTS, 118);
+            assert_eq!(VM_METADATA_LIMIT_BYTES, 448 * 1024);
+            assert_eq!(core::mem::size_of::<Option<PendingFrame>>(), 28);
+            assert_eq!(core::mem::size_of::<Option<PageEntry<PageState>>>(), 88);
+            assert_eq!(PAGE_STATE_BYTES, 2048 * 88);
+            // The SDK retains its original usize/u64 key domain. Compact
+            // Frame/Mapping storage must not select browser-only u32 keys.
+            let mut rows = SparsePages::<PageState, 1>::new();
+            let region = usize::MAX - 1;
+            let page = u64::MAX - 1;
+            rows.insert(region, page, PageState::default()).unwrap();
+            assert!(rows.get(region, page).is_some());
+            assert!(rows.get(region, u64::from(u32::MAX)).is_none());
+            assert!(rows.remove(region, page).is_some());
+            assert!(rows.is_empty());
         }
 
         fn vm() -> Vm<'static> { vm_with_geometry(placement::AnonymousGeometry::Legacy2MiB) }

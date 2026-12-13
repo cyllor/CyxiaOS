@@ -302,6 +302,7 @@ def decode_block_budget_observation(raw):
                 "unexpected inner wall samples in v3 block budget observation")
         result["clock_scope"] = "per-vCPU callback endpoints, outer operations also bracketed by wall ticks"
     poll_stages = (*range(11, 21), *range(32, 36)) if variable_capacity_checks else tuple(range(11, 21))
+    begin_stages = tuple(range(36, 41)) if cpu_only_callbacks else ()
     max_poll_checkpoints = 29 if variable_capacity_checks else 13
     require(row["sequence_begin"] == row["sequence_end"] and row["sequence_begin"] % 2 == 0,
             "incomplete block budget observation")
@@ -315,12 +316,14 @@ def decode_block_budget_observation(raw):
                  or (row["operation_kind"] == 1 and 2 <= row["part_ordinal"] <= 7
                      and row["outer_phase"] in (2, 3, 8, 9, 10, 11)))
             and row["outer_phase"] in (0, *range(2, 12))
-            and row["driver_stage"] in (0, *poll_stages, 29, 30, 31)
+            and row["driver_stage"] in (0, *poll_stages, 29, 30, 31, *begin_stages)
             and row["poll_checkpoint_ordinal"] <= min(max_poll_checkpoints, row["checkpoint_ordinal"])
             and row["validity_flags"] & ~127 == 0, "invalid block observation fields")
     require((row["driver_stage"] not in (29, 30, 31)
              or (row["outer_phase"] in (4, 5) and row["poll_checkpoint_ordinal"] == 0))
             and (row["driver_stage"] not in poll_stages or row["outer_phase"] == 6)
+            and (row["driver_stage"] not in begin_stages
+                 or (row["outer_phase"] == 2 and row["poll_checkpoint_ordinal"] == 0))
             and (row["poll_checkpoint_ordinal"] == 0 or row["outer_phase"] == 6),
             "inconsistent block observation boundary")
     flags = row["validity_flags"]
@@ -343,7 +346,9 @@ def decode_block_budget_observation(raw):
             29: "block_drain_status_checked", 30: "block_drain_capacity_snapshot",
             31: "block_drain_capacity_matched", 32: "block_poll_status_checked",
             33: "block_poll_capacity_snapshot", 34: "block_response_validated",
-            35: "queue_payload_skipped"})[row["driver_stage"]]
+            35: "queue_payload_skipped", 36: "block_begin_status_checked",
+            37: "block_begin_capacity_snapshot", 38: "queue_submit_validated",
+            39: "queue_submit_prior_batch_settled", 40: "queue_submit_prepared"})[row["driver_stage"]]
     result["clock_uncertain"] = bool(flags & 32) or row["wall_frequency"] == 0
     result["observation_uncertain"] = bool(flags & 64)
     result["callback_exit_follows_refusal"] = bool(row["frozen"])
@@ -375,6 +380,13 @@ def decode_block_budget_observation(raw):
     result["drain_checkpoint_boundary"] = "explicit_drain_returned" if row["outer_phase"] == 5 else {
         29: "status_checked_before_capacity", 30: "complete_capacity_snapshot_before_retry_or_publish",
         31: "capacity_matched_before_atomic_queue_drain",
+    }.get(row["driver_stage"])
+    result["begin_checkpoint_boundary"] = {
+        36: "status_checked_before_capacity",
+        37: "complete_capacity_snapshot_before_retry_or_prepare",
+        38: "queue_validated_before_prior_batch_flush",
+        39: "prior_batch_settled_before_private_preparation",
+        40: "private_request_recorded_before_atomic_publication",
     }.get(row["driver_stage"])
 
     def interval(start, end, valid):

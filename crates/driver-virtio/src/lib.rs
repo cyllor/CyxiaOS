@@ -63,6 +63,11 @@ pub enum DiagnosticStage {
     BlockPollCapacitySnapshot,
     BlockResponseValidated,
     QueuePayloadSkipped,
+    BlockBeginStatusChecked,
+    BlockBeginCapacitySnapshot,
+    QueueSubmitValidated,
+    QueueSubmitPriorBatchSettled,
+    QueueSubmitPrepared,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

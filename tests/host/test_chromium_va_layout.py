@@ -200,6 +200,10 @@ class ChromiumVALayoutTests(unittest.TestCase):
         for source in (
                 "kernel/src/arch/aarch64/production/signed_business/realtime/observation.rs",
                 "crates/posix/src/native_process/runtime_file.rs",
+                "crates/driver-virtio/src/block/batched.rs",
+                "crates/driver-virtio/src/queue.rs",
+                "kernel/src/platform/virt/virtio_platform.rs",
+                "kernel/build/cdcf-policy.json",
                 "kernel/src/arch/aarch64/production/signed_business/task_vm/mapping_storage.rs",
                 "crates/prototype/src/domains/tasks/scheduler/observation.rs",
                 "kernel/src/arch/aarch64/production/signed_business/task_services/application_observation.rs",

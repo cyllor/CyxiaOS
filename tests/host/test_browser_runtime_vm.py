@@ -422,6 +422,23 @@ def process_source():
 
 
 class BrowserRuntimeVmTests(unittest.TestCase):
+    def test_sdk_profile_storage_keeps_owner_capacity_and_retirement(self):
+        # The original SDK feature deliberately excludes browser-runtime and
+        # its narrower page keys. Exercise the actual VM owner under that
+        # configuration, using the existing counted hardware/ledger seams.
+        result = execute(source(), "sdk-runtime-storage-vm", (
+            "mapping_storage_",
+            "eager_reserve_records_exact_owner_and_sparse_frames",
+            "eager_reserve_and_owned_map_retain_both_obligations",
+            "fault_commit_refusal_keeps_the_acquired_frame_obligation",
+            "fault_mapping_uses_anchor_relative_sparse_offset",
+            "linux_unmap_partial_release_busy_retries_without_double_release",
+            "retirement_drains_linux_pending_without_an_expired_user_deadline",
+        ), ("v0303-native-owner-trial", "v0303-browser-capacity-trial",
+            "v0303-dynamic-runtime-trial"), (JIT, Path(__file__)))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("9 passed", result.stdout)
+
     def test_mapping_storage_preserves_full_values_and_nonbrowser_layout(self):
         for name, actual, features in (
                 ("mapping-storage-browser", process_source(),

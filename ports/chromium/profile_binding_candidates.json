@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "9b42f760b4ea0cbaa706893e3b9d20d48eefe3ed609e32ca6247b167a72d7ae2",
+          "sha256": "f5ee66afc4869f69b30018ccc8ac632476538fed60dc7b3b6ce6a068212efa4a",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "9b42f760b4ea0cbaa706893e3b9d20d48eefe3ed609e32ca6247b167a72d7ae2",
+          "sha256": "f5ee66afc4869f69b30018ccc8ac632476538fed60dc7b3b6ce6a068212efa4a",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "9b42f760b4ea0cbaa706893e3b9d20d48eefe3ed609e32ca6247b167a72d7ae2",
+          "sha256": "f5ee66afc4869f69b30018ccc8ac632476538fed60dc7b3b6ce6a068212efa4a",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "a1a7fd91f208206087057b5b6def1c3ad3ba04c5eea0099e2dd38d76184779f4",
+          "sha256": "03b01c57c04c05d128844f0499e207050e96b69eea9c01a3cc0011731d98ae28",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "a1a7fd91f208206087057b5b6def1c3ad3ba04c5eea0099e2dd38d76184779f4",
+          "sha256": "03b01c57c04c05d128844f0499e207050e96b69eea9c01a3cc0011731d98ae28",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "a1a7fd91f208206087057b5b6def1c3ad3ba04c5eea0099e2dd38d76184779f4",
+          "sha256": "03b01c57c04c05d128844f0499e207050e96b69eea9c01a3cc0011731d98ae28",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "9b42f760b4ea0cbaa706893e3b9d20d48eefe3ed609e32ca6247b167a72d7ae2",
+          "sha256": "f5ee66afc4869f69b30018ccc8ac632476538fed60dc7b3b6ce6a068212efa4a",
           "locator": "v8.small_va"
         },
         {
@@ -394,12 +394,12 @@
       "evidence_refs": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "631f15c0c63e470da4ac44c331be3a8d6899c3a17077c86a99f6cd54c5dd4990",
+          "sha256": "2456ee1cacf93ec660ea61edcf9544755a88294350d65bd5c2e77d173a521b44",
           "locator": "REGION_SLOTS/RECEIPTS/MAX_PAGES/VmLimits"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "a1a7fd91f208206087057b5b6def1c3ad3ba04c5eea0099e2dd38d76184779f4",
+          "sha256": "03b01c57c04c05d128844f0499e207050e96b69eea9c01a3cc0011731d98ae28",
           "locator": "current_backend"
         },
         {
@@ -449,7 +449,7 @@
       "evidence_refs": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "631f15c0c63e470da4ac44c331be3a8d6899c3a17077c86a99f6cd54c5dd4990",
+          "sha256": "2456ee1cacf93ec660ea61edcf9544755a88294350d65bd5c2e77d173a521b44",
           "locator": "VmLimits/TableBudget"
         },
         {
@@ -467,7 +467,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "a1a7fd91f208206087057b5b6def1c3ad3ba04c5eea0099e2dd38d76184779f4",
+          "sha256": "03b01c57c04c05d128844f0499e207050e96b69eea9c01a3cc0011731d98ae28",
           "locator": "current_backend"
         },
         {
@@ -598,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "9b42f760b4ea0cbaa706893e3b9d20d48eefe3ed609e32ca6247b167a72d7ae2",
+          "sha256": "f5ee66afc4869f69b30018ccc8ac632476538fed60dc7b3b6ce6a068212efa4a",
           "locator": "dependencies"
         },
         {
@@ -625,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "a1a7fd91f208206087057b5b6def1c3ad3ba04c5eea0099e2dd38d76184779f4",
+          "sha256": "03b01c57c04c05d128844f0499e207050e96b69eea9c01a3cc0011731d98ae28",
           "locator": "reference_backend"
         },
         {
@@ -657,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "a1a7fd91f208206087057b5b6def1c3ad3ba04c5eea0099e2dd38d76184779f4",
+          "sha256": "03b01c57c04c05d128844f0499e207050e96b69eea9c01a3cc0011731d98ae28",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "9b42f760b4ea0cbaa706893e3b9d20d48eefe3ed609e32ca6247b167a72d7ae2",
+          "sha256": "f5ee66afc4869f69b30018ccc8ac632476538fed60dc7b3b6ce6a068212efa4a",
           "locator": "v8.small_va"
         }
       ]
@@ -740,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "9b42f760b4ea0cbaa706893e3b9d20d48eefe3ed609e32ca6247b167a72d7ae2",
+          "sha256": "f5ee66afc4869f69b30018ccc8ac632476538fed60dc7b3b6ce6a068212efa4a",
           "locator": "v8"
         },
         {
@@ -890,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "9b42f760b4ea0cbaa706893e3b9d20d48eefe3ed609e32ca6247b167a72d7ae2",
+          "sha256": "f5ee66afc4869f69b30018ccc8ac632476538fed60dc7b3b6ce6a068212efa4a",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "a1a7fd91f208206087057b5b6def1c3ad3ba04c5eea0099e2dd38d76184779f4",
+          "sha256": "03b01c57c04c05d128844f0499e207050e96b69eea9c01a3cc0011731d98ae28",
           "locator": "reference_backend.notes"
         },
         {
@@ -1213,7 +1213,7 @@
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "631f15c0c63e470da4ac44c331be3a8d6899c3a17077c86a99f6cd54c5dd4990",
+          "sha256": "2456ee1cacf93ec660ea61edcf9544755a88294350d65bd5c2e77d173a521b44",
           "locator": "RECEIPTS"
         },
         {
@@ -3696,6 +3696,64 @@
         "kernel/src/arch/aarch64/production/signed_business/task_services/application_observation.rs",
         "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/observation.rs",
         "kernel/src/arch/aarch64/production/signed_business/task_vm/mapping_storage.rs"
+      ]
+    },
+    {
+      "date": "2026-12-13",
+      "worktree_base_commit": "31cfb9aeff675dcb30400105551a9ad4def25192",
+      "reason": "2026-12-13 R1 SDK storage follow-up: apply the existing lossless StoredHandle, PendingFrame and StoredMapping representations to the original dynamic-runtime-only SDK profile as well as existing browser/arena gates; meter the original block begin at bounded capacity/private-preparation points while retaining original publication ordering, operation start/deadline and unresolved DMA custody. Preserve full SDK page keys, addresses, generation widths, original owner effects, signed capacities, 512 KiB metadata limit and all runtime thresholds. The preceding source record and its startup failures are preserved; source rebinding is not runtime qualification.",
+      "changed_sources": {
+        "crates/driver-virtio/src/block/batched.rs": {
+          "previous_sha256": null,
+          "sha256": "c071fe7da62e21cf1b23e071cefeb10332fa34dafb5135483e6555a5d2d1a2f8"
+        },
+        "crates/driver-virtio/src/lib.rs": {
+          "previous_sha256": null,
+          "sha256": "1b54afa999acd819c79d741cf512e236786b7fa73251ce7b626d557ce8dea449"
+        },
+        "crates/driver-virtio/src/queue.rs": {
+          "previous_sha256": null,
+          "sha256": "ef082b649e3e03bbd231867f53e956083752a68951c9d0cbbbcad1dce9c0ec58"
+        },
+        "crates/kernel-core/src/frame_meta_v0199.rs": {
+          "previous_sha256": "0ec6f8baf2056c5b71ef0c274fa6b2e6213f2dfbd67730858c1510f40c8a9dde",
+          "sha256": "b9b9ad0a0155c4e9c1fd884ed25570878643a6116d4276c2569b901f546c494c"
+        },
+        "kernel/build/cdcf-policy.json": {
+          "previous_sha256": null,
+          "sha256": "17f6ddea434cea563b5af1cb9f7e8ac64b1cbeed288813cb1acb0b38c5e3fd56"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "631f15c0c63e470da4ac44c331be3a8d6899c3a17077c86a99f6cd54c5dd4990",
+          "sha256": "2456ee1cacf93ec660ea61edcf9544755a88294350d65bd5c2e77d173a521b44"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/mapping_storage.rs": {
+          "previous_sha256": "1d0eef3ddd98a26809d17c0bb6e0e025b723d7009761621ed54c45744df3656f",
+          "sha256": "4c4730af06e90223368eaae6841ad2c201303573d4931ca02afd78334819006d"
+        },
+        "kernel/src/arch/aarch64/scratch_blk.rs": {
+          "previous_sha256": "044aff3111b217312b2d57aeeace9a5f09c8e1ee091a4eecaae402424caf69e5",
+          "sha256": "a46e65584523d2f11577e3501378317429f8bb61115bfa81e12d04f51aae0481"
+        },
+        "kernel/src/platform/virt/virtio_platform.rs": {
+          "previous_sha256": null,
+          "sha256": "1e57761148ae8036e5a0a3347ef560821fa7fd16effa56089ea16b1ef4d843a8"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "a1a7fd91f208206087057b5b6def1c3ad3ba04c5eea0099e2dd38d76184779f4",
+          "sha256": "03b01c57c04c05d128844f0499e207050e96b69eea9c01a3cc0011731d98ae28"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "9b42f760b4ea0cbaa706893e3b9d20d48eefe3ed609e32ca6247b167a72d7ae2",
+          "sha256": "f5ee66afc4869f69b30018ccc8ac632476538fed60dc7b3b6ce6a068212efa4a"
+        }
+      },
+      "added_source_paths": [
+        "crates/driver-virtio/src/block/batched.rs",
+        "crates/driver-virtio/src/lib.rs",
+        "crates/driver-virtio/src/queue.rs",
+        "kernel/build/cdcf-policy.json",
+        "kernel/src/platform/virt/virtio_platform.rs"
       ]
     }
   ]

@@ -245,18 +245,18 @@ mod pending {
 )))]
 mod pending {
     use super::*;
-    #[cfg(not(any(feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
+    #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
     pub(super) type PendingFrame = Frame;
-    #[cfg(any(feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     #[derive(Clone, Copy)]
     pub(super) struct PendingFrame {
-        // The ordinary browser/thread/channel profiles need the same compact
+        // The SDK/browser/thread/channel profiles need the same compact
         // full identity as segmented images and the multi-process arena. The
         // representation keeps both generations and the exact ledger/owner;
         // it does not reduce sparse capacity or borrow another root's slot.
         pub(super) handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
     }
-    #[cfg(any(feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     impl From<Frame> for PendingFrame {
         fn from(frame: Frame) -> Self {
             Self {
@@ -290,9 +290,9 @@ struct PageState {
     // A pending reservation needs its complete ledger identity, not a cached
     // physical address. Resolve the address from that same ledger at use;
     // fork copies retain the self-contained handle, never another root's slot.
-    #[cfg(any(feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     reserved: Option<PendingFrame>,
-    #[cfg(not(any(feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
+    #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
     reserved: Option<Frame>,
     reserved_committed: bool,
     mapping_record: Option<StoredMapping>,
@@ -304,6 +304,8 @@ struct PageState {
 
 #[cfg(feature = "v0303-browser-runtime-trial")]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
+#[cfg(all(feature = "v0303-dynamic-runtime-trial", not(feature = "v0303-browser-runtime-trial")))]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
 #[cfg(all(feature = "v0303-group-arena-trial", not(feature = "v0303-segmented-runtime-trial")))]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 96);
 type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
