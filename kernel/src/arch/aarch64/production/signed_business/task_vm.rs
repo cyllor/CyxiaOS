@@ -242,17 +242,17 @@ mod pending {
 )))]
 mod pending {
     use super::*;
-    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+    #[cfg(not(any(feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
     pub(super) type PendingFrame = Frame;
-    #[cfg(feature = "v0303-browser-runtime-trial")]
+    #[cfg(any(feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     #[derive(Clone, Copy)]
     pub(super) struct PendingFrame {
-        #[cfg(feature = "v0303-segmented-runtime-trial")]
+        #[cfg(any(feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial"))]
         pub(super) handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
-        #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+        #[cfg(not(any(feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial")))]
         pub(super) handle: Handle,
     }
-    #[cfg(feature = "v0303-browser-runtime-trial")]
+    #[cfg(any(feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     impl From<Frame> for PendingFrame {
         fn from(frame: Frame) -> Self {
             Self {
@@ -283,9 +283,12 @@ use pending::{PendingFrame, PendingFrames};
 
 #[derive(Clone, Copy, Default)]
 struct PageState {
-    #[cfg(feature = "v0303-browser-runtime-trial")]
+    // A pending reservation needs its complete ledger identity, not a cached
+    // physical address. Resolve the address from that same ledger at use;
+    // fork copies retain the self-contained handle, never another root's slot.
+    #[cfg(any(feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     reserved: Option<PendingFrame>,
-    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+    #[cfg(not(any(feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
     reserved: Option<Frame>,
     reserved_committed: bool,
     mapping: Option<Mapping>,
@@ -297,6 +300,8 @@ struct PageState {
 
 #[cfg(feature = "v0303-segmented-runtime-trial")]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
+#[cfg(all(feature = "v0303-group-arena-trial", not(feature = "v0303-segmented-runtime-trial")))]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 96);
 type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 const PAGE_STATE_BYTES: u64 = core::mem::size_of::<PageStates>() as u64;
 /// Initialize storage at its final arena address, one actual Rust `None`

@@ -51,7 +51,7 @@ fn inspect<T>(
         if !(signed_business::is_live_epoch(epoch)
             || include_staged && signed_business::is_staged_epoch(epoch))
             || super::super::ONLINE.load(Ordering::Acquire) != ONLINE
-            || scheduler.stats().quarantine_mask & BUSINESS_MASK != 0
+            || scheduler.quarantine_mask() & BUSINESS_MASK != 0
         {
             return Err(Error::Stale);
         }

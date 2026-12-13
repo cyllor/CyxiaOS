@@ -55,11 +55,16 @@ def native_source():
         "// ACTUAL_LIBRARIES": "\n".join(libraries),
         "// ACTUAL_TABLE_LIMIT": declaration((CORE / "security/startup_catalog_v0199/profile.rs").read_text(), "PAGE_TABLE_PAGES_PER_GROUP"),
         "// ACTUAL_LINUX_VM": f'#[path = "{CORE / "security/linux_vm.rs"}"] mod linux_vm;',
-        "// ACTUAL_FRAME_RECORDS": "\n".join(block(frames, marker, True) for marker in ("pub struct Owner", "pub struct Handle")),
+        "// ACTUAL_FRAME_RECORDS": "\n".join(block(frames, marker, True) for marker in (
+            "pub struct Owner", "pub struct Handle", "pub struct StoredHandle",
+            "impl From<Handle> for StoredHandle", "impl From<StoredHandle> for Handle")),
         "// ACTUAL_OWNER_BINDING": "\n".join(block(
             (CORE / "security/memory/process_owner.rs").read_text(), marker, True)
             for marker in ("pub struct OwnerBinding", "impl OwnerBinding")),
         "// ACTUAL_PAGE_RECORDS": "\n".join(block(native, marker, True) for marker in ("struct Frame", "struct Mapping", "struct PageState", "enum Operation", "struct Receipt")),
+        "// ACTUAL_PENDING_FRAMES": native[
+            native.index("// Pending reservations remain independent"):
+            native.index("\n#[derive(Clone, Copy, Default)]\nstruct PageState")],
         "// ACTUAL_CONSTANTS": "\n".join(declaration(native, name) for name in ("MAX_PAGES", "CAPACITY_PROFILE", "SPARSE_PAGE_SLOTS", "REGION_SLOTS", "RECEIPTS", "TABLE_PATH_SLOTS"))
             + "\n" + declaration(pool, "ADDRESS_SPACES") + "\n" + declaration(pool, "TABLE_ACCOUNTS"),
         "// ACTUAL_KEY": block(pool, "pub(in super::super) struct AddressSpaceKey", True) + "\n" + block(pool, "impl AddressSpaceKey"),
