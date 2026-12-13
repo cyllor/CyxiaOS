@@ -66,8 +66,11 @@ jobs:
         shell: bash
         env:
           CARGO_NET_OFFLINE: 'true'
+          # Only the isolated host harness needs unwind; keep original source and fixture.
+          CARGO_PROFILE_DEV_PANIC: 'unwind'
         run: |
           set -euo pipefail
+          printf 'CARGO_PROFILE_DEV_PANIC=%s\n' "$CARGO_PROFILE_DEV_PANIC" | tee evidence/host-profile.txt
           cd request
           set +e
           timeout 1800s python3 -I -B inputs/probe.py source 2>&1 | tee ../evidence/probe.log
