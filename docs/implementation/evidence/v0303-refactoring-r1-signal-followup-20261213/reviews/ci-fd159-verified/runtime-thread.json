@@ -1,0 +1,343 @@
+{
+  "status": "PASS",
+  "kind": "INDEPENDENT_OFFLINE_REPLAY_OF_ARCHIVED_NATIVE_PASS",
+  "case": "runtime-thread",
+  "review_executed_guest": false,
+  "archived_guest_execution": true,
+  "ci_commit": "fd159b9da24c4b2e7c2bd1c27a6493f66461ff88",
+  "ci_commit_source": "archived summary; local fd159 commit object unavailable",
+  "ci_tree": "1771ec05a1ff62a3a748475e4e2db249de904957",
+  "frozen_local_commit": "6f33e33c2d0f10765d61c898df103ed6a8115888",
+  "frozen_verifier_source_root": "/workspace/scratch/4f7e794cfa2e/validation/ci-fd159-frozen-source",
+  "source_inputs_verified": 3498,
+  "source_inputs_manifest_sha256": "fec77f58cee6287ceb5bbb1857ed48b106a60fc6bfa8f7a588177986035231b3",
+  "archive_zip_sha256": "39cc6c6f1cc85054c448f00483f858cb0797ff360ba6df5c16357f94bd7b98fa",
+  "actual_kernel_sha256": "e0d1c67ff0a4176619d92d81e5cb1446125bf9e5da876c7281e56bf34dc4d9bb",
+  "actual_kernel_bytes": 2787792,
+  "actual_fixture_elf_sha256": "42ad71352b8f69c22c475e1cda7037c8750d3cf0e55ba000cebed449bb289cc7",
+  "actual_fixture_elf_bytes": 21800,
+  "fixture_identical_to_previous_fixed_local_run": true,
+  "actual_archived_qemu_sha256": "9e6628db01b760c302d0ccb725ba079795a3e98007ab075dfb465b3dd582778f",
+  "actual_contract": {
+    "case": "runtime-thread",
+    "compiled_success_svc_numbers": [
+      59,
+      25,
+      220,
+      98,
+      98,
+      98,
+      132,
+      134,
+      178,
+      135,
+      130,
+      136,
+      135,
+      135,
+      136,
+      134,
+      135,
+      130,
+      136,
+      135,
+      135,
+      136,
+      135,
+      221,
+      25,
+      25,
+      25,
+      64,
+      134,
+      132,
+      29,
+      94,
+      178,
+      172,
+      98,
+      124,
+      98,
+      98,
+      93
+    ],
+    "compiled_success_sha256": "6dee5cf548bcc03189b0997cbbf815215983a3a1d191c83632222cfefb80f85b",
+    "assertion_phases": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "linux_process_syscalls": 1,
+    "protected_request_id": 1,
+    "necessary_mapping_faults": 0,
+    "compiled_call_semantics": "static success graph including parent/child branches; not a dynamic call count",
+    "vm_requests": 0,
+    "dynamic_first_touch_faults": 0,
+    "protected_request_counter_semantics": "clone shares the existing protected request allocator",
+    "child_entries_minimum": 1,
+    "max_live_children": 1,
+    "initial_role": "browser",
+    "execution_model": "STATIC_SELF_CONTAINED",
+    "expected_launches": 0,
+    "expected_clones": 1,
+    "expected_execs": 1,
+    "futex_waits_minimum": 1,
+    "futex_woken_minimum": 1,
+    "clear_tid_stores": 1,
+    "ordinary_signal_deliveries": 2,
+    "signal_return_path": "REAL_HANDLER_AND_RT_SIGRETURN",
+    "signal_masks_after_return": [
+      8192,
+      16384
+    ],
+    "signal_stack_modes": [
+      "regular",
+      "alternate"
+    ],
+    "signal_exact_sp_restored": true,
+    "signal_wait_mask_eintr_covered": false,
+    "signal_copy_busy_injected": false,
+    "checks": [
+      "actual TPIDR_EL0",
+      "shared thread pages",
+      "real futex waiter/wake",
+      "clear_child_tid",
+      "CLOEXEC/OFD retention",
+      "exec data/TLS/signal reset",
+      "two blocked self-signals stay pending until the explicit unblock",
+      "real handler and rt_sigreturn preserve integer and FPSIMD registers",
+      "regular/alternate stacks and distinct signal masks restore exactly"
+    ],
+    "signal_helpers": {
+      "handler": {
+        "svc_numbers": [
+          132,
+          135
+        ],
+        "code_sha256": "7694e3e6d462d08a0815f4b759aefad566e8d70206d2d305bf40f0e9d20b2e07",
+        "terminal_instruction": "RET_TO_RESTORER",
+        "graph": "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"
+      },
+      "restorer": {
+        "svc_numbers": [
+          139
+        ],
+        "code_sha256": "9d9bf4ee46c6ca31418bc2c52e5e022982a90b4c9c499621ce1f1d445498ed04",
+        "terminal_instruction": "BRANCH_TO_FAILURE",
+        "graph": "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"
+      }
+    },
+    "file_bytes": 21800
+  },
+  "prepared_catalog_outputs_and_public_signatures_validated": true,
+  "lifecycle_signature_verified": true,
+  "lifecycle_message_sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc",
+  "kernel_embeds_exact_fixture_config_manifest_grant_and_signatures": true,
+  "original_oracle_equals_archived_recheck": true,
+  "original_check_run_pass": true,
+  "protected_report": {
+    "status": "PASS",
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 4,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 1,
+    "faults": 0,
+    "pending_resumes": 0,
+    "exit_code": 0,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 1
+  },
+  "native_reports": {
+    "runtime": {
+      "status": "PASS",
+      "magic": 4853007184110179377,
+      "version": 1,
+      "state": 4,
+      "launches": 0,
+      "clones": 1,
+      "execs": 1,
+      "child_entries": 5,
+      "futex_waits": 1,
+      "futex_woken": 1,
+      "bytes_read": 0,
+      "bytes_written": 0,
+      "retired_children": 1,
+      "live_ofd_refs": 0,
+      "pending_waits": 0,
+      "clear_tid_stores": 1,
+      "identity_rejects": 0
+    }
+  },
+  "raw_report_locations_and_hashes": {
+    "report.bin": {
+      "symbol": "V0303_LINUX_PROCESS_REPORT",
+      "location": {
+        "va": 18446743799914569800,
+        "pa": 1082925128,
+        "size": 96
+      },
+      "bytes": 96,
+      "sha256": "9e46beaeb05d69fd9db2a41e6873a53e8dbe8359ddad090aa07977755688b27a"
+    },
+    "diagnostic.bin": {
+      "symbol": "V0303_LINUX_PROCESS_DIAGNOSTIC",
+      "location": {
+        "va": 18446743799914569728,
+        "pa": 1082925056,
+        "size": 72
+      },
+      "bytes": 72,
+      "sha256": "97cac1e119f5dfcc0676b4fa9df9bf09a4c029183f05ce912fea846d969fc84e"
+    },
+    "unmap-diagnostic.bin": {
+      "symbol": "V0303_LINUX_UNMAP_DIAGNOSTIC",
+      "location": {
+        "va": 18446743799914569896,
+        "pa": 1082925224,
+        "size": 320
+      },
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    "native-runtime.bin": {
+      "symbol": "V0303_NATIVE_RUNTIME_REPORT",
+      "location": {
+        "va": 18446743799914572344,
+        "pa": 1082927672,
+        "size": 128
+      },
+      "bytes": 128,
+      "sha256": "f770906da6b0bd60c117da008fce60f66def5826bbf694887dcf50b257ad2826"
+    },
+    "native-runtime-admission-diagnostic.bin": {
+      "symbol": "V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC",
+      "location": {
+        "va": 18446743799914572208,
+        "pa": 1082927536,
+        "size": 72
+      },
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    "native-runtime-wait-diagnostic.bin": {
+      "symbol": "V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC",
+      "location": {
+        "va": 18446743799914572472,
+        "pa": 1082927800,
+        "size": 256
+      },
+      "bytes": 256,
+      "sha256": "27e42fae12bb885e77401efe315674e738224275e939e55d387542b9b8ef135d"
+    },
+    "native-application-observation.bin": {
+      "symbol": "V0303_NATIVE_APPLICATION_OBSERVATION",
+      "location": {
+        "va": 18446743799914570728,
+        "pa": 1082926056,
+        "size": 1280
+      },
+      "bytes": 1280,
+      "sha256": "88ba14e3031d65531cc10d589e65e2011a1302244ea33e3f34eb9cf7b048117e"
+    },
+    "native-application-cpu-observation.bin": {
+      "symbol": "V0303_NATIVE_APPLICATION_CPU_OBSERVATION",
+      "location": {
+        "va": 18446743799914570536,
+        "pa": 1082925864,
+        "size": 192
+      },
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    }
+  },
+  "qmp_uart_audit": {
+    "gate_qmp_row": 1550,
+    "active_report_reads_before_gate": 0,
+    "active_report_reads_after_gate": 4,
+    "all_pmemsave_after_stop_reply": true,
+    "pmemsave_count": 16,
+    "inline_final_report_matches_saved": true,
+    "control_plane_frames": [
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "command_counts": {
+      "qmp_capabilities": 1,
+      "ringbuf-read": 781,
+      "human-monitor-command": 4,
+      "stop": 2,
+      "pmemsave": 16,
+      "cont": 1,
+      "quit": 1
+    },
+    "transport": {
+      "frames": 55,
+      "lost": 0,
+      "corrupt": 0,
+      "pending_bytes": 0
+    },
+    "uart_bytes_and_digest_match": true,
+    "failure_marker_present": false
+  },
+  "claims": {
+    "ordinary_signal_deliveries": 2,
+    "ordinary_signal_handler_rt_sigreturn_pass": true,
+    "epoll_phase10_nonzero_temporary_mask_immediate_return_pass": false,
+    "wait_mask_eintr_handler_rt_sigreturn_target_pass": false,
+    "signal_copy_busy_guest_injected": false,
+    "whole_work_package_complete": false,
+    "production_acceptance": false
+  },
+  "consumed_verifier_files_match_frozen_git": {
+    "tools/linux_process_native_ci.py": "dcde3eaaa6eb39863eca7ba05f57050214a32a353bd1566d99943c360c08475c",
+    "tools/native_application_observation.py": "140e6e654aa24d88b1cebe3b3906cc3579041419d4df4dc256a4c6c5bdd32d0e",
+    "tools/chromium_runtime_closure.py": "c135ac612e430858658098ad9a4fbcd0f0356e3be5400d3feff1d46dcdd4e44c",
+    "tools/chromium_sdk.py": "1c7d0f6a9e1430feec26bd3ba30a6a8a730a3935c49e86dcd353e42411e16b1e",
+    "tools/chromium_debian_runtime.py": "8698911a3e1e8a2e426243740c30377c85646447d2cb4bcacb89f2e271fec448",
+    "tools/chromium_cxx.py": "abcb51ea7507e9e745d67ed04da594384117eca17bf4eef2b2ac978f43089d7f",
+    "tools/elf64.py": "3b88aae8100d8232950dee77dc6c96e8f1e7c22e4abfc9a2c982f81d34864e9e",
+    "tools/test_v020_signed_scratch_vector.py": "809a183ba6ef2d448d805e3a84864ee754826db9902e2cb36763eabc613852c1",
+    "tools/verify_ed25519.py": "501d70b3e85e56a748c8a37ec262f8efb8495d23ab5eec84f61e36250a32b2cb",
+    "tools/native_owner_runtime_fixture.py": "7842da3af644f16e4eac3332b8c47ba6297eea1eadb2b78cf23c02547aff9b59",
+    "tools/native_owner_static_image.py": "17e56eaf06c4ae9abab82dd1dab7d51a353ed81f42feae2a9438e3569f57baaf",
+    "tools/native_owner_dynamic_image.py": "571b5318767014edf42dbc189b4e264dc108fedeb7e8cc24bde87cc2f55a3201",
+    "tools/native_owner_provider_fixture.py": "ed665c82a2aa7768ff8facd6e5d642d09f125f2f8c0a018b81afee7e7052684d",
+    "tools/package_v020_file_volume.py": "7f8f794d24b4694a3c77bed7a20f18d621e620bb63172f549e57dadb4ede01bb",
+    "tools/v020_snapshot_envelopes.py": "7142d00fffb3e4d67c3192fd39ab7a3bbdee69ee3c96b7a97a6e088fff7132aa",
+    "tools/v020_g1_genesis.py": "3713f2ab278fb962da14cf297728dd225cf6338e194fbaae0c23bbcb6229060f",
+    "tools/v020_task_vm_fixture.py": "229a778ff72b6974ed2d6a1b976cc2cc69a2d671ce60ce292b85d7d694660fd8",
+    "tools/v0303_linux_process_fixture.py": "c0fb2659c537c09010106d3a9752ccba69dc7a5932944044c5d84d65e73d0e4f",
+    "tools/native_owner_native_ci.py": "4fc47a0546e77eaaa7732252c1f4323203147fb5a7bc8deb4dc3f543881d1e08",
+    "tools/check_elf.py": "03a5d3c42e8c7565e4d23c4f3e595beed6b008977488adfd5e99f0ff23f03c70",
+    "tools/transport.py": "4f17133307b73751e0f0f2c26009b68813327998fff9ee70d2397117f2dde9ba",
+    "tools/v020_tls_peer.py": "8fc268a37b00932d894d7c3f464d8f3597566a95f9ce3d0d1d153d87d44b1285",
+    "tools/doctor.py": "b5fd4d96dda1fa96a1eaeee506748165f12b1a775a510c181c353f1688bc55fe",
+    "tools/run_qemu.py": "9c1386cfbfaeb22fbd18d157465e25b520455272a3c27631811222c42c443db3",
+    "tools/qmp_stdio.py": "7119f9c2ddb8b2fdc58e531411e19f24db30a48e168339758b9c7991fe3c8c84",
+    "tools/build_sources.py": "7a0b7b6af641b150e0d61fd2973ce4ce85c83fde5d3931a9ff6a9388f9986e46",
+    "tools/verify_smp.py": "37c24a426f7e0b9645eac1d27a1ac13cca21df4f63779e10cfc4465917e30d68",
+    "tools/v020_production_modes.py": "9e377996a67cf8f11bb3791dc196cc997f907c9e96ff803a158250ce2e07a6ab",
+    "tools/native_owner_arena_fixture.py": "c3882debb78f3eb6fc5c2917cc595fcc7071d1898a789c775adb6ac2f8208cf3",
+    "tools/native_owner_ipc_fixture.py": "fdb3db4b6535098b919894482d47f9afc37f50d3b8b1a122c37c5a8efc48a9f4",
+    "tools/native_owner_epoll_fixture.py": "108eaddf5454b4b65b7ab4b3f03005d69e2640f7497e36e6d6338d903032bd26"
+  },
+  "preserved_local_failures_unchanged": true,
+  "qualification": "PUBLIC test-key bounded native trial; no full-browser, production, sealed-budget or whole-work-package claim."
+}

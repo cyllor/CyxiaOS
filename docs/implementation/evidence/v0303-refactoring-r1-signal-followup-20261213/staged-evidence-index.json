@@ -1,0 +1,261 @@
+{
+  "schema_version": 1,
+  "scope": "Immutable prior fixed-source evidence; later implementation and execution records are appended separately.",
+  "files": [
+    {
+      "path": "archive-validation.json",
+      "bytes": 518,
+      "sha256": "88a12bd50f1098ea002b7af0e61b5d277bc2ca484ac43cee6b6b139ec4c76e5b"
+    },
+    {
+      "path": "baseline-and-phase1-evidence-manifest.json",
+      "bytes": 88474,
+      "sha256": "9fa248b7aa6e32c26b678e081f81e64845092ea316fd4a6731270135211e4fbd"
+    },
+    {
+      "path": "baseline-and-phase1-evidence-summary.json",
+      "bytes": 170,
+      "sha256": "0df8dd706ae6507e4b45df153d567040570d02013f6336488dc9080557451d47"
+    },
+    {
+      "path": "baseline-and-phase1-evidence.tar.xz",
+      "bytes": 3529044,
+      "sha256": "0c1414c36b2c73ef6737c24d458bc2b9d8ef10c84bed5d949adf044fb1de8e98"
+    },
+    {
+      "path": "ci-cebb-snapshot.json",
+      "bytes": 80816,
+      "sha256": "6d166cdba51f0b3eeb1f99ba12aa44f58c3806fe3bc3229b96e06e07584dc3f1"
+    },
+    {
+      "path": "fd159-cebb-ci-selected-evidence-manifest.json",
+      "bytes": 176722,
+      "sha256": "86bba245ed1520caea46273384adc011fcad177de2c14fef08aeb11f38791b42"
+    },
+    {
+      "path": "fd159-cebb-ci-selected-evidence-summary.json",
+      "bytes": 173,
+      "sha256": "8c9f3ab151d1fdc3958d22272531e8b99b76ce3760b01bdb46e87a492793344a"
+    },
+    {
+      "path": "fd159-cebb-ci-selected-evidence.tar.xz",
+      "bytes": 8575384,
+      "sha256": "17ae704afd1429a630d44a6885ea3bda7c486c20f144ce04e38c9a0b35c42bf4"
+    },
+    {
+      "path": "native-source-verification-6f33e33c.json",
+      "bytes": 1924,
+      "sha256": "cb8b778c3f4dc8421ac1bb91469b1e4aced43b01b678771aa358544303f1b7c9"
+    },
+    {
+      "path": "native-source-verification-a68af0b5.json",
+      "bytes": 341,
+      "sha256": "c8d9df066ee7b40e9322dc4c5caab23d4f865f88bd0e83825df9f83df8e6312b"
+    },
+    {
+      "path": "prepared-github-blobs.json",
+      "bytes": 263,
+      "sha256": "85cbb167e09d895beaa01b2ed9f7dc55e209783f4ab6011252e0eb86fbabf860"
+    },
+    {
+      "path": "signal-archive-validation.json",
+      "bytes": 238,
+      "sha256": "8f35ab9e36d82676b67b1dabfac6f052dc41e39f9d5f355dc7d94ab4297f0cc9"
+    },
+    {
+      "path": "signal-capture-and-reviews-manifest.json",
+      "bytes": 34308,
+      "sha256": "4dc69908554baf08c3f3b391e106d8e01be28f805955102a6ef73631091c1056"
+    },
+    {
+      "path": "signal-capture-and-reviews-summary.json",
+      "bytes": 168,
+      "sha256": "329c0b7b70ae55a2a8ec4da8d30c428812f269a25755a2b4a8bbeb400e9dbe93"
+    },
+    {
+      "path": "signal-capture-and-reviews.tar.xz",
+      "bytes": 1506972,
+      "sha256": "8aa69ab22de6fa9d226fc52fc328e07820c17eb39faf02f28a3c3ffb6f758212"
+    },
+    {
+      "path": "source-a68af0b5.bundle",
+      "bytes": 53800,
+      "sha256": "5412dea39ef700ea8ed8e13a9120b08fa7e4baca459f5c858204778658b86c0f"
+    },
+    {
+      "path": "reviews/ci-fd159-verified/runtime-epoll.json",
+      "bytes": 14742,
+      "sha256": "18e4dc15f61c7b96986d65e992d5b2c1b6570d588af8e0e13d705447441fac01"
+    },
+    {
+      "path": "reviews/ci-fd159-verified/epoll-original-oracle.json",
+      "bytes": 15277,
+      "sha256": "c9a6b1c541226835c3d28ee76d4b9bc9d3228e3f60701ad4bdcee068df123550"
+    },
+    {
+      "path": "reviews/ci-fd159-verified/source-inputs-verification.json",
+      "bytes": 1003801,
+      "sha256": "dfe84894a73374c2920c6de4ac006d52d769ab4bed7986e80b5ba942a5aa1468"
+    },
+    {
+      "path": "reviews/ci-fd159-verified/README.md",
+      "bytes": 3591,
+      "sha256": "1d91e13601365469354b19c4b1601b02cb5e0a04471693161311322d651855a3"
+    },
+    {
+      "path": "reviews/ci-fd159-verified/runtime-thread.json",
+      "bytes": 12284,
+      "sha256": "f935399759a9f3aeeaa37d5e6f1ccfc21b085288626f7e467f504a79309be3e7"
+    },
+    {
+      "path": "reviews/ci-fd159-verified/archive-verification.json",
+      "bytes": 35190,
+      "sha256": "ac490eac6170aebfc14d4cf6b7577831a5b814ed5f65bec928a9392c47db5307"
+    },
+    {
+      "path": "reviews/ci-fd159-verified/thread-original-oracle.json",
+      "bytes": 6369,
+      "sha256": "83d98b4f6e8663c7be9154ddb610be1ac6396b90b46e9b10ffeb64788810b81c"
+    },
+    {
+      "path": "reviews/ci-fd159-sdk-review/review-summary.json",
+      "bytes": 3738,
+      "sha256": "f20fab3f50c43059b13a51f86f1c7f017bfb86c045fb63592a7bad8655b49314"
+    },
+    {
+      "path": "reviews/ci-fd159-sdk-review/README.md",
+      "bytes": 6432,
+      "sha256": "0aa3debb9983962064ce08c41b2cb5ed510495c87f0ebb4c5f16b2e7badd27b5"
+    },
+    {
+      "path": "reviews/ci-fd159-sdk-review/epoll-raw-oracle.json",
+      "bytes": 2550,
+      "sha256": "1869380c31c168a837d29bb9e9d573ee5d8b62dbf41df78eb109ebe2b1e060d7"
+    },
+    {
+      "path": "reviews/ci-fd159-sdk-review/epoll-review.json",
+      "bytes": 18060,
+      "sha256": "a9263c532b461209dedf239281305f1f7d0011347d84793777a6fab448a10e20"
+    },
+    {
+      "path": "reviews/ci-fd159-sdk-review/trial-raw-oracle.json",
+      "bytes": 1878,
+      "sha256": "81b95092d661ba50544d990224f46eb3bb09731737fdbf4523c06c115ef9ccaa"
+    },
+    {
+      "path": "reviews/ci-fd159-sdk-review/catalog-raw-review-summary.json",
+      "bytes": 1906,
+      "sha256": "d45e74cfe282afc95e03e00837b86b54ae46fbab2f0c0a5cce1f5c99c8062844"
+    },
+    {
+      "path": "reviews/ci-fd159-sdk-review/trial-review.json",
+      "bytes": 16662,
+      "sha256": "9c5d46c8b30f6ce85a42ea90d65c94ebb4d8de1b4eeb229a6fd68d14ca5650b7"
+    },
+    {
+      "path": "reviews/ci-fd159-rt-review/fd159-rt-review.json",
+      "bytes": 49474,
+      "sha256": "e10116b39acab19804f08b90719034007e4571fb812ba476e647b955d641bb4d"
+    },
+    {
+      "path": "reviews/ci-fd159-rt-review/fd159-rt-review.md",
+      "bytes": 11052,
+      "sha256": "675d5dff1ef340c6823e2f0529c9d0db74fd37671bfb9e2c103ddc2da2f0a92b"
+    },
+    {
+      "path": "reviews/ci-cebb-epoll-review/evidence-index.json",
+      "bytes": 1846,
+      "sha256": "0470368ae8edae4b49b25cb5a302704ab095807719774ec19e18245404e49d6a"
+    },
+    {
+      "path": "reviews/ci-cebb-epoll-review/original-verify-report.json",
+      "bytes": 15003,
+      "sha256": "d87cc1c0d897b849d707f256976668c9e2fa350499a94a59775520bb086707dd"
+    },
+    {
+      "path": "reviews/ci-cebb-epoll-review/README.md",
+      "bytes": 6642,
+      "sha256": "b5ff66f22208a8072321d88a5f11f4e93191be2bd461a8ef2eade047e743176f"
+    },
+    {
+      "path": "reviews/ci-cebb-epoll-review/capture-review.json",
+      "bytes": 4194,
+      "sha256": "33f4ab61cca30e6fe38a291c2a98bc7c9f0c91de275b2d795b701636df1bd1d5"
+    },
+    {
+      "path": "reviews/ci-cebb-epoll-review/review.json",
+      "bytes": 27574,
+      "sha256": "c0a1da60835721aea3b622946d8408b1fb63437428c96bdc494cd13385b78bfb"
+    },
+    {
+      "path": "reviews/ci-cebb-epoll-review/source-archive-review.json",
+      "bytes": 803457,
+      "sha256": "4e3c8f8980537d7703b640576c8015c74b2d9dced3e84c5c8f0a16e68a862c4c"
+    },
+    {
+      "path": "reviews/ci-cebb-fork-vm-review/cebb-fork-vm-review.json",
+      "bytes": 38477,
+      "sha256": "dc61e8fcdcbc14d7db7babb3b93283e5f4453a19b107159952b7bd923be9ad56"
+    },
+    {
+      "path": "reviews/ci-cebb-fork-vm-review/cebb-fork-vm-review.md",
+      "bytes": 17004,
+      "sha256": "7b057ba8f13780d5baf6e54f2e679bdf5ca70c7f5d3b1509d67057f25832b788"
+    },
+    {
+      "path": "reviews/ci-cebb-rt-review/README.md",
+      "bytes": 1983,
+      "sha256": "19da740e1a57a909567f8cfc68e05cef131f052998dfad55ad647026e0db6cf9"
+    },
+    {
+      "path": "reviews/ci-cebb-rt-review/review.json",
+      "bytes": 8411,
+      "sha256": "997868fad300ef6b08511f4a2eda38d88a69cdc585f3f24b7c23a111159da40e"
+    },
+    {
+      "path": "reviews/ci-cebb-sdk-review/evidence-index.json",
+      "bytes": 1773,
+      "sha256": "037ae9f823035e03aa2b6efdbaaf8a632065c6905e97c84da4c559992c7a81fd"
+    },
+    {
+      "path": "reviews/ci-cebb-sdk-review/review-summary.json",
+      "bytes": 3648,
+      "sha256": "5300087a7b918193b5dc2af748da9f0a991e6c69a6826eddd1a4eeb762546753"
+    },
+    {
+      "path": "reviews/ci-cebb-sdk-review/README.md",
+      "bytes": 9907,
+      "sha256": "43e726a11694fe0aec12e48ed7fc391ebebaeb1c001df377572f896639f77e86"
+    },
+    {
+      "path": "reviews/ci-cebb-sdk-review/extended-sdk-review.json",
+      "bytes": 73493,
+      "sha256": "174b5d4d37e04e360dae7e3a7600acbb84bcd0dfba047e6b50928f3ef8fc25d0"
+    },
+    {
+      "path": "reviews/ci-cebb-sdk-review/dynamic-epoll-review.json",
+      "bytes": 18019,
+      "sha256": "e3fcb190b6f7df2eddf3f4376355b68c78f56b15eb687bffb40db948bc27032b"
+    },
+    {
+      "path": "reviews/ci-cebb-sdk-review/standard-sdk-review.json",
+      "bytes": 65249,
+      "sha256": "15c128d8c79a6e46ed4be64cec89b99396df60fd4df179bc3c2546f61f089ba9"
+    },
+    {
+      "path": "reviews/ci-cebb-sdk-review/dynamic-epoll-original-oracle.json",
+      "bytes": 2550,
+      "sha256": "353c95b1acaa1b5aa52babf4700fed5abc5ed2bb5f5103708e6f8710b824baae"
+    },
+    {
+      "path": "reviews/ci-cebb-sdk-review/original-disk-review.json",
+      "bytes": 2160,
+      "sha256": "f52016aa1a61949a5c8259bc9127e378da911be4409ec9186aef5ae40f04d2c5"
+    },
+    {
+      "path": "reviews/ci-cebb-sdk-review/source-archive-review.json",
+      "bytes": 839140,
+      "sha256": "b1a6f99821747d3dc1a6129006ecdf87a4c71347d77e5ee40eb8e80faaad9383"
+    }
+  ]
+}

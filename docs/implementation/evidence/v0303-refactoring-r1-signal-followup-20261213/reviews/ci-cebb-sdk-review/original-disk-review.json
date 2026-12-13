@@ -1,0 +1,54 @@
+{
+  "status": "PASS",
+  "kind": "STREAMED_ORIGINAL_GZIP_DISK_INTEGRITY_REVIEW",
+  "seed_rebuilt": false,
+  "new_raw_disk_written": false,
+  "all_records_match": true,
+  "disks": [
+    {
+      "path": "epoll/fixture/seed.raw",
+      "bytes": 536870912,
+      "sha256": "4164df46d22ff7f47575999d0cb724266bc2c243b2d2eb1945f251d04c4cd5a9",
+      "gzip_path": "epoll/fixture/seed.raw.gz",
+      "gzip_bytes": 2447602,
+      "gzip_sha256": "bddd99ece05748a320af7548eeb9863c89f5b84bd7828811c9f94e3ab7d63d63",
+      "archived_gzip_and_uncompressed_sha256_match": true
+    },
+    {
+      "path": "epoll/guest/disposable.raw",
+      "bytes": 536870912,
+      "sha256": "5a635546b841a621a2e95a0264d992c817c357df99c1365a87672da497374961",
+      "gzip_path": "epoll/guest/disposable.raw.gz",
+      "gzip_bytes": 2447980,
+      "gzip_sha256": "db12fa19543b423032ed6d304e5571ea753c641564f30543d43867821f0a04f2",
+      "archived_gzip_and_uncompressed_sha256_match": true
+    },
+    {
+      "path": "extended-diagnostic/disposable.raw",
+      "bytes": 536870912,
+      "sha256": "941f5b964ed1899f3f6e27f735b4d67954c5ffe61f2abde411c40d7903692c41",
+      "gzip_path": "extended-diagnostic/disposable.raw.gz",
+      "gzip_bytes": 3294243,
+      "gzip_sha256": "94ee23ccb16a1ceb3e01cf453734777906a0fffc5fb32c8fd41a48ca5bf57e73",
+      "archived_gzip_and_uncompressed_sha256_match": true
+    },
+    {
+      "path": "trial/fixture/seed.raw",
+      "bytes": 536870912,
+      "sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "gzip_path": "trial/fixture/seed.raw.gz",
+      "gzip_bytes": 3293985,
+      "gzip_sha256": "9f01ad4b98fa569929d610dc4cbf0cfdd877b04aab6ce27057db807faf9c6ec6",
+      "archived_gzip_and_uncompressed_sha256_match": true
+    },
+    {
+      "path": "trial/guest/disposable.raw",
+      "bytes": 536870912,
+      "sha256": "941f5b964ed1899f3f6e27f735b4d67954c5ffe61f2abde411c40d7903692c41",
+      "gzip_path": "trial/guest/disposable.raw.gz",
+      "gzip_bytes": 3294243,
+      "gzip_sha256": "94ee23ccb16a1ceb3e01cf453734777906a0fffc5fb32c8fd41a48ca5bf57e73",
+      "archived_gzip_and_uncompressed_sha256_match": true
+    }
+  ]
+}

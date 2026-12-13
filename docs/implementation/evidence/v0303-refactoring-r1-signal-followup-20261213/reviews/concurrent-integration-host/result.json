@@ -1,0 +1,14 @@
+{
+  "source_commit": "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e",
+  "source_tree": "7ff42a185659a903fdd83d76b7b465fc82671865",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.host.test_application_observation"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 1.072,
+  "log_sha256": "5749ecc81912b698168c15b7e64af4f7fb8fdb56312070ac0990d4180e537ca1"
+}

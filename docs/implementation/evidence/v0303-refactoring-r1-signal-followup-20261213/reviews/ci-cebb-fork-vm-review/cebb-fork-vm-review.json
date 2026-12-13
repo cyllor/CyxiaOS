@@ -1,0 +1,1167 @@
+{
+  "schema_version": 1,
+  "kind": "READ_ONLY_CEBB_RUNTIME_FORK_VM_FAILURE_REVIEW",
+  "review_date": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "guest_execution_performed_by_review": false,
+  "repository_modified_by_review": false,
+  "tests_or_builds_run_by_review": false,
+  "artifact_zip": {
+    "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm.zip",
+    "bytes": 42974761,
+    "sha256": "17a0039e8bc5c380e88ad0a97ad3349046774a420bfee06b9256f2ff2ea5c342"
+  },
+  "actual_ci_commit": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+  "actual_ci_tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+  "local_verified_commit": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+  "local_verified_tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+  "local_status": "",
+  "full_source_manifest_check": {
+    "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/source-inputs.json",
+    "sha256": "dfe9c48661d8a70c79969e4ccd10a4dcc00aed5aff299b0178c008232f605e80",
+    "files": 3498,
+    "matched": 3498,
+    "missing": [],
+    "mismatches": []
+  },
+  "selected_source_checks": [
+    {
+      "path": "tools/fixtures/v0303-native-runtime-fork-vm.S",
+      "sha256": "ccb02b9ed81d3817d6e2a92b320c8dd93610307bc29cdeb89d5039aae6c5162b",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "tools/fixtures/v020-task-vm.S",
+      "sha256": "4909c0c7e349a299e779a978d6ac9f99843c5c62bf7640a02fe3abdfde904ae4",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "tools/native_owner_native_ci.py",
+      "sha256": "4fc47a0546e77eaaa7732252c1f4323203147fb5a7bc8deb4dc3f543881d1e08",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "tools/v0303_linux_process_fixture.py",
+      "sha256": "c0fb2659c537c09010106d3a9752ccba69dc7a5932944044c5d84d65e73d0e4f",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "tools/elf64.py",
+      "sha256": "3b88aae8100d8232950dee77dc6c96e8f1e7c22e4abfc9a2c982f81d34864e9e",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "tools/transport.py",
+      "sha256": "4f17133307b73751e0f0f2c26009b68813327998fff9ee70d2397117f2dde9ba",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+      "sha256": "35c943b855b0104be86de05d5d4672a19e9a9576f244f1f02cd7dde3609cb730",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+      "sha256": "6d4a933335a00d7c2fdc98f4bb1e4584479e529d5be73a4472013d997029256e",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+      "sha256": "75308bfcc6a47cfc8306125fb74577b047708f5fd97e992026fc84adb9618bd6",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
+      "sha256": "1e64598839af044c9d988b497e45f5ac6233fbda1d16cf14f8b060afe797358d",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs",
+      "sha256": "e8a17186510fdd3e9ad2c705da52bdcfd2e933ef6b2dbfbda24babb94e1d6c79",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/smp/irq_timing.rs",
+      "sha256": "4dc19066efb66e317f4870e8025f69455442e3b7ee19caf5fea23388fc3bc43b",
+      "matches_actual_capture": true
+    },
+    {
+      "path": "crates/prototype/src/domains/tasks/scheduler.rs",
+      "sha256": "0cbc5d6ebfe50edab51945e73bf0927d5cd2d459f5941a7f0a8a2d5c269fd9f4",
+      "matches_actual_capture": true
+    }
+  ],
+  "original_result": {
+    "status": "FAIL",
+    "error": "protected Linux process did not retire before the capture deadline",
+    "guest_execution": true,
+    "qemu_exit": 0,
+    "timeout_seconds": 60,
+    "control_plane_result_field": "UNVERIFIED",
+    "crc_uart_control_frame": "CYXIA_CONTROL_PLANE a=0 b=0 c=1",
+    "production_acceptance": false
+  },
+  "original_build": {
+    "executable": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+    "message": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-040260c1231c0eda/out/startup-catalog/lifecycle-packages-to-sign.bin",
+    "package_id": "path+file:///home/runner/work/CyxiaOS/CyxiaOS/kernel#cyxia-kernel@0.1.0",
+    "cfgs": [
+      "cyxia_business_package",
+      "cyxia_business_task_services",
+      "cyxia_control_plane_disabled",
+      "cyxia_lifecycle_package_signature",
+      "cyxia_signed_resident",
+      "cyxia_startup_catalog"
+    ],
+    "features": [
+      "default",
+      "legacy-desktop",
+      "prototype-memory",
+      "selftest",
+      "smp-selftest",
+      "v0199-local-native",
+      "v020-production",
+      "v0302-candidate",
+      "v0303-browser-capacity-trial",
+      "v0303-browser-vm-trial",
+      "v0303-group-parallel-trial",
+      "v0303-linux-process-trial",
+      "v0303-linux-vm-trial",
+      "v0303-native-fork-vm-trial",
+      "v0303-native-owner-trial",
+      "v0303-realtime",
+      "v0303-vm-table-trial"
+    ],
+    "elf_sha256": "8581cc117746399d9d8850df8f21c294f3b938b1c9afe19b916afb4c147a94fc",
+    "message_sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+  },
+  "qemu_receipt_only": {
+    "path": "/home/runner/work/_temp/native-owner-qemu/build/qemu-system-aarch64",
+    "bytes": 116712536,
+    "sha256": "ad15157d5c1d7a388ca9b1ba011df25f2ec641cb8d2dd91fc4f3d875dd4f745f",
+    "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+  },
+  "task_service_grant": {
+    "group_id": 8192,
+    "reserved": 0,
+    "package_id": 7,
+    "child_budget_ns": 20000000,
+    "group_cpu": 2,
+    "owned_pages": 1,
+    "vm_pages": 5
+  },
+  "workload_contract": {
+    "case": "runtime-fork-vm",
+    "compiled_success_svc_numbers": [
+      29,
+      29,
+      59,
+      59,
+      25,
+      222,
+      226,
+      29,
+      64,
+      260,
+      25,
+      94,
+      29,
+      25,
+      25,
+      25,
+      25,
+      63,
+      93
+    ],
+    "compiled_success_sha256": "01238a05a320a6b6cf3ad59817017db21d20b58b6b2844bee77983f094bef5a1",
+    "assertion_phases": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "linux_process_syscalls": 3,
+    "protected_request_id": 2,
+    "necessary_mapping_faults": 3,
+    "compiled_call_semantics": "static success graph including parent/child branches; not a dynamic call count",
+    "vm_requests": 2,
+    "dynamic_first_touch_faults": 3,
+    "protected_request_counter_semantics": "clone shares the existing protected request allocator",
+    "child_entries_minimum": 1,
+    "max_live_children": 1,
+    "initial_role": "zygote",
+    "execution_model": "STATIC_SELF_CONTAINED",
+    "expected_launches": 1,
+    "expected_clones": 0,
+    "expected_execs": 0,
+    "pipe_bytes_read": 1,
+    "pipe_bytes_written": 1,
+    "checks": [
+      "protected child session",
+      "Renderer sandbox before entry",
+      "explicit FD whitelist",
+      "shared OFD flags",
+      "private writable child pages"
+    ],
+    "fork_memory": "EAGER_PRIVATE_ANONYMOUS_INDEPENDENT_ROOT",
+    "inherited_vm_pages": 3,
+    "initially_populated_pages": 2,
+    "preserved_read_only_pages": 1,
+    "child_lazy_zero_pages": 1,
+    "actual_execution_mask": 12,
+    "returned_execution_mask": 12,
+    "copy_on_write": false,
+    "file_or_shared_mappings": false,
+    "file_bytes": 12992
+  },
+  "offline_rechecks": {
+    "validate_inputs": "PASS",
+    "compiled_workload_contract": "MATCH",
+    "exact_linux_and_config_embedded": true,
+    "captured_kernel_sha_matches_signed_build_and_run": true,
+    "base_extra_terminal_stack_locations_match": true,
+    "native_observation_decoders_match": true,
+    "original_verify_report_rejection": "native process has not completed physical retirement with a protected identity",
+    "transport": {
+      "frames": 86,
+      "lost": 0,
+      "corrupt": 0,
+      "pending_bytes": 0
+    },
+    "qmp_uart_reconstruction_matches": true,
+    "pmemsave_reads": [
+      {
+        "qmp_id": 1270,
+        "file": "report.bin",
+        "pa": 1082912840,
+        "bytes": 96,
+        "after_stop": true,
+        "sha256": "412f2d4fe37136c218cc718dca01054c28a69a89ddf9097fa609b30a5a2a4034"
+      },
+      {
+        "qmp_id": 1271,
+        "file": "diagnostic.bin",
+        "pa": 1082912768,
+        "bytes": 72,
+        "after_stop": true,
+        "sha256": "0fb0b284ab2fbc673220219ae8ef988260055a8f6ee703bdd1843705fa6275d5"
+      },
+      {
+        "qmp_id": 1272,
+        "file": "native-runtime.bin",
+        "pa": 1082915736,
+        "bytes": 128,
+        "after_stop": true,
+        "sha256": "f6894b993a0be58ef658f14efb9e0fa5bdb6a9e62254d1933260e0b7f1f339cb"
+      },
+      {
+        "qmp_id": 1273,
+        "file": "native-parallel.bin",
+        "pa": 1082915504,
+        "bytes": 96,
+        "after_stop": true,
+        "sha256": "6ae8226b680b3a1153c26b293ba31eae9d2a03f6e3194e3aaeb963b658110eb9"
+      },
+      {
+        "qmp_id": 1274,
+        "file": "native-child-failure-diagnostic.bin",
+        "pa": 1082915048,
+        "bytes": 256,
+        "after_stop": true,
+        "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1"
+      },
+      {
+        "qmp_id": 1275,
+        "file": "native-runtime-admission-diagnostic.bin",
+        "pa": 1082915600,
+        "bytes": 72,
+        "after_stop": true,
+        "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+      },
+      {
+        "qmp_id": 1276,
+        "file": "native-runtime-wait-diagnostic.bin",
+        "pa": 1082915864,
+        "bytes": 256,
+        "after_stop": true,
+        "sha256": "ea21bbf588d06cfb07cebaa11321f98e1dddad05f27788bcc194c9e3f2aa2b94"
+      },
+      {
+        "qmp_id": 1277,
+        "file": "native-application-observation.bin",
+        "pa": 1082913768,
+        "bytes": 1280,
+        "after_stop": true,
+        "sha256": "bfe492baf731a0dbf6e1e050f5bc3fe8c1b049383194dcdf82f023bfa409f462"
+      },
+      {
+        "qmp_id": 1278,
+        "file": "native-application-cpu-observation.bin",
+        "pa": 1082913576,
+        "bytes": 192,
+        "after_stop": true,
+        "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+      },
+      {
+        "qmp_id": 1279,
+        "file": "unmap-diagnostic.bin",
+        "pa": 1082912936,
+        "bytes": 320,
+        "after_stop": true,
+        "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+      },
+      {
+        "qmp_id": 1280,
+        "file": "terminal-cpu-0.bin",
+        "pa": 1084305808,
+        "bytes": 56,
+        "after_stop": true,
+        "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+      },
+      {
+        "qmp_id": 1281,
+        "file": "terminal-cpu-1.bin",
+        "pa": 1084309904,
+        "bytes": 56,
+        "after_stop": true,
+        "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+      },
+      {
+        "qmp_id": 1282,
+        "file": "terminal-cpu-2.bin",
+        "pa": 1084314000,
+        "bytes": 56,
+        "after_stop": true,
+        "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+      },
+      {
+        "qmp_id": 1283,
+        "file": "terminal-cpu-3.bin",
+        "pa": 1084318096,
+        "bytes": 56,
+        "after_stop": true,
+        "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+      },
+      {
+        "qmp_id": 1284,
+        "file": "terminal-stop.bin",
+        "pa": 1081745408,
+        "bytes": 4096,
+        "after_stop": true,
+        "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+      },
+      {
+        "qmp_id": 1285,
+        "file": "failure-cpu0-budget-trace.bin",
+        "pa": 1081757696,
+        "bytes": 266240,
+        "after_stop": true,
+        "sha256": "30a9dfb32a06e9ea2ade20d144a40aff32c812b6e74ad32c493c82fbf7609084"
+      },
+      {
+        "qmp_id": 1286,
+        "file": "failure-startup-wait-trace.bin",
+        "pa": 1084295520,
+        "bytes": 424,
+        "after_stop": true,
+        "sha256": "8419c8e745e9f9b6df66e146f088cb841e0944b9fef4da49dfd6dd92e97d948b"
+      },
+      {
+        "qmp_id": 1287,
+        "file": "failure-irq-timing.bin",
+        "pa": 1084300224,
+        "bytes": 1536,
+        "after_stop": true,
+        "sha256": "8ed8fc80e623605ba74f8401ec21a2e07f7fb6ff472e6b08a537ce8c5234a4de"
+      },
+      {
+        "qmp_id": 1288,
+        "file": "failure-block-budget-observation.bin",
+        "pa": 1084294624,
+        "bytes": 256,
+        "after_stop": true,
+        "sha256": "f3c9863bc53537f4eb63367ae9b300d94836c26a2d0d5e60af8829a59a462e53"
+      }
+    ],
+    "all_reads_after_stop": true,
+    "qmp_command_counts": {
+      "qmp_capabilities": 1,
+      "ringbuf-read": 1181,
+      "human-monitor-command": 87,
+      "stop": 1,
+      "pmemsave": 19,
+      "quit": 1
+    },
+    "live_register_commands": [],
+    "raw_disks_decompressed_or_revalidated": false,
+    "full_capture_verifier_rerun": false
+  },
+  "resolved_elf_locations": {
+    "report_location": {
+      "va": 18446743799914557512,
+      "pa": 1082912840,
+      "size": 96
+    },
+    "diagnostic_location": {
+      "va": 18446743799914557440,
+      "pa": 1082912768,
+      "size": 72
+    },
+    "unmap_diagnostic_location": {
+      "va": 18446743799914557608,
+      "pa": 1082912936,
+      "size": 320
+    },
+    "extra": {
+      "runtime": {
+        "va": 18446743799914560408,
+        "pa": 1082915736,
+        "size": 128
+      },
+      "parallel": {
+        "va": 18446743799914560176,
+        "pa": 1082915504,
+        "size": 96
+      },
+      "child-failure-diagnostic": {
+        "va": 18446743799914559720,
+        "pa": 1082915048,
+        "size": 256
+      },
+      "runtime-admission-diagnostic": {
+        "va": 18446743799914560272,
+        "pa": 1082915600,
+        "size": 72
+      },
+      "runtime-wait-diagnostic": {
+        "va": 18446743799914560536,
+        "pa": 1082915864,
+        "size": 256
+      },
+      "application-observation": {
+        "va": 18446743799914558440,
+        "pa": 1082913768,
+        "size": 1280
+      },
+      "application-cpu-observation": {
+        "va": 18446743799914558248,
+        "pa": 1082913576,
+        "size": 192
+      }
+    },
+    "terminal": {
+      "cpu_0": {
+        "va": 18446743799915950480,
+        "pa": 1084305808,
+        "size": 56,
+        "cpu": 0
+      },
+      "cpu_1": {
+        "va": 18446743799915954576,
+        "pa": 1084309904,
+        "size": 56,
+        "cpu": 1
+      },
+      "cpu_2": {
+        "va": 18446743799915958672,
+        "pa": 1084314000,
+        "size": 56,
+        "cpu": 2
+      },
+      "cpu_3": {
+        "va": 18446743799915962768,
+        "pa": 1084318096,
+        "size": 56,
+        "cpu": 3
+      },
+      "stop": {
+        "va": 18446743799913390080,
+        "pa": 1081745408,
+        "size": 4096
+      }
+    },
+    "stack_bounds": {
+      "cpu_0": {
+        "va": 18446743799915970560,
+        "pa": 1084325888,
+        "size": 262144,
+        "cpu": 0,
+        "source_symbols": [
+          "__stack_base",
+          "__stack_top"
+        ]
+      },
+      "cpu_1": {
+        "va": 18446743799915388928,
+        "pa": 1083744256,
+        "size": 65536,
+        "cpu": 1,
+        "slot_stride_bytes": 69632,
+        "arena_slots": 8,
+        "source_symbols": [
+          "_ZN12cyxia_kernel3smp6STACKS17hf9ae31696d64a7ccE",
+          "SMP_STACK_TOPS"
+        ]
+      },
+      "cpu_2": {
+        "va": 18446743799915458560,
+        "pa": 1083813888,
+        "size": 65536,
+        "cpu": 2,
+        "slot_stride_bytes": 69632,
+        "arena_slots": 8,
+        "source_symbols": [
+          "_ZN12cyxia_kernel3smp6STACKS17hf9ae31696d64a7ccE",
+          "SMP_STACK_TOPS"
+        ]
+      },
+      "cpu_3": {
+        "va": 18446743799915528192,
+        "pa": 1083883520,
+        "size": 65536,
+        "cpu": 3,
+        "slot_stride_bytes": 69632,
+        "arena_slots": 8,
+        "source_symbols": [
+          "_ZN12cyxia_kernel3smp6STACKS17hf9ae31696d64a7ccE",
+          "SMP_STACK_TOPS"
+        ]
+      }
+    }
+  },
+  "report_transitions": [
+    {
+      "qmp_id": 1096,
+      "host_qmp_start_ns": 684770584348,
+      "after_first_qmp_ns": 55554148419,
+      "report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 1,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      }
+    },
+    {
+      "qmp_id": 1098,
+      "host_qmp_start_ns": 684822214311,
+      "after_first_qmp_ns": 55605778382,
+      "report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 2,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 1,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 1
+      }
+    },
+    {
+      "qmp_id": 1100,
+      "host_qmp_start_ns": 684873858387,
+      "after_first_qmp_ns": 55657422458,
+      "report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 2,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 2,
+        "faults": 4,
+        "pending_resumes": 6,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 2
+      }
+    }
+  ],
+  "first_report_to_stop_host_qmp_ns": 4483862436,
+  "host_qmp_timing_limitation": "time relative to first QMP call is not the launch/deadline anchor and is not guest CPU time",
+  "diagnosis": {
+    "confirmed_first_failed_predicate": "protected process remained state 2 at the original 60 second total Guest deadline; original verify_report rejects incomplete physical retirement",
+    "confirmed_blocking_boundary": "parent actor 258/gen1 is pending in fixture phase 8 wait4 for child 288/gen1; child has no recorded EL0 entry",
+    "root_cause_status": "NOT_PROVEN_BEYOND_CHILD_EXECUTOR_PROGRESS_BOUNDARY",
+    "parent_d01_latest": {
+      "vm_stage": 256,
+      "vm_result": 260,
+      "reserved_ns": 2000000,
+      "actual_ns": 342750,
+      "finished_ns": 55689548496,
+      "settled": 1,
+      "setup_ns": 0,
+      "before_settle_ns": 342750,
+      "continued": 0
+    },
+    "runtime": {
+      "magic": 4853007184110179377,
+      "version": 1,
+      "state": 1,
+      "launches": 1,
+      "clones": 0,
+      "execs": 0,
+      "child_entries": 0,
+      "futex_waits": 0,
+      "futex_woken": 0,
+      "bytes_read": 0,
+      "bytes_written": 1,
+      "retired_children": 0,
+      "live_ofd_refs": 0,
+      "pending_waits": 0,
+      "clear_tid_stores": 0,
+      "identity_rejects": 0
+    },
+    "parallel": {
+      "magic": 4853007175184957745,
+      "version": 1,
+      "entered_cpu_mask": 4,
+      "max_contexts": 1,
+      "overlaps": 0,
+      "returned_cpu_mask": 4,
+      "metadata_contentions": 1,
+      "outstanding_after_retirement": 0,
+      "reserved_0": 0,
+      "reserved_1": 0,
+      "reserved_2": 0,
+      "reserved_3": 0
+    },
+    "wait": {
+      "recorded": true,
+      "authoritative": false,
+      "static_bytes": 256,
+      "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+      "atomic_snapshot": false,
+      "raw_fields": {
+        "magic": 4853007205249143857,
+        "version": 1,
+        "sequence_begin": 6,
+        "valid_mask": 14,
+        "stage": 2,
+        "wait_serial": 1,
+        "terminal_actor": 0,
+        "terminal_generation": 0,
+        "terminal_code": 0,
+        "terminal_at_ns": 0,
+        "wait_actor": 258,
+        "wait_generation": 1,
+        "expected_child": 288,
+        "expected_child_generation": 1,
+        "requested_pid": 288,
+        "status_pointer": 27764207632,
+        "options": 0,
+        "immediate_kind": 2,
+        "immediate_value": 0,
+        "probe_stage": 1,
+        "probe_kind": 1,
+        "probe_errno": 0,
+        "wake_value": 0,
+        "delivered_value": 0,
+        "delivered_actor": 0,
+        "delivered_generation": 0,
+        "delivered_status_pointer": 0,
+        "copies_completed": 0,
+        "copy_retry_errno": 0,
+        "copy_retained": 0,
+        "copy_permanent_errno": 0,
+        "sequence_end": 6
+      },
+      "validity": {
+        "terminal": false,
+        "request": true,
+        "immediate": true,
+        "probe": true,
+        "wake": false,
+        "delivered": false
+      },
+      "unknown_valid_bits": 0,
+      "sequence_markers_match": true,
+      "stage_name": "immediate_result",
+      "terminal_matches_wait_child": null,
+      "delivery_matches_wait_request": null,
+      "wait_request": {
+        "serial": 1,
+        "actor": 258,
+        "generation": 1,
+        "expected_child": 288,
+        "expected_child_generation": 1,
+        "pid": 288,
+        "status_pointer": 27764207632,
+        "options": 0
+      },
+      "copyout_counts": {
+        "completed": 0,
+        "retry_linux_errno": 0,
+        "retained": 0,
+        "permanent_linux_errno": 0
+      },
+      "immediate": {
+        "kind": "pending",
+        "value": null,
+        "error_domain": "NONE"
+      },
+      "last_status_probe": {
+        "stage": "validation",
+        "kind": "completed",
+        "error_domain": "NONE",
+        "errno": null
+      }
+    },
+    "business_progress": {
+      "semantic": "successful base-task entered turns for CPU1,CPU2,CPU3, not FILE/VM/grant counts",
+      "samples": 10,
+      "all_samples": [
+        [
+          478,
+          15,
+          562
+        ],
+        [
+          478,
+          15,
+          562
+        ],
+        [
+          478,
+          15,
+          562
+        ],
+        [
+          478,
+          15,
+          562
+        ],
+        [
+          478,
+          15,
+          562
+        ],
+        [
+          478,
+          15,
+          562
+        ],
+        [
+          478,
+          15,
+          562
+        ],
+        [
+          478,
+          15,
+          562
+        ],
+        [
+          478,
+          15,
+          562
+        ],
+        [
+          478,
+          15,
+          562
+        ]
+      ]
+    },
+    "resident_progress": [
+      [
+        562,
+        32896,
+        32768
+      ],
+      [
+        566,
+        32896,
+        32768
+      ],
+      [
+        570,
+        32896,
+        32768
+      ],
+      [
+        574,
+        32896,
+        32768
+      ],
+      [
+        578,
+        32896,
+        32768
+      ],
+      [
+        582,
+        32896,
+        32768
+      ],
+      [
+        586,
+        32896,
+        32768
+      ],
+      [
+        590,
+        32896,
+        32768
+      ],
+      [
+        594,
+        32896,
+        32768
+      ],
+      [
+        598,
+        32896,
+        32768
+      ]
+    ],
+    "irq_rows": [
+      {
+        "sequence": 264,
+        "frequency": 62500000,
+        "entry": 3750004620,
+        "acknowledged": 3750005569,
+        "completed": 3750006678,
+        "timer_compare": 3750000000,
+        "irq": 30,
+        "ack_overruns": 6,
+        "handler_overruns": 85,
+        "invalid": 0,
+        "max_ack_ticks": 16247,
+        "max_handler_ticks": 51897,
+        "max_compare_ticks": 69434,
+        "timer_samples": 132,
+        "spi_samples": 0,
+        "lower_el_samples": 3,
+        "before_iar": 3750004989,
+        "max_pre_iar_ticks": 14702,
+        "max_iar_ticks": 1576,
+        "max_post_iar_ticks": 35650,
+        "max_compare_to_ack_ticks": 33784,
+        "pre_iar_overruns": 4,
+        "iar_overruns": 1,
+        "post_iar_overruns": 35,
+        "cpu": 0,
+        "last_completed_ns": 60000106848,
+        "last_compare_ns": 60000000000
+      },
+      {
+        "sequence": 1168,
+        "frequency": 62500000,
+        "entry": 3479579277,
+        "acknowledged": 3479580744,
+        "completed": 3479582608,
+        "timer_compare": 3479574931,
+        "irq": 30,
+        "ack_overruns": 266,
+        "handler_overruns": 549,
+        "invalid": 0,
+        "max_ack_ticks": 37879,
+        "max_handler_ticks": 101331,
+        "max_compare_ticks": 115096,
+        "timer_samples": 584,
+        "spi_samples": 0,
+        "lower_el_samples": 0,
+        "before_iar": 3479579653,
+        "max_pre_iar_ticks": 34999,
+        "max_iar_ticks": 5855,
+        "max_post_iar_ticks": 63452,
+        "max_compare_to_ack_ticks": 51644,
+        "pre_iar_overruns": 63,
+        "iar_overruns": 140,
+        "post_iar_overruns": 347,
+        "cpu": 1,
+        "last_completed_ns": 55673321728,
+        "last_compare_ns": 55673198896
+      },
+      {
+        "sequence": 5268,
+        "frequency": 62500000,
+        "entry": 3750179174,
+        "acknowledged": 3750179828,
+        "completed": 3750181668,
+        "timer_compare": 3750176685,
+        "irq": 30,
+        "ack_overruns": 146,
+        "handler_overruns": 1905,
+        "invalid": 0,
+        "max_ack_ticks": 37904,
+        "max_handler_ticks": 100657,
+        "max_compare_ticks": 192946,
+        "timer_samples": 2634,
+        "spi_samples": 0,
+        "lower_el_samples": 1,
+        "before_iar": 3750179411,
+        "max_pre_iar_ticks": 34882,
+        "max_iar_ticks": 6651,
+        "max_post_iar_ticks": 62753,
+        "max_compare_to_ack_ticks": 187828,
+        "pre_iar_overruns": 47,
+        "iar_overruns": 74,
+        "post_iar_overruns": 843,
+        "cpu": 2,
+        "last_completed_ns": 60002906688,
+        "last_compare_ns": 60002826960
+      },
+      {
+        "sequence": 1166,
+        "frequency": 62500000,
+        "entry": 3480518517,
+        "acknowledged": 3480519278,
+        "completed": 3480520599,
+        "timer_compare": 3480515014,
+        "irq": 30,
+        "ack_overruns": 280,
+        "handler_overruns": 562,
+        "invalid": 0,
+        "max_ack_ticks": 13479,
+        "max_handler_ticks": 76261,
+        "max_compare_ticks": 97336,
+        "timer_samples": 583,
+        "spi_samples": 0,
+        "lower_el_samples": 1,
+        "before_iar": 3480518824,
+        "max_pre_iar_ticks": 10222,
+        "max_iar_ticks": 7664,
+        "max_post_iar_ticks": 62782,
+        "max_compare_to_ack_ticks": 89059,
+        "pre_iar_overruns": 63,
+        "iar_overruns": 167,
+        "post_iar_overruns": 416,
+        "cpu": 3,
+        "last_completed_ns": 55688329584,
+        "last_compare_ns": 55688240224
+      }
+    ],
+    "terminal_cpu_records": "all four unrecorded; these are exception-path records, not stopped live register dumps",
+    "live_cpu_registers_captured": false,
+    "source_proven_lifecycle_gap": {
+      "proof_scope": "statically reachable code defect; triggering path not established for this capture",
+      "description": "legacy non-arena fork-VM relies on CPU3 worker for the admitted child; retiring only CPU3 base task can park that executor without handing off or terminating associated child obligations",
+      "sites": [
+        "native_runtime.rs runtime_child_cpu/runtime_admit/runtime_release_child",
+        "signed_business.rs worker/retire/park/layout",
+        "parallel.rs owns/drive/wake",
+        "scheduler.rs settle_dispatch/prepare_admission"
+      ],
+      "conditions": [
+        "CPU3 base task enters retire through own exit, non-Busy dispatch failure, or failed settlement",
+        "v0303-group-parallel-trial active, v0303-group-arena-trial absent",
+        "child accepted or future admission not closed solely by base worker retirement"
+      ],
+      "necessary_qualification": "an overrun quarantines the CPU in the real scheduler; any repair must retain quarantine, original charge, accepted child identity and recovery obligations",
+      "actual_trigger_unknown": [
+        "CPU3 base-task last dispatch and settlement",
+        "CPU3 live PC/SP/PSTATE at stop",
+        "scheduler quarantine mask and active dispatches",
+        "worker-retirement event or protected executor availability"
+      ],
+      "minimal_correction_boundary": "separate base-task retirement from executor supply, or transfer accepted Group obligations into a verified completion/recovery path before executor parking; not a one-line runnable/threshold workaround",
+      "host_reproduction_not_run": "real Scheduler with CPU3 base actor and released child actor 288; inject base failure/exit before and after child admission and run the actual retirement decision; assert no accepted child remains with no terminal while its only executor is parked; preserve original Budget/quarantine/request/CPU charging"
+    },
+    "excluded_or_unproved": [
+      "Not a signed startup/control-plane readiness failure: CRC-valid BUSINESS_READY and CYXIA_CONTROL_PLANE OFF frame exist.",
+      "No evidence of child lazy-page fault, child memory assertion, child syscall or child retirement hang: child has no EL0 entry.",
+      "No wait-status copyout retry/deadlock: validation succeeded, no terminal or copyout attempted.",
+      "No evidence that FILE owner is the dependency: this finite fixture uses native pipe and private anonymous VM; no file-owner package cfg.",
+      "CPU0 budget trace does not measure CPU3 base/child grants and cannot clear or establish a CPU3 overrun.",
+      "Stopped CPU1/CPU3 IRQ progress is compatible with retirement/park or masked EL1 stall; it does not distinguish those causes.",
+      "New epoll changes are outside this actual fork-VM fixture/build path; production source and fork-VM source unchanged from fd159 manifest.",
+      "A 60 second timeout does not prove stop, UNKNOWN resolution, physical release, deadlock, or lost wake by itself."
+    ],
+    "minimum_next_observation": {
+      "runner_only": "register failure_register_cpus=(1,2,3) for runtime-fork-vm using existing capture_stopped_worker_registers after stop and inside its unchanged shared 5 second diagnostic allowance; no active polling or new Guest time",
+      "needed_followup": "if PC is park/retire, preserve the first base-worker dispatch/settlement error and protected quarantine/availability state; if PC is WFE/lock/VM path, use actual stopped symbol+stack and original owner/grant to select the next boundary",
+      "not_a_success_gate": true,
+      "guest_run_performed_here": false
+    }
+  },
+  "comparison_with_fd159_source_only": {
+    "source_manifest": {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-thread/trial/source-inputs.json",
+      "bytes": 404673,
+      "sha256": "fec77f58cee6287ceb5bbb1857ed48b106a60fc6bfa8f7a588177986035231b3"
+    },
+    "changed_entries": [
+      {
+        "path": ".github/workflows/native-owner-executors.yml",
+        "fd159_sha256": "aca8d57094b7eba9e466915bb3abad1e1eb967179a857c63dba821197dc755d7",
+        "cebb_sha256": "672adbc9ec1bdfe2c02ec70fe479a586b6b305514e3337fc6d83ccacbc6dfc50"
+      },
+      {
+        "path": "tests/host/native_epoll_phase10.py",
+        "fd159_sha256": "5228e3e6e9e9cc0080ad1d414ba9bb310d156a75eb1ce54721612568a663e804",
+        "cebb_sha256": "a8dbcd91eba44863f09bf5949fa8a17d6bb95e9e4e321b52db06079f2273eb56"
+      },
+      {
+        "path": "tests/host/test_native_owner_epoll_fixture.py",
+        "fd159_sha256": "1cf736d61ab4d2e8ba88aa3dd04523fa988dfad80af49f98458b3d63bcbace6b",
+        "cebb_sha256": "95deb64e5e9d1b7461d12257506a10e54cf936e433b2d6985cd924dd3a38d8f6"
+      },
+      {
+        "path": "tests/host/test_native_owner_native_ci.py",
+        "fd159_sha256": "f9391163d68f7775c443169b8fcc52a1e217d0d3ea0134e334feeb309f0d93cf",
+        "cebb_sha256": "019b50724faaa6a35c345f5dec3fbb45c48fb3d974f52d26c5f43e870324f695"
+      },
+      {
+        "path": "tools/fixtures/v0303-native-epoll.S",
+        "fd159_sha256": "cac08b738c817be18a03c610e977aac94d60ce36bc8a08a0539266cfb0bef7e1",
+        "cebb_sha256": "9f72e0d72ac7bfefef90c8b62c67f03d95e934b78d162d80b2c01fd20fe55c9a"
+      },
+      {
+        "path": "tools/native_owner_epoll_fixture.py",
+        "fd159_sha256": "108eaddf5454b4b65b7ab4b3f03005d69e2640f7497e36e6d6338d903032bd26",
+        "cebb_sha256": "e7f14724f0d7934ab66d15a7e3c54822a21c91ad835c0fc5147b10bd96aed110"
+      }
+    ],
+    "removed_entries": [],
+    "production_and_fork_vm_unchanged": true,
+    "previous_fork_vm_runtime_capture_replayed": false,
+    "previous_PASS_not_inherited": true
+  },
+  "evidence_files": [
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/summary.json",
+      "bytes": 18136,
+      "sha256": "926d59955e7b1405d63720bb323bce0a4eacbcdb7521c6bb3828884a4082df46"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/source-inputs.json",
+      "bytes": 404673,
+      "sha256": "dfe9c48661d8a70c79969e4ccd10a4dcc00aed5aff299b0178c008232f605e80"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/kernel.elf",
+      "bytes": 2788368,
+      "sha256": "8581cc117746399d9d8850df8f21c294f3b938b1c9afe19b916afb4c147a94fc"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/fixture/prepare.json",
+      "bytes": 11572,
+      "sha256": "bebbae8666a60c959bc628083eb0fe4883b1f96f7929c6ed32dc55e39c8f7df7"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/fixture/catalog/linux-process.elf",
+      "bytes": 12992,
+      "sha256": "0061ec475f831de86761f9aa85ad8813dfbbe2ee68417aba45a6e92a1bf5bbcb"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "d23c5947ef81e012fc5de92088e9f78b11ee0447ed9fd8b3fd26b4e25997adc5"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/run.json",
+      "bytes": 21472,
+      "sha256": "c74e8f700a5605b74b3274cad277cc30db996a8976c5b244518943ffa4bc8e2f"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/serial.bin",
+      "bytes": 6460,
+      "sha256": "aaf727fd0e9636a0aa3f68a695f469088d715a99a88a879d8563dfcdd128ea41"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/serial.txt",
+      "bytes": 4138,
+      "sha256": "bcb51c71337ba2ef1cf19cefb995cf3b492f862ea35fc7e45e1964311d9d7337"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/qmp.jsonl",
+      "bytes": 344224,
+      "sha256": "ca544f4ce329624a366cb8b0abdac594db6e8485da8e0daa8c0ae2a08fffab78"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/qmp-host-timing.jsonl",
+      "bytes": 184452,
+      "sha256": "6d46b1cd030410bf39f024a8a8db7475b0bcd7538088da1d4979f2935b8e11fc"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "412f2d4fe37136c218cc718dca01054c28a69a89ddf9097fa609b30a5a2a4034"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "412f2d4fe37136c218cc718dca01054c28a69a89ddf9097fa609b30a5a2a4034"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "0fb0b284ab2fbc673220219ae8ef988260055a8f6ee703bdd1843705fa6275d5"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "f6894b993a0be58ef658f14efb9e0fa5bdb6a9e62254d1933260e0b7f1f339cb"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/native-parallel.bin",
+      "bytes": 96,
+      "sha256": "6ae8226b680b3a1153c26b293ba31eae9d2a03f6e3194e3aaeb963b658110eb9"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/native-runtime-wait-diagnostic.bin",
+      "bytes": 256,
+      "sha256": "ea21bbf588d06cfb07cebaa11321f98e1dddad05f27788bcc194c9e3f2aa2b94"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/native-child-failure-diagnostic.bin",
+      "bytes": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/failure-irq-timing.bin",
+      "bytes": 1536,
+      "sha256": "8ed8fc80e623605ba74f8401ec21a2e07f7fb6ff472e6b08a537ce8c5234a4de"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/failure-cpu0-budget-trace.bin",
+      "bytes": 266240,
+      "sha256": "30a9dfb32a06e9ea2ade20d144a40aff32c812b6e74ad32c493c82fbf7609084"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "8419c8e745e9f9b6df66e146f088cb841e0944b9fef4da49dfd6dd92e97d948b"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "f3c9863bc53537f4eb63367ae9b300d94836c26a2d0d5e60af8829a59a462e53"
+    }
+  ],
+  "limitations": [
+    "No Guest rerun, repository edit, compilation, heavy test, or fix validation.",
+    "No live CPU registers, stacks, scheduler/retirement-state capture for this case; no final physical deadlock/retirement cause established.",
+    "Runtime counters used as progress observations, not final resource release receipts while state is not retired.",
+    "Compressed disks were preserved without decompression or full disk/seed verifier replay.",
+    "QEMU digest is the original run receipt; this review did not access or reexecute the original runner QEMU executable."
+  ]
+}

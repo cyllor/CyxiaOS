@@ -1,0 +1,18 @@
+test_optional_process_identity_pairs (tests.host.test_application_observation.ApplicationObservation.test_optional_process_identity_pairs) ... ok
+test_original_owner_projection_functions (tests.host.test_application_observation.ApplicationObservation.test_original_owner_projection_functions) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.978s
+
+OK
+
+running 5 tests
+test owner::application_observation::cpu_sample_checks_native_sequence_and_keeps_old_sample_when_contended ... ok
+test owner::application_observation::diagnostic_first_and_latest_are_coherent_and_preserve_old_charge ... ok
+test owner::application_observation::real_parent_incarnations_and_closing_obligations_remain_visible ... ok
+test owner::application_observation::shared_ofd_and_group_vm_usage_are_not_resummed_for_each_process ... ok
+test owner::application_observation::unavailable_owners_and_unimplemented_dimensions_are_unknown_not_zero ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+

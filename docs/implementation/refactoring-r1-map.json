@@ -7206,8 +7206,8 @@
     }
   ],
   "reader_contract": {
-    "current_fixed_validation_pointer": "r1_gap_closure_20261213.validation",
-    "current_fixed_source_pointer": "r1_gap_closure_20261213.implementation_source",
+    "current_fixed_validation_pointer": "r1_signal_followup_20261213.validation",
+    "current_fixed_source_pointer": "r1_signal_followup_20261213.implementation_source",
     "historical_fields": [
       "baseline_commit",
       "baseline_chains",
@@ -7226,12 +7226,13 @@
       "implementation_delta",
       "source_policy",
       "branch",
-      "integration_target"
+      "integration_target",
+      "r1_gap_closure_20261213"
     ],
     "historical_fields_policy": "Original parsed JSON values and source attribution are preserved. Status/evidence fields under these historical sections keep their original execution-source boundaries; they are not the status of the newest code. Exit contracts and whole_work_package_complete=false remain applicable. The new section closes only explicitly described subscopes.",
     "live_delivery_url": "https://github.com/cyllor/CyxiaOS/pull/350",
     "scope": "A source-bound fixed record, not a live CI or merge attestation.",
-    "product_source_and_runtime_history": "Earlier ffb/b763/e775/587/e460 records remain historical. The current bounded implementation and all first-attempt failures are recorded under r1_gap_closure_20261213. Publication equivalence compares complete Git trees; a different publication commit is not relabeled as the local execution commit. Live PR/CI state is separate.",
+    "product_source_and_runtime_history": "All earlier records, including r1_gap_closure_20261213, retain their original parsed values and execution sources. The current bounded implementation and retained first failures are recorded under r1_signal_followup_20261213. Complete-tree publication equivalence never relabels execution; live PR/CI state is separate.",
     "historical_snapshot_attribution": {
       "snapshot_read_from_commit": "e4606cf9758e390bee75c2a78a3f30e01fba813f",
       "snapshot_file": "docs/implementation/refactoring-r1-map.json",
@@ -8822,5 +8823,203 @@
     "formal_browser_gate_state_changed": false,
     "live_delivery_url": "https://github.com/cyllor/CyxiaOS/pull/350",
     "ci_policy": "This file is a fixed evidence record. Consult the PR for exact latest-head CI; no old CI result is inherited."
+  },
+  "r1_signal_followup_20261213": {
+    "date": "2026-12-13",
+    "timezone": "Asia/Shanghai",
+    "kind": "SOURCE_BOUND_R1_FOLLOWUP_RECORD",
+    "implementation_source": {
+      "actual_local_code_commit": "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e",
+      "complete_tree": "7ff42a185659a903fdd83d76b7b465fc82671865",
+      "remote_equivalent_code_commit": "577f74707498bf22c452e6cce6fbc9c0e705fb4f",
+      "remote_parents": [
+        "2ccf043e98676a2836a4e61047a98272c153238b",
+        "e356781c33d023c2848c6cb1dcd79284b3de19c9"
+      ],
+      "complete_tree_equal": true,
+      "source_bundle": "source-8c49a061.bundle",
+      "equivalence_record": "code-equivalence-8c49a061.json",
+      "fork_validation_source": {
+        "actual_local_code_commit": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+        "complete_tree": "dd78cab37153580ccf447ccd4181436496215085",
+        "remote_equivalent_code_commit": "e356781c33d023c2848c6cb1dcd79284b3de19c9",
+        "implementation_agent_commit": "c3fef2c7a0b73c3f34b612189507d696105842a6",
+        "integration_cherry_pick": "c076eac6",
+        "source_bundle": "source-835f607f.bundle",
+        "source_manifest_paths": 3506,
+        "exact_manifest_verification": "native-source-verification-835f607f.json"
+      },
+      "concurrent_change": {
+        "source_commit": "2ccf043e98676a2836a4e61047a98272c153238b",
+        "files": [
+          "tools/native_application_observation.py",
+          "tests/host/test_application_observation.py"
+        ],
+        "content_preserved_exactly": true,
+        "effect": "Reject optional identity pairs with only one UNKNOWN component; diagnostic decoder and its tests only."
+      },
+      "identity_policy": "Complete-tree equality is a content relationship, not an execution relabeling. Final delivery adds only documentation/evidence to this code tree."
+    },
+    "implementation_record": "docs/implementation/v0303-refactoring-r1-signal-followup-20261213.md",
+    "validation": {
+      "fixed_record": "docs/implementation/evidence/v0303-refactoring-r1-signal-followup-20261213/validation-report.json",
+      "sha256": "f4abaa1f68be01dfcc7ffa24ad75640b9228c0c2b2ea7fb3901978fa8fc58b00",
+      "status": "BOUNDED_IMPLEMENTATION_HOST_VERIFIED_WITH_RETAINED_TARGET_FAILURES",
+      "prior_cebb_native_epoll_signal_chain": "PASS_24_24_1_ON_ORIGINAL_SOURCE",
+      "fork_835_local_guest": "FAIL_STARTUP_BUSINESS_NOT_REACHED",
+      "fork_recovery_guest_qualified": false,
+      "final_delivery_ci": "CONSULT_PR_350_ACTUAL_SOURCE",
+      "counts_overlap_and_are_not_summed": true
+    },
+    "implemented_subscopes": [
+      {
+        "id": "signal-return-transient-validation",
+        "work_packages": [
+          "WP02",
+          "WP03"
+        ],
+        "candidate_groups": [
+          "RF-T01",
+          "RF-T07"
+        ],
+        "phase": "S2",
+        "implementation": "Existing paid native syscall continuation retains nr139 trap/frame/mask on EAGAIN and revalidates on resume. Permanent invalid frame still exits.",
+        "host_evidence": "8 real-source Rust cases, prior 5 behavioural failures, 4 compiled negative controls; guest copy-busy injection NOT_RUN",
+        "guest_scope": "Normal and alternate-stack signal return in runtime-thread; pre-pending self-signal temporary-mask epoll; not target copy-busy injection",
+        "whole_work_package_complete": false
+      },
+      {
+        "id": "epoll-temporary-mask-handler-return",
+        "work_packages": [
+          "WP03",
+          "WP10"
+        ],
+        "candidate_groups": [
+          "RF-T01",
+          "RF-T07"
+        ],
+        "phase": "S2",
+        "actual_ci_source": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+        "actual_result": "PASS",
+        "counts": {
+          "waits": 24,
+          "terminals": 24,
+          "eintr": 1
+        },
+        "original_timeout_seconds": 60,
+        "three_roots_retired": true,
+        "whole_work_package_complete": false,
+        "exclusions": [
+          "asynchronous signal after parking",
+          "concurrent close",
+          "network/nested epoll",
+          "ppoll guest signal chain",
+          "guest copy-busy injection"
+        ]
+      },
+      {
+        "id": "boot-active-report-observation-gate",
+        "work_packages": [
+          "WP01",
+          "WP10"
+        ],
+        "candidate_groups": [
+          "RF-T15"
+        ],
+        "implementation": "Existing active report reads start after a complete CRC-valid control-plane frame; UART failure detection and original deadline retained.",
+        "causal_performance_claim": false,
+        "default_rt_capture_affected": false,
+        "whole_work_package_complete": false
+      },
+      {
+        "id": "locked-host-fixture-tools",
+        "work_packages": [
+          "WP00",
+          "WP10"
+        ],
+        "implementation": "Both host jobs install repository-locked Clang/LLD and record archive/compiler/linker digests.",
+        "prior_fd159_host_failures_retained": true,
+        "cebb_owner_host_python_tests": 374,
+        "cebb_development_primary_python_tests": 275,
+        "whole_work_package_complete": false
+      },
+      {
+        "id": "default-rt-stopped-role-observations",
+        "work_packages": [
+          "WP01",
+          "WP07"
+        ],
+        "candidate_groups": [
+          "RF-T15"
+        ],
+        "implementation": "Failure-only stopped Controller/Publisher 64-byte probe prefixes under the original shared five-second QMP allowance. Existing layout checked; optional errors retained; no verdict authority.",
+        "host_tests": 15,
+        "new_optional_capture_scenarios": 6,
+        "guest_scope": "NOT_RUN at this local tool-only check",
+        "prior_cebb_guest_state_reconstructed": false,
+        "whole_work_package_complete": false
+      },
+      {
+        "id": "static-fork-executor-retirement-custody",
+        "work_packages": [
+          "WP02",
+          "WP04",
+          "WP05"
+        ],
+        "candidate_groups": [
+          "RF-T04",
+          "RF-T05",
+          "RF-T16"
+        ],
+        "phase": "S2",
+        "cfg": "v0303-native-fork-vm-trial && !v0303-group-arena-trial && !v0303-dynamic-runtime-trial",
+        "implementation": "One boot-owned monotonic responsibility state retains accepted or in-flight work when CPU3 retires; CPU0 uses original Recovery grants to drain bounded phases. Normal owner cleanup and late completion retain their original result. Final terminal requires the same final grant settlement.",
+        "metadata": {
+          "drain_bytes": 48,
+          "request_bytes": 8,
+          "increment_bytes": 56,
+          "compiled_charged_bytes": 516770,
+          "existing_signed_limit_bytes": 524288,
+          "remaining_bytes": 7518,
+          "peak_memory_measurement": false,
+          "actual_final_signed_elf_sha256": "f46df83b6693200b617cb6ce92295c4e13793a85bf45929159ae2759a65252ab",
+          "direct_final_elf_symbol_decoded": true,
+          "old_cebb_charged_bytes": 516714,
+          "runtime_metadata_gate_reached_in_local_835_run": false,
+          "proof": "reviews/native-fork-supply-review/metadata-comparison.json"
+        },
+        "original_recovery_budget": {
+          "cpu_ns": 8000000,
+          "wall_ns": 50000000,
+          "operation_margin_ns": 2000000
+        },
+        "batches": {
+          "robust_nodes_per_turn": 1,
+          "fd_indices_per_turn": 4,
+          "vm_retirement_batches_per_turn": 1
+        },
+        "prior_cebb_cause_proven": false,
+        "physical_and_clock_host_seams_explicit": true,
+        "whole_work_package_complete": false
+      }
+    ],
+    "not_closed": [
+      "Default ON deterministic-control readiness and historical Controller/Supervisor budget qualification",
+      "Standard SDK throughput/startup qualification within original 120 seconds",
+      "Guest qualification of the implemented static child-executor retirement custody; original CEBB fork-VM timeout final causal diagnosis",
+      "Park-then-signal races, ppoll guest handler restoration and guest signal frame copy-busy",
+      "Concurrent close/registration, network/nested epoll and wider futex/PI",
+      "Complete fork/exec FILE/SCM combinations, physical residency/COW/PSI attribution",
+      "Full V8/content_shell/Chromium, rollback and hardware qualification"
+    ],
+    "whole_refactoring_complete": false,
+    "whole_work_package_complete": false,
+    "formal_browser_gate_state_changed": false,
+    "formal_profile_bindings": {
+      "candidate": 9,
+      "unbound": 29
+    },
+    "live_delivery_url": "https://github.com/cyllor/CyxiaOS/pull/350",
+    "ci_policy": "Fixed pre-delivery snapshot. The final code includes the independently published 2ccf043e diagnostic decoder change. Final documentation delivery and its CI have separate identities recorded in PR #350. Historical CEBB results and local 835 runs do not certify the later delivery source."
   }
 }
