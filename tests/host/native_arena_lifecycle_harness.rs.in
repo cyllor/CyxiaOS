@@ -89,7 +89,7 @@ mod native {
             fn runtime_futex_key(&mut self,_space:Space,_address:u64,_shared:bool)->Result<FutexKey,RuntimeError>{
                 Err(RuntimeError::Retained)
             }
-            fn runtime_cancel_wait(&mut self,_index:usize,_result:i64){panic!("unexpected cancellation seam")}
+            fn runtime_cancel_wait(&mut self,_index:usize,_result:i64)->bool{panic!("unexpected cancellation seam")}
             fn runtime_retire_context(&mut self,_key:ContextKey,_code:i32)->Result<bool,RuntimeError>{
                 Err(RuntimeError::Retained)
             }

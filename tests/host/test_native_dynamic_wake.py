@@ -40,11 +40,12 @@ def source(historical=False):
     methods = block(dynamic, "pub(super) fn dynamic_pending(")
     if readiness:
         methods += "\n" + block(dynamic, "pub(super) fn dynamic_wake_ready(")
+        methods += "\n" + block(dynamic, "pub(super) fn dynamic_wake_key(")
     result = result.replace("impl Group{", "impl Group{\n" + methods.replace("pub(super)", "pub"), 1)
     if historical:
         # Exact former call site, with the same actual Scheduler and retained
         # state. This must fail because QUEUED is a CPU3-owned continuation.
-        result = result.replace("if self.dynamic_wake_ready() {", "if self.dynamic_pending() {", 1)
+        result = result.replace("if !self.dynamic_wake_ready() {", "if !self.dynamic_pending() {", 1)
     prepared = block(block(pager, "impl OwnedPageRead {"), "pub fn prepared_bytes(")
     extra = HARNESS.replace("// ACTUAL_WORK", block(dynamic, "enum Work {", True))
     extra = extra.replace("// ACTUAL_PENDING", block(dynamic, "struct Pending {"))
@@ -140,7 +141,7 @@ use owner::client::bridge as file;
 fn file_wait(stage:u8)->Group{let mut g=setup();g.dynamic.stage=stage;file::phase(1);g}
 fn page(complete:bool)->OwnedPageRead{OwnedPageRead{complete,staging:[0x5a;PAGE_SIZE as usize]}}
 fn work(work:Work)->Pending{let mut context=user::Context::empty();context.pc=0x200201b280;
-    context.sp=0x4000;context.regs[0]=0x12345678;Pending{context,work}}
+    context.sp=0x4000;context.regs[0]=0x12345678;Pending{actor:Identity{id:thread(2,7).id,generation:7},context,work}}
 fn read_work()->Work{Work::Read{object:2,fd:3,offset:256,address:0x8000,bytes:728,cursor:256,advance:true}}
 fn map_work(anonymous:bool,prepared:bool)->Work{Work::Map{object:2,address:0x2003000000,length:4096,
     offset:0,write:anonymous,execute:!anonymous,anonymous,replace:true,request:8,prepared,cursor:0}}
@@ -249,6 +250,19 @@ fn completed_dynamic_state_has_no_new_wake_intent(){
         assert!(dispatch(0).is_none());assert_eq!(CALLS.get(),0);assert_eq!(file::phase_value(),2);}
 }
 '''
+
+READY_TESTS += r"""
+#[test]
+fn worker_file_completion_wakes_only_original_generation_and_scheduler_key(){
+ let mut g=file_wait(7);let mut pending=work(read_work());pending.actor=g.child.actor;g.dynamic.pending=Some(pending);
+ g.wake();assert!(dispatch(0).is_none()&&dispatch(1).is_none());
+ file::phase(2);g.wake();assert!(dispatch(0).is_none());let returned=dispatch(1).unwrap();
+ assert_eq!(returned.thread,g.child_key());settle(returned,RunState::Blocked);
+ g.dynamic.pending.as_mut().unwrap().actor.generation+=1;
+ assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.wake())).is_err());
+ assert!(g.dynamic.pending.is_some());assert!(dispatch(0).is_none()&&dispatch(1).is_none());
+}
+"""
 
 
 if __name__ == "__main__":

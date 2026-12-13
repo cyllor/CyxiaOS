@@ -12,6 +12,23 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
 use cyxia_contracts::{BootInfo, GicResource, PhysAddr};
 use cyxia_driver_gicv2::{Gic, IrqAck};
+#[cfg(feature = "v0303-browser-start-selftest")]
+#[path = "smp/browser_start.rs"]
+mod browser_start;
+#[cfg(all(
+    feature = "v0303-browser-start-selftest",
+    any(
+        feature = "v020-production",
+        feature = "prototype-runtime",
+        feature = "v0303-realtime-selftest",
+        feature = "v0199-control-bringup",
+        feature = "legacy-coreset",
+        feature = "net-selftest",
+        feature = "ported",
+        cyxia_startup_catalog
+    )
+))]
+compile_error!("the isolated browser startup trial requires plain smp-selftest");
 #[cfg(feature = "legacy-coreset")]
 use cyxia_kernel_core::control_plane::cores::{Proof, ScaleProposal};
 use cyxia_kernel_core::control_plane::{
@@ -924,6 +941,13 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     #[cfg(cyxia_business_task_services)]
     production::signed_business::register_vm_tlb_cpu(gic(), slot);
     ONLINE.fetch_or(1 << slot, Ordering::Release);
+    #[cfg(feature = "v0303-browser-start-selftest")]
+    if slot != 0 {
+        // Only CPU0 may enter either user address space in this trial.
+        loop {
+            timer::idle();
+        }
+    }
     #[cfg(feature = "v0303-realtime-selftest")]
     if slot > 0 {
         realtime::worker(slot);
@@ -1196,6 +1220,7 @@ fn transition_request(ownership: &mut Ownership<C>, proposal: ScaleProposal) {
 // smp-selftest profile).
 #[cfg_attr(feature = "v020-production", allow(dead_code))]
 #[cfg_attr(feature = "v0303-realtime-selftest", allow(unreachable_code))]
+#[cfg_attr(feature = "v0303-browser-start-selftest", allow(unreachable_code))]
 pub fn run(
     info: &BootInfo,
     #[cfg(feature = "v0199-control-bringup")] mut budget: BudgetMeter,
@@ -1272,6 +1297,8 @@ pub fn run(
     register_evidence::finish();
     #[cfg(feature = "v0303-realtime-selftest")]
     realtime::run(irq);
+    #[cfg(feature = "v0303-browser-start-selftest")]
+    browser_start::run(info, irq);
     for (slot, gate) in GATES.iter().enumerate().take(REQUIRED).skip(1) {
         gate.open(Token {
             generation: 1,

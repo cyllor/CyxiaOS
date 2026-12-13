@@ -11,8 +11,10 @@ import unittest
 
 if __package__:
     from .test_file_execution_lease import rust_item
+    from .native_runtime_file_support import library, link_args
 else:
     from test_file_execution_lease import rust_item
+    from native_runtime_file_support import library, link_args
 
 ROOT = Path(__file__).resolve().parents[2]
 DYNAMIC = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs"
@@ -31,7 +33,7 @@ def source(dynamic):
     work = work[:work.index("Work::Read {")] + "}}"
     variants = rust_item(dynamic, "enum Work {").split("Read {", 1)[0] + "}"
     methods = [rust_item(dynamic, "fn " + name + "(") for name in (
-        "dynamic_fd", "dynamic_write", "dynamic_writev", "dynamic_keep", "dynamic_resume")]
+        "dynamic_fd", "dynamic_fcntl", "dynamic_write", "dynamic_writev", "dynamic_keep", "dynamic_resume")]
     if "fn dynamic_output(" in dynamic:
         methods.append(rust_item(dynamic, "fn dynamic_output("))
     return (HARNESS.replace("// METHODS", "\n".join([syscall, work, *methods]))
@@ -47,7 +49,7 @@ class DynamicOutput(unittest.TestCase):
             code, binary = Path(temp) / "output.rs", Path(temp) / "output"
             code.write_text(source(DYNAMIC.read_text()))
             for command in ([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-                             str(code), "-o", str(binary)], [str(binary), "--test-threads=1"]):
+                             str(code), "-o", str(binary), *link_args(library())], [str(binary), "--test-threads=1"]):
                 result = subprocess.run(command, text=True, capture_output=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             print(result.stdout)
@@ -56,7 +58,21 @@ class DynamicOutput(unittest.TestCase):
 HARNESS = r"""
 #![allow(dead_code, unused_variables, unreachable_code)]
 use core::sync::atomic::{AtomicU64, Ordering};
+use cyxia_posix::{OpenDescriptions, native_process::Descriptors};
+use cyxia_posix::native_process::runtime_file::{RuntimeObject, FileKey, ReadLease};
 const OUTPUT:usize=256;
+const BUSINESS_FAULT:u32=1;
+fn fatal(_:u32)->!{panic!("invalid lease")}
+#[derive(Clone,Copy,Debug,PartialEq)]struct Identity{id:u64,generation:u64}
+impl From<cyxia_posix::Errno> for RuntimeError{fn from(error:cyxia_posix::Errno)->Self{Self::Rejected(-(error as i64))}}
+fn fd_errno(error:cyxia_posix::Errno)->i64{posix(error.into())}
+struct Profile;
+impl Profile{fn runtime_generation(&self)->u64{7}}
+struct Runtime{table:Descriptors<'static>}
+impl Runtime{
+ fn descriptors(&self,index:usize)->Option<&Descriptors<'static>>{(index==0).then_some(&self.table)}
+ fn descriptors_mut(&mut self,index:usize)->Option<&mut Descriptors<'static>>{(index==0).then_some(&mut self.table)}
+}
 static REPORT:[AtomicU64;96]=[const {AtomicU64::new(0)};96];
 // OBSERVE
 enum RuntimeError { Rejected(i64), Retained }
@@ -70,20 +86,23 @@ mod user {
         pub fn empty()->Self { Self{regs:[0;31],pc:0,sp:0} }
     }
 }
-#[derive(Clone,Copy)] struct Fd;
+#[derive(Clone,Copy)] struct Fd{object:u8,offset:u64,cloexec:bool,stream:u8}
 #[derive(Clone,Copy)]
 // WORK
 // PENDING
 struct State {
-    stage:u8, pending:Option<Pending>, fds:[Option<Fd>;16],
+    stage:u8, pending:Option<Pending>, profile:Option<Profile>, file_read:Option<ReadLease<'static>>,
     stdout:[u8;OUTPUT], stderr:[u8;OUTPUT], stdout_bytes:usize, stderr_bytes:usize,
 }
-impl State { fn report_balances(&self) {} }
+impl State { fn count(&self)->usize{3} fn fd_limit(&self)->usize{64} }
 struct Group {
-    dynamic:State, owner:(), memory:[u8;512],
+    dynamic:State, runtime:Runtime, owner:(), memory:[u8;512],
     fail_at:u64, failures:usize, error:i64, copies:usize,
 }
 impl Group {
+    fn runtime_table(&self)->usize{0}
+    fn runtime_current_actor(&self)->Identity{Identity{id:258,generation:7}}
+    fn dynamic_report_balances(&self){}
     fn has_child(&self) -> bool { false } // single-context output fixture
     fn new(fail_at:u64, failures:usize)->Self {
         for cell in &REPORT { cell.store(0, Ordering::Relaxed); }
@@ -94,9 +113,11 @@ impl Group {
         }
         memory[128..131].copy_from_slice(b"abc");
         memory[144..146].copy_from_slice(b"de");
-        let mut fds=[None;16]; fds[1]=Some(Fd); fds[2]=Some(Fd);
-        Self{dynamic:State{stage:7,pending:None,fds,stdout:[0;OUTPUT],stderr:[0;OUTPUT],
-             stdout_bytes:0,stderr_bytes:0},owner:(),memory,fail_at,failures,error:-11,copies:0}
+        let objects=Box::leak(Box::new(OpenDescriptions::new()));
+        let mut table=Descriptors::empty(objects,41);table.install_runtime_stdio().unwrap();
+        Self{dynamic:State{stage:7,pending:None,profile:Some(Profile),file_read:None,
+             stdout:[0;OUTPUT],stderr:[0;OUTPUT],stdout_bytes:0,stderr_bytes:0},
+             runtime:Runtime{table},owner:(),memory,fail_at,failures,error:-11,copies:0}
     }
     fn runtime_copy_in(&mut self,address:u64,out:&mut [u8])->Result<(),RuntimeError>{
         self.copies+=1;
@@ -111,9 +132,8 @@ impl Group {
     fn dynamic_open(&mut self,regs:&[u64;31])->Result<i64,i64>{
         // Model only the FILE lookup. Exercise real entry, custody and resume.
         self.runtime_copy_in(regs[1],&mut [0;3]).map_err(posix)?;
-        let fd=(3..16).find(|&i|self.dynamic.fds[i].is_none()).ok_or(-24)?;
-        self.dynamic.fds[fd]=Some(Fd);
-        Ok(fd as i64)
+        self.runtime.table.open_runtime_file(FileKey{generation:7,object:2},false,64)
+            .map(i64::from).map_err(fd_errno)
     }
     fn dynamic_boot_step(&mut self,_:&mut user::Context,_:u64)->Result<bool,i64>{panic!("boot")}
     fn dynamic_fail(&mut self,_:&mut user::Context,_:i64)->RunState{panic!("unexpected exit")}
@@ -133,17 +153,17 @@ fn open_busy_keeps_the_exact_context_and_commits_once() {
     assert_eq!(g.dynamic_syscall(&mut c,0,10),Some(RunState::Blocked));
     assert_eq!(g.dynamic_resume(&mut c,20),Some(RunState::Blocked));
     assert_eq!(g.dynamic.pending.as_ref().unwrap().context,expected);
-    assert!(g.dynamic.fds[3].is_none());
+    assert!(g.runtime.table.runtime_view(3).is_err());
     assert_eq!(g.dynamic_resume(&mut c,30),Some(RunState::Runnable));
     expected.regs[0]=3;
     assert_eq!(c,expected);
-    assert!(g.dynamic.fds[3].is_some() && g.dynamic.fds[4].is_none());
+    assert!(g.runtime.table.runtime_view(3).is_ok() && g.runtime.table.runtime_view(4).is_err());
     assert_eq!(g.dynamic_resume(&mut c,40),None);
     g.failures=2;
     g.error=-14;
     assert_eq!(g.dynamic_syscall(&mut c,0,50),Some(RunState::Runnable));
     assert_eq!(c.regs[0]as i64,-14);
-    assert!(g.dynamic.fds[4].is_none());
+    assert!(g.runtime.table.runtime_view(4).is_err());
 }
 
 fn retained(nr:u64,fail_at:u64,expected:&[u8]) {

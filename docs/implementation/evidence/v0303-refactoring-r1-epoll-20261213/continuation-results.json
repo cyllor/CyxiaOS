@@ -1,0 +1,16 @@
+[
+  {
+    "label": "red",
+    "source_sha256": "d9bd9a3e963d891e0ff9083ae5e2df49c6a529df0fce63183829852008bb6493",
+    "compile_exit": 0,
+    "run_exit": 101,
+    "output": "\nrunning 9 tests\ntest fixture::a_closed_epfd_retires_the_original_wait_snapshot ... FAILED\ntest fixture::a_parked_poll_revalidates_then_clears_its_continuation ... ok\ntest fixture::continuation_revalidates_identity_and_the_original_trap ... ok\ntest fixture::ctl_copy_retry_cannot_redirect_a_reused_target_fd ... FAILED\ntest fixture::delivery_fault_and_retained_debt_are_not_replaced_by_a_pending_signal ... ok\ntest fixture::fd_close_or_reuse_cannot_redirect_a_pending_receive ... ok\ntest fixture::pending_signal_wins_before_a_new_empty_wait_enrolls ... FAILED\ntest fixture::publication_and_empty_stream_never_replay ... ok\ntest fixture::staged_input_runs_once_per_turn_until_the_copy_completes ... ok\n\nfailures:\n\n---- fixture::a_closed_epfd_retires_the_original_wait_snapshot stdout ----\n\nthread 'fixture::a_closed_epfd_retires_the_original_wait_snapshot' (34) panicked at /workspace/scratch/9da6b1ae2ad6/validation/epoll/red.rs:208:13:\nassertion failed: slot.ipc_input.is_none() && slot.poll.is_none() && slot.wait.is_none()\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n---- fixture::ctl_copy_retry_cannot_redirect_a_reused_target_fd stdout ----\n\nthread 'fixture::ctl_copy_retry_cannot_redirect_a_reused_target_fd' (37) panicked at /workspace/scratch/9da6b1ae2ad6/validation/epoll/red.rs:221:13:\nassertion `left == right` failed\n  left: 1\n right: -9\n\n---- fixture::pending_signal_wins_before_a_new_empty_wait_enrolls stdout ----\n\nthread 'fixture::pending_signal_wins_before_a_new_empty_wait_enrolls' (40) panicked at /workspace/scratch/9da6b1ae2ad6/validation/epoll/red.rs:234:17:\nassertion `left == right` failed\n  left: 3\n right: -4\n\n\nfailures:\n    fixture::a_closed_epfd_retires_the_original_wait_snapshot\n    fixture::ctl_copy_retry_cannot_redirect_a_reused_target_fd\n    fixture::pending_signal_wins_before_a_new_empty_wait_enrolls\n\ntest result: FAILED. 6 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+  },
+  {
+    "label": "green",
+    "source_sha256": "20f3730510ee34ab316f39f99cbed8e6049367a0b00d3dee7403fa7f8616c1ea",
+    "compile_exit": 0,
+    "run_exit": 0,
+    "output": "\nrunning 9 tests\ntest fixture::a_closed_epfd_retires_the_original_wait_snapshot ... ok\ntest fixture::a_parked_poll_revalidates_then_clears_its_continuation ... ok\ntest fixture::continuation_revalidates_identity_and_the_original_trap ... ok\ntest fixture::ctl_copy_retry_cannot_redirect_a_reused_target_fd ... ok\ntest fixture::delivery_fault_and_retained_debt_are_not_replaced_by_a_pending_signal ... ok\ntest fixture::fd_close_or_reuse_cannot_redirect_a_pending_receive ... ok\ntest fixture::pending_signal_wins_before_a_new_empty_wait_enrolls ... ok\ntest fixture::publication_and_empty_stream_never_replay ... ok\ntest fixture::staged_input_runs_once_per_turn_until_the_copy_completes ... ok\n\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+  }
+]

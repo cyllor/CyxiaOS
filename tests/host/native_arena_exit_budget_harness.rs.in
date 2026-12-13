@@ -109,6 +109,9 @@ mod native {
     }
     struct Group { runtime: Runtime, vm: Pool, linux: Linux, thread_ready: bool }
     impl Group {
+        // Real diagnostic projection has independent owner-view tests; it
+        // cannot alter the exit coordinator's admission or retained custody.
+        fn publish_application_retirement(&self, _stage: u64) {}
         fn runtime_arena(&self) -> bool { true }
         fn runtime_cancel_construction(&mut self) -> Result<bool, Error> { Ok(true) }
         fn runtime_select_key(&mut self, key: Key, _: usize) -> Result<(), Error> {

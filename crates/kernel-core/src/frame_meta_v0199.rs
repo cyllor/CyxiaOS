@@ -178,10 +178,15 @@ impl Handle {
         self.generation
     }
 }
-/// In-memory form for a pending V3 page. Keeping the two generations as
+/// In-memory form for a pending native page. Keeping the two generations as
 /// byte arrays avoids alignment holes. The nonzero table number leaves one
 /// unused representation for Option. All five identity fields round-trip.
-#[cfg(feature = "v0303-segmented-runtime-trial")]
+#[cfg(any(
+    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-segmented-runtime-trial",
+    feature = "v0303-group-arena-trial"
+))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StoredHandle {
     table: core::num::NonZeroU32,
@@ -191,7 +196,12 @@ pub struct StoredHandle {
     generation: [u8; 8],
 }
 
-#[cfg(feature = "v0303-segmented-runtime-trial")]
+#[cfg(any(
+    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-segmented-runtime-trial",
+    feature = "v0303-group-arena-trial"
+))]
 impl From<Handle> for StoredHandle {
     fn from(handle: Handle) -> Self {
         Self {
@@ -205,7 +215,12 @@ impl From<Handle> for StoredHandle {
     }
 }
 
-#[cfg(feature = "v0303-segmented-runtime-trial")]
+#[cfg(any(
+    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-segmented-runtime-trial",
+    feature = "v0303-group-arena-trial"
+))]
 impl From<StoredHandle> for Handle {
     fn from(stored: StoredHandle) -> Self {
         Self {
@@ -1704,7 +1719,12 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    #[cfg(any(
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-segmented-runtime-trial",
+        feature = "v0303-group-arena-trial"
+    ))]
     #[test]
     fn pending_frame_preserves_every_generation_and_owner_bit() {
         assert_eq!(core::mem::size_of::<Option<StoredHandle>>(), 28);

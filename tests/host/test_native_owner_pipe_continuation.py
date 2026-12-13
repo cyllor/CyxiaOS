@@ -24,7 +24,9 @@ def source():
     records = "\n".join(block(source, item, True) for item in
                         ("enum PipePhase {", "struct PipeOperation {"))
     methods = "\n".join(block(source, item) for item in
-                        ("fn runtime_pipe_io(", "fn runtime_cancel_wait("))
+                        ("fn runtime_pipe_io(", "fn runtime_cancel_wait(", "fn runtime_publish_wait("))
+    ipc = RUNTIME.with_suffix("").joinpath("ipc.rs").read_text()
+    methods += "\n" + block(ipc, "pub(super) fn runtime_cancel_ipc_wait(").replace("pub(super)", "pub")
     return HARNESS.replace("// ACTUAL_RECORDS", records).replace("// ACTUAL_METHODS", methods)
 
 
@@ -35,6 +37,7 @@ const PAGE:usize=4096;
 mod cyxia_posix{pub const O_NONBLOCK:u32=0x800;}
 fn count(_:usize,_:u64){}
 fn continuation_count(_:usize){}
+fn epoll_terminal(_:u64,_:usize,_:bool,_:i64){}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct Identity{id:u64,generation:u64}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -84,7 +87,9 @@ impl Descriptors{
 enum Wait{Pipe,Poll}
 // ACTUAL_RECORDS
 struct ProcessRuntime{descriptors:Option<Descriptors>}
-struct ContextRuntime{ipc_input:Option<u64>,poll:Option<u64>,pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool}
+#[derive(Clone,Copy)]
+struct Input{nr:u64}
+struct ContextRuntime{ipc_input:Option<Input>,poll:Option<u64>,pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool}
 struct State{
     current:usize,contexts:[ContextRuntime;2],pipes:Pipes,processes:[ProcessRuntime;2],
 }
@@ -92,6 +97,16 @@ struct State{
 struct Space;
 struct Group{runtime:State,memory:[u8;PAGE],copy_out_error:Option<i64>,preflight_error:Option<i64>}
 impl Group{
+    // This pipe harness passes no temporary mask; actual mask handling and
+    // signal-frame restoration run in test_native_wait_signal_mask.
+    fn runtime_finish_wait_mask(&mut self,_:usize,_:i64){}
+    // This pipe-only fixture represents poll state by a token and owns no
+    // epoll operation reference. Actual retained-OFD cleanup and failures run
+    // against the production helper in test_native_epoll_close.
+    fn runtime_finish_ipc_wait(&mut self,index:usize)->bool{
+        self.runtime.contexts[index].poll=None;true
+    }
+    fn runtime_epoll_threaded(&self)->bool{false}
     fn runtime_current_actor(&self)->Identity{Identity{id:0x102,generation:7}}
     fn runtime_current_space(&self)->Space{Space}
     fn runtime_table(&self)->usize{0}
@@ -122,12 +137,53 @@ fn regs(length:usize)->[u64;31]{let mut out=[0;31];out[1]=32;out[2]=length as u6
 fn interrupted_poll_discards_both_saved_input_and_deadline(){
     let(mut g,_)=setup();
     g.runtime.contexts[0].wait=Some(Wait::Poll);
-    g.runtime.contexts[0].ipc_input=Some(73);
+    g.runtime.contexts[0].ipc_input=Some(Input{nr:73});
     g.runtime.contexts[0].poll=Some(11);
     assert!(g.runtime_cancel_wait(0,-4));
     let c=&g.runtime.contexts[0];
     assert!(c.wait.is_none() && c.ipc_input.is_none() && c.poll.is_none());
     assert_eq!(c.wake_result, Some(-4));
+}
+
+#[test]
+fn cancellation_without_an_enrolled_wait_does_not_invent_a_reply(){
+    let(mut g,_)=setup();
+    assert!(!g.runtime_cancel_wait(0,-4));
+    assert_eq!(g.runtime.contexts[0].wake_result,None);
+}
+
+#[cfg(feature="v0303-native-ipc-trial")]
+#[test]
+fn cancelled_poll_preserves_the_first_terminal_until_delivery(){
+    let(mut g,_)=setup();
+    g.runtime.contexts[0].wait=Some(Wait::Poll);
+    g.runtime.contexts[0].ipc_input=Some(Input{nr:73});
+    g.runtime.contexts[0].poll=Some(11);
+    assert!(g.runtime_cancel_wait(0,-4));
+    for later in [-110,-9,0]{
+        assert!(!g.runtime_cancel_wait(0,later));
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(-4));
+    }
+    assert!(g.runtime.contexts[0].ipc_input.is_none());
+    assert!(g.runtime.contexts[0].poll.is_none());
+}
+
+#[test]
+fn a_published_pipe_wake_is_not_replaced_by_late_cancellation(){
+    let(mut g,b)=setup();let r=regs(1);
+    assert_eq!(g.runtime_pipe_io(&r,false),Ok(None));
+    // The owner resolved readiness while the original lease was still held.
+    // Context delivery and the backend read happen in a later D01 dispatch.
+    g.runtime.contexts[0].wait=None;
+    g.runtime.contexts[0].wake_result=Some(i64::MIN);
+    b.borrow_mut().bytes=b"x".to_vec();
+    assert!(!g.runtime_cancel_wait(0,-4));
+    assert_eq!(g.runtime.contexts[0].wake_result,Some(i64::MIN));
+    assert_eq!((b.borrow().refs,b.borrow().reads,b.borrow().releases),(1,0,0));
+    g.runtime.contexts[0].wake_result=None;
+    assert_eq!(g.runtime_pipe_io(&r,false),Ok(Some(1)));
+    assert_eq!(g.memory[32],b'x');
+    assert_eq!((b.borrow().refs,b.borrow().reads,b.borrow().releases),(0,1,1));
 }
 
 #[cfg(feature="v0303-native-ipc-trial")]
@@ -622,10 +678,10 @@ fn parent_thread_exit_and_unrequested_peer_return_do_not_terminate_live_peer(){
 
 class NativePipeContinuationTests(unittest.TestCase):
     def test_actual_pipe_continuations(self):
-        self.run_continuations([], 7)
+        self.run_continuations([], 9)
 
     def test_ipc_first_copy_continuations(self):
-        self.run_continuations(["--cfg", 'feature="v0303-native-ipc-trial"'], 11)
+        self.run_continuations(["--cfg", 'feature="v0303-native-ipc-trial"'], 14)
 
     def run_continuations(self, features, count):
         with tempfile.TemporaryDirectory(prefix="cyx-native-pipe-") as directory:
@@ -669,7 +725,7 @@ class NativePipeContinuationTests(unittest.TestCase):
                             ("enum PipePhase {", "struct PipeOperation {"))
         records += "\n" + block(text, "mod wait_diagnostic {")
         methods = "\n".join(block(text, item) for item in
-                            ("fn runtime_pipe_io(", "fn runtime_cancel_wait(",
+                            ("fn runtime_pipe_io(", "fn runtime_cancel_wait(", "fn runtime_publish_wait(",
                              "pub(super) fn runtime_resume_wait(", "pub(super) fn runtime_deliver_signal(",
                              "fn runtime_finish_exit(", "fn runtime_thread_exit(",
                              "pub(super) fn runtime_queue_child_exit(", "pub(super) fn runtime_syscall(",

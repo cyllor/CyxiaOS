@@ -1,0 +1,37 @@
+{
+  "status": "passed",
+  "browser_executed": false,
+  "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+  "kernel_sha256": "c9442f3da7e7d5ee9010d47e40295549c250f33398d2329467c9b841c56345f6",
+  "cosmic-comp_sha256": "74fca2dbd05fcd9ec12e3704fe5fe3b0b9f2ab733d24e5f88e151641ef81c0d8",
+  "wayland-client-probe_sha256": "77afbe7bcef5dc5d2071f66b2cc515ca16f450d66f0436dd773fbcf72d2354fb",
+  "pointer": [
+    450,
+    168
+  ],
+  "resources": {
+    "compositor": {
+      "image_pages": 7804,
+      "thread_peak": 8,
+      "thread_denials": 0,
+      "heap_pages": 9624,
+      "heap_free": 2664,
+      "heap_peak": 9644,
+      "heap_largest_free": 2650
+    },
+    "client": {
+      "image_pages": 665,
+      "thread_peak": 1,
+      "thread_denials": 0,
+      "heap_pages": 16,
+      "heap_free": 12272,
+      "heap_peak": 16,
+      "heap_largest_free": 12272
+    }
+  },
+  "scanout": {
+    "compositor.ppm": "2e129e506c3100b2f6d9683165166cc279f3163685c5fca6e74e93895d6099f4",
+    "interaction.ppm": "b1a94cd20867f6beea7562f02a1dbc87743fbb6de4f4d9ae3d8be6a894581c33",
+    "client.ppm": "408641bcd44a6aab75080f915b2ffd635be238daf0549c868352b5df76c711ad"
+  }
+}

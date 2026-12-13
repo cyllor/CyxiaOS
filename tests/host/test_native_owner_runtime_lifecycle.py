@@ -86,6 +86,9 @@ def wake_source():
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)
+    scheduler = scheduler.replace("mod observation;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs")
+        + '"] mod observation;', 1)
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     business = (SERVICES.parent.parent / "signed_business.rs").read_text()
     pool = (SERVICES.parent / "task_vm/pool.rs").read_text()
@@ -121,6 +124,9 @@ def wake_source():
         "// ACTUAL_METHODS": "\n".join((block(services, "fn wake_retained("),
             block(services, "pub(super) fn wake("), block(services, "pub(super) fn child_key("),
             block(services, "pub(super) fn has_child("),
+            block(runtime, "fn runtime_futex_wait_result("),
+            block(runtime, "fn runtime_pipe_wait_result("),
+            block(runtime, "fn runtime_publish_wait("),
             block(runtime, "pub(super) fn runtime_wake("),
             block(native_owner, "pub(super) fn native_owner_pending("))).replace("pub(super)", "pub"),
         "// ACTUAL_LINUX_PENDING": block((RUNTIME.parent / "linux_process.rs").read_text(),

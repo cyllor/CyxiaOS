@@ -9,7 +9,6 @@
 use super::{Descriptors, Pipes};
 use crate::ancillary::{Received, Ticket};
 use crate::pipe::{CAPACITY, PIPES};
-use crate::resource_limits::{Limit, NOFILE};
 use crate::{Errno, O_CLOEXEC, O_NONBLOCK, Released};
 
 /// Protected weak identity. Only the FD table and tickets hold OFD refs.
@@ -56,6 +55,25 @@ impl Streams {
 
     fn endpoint(&self, read: u64) -> Result<Endpoint, Errno> {
         self.slots[self.lookup(read)?].ok_or(Errno::Badf)
+    }
+
+    /// Resolve the original protected backend identity, independently of the
+    /// registering process's possibly closed or reused numeric descriptor.
+    pub(super) fn readiness(
+        &self,
+        pipes: &Pipes,
+        owner: u32,
+        handle: u64,
+    ) -> Result<(u32, u32), Errno> {
+        let endpoint = self.endpoint(handle)?;
+        let read = u32::from(pipes.poll(owner, endpoint.read)?);
+        let write = u32::from(pipes.poll(owner, endpoint.write)?);
+        let read_wakes = pipes.wake_mask(owner, endpoint.read)?;
+        let write_wakes = pipes.wake_mask(owner, endpoint.write)?;
+        Ok((
+            read | write | if read & 0x10 != 0 { 0x2001 } else { 0 },
+            read_wakes | write_wakes | if read_wakes & 0x10 != 0 { 0x2001 } else { 0 },
+        ))
     }
 
     fn attach(&mut self, read: u64, write: u64) -> Result<(), Errno> {
@@ -134,17 +152,6 @@ impl Descriptors<'_> {
             return Err(Errno::Badf);
         }
         Ok((page.issuer, page.epoch))
-    }
-
-    /// Apply the signed role ceiling to every allocation, including dup,
-    /// SCM_RIGHTS and subsequent exec. Inherited limits may only shrink.
-    pub fn restrict_fds(&mut self, limit: usize) -> Result<(), Errno> {
-        let limit = self.process.fd_limit().min(limit);
-        if limit < 3 || self.process.fds[limit..].iter().any(Option::is_some) {
-            return Err(Errno::Access);
-        }
-        self.process
-            .set_resource_limit(NOFILE, Limit::fixed(limit as u64))
     }
 
     /// Protected dynamic FILE and local IPC share one bounded integer namespace.
@@ -261,6 +268,9 @@ impl Descriptors<'_> {
     }
 
     pub fn poll(&self, pipes: &Pipes, fd: i32) -> Result<u16, Errno> {
+        if self.process.is_epoll(fd)? {
+            return self.epoll_readable(pipes, fd).map(u16::from);
+        }
         if let Some(handle) = self.process.pipe(fd)? {
             return pipes.poll(self.process.backend_owner(fd)?, handle);
         }
@@ -272,6 +282,18 @@ impl Descriptors<'_> {
     }
 
     pub fn sendmsg(
+        &mut self,
+        pipes: &mut Pipes,
+        fd: i32,
+        bytes: &[u8],
+        fds: &[i32],
+    ) -> Result<usize, Errno> {
+        let result = self.sendmsg_inner(pipes, fd, bytes, fds);
+        super::epoll::observe(self.process.objects, pipes);
+        result
+    }
+
+    fn sendmsg_inner(
         &mut self,
         pipes: &mut Pipes,
         fd: i32,
@@ -334,6 +356,20 @@ impl Descriptors<'_> {
     /// The callback may only copy the window to the stopped recipient.
     /// Failure does not consume data, install descriptors or retire a ticket.
     pub fn recvmsg(
+        &mut self,
+        pipes: &mut Pipes,
+        fd: i32,
+        scratch: &mut [u8],
+        limit: usize,
+        cloexec: bool,
+        publish: impl FnOnce(&[u8], &[i32], bool) -> Result<(), Errno>,
+    ) -> Result<usize, Errno> {
+        let result = self.recvmsg_inner(pipes, fd, scratch, limit, cloexec, publish);
+        super::epoll::observe(self.process.objects, pipes);
+        result
+    }
+
+    fn recvmsg_inner(
         &mut self,
         pipes: &mut Pipes,
         fd: i32,

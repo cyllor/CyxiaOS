@@ -1,0 +1,38 @@
+{
+  "chromium": {
+    "passed": 417,
+    "log": "all-host11.log",
+    "sha256": "a5ff91b3e483672c7af2216a7f876f12dfa05c7f6acb7ed3fe3f22892cfc352e"
+  },
+  "wayland_subset": {
+    "passed": 20,
+    "log": "ci-wayland-final.log",
+    "sha256": "9d70cfce9cfd1b386879ac629385894299d6f95c3defdafe1398f17cc39d1087"
+  },
+  "posix_runtime": {
+    "passed": 646,
+    "rust_min_stack": 16777216,
+    "log": "test-posix11.log",
+    "sha256": "ad0690de08b79f12786fc06c684a4e8c1e422e69cff529d470266f008f106497"
+  },
+  "check-final-v0303-browser-start-selftest.log": {
+    "exit": 0,
+    "sha256": "4c8bd20b481ba20f7b49474764c11d35a8c30df61fa1cbd643d9762794ac4739"
+  },
+  "check-final-v0303-browser-x11-selftest.log": {
+    "exit": 0,
+    "sha256": "6e5db99516002e248f5d6eb545d1f0f23e448753a95581385fdd9b197cff6041"
+  },
+  "kernel-run24.log": {
+    "exit": 0,
+    "sha256": "61fa2f55dd8038e186502a2452f2cf37cc8be8cee37795ec737c4fdce7a1f67a"
+  },
+  "noop3.log": {
+    "exit": 0,
+    "sha256": "1a31576d35106715f4895bff7513cb14bb09987567bc1178e2cd4f0dab602d70"
+  },
+  "fmt11.log": {
+    "exit": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

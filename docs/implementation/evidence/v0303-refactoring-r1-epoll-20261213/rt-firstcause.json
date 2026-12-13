@@ -1,0 +1,509 @@
+{
+  "kind": "READ_ONLY_RT_CI_FIRSTCAUSE_REVIEW",
+  "run_id": 49084830480,
+  "job_id": 150987755689,
+  "job_name": "rt-soft-reference",
+  "run_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49084830480",
+  "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49084830480/job/150987755689",
+  "pr_head_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+  "executed_merge_commit": "c9062207876d6e30f47067646d3a2e20bcfc4509",
+  "source_worktree_status": "",
+  "artifact_id": 16664077794,
+  "artifact_sha256": "cdb6b39b21304a190f87b5c912145cb1afb0f17a60095db5f42a747f3ec6e97f",
+  "artifact_expected_sha256": "cdb6b39b21304a190f87b5c912145cb1afb0f17a60095db5f42a747f3ec6e97f",
+  "failed_step": {
+    "number": 14,
+    "name": "Verify the default signed-task RT path with control ON, OFF and a budget stop",
+    "conclusion": "failure",
+    "process_exit": 1
+  },
+  "observed_case_order": [
+    "periodic-on",
+    "periodic-off",
+    "budget-off"
+  ],
+  "result_status": "FAIL",
+  "result_error": "a preregistered native case failed",
+  "plan": {
+    "kind": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION",
+    "cases": [
+      "periodic-on",
+      "periodic-off",
+      "budget-off"
+    ],
+    "runs_per_case": 1,
+    "qemu_profile": "PRODUCTION_PMU_CNTPCT",
+    "profiles": {
+      "periodic-on": {
+        "workload": "periodic",
+        "control_plane": "on"
+      },
+      "periodic-off": {
+        "workload": "periodic",
+        "control_plane": "off"
+      },
+      "budget-off": {
+        "workload": "budget",
+        "control_plane": "off"
+      }
+    },
+    "timeout_seconds": 90,
+    "period_ns": 500000000,
+    "deadline_ns": 400000000,
+    "budget_ns": 30000000,
+    "exit_margin_ns": 100000,
+    "native_turn_ns": 4000000,
+    "minimum_periodic_progress_samples": 3,
+    "minimum_completed_jobs": 3,
+    "phase_ns": 0,
+    "priority": 10,
+    "selector": 2,
+    "terms": {
+      "periodic": 1000000,
+      "budget": 4294967296
+    },
+    "hardware_qualification": false,
+    "formal_verdict": false
+  },
+  "qemu": {
+    "upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+    "patches": {
+      "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa"
+    },
+    "changed_source_sha256": {
+      "accel/tcg/cpu-exec.c": "d49ac54fba75a2ee3fe58792e8bbcd0e4ca8ada5775d5facbccdfcb9bc990b2b",
+      "cpu-common.c": "5a309695dd5c559b93ce7cf13171b3bdfc4b526092b42e49bbbcabeee22fdf13",
+      "include/hw/core/cpu.h": "4696335a01617de2504f2ab09dd10dc8c86ec854fecf244aa24e31469d60ced1",
+      "target/arm/cpregs-pmu.c": "f09a95b22f4b67e0d22bffa2523b3055cabe8d2bf943cfb313e5d4fc16364556",
+      "target/arm/cpregs.h": "a51086547c76fad3a8eb994a0c150fd5f94a9b2ac658d863961400e254bdbae8",
+      "target/arm/helper.c": "5a986c8c37aaa41eb11d66dce3f79dc2423264ac59bc58a1474fd0c6e238ffdb",
+      "target/arm/tcg/op_helper.c": "a10f03c10a05658244cee19ea305aafc3a0ef700d3b27ce26d0785d1967cd8db"
+    },
+    "binary_sha256": "dcb58fcbfe8a9a821fdbd0d37c55cd4ec5073aaaaea0eb7b6cd50ab82f5f01e8",
+    "qemu_version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n",
+    "tool_profile": "PRODUCTION_PMU_CNTPCT",
+    "qemu_pmu_patch_attested": true,
+    "qemu_cntpct_patch_attested": true
+  },
+  "cases": {
+    "periodic-on": {
+      "case": "periodic",
+      "control_plane_contract": "on",
+      "control_plane_environment": "UNSET",
+      "status": "FAIL",
+      "error": "guest reported failure",
+      "guest_execution": true,
+      "build_features": [
+        "default",
+        "legacy-desktop",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0303-realtime"
+      ],
+      "build_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_realtime",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_role_services",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "kernel_sha256": "23da6ed95e798cbadb5fe4df15797ad7eea67a7a259dc0db89d85689c2b6662f",
+      "kernel_file_sha256": "23da6ed95e798cbadb5fe4df15797ad7eea67a7a259dc0db89d85689c2b6662f",
+      "command": [
+        "/home/runner/work/_temp/rt-qemu/build/qemu-system-aarch64",
+        "-machine",
+        "virt-10.2,gic-version=2,secure=off,virtualization=off",
+        "-cpu",
+        "cortex-a53",
+        "-smp",
+        "4",
+        "-m",
+        "256M",
+        "-accel",
+        "tcg,thread=multi",
+        "-display",
+        "none",
+        "-monitor",
+        "none",
+        "-nic",
+        "none",
+        "-global",
+        "virtio-mmio.force-legacy=false",
+        "-object",
+        "rng-random,id=rng0,filename=/dev/urandom",
+        "-device",
+        "virtio-rng-device,rng=rng0",
+        "-drive",
+        "file=/home/runner/work/_temp/rt-default-evidence/periodic-on/capture/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+        "-device",
+        "virtio-blk-device,drive=scratch",
+        "-chardev",
+        "ringbuf,id=cyxlog,size=1048576",
+        "-serial",
+        "chardev:cyxlog",
+        "-qmp",
+        "stdio",
+        "-kernel",
+        "/home/runner/work/_temp/rt-default-evidence/periodic-on/kernel.elf",
+        "-no-reboot",
+        "-L",
+        "/home/runner/work/_temp/rt-qemu/pc-bios"
+      ],
+      "timeout_seconds": 90,
+      "transport": {
+        "frames": 46,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "qemu_exit": 0,
+      "verdict": null,
+      "observed_control_ready": false,
+      "observed_business_ready": false,
+      "observed_rt_admit": false,
+      "failure_observations": {
+        "authoritative": false,
+        "reports": {
+          "V020_SIGNED_CPU_BUDGET_TRACE": {
+            "file": "V020_SIGNED_CPU_BUDGET_TRACE.bin",
+            "location": {
+              "va": 18446743799911145472,
+              "pa": 1079500800,
+              "size": 266240
+            },
+            "bytes": 266240,
+            "sha256": "52acf769a6047f323b173548ed8597996ce02bf30500149dfa3c89c5cf57385d",
+            "complete": true
+          },
+          "V020_SIGNED_STARTUP_WAIT_TRACE": {
+            "file": "V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+            "location": {
+              "va": 18446743799913490280,
+              "pa": 1081845608,
+              "size": 424
+            },
+            "bytes": 424,
+            "sha256": "bc11eb4b5097181c678ff23f398cc1dd9f947573eb823cbba6e9128e027818b2",
+            "complete": true
+          }
+        },
+        "errors": {}
+      },
+      "run_path": "rt-default/_temp/rt-default-evidence/periodic-on/capture/run.json",
+      "serial_path": "rt-default/_temp/rt-default-evidence/periodic-on/capture/serial.txt"
+    },
+    "periodic-off": {
+      "case": "periodic",
+      "control_plane_contract": "off",
+      "control_plane_environment": "off",
+      "status": "PASS",
+      "error": null,
+      "guest_execution": true,
+      "build_features": [
+        "default",
+        "legacy-desktop",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0303-realtime"
+      ],
+      "build_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_realtime",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "kernel_sha256": "2ee43223c2998b6953ac9b4390ffa2924aac515aee9217361b06e09e23d1823f",
+      "kernel_file_sha256": "2ee43223c2998b6953ac9b4390ffa2924aac515aee9217361b06e09e23d1823f",
+      "command": [
+        "/home/runner/work/_temp/rt-qemu/build/qemu-system-aarch64",
+        "-machine",
+        "virt-10.2,gic-version=2,secure=off,virtualization=off",
+        "-cpu",
+        "cortex-a53",
+        "-smp",
+        "4",
+        "-m",
+        "256M",
+        "-accel",
+        "tcg,thread=multi",
+        "-display",
+        "none",
+        "-monitor",
+        "none",
+        "-nic",
+        "none",
+        "-global",
+        "virtio-mmio.force-legacy=false",
+        "-object",
+        "rng-random,id=rng0,filename=/dev/urandom",
+        "-device",
+        "virtio-rng-device,rng=rng0",
+        "-drive",
+        "file=/home/runner/work/_temp/rt-default-evidence/periodic-off/capture/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+        "-device",
+        "virtio-blk-device,drive=scratch",
+        "-chardev",
+        "ringbuf,id=cyxlog,size=1048576",
+        "-serial",
+        "chardev:cyxlog",
+        "-qmp",
+        "stdio",
+        "-kernel",
+        "/home/runner/work/_temp/rt-default-evidence/periodic-off/kernel.elf",
+        "-no-reboot",
+        "-L",
+        "/home/runner/work/_temp/rt-qemu/pc-bios"
+      ],
+      "timeout_seconds": 90,
+      "transport": {
+        "frames": 81,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "qemu_exit": 0,
+      "verdict": {
+        "status": "PASS",
+        "case": "periodic",
+        "mode": "RT_SOFT",
+        "control_plane": "off",
+        "epoch": 1,
+        "completed_jobs": 3,
+        "jobs": [
+          {
+            "release": 11301431568,
+            "deadline": 11701431568,
+            "cpu": 3072623,
+            "slices": 5,
+            "completed_at_ns": 11357797136,
+            "next_release_ns": 11801431568
+          },
+          {
+            "release": 11801431568,
+            "deadline": 12201431568,
+            "cpu": 2606790,
+            "slices": 4,
+            "completed_at_ns": 11860506288,
+            "next_release_ns": 12301431568
+          },
+          {
+            "release": 12301431568,
+            "deadline": 12701431568,
+            "cpu": 2231316,
+            "slices": 4,
+            "completed_at_ns": 12362821664,
+            "next_release_ns": 12801431568
+          }
+        ],
+        "cpu_ns": [
+          3072623,
+          2606790,
+          2231316
+        ],
+        "response_ns": [
+          56365568,
+          59074720,
+          61390096
+        ],
+        "anchor_ns": 11301431568,
+        "stopped_cpu_ns": null,
+        "stop_reason": null,
+        "cancelled_tail_ns": null,
+        "ordinary_progress": [
+          [
+            5,
+            4,
+            4
+          ],
+          [
+            9,
+            8,
+            8
+          ],
+          [
+            13,
+            12,
+            12
+          ]
+        ],
+        "hardware_qualification": false,
+        "formal_verdict": false
+      },
+      "observed_control_ready": false,
+      "observed_business_ready": true,
+      "observed_rt_admit": true,
+      "failure_observations": null,
+      "run_path": "rt-default/_temp/rt-default-evidence/periodic-off/capture/run.json",
+      "serial_path": "rt-default/_temp/rt-default-evidence/periodic-off/capture/serial.txt"
+    },
+    "budget-off": {
+      "case": "budget",
+      "control_plane_contract": "off",
+      "control_plane_environment": "off",
+      "status": "PASS",
+      "error": null,
+      "guest_execution": true,
+      "build_features": [
+        "default",
+        "legacy-desktop",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0303-realtime"
+      ],
+      "build_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_realtime",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "kernel_sha256": "f7f4dc25e3bf5301663ada5b37f5c7ef8116eb131144419c8986f9858b5e1c43",
+      "kernel_file_sha256": "f7f4dc25e3bf5301663ada5b37f5c7ef8116eb131144419c8986f9858b5e1c43",
+      "command": [
+        "/home/runner/work/_temp/rt-qemu/build/qemu-system-aarch64",
+        "-machine",
+        "virt-10.2,gic-version=2,secure=off,virtualization=off",
+        "-cpu",
+        "cortex-a53",
+        "-smp",
+        "4",
+        "-m",
+        "256M",
+        "-accel",
+        "tcg,thread=multi",
+        "-display",
+        "none",
+        "-monitor",
+        "none",
+        "-nic",
+        "none",
+        "-global",
+        "virtio-mmio.force-legacy=false",
+        "-object",
+        "rng-random,id=rng0,filename=/dev/urandom",
+        "-device",
+        "virtio-rng-device,rng=rng0",
+        "-drive",
+        "file=/home/runner/work/_temp/rt-default-evidence/budget-off/capture/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+        "-device",
+        "virtio-blk-device,drive=scratch",
+        "-chardev",
+        "ringbuf,id=cyxlog,size=1048576",
+        "-serial",
+        "chardev:cyxlog",
+        "-qmp",
+        "stdio",
+        "-kernel",
+        "/home/runner/work/_temp/rt-default-evidence/budget-off/kernel.elf",
+        "-no-reboot",
+        "-L",
+        "/home/runner/work/_temp/rt-qemu/pc-bios"
+      ],
+      "timeout_seconds": 90,
+      "transport": {
+        "frames": 91,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "qemu_exit": 0,
+      "verdict": {
+        "status": "PASS",
+        "case": "budget",
+        "mode": "RT_SOFT",
+        "control_plane": "off",
+        "epoch": 1,
+        "completed_jobs": 0,
+        "jobs": [],
+        "cpu_ns": [],
+        "response_ns": [],
+        "anchor_ns": 11101247056,
+        "stopped_cpu_ns": 27026806,
+        "stop_reason": "StopReserve",
+        "cancelled_tail_ns": 2973194,
+        "ordinary_progress": [
+          [
+            384,
+            26,
+            385
+          ],
+          [
+            720,
+            26,
+            720
+          ],
+          [
+            1054,
+            26,
+            1058
+          ]
+        ],
+        "hardware_qualification": false,
+        "formal_verdict": false
+      },
+      "observed_control_ready": false,
+      "observed_business_ready": true,
+      "observed_rt_admit": true,
+      "failure_observations": null,
+      "run_path": "rt-default/_temp/rt-default-evidence/budget-off/capture/run.json",
+      "serial_path": "rt-default/_temp/rt-default-evidence/budget-off/capture/serial.txt"
+    }
+  },
+  "first_concrete_failure": {
+    "case": "periodic-on",
+    "actor_id": 2,
+    "role": "DeterministicController",
+    "fault_variant": "Fault::Budget",
+    "marker": "V020_SIGNED_RESIDENT_OVERRUN",
+    "used_ns": 503177,
+    "prepaid_ns": 500000,
+    "excess_ns": 3177,
+    "prelude": {
+      "enter_and_return_ns": 0,
+      "syscall_ns": 480281,
+      "slowest_syscall": 80,
+      "slowest_syscall_ns": 480281,
+      "service_phase": 2
+    },
+    "raw_sequence": [
+      "V020_SIGNED_TURN_PHASE_NS a=2 b=0 c=480281",
+      "V020_SIGNED_SLOWEST_SVC_NS a=2 b=80 c=480281",
+      "V0301_SIGNED_SERVICE_PHASE a=2 b=2 c=480281",
+      "V020_SIGNED_CONTROL_UNREADY a=1 b=0 c=0",
+      "V020_SIGNED_RESIDENT_OVERRUN a=2 b=503177 c=500000",
+      "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+    ],
+    "judge_rejection": "payload_row rejects SECURE_DEGRADED with guest reported failure",
+    "phase": "signed-role startup before control-plane ready and RT admission",
+    "scope_limit": "This is the first concrete retained failure evidence; the cause of the measured overrun is not established. It is not the separately named Fault::Coordination witness. No causal relationship to native epoll is proven."
+  },
+  "actions": {
+    "reruns": 0,
+    "source_edits": 0,
+    "budget_changes": 0
+  },
+  "source_references": {
+    "actor_mapping": "crates/kernel-core/src/control_plane/role_manifest_v0199.rs: Role::id",
+    "fault_mapping": "kernel/src/arch/aarch64/production/signed_resident.rs: fence",
+    "phase_fields": "kernel/src/arch/aarch64/production/signed_resident.rs: turn phase reporting after Fault::Budget",
+    "judge": "tools/verify_v0303_realtime_default.py: payload_row, build, capture, run"
+  },
+  "observed_host_test_result": "43 unittest cases passed; nested FAILED output from intentional negative controls is followed by outer OK and does not account for step exit 1",
+  "evidence": {
+    "job_log": "job-150987755689.log",
+    "job_steps": "rt-jobs.json",
+    "artifact_members": "rt-default-members.json",
+    "raw_result": "rt-default/_temp/rt-default-evidence/result.json"
+  }
+}

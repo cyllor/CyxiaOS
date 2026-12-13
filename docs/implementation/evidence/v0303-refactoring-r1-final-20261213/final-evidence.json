@@ -1,0 +1,3587 @@
+{
+  "schema": "cyxia-refactoring-final-evidence-v1",
+  "date": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "package_state": "FROZEN",
+  "formal_verdict": false,
+  "overall_acceptance": "NOT_PASSED",
+  "source_identity": {
+    "local_source_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+    "remote_source_commit": "fa72062b96cbd2916b5a9f53f03d233d56f48d1f",
+    "identical_tree": "f3593b8d84e556e990bbcb57bfa455badff2520b",
+    "preceding_host_source_commit": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+    "preceding_remote_source_commit": "c1a7c188f911011e68eb837dc19e997bdbe0e918",
+    "preceding_identical_tree": "0c6ac27cc7cb6394b805e1d953eb7ee2c5999070",
+    "delta_after_host_suite": [
+      "kernel/build/cdcf-policy.json"
+    ],
+    "note": "The sole delta after the final host suites synchronizes the reviewed driver source digest; native builds run after this binding."
+  },
+  "artifacts": {
+    "cdcf-reviewed-input-refresh.json": {
+      "path": "records/cdcf-reviewed-input-refresh.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/cdcf-reviewed-input-refresh.json",
+      "encoding": "identity",
+      "original_bytes": 897,
+      "original_sha256": "1cb75be03984dd8b31503d5b8057b1deb3a3d909295d3b241caf81c22b27d93c",
+      "stored_bytes": 897,
+      "stored_sha256": "1cb75be03984dd8b31503d5b8057b1deb3a3d909295d3b241caf81c22b27d93c"
+    },
+    "cdcf-source-gate.json": {
+      "path": "records/cdcf-source-gate.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/cdcf-source-gate.json",
+      "encoding": "identity",
+      "original_bytes": 291,
+      "original_sha256": "f8b901211f688e3f3a7da6516f158afe347f967cb597adad717ab33b18499dfe",
+      "stored_bytes": 291,
+      "stored_sha256": "f8b901211f688e3f3a7da6516f158afe347f967cb597adad717ab33b18499dfe"
+    },
+    "cdcf-source-gate.log": {
+      "path": "records/cdcf-source-gate.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/cdcf-source-gate.log",
+      "encoding": "gzip",
+      "original_bytes": 2469,
+      "original_sha256": "99c87498fd42a7dadc073f55e600bd475ea8ef0d98fd7fe4c341282ffcade317",
+      "stored_bytes": 610,
+      "stored_sha256": "f79f17ab80d01af4d12975e6f5b7b4e5e193b5a7768e55d81e0544e823afb697",
+      "gzip_mtime": 0
+    },
+    "ci-harness-green.json": {
+      "path": "records/ci-harness-green.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/ci-harness-green.json",
+      "encoding": "identity",
+      "original_bytes": 350,
+      "original_sha256": "2d18f18289b8241d22c44e68210258f62926b06b3ccf58831e4ebf4937ca68ea",
+      "stored_bytes": 350,
+      "stored_sha256": "2d18f18289b8241d22c44e68210258f62926b06b3ccf58831e4ebf4937ca68ea"
+    },
+    "ci-harness-green.log": {
+      "path": "records/ci-harness-green.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/ci-harness-green.log",
+      "encoding": "gzip",
+      "original_bytes": 8914,
+      "original_sha256": "d48c2210133147d3c60a376acc07fc5aba16b505b54e214390c57ddc825de38f",
+      "stored_bytes": 1551,
+      "stored_sha256": "b57b8defec8ef7aed5bf701eb817a987ccdef9518c8043130a2cede42801a992",
+      "gzip_mtime": 0
+    },
+    "ci-harness-red.json": {
+      "path": "records/ci-harness-red.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/ci-harness-red.json",
+      "encoding": "identity",
+      "original_bytes": 427,
+      "original_sha256": "80ee12f6d237c50a00764c9c6b566bfb5551c0423e20c7466e34c7394450bdb0",
+      "stored_bytes": 427,
+      "stored_sha256": "80ee12f6d237c50a00764c9c6b566bfb5551c0423e20c7466e34c7394450bdb0"
+    },
+    "ci-harness-red.log": {
+      "path": "records/ci-harness-red.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/ci-harness-red.log",
+      "encoding": "gzip",
+      "original_bytes": 1984,
+      "original_sha256": "76b11dab1549be5532a75ef84955a2dcfd75cb686ccc267e52e260af7f6a7d33",
+      "stored_bytes": 597,
+      "stored_sha256": "1d1cec72143b2c09efaa834b062a79d29a2781a713573e8f897acbe936d724ba",
+      "gzip_mtime": 0
+    },
+    "ci-job-150941791287.log": {
+      "path": "records/ci-job-150941791287.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/ci-job-150941791287.log",
+      "encoding": "gzip",
+      "original_bytes": 670373,
+      "original_sha256": "db8c98b2ebba1f1f02b89b13305882ccbce67773a258cb45ae76b3a3acd98d80",
+      "stored_bytes": 121805,
+      "stored_sha256": "4e6964aecf3b94854fdc97950a94a9aa5c12bbbf3c1d363c9f1ac62d1a5d085a",
+      "gzip_mtime": 0
+    },
+    "ci-job-150942394572.log": {
+      "path": "records/ci-job-150942394572.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/ci-job-150942394572.log",
+      "encoding": "gzip",
+      "original_bytes": 533649,
+      "original_sha256": "f83253b5b8bc3dab0ea99b83cf00a36ae0e6b69ab4a302a2c06becba9529bc01",
+      "stored_bytes": 83320,
+      "stored_sha256": "58f99b926084fc57fce35b22d43d90183028533e80c5f3e5d6d68e9ea7d2c5b6",
+      "gzip_mtime": 0
+    },
+    "device/default.json": {
+      "path": "records/device/default.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/default.json",
+      "encoding": "identity",
+      "original_bytes": 1257,
+      "original_sha256": "579f59ce51b0e41308176014c9fcfdd575e4ffd90117ca799b09d1d42728f53d",
+      "stored_bytes": 1257,
+      "stored_sha256": "579f59ce51b0e41308176014c9fcfdd575e4ffd90117ca799b09d1d42728f53d"
+    },
+    "device/default.log": {
+      "path": "records/device/default.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/default.log",
+      "encoding": "gzip",
+      "original_bytes": 17804,
+      "original_sha256": "4f90c36e17426fadf8341995339214f8e2c31ce25caf3a36f4590fe1e0f580c4",
+      "stored_bytes": 4885,
+      "stored_sha256": "433a95c39ac9e7f4f6f8e4c4bf5a8bd2f0dbc783509f1613a2ba2bcc71cef58c",
+      "gzip_mtime": 0
+    },
+    "device/features.json": {
+      "path": "records/device/features.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/features.json",
+      "encoding": "identity",
+      "original_bytes": 1314,
+      "original_sha256": "28dc4fd5cf6253aff299150af64bd4dc16a5211e7ae488a7f4f5f714bb884660",
+      "stored_bytes": 1314,
+      "stored_sha256": "28dc4fd5cf6253aff299150af64bd4dc16a5211e7ae488a7f4f5f714bb884660"
+    },
+    "device/features.log": {
+      "path": "records/device/features.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/features.log",
+      "encoding": "gzip",
+      "original_bytes": 18307,
+      "original_sha256": "898f3b20b145e341aad2e9f9271d801b36e9c8dd7638a15efba0c5e4df50411f",
+      "stored_bytes": 5018,
+      "stored_sha256": "264df3de02d320eb70b07acf6c11abf8cb8e2b64e56d2d73081f7800aa69ffd0",
+      "gzip_mtime": 0
+    },
+    "device/focused.json": {
+      "path": "records/device/focused.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/focused.json",
+      "encoding": "identity",
+      "original_bytes": 1191,
+      "original_sha256": "d8eee97dc83ce4517e97cdb26c5af2837da2568897ffe38a435f218d2ac53f65",
+      "stored_bytes": 1191,
+      "stored_sha256": "d8eee97dc83ce4517e97cdb26c5af2837da2568897ffe38a435f218d2ac53f65"
+    },
+    "device/focused.log": {
+      "path": "records/device/focused.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/focused.log",
+      "encoding": "gzip",
+      "original_bytes": 1176,
+      "original_sha256": "0279278eb868714622ab39433244d30d28e16cdb4a4334b3b5d625f37b869642",
+      "stored_bytes": 519,
+      "stored_sha256": "342d512fb78d48a46e501b1ba6f19e73867ac87e1ee3d98a2ebc7686b1acb2a0",
+      "gzip_mtime": 0
+    },
+    "device/legacy-loop-transport.rs": {
+      "path": "records/device/legacy-loop-transport.rs.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/legacy-loop-transport.rs",
+      "encoding": "gzip",
+      "original_bytes": 29346,
+      "original_sha256": "06b6cbe134e457813cb1aed8d392d14dfb463e713219216729872c40eca56580",
+      "stored_bytes": 6645,
+      "stored_sha256": "7e0cbb2b858c750279e09d1a9b7fb094296924a9937fe51dbb1e81b9db1c9ed7",
+      "gzip_mtime": 0
+    },
+    "device/negative-control.json": {
+      "path": "records/device/negative-control.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/negative-control.json",
+      "encoding": "identity",
+      "original_bytes": 694,
+      "original_sha256": "cfb048614621e185c16360a7e1ff4312bb74de88e1c9049851b10964811317f5",
+      "stored_bytes": 694,
+      "stored_sha256": "cfb048614621e185c16360a7e1ff4312bb74de88e1c9049851b10964811317f5"
+    },
+    "device/patch-identity.json": {
+      "path": "records/device/patch-identity.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/patch-identity.json",
+      "encoding": "identity",
+      "original_bytes": 1296,
+      "original_sha256": "b460743ba3d165dc9328155b9684fc28a41b05217a8d110e96fa4d1a5c45a1c1",
+      "stored_bytes": 1296,
+      "stored_sha256": "b460743ba3d165dc9328155b9684fc28a41b05217a8d110e96fa4d1a5c45a1c1"
+    },
+    "device/red-deadline.json": {
+      "path": "records/device/red-deadline.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/red-deadline.json",
+      "encoding": "identity",
+      "original_bytes": 1396,
+      "original_sha256": "7b5cd5fc843b75fb63b6eddfe422bd0037d208311c5441e07c99359d957fec22",
+      "stored_bytes": 1396,
+      "stored_sha256": "7b5cd5fc843b75fb63b6eddfe422bd0037d208311c5441e07c99359d957fec22"
+    },
+    "device/red-deadline.log": {
+      "path": "records/device/red-deadline.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/red-deadline.log",
+      "encoding": "gzip",
+      "original_bytes": 1042,
+      "original_sha256": "e264e469472d099c81696b80a7c73b291c0c3fec1f0ef743e39ab8ddaad3d74e",
+      "stored_bytes": 530,
+      "stored_sha256": "32f6f3f42828de0151f7da2393d2449b59f1152f4381c49feb5ee0a2b3659053",
+      "gzip_mtime": 0
+    },
+    "device/red-rollback.json": {
+      "path": "records/device/red-rollback.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/red-rollback.json",
+      "encoding": "identity",
+      "original_bytes": 1393,
+      "original_sha256": "8f9db71472f80db90938f40887d82f02324fa57da2f0fdf0888abd21ee261c70",
+      "stored_bytes": 1393,
+      "stored_sha256": "8f9db71472f80db90938f40887d82f02324fa57da2f0fdf0888abd21ee261c70"
+    },
+    "device/red-rollback.log": {
+      "path": "records/device/red-rollback.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/red-rollback.log",
+      "encoding": "gzip",
+      "original_bytes": 996,
+      "original_sha256": "f3ede9706aa78f348cf1955349f5d495614d93bba34aae041e572a4c8b8c2b47",
+      "stored_bytes": 502,
+      "stored_sha256": "8b46b3967ea81fabb9bd3c8f58d6d39a4b18ba06b6f091afbd677a02ac7b697f",
+      "gzip_mtime": 0
+    },
+    "device/red-stalled.json": {
+      "path": "records/device/red-stalled.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/red-stalled.json",
+      "encoding": "identity",
+      "original_bytes": 1375,
+      "original_sha256": "29403f43b2be7f62d506af6644b51788412687973cc16f89f578a250b1926d28",
+      "stored_bytes": 1375,
+      "stored_sha256": "29403f43b2be7f62d506af6644b51788412687973cc16f89f578a250b1926d28"
+    },
+    "device/red-stalled.log": {
+      "path": "records/device/red-stalled.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/red-stalled.log",
+      "encoding": "gzip",
+      "original_bytes": 1038,
+      "original_sha256": "a77d3272bbe57a1895797218636a5ab7b094d0f94fe5d8736d0f86ad8e4f4ba0",
+      "stored_bytes": 517,
+      "stored_sha256": "7ba4c528e5d559506542f36f69d0b6b50613af5abecfc2eb341d29796d56b9d4",
+      "gzip_mtime": 0
+    },
+    "device/run.py": {
+      "path": "records/device/run.py",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/run.py",
+      "encoding": "identity",
+      "original_bytes": 1848,
+      "original_sha256": "624d780aa153e8a3ea13a0922b51a56274b8b2cad25ef323d7f0c5ac4f202fe3",
+      "stored_bytes": 1848,
+      "stored_sha256": "624d780aa153e8a3ea13a0922b51a56274b8b2cad25ef323d7f0c5ac4f202fe3"
+    },
+    "device/wp08-cold-reset.patch": {
+      "path": "records/device/wp08-cold-reset.patch.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/device/wp08-cold-reset.patch",
+      "encoding": "gzip",
+      "original_bytes": 14335,
+      "original_sha256": "30ca2e82a749d2ced51b3ca0f8d1fdb5d217025e0143381eccf2ecef727c4bd0",
+      "stored_bytes": 3805,
+      "stored_sha256": "299728640e1d61c700b74944e2012138c7fcc4b72fd1163789431c6fbfd74303",
+      "gzip_mtime": 0
+    },
+    "final-focused-host.json": {
+      "path": "records/final-focused-host.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/final-focused-host.json",
+      "encoding": "identity",
+      "original_bytes": 785,
+      "original_sha256": "1b6780baaacd2314e7b4fa3744eff5604b74f32a9ae81a288e3ffd191c6f4768",
+      "stored_bytes": 785,
+      "stored_sha256": "1b6780baaacd2314e7b4fa3744eff5604b74f32a9ae81a288e3ffd191c6f4768"
+    },
+    "final-focused-host.log": {
+      "path": "records/final-focused-host.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/final-focused-host.log",
+      "encoding": "gzip",
+      "original_bytes": 19357,
+      "original_sha256": "295802f242c5d182aa6489d8085914571b7181a7c31b71e28dad79d25c8ca1ec",
+      "stored_bytes": 3682,
+      "stored_sha256": "7cf4cbe00c16c45f52335a1e9f25052f2ea5a0ba6635866ba3bc4a655cdec29e",
+      "gzip_mtime": 0
+    },
+    "final-format.json": {
+      "path": "records/final-format.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/final-format.json",
+      "encoding": "identity",
+      "original_bytes": 276,
+      "original_sha256": "eff4eb77322ec8ed876eff56213041eec501c5b09ec08efa0943a1e900314266",
+      "stored_bytes": 276,
+      "stored_sha256": "eff4eb77322ec8ed876eff56213041eec501c5b09ec08efa0943a1e900314266"
+    },
+    "final-format.log": {
+      "path": "records/final-format.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/final-format.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-plan.json": {
+      "path": "records/native-owner-bound-plan.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-plan.json",
+      "encoding": "identity",
+      "original_bytes": 601,
+      "original_sha256": "79e9352b5ad59f2d0e9a985720cd80cf21f43ca2c1873201e5554cc62a0ba67a",
+      "stored_bytes": 601,
+      "stored_sha256": "79e9352b5ad59f2d0e9a985720cd80cf21f43ca2c1873201e5554cc62a0ba67a"
+    },
+    "native-owner-bound-results.json": {
+      "path": "records/native-owner-bound-results.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-results.json",
+      "encoding": "gzip",
+      "original_bytes": 4605,
+      "original_sha256": "2e1b561a6fa0d3dec2910975dbb5a92890af5ca2ce021de5a666eb7f66e301de",
+      "stored_bytes": 928,
+      "stored_sha256": "e2fe4b17bc7ccb5d43e1b6fba59c90068ae5dba52c7928f6ab9aa53cdedc3f61",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena.json": {
+      "path": "records/native-owner-bound-runtime-arena.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena.json",
+      "encoding": "identity",
+      "original_bytes": 1177,
+      "original_sha256": "e7ff1fc5fa2693c13bc0bc29e2b7e6aa79b14122f8ebd519d521a26e5e98fa69",
+      "stored_bytes": 1177,
+      "stored_sha256": "e7ff1fc5fa2693c13bc0bc29e2b7e6aa79b14122f8ebd519d521a26e5e98fa69"
+    },
+    "native-owner-bound-runtime-arena.log": {
+      "path": "records/native-owner-bound-runtime-arena.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena.log",
+      "encoding": "gzip",
+      "original_bytes": 16584,
+      "original_sha256": "f7e5c1469084fea98e004278b79442a0cad6e9ad606afd1ee31a6e2e247d2628",
+      "stored_bytes": 4052,
+      "stored_sha256": "c4ff77f75426ed85de5887d08accfea2617cf17abe8c130def6f33c3a3ed2a5b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/fixture/catalog/key-generation.txt": {
+      "path": "records/native-owner-bound-runtime-arena/fixture/catalog/key-generation.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/fixture/catalog/key-generation.txt",
+      "encoding": "identity",
+      "original_bytes": 2,
+      "original_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "stored_bytes": 2,
+      "stored_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "native-owner-bound-runtime-arena/fixture/lifecycle.json": {
+      "path": "records/native-owner-bound-runtime-arena/fixture/lifecycle.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 497,
+      "original_sha256": "061b44e81f908f36b569d1494a3d49e5ddc37a4775a4ee78737817ed5ecdc83d",
+      "stored_bytes": 497,
+      "stored_sha256": "061b44e81f908f36b569d1494a3d49e5ddc37a4775a4ee78737817ed5ecdc83d"
+    },
+    "native-owner-bound-runtime-arena/fixture/prepare.json": {
+      "path": "records/native-owner-bound-runtime-arena/fixture/prepare.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/fixture/prepare.json",
+      "encoding": "gzip",
+      "original_bytes": 11385,
+      "original_sha256": "af3fbb589afd00c75ba959ffb3230ee3dc6e7af550432b6deed480bb1172e959",
+      "stored_bytes": 3937,
+      "stored_sha256": "27e2d579562c3cd14d7daf512b91302b034ec210b76d64af6cf6d1f900f3455b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest.jsonl": {
+      "path": "records/native-owner-bound-runtime-arena/guest.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 18131,
+      "original_sha256": "a4aa0e09ead68fe7e7f3fd1bc3be324a2202cfd28fa12452a76a80455db420cb",
+      "stored_bytes": 5342,
+      "stored_sha256": "11690ebf8b4d957cbfe3a826f9d31d4a7afed810c347277a2dc94bece534cb99",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest.log": {
+      "path": "records/native-owner-bound-runtime-arena/guest.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_bytes": 24,
+      "stored_sha256": "54b8f7b0670b627de5bef123e55609f47fb8c5da5bd8612cc96d8ce4777b5d12",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/failure-block-budget-observation.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/failure-block-budget-observation.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/failure-block-budget-observation.bin",
+      "encoding": "gzip",
+      "original_bytes": 256,
+      "original_sha256": "5d51efc297cfad7460dacb524a055e76309176d1f2fd4125c3be5d9860db39e8",
+      "stored_bytes": 103,
+      "stored_sha256": "05e321ce231b3e621412835145a08164d0ccbedc800fc3655eb4a3729d8fa225",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/failure-cpu0-budget-trace.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/failure-cpu0-budget-trace.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/failure-cpu0-budget-trace.bin",
+      "encoding": "gzip",
+      "original_bytes": 266240,
+      "original_sha256": "6dbe7afa0f234810a7b28b02bb3505cd821a8a1ea3a7163624b9906deff5b8b4",
+      "stored_bytes": 8924,
+      "stored_sha256": "f0d1e5bb4b68d4a8012af12b6a344bacde0488eab48c746249d06ddb59ab3c2a",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/failure-irq-timing.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/failure-irq-timing.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/failure-irq-timing.bin",
+      "encoding": "gzip",
+      "original_bytes": 1536,
+      "original_sha256": "f293936622877f83104ec669f062cfe5aef9c12846c24e2962429b98302e6cd2",
+      "stored_bytes": 298,
+      "stored_sha256": "9ac81ae22ae9269c4aab599f1e07318dae0b6f0e4c6915fd85eda4241ae6384d",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/failure-startup-wait-trace.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/failure-startup-wait-trace.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/failure-startup-wait-trace.bin",
+      "encoding": "gzip",
+      "original_bytes": 424,
+      "original_sha256": "6f687c664cf0d0d279d47b08cfe6fc9cb340abc3465b06854d5d2c4295ae9e93",
+      "stored_bytes": 201,
+      "stored_sha256": "ac4b3fd921d789d1e78b14ed99914d1e9e88543c2a9e313061c78173da7cdb50",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/native-arena-progress-diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/native-arena-progress-diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/native-arena-progress-diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 584,
+      "original_sha256": "62ec1707572ac5078d31a687a5d23de0c6d2a58d3462efb7039957548a7986cc",
+      "stored_bytes": 27,
+      "stored_sha256": "aa55ce4e930205efd216155174e5864cccd02273a1dd12544bc9deb343c55b3b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/native-arena.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/native-arena.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/native-arena.bin",
+      "encoding": "gzip",
+      "original_bytes": 128,
+      "original_sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+      "stored_bytes": 24,
+      "stored_sha256": "c60cbd46ebf23f9b06c372748a631fc3750d6d46a181d733a7324cffa935b66c",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/native-runtime-admission-diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/native-runtime-admission-diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/native-runtime-admission-diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_bytes": 24,
+      "stored_sha256": "54b8f7b0670b627de5bef123e55609f47fb8c5da5bd8612cc96d8ce4777b5d12",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/native-runtime-wait-diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/native-runtime-wait-diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/native-runtime-wait-diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 256,
+      "original_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "stored_bytes": 24,
+      "stored_sha256": "29b0aa174c73fe621f87d118018b5210165912ac98ae0c6a3a398220d8954370",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/native-runtime.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/native-runtime.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/native-runtime.bin",
+      "encoding": "gzip",
+      "original_bytes": 128,
+      "original_sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+      "stored_bytes": 24,
+      "stored_sha256": "c60cbd46ebf23f9b06c372748a631fc3750d6d46a181d733a7324cffa935b66c",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/qemu-stderr.log": {
+      "path": "records/native-owner-bound-runtime-arena/guest/qemu-stderr.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/qemu-stderr.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/qmp.jsonl": {
+      "path": "records/native-owner-bound-runtime-arena/guest/qmp.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/qmp.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 266921,
+      "original_sha256": "2b26bf4833177e3e3dd772da7e8a30aac67001cd93558aa97e00a89f3cabee5d",
+      "stored_bytes": 6369,
+      "stored_sha256": "d81a151fa7b886f1771ffbbd7fa7d4e7155983431eeb5bb40cb7603d2b9ac376",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/report-latest.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/report-latest.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/report-latest.bin",
+      "encoding": "gzip",
+      "original_bytes": 96,
+      "original_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+      "stored_bytes": 24,
+      "stored_sha256": "5f5371253c1855f7ffe7b951d2ab84c5f6ea98576cd686c722d1b31062b717c3",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/report.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/report.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/report.bin",
+      "encoding": "gzip",
+      "original_bytes": 96,
+      "original_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+      "stored_bytes": 24,
+      "stored_sha256": "5f5371253c1855f7ffe7b951d2ab84c5f6ea98576cd686c722d1b31062b717c3",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/run.json": {
+      "path": "records/native-owner-bound-runtime-arena/guest/run.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/run.json",
+      "encoding": "gzip",
+      "original_bytes": 18131,
+      "original_sha256": "a4aa0e09ead68fe7e7f3fd1bc3be324a2202cfd28fa12452a76a80455db420cb",
+      "stored_bytes": 5342,
+      "stored_sha256": "11690ebf8b4d957cbfe3a826f9d31d4a7afed810c347277a2dc94bece534cb99",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/serial.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/serial.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/serial.bin",
+      "encoding": "gzip",
+      "original_bytes": 1936,
+      "original_sha256": "cbdf4d1588c4ad1bb7fd452520828ebec14df650a4569e152e83718cd6c1d222",
+      "stored_bytes": 866,
+      "stored_sha256": "235311bb120ef9ffd5b1b5fc0407a8fc1e618ff0810bf433f85cbce183ee621e",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/serial.txt": {
+      "path": "records/native-owner-bound-runtime-arena/guest/serial.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/serial.txt",
+      "encoding": "identity",
+      "original_bytes": 1207,
+      "original_sha256": "2ca31f3133f3518e3964dd686d0541da87aa1386c589699c0af221d0f5c23f38",
+      "stored_bytes": 1207,
+      "stored_sha256": "2ca31f3133f3518e3964dd686d0541da87aa1386c589699c0af221d0f5c23f38"
+    },
+    "native-owner-bound-runtime-arena/guest/terminal-cpu-0.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/terminal-cpu-0.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/terminal-cpu-0.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/terminal-cpu-1.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/terminal-cpu-1.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/terminal-cpu-1.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/terminal-cpu-2.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/terminal-cpu-2.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/terminal-cpu-2.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/terminal-cpu-3.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/terminal-cpu-3.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/terminal-cpu-3.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/terminal-stop.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/terminal-stop.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/terminal-stop.bin",
+      "encoding": "gzip",
+      "original_bytes": 4096,
+      "original_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9",
+      "stored_bytes": 74,
+      "stored_sha256": "aff4f738b31b948ed6e0f832992ca652ae0ec5b7e3f3df5963731bbc2a1fde88",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/guest/unmap-diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-arena/guest/unmap-diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/guest/unmap-diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 320,
+      "original_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "stored_bytes": 25,
+      "stored_sha256": "40ff7e26368e8abcf909c29c197ed26bf4c1b76124a4d887ca1cf866087fc3e4",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/prepare.jsonl": {
+      "path": "records/native-owner-bound-runtime-arena/prepare.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/prepare.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 11385,
+      "original_sha256": "af3fbb589afd00c75ba959ffb3230ee3dc6e7af550432b6deed480bb1172e959",
+      "stored_bytes": 3937,
+      "stored_sha256": "27e2d579562c3cd14d7daf512b91302b034ec210b76d64af6cf6d1f900f3455b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/prepare.log": {
+      "path": "records/native-owner-bound-runtime-arena/prepare.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/prepare.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/qemu-applied.patch": {
+      "path": "records/native-owner-bound-runtime-arena/qemu-applied.patch.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/qemu-applied.patch",
+      "encoding": "gzip",
+      "original_bytes": 8312,
+      "original_sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb",
+      "stored_bytes": 2976,
+      "stored_sha256": "9a161f6ea48c815c5d4f63f0f974faa11fa701926b155acdac8e276b72eaf630",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/qemu-source.json": {
+      "path": "records/native-owner-bound-runtime-arena/qemu-source.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6",
+      "stored_bytes": 1072,
+      "stored_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6"
+    },
+    "native-owner-bound-runtime-arena/sign-lifecycle.jsonl": {
+      "path": "records/native-owner-bound-runtime-arena/sign-lifecycle.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/sign-lifecycle.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 497,
+      "original_sha256": "061b44e81f908f36b569d1494a3d49e5ddc37a4775a4ee78737817ed5ecdc83d",
+      "stored_bytes": 381,
+      "stored_sha256": "e60033c91a1f14a0a5a090ee9c069a6a8e22634aa00b6b93be8285a27334e887",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/sign-lifecycle.log": {
+      "path": "records/native-owner-bound-runtime-arena/sign-lifecycle.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/sign-lifecycle.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/signed-build.jsonl": {
+      "path": "records/native-owner-bound-runtime-arena/signed-build.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/signed-build.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35146,
+      "original_sha256": "e46baef20082524cd2c429c8700c78d9d83a16181a8e46f0386d636366cdd9f6",
+      "stored_bytes": 2863,
+      "stored_sha256": "4b9259a7936d3224188482620c719968c7851fa64743eed23f12872b6ae5f32b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/signed-build.log": {
+      "path": "records/native-owner-bound-runtime-arena/signed-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/signed-build.log",
+      "encoding": "gzip",
+      "original_bytes": 22121,
+      "original_sha256": "a87970ca904a8001b2ad2c031cfe4f1b2378b0b6665735e4270e5de0bbf221c3",
+      "stored_bytes": 3988,
+      "stored_sha256": "d7f48a292553437ea2766becc32d2fb8be0b33d98a4b92376a1460c4681433fd",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/source-inputs.json": {
+      "path": "records/native-owner-bound-runtime-arena/source-inputs.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/source-inputs.json",
+      "encoding": "gzip",
+      "original_bytes": 401725,
+      "original_sha256": "217ca25930ff2dd522525c82eb4fd6da00b01b7fe88538df9fa491f4a54419ef",
+      "stored_bytes": 163034,
+      "stored_sha256": "50b746d465e0fcd814587085d8bd0e0c1514b893ecc0ca68eb0d2cd7706f43bc",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/summary.json": {
+      "path": "records/native-owner-bound-runtime-arena/summary.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/summary.json",
+      "encoding": "gzip",
+      "original_bytes": 16584,
+      "original_sha256": "f7e5c1469084fea98e004278b79442a0cad6e9ad606afd1ee31a6e2e247d2628",
+      "stored_bytes": 4052,
+      "stored_sha256": "c4ff77f75426ed85de5887d08accfea2617cf17abe8c130def6f33c3a3ed2a5b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/unsigned-build.jsonl": {
+      "path": "records/native-owner-bound-runtime-arena/unsigned-build.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/unsigned-build.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35144,
+      "original_sha256": "9aa2f82bd679cf2659ab8d50e9d129bd40d7885f64d1c522edff0b541377034a",
+      "stored_bytes": 2859,
+      "stored_sha256": "8b130e1e2b8d5271a48089c8d57215f9fb0240afd8f93e00ba953e0608084762",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-arena/unsigned-build.log": {
+      "path": "records/native-owner-bound-runtime-arena/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 23991,
+      "original_sha256": "56d4e4795c06235c237354afa5ddf61e818ed26de004bcfa3d194a91bf80615a",
+      "stored_bytes": 4349,
+      "stored_sha256": "ad12735d1a182f6c913e3f5ae8a03eeac81a59106ba7c18b4c29182c25dc7871",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation.json": {
+      "path": "records/native-owner-bound-runtime-continuation.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation.json",
+      "encoding": "identity",
+      "original_bytes": 1206,
+      "original_sha256": "22a57ac326d1a16e2d16119d6b9808449b29832641ea7e1d27e80951da49c542",
+      "stored_bytes": 1206,
+      "stored_sha256": "22a57ac326d1a16e2d16119d6b9808449b29832641ea7e1d27e80951da49c542"
+    },
+    "native-owner-bound-runtime-continuation.log": {
+      "path": "records/native-owner-bound-runtime-continuation.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation.log",
+      "encoding": "gzip",
+      "original_bytes": 16171,
+      "original_sha256": "4b5e17a3f92c14c349a501d9c9341ba88f1f6175056497deca41f93d050a2464",
+      "stored_bytes": 3969,
+      "stored_sha256": "e70ec6c3a2521c6cf8769aca82b70516acbbe00278a86eba58ba0d9ae443b1eb",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/fixture/catalog/key-generation.txt": {
+      "path": "records/native-owner-bound-runtime-continuation/fixture/catalog/key-generation.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/fixture/catalog/key-generation.txt",
+      "encoding": "identity",
+      "original_bytes": 2,
+      "original_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "stored_bytes": 2,
+      "stored_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "native-owner-bound-runtime-continuation/fixture/lifecycle.json": {
+      "path": "records/native-owner-bound-runtime-continuation/fixture/lifecycle.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 504,
+      "original_sha256": "2f0c7c7087b799dbb7453011faeab1e6d1fba9699550b14bef307da30f1857c7",
+      "stored_bytes": 504,
+      "stored_sha256": "2f0c7c7087b799dbb7453011faeab1e6d1fba9699550b14bef307da30f1857c7"
+    },
+    "native-owner-bound-runtime-continuation/fixture/prepare.json": {
+      "path": "records/native-owner-bound-runtime-continuation/fixture/prepare.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/fixture/prepare.json",
+      "encoding": "gzip",
+      "original_bytes": 11510,
+      "original_sha256": "839ee4cb36644dd2891916f44b6023fdcbbd581f0132ee28db8cf8b31a3be651",
+      "stored_bytes": 3971,
+      "stored_sha256": "18314b077ddc4313e3328ea4718af1779999099d0a624a9f2180fa64930b459f",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest.jsonl": {
+      "path": "records/native-owner-bound-runtime-continuation/guest.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 16239,
+      "original_sha256": "fd2fafabc80e16005456e16ba8158496226b21fad168dd7cceab441d233e2aaf",
+      "stored_bytes": 4947,
+      "stored_sha256": "0d6fd45f2a669f662aa13d3a1e90e893b8d0cac6a1aba68ca1b896e9ea546023",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest.log": {
+      "path": "records/native-owner-bound-runtime-continuation/guest.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_bytes": 24,
+      "stored_sha256": "54b8f7b0670b627de5bef123e55609f47fb8c5da5bd8612cc96d8ce4777b5d12",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/failure-block-budget-observation.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/failure-block-budget-observation.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/failure-block-budget-observation.bin",
+      "encoding": "gzip",
+      "original_bytes": 256,
+      "original_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "stored_bytes": 24,
+      "stored_sha256": "29b0aa174c73fe621f87d118018b5210165912ac98ae0c6a3a398220d8954370",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/failure-cpu0-budget-trace.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/failure-cpu0-budget-trace.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/failure-cpu0-budget-trace.bin",
+      "encoding": "gzip",
+      "original_bytes": 266240,
+      "original_sha256": "16d023caf923de9db42673b8b1f0715add1934b44bf302a5823991e3f51b0346",
+      "stored_bytes": 1016,
+      "stored_sha256": "7b678fc7db4fc41ad64f497073efb4b4cb0e6d5049eeb3f440cf018aed0bbff7",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/failure-irq-timing.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/failure-irq-timing.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/failure-irq-timing.bin",
+      "encoding": "gzip",
+      "original_bytes": 1536,
+      "original_sha256": "3bd84b663a6d91538316b8be6bb2bff3f0d99918b334a9ebdf06b1e3028fa70d",
+      "stored_bytes": 292,
+      "stored_sha256": "b2e7a1e08a5fa60748708bab95587e76f9ff1805ee5afb3a3f6e3151524e8e09",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/failure-startup-wait-trace.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/failure-startup-wait-trace.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/failure-startup-wait-trace.bin",
+      "encoding": "gzip",
+      "original_bytes": 424,
+      "original_sha256": "ff777d2ad4b4a8e1b6946d52685906569c818bb49630fa7165169efab4b18e38",
+      "stored_bytes": 121,
+      "stored_sha256": "97603852e347ea89e1f14ea1d12a044bf9b7a2cdd25590164153ca8a70892735",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/native-continuation.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/native-continuation.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/native-continuation.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/native-runtime-admission-diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/native-runtime-admission-diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/native-runtime-admission-diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_bytes": 24,
+      "stored_sha256": "54b8f7b0670b627de5bef123e55609f47fb8c5da5bd8612cc96d8ce4777b5d12",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/native-runtime-wait-diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/native-runtime-wait-diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/native-runtime-wait-diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 256,
+      "original_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "stored_bytes": 24,
+      "stored_sha256": "29b0aa174c73fe621f87d118018b5210165912ac98ae0c6a3a398220d8954370",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/native-runtime.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/native-runtime.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/native-runtime.bin",
+      "encoding": "gzip",
+      "original_bytes": 128,
+      "original_sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+      "stored_bytes": 24,
+      "stored_sha256": "c60cbd46ebf23f9b06c372748a631fc3750d6d46a181d733a7324cffa935b66c",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/qemu-stderr.log": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/qemu-stderr.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/qemu-stderr.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/qmp.jsonl": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/qmp.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/qmp.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 28422,
+      "original_sha256": "8c386140a6f639edcfde51372e513240107fe42ad51f120a77b9478e9599a525",
+      "stored_bytes": 2153,
+      "stored_sha256": "fa141bc680989ac9f648277c92c18842f924e80eb1e867559fefa39fcf50288a",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/report-latest.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/report-latest.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/report-latest.bin",
+      "encoding": "gzip",
+      "original_bytes": 96,
+      "original_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+      "stored_bytes": 24,
+      "stored_sha256": "5f5371253c1855f7ffe7b951d2ab84c5f6ea98576cd686c722d1b31062b717c3",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/report.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/report.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/report.bin",
+      "encoding": "gzip",
+      "original_bytes": 96,
+      "original_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+      "stored_bytes": 24,
+      "stored_sha256": "5f5371253c1855f7ffe7b951d2ab84c5f6ea98576cd686c722d1b31062b717c3",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/run.json": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/run.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/run.json",
+      "encoding": "gzip",
+      "original_bytes": 16239,
+      "original_sha256": "fd2fafabc80e16005456e16ba8158496226b21fad168dd7cceab441d233e2aaf",
+      "stored_bytes": 4947,
+      "stored_sha256": "0d6fd45f2a669f662aa13d3a1e90e893b8d0cac6a1aba68ca1b896e9ea546023",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/serial.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/serial.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/serial.bin",
+      "encoding": "gzip",
+      "original_bytes": 1082,
+      "original_sha256": "8c3574c50f5a8fe0d03ac4b6b09e0c492f30d1f4f0eb80a5e5408d2af3c67066",
+      "stored_bytes": 609,
+      "stored_sha256": "83e2d9def58df125b55192ab1b9edb65f1391a35ba2b88bd45fcc7492c2d0fb7",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/serial.txt": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/serial.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/serial.txt",
+      "encoding": "identity",
+      "original_bytes": 677,
+      "original_sha256": "0386d0f7f76fbc47e0aa924786d2ac6871c2704b3703096971a82ebdf0a9c671",
+      "stored_bytes": 677,
+      "stored_sha256": "0386d0f7f76fbc47e0aa924786d2ac6871c2704b3703096971a82ebdf0a9c671"
+    },
+    "native-owner-bound-runtime-continuation/guest/terminal-cpu-0.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/terminal-cpu-0.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/terminal-cpu-0.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/terminal-cpu-1.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/terminal-cpu-1.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/terminal-cpu-1.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/terminal-cpu-2.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/terminal-cpu-2.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/terminal-cpu-2.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/terminal-cpu-3.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/terminal-cpu-3.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/terminal-cpu-3.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/terminal-stop.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/terminal-stop.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/terminal-stop.bin",
+      "encoding": "gzip",
+      "original_bytes": 4096,
+      "original_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9",
+      "stored_bytes": 74,
+      "stored_sha256": "aff4f738b31b948ed6e0f832992ca652ae0ec5b7e3f3df5963731bbc2a1fde88",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/guest/unmap-diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-continuation/guest/unmap-diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/guest/unmap-diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 320,
+      "original_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "stored_bytes": 25,
+      "stored_sha256": "40ff7e26368e8abcf909c29c197ed26bf4c1b76124a4d887ca1cf866087fc3e4",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/prepare.jsonl": {
+      "path": "records/native-owner-bound-runtime-continuation/prepare.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/prepare.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 11510,
+      "original_sha256": "839ee4cb36644dd2891916f44b6023fdcbbd581f0132ee28db8cf8b31a3be651",
+      "stored_bytes": 3971,
+      "stored_sha256": "18314b077ddc4313e3328ea4718af1779999099d0a624a9f2180fa64930b459f",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/prepare.log": {
+      "path": "records/native-owner-bound-runtime-continuation/prepare.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/prepare.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/qemu-applied.patch": {
+      "path": "records/native-owner-bound-runtime-continuation/qemu-applied.patch.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/qemu-applied.patch",
+      "encoding": "gzip",
+      "original_bytes": 8312,
+      "original_sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb",
+      "stored_bytes": 2976,
+      "stored_sha256": "9a161f6ea48c815c5d4f63f0f974faa11fa701926b155acdac8e276b72eaf630",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/qemu-source.json": {
+      "path": "records/native-owner-bound-runtime-continuation/qemu-source.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6",
+      "stored_bytes": 1072,
+      "stored_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6"
+    },
+    "native-owner-bound-runtime-continuation/sign-lifecycle.jsonl": {
+      "path": "records/native-owner-bound-runtime-continuation/sign-lifecycle.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/sign-lifecycle.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 504,
+      "original_sha256": "2f0c7c7087b799dbb7453011faeab1e6d1fba9699550b14bef307da30f1857c7",
+      "stored_bytes": 387,
+      "stored_sha256": "6a55f8fd4ee48d7b801d6280c5eda7851c6580e8c34de5dc304c3fe9f96d6f2e",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/sign-lifecycle.log": {
+      "path": "records/native-owner-bound-runtime-continuation/sign-lifecycle.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/sign-lifecycle.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/signed-build.jsonl": {
+      "path": "records/native-owner-bound-runtime-continuation/signed-build.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/signed-build.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35353,
+      "original_sha256": "99aaa594920302ec94f87863e68c2fc6ca990c879a6b542d26b8930d850456c3",
+      "stored_bytes": 2819,
+      "stored_sha256": "8f54f981c7d1181b2802fecf74ed255f468248e9db1d80d78af61d9b39855930",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/signed-build.log": {
+      "path": "records/native-owner-bound-runtime-continuation/signed-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/signed-build.log",
+      "encoding": "gzip",
+      "original_bytes": 24899,
+      "original_sha256": "34469ead80a6d9dbc7d36fc971ac9a0b10df9510e8dd555bca90e3cfba156086",
+      "stored_bytes": 4366,
+      "stored_sha256": "1c5757dd722f8624f2374508420757d95fd9fcb0c546bdbd76539f0f1f2e85f3",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/source-inputs.json": {
+      "path": "records/native-owner-bound-runtime-continuation/source-inputs.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/source-inputs.json",
+      "encoding": "gzip",
+      "original_bytes": 401725,
+      "original_sha256": "217ca25930ff2dd522525c82eb4fd6da00b01b7fe88538df9fa491f4a54419ef",
+      "stored_bytes": 163034,
+      "stored_sha256": "50b746d465e0fcd814587085d8bd0e0c1514b893ecc0ca68eb0d2cd7706f43bc",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/summary.json": {
+      "path": "records/native-owner-bound-runtime-continuation/summary.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/summary.json",
+      "encoding": "gzip",
+      "original_bytes": 16171,
+      "original_sha256": "4b5e17a3f92c14c349a501d9c9341ba88f1f6175056497deca41f93d050a2464",
+      "stored_bytes": 3969,
+      "stored_sha256": "e70ec6c3a2521c6cf8769aca82b70516acbbe00278a86eba58ba0d9ae443b1eb",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/unsigned-build.jsonl": {
+      "path": "records/native-owner-bound-runtime-continuation/unsigned-build.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/unsigned-build.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35351,
+      "original_sha256": "a55eb493867eb9fc6bd640c753a4cde69d66997cbf857b10bc98d92fbdb97573",
+      "stored_bytes": 2806,
+      "stored_sha256": "5c9fbe865461613c2f98f3155c7d8398f123971a0163559b0264af2f0cdf9018",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-continuation/unsigned-build.log": {
+      "path": "records/native-owner-bound-runtime-continuation/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-continuation/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 26769,
+      "original_sha256": "972488fe0d3c595af953d34715f012bcdf3f352b03e308577c798ac29efa1cf3",
+      "stored_bytes": 4729,
+      "stored_sha256": "f13efaef21bea91d3ba11b84fc480be54c61c00f8eb376a0ad533c1862cad13e",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread.json": {
+      "path": "records/native-owner-bound-runtime-thread.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread.json",
+      "encoding": "identity",
+      "original_bytes": 1182,
+      "original_sha256": "61c49afaff3df66f912c29fea69340b80edd13fc6694d736f2154616b10cbbd9",
+      "stored_bytes": 1182,
+      "stored_sha256": "61c49afaff3df66f912c29fea69340b80edd13fc6694d736f2154616b10cbbd9"
+    },
+    "native-owner-bound-runtime-thread.log": {
+      "path": "records/native-owner-bound-runtime-thread.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread.log",
+      "encoding": "gzip",
+      "original_bytes": 16087,
+      "original_sha256": "810501cccbfec41d6302f5c794ca8e36c5bae89db4e46eca247ff46ffe440a70",
+      "stored_bytes": 3972,
+      "stored_sha256": "f846a0194f507abd5a75a9cd3d9c3038379ae142fd51cc5d6627c431a5348a8c",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/fixture/catalog/key-generation.txt": {
+      "path": "records/native-owner-bound-runtime-thread/fixture/catalog/key-generation.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/fixture/catalog/key-generation.txt",
+      "encoding": "identity",
+      "original_bytes": 2,
+      "original_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "stored_bytes": 2,
+      "stored_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "native-owner-bound-runtime-thread/fixture/lifecycle.json": {
+      "path": "records/native-owner-bound-runtime-thread/fixture/lifecycle.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 498,
+      "original_sha256": "8bbec9fbb0eb0d24d73bf31730566a846c13020fbc641782c74a2e0b62667724",
+      "stored_bytes": 498,
+      "stored_sha256": "8bbec9fbb0eb0d24d73bf31730566a846c13020fbc641782c74a2e0b62667724"
+    },
+    "native-owner-bound-runtime-thread/fixture/prepare.json": {
+      "path": "records/native-owner-bound-runtime-thread/fixture/prepare.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/fixture/prepare.json",
+      "encoding": "gzip",
+      "original_bytes": 11384,
+      "original_sha256": "331d87ff5171d1d38ecb7a62a0c4068a25d5cea2cfb6c428747803b1080b9eb4",
+      "stored_bytes": 3923,
+      "stored_sha256": "5e7405c1eaeca2a16b967c7eadaaf5f64ae635e1d7c566fa851bb442448210b6",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest.jsonl": {
+      "path": "records/native-owner-bound-runtime-thread/guest.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 17955,
+      "original_sha256": "779fb6e5e0246ac7d25f7b30ab57ab529ce67696460439be04650053f501ad9b",
+      "stored_bytes": 5342,
+      "stored_sha256": "fd428387d77d75a14b8c253def12d9817da81ad9cd115e762403d7c900895e07",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest.log": {
+      "path": "records/native-owner-bound-runtime-thread/guest.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_bytes": 24,
+      "stored_sha256": "54b8f7b0670b627de5bef123e55609f47fb8c5da5bd8612cc96d8ce4777b5d12",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/failure-block-budget-observation.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/failure-block-budget-observation.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/failure-block-budget-observation.bin",
+      "encoding": "gzip",
+      "original_bytes": 256,
+      "original_sha256": "2130fd4b5c873fb60e1ee984a00e6e1a89aa45abc9aa8b4a96ef65af5d9f6df1",
+      "stored_bytes": 106,
+      "stored_sha256": "8b83226caa8d037d684ab00ecb7319c8f7abd5d33870c6513bac68a24ef852a7",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/failure-cpu0-budget-trace.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/failure-cpu0-budget-trace.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/failure-cpu0-budget-trace.bin",
+      "encoding": "gzip",
+      "original_bytes": 266240,
+      "original_sha256": "baf8e2edc3de30191e59bdc6e97c8c08f5716931346f9b29b361bbcef603a18a",
+      "stored_bytes": 2378,
+      "stored_sha256": "4a0e23c2a1726e39d8d8dc697550670d56548eaa0eb0807a7ca4295c35a0928f",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/failure-irq-timing.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/failure-irq-timing.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/failure-irq-timing.bin",
+      "encoding": "gzip",
+      "original_bytes": 1536,
+      "original_sha256": "7ef54d7f8bd5f7a68de77ebd40e5f947c57acd054089a981e82fd0cfb628cc4b",
+      "stored_bytes": 302,
+      "stored_sha256": "d74d67f51a9ab765324162ea70be3d3b5ac4c638dca44580617c181db9027578",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/failure-startup-wait-trace.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/failure-startup-wait-trace.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/failure-startup-wait-trace.bin",
+      "encoding": "gzip",
+      "original_bytes": 424,
+      "original_sha256": "e15c3851446a4116664ddc548eeb44e7c7a6bdc8673efd21cc289a0d576a3b6d",
+      "stored_bytes": 122,
+      "stored_sha256": "97188ddc21fef5009170b199bd025066276f21c3319531250234746224d3506c",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/native-runtime-admission-diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/native-runtime-admission-diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/native-runtime-admission-diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_bytes": 24,
+      "stored_sha256": "54b8f7b0670b627de5bef123e55609f47fb8c5da5bd8612cc96d8ce4777b5d12",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/native-runtime-wait-diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/native-runtime-wait-diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/native-runtime-wait-diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 256,
+      "original_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "stored_bytes": 24,
+      "stored_sha256": "29b0aa174c73fe621f87d118018b5210165912ac98ae0c6a3a398220d8954370",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/native-runtime.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/native-runtime.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/native-runtime.bin",
+      "encoding": "gzip",
+      "original_bytes": 128,
+      "original_sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+      "stored_bytes": 24,
+      "stored_sha256": "c60cbd46ebf23f9b06c372748a631fc3750d6d46a181d733a7324cffa935b66c",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/qemu-stderr.log": {
+      "path": "records/native-owner-bound-runtime-thread/guest/qemu-stderr.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/qemu-stderr.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/qmp.jsonl": {
+      "path": "records/native-owner-bound-runtime-thread/guest/qmp.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/qmp.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 67845,
+      "original_sha256": "d639c875d8ce01af55e619b929043b03b7e91023c26983695528fc5b56d7b225",
+      "stored_bytes": 3377,
+      "stored_sha256": "f95d8e393296a3d456fc7a0d5bccac607b0bb75294d686fea803287e5bb5aacd",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/report-latest.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/report-latest.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/report-latest.bin",
+      "encoding": "gzip",
+      "original_bytes": 96,
+      "original_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+      "stored_bytes": 24,
+      "stored_sha256": "5f5371253c1855f7ffe7b951d2ab84c5f6ea98576cd686c722d1b31062b717c3",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/report.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/report.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/report.bin",
+      "encoding": "gzip",
+      "original_bytes": 96,
+      "original_sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+      "stored_bytes": 24,
+      "stored_sha256": "5f5371253c1855f7ffe7b951d2ab84c5f6ea98576cd686c722d1b31062b717c3",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/run.json": {
+      "path": "records/native-owner-bound-runtime-thread/guest/run.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/run.json",
+      "encoding": "gzip",
+      "original_bytes": 17955,
+      "original_sha256": "779fb6e5e0246ac7d25f7b30ab57ab529ce67696460439be04650053f501ad9b",
+      "stored_bytes": 5342,
+      "stored_sha256": "fd428387d77d75a14b8c253def12d9817da81ad9cd115e762403d7c900895e07",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/serial.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/serial.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/serial.bin",
+      "encoding": "gzip",
+      "original_bytes": 2220,
+      "original_sha256": "098b09da31da02fce3d81ff17a20b4124bba51443ed4b426a2a2c70fa3d39d1c",
+      "stored_bytes": 934,
+      "stored_sha256": "dfbf96f99c75af48183299fe79fc19ea0e691a614c3cebdb4b449234033c7bc8",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/serial.txt": {
+      "path": "records/native-owner-bound-runtime-thread/guest/serial.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/serial.txt",
+      "encoding": "identity",
+      "original_bytes": 1383,
+      "original_sha256": "2b883ffef312a3e5bdf2f4d6c1ad5c0faab119ce42e418e04ff14050b99024b5",
+      "stored_bytes": 1383,
+      "stored_sha256": "2b883ffef312a3e5bdf2f4d6c1ad5c0faab119ce42e418e04ff14050b99024b5"
+    },
+    "native-owner-bound-runtime-thread/guest/terminal-cpu-0.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/terminal-cpu-0.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/terminal-cpu-0.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/terminal-cpu-1.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/terminal-cpu-1.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/terminal-cpu-1.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/terminal-cpu-2.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/terminal-cpu-2.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/terminal-cpu-2.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/terminal-cpu-3.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/terminal-cpu-3.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/terminal-cpu-3.bin",
+      "encoding": "gzip",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 24,
+      "stored_sha256": "620681f99dcef26955eaabd5ed80b2a952eb3b5f2d5260f2aed11d4695dd9f1b",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/terminal-stop.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/terminal-stop.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/terminal-stop.bin",
+      "encoding": "gzip",
+      "original_bytes": 4096,
+      "original_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9",
+      "stored_bytes": 74,
+      "stored_sha256": "aff4f738b31b948ed6e0f832992ca652ae0ec5b7e3f3df5963731bbc2a1fde88",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/guest/unmap-diagnostic.bin": {
+      "path": "records/native-owner-bound-runtime-thread/guest/unmap-diagnostic.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/guest/unmap-diagnostic.bin",
+      "encoding": "gzip",
+      "original_bytes": 320,
+      "original_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "stored_bytes": 25,
+      "stored_sha256": "40ff7e26368e8abcf909c29c197ed26bf4c1b76124a4d887ca1cf866087fc3e4",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/prepare.jsonl": {
+      "path": "records/native-owner-bound-runtime-thread/prepare.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/prepare.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 11384,
+      "original_sha256": "331d87ff5171d1d38ecb7a62a0c4068a25d5cea2cfb6c428747803b1080b9eb4",
+      "stored_bytes": 3923,
+      "stored_sha256": "5e7405c1eaeca2a16b967c7eadaaf5f64ae635e1d7c566fa851bb442448210b6",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/prepare.log": {
+      "path": "records/native-owner-bound-runtime-thread/prepare.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/prepare.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/qemu-applied.patch": {
+      "path": "records/native-owner-bound-runtime-thread/qemu-applied.patch.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/qemu-applied.patch",
+      "encoding": "gzip",
+      "original_bytes": 8312,
+      "original_sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb",
+      "stored_bytes": 2976,
+      "stored_sha256": "9a161f6ea48c815c5d4f63f0f974faa11fa701926b155acdac8e276b72eaf630",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/qemu-source.json": {
+      "path": "records/native-owner-bound-runtime-thread/qemu-source.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6",
+      "stored_bytes": 1072,
+      "stored_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6"
+    },
+    "native-owner-bound-runtime-thread/sign-lifecycle.jsonl": {
+      "path": "records/native-owner-bound-runtime-thread/sign-lifecycle.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/sign-lifecycle.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 498,
+      "original_sha256": "8bbec9fbb0eb0d24d73bf31730566a846c13020fbc641782c74a2e0b62667724",
+      "stored_bytes": 383,
+      "stored_sha256": "1c438a05b65a2fcf2148aac5bfa933add463fcd1d3129567d086d699c1d6acb2",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/sign-lifecycle.log": {
+      "path": "records/native-owner-bound-runtime-thread/sign-lifecycle.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/sign-lifecycle.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/signed-build.jsonl": {
+      "path": "records/native-owner-bound-runtime-thread/signed-build.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/signed-build.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 34933,
+      "original_sha256": "50ea59318f97988aabb0842114979610d09fbef323d030e6dc3bb9b92d9695d1",
+      "stored_bytes": 2833,
+      "stored_sha256": "2dfee966c794affe56cfeb081ece2926b655311d0ae740f84b159646ec9c0f5c",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/signed-build.log": {
+      "path": "records/native-owner-bound-runtime-thread/signed-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/signed-build.log",
+      "encoding": "gzip",
+      "original_bytes": 24899,
+      "original_sha256": "07e653db1b5b6210b49725f3fb7e016eb2e56f6824d51f1b1476689fc0437e7f",
+      "stored_bytes": 4366,
+      "stored_sha256": "354d43118970ff2b1aeb24d30113d1316adaed77530e48ee03909098f957fdcf",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/source-inputs.json": {
+      "path": "records/native-owner-bound-runtime-thread/source-inputs.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/source-inputs.json",
+      "encoding": "gzip",
+      "original_bytes": 401725,
+      "original_sha256": "217ca25930ff2dd522525c82eb4fd6da00b01b7fe88538df9fa491f4a54419ef",
+      "stored_bytes": 163034,
+      "stored_sha256": "50b746d465e0fcd814587085d8bd0e0c1514b893ecc0ca68eb0d2cd7706f43bc",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/summary.json": {
+      "path": "records/native-owner-bound-runtime-thread/summary.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/summary.json",
+      "encoding": "gzip",
+      "original_bytes": 16087,
+      "original_sha256": "810501cccbfec41d6302f5c794ca8e36c5bae89db4e46eca247ff46ffe440a70",
+      "stored_bytes": 3972,
+      "stored_sha256": "f846a0194f507abd5a75a9cd3d9c3038379ae142fd51cc5d6627c431a5348a8c",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/unsigned-build.jsonl": {
+      "path": "records/native-owner-bound-runtime-thread/unsigned-build.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/unsigned-build.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 34931,
+      "original_sha256": "b1e5943b2ce0aeb4feddb14c75861674f7938852d7402818c3076107d87967c6",
+      "stored_bytes": 2810,
+      "stored_sha256": "0efc7ef687e6a2bbe1492b10b43b2e956ecdaf86513db161d588ee15a4be3ba8",
+      "gzip_mtime": 0
+    },
+    "native-owner-bound-runtime-thread/unsigned-build.log": {
+      "path": "records/native-owner-bound-runtime-thread/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-thread/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 26769,
+      "original_sha256": "49bc4817cce690000cbdd16e34245b45f0db81dbb895a1b12f4ccd95268b926d",
+      "stored_bytes": 4727,
+      "stored_sha256": "0d74a3f224aaa420073c885c46adfb4909610007c752896dbf922c538328363c",
+      "gzip_mtime": 0
+    },
+    "native-owner-plan.json": {
+      "path": "records/native-owner-plan.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-plan.json",
+      "encoding": "identity",
+      "original_bytes": 601,
+      "original_sha256": "7ef965424ca1aa1f177a5af10f349b852461ca2a22d65270e816698b8beb8cd8",
+      "stored_bytes": 601,
+      "stored_sha256": "7ef965424ca1aa1f177a5af10f349b852461ca2a22d65270e816698b8beb8cd8"
+    },
+    "native-owner-results.json": {
+      "path": "records/native-owner-results.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-results.json",
+      "encoding": "gzip",
+      "original_bytes": 4567,
+      "original_sha256": "b24e93555de3484a54fe91d669446d4aaf7321a0a65c57efac13917b07716f4f",
+      "stored_bytes": 920,
+      "stored_sha256": "00de1cf4090e9938237dab5b31979ce8a3c4003a8c8f6ab0d89929b92325b776",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-arena.json": {
+      "path": "records/native-owner-runtime-arena.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena.json",
+      "encoding": "identity",
+      "original_bytes": 1165,
+      "original_sha256": "d9e525a9117c54daa8d11d2201d915abc3f820a4ed8069e3d18902e32db99ebc",
+      "stored_bytes": 1165,
+      "stored_sha256": "d9e525a9117c54daa8d11d2201d915abc3f820a4ed8069e3d18902e32db99ebc"
+    },
+    "native-owner-runtime-arena.log": {
+      "path": "records/native-owner-runtime-arena.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena.log",
+      "encoding": "gzip",
+      "original_bytes": 4634,
+      "original_sha256": "257b4967f7e0389ef235b488eee442625b5b34cae6d98f197732eef9fb6dcbc4",
+      "stored_bytes": 1971,
+      "stored_sha256": "84c6af614b172ad7303e18112083bb7be802fd7b4fdbc65c412ac598e48f992f",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-arena/fixture/catalog/key-generation.txt": {
+      "path": "records/native-owner-runtime-arena/fixture/catalog/key-generation.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena/fixture/catalog/key-generation.txt",
+      "encoding": "identity",
+      "original_bytes": 2,
+      "original_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "stored_bytes": 2,
+      "stored_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "native-owner-runtime-arena/fixture/prepare.json": {
+      "path": "records/native-owner-runtime-arena/fixture/prepare.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena/fixture/prepare.json",
+      "encoding": "gzip",
+      "original_bytes": 11373,
+      "original_sha256": "99a07592fd3330e195899016e123d0414b6fd094d4a79ad2981383da211f0089",
+      "stored_bytes": 3931,
+      "stored_sha256": "5a930841a1c01bad4d3277abf8ed7f376813cd3a2ba5a8d838155a5fada7db5f",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-arena/prepare.jsonl": {
+      "path": "records/native-owner-runtime-arena/prepare.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena/prepare.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 11373,
+      "original_sha256": "99a07592fd3330e195899016e123d0414b6fd094d4a79ad2981383da211f0089",
+      "stored_bytes": 3931,
+      "stored_sha256": "5a930841a1c01bad4d3277abf8ed7f376813cd3a2ba5a8d838155a5fada7db5f",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-arena/prepare.log": {
+      "path": "records/native-owner-runtime-arena/prepare.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena/prepare.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-arena/qemu-applied.patch": {
+      "path": "records/native-owner-runtime-arena/qemu-applied.patch.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena/qemu-applied.patch",
+      "encoding": "gzip",
+      "original_bytes": 8312,
+      "original_sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb",
+      "stored_bytes": 2976,
+      "stored_sha256": "9a161f6ea48c815c5d4f63f0f974faa11fa701926b155acdac8e276b72eaf630",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-arena/qemu-source.json": {
+      "path": "records/native-owner-runtime-arena/qemu-source.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6",
+      "stored_bytes": 1072,
+      "stored_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6"
+    },
+    "native-owner-runtime-arena/source-inputs.json": {
+      "path": "records/native-owner-runtime-arena/source-inputs.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena/source-inputs.json",
+      "encoding": "gzip",
+      "original_bytes": 401725,
+      "original_sha256": "5f58271207c5671841915ee79082ed4b1a060d967385e6fa93bafb2637935ccf",
+      "stored_bytes": 163038,
+      "stored_sha256": "206dda59f70b5e810b029f6bce3778620fdb5d258c930c7ad0dba5d6c29a54dc",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-arena/summary.json": {
+      "path": "records/native-owner-runtime-arena/summary.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena/summary.json",
+      "encoding": "gzip",
+      "original_bytes": 4634,
+      "original_sha256": "257b4967f7e0389ef235b488eee442625b5b34cae6d98f197732eef9fb6dcbc4",
+      "stored_bytes": 1971,
+      "stored_sha256": "84c6af614b172ad7303e18112083bb7be802fd7b4fdbc65c412ac598e48f992f",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-arena/unsigned-build.jsonl": {
+      "path": "records/native-owner-runtime-arena/unsigned-build.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena/unsigned-build.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 23351,
+      "original_sha256": "cfe37c657287819f0bd99b4e142cf2323b0e98d13ca649b3781ec5c20589fa03",
+      "stored_bytes": 2146,
+      "stored_sha256": "4b096c93d8887d7f824bea1104ba89199fa28cab275f79baa2b01f142cb5e362",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-arena/unsigned-build.log": {
+      "path": "records/native-owner-runtime-arena/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-arena/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 3873,
+      "original_sha256": "1570f1da50995c363dcab0ab8aad513ffe5ab3c5084246df83a9c7452764e7e1",
+      "stored_bytes": 1334,
+      "stored_sha256": "d02e034fe87dd5a3e8d6f197e4f8ac3d096289babac37d4dc0752230354dd116",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-continuation.json": {
+      "path": "records/native-owner-runtime-continuation.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation.json",
+      "encoding": "identity",
+      "original_bytes": 1193,
+      "original_sha256": "966fad02414eb5023d78903df08eba08255c03e29e1dc5ef659afdfa206f0ff4",
+      "stored_bytes": 1193,
+      "stored_sha256": "966fad02414eb5023d78903df08eba08255c03e29e1dc5ef659afdfa206f0ff4"
+    },
+    "native-owner-runtime-continuation.log": {
+      "path": "records/native-owner-runtime-continuation.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation.log",
+      "encoding": "gzip",
+      "original_bytes": 4657,
+      "original_sha256": "3d1eb2af10d273439d980775ff06a073a3f5fd8a91d75236c02af21b9b4a6e4e",
+      "stored_bytes": 1972,
+      "stored_sha256": "41d878d4575d2e63b821ce54db054b3ab7bce45c9f45202b9e39832a95367fe3",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-continuation/fixture/catalog/key-generation.txt": {
+      "path": "records/native-owner-runtime-continuation/fixture/catalog/key-generation.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation/fixture/catalog/key-generation.txt",
+      "encoding": "identity",
+      "original_bytes": 2,
+      "original_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "stored_bytes": 2,
+      "stored_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "native-owner-runtime-continuation/fixture/prepare.json": {
+      "path": "records/native-owner-runtime-continuation/fixture/prepare.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation/fixture/prepare.json",
+      "encoding": "gzip",
+      "original_bytes": 11498,
+      "original_sha256": "b7d2fa1f6cd20a28f7d4541195f5cc412e209171b8b915de8a65d50229592045",
+      "stored_bytes": 3965,
+      "stored_sha256": "ecca38310ad3cc2bffb0df795053aa4b71d627357fb4d1d94a7992f194c1b67c",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-continuation/prepare.jsonl": {
+      "path": "records/native-owner-runtime-continuation/prepare.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation/prepare.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 11498,
+      "original_sha256": "b7d2fa1f6cd20a28f7d4541195f5cc412e209171b8b915de8a65d50229592045",
+      "stored_bytes": 3965,
+      "stored_sha256": "ecca38310ad3cc2bffb0df795053aa4b71d627357fb4d1d94a7992f194c1b67c",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-continuation/prepare.log": {
+      "path": "records/native-owner-runtime-continuation/prepare.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation/prepare.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-continuation/qemu-applied.patch": {
+      "path": "records/native-owner-runtime-continuation/qemu-applied.patch.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation/qemu-applied.patch",
+      "encoding": "gzip",
+      "original_bytes": 8312,
+      "original_sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb",
+      "stored_bytes": 2976,
+      "stored_sha256": "9a161f6ea48c815c5d4f63f0f974faa11fa701926b155acdac8e276b72eaf630",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-continuation/qemu-source.json": {
+      "path": "records/native-owner-runtime-continuation/qemu-source.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6",
+      "stored_bytes": 1072,
+      "stored_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6"
+    },
+    "native-owner-runtime-continuation/source-inputs.json": {
+      "path": "records/native-owner-runtime-continuation/source-inputs.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation/source-inputs.json",
+      "encoding": "gzip",
+      "original_bytes": 401725,
+      "original_sha256": "5f58271207c5671841915ee79082ed4b1a060d967385e6fa93bafb2637935ccf",
+      "stored_bytes": 163038,
+      "stored_sha256": "206dda59f70b5e810b029f6bce3778620fdb5d258c930c7ad0dba5d6c29a54dc",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-continuation/summary.json": {
+      "path": "records/native-owner-runtime-continuation/summary.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation/summary.json",
+      "encoding": "gzip",
+      "original_bytes": 4657,
+      "original_sha256": "3d1eb2af10d273439d980775ff06a073a3f5fd8a91d75236c02af21b9b4a6e4e",
+      "stored_bytes": 1972,
+      "stored_sha256": "41d878d4575d2e63b821ce54db054b3ab7bce45c9f45202b9e39832a95367fe3",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-continuation/unsigned-build.jsonl": {
+      "path": "records/native-owner-runtime-continuation/unsigned-build.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation/unsigned-build.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 23538,
+      "original_sha256": "d4adc54a68be2bf76427aed1b27d56b6f05155bcedc07ba763430fafa6f3d61b",
+      "stored_bytes": 2110,
+      "stored_sha256": "a38e560fb0e43cfabc8ce3098d15d9f778550a04e0e0b933bcaf615f3c168ba5",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-continuation/unsigned-build.log": {
+      "path": "records/native-owner-runtime-continuation/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-continuation/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 3879,
+      "original_sha256": "65d6b6f65a133b7c8be202b86f199cfab3741d92581d4acd29df3e526282d493",
+      "stored_bytes": 1335,
+      "stored_sha256": "fc6a4add0bdaac0d756e3a57aeb07ef955476cbc0c58759396a0d0ff844c40bd",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-thread.json": {
+      "path": "records/native-owner-runtime-thread.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread.json",
+      "encoding": "identity",
+      "original_bytes": 1169,
+      "original_sha256": "7dd5bde5b3a3da1563820f93efa88daf0eec053b9654cdf8494a16d965a9ebf6",
+      "stored_bytes": 1169,
+      "stored_sha256": "7dd5bde5b3a3da1563820f93efa88daf0eec053b9654cdf8494a16d965a9ebf6"
+    },
+    "native-owner-runtime-thread.log": {
+      "path": "records/native-owner-runtime-thread.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread.log",
+      "encoding": "gzip",
+      "original_bytes": 4639,
+      "original_sha256": "905e8690f985f57e6b3942535831de6f7abbdc5a367de7e0fbf9c7cb9220367d",
+      "stored_bytes": 1967,
+      "stored_sha256": "baec2504a4540fe1174306d2a864364d4a8acac1e2485ecfe8671089a8515447",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-thread/fixture/catalog/key-generation.txt": {
+      "path": "records/native-owner-runtime-thread/fixture/catalog/key-generation.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread/fixture/catalog/key-generation.txt",
+      "encoding": "identity",
+      "original_bytes": 2,
+      "original_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "stored_bytes": 2,
+      "stored_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "native-owner-runtime-thread/fixture/prepare.json": {
+      "path": "records/native-owner-runtime-thread/fixture/prepare.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread/fixture/prepare.json",
+      "encoding": "gzip",
+      "original_bytes": 11372,
+      "original_sha256": "e4e95bc5f3179fddcc47d87be36fc8e06bcb97d61f4bab5ddbe86a88f51352b0",
+      "stored_bytes": 3914,
+      "stored_sha256": "0b1646e978b3caed7867391a65deba9a3e3835cefa0c2ac006698f4ebb7989b3",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-thread/prepare.jsonl": {
+      "path": "records/native-owner-runtime-thread/prepare.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread/prepare.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 11372,
+      "original_sha256": "e4e95bc5f3179fddcc47d87be36fc8e06bcb97d61f4bab5ddbe86a88f51352b0",
+      "stored_bytes": 3914,
+      "stored_sha256": "0b1646e978b3caed7867391a65deba9a3e3835cefa0c2ac006698f4ebb7989b3",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-thread/prepare.log": {
+      "path": "records/native-owner-runtime-thread/prepare.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread/prepare.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-thread/qemu-applied.patch": {
+      "path": "records/native-owner-runtime-thread/qemu-applied.patch.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread/qemu-applied.patch",
+      "encoding": "gzip",
+      "original_bytes": 8312,
+      "original_sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb",
+      "stored_bytes": 2976,
+      "stored_sha256": "9a161f6ea48c815c5d4f63f0f974faa11fa701926b155acdac8e276b72eaf630",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-thread/qemu-source.json": {
+      "path": "records/native-owner-runtime-thread/qemu-source.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6",
+      "stored_bytes": 1072,
+      "stored_sha256": "f768398525c628533982631a26e6910e7fee608e23e35f1512b53c4a49be0bd6"
+    },
+    "native-owner-runtime-thread/source-inputs.json": {
+      "path": "records/native-owner-runtime-thread/source-inputs.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread/source-inputs.json",
+      "encoding": "gzip",
+      "original_bytes": 401725,
+      "original_sha256": "5f58271207c5671841915ee79082ed4b1a060d967385e6fa93bafb2637935ccf",
+      "stored_bytes": 163038,
+      "stored_sha256": "206dda59f70b5e810b029f6bce3778620fdb5d258c930c7ad0dba5d6c29a54dc",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-thread/summary.json": {
+      "path": "records/native-owner-runtime-thread/summary.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread/summary.json",
+      "encoding": "gzip",
+      "original_bytes": 4639,
+      "original_sha256": "905e8690f985f57e6b3942535831de6f7abbdc5a367de7e0fbf9c7cb9220367d",
+      "stored_bytes": 1967,
+      "stored_sha256": "baec2504a4540fe1174306d2a864364d4a8acac1e2485ecfe8671089a8515447",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-thread/unsigned-build.jsonl": {
+      "path": "records/native-owner-runtime-thread/unsigned-build.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread/unsigned-build.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 23256,
+      "original_sha256": "0968b36e1ce1c2f913048fa470f4bf5c4db77f3968f9ba924d7a11e373544153",
+      "stored_bytes": 2106,
+      "stored_sha256": "5e26f2874486b77de125ffe0026ad41aba365de2c57f891dc4390de1552fdc9b",
+      "gzip_mtime": 0
+    },
+    "native-owner-runtime-thread/unsigned-build.log": {
+      "path": "records/native-owner-runtime-thread/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/native-owner-runtime-thread/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 3873,
+      "original_sha256": "ee30e03f576afc6c51d1b4bf5bff932a78307e702707d0bb7daf0bd0ba8a82de",
+      "stored_bytes": 1332,
+      "stored_sha256": "51223cab7bb1d0ae26a9eb9039ae61036880c3fa9a7d4e6f80c85fd66e2667df",
+      "gzip_mtime": 0
+    },
+    "run.py": {
+      "path": "records/run.py",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/run.py",
+      "encoding": "identity",
+      "original_bytes": 1289,
+      "original_sha256": "3b869f90e65cf7e4c8958888d7921d5a7f4cc3b3896201b904478bba7d53fed6",
+      "stored_bytes": 1289,
+      "stored_sha256": "3b869f90e65cf7e4c8958888d7921d5a7f4cc3b3896201b904478bba7d53fed6"
+    },
+    "run_native_slice.py": {
+      "path": "records/run_native_slice.py",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/run_native_slice.py",
+      "encoding": "identity",
+      "original_bytes": 2636,
+      "original_sha256": "46281b88842396ac38144ca7e3c8e4840091ffa1fffe51d0ff367c248e0a6957",
+      "stored_bytes": 2636,
+      "stored_sha256": "46281b88842396ac38144ca7e3c8e4840091ffa1fffe51d0ff367c248e0a6957"
+    },
+    "run_native_slice_bound.py": {
+      "path": "records/run_native_slice_bound.py",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/run_native_slice_bound.py",
+      "encoding": "identity",
+      "original_bytes": 2654,
+      "original_sha256": "3bf171a743fe5d117c544b3a2ceaf35c4f138f4852edc18fe30573ec18981b1f",
+      "stored_bytes": 2654,
+      "stored_sha256": "3bf171a743fe5d117c544b3a2ceaf35c4f138f4852edc18fe30573ec18981b1f"
+    },
+    "source-equivalence-final.json": {
+      "path": "records/source-equivalence-final.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/source-equivalence-final.json",
+      "encoding": "identity",
+      "original_bytes": 651,
+      "original_sha256": "a654e3512ec413e0def90261c80b9b9d1025bb8899ebb3d2960bf9d624b9e620",
+      "stored_bytes": 651,
+      "stored_sha256": "a654e3512ec413e0def90261c80b9b9d1025bb8899ebb3d2960bf9d624b9e620"
+    },
+    "workspace-host-final.json": {
+      "path": "records/workspace-host-final.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/workspace-host-final.json",
+      "encoding": "identity",
+      "original_bytes": 390,
+      "original_sha256": "e552c8c2bfbc5cbe675b8812a4db538a162b9bd39fdccc6cf15e946deecb3142",
+      "stored_bytes": 390,
+      "stored_sha256": "e552c8c2bfbc5cbe675b8812a4db538a162b9bd39fdccc6cf15e946deecb3142"
+    },
+    "workspace-host-final.log": {
+      "path": "records/workspace-host-final.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/workspace-host-final.log",
+      "encoding": "gzip",
+      "original_bytes": 498133,
+      "original_sha256": "34bff8c4245e9bccc5178558aa9f783c91cfe3797ef2e26530af95679db4b8a8",
+      "stored_bytes": 92274,
+      "stored_sha256": "0c8351f603bab4f86614d7ee039bc5cd0429778f0caf400bb5f15503888d3d74",
+      "gzip_mtime": 0
+    },
+    "x86-final-official.json": {
+      "path": "records/x86-final-official.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-final-official.json",
+      "encoding": "identity",
+      "original_bytes": 2174,
+      "original_sha256": "ce6e0fdf6829c23357e396e8433f41f20545277dff0fa1e7a1cd322ddbd25a27",
+      "stored_bytes": 2174,
+      "stored_sha256": "ce6e0fdf6829c23357e396e8433f41f20545277dff0fa1e7a1cd322ddbd25a27"
+    },
+    "x86-final-official.log": {
+      "path": "records/x86-final-official.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-final-official.log",
+      "encoding": "gzip",
+      "original_bytes": 48697,
+      "original_sha256": "453cff240d51efa4deadc8ab2f6412ced49a8b28f5a150b31c53446cf0b7073f",
+      "stored_bytes": 6051,
+      "stored_sha256": "3c363ea7e426525d67720992db99adf5d953d2bbba538072fc1ba485d9f01608",
+      "gzip_mtime": 0
+    },
+    "x86-final-official-diagnosis.json": {
+      "path": "records/x86-final-official-diagnosis.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-final-official-diagnosis.json",
+      "encoding": "identity",
+      "original_bytes": 2545,
+      "original_sha256": "c84318b8496ab0a8145bcd445c5572f41c0e2a9845580aedf1e1a2914ffc5172",
+      "stored_bytes": 2545,
+      "stored_sha256": "c84318b8496ab0a8145bcd445c5572f41c0e2a9845580aedf1e1a2914ffc5172"
+    },
+    "x86-final-official-driver.d": {
+      "path": "records/x86-final-official-driver.d",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-final-official-driver.d",
+      "encoding": "identity",
+      "original_bytes": 2765,
+      "original_sha256": "c6ab20d678e1afa0a85d77072f2faf4427b83ef0a8a46164708893b040737a3b",
+      "stored_bytes": 2765,
+      "stored_sha256": "c6ab20d678e1afa0a85d77072f2faf4427b83ef0a8a46164708893b040737a3b"
+    },
+    "x86-final-official-artifacts/build.log": {
+      "path": "records/x86-final-official-artifacts/build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-final-official-artifacts/build.log",
+      "encoding": "gzip",
+      "original_bytes": 45581,
+      "original_sha256": "33dc76e8ffaf00cd1e1ef0c073c2389042b4b3ccecb1c6a2d8d4e396e79b365d",
+      "stored_bytes": 5010,
+      "stored_sha256": "aca24ed4770405cde60d6d4ba6323a5f298fc6b9018fcae332a156cc0c08f42e",
+      "gzip_mtime": 0
+    },
+    "inline-driver-host.json": {
+      "path": "records/inline-driver-host.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/inline-driver-host.json",
+      "encoding": "identity",
+      "original_bytes": 365,
+      "original_sha256": "45509db5f5157493b216330ea50dada63e6ada94ce5fbebc0a35e4ab883d279f",
+      "stored_bytes": 365,
+      "stored_sha256": "45509db5f5157493b216330ea50dada63e6ada94ce5fbebc0a35e4ab883d279f"
+    },
+    "inline-driver-host.log": {
+      "path": "records/inline-driver-host.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/inline-driver-host.log",
+      "encoding": "gzip",
+      "original_bytes": 18300,
+      "original_sha256": "cea25453c8faa2e0f087a90065c6c7d81061c669e93127a3ce4be478bf51b906",
+      "stored_bytes": 5034,
+      "stored_sha256": "ef2aa4150d1bc63897d36187d6476947017bfd6dc81d7ac01a12a8f47310f97b",
+      "gzip_mtime": 0
+    },
+    "final-inline-format.json": {
+      "path": "records/final-inline-format.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/final-inline-format.json",
+      "encoding": "identity",
+      "original_bytes": 276,
+      "original_sha256": "b92af21ea0a72ca05390acb9ca1d7d7921b231d92d33d9c091957b41f134d111",
+      "stored_bytes": 276,
+      "stored_sha256": "b92af21ea0a72ca05390acb9ca1d7d7921b231d92d33d9c091957b41f134d111"
+    },
+    "final-inline-format.log": {
+      "path": "records/final-inline-format.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/final-inline-format.log",
+      "encoding": "gzip",
+      "original_bytes": 476,
+      "original_sha256": "0a659f1dca6bb10241ac67f98db40d237c9f1f6f691d72cbb51caf4b34ac56d1",
+      "stored_bytes": 280,
+      "stored_sha256": "6067e666134aa1fbc1d9682d2ab2ac7cde1a5c446c1739acbeaaf28dac64c6e9",
+      "gzip_mtime": 0
+    },
+    "inline-cdcf-gate.json": {
+      "path": "records/inline-cdcf-gate.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/inline-cdcf-gate.json",
+      "encoding": "identity",
+      "original_bytes": 291,
+      "original_sha256": "a6dd11908e78abf3fbbe446b74b75bab5e4e685bb0bbbed865ba0c3fd51cb645",
+      "stored_bytes": 291,
+      "stored_sha256": "a6dd11908e78abf3fbbe446b74b75bab5e4e685bb0bbbed865ba0c3fd51cb645"
+    },
+    "inline-cdcf-gate.log": {
+      "path": "records/inline-cdcf-gate.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/inline-cdcf-gate.log",
+      "encoding": "gzip",
+      "original_bytes": 3504,
+      "original_sha256": "97b538ef91630ae23f1ccb7b18a929d877733738bcf914e649a0407601261ed8",
+      "stored_bytes": 902,
+      "stored_sha256": "60f2808aef963b5cbee21b9f2c45a2a63ce0007d09de8614a9e3dcefb7ca68ff",
+      "gzip_mtime": 0
+    },
+    "inline-cdcf-gate-final.json": {
+      "path": "records/inline-cdcf-gate-final.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/inline-cdcf-gate-final.json",
+      "encoding": "identity",
+      "original_bytes": 291,
+      "original_sha256": "c428bec3d0ea0224e1eaaaf63c08120c1fc041489bc948aa4a8a39396187dda0",
+      "stored_bytes": 291,
+      "stored_sha256": "c428bec3d0ea0224e1eaaaf63c08120c1fc041489bc948aa4a8a39396187dda0"
+    },
+    "inline-cdcf-gate-final.log": {
+      "path": "records/inline-cdcf-gate-final.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/inline-cdcf-gate-final.log",
+      "encoding": "gzip",
+      "original_bytes": 2469,
+      "original_sha256": "5190ef9d2159fd72c073170f69d93db3ed4b576bc5c7e9778293c8605e9cb046",
+      "stored_bytes": 609,
+      "stored_sha256": "d290d4ed923fc48294822e891dec049631f80763fae12d909e26875c7c1da0a5",
+      "gzip_mtime": 0
+    },
+    "x86-final-official-r2.json": {
+      "path": "records/x86-final-official-r2.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-final-official-r2.json",
+      "encoding": "gzip",
+      "original_bytes": 4133,
+      "original_sha256": "fee23a19667cbed26bffd221feaf7b6e9d7509d09237614007f34105f514666c",
+      "stored_bytes": 1521,
+      "stored_sha256": "6cf2868a0f10a42f368492642bf451e8e597b88c032e40ad50c76bce2523abcb",
+      "gzip_mtime": 0
+    },
+    "x86-final-official-r2.log": {
+      "path": "records/x86-final-official-r2.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-final-official-r2.log",
+      "encoding": "gzip",
+      "original_bytes": 47525,
+      "original_sha256": "133023c292bbd585894c21ce80c944a2a49d9175f76f0565925e591e199d4d65",
+      "stored_bytes": 5712,
+      "stored_sha256": "7fafc13bb308d4d0aac8c8f5589679bfe0656d293beafc2b6c88885544f620f3",
+      "gzip_mtime": 0
+    },
+    "source-equivalence-delivery.json": {
+      "path": "records/source-equivalence-delivery.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/source-equivalence-delivery.json",
+      "encoding": "identity",
+      "original_bytes": 917,
+      "original_sha256": "cdcb4cfb11e52069bdd44c6b386883fa453517c60861141d0fab22cf040e1e00",
+      "stored_bytes": 917,
+      "stored_sha256": "cdcb4cfb11e52069bdd44c6b386883fa453517c60861141d0fab22cf040e1e00"
+    },
+    "x86-final-official-r2-artifacts/build.log": {
+      "path": "records/x86-final-official-r2-artifacts/build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-final-official-r2-artifacts/build.log",
+      "encoding": "gzip",
+      "original_bytes": 45581,
+      "original_sha256": "d4c12d186f52dc356b5fe56f64761dcafd4c657d5d3252d009b990609ce21e11",
+      "stored_bytes": 5007,
+      "stored_sha256": "2bb936f0d02eb7bb448acd23c2794addf4cce34fda4c7b607784fa3b419c0051",
+      "gzip_mtime": 0
+    },
+    "x86-final-official-r2-artifacts/build-manifest.json": {
+      "path": "records/x86-final-official-r2-artifacts/build-manifest.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-final-official-r2-artifacts/build-manifest.json",
+      "encoding": "gzip",
+      "original_bytes": 250351,
+      "original_sha256": "4a29c6daf82eed99dee45ea84f4a3a33dea100e0d3ba65d3a1626ec531946487",
+      "stored_bytes": 93732,
+      "stored_sha256": "d4210654edd4c8732f1c446eacb6c1adb97ce96b472ee14383173907ef86e6c5",
+      "gzip_mtime": 0
+    },
+    "workspace-host-delivery.json": {
+      "path": "records/workspace-host-delivery.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/workspace-host-delivery.json",
+      "encoding": "identity",
+      "original_bytes": 390,
+      "original_sha256": "10af2451c4f7b71775acd61ebddeb4004be0243988930807a14316700969e68b",
+      "stored_bytes": 390,
+      "stored_sha256": "10af2451c4f7b71775acd61ebddeb4004be0243988930807a14316700969e68b"
+    },
+    "workspace-host-delivery.log": {
+      "path": "records/workspace-host-delivery.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/workspace-host-delivery.log",
+      "encoding": "gzip",
+      "original_bytes": 498133,
+      "original_sha256": "a401ab9bdaea88244088ddc9bfe7b308ff4e84a75a729e8aadcf3d0864c328f8",
+      "stored_bytes": 92271,
+      "stored_sha256": "f91288ef655d422c47fb7813efe7286d8525d1852ab3addf657c6bada0f00864",
+      "gzip_mtime": 0
+    },
+    "delivery-format.json": {
+      "path": "records/delivery-format.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/delivery-format.json",
+      "encoding": "identity",
+      "original_bytes": 276,
+      "original_sha256": "3de7cbe8f659005b7bd9917439d547b2d172d662f4bd66f5fc1f5966f3a35d18",
+      "stored_bytes": 276,
+      "stored_sha256": "3de7cbe8f659005b7bd9917439d547b2d172d662f4bd66f5fc1f5966f3a35d18"
+    },
+    "delivery-format.log": {
+      "path": "records/delivery-format.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/delivery-format.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    }
+  },
+  "excluded_artifacts": [
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/seed.raw",
+      "bytes": 536870912,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/linux-process.elf",
+      "bytes": 21632,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-thread/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/seed.raw",
+      "bytes": 536870912,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/linux-process.elf",
+      "bytes": 17160,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-continuation/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/seed.raw",
+      "bytes": 536870912,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 256,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/linux-process.elf",
+      "bytes": 12960,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-runtime-arena/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/kernel.elf",
+      "bytes": 2784016,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/lifecycle-message.bin",
+      "bytes": 593,
+      "reason": "excluded generated signing-message binary",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/guest/disposable.raw",
+      "bytes": 536870912,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/seed.raw",
+      "bytes": 536870912,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/linux-process.elf",
+      "bytes": 21632,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-thread/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/kernel.elf",
+      "bytes": 2779920,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/lifecycle-message.bin",
+      "bytes": 593,
+      "reason": "excluded generated signing-message binary",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/guest/disposable.raw",
+      "bytes": 536870912,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/seed.raw",
+      "bytes": 536870912,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/linux-process.elf",
+      "bytes": 17160,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-continuation/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/kernel.elf",
+      "bytes": 2911584,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/lifecycle-message.bin",
+      "bytes": 593,
+      "reason": "excluded generated signing-message binary",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/guest/disposable.raw",
+      "bytes": 536870912,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/seed.raw",
+      "bytes": 536870912,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 256,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/linux-process.elf",
+      "bytes": 12960,
+      "reason": "excluded compiled image, disk, object, target or key",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "native-owner-bound-runtime-arena/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "reason": "excluded generated fixture binary or signature",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "x86-final-official-artifacts/boot.bin",
+      "bytes": 2678784,
+      "reason": "excluded x86 boot image or ELF; original manifest retains its hash",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "x86-final-official-artifacts/kernel.elf",
+      "bytes": 11584464,
+      "reason": "excluded x86 boot image or ELF; original manifest retains its hash",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "x86-final-official-r2-artifacts/boot.bin",
+      "bytes": 2678784,
+      "reason": "excluded x86 boot image or ELF; original manifest retains its hash",
+      "bytes_archived": false
+    },
+    {
+      "original_relative_path": "x86-final-official-r2-artifacts/kernel.elf",
+      "bytes": 11584464,
+      "reason": "excluded x86 boot image or ELF; original manifest retains its hash",
+      "bytes_archived": false
+    }
+  ],
+  "storage": {
+    "original_artifacts": 221,
+    "original_bytes": 7306734,
+    "stored_record_bytes": 1791519,
+    "compression": "gzip level 9, mtime=0; identity for small metadata/text",
+    "binaries_omitted": [
+      "ELF images",
+      "disk images",
+      "compiler objects/targets",
+      "generated fixture binaries/signatures",
+      "private keys"
+    ],
+    "captured_guest_diagnostic_snapshots_included": true
+  },
+  "checks": {
+    "workspace_host_final": {
+      "status": "PASS",
+      "metadata": "workspace-host-final.json",
+      "log": "workspace-host-final.log",
+      "source_head": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+      "counts": {
+        "rust_test_summaries": 266,
+        "passed": 3499,
+        "failed": 0,
+        "ignored": 1,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      "count_scope": "one Cargo workspace invocation; not distinct formal requirement cases"
+    },
+    "final_focused_host": {
+      "status": "PASS",
+      "metadata": "final-focused-host.json",
+      "log": "final-focused-host.log",
+      "source_head": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+      "python_wrapper_tests": 37,
+      "embedded_expected_failed_rust_tests": 7,
+      "count_scope": "37 Python entry points; historical/negative Rust controls inside the successful wrappers are not current regression failures or additive cases"
+    },
+    "ci_harness_red": {
+      "status": "FAIL_HISTORICAL_HARNESS_ERRORS",
+      "metadata": "ci-harness-red.json",
+      "log": "ci-harness-red.log",
+      "source_head": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+      "python_errors": 2,
+      "expected_negative_control": false,
+      "errors": [
+        "host_owner_module import no longer matches helper API",
+        "dispatch source extraction substring no longer matches active source"
+      ]
+    },
+    "ci_harness_green": {
+      "status": "PASS",
+      "metadata": "ci-harness-green.json",
+      "log": "ci-harness-green.log",
+      "recorded_head": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+      "source_binding": "precommit working tree; do not retarget this log to a later commit",
+      "python_wrapper_tests": 5,
+      "embedded_expected_failed_rust_tests": 7,
+      "later_committed_reexecution": "final-focused-host.json"
+    },
+    "format": {
+      "status": "PASS",
+      "metadata": "final-format.json",
+      "log": "final-format.log",
+      "recorded_head": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+      "source_binding": "precommit working tree at recorded HEAD; not a final-head formatting rerun"
+    },
+    "cdcf_source_gate": {
+      "status": "PASS",
+      "metadata": "cdcf-source-gate.json",
+      "log": "cdcf-source-gate.log",
+      "recorded_head": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+      "python_tests": 13,
+      "source_binding": "single policy digest refresh in working tree; captured by cdcf-reviewed-input-refresh.json and subsequent ee79 commit"
+    },
+    "wp08_device": {
+      "status": "PASS_WITH_EXPECTED_OLD_LOOP_NEGATIVE_CONTROLS",
+      "default": {
+        "metadata": "device/default.json",
+        "log": "device/default.log",
+        "counts": {
+          "rust_test_summaries": 4,
+          "passed": 192,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered_out": 0
+        }
+      },
+      "features": {
+        "metadata": "device/features.json",
+        "log": "device/features.log",
+        "counts": {
+          "rust_test_summaries": 4,
+          "passed": 197,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered_out": 0
+        }
+      },
+      "focused": {
+        "metadata": "device/focused.json",
+        "log": "device/focused.log",
+        "counts": {
+          "rust_test_summaries": 1,
+          "passed": 8,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered_out": 176
+        },
+        "source_hash_scope": "5 recorded files; lib.rs absent from this focused metadata; full six-file binding belongs to default/features and patch-identity"
+      },
+      "negative_control": "device/negative-control.json",
+      "negative_control_cases": [
+        "red-stalled",
+        "red-deadline",
+        "red-rollback"
+      ],
+      "patch": "device/wp08-cold-reset.patch",
+      "patch_identity": "device/patch-identity.json",
+      "source_binding": "isolated uncommitted patch on 03813360; the six recorded final file hashes match the captured 8267 and ee79 product source manifests",
+      "count_scope": "8 focused cases overlap the 192 default/197 feature configurations; no summation into unique or formal cases"
+    },
+    "x86_first_final_attempt": {
+      "status": "FAIL_CDCF_EXACT_SOURCE_CLOSURE",
+      "metadata": "x86-final-official.json",
+      "log": "x86-final-official.log",
+      "diagnosis": "x86-final-official-diagnosis.json",
+      "dep_info": "x86-final-official-driver.d",
+      "compiler_log": "x86-final-official-artifacts/build.log",
+      "source_head": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+      "cargo_build_succeeded": true,
+      "official_receipt_accepted": false,
+      "manifest_created": false,
+      "artifact_validation_run": false,
+      "guest_execution": false,
+      "note": "real source-layout/closure rejection after compilation; not an environment or cache failure and not BUILT_NOT_RUN acceptance"
+    },
+    "inline_driver_host": {
+      "status": "PASS",
+      "metadata": "inline-driver-host.json",
+      "log": "inline-driver-host.log",
+      "rust_passed": 197,
+      "recorded_head": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+      "source_binding": "uncommitted inline test layout before final formatting; not a rerun on committed ee79 or ffb"
+    },
+    "inline_format_first_attempt": {
+      "status": "FAIL_FORMAT_DIFF",
+      "metadata": "final-inline-format.json",
+      "log": "final-inline-format.log",
+      "recorded_head": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+      "source_binding": "uncommitted inline test layout; actual formatting diff, not a product test or environment failure"
+    },
+    "inline_cdcf_first_attempt": {
+      "status": "FAIL_MISSING_INDEXED_SOURCE",
+      "metadata": "inline-cdcf-gate.json",
+      "log": "inline-cdcf-gate.log",
+      "recorded_head": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+      "python_tests": 13,
+      "python_errors": 1,
+      "source_binding": "working tree had deleted external test file while Git index still listed it; source inventory precondition failed"
+    },
+    "inline_cdcf_final": {
+      "status": "PASS",
+      "metadata": "inline-cdcf-gate-final.json",
+      "log": "inline-cdcf-gate-final.log",
+      "source_head": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
+      "python_tests": 13
+    },
+    "x86_final_r2": {
+      "status": "BUILT_NOT_RUN",
+      "metadata": "x86-final-official-r2.json",
+      "log": "x86-final-official-r2.log",
+      "compiler_log": "x86-final-official-r2-artifacts/build.log",
+      "manifest": "x86-final-official-r2-artifacts/build-manifest.json",
+      "source_head": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
+      "official_build_returncode": 0,
+      "official_validation_returncode": 0,
+      "guest_execution": false,
+      "full_os_verified": false,
+      "cosmic_session_verified": false,
+      "note": "official build and validate_build passed; ELF and boot image bytes are intentionally omitted from this evidence package"
+    },
+    "workspace_host_delivery": {
+      "status": "PASS",
+      "metadata": "workspace-host-delivery.json",
+      "log": "workspace-host-delivery.log",
+      "source_head": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
+      "counts": {
+        "rust_test_summaries": 266,
+        "passed": 3499,
+        "failed": 0,
+        "ignored": 1,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      "count_scope": "one Cargo workspace invocation on the delivery commit; not additive with the earlier 8267 invocation or formal requirement cases"
+    },
+    "delivery_format": {
+      "status": "PASS",
+      "metadata": "delivery-format.json",
+      "log": "delivery-format.log",
+      "source_head": "ffb030ca727fecacfc56f2757f8d65745ebffe07"
+    }
+  },
+  "historical_ci": [
+    {
+      "job_id": 150941791287,
+      "log": "ci-job-150941791287.log",
+      "source_commit": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+      "status": "FAIL",
+      "failure": "two host extraction/import errors",
+      "local_followup": "ci-harness-green.json and committed final-focused-host.json",
+      "latest_head_verdict": false
+    },
+    {
+      "job_id": 150942394572,
+      "log": "ci-job-150942394572.log",
+      "source_commit": "5fe39c9d8e8001c20fbe841b121d63e687b91032",
+      "checkout_kind": "GitHub PR merge",
+      "merge_inputs": [
+        "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+        "ed4bbb006c95f94fa69b3582e4372518fbc3383f"
+      ],
+      "status": "FAIL",
+      "failure": "terminal stop failed: owner did not seal the expected software terminal origin",
+      "resolved_by_this_package": false,
+      "latest_head_verdict": false
+    }
+  ],
+  "counting_rules": [
+    "Each run retains its original command, recorded source identity, exit code and full log.",
+    "Workspace 3499/0/1 is the sum of 266 Rust summaries in one invocation, not a formal requirement count.",
+    "Do not add overlapping host suites, feature configurations, Python wrappers or their inner Rust controls.",
+    "Expected old-loop and historical mutants must fail; their failure text inside successful wrappers is not a current product regression.",
+    "Actual historical CI harness, CDCF build/receipt rejections and native guest failures remain failures at their actual stage.",
+    "A passed host test or successful build does not imply a passed native or hardware acceptance gate."
+  ],
+  "native_runs": [
+    {
+      "id": "native-owner-runtime-thread",
+      "case": "runtime-thread",
+      "plan": "native-owner-plan.json",
+      "runner_metadata": "native-owner-runtime-thread.json",
+      "runner_log": "native-owner-runtime-thread.log",
+      "summary": "native-owner-runtime-thread/summary.json",
+      "source_inputs": "native-owner-runtime-thread/source-inputs.json",
+      "source_commit": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+      "source_tree": "0c6ac27cc7cb6394b805e1d953eb7ee2c5999070",
+      "official_status": "FAIL",
+      "guest_execution": false,
+      "runs_per_case_in_this_stage": 1,
+      "production_acceptance": false,
+      "stage": "UNSIGNED_BUILD_REJECTED_CDCF",
+      "error": "unsigned-build failed; see retained command logs",
+      "classification": "real source-input approval digest mismatch; no guest run",
+      "signed_build": false
+    },
+    {
+      "id": "native-owner-runtime-continuation",
+      "case": "runtime-continuation",
+      "plan": "native-owner-plan.json",
+      "runner_metadata": "native-owner-runtime-continuation.json",
+      "runner_log": "native-owner-runtime-continuation.log",
+      "summary": "native-owner-runtime-continuation/summary.json",
+      "source_inputs": "native-owner-runtime-continuation/source-inputs.json",
+      "source_commit": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+      "source_tree": "0c6ac27cc7cb6394b805e1d953eb7ee2c5999070",
+      "official_status": "FAIL",
+      "guest_execution": false,
+      "runs_per_case_in_this_stage": 1,
+      "production_acceptance": false,
+      "stage": "UNSIGNED_BUILD_REJECTED_CDCF",
+      "error": "unsigned-build failed; see retained command logs",
+      "classification": "real source-input approval digest mismatch; no guest run",
+      "signed_build": false
+    },
+    {
+      "id": "native-owner-runtime-arena",
+      "case": "runtime-arena",
+      "plan": "native-owner-plan.json",
+      "runner_metadata": "native-owner-runtime-arena.json",
+      "runner_log": "native-owner-runtime-arena.log",
+      "summary": "native-owner-runtime-arena/summary.json",
+      "source_inputs": "native-owner-runtime-arena/source-inputs.json",
+      "source_commit": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+      "source_tree": "0c6ac27cc7cb6394b805e1d953eb7ee2c5999070",
+      "official_status": "FAIL",
+      "guest_execution": false,
+      "runs_per_case_in_this_stage": 1,
+      "production_acceptance": false,
+      "stage": "UNSIGNED_BUILD_REJECTED_CDCF",
+      "error": "unsigned-build failed; see retained command logs",
+      "classification": "real source-input approval digest mismatch; no guest run",
+      "signed_build": false
+    },
+    {
+      "id": "native-owner-bound-runtime-thread",
+      "case": "runtime-thread",
+      "plan": "native-owner-bound-plan.json",
+      "runner_metadata": "native-owner-bound-runtime-thread.json",
+      "runner_log": "native-owner-bound-runtime-thread.log",
+      "summary": "native-owner-bound-runtime-thread/summary.json",
+      "source_inputs": "native-owner-bound-runtime-thread/source-inputs.json",
+      "source_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+      "source_tree": "f3593b8d84e556e990bbcb57bfa455badff2520b",
+      "official_status": "FAIL",
+      "guest_execution": true,
+      "runs_per_case_in_this_stage": 1,
+      "production_acceptance": false,
+      "stage": "GUEST_STARTUP_FAIL",
+      "unsigned_build": true,
+      "signed_build": true,
+      "guest_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "uart_failure": {
+        "marker": "V020_SIGNED_RESIDENT_COORD_OVERRUN",
+        "a": 975764,
+        "b": 2515260944,
+        "c": 0
+      },
+      "startup_state": "SECURE_DEGRADED",
+      "startup_reason": "signed_roles_fenced",
+      "business_report_zero": true,
+      "native_runtime_report_zero": true,
+      "budget_trace": "UNSEALED_DIAGNOSTIC_ONLY",
+      "regression_excluded": false,
+      "baseline_pair_in_this_package": false
+    },
+    {
+      "id": "native-owner-bound-runtime-continuation",
+      "case": "runtime-continuation",
+      "plan": "native-owner-bound-plan.json",
+      "runner_metadata": "native-owner-bound-runtime-continuation.json",
+      "runner_log": "native-owner-bound-runtime-continuation.log",
+      "summary": "native-owner-bound-runtime-continuation/summary.json",
+      "source_inputs": "native-owner-bound-runtime-continuation/source-inputs.json",
+      "source_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+      "source_tree": "f3593b8d84e556e990bbcb57bfa455badff2520b",
+      "official_status": "FAIL",
+      "guest_execution": true,
+      "runs_per_case_in_this_stage": 1,
+      "production_acceptance": false,
+      "stage": "GUEST_STARTUP_FAIL",
+      "unsigned_build": true,
+      "signed_build": true,
+      "guest_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "uart_failure": {
+        "marker": "V020_SIGNED_RESIDENT_COORD_OVERRUN",
+        "a": 2637224,
+        "b": 828227984,
+        "c": 1
+      },
+      "startup_state": "SECURE_DEGRADED",
+      "startup_reason": "signed_roles_fenced",
+      "business_report_zero": true,
+      "native_runtime_report_zero": true,
+      "budget_trace": "UNSEALED_DIAGNOSTIC_ONLY",
+      "regression_excluded": false,
+      "baseline_pair_in_this_package": false
+    },
+    {
+      "id": "native-owner-bound-runtime-arena",
+      "case": "runtime-arena",
+      "plan": "native-owner-bound-plan.json",
+      "runner_metadata": "native-owner-bound-runtime-arena.json",
+      "runner_log": "native-owner-bound-runtime-arena.log",
+      "summary": "native-owner-bound-runtime-arena/summary.json",
+      "source_inputs": "native-owner-bound-runtime-arena/source-inputs.json",
+      "source_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+      "source_tree": "f3593b8d84e556e990bbcb57bfa455badff2520b",
+      "official_status": "FAIL",
+      "guest_execution": true,
+      "runs_per_case_in_this_stage": 1,
+      "production_acceptance": false,
+      "stage": "GUEST_STARTUP_FAIL",
+      "unsigned_build": true,
+      "signed_build": true,
+      "guest_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "uart_failure": {
+        "marker": "V020_SIGNED_RESIDENT_COORD_OVERRUN",
+        "a": 215900,
+        "b": 11507548592,
+        "c": 0
+      },
+      "startup_state": "SECURE_DEGRADED",
+      "startup_reason": "signed_roles_fenced",
+      "business_report_zero": true,
+      "native_runtime_report_zero": true,
+      "budget_trace": "UNSEALED_DIAGNOSTIC_ONLY",
+      "regression_excluded": false,
+      "baseline_pair_in_this_package": false
+    }
+  ],
+  "native_summary": {
+    "initial_unsigned_build_rejections": 3,
+    "bound_signed_build_successes": 3,
+    "guest_executions": 3,
+    "guest_pass": 0,
+    "guest_fail": 3,
+    "native_acceptance": "FAIL",
+    "formal_verdict": false,
+    "runtime_wait_acceptance_proven": false,
+    "timing_regression_excluded": false,
+    "new_baseline_comparison": "NOT_RUN",
+    "diagnostics_only": "Unsealed raw trace and zero/unrecorded business snapshots do not prove successful wait, continuation or arena execution."
+  },
+  "source_binding_review": {
+    "kind": "derived read-only review of local Git objects and captured source manifests",
+    "git_tree_pairs": [
+      {
+        "local_commit": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+        "remote_equivalent_commit": "c1a7c188f911011e68eb837dc19e997bdbe0e918",
+        "tree": "0c6ac27cc7cb6394b805e1d953eb7ee2c5999070"
+      },
+      {
+        "local_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+        "remote_equivalent_commit": "fa72062b96cbd2916b5a9f53f03d233d56f48d1f",
+        "tree": "f3593b8d84e556e990bbcb57bfa455badff2520b"
+      }
+    ],
+    "post_host_changed_paths": [
+      "kernel/build/cdcf-policy.json"
+    ],
+    "post_host_changed_json_leaves": [
+      "packages.cyxia-driver-virtio.inputs_sha256"
+    ],
+    "policy_before_sha256": "41c10a404190c9086ccb80bb380166c7d94778656d2317c2f6f7885ee02fd34a",
+    "policy_after_sha256": "22f913a925e72bb7b3704cee6e96f089396c87f6c8529d98858b81384a95b402",
+    "previous_driver_digest": "4ae9b5edc8c76878dc677f0b32d8ed627e92c7ceb326467062b3182dcb3788d5",
+    "reviewed_driver_digest": "4a00cf5e540ce1b0e1dde31893f8b0602418801225bdd1b14ee1ea6df1d74f46",
+    "captured_source_manifest_entries": 3474,
+    "captured_source_manifest_delta": [
+      "kernel/build/cdcf-policy.json"
+    ],
+    "limitations": "Integrity verifier checks these retained identities and captured hashes; it does not fetch Git objects or independently compile sources."
+  },
+  "delivery_source_identity": {
+    "local_source_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
+    "remote_source_commit": "42f6f601d5aa8cad64e58256440ad5c68398df36",
+    "identical_tree": "02a431e63b071ddb121ec818c34a876828e984f5",
+    "prior_native_source_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+    "delta_from_native_source": [
+      "crates/driver-virtio/src/transport.rs",
+      "crates/driver-virtio/src/transport/reset_tests.rs",
+      "kernel/build/cdcf-policy.json"
+    ],
+    "transport_production_prefix_unchanged": true,
+    "production_prefix_sha256": "6be01135053c77a6c41f396702437254c124e26659c00fe6dea0e6406bf39917",
+    "test_layout": "Same eight cfg(test) cases moved inside transport.rs; exact compiler-input validator unchanged",
+    "driver_reviewed_digest": "c7e0b718e2de23ace4f7a0d473bb8de35ea6e8c21a4ab78ffa42274c71a2a10a",
+    "native_runs_on_delivery_head": "NOT_RUN; earlier failed runs remain bound to their own snapshots"
+  },
+  "delivery_source_binding_review": {
+    "kind": "derived read-only review of local Git objects with lazy fetch and all transports disabled",
+    "local_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
+    "tree": "02a431e63b071ddb121ec818c34a876828e984f5",
+    "prior_native_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+    "changed_paths": [
+      "crates/driver-virtio/src/transport.rs",
+      "crates/driver-virtio/src/transport/reset_tests.rs",
+      "kernel/build/cdcf-policy.json"
+    ],
+    "production_transport_prefix_unchanged": true,
+    "production_transport_prefix_sha256": "6be01135053c77a6c41f396702437254c124e26659c00fe6dea0e6406bf39917",
+    "cfg_test_case_names_before_and_after": [
+      "cold_reset_stalled_clock_still_has_a_poll_bound",
+      "cold_reset_clock_rollback_and_deadline_refuse_negotiation",
+      "cold_reset_completion_before_deadline_preserves_normal_negotiation",
+      "cold_reset_completion_observed_at_deadline_is_too_late",
+      "cold_reset_ready_status_still_requires_a_current_predeadline_sample",
+      "cold_reset_rejects_clock_rollback_after_progress_even_when_ready",
+      "cold_attach_failures_never_admit_dma_or_publish_a_queue",
+      "cold_reset_keeps_pci_status_access_byte_sized"
+    ],
+    "unchanged_validator_sha256": {
+      "tools/cdcf_dpt.py": "55d140c160a1be8d04a8e34a5bc1c5b7bc41a62553fa8b4526783f94ae55491a",
+      "tools/cdcf_compiler_inputs.py": "3231205d0534a49c084435b7cfd71c33c21e6964f46af4455ecb865fbc2f9a50"
+    },
+    "remote_equivalence_authority": "source-equivalence-delivery.json; delivery remote commit object was not locally available and was not fetched by the packager",
+    "native_execution_on_delivery_head": "NOT_RUN",
+    "limitation": "Byte identity of the production prefix is not a replay of native timing or wait acceptance on the delivery commit."
+  },
+  "summary": {
+    "delivery_source_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
+    "delivery_remote_equivalent_commit": "42f6f601d5aa8cad64e58256440ad5c68398df36",
+    "delivery_tree": "02a431e63b071ddb121ec818c34a876828e984f5",
+    "workspace_host_delivery": {
+      "rust_test_summaries": 266,
+      "passed": 3499,
+      "failed": 0,
+      "ignored": 1,
+      "measured": 0,
+      "filtered_out": 0
+    },
+    "focused_host_at_8267_python_tests": 37,
+    "cdcf_at_delivery_python_tests": 13,
+    "format_at_delivery": "PASS",
+    "x86_at_delivery": "BUILT_NOT_RUN",
+    "native_owner_at_ee79": "3 guest FAIL / 0 PASS; no delivery-head guest replay",
+    "overall_acceptance": "NOT_PASSED",
+    "formal_verdict": false,
+    "product_tests_reexecuted_by_evidence_verifier": false
+  }
+}

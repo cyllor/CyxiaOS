@@ -1,0 +1,39 @@
+{
+  "status": "CDCF_EXACT_SOURCE_CLOSURE_REJECTED",
+  "source_head": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+  "cargo_build_succeeded": true,
+  "official_helper_returncode": 1,
+  "manifest_created": false,
+  "artifact_validation_run": false,
+  "error": "CDCF compiler inputs: source closure differs for cyxia-driver-virtio: ['crates/driver-virtio/src/transport/reset_tests.rs']",
+  "compiler_unit": {
+    "fresh": false,
+    "profile": {
+      "opt_level": "1",
+      "debuginfo": 2,
+      "debug_assertions": true,
+      "overflow_checks": true,
+      "test": false
+    },
+    "features": [],
+    "rlib": "/workspace/scratch/c52dad881bbf/targets/x86-official-cache/source-6fab439aaf9a1e5dc391ef43697d0889b4a566b8546735bd3a3723100d95b373/x86_64-unknown-none/debug/deps/libcyxia_driver_virtio-ff293c5f8bc93bb4.rlib"
+  },
+  "original_dep_info": "/workspace/scratch/c52dad881bbf/targets/x86-official-cache/source-6fab439aaf9a1e5dc391ef43697d0889b4a566b8546735bd3a3723100d95b373/x86_64-unknown-none/debug/deps/cyxia_driver_virtio-ff293c5f8bc93bb4.d",
+  "preserved_dep_info": "/workspace/scratch/c52dad881bbf/validation/x86-final-official-driver.d",
+  "dep_info_sha256": "c6ab20d678e1afa0a85d77072f2faf4427b83ef0a8a46164708893b040737a3b",
+  "source_file_sha256_at_failed_head": {
+    "crates/driver-virtio/src/transport.rs": "02a5e6539b38a03c019a5ff7b802c992fb2e5e1b708f3de54ad1824ba1a0c750",
+    "crates/driver-virtio/src/transport/reset_tests.rs": "2744ac050a5a70c0830f1fd901888566a6c476a96bcc7a82426bdf9ec57b16cf",
+    "tools/cdcf_dpt.py": "55d140c160a1be8d04a8e34a5bc1c5b7bc41a62553fa8b4526783f94ae55491a",
+    "tools/cdcf_compiler_inputs.py": "3231205d0534a49c084435b7cfd71c33c21e6964f46af4455ecb865fbc2f9a50",
+    "kernel/build/cdcf-policy.json": "22f913a925e72bb7b3704cee6e96f089396c87f6c8529d98858b81384a95b402"
+  },
+  "facts": [
+    "transport.rs declares the external reset_tests module only under cfg(test).",
+    "The official non-test library compile is fresh and its dep-info omits the test-only source.",
+    "cdcf_dpt.packages includes every file under the package src directory in the approved input set.",
+    "cdcf_compiler_inputs.expected removes only its registered compatibility feature implementations; it does not remove this test module.",
+    "The failure occurs after compilation and ELF creation while assembling the official receipt, before build-manifest publication."
+  ],
+  "scope": "Read-only diagnosis. Original final-attempt log and metadata preserved. No source/checker/dep-info/configuration changes made."
+}

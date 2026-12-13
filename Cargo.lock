@@ -169,6 +169,7 @@ dependencies = [
  "cyxia-posix",
  "cyxia-prototype",
  "cyxia-shell",
+ "ed25519-dalek",
  "sha2",
  "zeroize",
 ]

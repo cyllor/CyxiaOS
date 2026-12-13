@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "source_commit": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+  "source_tree": "dd78cab37153580ccf447ccd4181436496215085",
+  "status": "PASS",
+  "returncode": 0,
+  "seconds": 9.224,
+  "command": [
+    "python3",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.host.test_native_arena_retired",
+    "tools.test_v19_native_security_source",
+    "tests.host.test_native_fork_recovery",
+    "tests.host.test_native_fork_drain",
+    "tests.host.test_native_fork_supply",
+    "tests.host.test_stopped_worker_registers",
+    "tests.host.test_v0303_realtime_default",
+    "tests.host.test_chromium_binding_freshness",
+    "tests.host.test_chromium_profile_bindings",
+    "tests.host.test_chromium_va_layout"
+  ],
+  "log_sha256": "3a84ff64f540953b8441a8b9948db4ad49e07b7b0c069e541a061c813dce2e07",
+  "scope": "Affected two fixture entry points, new fork/stop/RT tests, and exact source-bindings; original full 750-test failure remains separately retained."
+}

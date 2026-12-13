@@ -20,17 +20,21 @@ on:
       - 'tests/host/test_range_download.py'
       - 'tools/v0303_linux_process_fixture.py'
       - 'tools/fixtures/v0303-linux-process.S'
+      - 'tools/native_browser_runtime_fixture.py'
+      - 'tools/fixtures/v0303-browser-vm.S'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_parallel_fault_linux_custody.py'
       - 'tests/host/test_native_arena_exit_budget.py'
       - 'tests/host/*native*arena*recovery*'
+      - 'tests/host/*native*arena*sandbox*'
       - 'tests/host/native_arena_exit_budget_harness.rs.in'
       - 'tests/host/test_scratch_block_metered.py'
       - 'tests/host/test_scratch_block_observation.py'
       - 'tests/host/test_native_qmp_host_timing.py'
       - 'tests/host/test_native_jit_budget.py'
+      - 'tests/host/test_native_jit_lazy.py'
       - 'tests/host/test_lac_gap3_*.py'
       - 'tests/host/test_verify_lac_gap3_*.py'
       - 'tests/host/test_linux_process_*.py'
@@ -88,6 +92,19 @@ on:
       - 'kernel/src/arch/aarch64/window_maintenance*'
       - 'kernel/src/arch/aarch64/window_selftest*'
       - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/smp/browser_start.rs'
+      - 'kernel/src/arch/aarch64/smp/browser_start/**'
+      - 'tests/host/chromium_x11_streams.rs.in'
+      - 'tests/host/chromium_wayland*'
+      - 'tools/build_cosmic_comp_aarch64.py'
+      - 'tools/check_cosmic_comp_aarch64.py'
+      - 'ports/cosmic/native-comp-aarch64/**'
+      - 'kernel/src/desktop/wayland_session.rs'
+      - 'crates/posix/src/unix.rs'
+      - 'crates/posix/src/unix/introduction.rs'
+      - 'crates/posix/src/shared_memory.rs'
+      - 'user/ported/x11_inspect.c'
+      - 'user/ported/x11_probe.c'
       - 'kernel/src/arch/aarch64/panic_stop.rs'
       - 'kernel/src/arch/aarch64/panic_stop/**'
       - 'kernel/src/arch/aarch64/copy_window.rs'
@@ -144,17 +161,21 @@ on:
       - 'tests/host/test_range_download.py'
       - 'tools/v0303_linux_process_fixture.py'
       - 'tools/fixtures/v0303-linux-process.S'
+      - 'tools/native_browser_runtime_fixture.py'
+      - 'tools/fixtures/v0303-browser-vm.S'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_parallel_fault_linux_custody.py'
       - 'tests/host/test_native_arena_exit_budget.py'
       - 'tests/host/*native*arena*recovery*'
+      - 'tests/host/*native*arena*sandbox*'
       - 'tests/host/native_arena_exit_budget_harness.rs.in'
       - 'tests/host/test_scratch_block_metered.py'
       - 'tests/host/test_scratch_block_observation.py'
       - 'tests/host/test_native_qmp_host_timing.py'
       - 'tests/host/test_native_jit_budget.py'
+      - 'tests/host/test_native_jit_lazy.py'
       - 'tests/host/test_lac_gap3_*.py'
       - 'tests/host/test_verify_lac_gap3_*.py'
       - 'tests/host/test_linux_process_*.py'
@@ -212,6 +233,19 @@ on:
       - 'kernel/src/arch/aarch64/window_maintenance*'
       - 'kernel/src/arch/aarch64/window_selftest*'
       - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/smp/browser_start.rs'
+      - 'kernel/src/arch/aarch64/smp/browser_start/**'
+      - 'tests/host/chromium_x11_streams.rs.in'
+      - 'tests/host/chromium_wayland*'
+      - 'tools/build_cosmic_comp_aarch64.py'
+      - 'tools/check_cosmic_comp_aarch64.py'
+      - 'ports/cosmic/native-comp-aarch64/**'
+      - 'kernel/src/desktop/wayland_session.rs'
+      - 'crates/posix/src/unix.rs'
+      - 'crates/posix/src/unix/introduction.rs'
+      - 'crates/posix/src/shared_memory.rs'
+      - 'user/ported/x11_inspect.c'
+      - 'user/ported/x11_probe.c'
       - 'kernel/src/arch/aarch64/panic_stop.rs'
       - 'kernel/src/arch/aarch64/panic_stop/**'
       - 'kernel/src/arch/aarch64/copy_window.rs'
@@ -280,7 +314,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD HEAD^{tree} > artifacts/chromium-ci/source.txt
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
-            tests.host.test_chromium_port tests.host.test_range_download tests.host.test_chromium_va_layout \
+            tests.host.test_chromium_port tests.host.test_chromium_browser_profile \
+            tests.host.test_chromium_browser_image tests.host.test_range_download tests.host.test_chromium_va_layout \
             tests.host.test_chromium_compile_receipt tests.host.test_chromium_content_shell_ci \
             tools.test_v19_native_security_source \
             2>&1 | tee artifacts/chromium-ci/python-tests.log
@@ -358,12 +393,32 @@ jobs:
           cargo fmt --all -- --check
           cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate \
             2>&1 | tee artifacts/chromium-ci/kernel-core.log
+      - name: Check browser startup evidence and X11 session handling on the host
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" python3 -B -m unittest -v \
+            tests.host.test_chromium_start_image tests.host.test_chromium_start_evidence \
+            tests.host.test_chromium_x11 tests.host.test_chromium_x11_session \
+            tests.host.test_chromium_x11_session_check \
+            2>&1 | tee artifacts/chromium-ci/chromium-x11-host.log
+      - name: Check COSMIC and Chromium Wayland session contracts on the host
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" python3 -B -m unittest -v \
+            tests.host.test_chromium_wayland_build \
+            tests.host.test_chromium_wayland_policy tests.host.test_chromium_wayland_desktop \
+            tests.host.test_chromium_wayland_roles tests.host.test_chromium_wayland_streams \
+            tests.host.test_chromium_wayland_session \
+            2>&1 | tee artifacts/chromium-ci/chromium-wayland-host.log
       - name: Run Linux process feature security regressions
         run: |
           set -euo pipefail
           cargo test --locked --offline -p cyxia-kernel-core \
             --features v0302-candidate,v0303-linux-process-trial security:: \
             2>&1 | tee artifacts/chromium-ci/linux-process-core.log
+          cargo test --locked --offline -p cyxia-kernel-core --lib --features v0303-browser-image-trial \
+            security::startup_catalog_v0199::linux_process_tests \
+            2>&1 | tee artifacts/chromium-ci/browser-image-linux.log
       - name: Execute Linux process continuation and evidence-reader tests
         run: |
           set -euo pipefail
@@ -372,7 +427,7 @@ jobs:
             python3 -B -m unittest -v \
               tests.host.test_linux_process_owner tests.host.test_linux_process_fixture \
               tests.host.test_parallel_fault_linux_custody \
-              tests.host.test_native_arena_exit_budget tests.host.test_native_arena_recovery \
+              tests.host.test_native_arena_exit_budget tests.host.test_native_arena_recovery tests.host.test_native_arena_sandbox \
               tests.host.test_scratch_block_metered \
               tests.host.test_scratch_block_observation \
               tests.host.test_native_jit_budget \
@@ -381,7 +436,8 @@ jobs:
         run: |
           set -euo pipefail
           RUSTC="$(rustup which rustc)" CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/native-vm" \
-            python3 -B -m unittest -v tests.host.test_chromium_native_vm tests.host.test_sparse_vm_cost tests.host.test_native_vm_fault_cost \
+            python3 -B -m unittest -v tests.host.test_chromium_native_vm tests.host.test_chromium_vm_reclaim \
+              tests.host.test_native_jit_lazy tests.host.test_sparse_vm_cost tests.host.test_native_vm_fault_cost \
             2>&1 | tee artifacts/chromium-ci/native-vm.log
       - name: Execute the production table owner with the canonical FrameMeta ledger (WP-05)
         run: |

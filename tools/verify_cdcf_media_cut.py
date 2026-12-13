@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import time
 
 import check_v13_fault_disk as wire
 from native_session import DEFAULT_NATIVE_LOCK, idle_native_host, native_lease
@@ -46,6 +47,24 @@ def second_checkpoint(console):
     show_file(console, NEW)
 
 
+def wait_for_cut(console, backend):
+    started_ns = time.monotonic_ns()
+    selected = backend.cut_event.wait(10)
+    ended_ns = time.monotonic_ns()
+    if not selected:
+        # Diagnostic capture only: a late cut must not change the wait result.
+        before = len(console.raw)
+        observation = 'OBSERVED'
+        try:
+            console.pump(require_running=False)
+        except Exception as error:
+            observation = f'UNKNOWN: {type(error).__name__}: {error}'
+        print(f'CDCF cut wait failed: host_monotonic_ns={started_ns}..{ended_ns} '
+              f'serial_bytes={before}..{len(console.raw)} observation={observation}',
+              file=sys.stderr)
+    pc.require(selected, 'selected NBD mutation never reached')
+
+
 def capture_nbd(build, qemu, directory, seed, *, cut=0, phase='before'):
     directory.mkdir()
     disk = directory / 'disk.raw'
@@ -65,7 +84,7 @@ def capture_nbd(build, qemu, directory, seed, *, cut=0, phase='before'):
                     start = len(console.raw)
                     console.commands.append(dict(command='storage checkpoint', serial_offset=start))
                     console.sock.sendall(b'storage checkpoint\r')
-                    pc.require(backend.cut_event.wait(10), 'selected NBD mutation never reached')
+                    wait_for_cut(console, backend)
                     # The NBD peer has dropped its volatile cache and closed the
                     # transport. Stopping QEMU here cannot flush the discarded data.
                     qmp.execute('stop')

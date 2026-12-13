@@ -1,0 +1,43 @@
+{
+  "serial_frames": 145,
+  "phases": 19,
+  "inputs": [
+    [
+      "btn",
+      "left",
+      true
+    ],
+    [
+      "btn",
+      "left",
+      false
+    ],
+    [
+      "key",
+      "a",
+      true
+    ],
+    [
+      "key",
+      "a",
+      false
+    ]
+  ],
+  "scanout": {
+    "compositor.ppm": {
+      "blue": 0,
+      "green": 0,
+      "sec": 28.5
+    },
+    "interaction.ppm": {
+      "blue": 0,
+      "green": 75131,
+      "sec": 122.6
+    },
+    "client.ppm": {
+      "blue": 75548,
+      "green": 0,
+      "sec": 66.9
+    }
+  }
+}

@@ -13,8 +13,19 @@ use cyxia_posix::{
     shared_memory::{Backings, Batch, Info, OBJECTS, PAGE_SIZE, PAGES},
 };
 
-#[cfg(feature = "large-memory")]
+#[cfg(any(feature = "large-memory", feature = "v0303-browser-wayland-selftest"))]
 pub const RESERVED_BYTES: u64 = (PAGES * PAGE_SIZE) as u64;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+const _: () = {
+    assert!(RESERVED_BYTES == 16 << 20);
+    assert!(
+        cyxia_platform_virt::KERNEL_POOL_END
+            + crate::user_heap::RESERVED_BYTES
+            + crate::exec_memory::RESERVED_BYTES
+            + RESERVED_BYTES
+            == 0x5200_0000
+    );
+};
 struct Store {
     backing: Backings,
     batch: Batch,
@@ -135,7 +146,7 @@ fn with<T>(f: impl FnOnce(&mut Store) -> Result<T, Errno>) -> Result<T, Errno> {
 }
 #[cfg(target_arch = "aarch64")]
 pub fn init(info: &mut BootInfo) -> Result<(), Errno> {
-    #[cfg(feature = "large-memory")]
+    #[cfg(any(feature = "large-memory", feature = "v0303-browser-wayland-selftest"))]
     {
         let range = cyxia_platform_virt::reserve_user_pool(info, RESERVED_BYTES)
             .map_err(|_| Errno::Nomem)?;
@@ -147,7 +158,7 @@ pub fn init(info: &mut BootInfo) -> Result<(), Errno> {
             Ok(())
         })
     }
-    #[cfg(not(feature = "large-memory"))]
+    #[cfg(not(any(feature = "large-memory", feature = "v0303-browser-wayland-selftest")))]
     {
         let _ = info;
         Err(Errno::Nodev)

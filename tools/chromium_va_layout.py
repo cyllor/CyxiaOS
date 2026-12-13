@@ -19,13 +19,25 @@ REFERENCE_SOURCES = frozenset((
     "crates/posix/src/executable/paged/segmented.rs",
     "crates/posix/src/native_process/stream.rs",
     "crates/posix/src/native_process/ipc.rs",
+    "crates/posix/src/native_process/epoll.rs",
+    "crates/posix/src/native_process/runtime_file.rs",
+    "crates/posix/src/ancillary/socket.rs",
+    "crates/posix/src/spawn.rs",
     "kernel/src/arch/aarch64/scratch_blk.rs",
+    "crates/driver-virtio/src/block/batched.rs",
+    "crates/driver-virtio/src/lib.rs",
+    "crates/driver-virtio/src/queue.rs",
+    "kernel/src/platform/virt/virtio_platform.rs",
+    "kernel/build/cdcf-policy.json",
     "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_bridge.rs",
     "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_lease.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_image.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/ipc.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/observation.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/application_observation.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/runtime_image.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/mapping_storage.rs",
     "crates/kernel-core/src/security/dynamic_runtime/segments.rs",
     "crates/arch-aarch64/src/user.S",
     "crates/contracts/src/lib.rs",
@@ -41,10 +53,12 @@ REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/security/syscall_binding.rs",
     "crates/prototype/src/domains/tasks/scheduler.rs",
     "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
+    "crates/prototype/src/domains/tasks/scheduler/observation.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/fork_retirement.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/runtime_registry.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/root_provenance.rs",
@@ -52,6 +66,8 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_observation.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/child_failure.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs",
@@ -84,6 +100,8 @@ REFERENCE_SOURCES = frozenset((
     "crates/arch-aarch64/src/vectors.S",
     "crates/arch-aarch64/src/user.rs",
     "crates/kernel-core/src/control_plane/control_pool_v0199.rs",
+    "crates/kernel-core/src/control_plane/plan_wire_v2.rs",
+    "crates/kernel-core/src/control_plane/svc_bridge_v3.rs",
     "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
     "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
     "crates/kernel-core/src/security/memory.rs",
@@ -104,12 +122,16 @@ REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/frame_meta_v0199/runtime_pool.rs",
     "crates/kernel-core/src/frame_meta_v0199/dma.rs",
     "kernel/Cargo.toml",
+    "crates/kernel-core/src/security/network/entropy.rs",
+    "kernel/src/arch/aarch64/production/net_entropy.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/browser_profile.rs",
     "kernel/build/business_package.rs",
     "kernel/build/business_realtime.rs",
     "kernel/build/startup_catalog.rs",
     "kernel/src/arch/aarch64/production/signed_business.rs",
     "kernel/src/arch/aarch64/production/signed_business/native_turn.rs",
     "kernel/src/arch/aarch64/production/signed_business/realtime.rs",
+    "kernel/src/arch/aarch64/production/signed_business/realtime/observation.rs",
     "kernel/src/arch/aarch64/production/startup_catalog.rs",
     "kernel/src/arch/aarch64/production/network_worker.rs",
     "kernel/src/arch/aarch64/production/signed_business/worker_observation.rs",
@@ -128,6 +150,8 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/frames.rs",
     "kernel/src/arch/aarch64/production/frames/dense.rs",
     "kernel/src/arch/aarch64/production/signed_resident.rs",
+    "kernel/src/arch/aarch64/production/signed_control/native.rs",
+    "kernel/src/arch/aarch64/production/signed_d01.rs",
     "kernel/src/arch/aarch64/production/signed_resident/fence_observation.rs",
     "kernel/src/arch/aarch64/smp.rs",
     "kernel/src/arch/aarch64/kernel_address.rs",
@@ -537,7 +561,7 @@ def aslr_policy():
     }
 
 
-def evaluate(dimensions, reference):
+def _evaluate_geometry(dimensions, reference):
     d = validate_dimensions(dimensions)
     require(isinstance(reference, dict), "Expected reference backend object")
     bits = uint(reference.get("user_va_bits"), "user_va_bits", positive=True, maximum=63)
@@ -598,12 +622,6 @@ def evaluate(dimensions, reference):
         blockers.append("RESERVATION_EXCEEDS_ACTIVE_APERTURE")
     if total > reserved:
         blockers.append("RESERVATION_EXCEEDS_CURRENT_VM_QUOTA")
-    # These cannot be cleared by widening a number or supplying a JSON PASS.
-    # Replacing this static analyzer with native acceptance needs new evidence.
-    blockers.extend(("COMPLETE_BROWSER_LAYOUT_UNBOUND", "ASLR_REQUIREMENTS_UNBOUND",
-                     "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND",
-                     "NATIVE_LINUX_VM_CONTRACT_UNBOUND", "NATIVE_PROCESS_SANDBOX_UNBOUND",
-                     "NATIVE_JIT_PUBLICATION_UNBOUND"))
     return {
         "kind": "BOUND_RANGE_ANALYSIS_NOT_RUNTIME", "status": "BLOCKED_NATIVE_RUNTIME",
         "native_ready": False, "target_runtime": "NOT_RUN", "physical_allocation_measured": False,
@@ -620,6 +638,19 @@ def evaluate(dimensions, reference):
                             "physical_scope": "Separate structural maxima; excludes page tables, metadata, image and stack. Not measured allocation."},
         "blockers": blockers,
     }
+
+
+CONFIG_GAPS = ("COMPLETE_BROWSER_LAYOUT_UNBOUND", "ASLR_REQUIREMENTS_UNBOUND",
+               "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND")
+RUNTIME_GAPS = ("NATIVE_LINUX_VM_CONTRACT_UNBOUND", "NATIVE_PROCESS_SANDBOX_UNBOUND",
+                "NATIVE_JIT_PUBLICATION_UNBOUND")
+
+
+def evaluate(dimensions, reference):
+    """A JSON reference alone never binds a native policy or a runtime."""
+    result = _evaluate_geometry(dimensions, reference)
+    result["blockers"].extend(CONFIG_GAPS + RUNTIME_GAPS)
+    return result
 
 
 def load_capacity(contract, document):
@@ -666,7 +697,10 @@ def load_profiles(contract):
     reference = document.get("reference_backend")
     require(isinstance(reference, dict), "Reference backend is missing")
     evidence = reference.get("source_evidence")
-    require(isinstance(evidence, list) and 1 <= len(evidence) <= 128, "Reference source evidence is missing")
+    # Bound the list to the compiled-in source contract. A fixed numeric cap
+    # must not prevent binding a newly split implementation child.
+    require(isinstance(evidence, list) and 1 <= len(evidence) <= len(REFERENCE_SOURCES),
+            "Reference source evidence is missing or exceeds the exact source contract")
     require(all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in evidence),
             "Invalid reference source entry")
     require(len(evidence) == len(REFERENCE_SOURCES)
@@ -682,12 +716,26 @@ def load_profiles(contract):
     return document
 
 
-def report(contract, profile_name):
+def report(contract, profile_name, *, browser_kernel=None, browser_fixture=None,
+           browser_capture=None, browser_package=None, closure_sha256=None):
     document = load_profiles(contract)
     require(isinstance(profile_name, str), "Sandbox profile selector must be a string")
     require(profile_name in document["profiles"], "Unknown sandbox profile: " + profile_name)
     profile = document["profiles"][profile_name]
-    result = evaluate(profile["dimensions"], document["reference_backend"])
+    if browser_kernel is None:
+        require(all(v is None for v in (browser_fixture, browser_capture, browser_package, closure_sha256)),
+                "A browser capture or package requires --browser-kernel")
+        result = evaluate(profile["dimensions"], document["reference_backend"])
+        result["aslr_policy"] = aslr_policy()
+    else:
+        if __package__:
+            from . import chromium_browser_profile as linked
+        else:
+            import chromium_browser_profile as linked
+        require(profile_name == linked.SMALL and profile["gn_args"]["v8_cyxiaos_small_va_sandbox"],
+                "The linked browser kernel requires the small-VA sandbox")
+        result = linked.analyze(profile["dimensions"], browser_kernel, browser_fixture,
+                                browser_capture, browser_package, closure_sha256)
     result.update(sandbox_profile=profile_name, profile_status=document["status"],
                   profiles_sha256=contract.lock["sandbox_profiles"]["sha256"],
                   source_inventory_sha256=contract.inventory_sha256,
@@ -702,5 +750,4 @@ def report(contract, profile_name):
     result["process_layout_candidates"] = {
         name: evaluate_process_layout(process_layout_candidate(name)) for name in PROCESS_CLASSES
     }
-    result["aslr_policy"] = aslr_policy()
     return result

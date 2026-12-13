@@ -291,8 +291,11 @@ pub fn build() {
         let mut catalog = String::from("const PORTED: &[(&str, &str, &[u8])] = &[\n");
         let mut executable_paths = Vec::new();
         let mut total = 0usize;
+        let wayland = env::var_os("CARGO_FEATURE_V0303_BROWSER_WAYLAND_SELFTEST").is_some();
         for name in [
             "probe",
+            "cosmic-comp",
+            "wayland-client-probe",
             "bash",
             "bash-probe",
             "sshd",
@@ -353,6 +356,12 @@ pub fn build() {
             "pcmanfm",
             "lxpanel",
         ] {
+            let wayland_program = matches!(name, "cosmic-comp" | "wayland-client-probe");
+            // Never pull the X server/window manager from a reused SDK into a
+            // Wayland trial. The control probe is a distinct executable.
+            if wayland && !wayland_program && name != "probe" || !wayland && wayland_program {
+                continue;
+            }
             let openbox = env::var_os("CARGO_FEATURE_OPENBOX").is_some();
             if matches!(name, "smithay-dynamic-probe" | "smithay-dynamic-client")
                 && env::var_os("CARGO_FEATURE_SMITHAY_DYNAMIC_PROBE").is_none()
@@ -420,20 +429,28 @@ pub fn build() {
             if (name == "twm" && openbox) || (name == "openbox" && !openbox) {
                 continue;
             }
-            let image = if matches!(
-                name,
-                "bash"
-                    | "bash-probe"
-                    | "sshd"
-                    | "sshd-session"
-                    | "sshd-auth"
-                    | "ssh-keygen"
-                    | "sftp-server"
-                    | "openssh-probe"
-            ) {
+            let image = if wayland_program
+                || matches!(
+                    name,
+                    "bash"
+                        | "bash-probe"
+                        | "sshd"
+                        | "sshd-session"
+                        | "sshd-auth"
+                        | "ssh-keygen"
+                        | "sftp-server"
+                        | "openssh-probe"
+                ) {
                 let variable = format!("CYXIA_{}_ELF", name.replace('-', "_").to_uppercase());
                 println!("cargo:rerun-if-env-changed={variable}");
-                env::var_os(variable)
+                let selected = env::var_os(variable);
+                if let (true, Some(path)) = (wayland_program, selected.as_ref()) {
+                    assert!(
+                        PathBuf::from(path).is_file(),
+                        "requested Wayland ELF is missing: {name}"
+                    );
+                }
+                selected
                     .map(PathBuf::from)
                     .unwrap_or_else(|| directory.join(format!("{name}.elf")))
             } else if name == "wayland-shm-probe" {
@@ -549,6 +566,13 @@ pub fn build() {
             }
             let bytes = std::fs::read(&image)
                 .expect("build the target sysroot/probe first: tools/build_sysroot.py");
+            if wayland {
+                assert!(
+                    bytes.get(..7) == Some(b"\x7fELF\x02\x01\x01")
+                        && bytes.get(16..20) == Some(&[2, 0, 183, 0]),
+                    "Wayland trial requires a native AArch64 ELF64 ET_EXEC: {name}"
+                );
+            }
             total = total.checked_add(bytes.len()).expect("catalog overflow");
             assert!(
                 total <= catalog_budget(),

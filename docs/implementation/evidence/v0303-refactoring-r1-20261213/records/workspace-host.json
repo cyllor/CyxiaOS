@@ -1,0 +1,6 @@
+{
+  "status": "BLOCKED_ENVIRONMENT",
+  "reason": "20 GiB workspace exhausted during debug artifact build",
+  "log": "workspace-host.log",
+  "rerun": "workspace-host-compact"
+}

@@ -64,7 +64,13 @@ mod task_services {
         }
         // Runtime-only registry routing seam; the lookup body below is the
         // actual owner_context implementation, including its error propagation.
-        fn registered_mask() -> u64 { super::runtime_registry::mask() }
+        pub static CAPTURED_MASK: AtomicU64 = AtomicU64::new(0);
+        fn registered_mask() -> u64 {
+            match CAPTURED_MASK.swap(0, Ordering::AcqRel) {
+                0 => super::runtime_registry::mask(),
+                mask => mask,
+            }
+        }
         fn registered(slot: usize) -> Result<RegisteredRead, SvcError> { super::runtime_registry::read(slot) }
         // ACTUAL_REGISTERED_ROOT
         pub fn authorize(actor: Identity) -> Result<(OwnerBinding, usize, u64), SvcError> {
@@ -216,6 +222,28 @@ mod task_services {
                 assert!(live(p.registration).is_err());
                 let finalizer = cancel_prepared(p).unwrap_or_else(|(_, e)| panic!("{e:?}"));
                 assert_eq!(REGISTRY[finalizer.registration.slot - FIRST].phase.load(Ordering::Acquire), CLOSING);
+            }
+            #[test]
+            fn retirement_between_mask_and_pin_defers_the_unrelated_legacy_entry() {
+                reset();
+                let token = published(2);
+                let mut finalizer = revoke(token);
+                // The other CPU can finish retirement after mask(), before
+                // the first read pin. Supply precisely that one older mask.
+                let closing = mask();
+                assert_ne!(closing & (1 << token.slot), 0);
+                finish_retirement(&mut finalizer, &proof(token)).unwrap();
+                assert_eq!(mask(), 0);
+                owner_context::CAPTURED_MASK.store(closing, Ordering::Release);
+                assert_eq!(owner_context::registered_root(0x9000_0000, 0x42), Err(SvcError::Busy));
+                assert_eq!(owner_context::registered_root(0x9000_0000, 0x42), Ok(None));
+                assert!(matches!(read(token.slot), Err(SvcError::Stale)));
+                let next = reserve_runtime(actor(3), 7).unwrap();
+                assert_eq!(next.slot(), token.slot);
+                owner_context::CAPTURED_MASK.store(closing, Ordering::Release);
+                assert_eq!(owner_context::registered_root(0x9000_0000, 0x42), Err(SvcError::Busy));
+                assert!(matches!(read(token.slot), Err(SvcError::Stale)));
+                cancel_unused(next).unwrap_or_else(|(_, e)| panic!("{e:?}"));
             }
             #[test]
             fn visible_prepared_writer_refuses_unrelated_root_lookup_until_release() {

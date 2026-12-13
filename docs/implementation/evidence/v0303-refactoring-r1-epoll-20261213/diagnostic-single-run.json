@@ -1,0 +1,193 @@
+{
+  "kind": "SINGLE_PRE_REGISTERED_DIAGNOSTIC_RECEIPT",
+  "base_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+  "diagnostic_commit": "00f9b8a97a144a4082241c8f6a82a41f5027b86d",
+  "diagnostic_tree": "38b09d50fe0f3c5c92cbc614089fd530a9294091",
+  "pre_registration_sha256": "0680c6d9785c915b2dddcdeed7f8757b9e779b6eab7d6ffde5b9594cef845fbe",
+  "patch_sha256": "63f86c03deb3fed6b9474255d7d48839308cea48bed2edb18a5daecf6f043100",
+  "source_bundle_sha256": "34cb2e277783e149ce0f1901bc060e7508a75e7f1ddfccaad67753ead2af9720",
+  "launch_start": {
+    "command": [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+      "-B",
+      "/workspace/scratch/9da6b1ae2ad6/worktrees/epoll-prewfi-587/tools/native_owner_native_ci.py",
+      "run",
+      "--case",
+      "runtime-epoll",
+      "--output",
+      "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01",
+      "--target-dir",
+      "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-target-587-01",
+      "--rustc",
+      "/workspace/scratch/9da6b1ae2ad6/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+      "--cargo",
+      "/workspace/scratch/9da6b1ae2ad6/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+      "--clang",
+      "/workspace/scratch/9da6b1ae2ad6/toolchain/clang/bin/clang",
+      "--qemu",
+      "/workspace/scratch/9da6b1ae2ad6/toolchain/qemu/build/qemu-system-aarch64",
+      "--qemu-source",
+      "/workspace/scratch/9da6b1ae2ad6/toolchain/qemu",
+      "--expected-commit",
+      "00f9b8a97a144a4082241c8f6a82a41f5027b86d"
+    ],
+    "started_utc": "2026-12-13T08:20:08.441048+00:00",
+    "maximum_guest_executions": 1
+  },
+  "launch_result": {
+    "returncode": 1,
+    "finished_utc": "2026-12-13T08:21:28.403861+00:00"
+  },
+  "commands": [
+    {
+      "label": "prepare",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/9da6b1ae2ad6/worktrees/epoll-prewfi-587/tools/native_owner_native_ci.py",
+        "prepare",
+        "--case",
+        "runtime-epoll",
+        "--output",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/fixture",
+        "--clang",
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/clang/bin/clang",
+        "--rustc",
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "unsigned-build",
+      "argv": [
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-native-ipc-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "sign-lifecycle",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/9da6b1ae2ad6/worktrees/epoll-prewfi-587/tools/v0303_linux_process_fixture.py",
+        "sign-lifecycle",
+        "--fixture",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/fixture",
+        "--message",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-target-587-01/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-d52d0c372b9da2b7/out/startup-catalog/lifecycle-packages-to-sign.bin"
+      ],
+      "timeout_seconds": 60,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "signed-build",
+      "argv": [
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-native-ipc-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "guest",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/9da6b1ae2ad6/worktrees/epoll-prewfi-587/tools/native_owner_native_ci.py",
+        "guest",
+        "--case",
+        "runtime-epoll",
+        "--qemu",
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/qemu/build/qemu-system-aarch64",
+        "--kernel",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/kernel.elf",
+        "--fixture",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/fixture",
+        "--output",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/guest",
+        "--timeout",
+        "60"
+      ],
+      "timeout_seconds": 120,
+      "status": "COMPLETED",
+      "returncode": 1
+    }
+  ],
+  "guest_executions": 1,
+  "guest_status": "FAIL",
+  "qemu": {
+    "path": "/workspace/scratch/9da6b1ae2ad6/toolchain/qemu/build/qemu-system-aarch64",
+    "bytes": 117792120,
+    "sha256": "89362d36593e8bc4034f13daf548f99086c03a4fe1767a5fad2bb6d6ef9994eb",
+    "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+  },
+  "kernel": {
+    "path": "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/kernel.elf",
+    "bytes": 2992976,
+    "sha256": "6d6784f947b30324d35a8240515d87645c6571a14bc083489c8fe72aeb11a1f5"
+  },
+  "metadata": {
+    "proof_class": "CURRENT_DIAGNOSTIC_SIGNED_ELF_STATIC_LAYOUT",
+    "elf_sha256": "6d6784f947b30324d35a8240515d87645c6571a14bc083489c8fe72aeb11a1f5",
+    "reports": {
+      "V0303_KERNEL_METADATA_REPORT": [
+        4853007162367295793,
+        1,
+        515739,
+        524288
+      ],
+      "V0303_VM_CAPACITY_REPORT": [
+        4853007201155105104,
+        3,
+        8,
+        2048,
+        64,
+        128,
+        32,
+        114968,
+        196608,
+        1728,
+        458752,
+        113,
+        288
+      ]
+    },
+    "charged_bytes": 515739,
+    "limit_bytes": 524288,
+    "headroom_bytes": 8549,
+    "actual_delta_from_base_bytes": 96,
+    "expected_added_trace_bytes": 96,
+    "sparse_rows": 2048
+  },
+  "source_modified_after_binding": false,
+  "main_tree_variant_adoption": false,
+  "rerun_performed": false,
+  "formal_results_overridden": false
+}

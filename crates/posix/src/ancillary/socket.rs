@@ -199,8 +199,8 @@ impl OpenDescriptions {
                     }
                     let slot = &table.rights[queue.ticket.slot];
                     for handle in &slot.handles[..slot.count] {
-                        changed |= !reachable[handle.slot];
-                        reachable[handle.slot] = true;
+                        changed |= !reachable[handle.slot()];
+                        reachable[handle.slot()] = true;
                     }
                 }
                 if !changed {

@@ -1,0 +1,8 @@
+{
+  "local_source_commit": "fcec89a9bfd28b9f770c421d3fb0e9d89fb9fea4",
+  "published_source_commit": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+  "identical_tree": "205d54287d6f88893d05cf77e92e33d60f2e858d",
+  "same_parent": true,
+  "source_files_changed_during_adoption": false,
+  "fix_scope": "Explicit path for the RT observation child module and matching host harness import"
+}

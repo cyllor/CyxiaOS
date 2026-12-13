@@ -1,0 +1,188 @@
+{
+  "sdk-native-final": {
+    "kernel_sha256": "a820dacaafe951ec94ba0e2eec85b47ed40e7adced6d79142dbbb5e79f814bfe",
+    "source_commit": "31cfb9aeff675dcb30400105551a9ad4def25192",
+    "scope": "ACTUAL_SIGNED_ELF_LAYOUT_NOT_BUSINESS_RUNTIME_PASS",
+    "reports": {
+      "V0303_KERNEL_METADATA_REPORT": [
+        4853007162367295793,
+        1,
+        550301,
+        524288
+      ],
+      "V0303_VM_CAPACITY_REPORT": [
+        4853007201155105104,
+        2,
+        8,
+        2048,
+        64,
+        128,
+        32,
+        83184,
+        245760,
+        1728,
+        458752,
+        118,
+        0
+      ]
+    },
+    "guest_status": "FAIL",
+    "linux_state": 0,
+    "runtime_metadata_check_executed": false
+  },
+  "dynamic-epoll-final": {
+    "kernel_sha256": "b1156cad1ec0962b3344186c92e980efd49442c22de118104cdb97271c8e0c4d",
+    "source_commit": "31cfb9aeff675dcb30400105551a9ad4def25192",
+    "scope": "ACTUAL_SIGNED_ELF_LAYOUT_NOT_BUSINESS_RUNTIME_PASS",
+    "reports": {
+      "V0303_KERNEL_METADATA_REPORT": [
+        4853007162367295793,
+        1,
+        514733,
+        524288
+      ],
+      "V0303_VM_CAPACITY_REPORT": [
+        4853007201155105104,
+        5,
+        8,
+        2304,
+        64,
+        128,
+        32,
+        86976,
+        184320,
+        1728,
+        458752,
+        118,
+        0
+      ]
+    },
+    "guest_status": "FAIL",
+    "linux_state": 0,
+    "runtime_metadata_check_executed": false
+  },
+  "runtime-epoll-final": {
+    "kernel_sha256": "326b01c99aac1e0a56ee540f0357384d1b7e4375971f010e95f5010c069f808b",
+    "source_commit": "31cfb9aeff675dcb30400105551a9ad4def25192",
+    "scope": "ACTUAL_SIGNED_ELF_LAYOUT_NOT_BUSINESS_RUNTIME_PASS",
+    "reports": {
+      "V0303_KERNEL_METADATA_REPORT": [
+        4853007162367295793,
+        1,
+        513699,
+        524288
+      ],
+      "V0303_VM_CAPACITY_REPORT": [
+        4853007201155105104,
+        3,
+        8,
+        2048,
+        64,
+        128,
+        32,
+        114968,
+        196608,
+        1728,
+        458752,
+        113,
+        288
+      ]
+    },
+    "guest_status": "FAIL",
+    "linux_state": 0,
+    "runtime_metadata_check_executed": false
+  },
+  "sdk-native-metered-final": {
+    "kernel_sha256": "b9366169b202d587de50c66dd26974bd7a5b7d3bea9cbf03ac4e35b9cf3934a0",
+    "source_commit": "4058232eac5fa1ec9660ffa50003a39c6cf2fde1",
+    "scope": "ACTUAL_SIGNED_ELF_LAYOUT_NOT_BUSINESS_RUNTIME_PASS",
+    "reports": {
+      "V0303_KERNEL_METADATA_REPORT": [
+        4853007162367295793,
+        1,
+        484765,
+        524288
+      ],
+      "V0303_VM_CAPACITY_REPORT": [
+        4853007201155105104,
+        2,
+        8,
+        2048,
+        64,
+        128,
+        32,
+        83184,
+        180224,
+        1728,
+        458752,
+        118,
+        0
+      ]
+    },
+    "guest_status": "FAIL",
+    "linux_state": 0,
+    "runtime_metadata_check_executed": false
+  },
+  "dynamic-epoll-metered-final": {
+    "kernel_sha256": "baffeb1c983c8f8614d5ddb47620a81e0b96591d25ffbd5e22da3ca4318adc92",
+    "source_commit": "4058232eac5fa1ec9660ffa50003a39c6cf2fde1",
+    "scope": "ACTUAL_SIGNED_ELF_LAYOUT_NOT_BUSINESS_RUNTIME_PASS",
+    "reports": {
+      "V0303_KERNEL_METADATA_REPORT": [
+        4853007162367295793,
+        1,
+        514733,
+        524288
+      ],
+      "V0303_VM_CAPACITY_REPORT": [
+        4853007201155105104,
+        5,
+        8,
+        2304,
+        64,
+        128,
+        32,
+        86976,
+        184320,
+        1728,
+        458752,
+        118,
+        0
+      ]
+    },
+    "guest_status": "FAIL",
+    "linux_state": 0,
+    "runtime_metadata_check_executed": false
+  },
+  "runtime-epoll-metered-final": {
+    "kernel_sha256": "b7ee60b851e2bc5e5d88146d6d6cf5678251c3da0ae2ee1017f665d5dc239fbc",
+    "source_commit": "4058232eac5fa1ec9660ffa50003a39c6cf2fde1",
+    "scope": "ACTUAL_SIGNED_ELF_LAYOUT_NOT_BUSINESS_RUNTIME_PASS",
+    "reports": {
+      "V0303_KERNEL_METADATA_REPORT": [
+        4853007162367295793,
+        1,
+        513699,
+        524288
+      ],
+      "V0303_VM_CAPACITY_REPORT": [
+        4853007201155105104,
+        3,
+        8,
+        2048,
+        64,
+        128,
+        32,
+        114968,
+        196608,
+        1728,
+        458752,
+        113,
+        288
+      ]
+    },
+    "guest_status": "FAIL",
+    "linux_state": 0,
+    "runtime_metadata_check_executed": false
+  }
+}

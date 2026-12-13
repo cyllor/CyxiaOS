@@ -1,6 +1,8 @@
 use super::{EMPTY_KEY, MAX_GROUPS, MAX_THREADS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
+mod observation;
 mod realtime;
+pub use observation::GroupResourceObservation;
 use realtime::RealtimeState;
 pub use realtime::{PeriodicContract, RealtimeFailure, RealtimeStatus};
 
@@ -128,6 +130,11 @@ struct Group {
     applied_version: u64,
     applied_ns: u64,
 }
+impl Group {
+    fn weight_at(self, now: u64) -> u16 {
+        if self.stamp.live(now) { self.weight } else { 1 }
+    }
+}
 #[derive(Clone, Copy)]
 struct Thread {
     spec: ThreadSpec,
@@ -198,6 +205,21 @@ pub struct SchedulerStats {
     pub overruns: u64,
     pub quarantine_mask: u64,
     pub maximum_wait_ns: u64,
+}
+/// Read-only projection of one exact scheduler group incarnation. It carries
+/// no admission, dispatch, or policy authority and owns no resource counters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroupObservation {
+    pub group: ObjectKey,
+    /// Owner-supplied sampling time; observing never advances scheduler time.
+    pub sampled_ns: u64,
+    /// Retained members, including blocked and exited-but-not-removed threads.
+    pub threads: usize,
+    pub runnable: usize,
+    /// Effective weight at sampled_ns, including the existing expiry fallback.
+    pub current_weight: u16,
+    /// Installed policy version, retained even after its weight expires.
+    pub weight_version: u64,
 }
 const _: () = assert!(MAX_THREADS <= u64::BITS as usize);
 
@@ -1460,7 +1482,7 @@ impl Scheduler {
     }
     pub fn weight(&self, key: ObjectKey, now: u64) -> Result<u16, Error> {
         let g = self.groups[self.group(key)?].ok_or(Error::Stale)?;
-        Ok(if g.stamp.live(now) { g.weight } else { 1 })
+        Ok(g.weight_at(now))
     }
     pub fn weight_version(&self, key: ObjectKey) -> Result<u64, Error> {
         Ok(self.groups[self.group(key)?]
@@ -1496,6 +1518,24 @@ impl Scheduler {
     }
     pub fn group_threads(&self, key: ObjectKey) -> Result<(usize, usize), Error> {
         self.group(key)?;
+        Ok(self.group_thread_counts(key))
+    }
+    /// Project existing group, thread and policy state under the caller's
+    /// scheduler gate. This does not roll windows, settle credit, charge CPU
+    /// time, or alter debt; policy expiry is evaluated only for this read.
+    pub fn group_observation(&self, key: ObjectKey, now: u64) -> Result<GroupObservation, Error> {
+        let group = self.groups[self.group(key)?].ok_or(Error::Stale)?;
+        let (threads, runnable) = self.group_thread_counts(key);
+        Ok(GroupObservation {
+            group: key,
+            sampled_ns: now,
+            threads,
+            runnable,
+            current_weight: group.weight_at(now),
+            weight_version: group.stamp.version,
+        })
+    }
+    fn group_thread_counts(&self, key: ObjectKey) -> (usize, usize) {
         let mut all = 0;
         let mut ready = 0;
         for t in self
@@ -1505,7 +1545,7 @@ impl Scheduler {
             all += 1;
             ready += usize::from(t.state == RunState::Runnable);
         }
-        Ok((all, ready))
+        (all, ready)
     }
     pub fn committed_ns(&self, cpu: usize) -> u64 {
         self.home_threads(cpu).map(|t| t.spec.budget_ns).sum()

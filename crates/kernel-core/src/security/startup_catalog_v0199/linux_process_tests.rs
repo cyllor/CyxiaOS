@@ -224,6 +224,16 @@ fn authenticated_linux_dispatch_reaches_vm_and_single_thread_exit() {
         let registration = Registration::new(package, HOLDER, ROOT_ASID).unwrap();
         let binding = registration.authenticate(HOLDER, ROOT_ASID).unwrap();
         let vm_cases = [
+            #[cfg(feature = "v0303-browser-image-trial")]
+            (
+                233,
+                [0x2000, 4097, 4, 0, 0, 0],
+                Call::ReclaimPrivate {
+                    address: 0x2000,
+                    length: 8192,
+                    decommit: false,
+                },
+            ),
             (
                 222,
                 [0, 1, 3, 0x22, u64::MAX, 0],
@@ -261,6 +271,16 @@ fn authenticated_linux_dispatch_reaches_vm_and_single_thread_exit() {
                 Ok(Dispatch::LinuxVm(expected))
             );
         }
+        #[cfg(not(feature = "v0303-browser-image-trial"))]
+        assert_eq!(
+            binding.dispatch_aarch64(
+                binding,
+                SVC,
+                &registers(233, [0x2000, 4096, 4, 0, 0, 0]),
+                |_, _| panic!("Linux reached native authority")
+            ),
+            Ok(Dispatch::Return(-38))
+        );
         for number in [93, 94] {
             assert_eq!(
                 binding.dispatch_aarch64(
@@ -306,7 +326,7 @@ fn linux_calls_fail_closed_without_native_fallback() {
             );
         }
         for esr in [SVC | 1, 0, SVC ^ (1 << 25)] {
-            for number in [93, 94, 222] {
+            for number in [93, 94, 222, 233] {
                 assert_eq!(
                     binding.dispatch_aarch64(
                         binding,
@@ -349,6 +369,15 @@ fn linux_calls_fail_closed_without_native_fallback() {
             binding.dispatch_aarch64(fresh, SVC, &registers(222, [0; 6]), |_, _| panic!(
                 "stale reached authority"
             )),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            binding.dispatch_aarch64(
+                fresh,
+                SVC,
+                &registers(233, [0x2000, 4096, 4, 0, 0, 0]),
+                |_, _| panic!("stale reached authority")
+            ),
             Err(Error::Unauthorized)
         );
     });

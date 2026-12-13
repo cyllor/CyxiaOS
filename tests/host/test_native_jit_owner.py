@@ -25,7 +25,9 @@ def source():
 pub(super) fn review_phase(vm: &super::Vm) -> u8 {
     vm.header.jit.pending.map_or(0, |p| match p.phase {
         Phase::Break=>1, Phase::ReadyPublish=>2, Phase::Publish=>3, Phase::Commit=>4, Phase::NextBatch=>5,
-        Phase::Make=>6 })
+        Phase::Make=>6,
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        Phase::Populate=>7 })
 }
 pub(super) fn review_receipted(vm: &super::Vm, req: Request)->bool {
     vm.jit_receipts.completed().any(|r|r.request==req)
@@ -222,11 +224,11 @@ TESTS = r'''
             assert!(v.jit_allows_entry(SPACE.actor));
             assert!(!v.jit_allows_entry(Identity { id: 11, generation: 7 }));
             jit_ticket(&mut v, 123, end);
-            let published = v.states.get(0, 0).unwrap().mapping.unwrap();
+            let published = v.states.get(0, 0).unwrap().mapping().unwrap();
             assert!(!published.write && published.execute);
             assert!(v.jit_allows_entry(Identity { id: 11, generation: 7 }));
             assert_eq!(v.linux_vm(SPACE, 123, 2, old_protect), Ok(linux::Outcome::Complete(0)));
-            assert!(v.states.get(0, 0).unwrap().mapping.unwrap().execute,
+            assert!(v.states.get(0, 0).unwrap().mapping().unwrap().execute,
                 "an old receipt query must neither change permissions nor acquire a new JIT effect");
             assert_eq!(v.unmap(SPACE.actor, 123, [selector(v.owner.generation, REGION_CAP),
                 0, PAGE as u64, 3, 0, 0]), Err(Errno::Auth));
@@ -240,7 +242,7 @@ TESTS = r'''
             let round = timeline.iter().position(|e| *e == "code-publication-round").unwrap();
             assert!(clean < publish && publish < round);
             let rewrite = jit_ticket(&mut v, 123, jit_request(4, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0));
-            let writing = v.states.get(0, 0).unwrap().mapping.unwrap();
+            let writing = v.states.get(0, 0).unwrap().mapping().unwrap();
             assert!(writing.write && !writing.execute);
             assert_eq!(writing.frame.handle, published.frame.handle);
             assert!(rewrite.content_generation > ticket.content_generation);
@@ -269,7 +271,7 @@ TESTS = r'''
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             jit_advance_to(&mut v, end, 2);
             assert!(!v.jit_allows_entry(SPACE.actor));
-            let map = v.states.get(0, 0).unwrap().mapping.unwrap();
+            let map = v.states.get(0, 0).unwrap().mapping().unwrap();
             assert!(map.execute && !map.write, "RX PTE does not itself release the native execution gate");
             assert_eq!(v.jit(SPACE, 123, jit_request(4, jit::Command::BeginWrite, ticket, 0, 0)), Err(Errno::Again));
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending)); // new publication key
@@ -334,7 +336,7 @@ TESTS = r'''
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
             assert_eq!(v.execution.pending_mask(), 4, "BBM receipts are not code-publication receipts");
-            assert!(v.states.get(0, 0).unwrap().mapping.unwrap().execute);
+            assert!(v.states.get(0, 0).unwrap().mapping().unwrap().execute);
             assert!(!v.jit_allows_entry(SPACE.actor));
             assert!(v.execution_stop_key().is_some(), "native gate stays closed through code publication");
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
@@ -445,7 +447,7 @@ TESTS = r'''
             CLEAN_FAIL_AT.with(|c| c.set(None));
             jit_ticket(&mut v, 123, end);
             for page in 0..2 {
-                let mapping = v.states.get(0, page).unwrap().mapping.unwrap();
+                let mapping = v.states.get(0, page).unwrap().mapping().unwrap();
                 assert!(mapping.execute && !mapping.write);
             }
         }
@@ -498,7 +500,7 @@ TESTS = r'''
             assert!(!v.jit_allows_entry(SPACE.actor));
             assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Munmap { address, length: PAGE as u64 }),
                 Ok(linux::Outcome::Refused(linux_vm::Error::Access)));
-            assert!(v.states.get(0, 0).unwrap().mapping.is_some());
+            assert!(v.states.get(0, 0).unwrap().mapping().is_some());
             let native_reference = v.jit_hold_reference(address).unwrap();
             assert_eq!(v.try_retire(), Err(Errno::Again));
             v.jit_release_reference(native_reference).unwrap();
@@ -509,7 +511,7 @@ TESTS = r'''
         #[test]
         fn jit_native_unpublished_objects_can_retire_without_reclaiming_pages() {
             let (mut v, address, ticket) = jit_page();
-            let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            let frame = v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle;
             let first = v.jit_hold_reference(address).unwrap();
             let second = v.jit_hold_reference(address).unwrap();
             let retire = jit_request(3, jit::Command::RetireObject, ticket, address, 64);
@@ -520,7 +522,7 @@ TESTS = r'''
             v.jit_release_reference(second).unwrap();
             jit_ticket(&mut v, 123, retire);
             assert!(!v.jit_overlaps(address, 64));
-            assert_eq!(v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, frame);
+            assert_eq!(v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle, frame);
             assert!(!JIT_CLAIMS.with(|c| c.borrow().contains(&frame)));
         }
         #[test]
@@ -613,6 +615,79 @@ TESTS = r'''
         }
 
         #[test]
+        fn jit_native_register_rechecks_admission_before_frame_custody() {
+            let mut v = vm();
+            let ticket = jit_ticket(&mut v, 123, jit_request(1, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0));
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            let request = jit_request(2, jit::Command::RegisterObject, ticket, address, 64);
+            assert_eq!(v.jit(SPACE, 123, request), Err(Errno::Fault),
+                "legacy geometry still requires a resident mapping");
+            assert!(!v.jit_request_retained(request.request_id));
+            assert!(v.states.is_empty());
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            EFFECTS.with(|e| e.borrow_mut().admission_error = Some(SvcError::Unauthorized));
+            assert_eq!(v.jit(SPACE, 123, request), Err(Errno::Auth));
+            assert!(!jit::review_receipted(&v, request));
+            assert!(!v.jit_overlaps(address, 64));
+            JIT_CLAIMS.with(|c| assert!(c.borrow().is_empty()));
+            EFFECTS.with(|e| e.borrow_mut().admission_error = None);
+            assert_eq!(v.jit(SPACE, 0, request), Err(Errno::Again));
+            assert!(!v.jit_request_retained(request.request_id));
+            JIT_CLAIMS.with(|c| assert!(c.borrow().is_empty()));
+            assert_eq!(jit_ticket(&mut v, 123, request), ticket);
+        }
+
+        #[test]
+        fn jit_native_commit_refusal_survives_busy_settlement() {
+            let (mut v, end) = review_end_at(4);
+            let stop = v.execution_stop_key();
+            EFFECTS.with(|e| {
+                let mut e = e.borrow_mut();
+                e.admission_error = Some(SvcError::Unauthorized);
+                e.ledger_error_once = Some(SvcError::Busy);
+            });
+            assert_eq!(v.jit(SPACE, 123, end), Err(Errno::Again));
+            LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
+            assert_eq!(v.execution_stop_key(), stop);
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            EFFECTS.with(|e| e.borrow_mut().admission_error = None);
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending),
+                "retrying pin release cannot reverse a publication refusal");
+            assert_eq!(v.execution_stop_key(), stop);
+            assert!(v.jit_request_retained(end.request_id));
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            assert!(!jit::review_receipted(&v, end));
+            v.try_retire().unwrap();
+            assert!(v.retired && v.execution_stop_key().is_none());
+            LEDGER.with(|l| assert!(l.borrow().pins.is_empty()));
+        }
+
+        #[test]
+        fn jit_native_late_code_ack_cannot_reverse_revocation() {
+            let (mut v, end) = review_end_at(3);
+            let binding = v.owner_binding;
+            let key = v.execution.frozen_request();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            EFFECTS.with(|e| e.borrow_mut().admission_error = Some(SvcError::Unauthorized));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.execution.pending_mask(), 1 << 2);
+            assert_eq!(v.execution.frozen_request(), key);
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
+            EFFECTS.with(|e| e.borrow_mut().admission_error = None);
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.execution.pending_mask(), 0);
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending),
+                "the last target ACK cannot grant a revoked writer execution");
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            assert!(!jit::review_receipted(&v, end));
+            assert!(v.jit_request_retained(end.request_id));
+            v.try_retire().unwrap();
+            assert!(v.retired && v.execution_stop_key().is_none());
+        }
+
+        #[test]
         fn jit_native_publication_phases_use_distinct_turns_without_early_entry() {
             let (mut v,end)=review_end_at(1);
             for expected in [6,2,3,4] {
@@ -640,7 +715,7 @@ class NativeJitOwnerTests(unittest.TestCase):
         result = execute(source(), "jit-owner", ("jit_native_",), ("v0303-native-owner-trial",),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("17 passed", result.stdout)
+        self.assertIn("20 passed", result.stdout)
 
 
 if __name__ == "__main__":

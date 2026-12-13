@@ -1,0 +1,11 @@
+{
+  "result_groups": 269,
+  "passed": 3505,
+  "failed": 0,
+  "ignored": 1,
+  "not_all_counted_as_distinct_R1_cases": true,
+  "log": "workspace-host-retry.log",
+  "command_exit": 0,
+  "initial_attempt": "workspace-host.log: ENOSPC compiler failure, preserved",
+  "source_note": "Production source remained identical through 31cfb9ae; only dynamic fixture allocation/oracle fixes committed during this host command."
+}

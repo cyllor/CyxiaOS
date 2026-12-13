@@ -63,6 +63,11 @@ pub enum DiagnosticStage {
     BlockPollCapacitySnapshot,
     BlockResponseValidated,
     QueuePayloadSkipped,
+    BlockBeginStatusChecked,
+    BlockBeginCapacitySnapshot,
+    QueueSubmitValidated,
+    QueueSubmitPriorBatchSettled,
+    QueueSubmitPrepared,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -689,7 +694,7 @@ extern crate std;
 mod tests {
     use super::*;
     use std::boxed::Box;
-    struct Host;
+    pub(super) struct Host;
     // SAFETY: tests use stable boxed storage and manually emulate device writes;
     // no DMA hardware or concurrent accesses exist in these tests.
     unsafe impl Platform for Host {
@@ -1422,6 +1427,7 @@ mod failure_tests {
         ));
         mmio.put32(4, 2);
         let mut t = unsafe { Transport::attach(mmio.address(), 4096).unwrap() };
-        assert_eq!(t.negotiate(&Clock(Cell::new(0))), Err(Error::Features));
+        // Keep this feature-rejection case inside the cold-reset deadline.
+        assert_eq!(t.negotiate(&super::tests::Host), Err(Error::Features));
     }
 }

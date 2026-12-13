@@ -1,0 +1,12 @@
+{
+  "file": "source-835f607f.bundle",
+  "bytes": 115513,
+  "sha256": "799ca073f7fc194cf851cd9e89ddf88bb1056a2487c8edeae216ccb8008a473d",
+  "git_blob": "a0af5ea009c85876f53f1f96dd7e1e62bc36d57a",
+  "heads": [
+    "835f607f095ee310e4e6429176bea29e46b4f3f9 HEAD",
+    "c233b76652ab7f2a6184d4c3af243d549aac6e97 refs/heads/work/v0303-r1-fork-supply-20261213"
+  ],
+  "prerequisite": "f64c51cec2dfbce824d2d4843d3f8af7867900ae",
+  "purpose": "Preserve original local execution and implementation commits with complete Git objects above the reachable repository base."
+}

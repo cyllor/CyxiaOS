@@ -121,6 +121,27 @@ OBSERVER_CASES = r'''
         let observed=checkpoint_enter(true); checkpoint_exit(observed,Some(SecurityError::Unknown));
         assert_eq!(get(FLAGS)&PREVIOUS_VALID,0,"invented a prior successful checkpoint");
     }
+    #[test] fn begin_scalar_boundaries_keep_original_storage_and_refusal() {
+        for stage in 36..=40 {
+            reset(); assert_eq!(core::mem::size_of_val(&RECORD),256);
+            assert!(enter()); request(1,5216); before(Work::Begin,0);
+            let reads=timer::READS.load(Ordering::Relaxed);
+            queue_stage(stage);
+            assert_eq!(timer::READS.load(Ordering::Relaxed),reads);
+            let observed=checkpoint_enter(true);
+            checkpoint_exit(observed,Some(SecurityError::Budget));
+            assert_eq!((get(PHASE),get(DRIVER_STAGE),get(ORDINAL),get(POLL_ORDINAL)),(2,stage,1,0));
+            assert_eq!(get(FLAGS)&WORK_EXIT_VALID,0);
+            assert_eq!((get(ACTIVE),get(FROZEN),get(27),get(28)),(0,1,1,SecurityError::Budget as u64));
+            let frozen=snapshot(); let reads=timer::READS.load(Ordering::Relaxed);
+            after(Work::Begin); queue_stage(40); leave(true);
+            assert_eq!(snapshot(),frozen);
+            assert_eq!(timer::READS.load(Ordering::Relaxed),reads);
+        }
+        reset(); assert!(enter()); before(Work::Begin,0); queue_stage(40);
+        after(Work::Begin);
+        assert_eq!((get(PHASE),get(DRIVER_STAGE),get(POLL_ORDINAL)),(3,0,0));
+    }
     #[test] fn drain_scalar_boundaries_freeze_without_inventing_a_poll_or_completed_work() {
         for stage in 29..=31 {
             reset(); assert_eq!(core::mem::size_of_val(&RECORD),256);
@@ -220,11 +241,11 @@ class ScratchBlockObservationTests(unittest.TestCase):
 #[test] fn disabled_observer_has_no_clock_cost() {
     let mut device=ScratchBlock::default(); let mut calls=0;
     let result=drive_metered(&mut device,&mut ||{calls+=1;Ok(())},|d,c|issue_flush(d,c));
-    assert_eq!(result,Ok(())); assert_eq!(calls,3);
+    assert_eq!(result,Ok(())); assert_eq!(calls,8);
     let mut device=ScratchBlock::default(); let mut calls=0;
     let result=drive_metered(&mut device,&mut ||{calls+=1;Ok(())},|d,c|
         transfer(d,0,None,&mut [0;BLOCK_BYTES],c));
-    assert_eq!(result,Ok(())); assert_eq!(calls,10);
+    assert_eq!(result,Ok(())); assert_eq!(calls,20);
     assert_eq!(timer::READS.load(std::sync::atomic::Ordering::Relaxed),0);
 }
 '''
@@ -256,6 +277,37 @@ def refusal_words():
 
 
 class BlockObservationDecodeTests(unittest.TestCase):
+    def test_v3_begin_stages_are_bounded_and_never_poll_or_publication_proof(self):
+        boundaries = {
+            36: "status_checked_before_capacity",
+            37: "complete_capacity_snapshot_before_retry_or_prepare",
+            38: "queue_validated_before_prior_batch_flush",
+            39: "prior_batch_settled_before_private_preparation",
+            40: "private_request_recorded_before_atomic_publication",
+        }
+        for stage, boundary in boundaries.items():
+            words = refusal_words()
+            words[1] = 3
+            words[7:12] = [0, 2, stage, 1, 0]
+            for at in (12, 15, 18):
+                words[at] = words[at + 2] = 0
+            with self.subTest(stage=stage):
+                decoded = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+                self.assertEqual(decoded["begin_checkpoint_boundary"], boundary)
+                self.assertIsNone(decoded["poll_checkpoint_boundary"])
+                self.assertFalse(decoded["authoritative"])
+                self.assertNotIn("completed", decoded)
+                self.assertNotIn("published", decoded)
+            for version, phase, changed_stage, poll in (
+                    (3, 6, stage, 0), (3, 4, stage, 0), (3, 3, stage, 0),
+                    (3, 2, stage, 1), (1, 2, stage, 0), (2, 2, stage, 0),
+                    (3, 2, 41, 0), (3, 2, (1 << 64) - 1, 0)):
+                bad = words.copy()
+                bad[1] = version
+                bad[8:12] = [phase, changed_stage, 1, poll]
+                with self.subTest(version=version, phase=phase, stage=changed_stage, poll=poll), self.assertRaises(ValueError):
+                    fixture.decode_block_budget_observation(struct.pack("<32Q", *bad))
+
     def test_v3_cpu_only_inner_intervals_never_fabricate_wall_times(self):
         words = refusal_words()
         words[1] = 3

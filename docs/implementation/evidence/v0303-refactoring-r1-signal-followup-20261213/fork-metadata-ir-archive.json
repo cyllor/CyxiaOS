@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "ORIGINAL_LLVM_IR_BYTE_ARCHIVE",
+  "path": "fork-metadata-original.ll.xz",
+  "bytes": 7253372,
+  "sha256": "03c8c52586e4692674e4f68390b3d25d036c32209d615c8c114a87e0934243b1",
+  "git_blob": "ef42b0c3a9bc383faeb4e496893a9e903579f3e7",
+  "original_ir_bytes": 102816181,
+  "original_ir_sha256": "70b655bb7dd27b3c8074fc9207c2979bcf8b7c6715b71b0f6226e10240f7c679",
+  "readback_status": "PASS",
+  "elapsed_seconds": 41.587,
+  "source_boundary": "Actual preformat AArch64 compilation recorded in fork-supply-fix/metadata-proof.json; two original preformat module texts were not separately retained. The complete original IR is preserved, not reconstructed from final source."
+}

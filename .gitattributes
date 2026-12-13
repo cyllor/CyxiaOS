@@ -23,6 +23,8 @@ docs/design/v0.30.3/05_浏览器移植/history/proposal-r0.1.md whitespace=-blan
 # git apply --whitespace=error-all still checks its actual added source lines.
 ports/chromium/patches/v8/0001-cyxiaos-require-full-sandbox.patch whitespace=-blank-at-eol,-blank-at-eof
 ports/chromium/patches/v8/0002-cyxiaos-small-va-sandbox.patch whitespace=-blank-at-eol,-blank-at-eof
+# The Wayland adapter is hash-pinned and retains unified diff context lines.
+ports/chromium/wayland/resource-policy.patch whitespace=-blank-at-eol
 # Hash-pinned Bash patches retain the single-space context for empty diff lines.
 ports/bash/patches/*.patch whitespace=-blank-at-eol
 # Hash-pinned OpenSSH patches retain the same single-space diff context.
@@ -34,3 +36,15 @@ docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_2026121
 docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Work_Packages_R1_20261213.csv whitespace=cr-at-eol
 docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Verification_R1_20261213.csv whitespace=cr-at-eol
 docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213_Findings.csv whitespace=cr-at-eol
+# These hash-bound raw guest transcripts retain the captured terminal newlines.
+docs/implementation/evidence/v0303-refactoring-r1-final-20261213/records/native-owner-bound-runtime-arena/guest/serial.txt whitespace=-blank-at-eof
+docs/implementation/evidence/v0303-refactoring-r1-final-20261213/records/native-owner-bound-runtime-continuation/guest/serial.txt whitespace=-blank-at-eof
+docs/implementation/evidence/v0303-refactoring-r1-final-20261213/records/native-owner-bound-runtime-thread/guest/serial.txt whitespace=-blank-at-eof
+docs/implementation/evidence/v0303-refactoring-r1-native-20261213/records/rt-baseline-native/budget-off/capture/serial.txt whitespace=-blank-at-eof
+docs/implementation/evidence/v0303-refactoring-r1-native-20261213/records/rt-baseline-native/periodic-off/capture/serial.txt whitespace=-blank-at-eof
+docs/implementation/evidence/v0303-refactoring-r1-native-20261213/records/rt-baseline-native/periodic-on/capture/serial.txt whitespace=-blank-at-eof
+docs/implementation/evidence/v0303-refactoring-r1-native-20261213/records/rt-default-native-fixed/budget-off/capture/serial.txt whitespace=-blank-at-eof
+docs/implementation/evidence/v0303-refactoring-r1-native-20261213/records/rt-default-native-fixed/periodic-off/capture/serial.txt whitespace=-blank-at-eof
+docs/implementation/evidence/v0303-refactoring-r1-native-20261213/records/rt-default-native-fixed/periodic-on/capture/serial.txt whitespace=-blank-at-eof
+# Preserve the original hash-bound concurrent review transcript's terminal newline.
+docs/implementation/evidence/v0303-refactoring-r1-signal-followup-20261213/reviews/concurrent-integration-host/host.log whitespace=-blank-at-eof

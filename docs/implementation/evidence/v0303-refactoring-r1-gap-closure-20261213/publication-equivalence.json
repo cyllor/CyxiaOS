@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "kind": "CODE_OBJECT_PUBLICATION_EQUIVALENCE",
+  "code_snapshots": [
+    {
+      "actual_local_execution_commit": "31cfb9aeff675dcb30400105551a9ad4def25192",
+      "remote_equivalent_code_commit": "68f103dcd33d20df62c65f4c99fc224a40cd684c",
+      "complete_git_tree": "996fc6cf5a8f4239e2ae3bc9f68a9b2f5e0b858e"
+    },
+    {
+      "actual_local_execution_commit": "4058232eac5fa1ec9660ffa50003a39c6cf2fde1",
+      "remote_equivalent_code_commit": "984b1da9174cff13395faca9e288fb6336a148a8",
+      "complete_git_tree": "6df52fb21516a647dc60c41217c2bd986b28e86b"
+    }
+  ],
+  "verification": "GitHub create_tree returned the exact local git rev-parse COMMIT^{tree}; create_commit used that returned tree and the previous published parent.",
+  "source_bundle": "validated-source.bundle",
+  "bundle_prerequisite": "e4606cf9758e390bee75c2a78a3f30e01fba813f",
+  "commit_identity_policy": "Actual runtime receipts retain their local execution commits. Equivalent GitHub commit IDs are not relabeled as executed sources.",
+  "later_document_delivery": "Adding this evidence changes the delivery tree. The local delivery / final GitHub tree equality and live CI head are recorded in PR #350, outside this self-referential commit."
+}

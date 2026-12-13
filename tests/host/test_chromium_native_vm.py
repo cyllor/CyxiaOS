@@ -99,7 +99,8 @@ def harness_source():
         "fn begin_execution_fence(", "fn finish_execution_fence(", "fn cancel_unpublished_execution_fence(",
         "fn completion_runs(", "fn check_mapping_range(", "fn reserve_owned(",
         "pub(super) fn reserve(", "pub(super) fn map(",
-        "fn mapping(&self,", "fn expected_leaf_table(", "pub(super) fn fault(", "fn retained_table_pages(&self)",
+        "fn mapping(&self,", "fn expected_leaf_table(", "pub(super) fn fault(", "fn populate_data_page(",
+        "fn retained_table_pages(&self)",
         "pub(super) fn unmap(", "fn unmap_owned(", "fn begin_unmap_batch(", "fn unmap_request(",
         "pub(super) fn advance_unmap(", "fn advance_unmap_inner(", "fn validate_leaves(", "fn drop_page(",
         "pub(super) fn retire(",
@@ -142,6 +143,7 @@ def harness_source():
                 "pub struct StoredHandle {", "impl From<Handle> for StoredHandle",
                 "impl From<StoredHandle> for Handle", "pub enum Reference {")),
         "// ACTUAL_TYPES": "\n".join([
+            f'#[path = "{NATIVE.parent / "task_vm/mapping_storage.rs"}"] mod mapping_storage;\nuse mapping_storage::StoredMapping;',
             *(block(native, signature, True) for signature in (
                 "struct Frame {", "struct Mapping {", "impl Mapping {", "struct PageState {",
                 "enum Operation {", "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
@@ -201,6 +203,7 @@ def execute(source, name, filters=(), features=(), extra_inputs=()):
                 VIRTUAL.with_suffix("") / "tests.rs", CORE / "security/linux_vm.rs",
                 CORE / "security/memory/vm_budget.rs", CORE / "security/memory/browser_layout.rs",
                 CORE / "security/memory/transitions.rs", NATIVE.parent / "task_vm/linux.rs", NATIVE.parent / "task_vm/protect.rs",
+                NATIVE.parent / "task_vm/mapping_storage.rs",
                 CORE / "security/memory/process_owner.rs", CORE / "security/memory/vm_capacity.rs",
                 CORE / "security/memory/mapped_backing.rs", NATIVE.parent / "task_vm/backing.rs",
                 NATIVE.parent / "task_vm/pool.rs", NATIVE.parent / "task_vm/tables.rs",
@@ -389,7 +392,11 @@ class ChromiumNativeVmTests(unittest.TestCase):
         self.assertEqual(fill.count("self.states.iter()"), 1)
         counted = fill.replace("self.states.iter()", "self.states.iter().inspect(|_| { "
             "crate::REVIEW_STATE_VISITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); })")
+        self.assertEqual(counted.count("self.regions[slot]"), 1)
+        counted = counted.replace("self.regions[slot]", "self.regions[{ "
+            "crate::REVIEW_REGION_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); slot }]")
         source = source.replace(fill, counted, 1)
+        source += "\nstatic REVIEW_REGION_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
         leaf = "pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {"
         self.assertEqual(source.count(leaf), 1)
         source = source.replace(leaf, leaf + "\n"
@@ -440,7 +447,7 @@ class ChromiumNativeVmTests(unittest.TestCase):
     def test_negative_control_abandoned_fault_row_is_detected(self):
         source = harness_source()
         original = (
-            "if state.reserved.is_none() && state.mapping.is_none() {\n"
+            "if state.reserved.is_none() && state.mapping().is_none() {\n"
             "            self.states.remove(slot, offset);\n"
             "        }"
         )

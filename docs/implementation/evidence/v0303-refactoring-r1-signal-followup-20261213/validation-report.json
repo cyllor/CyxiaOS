@@ -1,0 +1,752 @@
+{
+  "schema_version": 1,
+  "kind": "SOURCE_BOUND_R1_FOLLOWUP_RECORD",
+  "date": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "repository": "cyllor/CyxiaOS",
+  "pull_request": 350,
+  "design": {
+    "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.md",
+    "sha256": "0cdf8d00dba4a591f91b5cd0ee9a4934e8a724948fe0de6f3bb52c69c8d35b45",
+    "modified": false
+  },
+  "whole_refactoring_complete": false,
+  "whole_work_package_complete": false,
+  "formal_browser_gate_state_changed": false,
+  "formal_profile_bindings": {
+    "candidate": 9,
+    "unbound": 29
+  },
+  "source_history": [
+    {
+      "local_execution": "6f33e33c2d0f10765d61c898df103ed6a8115888",
+      "published_code": "fd159b9da24c4b2e7c2bd1c27a6493f66461ff88",
+      "complete_tree": "1771ec05a1ff62a3a748475e4e2db249de904957",
+      "equivalence": {
+        "actual_local_execution_commit": "6f33e33c2d0f10765d61c898df103ed6a8115888",
+        "remote_equivalent_code_commit": "fd159b9da24c4b2e7c2bd1c27a6493f66461ff88",
+        "local_tree": "1771ec05a1ff62a3a748475e4e2db249de904957",
+        "remote_tree": "1771ec05a1ff62a3a748475e4e2db249de904957",
+        "full_tree_equal": true,
+        "parent": "f64c51cec2dfbce824d2d4843d3f8af7867900ae",
+        "branch": "work/v0303-refactor-r1-20261213",
+        "pr": "https://github.com/cyllor/CyxiaOS/pull/350",
+        "force": false,
+        "execution_identity_policy": "Local receipts retain actual local commit. Tree equivalence does not relabel execution as the publication commit."
+      }
+    },
+    {
+      "local_execution": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+      "published_code": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+      "complete_tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+      "equivalence": {
+        "actual_local_code_commit": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+        "remote_equivalent_code_commit": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+        "local_tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+        "remote_tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+        "complete_tree_equal": true,
+        "remote_parent": "fd159b9da24c4b2e7c2bd1c27a6493f66461ff88",
+        "branch": "work/v0303-refactor-r1-20261213",
+        "force": false,
+        "execution_identity_policy": "Original local and CI source commits remain distinct, even where full trees are equal."
+      }
+    },
+    {
+      "local_execution": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+      "remote_equivalent_code_object": "e356781c33d023c2848c6cb1dcd79284b3de19c9",
+      "complete_tree": "dd78cab37153580ccf447ccd4181436496215085",
+      "equivalence": {
+        "schema_version": 1,
+        "kind": "CONTENT_EQUIVALENT_CODE_OBJECT_PREPARED",
+        "actual_local_code_commit": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+        "remote_equivalent_code_commit": "e356781c33d023c2848c6cb1dcd79284b3de19c9",
+        "local_tree": "dd78cab37153580ccf447ccd4181436496215085",
+        "remote_tree": "dd78cab37153580ccf447ccd4181436496215085",
+        "complete_tree_equal": true,
+        "remote_parent": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+        "branch": "work/v0303-refactor-r1-20261213",
+        "force": false,
+        "branch_update_deferred_until_evidence_delivery": true,
+        "execution_identity_policy": "Local HOST/Guest records retain their actual local execution source. A complete-tree equivalence does not relabel that execution as the remote object. This receipt is not a branch-update or CI result."
+      },
+      "formal_ci_result": "NOT_RUN_FOR_THIS_CODE_OBJECT; final delivery commit CI is a distinct source"
+    },
+    {
+      "local_execution": "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e",
+      "remote_equivalent_code_object": "577f74707498bf22c452e6cce6fbc9c0e705fb4f",
+      "complete_tree": "7ff42a185659a903fdd83d76b7b465fc82671865",
+      "equivalence": {
+        "schema_version": 1,
+        "kind": "CONCURRENT_CHANGE_PRESERVING_CODE_OBJECT_PREPARED",
+        "local_integrated_code_commit": "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e",
+        "remote_equivalent_code_commit": "577f74707498bf22c452e6cce6fbc9c0e705fb4f",
+        "complete_tree": "7ff42a185659a903fdd83d76b7b465fc82671865",
+        "complete_tree_equal": true,
+        "remote_parents": [
+          "2ccf043e98676a2836a4e61047a98272c153238b",
+          "e356781c33d023c2848c6cb1dcd79284b3de19c9"
+        ],
+        "branch": "work/v0303-refactor-r1-20261213",
+        "force": false,
+        "branch_update_deferred_until_evidence_delivery": true,
+        "execution_identity_policy": "The 835f607f HOST and Guest runs retain that source. The 8c49a061 integration adds exactly the concurrent remote two-file observation decoder change; its focused HOST run is separately recorded."
+      },
+      "execution_scope": "Focused observation decoder HOST only; original fork HOST/Guest retain 835f607f.",
+      "formal_ci_result": "NOT_RUN_FOR_THIS_CODE_OBJECT; final delivery commit CI is a distinct source"
+    }
+  ],
+  "subscopes": [
+    {
+      "id": "signal-return-transient-validation",
+      "work_packages": [
+        "WP02",
+        "WP03"
+      ],
+      "candidate_groups": [
+        "RF-T01",
+        "RF-T07"
+      ],
+      "phase": "S2",
+      "implementation": "Existing paid native syscall continuation retains nr139 trap/frame/mask on EAGAIN and revalidates on resume. Permanent invalid frame still exits.",
+      "host_evidence": "8 real-source Rust cases, prior 5 behavioural failures, 4 compiled negative controls; guest copy-busy injection NOT_RUN",
+      "guest_scope": "Normal and alternate-stack signal return in runtime-thread; pre-pending self-signal temporary-mask epoll; not target copy-busy injection",
+      "whole_work_package_complete": false
+    },
+    {
+      "id": "epoll-temporary-mask-handler-return",
+      "work_packages": [
+        "WP03",
+        "WP10"
+      ],
+      "candidate_groups": [
+        "RF-T01",
+        "RF-T07"
+      ],
+      "phase": "S2",
+      "actual_ci_source": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+      "actual_result": "PASS",
+      "counts": {
+        "waits": 24,
+        "terminals": 24,
+        "eintr": 1
+      },
+      "original_timeout_seconds": 60,
+      "three_roots_retired": true,
+      "whole_work_package_complete": false,
+      "exclusions": [
+        "asynchronous signal after parking",
+        "concurrent close",
+        "network/nested epoll",
+        "ppoll guest signal chain",
+        "guest copy-busy injection"
+      ]
+    },
+    {
+      "id": "boot-active-report-observation-gate",
+      "work_packages": [
+        "WP01",
+        "WP10"
+      ],
+      "candidate_groups": [
+        "RF-T15"
+      ],
+      "implementation": "Existing active report reads start after a complete CRC-valid control-plane frame; UART failure detection and original deadline retained.",
+      "causal_performance_claim": false,
+      "default_rt_capture_affected": false,
+      "whole_work_package_complete": false
+    },
+    {
+      "id": "locked-host-fixture-tools",
+      "work_packages": [
+        "WP00",
+        "WP10"
+      ],
+      "implementation": "Both host jobs install repository-locked Clang/LLD and record archive/compiler/linker digests.",
+      "prior_fd159_host_failures_retained": true,
+      "cebb_owner_host_python_tests": 374,
+      "cebb_development_primary_python_tests": 275,
+      "whole_work_package_complete": false
+    },
+    {
+      "id": "default-rt-stopped-role-observations",
+      "work_packages": [
+        "WP01",
+        "WP07"
+      ],
+      "candidate_groups": [
+        "RF-T15"
+      ],
+      "implementation": "Failure-only stopped Controller/Publisher 64-byte probe prefixes under the original shared five-second QMP allowance. Existing layout checked; optional errors retained; no verdict authority.",
+      "host_tests": 15,
+      "new_optional_capture_scenarios": 6,
+      "guest_scope": "NOT_RUN at this local tool-only check",
+      "prior_cebb_guest_state_reconstructed": false,
+      "whole_work_package_complete": false
+    },
+    {
+      "id": "static-fork-executor-retirement-custody",
+      "work_packages": [
+        "WP02",
+        "WP04",
+        "WP05"
+      ],
+      "candidate_groups": [
+        "RF-T04",
+        "RF-T05",
+        "RF-T16"
+      ],
+      "phase": "S2",
+      "cfg": "v0303-native-fork-vm-trial && !v0303-group-arena-trial && !v0303-dynamic-runtime-trial",
+      "implementation": "One boot-owned monotonic responsibility state retains accepted or in-flight work when CPU3 retires; CPU0 uses original Recovery grants to drain bounded phases. Normal owner cleanup and late completion retain their original result. Final terminal requires the same final grant settlement.",
+      "metadata": {
+        "drain_bytes": 48,
+        "request_bytes": 8,
+        "increment_bytes": 56,
+        "compiled_charged_bytes": 516770,
+        "existing_signed_limit_bytes": 524288,
+        "remaining_bytes": 7518,
+        "peak_memory_measurement": false,
+        "actual_final_signed_elf_sha256": "f46df83b6693200b617cb6ce92295c4e13793a85bf45929159ae2759a65252ab",
+        "direct_final_elf_symbol_decoded": true,
+        "old_cebb_charged_bytes": 516714,
+        "runtime_metadata_gate_reached_in_local_835_run": false,
+        "proof": "reviews/native-fork-supply-review/metadata-comparison.json"
+      },
+      "original_recovery_budget": {
+        "cpu_ns": 8000000,
+        "wall_ns": 50000000,
+        "operation_margin_ns": 2000000
+      },
+      "batches": {
+        "robust_nodes_per_turn": 1,
+        "fd_indices_per_turn": 4,
+        "vm_retirement_batches_per_turn": 1
+      },
+      "prior_cebb_cause_proven": false,
+      "physical_and_clock_host_seams_explicit": true,
+      "whole_work_package_complete": false
+    }
+  ],
+  "host_validation": {
+    "phase1_final_python_tests": 202,
+    "phase2_final_python_tests": 214,
+    "source_binding_tests": 119,
+    "tool_install_helper_tests": 12,
+    "rustfmt": "PASS",
+    "counts_overlap_and_are_not_summed": true,
+    "rust_harness_cases_not_guest_runs": true,
+    "fork_formatted_agent_python_tests": 125,
+    "fork_rust_behavioural_cases": {
+      "coordinator": 19,
+      "supply": 3,
+      "drain": 15,
+      "compiled_negative_controls_expected_failures": 3
+    },
+    "integration_first_full_union": {
+      "source_commit": "ea35dd22f7b6bd6cd381f15964966bbe959353bc",
+      "module_count": 97,
+      "python_tests": 750,
+      "result": "FAIL",
+      "failure_count": 4,
+      "error_count": 1,
+      "affected_entry_points": [
+        "tests.host.test_native_arena_retired.ArenaRetiredTests.test_actual_root_proof_wrapper_and_outer_remove",
+        "tools.test_v19_native_security_source.NativeSecurityWiring.test_arena_recovery_settles_before_completion_and_returns_before_role_step"
+      ],
+      "explanation": "Four compile subfailures selected the newly preceding fork wrapper rather than the original arena cfg; one source guard still matched old ? settlement syntax. Production unchanged during the two harness fixes.",
+      "raw_log": "final-host/host.log"
+    },
+    "integration_targeted_after_fixes": {
+      "source_commit": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+      "python_tests": 177,
+      "result": "PASS",
+      "includes": "Both affected entry points, new fork/stop/RT tests and exact source-bindings",
+      "raw_log": "integration-harness-fix/combined/host.log",
+      "not_a_claim_of_a_second_full_750_test_run": true
+    },
+    "six_configuration_matrix": {
+      "result": "PASS",
+      "cases": [
+        "static-fork",
+        "native-thread",
+        "parallel-thread",
+        "arena",
+        "dynamic",
+        "fork+dynamic"
+      ],
+      "source_boundary": "Eight-file preformat SHA snapshot; six files match final bytes, two new modules only subsequently rustfmt. Original two preformat files were not separately preserved.",
+      "final_formatted_static_fork_check": "PASS",
+      "guest_execution": false
+    },
+    "historical_debug_evidence_limit": "fork-supply-fix/validation-history.json explicitly lists raw logs reused during early debugging. No reconstructed log or source text is represented as an original capture.",
+    "concurrent_integration_focused": {
+      "source_commit": "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e",
+      "source_tree": "7ff42a185659a903fdd83d76b7b465fc82671865",
+      "command": [
+        "python",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.host.test_application_observation"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 1.072,
+      "log_sha256": "5749ecc81912b698168c15b7e64af4f7fb8fdb56312070ac0990d4180e537ca1",
+      "python_tests": 2,
+      "included_rust_tests": 5,
+      "result": "PASS",
+      "raw_log": "concurrent-integration-host/host.log"
+    }
+  },
+  "local_native_history": [
+    {
+      "source": "6f33e33c2d0f10765d61c898df103ed6a8115888",
+      "case": "runtime-epoll",
+      "actual_result": "FAIL",
+      "guest_execution": true,
+      "business_scope": "NOT_REACHED",
+      "timeout_seconds": 60,
+      "coordination_old_window_upper_ns": 2855419
+    },
+    {
+      "source": "6f33e33c2d0f10765d61c898df103ed6a8115888",
+      "case": "runtime-thread",
+      "actual_result": "FAIL",
+      "guest_execution": true,
+      "business_scope": "NOT_REACHED",
+      "timeout_seconds": 60,
+      "coordination_old_window_upper_ns": 2321636
+    },
+    {
+      "source": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+      "case": "runtime-epoll",
+      "actual_result": "FAIL",
+      "guest_execution": true,
+      "business_scope": "NOT_REACHED",
+      "timeout_seconds": 60,
+      "coordination_old_window_upper_ns": 2482025
+    },
+    {
+      "source": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+      "case": "runtime-fork-vm",
+      "actual_result": "FAIL",
+      "guest_execution": true,
+      "business_scope": "NOT_REACHED",
+      "timeout_seconds": 60,
+      "source_input_paths": 3506,
+      "new_failed_executor_recovery_guest_qualified": false,
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "uart_transport": {
+        "frames": 37,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "stopped_register_cpus": [
+        1,
+        2,
+        3
+      ],
+      "stopped_register_capture_errors": {},
+      "review": "reviews/native-fork-supply-review/review.json",
+      "coordination_original_limit_ns": 2000000,
+      "coordination_previous_window_debit_ns": 1945410,
+      "coordination_actual_cross_window_segment_ns": 1588344,
+      "coordination_old_window_upper_ns": 3533754,
+      "cross_window_upper_bound_not_exact_split": true,
+      "kernel_sha256": "f46df83b6693200b617cb6ce92295c4e13793a85bf45929159ae2759a65252ab",
+      "stopped_memory_reads": 19,
+      "stop_command_id": 62,
+      "stopped_confirmation_id": 82,
+      "stopped_register_command_ids": [
+        83,
+        84,
+        85
+      ],
+      "active_hmp_reads_before_control_ready": 0,
+      "worker_pcs": "Initial closed-path park/wfi; not prior CEBB business retirement state"
+    }
+  ],
+  "local_failure_policy": {
+    "original_coordination_limit_ns": 2000000,
+    "cross_window_upper_bound_not_exact_split": true,
+    "budget_traces_unsealed_diagnostic_only": true,
+    "unchanged_source_not_retried_to_green": true
+  },
+  "fixed_cebb_ci": {
+    "observed_utc": "2026-12-13 12:19:52 UTC",
+    "code_head": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+    "complete_tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+    "workflow_counts": {
+      "success": 6,
+      "failure": 3
+    },
+    "workflows": [
+      {
+        "id": 49106930240,
+        "name": "V0.30.3 design and skills preparation",
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": null,
+        "html_url": null
+      },
+      {
+        "id": 49106930260,
+        "name": "V0.30.3 opt-in LAC security host checks",
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": null,
+        "html_url": null
+      },
+      {
+        "id": 49106930222,
+        "name": "Chromium target SDK and runtime closure",
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": null,
+        "html_url": null
+      },
+      {
+        "id": 49106930229,
+        "name": "Native owner executors",
+        "status": "completed",
+        "conclusion": "failure",
+        "head_sha": null,
+        "html_url": null
+      },
+      {
+        "id": 49106930227,
+        "name": "V0.30.2 development checks",
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": null,
+        "html_url": null
+      },
+      {
+        "id": 49106930239,
+        "name": "Linux process native trial",
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": null,
+        "html_url": null
+      },
+      {
+        "id": 49106930209,
+        "name": "Chromium port foundation",
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": null,
+        "html_url": null
+      },
+      {
+        "id": 49106930231,
+        "name": "V0.30.3 default realtime integration and isolated trial",
+        "status": "completed",
+        "conclusion": "failure",
+        "head_sha": null,
+        "html_url": null
+      },
+      {
+        "id": 49106930283,
+        "name": "Native dynamic SDK",
+        "status": "completed",
+        "conclusion": "failure",
+        "head_sha": null,
+        "html_url": null
+      }
+    ],
+    "native_owner_cases": {
+      "pass": 10,
+      "fail": 1,
+      "failed_case": "runtime-fork-vm"
+    },
+    "sdk": {
+      "review_integrity": "PASS",
+      "standard_sdk_status": "FAIL",
+      "dynamic_epoll_status": "PASS",
+      "independent_extended_status": "FAIL",
+      "fixed_source_commit": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+      "archived_commit": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+      "tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+      "source_inputs_verified": 3498,
+      "source_changes_from_fd159": [
+        "tests/host/native_epoll_phase10.py",
+        "tests/host/test_native_owner_epoll_fixture.py",
+        "tests/host/test_native_owner_native_ci.py",
+        "tools/fixtures/v0303-native-epoll.S",
+        "tools/native_owner_epoll_fixture.py"
+      ],
+      "production_source_changes_from_fd159": [],
+      "qemu_declared_source_and_patches_equal_fd159": true,
+      "qemu_binary_equal_fd159": false,
+      "actual_kernel_identical_fd159": {
+        "trial": true,
+        "epoll": true
+      },
+      "all_catalog_outputs_identical_fd159": {
+        "trial": true,
+        "epoll": true
+      },
+      "independent_extended_identity_and_scope_check_passed": true,
+      "original_compressed_disk_integrity": {
+        "status": "PASS",
+        "kind": "STREAMED_ORIGINAL_GZIP_DISK_INTEGRITY_REVIEW",
+        "seed_rebuilt": false,
+        "new_raw_disk_written": false,
+        "all_records_match": true,
+        "disks": [
+          {
+            "path": "epoll/fixture/seed.raw",
+            "bytes": 536870912,
+            "sha256": "4164df46d22ff7f47575999d0cb724266bc2c243b2d2eb1945f251d04c4cd5a9",
+            "gzip_path": "epoll/fixture/seed.raw.gz",
+            "gzip_bytes": 2447602,
+            "gzip_sha256": "bddd99ece05748a320af7548eeb9863c89f5b84bd7828811c9f94e3ab7d63d63",
+            "archived_gzip_and_uncompressed_sha256_match": true
+          },
+          {
+            "path": "epoll/guest/disposable.raw",
+            "bytes": 536870912,
+            "sha256": "5a635546b841a621a2e95a0264d992c817c357df99c1365a87672da497374961",
+            "gzip_path": "epoll/guest/disposable.raw.gz",
+            "gzip_bytes": 2447980,
+            "gzip_sha256": "db12fa19543b423032ed6d304e5571ea753c641564f30543d43867821f0a04f2",
+            "archived_gzip_and_uncompressed_sha256_match": true
+          },
+          {
+            "path": "extended-diagnostic/disposable.raw",
+            "bytes": 536870912,
+            "sha256": "941f5b964ed1899f3f6e27f735b4d67954c5ffe61f2abde411c40d7903692c41",
+            "gzip_path": "extended-diagnostic/disposable.raw.gz",
+            "gzip_bytes": 3294243,
+            "gzip_sha256": "94ee23ccb16a1ceb3e01cf453734777906a0fffc5fb32c8fd41a48ca5bf57e73",
+            "archived_gzip_and_uncompressed_sha256_match": true
+          },
+          {
+            "path": "trial/fixture/seed.raw",
+            "bytes": 536870912,
+            "sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+            "gzip_path": "trial/fixture/seed.raw.gz",
+            "gzip_bytes": 3293985,
+            "gzip_sha256": "9f01ad4b98fa569929d610dc4cbf0cfdd877b04aab6ce27057db807faf9c6ec6",
+            "archived_gzip_and_uncompressed_sha256_match": true
+          },
+          {
+            "path": "trial/guest/disposable.raw",
+            "bytes": 536870912,
+            "sha256": "941f5b964ed1899f3f6e27f735b4d67954c5ffe61f2abde411c40d7903692c41",
+            "gzip_path": "trial/guest/disposable.raw.gz",
+            "gzip_bytes": 3294243,
+            "gzip_sha256": "94ee23ccb16a1ceb3e01cf453734777906a0fffc5fb32c8fd41a48ca5bf57e73",
+            "archived_gzip_and_uncompressed_sha256_match": true
+          }
+        ]
+      },
+      "no_guest_executed_by_review": true,
+      "code_modified": false,
+      "causal_limit": "These are different outcomes on byte-identical kernels/catalogs. The QEMU binary and host runs differ. No evidence attributes the failures to the new epoll fixture or proves a unique throughput/overrun root cause.",
+      "proven_new_minimal_production_fix": null
+    },
+    "rt": {
+      "actual_merge": "9e1b56e7c540637cb1e15253caa38d99485bd0d6",
+      "periodic_on": "FAIL",
+      "periodic_off": "PASS",
+      "budget_off": "PASS",
+      "on_reason": "Original two-second deterministic-control readiness deadline before RT_ADMIT; internal cause UNKNOWN",
+      "review": "ci-cebb-rt-review/review.json"
+    }
+  },
+  "remaining": [
+    "Default ON deterministic-control readiness and historical Controller/Supervisor budget qualification",
+    "Standard SDK throughput/startup qualification within original 120 seconds",
+    "Guest qualification of the implemented static child-executor retirement custody; original CEBB fork-VM timeout final causal diagnosis",
+    "Park-then-signal races, ppoll guest handler restoration and guest signal frame copy-busy",
+    "Concurrent close/registration, network/nested epoll and wider futex/PI",
+    "Complete fork/exec FILE/SCM combinations, physical residency/COW/PSI attribution",
+    "Full V8/content_shell/Chromium, rollback and hardware qualification"
+  ],
+  "evidence_archives": [
+    {
+      "path": "baseline-and-phase1-evidence.tar.xz",
+      "bytes": 3529044,
+      "sha256": "0c1414c36b2c73ef6737c24d458bc2b9d8ef10c84bed5d949adf044fb1de8e98",
+      "members": 438
+    },
+    {
+      "path": "fd159-cebb-ci-selected-evidence.tar.xz",
+      "bytes": 8575384,
+      "sha256": "17ae704afd1429a630d44a6885ea3bda7c486c20f144ce04e38c9a0b35c42bf4",
+      "members": 943
+    },
+    {
+      "path": "signal-capture-and-reviews.tar.xz",
+      "bytes": 1506972,
+      "sha256": "8aa69ab22de6fa9d226fc52fc328e07820c17eb39faf02f28a3c3ffb6f758212",
+      "members": 190
+    },
+    {
+      "path": "fork-supply-evidence.tar.xz",
+      "bytes": 1049244,
+      "sha256": "3a86ab313739db373a09952172147c84a2ae44957f3ddd3db4dddabda84fbfd6",
+      "expected_git_blob": "95f18b93bcd283f0164f98c42535d9f518a77f10",
+      "git_blob": null,
+      "remote_upload_status": "NOT_ATTEMPTED",
+      "members": 144,
+      "payload_files": 143,
+      "payload_file_bytes": 1078506987,
+      "member_bytes": 1078534862,
+      "manifest": "fork-supply-evidence-manifest.json",
+      "manifest_sha256": "8af6c3023d3dce44ab23cb7013ab40e17b368f329300bb8beff96770462af8c0",
+      "readback": "fork-supply-evidence-readback-verification.json",
+      "readback_status": "PASS",
+      "elapsed_seconds": 32.377,
+      "raw_disks": [
+        {
+          "path": "native-fork-supply/fixture/seed.raw",
+          "bytes": 536870912,
+          "sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876"
+        },
+        {
+          "path": "native-fork-supply/guest/disposable.raw",
+          "bytes": 536870912,
+          "sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876"
+        }
+      ],
+      "separately_delivered_artifacts": [
+        {
+          "receipt": "fork-metadata-ir-archive.json",
+          "file": "fork-metadata-original.ll.xz",
+          "bytes": 7253372,
+          "sha256": "03c8c52586e4692674e4f68390b3d25d036c32209d615c8c114a87e0934243b1",
+          "git_blob": "ef42b0c3a9bc383faeb4e496893a9e903579f3e7",
+          "payload_included_in_tar": false
+        },
+        {
+          "receipt": "source-835f607f-bundle.json",
+          "file": "source-835f607f.bundle",
+          "bytes": 115513,
+          "sha256": "799ca073f7fc194cf851cd9e89ddf88bb1056a2487c8edeae216ccb8008a473d",
+          "git_blob": "a0af5ea009c85876f53f1f96dd7e1e62bc36d57a",
+          "payload_included_in_tar": false
+        },
+        {
+          "receipt": "source-8c49a061-bundle.json",
+          "file": "source-8c49a061.bundle",
+          "bytes": 119004,
+          "sha256": "eff0470b22b3f9aa1929bf48f28824490f9684580a2c48295740b23327a76611",
+          "git_blob": "fa594213e12407df2717449253f868a6a6dd78fb",
+          "payload_included_in_tar": false
+        }
+      ]
+    }
+  ],
+  "source_bundle": {
+    "file": "source-8c49a061.bundle",
+    "bytes": 119004,
+    "sha256": "eff0470b22b3f9aa1929bf48f28824490f9684580a2c48295740b23327a76611",
+    "git_blob": "fa594213e12407df2717449253f868a6a6dd78fb",
+    "heads": [
+      "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e HEAD",
+      "c233b76652ab7f2a6184d4c3af243d549aac6e97 refs/heads/work/v0303-r1-fork-supply-20261213"
+    ],
+    "prerequisite": "f64c51cec2dfbce824d2d4843d3f8af7867900ae",
+    "purpose": "Original local source history through final concurrent-change integration. Does not replace the earlier 835 execution bundle."
+  },
+  "record_policy": "Facts are bound to their original execution source; full-tree equivalence is content identity, not a replacement execution identity. A fixed record is not a live CI attestation.",
+  "implementation_source": {
+    "actual_local_code_commit": "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e",
+    "complete_tree": "7ff42a185659a903fdd83d76b7b465fc82671865",
+    "remote_equivalent_code_commit": "577f74707498bf22c452e6cce6fbc9c0e705fb4f",
+    "remote_parents": [
+      "2ccf043e98676a2836a4e61047a98272c153238b",
+      "e356781c33d023c2848c6cb1dcd79284b3de19c9"
+    ],
+    "complete_tree_equal": true,
+    "source_bundle": "source-8c49a061.bundle",
+    "equivalence_record": "code-equivalence-8c49a061.json",
+    "fork_validation_source": {
+      "actual_local_code_commit": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+      "complete_tree": "dd78cab37153580ccf447ccd4181436496215085",
+      "remote_equivalent_code_commit": "e356781c33d023c2848c6cb1dcd79284b3de19c9",
+      "implementation_agent_commit": "c3fef2c7a0b73c3f34b612189507d696105842a6",
+      "integration_cherry_pick": "c076eac6",
+      "source_bundle": "source-835f607f.bundle",
+      "source_manifest_paths": 3506,
+      "exact_manifest_verification": "native-source-verification-835f607f.json"
+    },
+    "concurrent_change": {
+      "source_commit": "2ccf043e98676a2836a4e61047a98272c153238b",
+      "files": [
+        "tools/native_application_observation.py",
+        "tests/host/test_application_observation.py"
+      ],
+      "content_preserved_exactly": true,
+      "effect": "Reject optional identity pairs with only one UNKNOWN component; diagnostic decoder and its tests only."
+    },
+    "identity_policy": "Complete-tree equality is a content relationship, not an execution relabeling. Final delivery adds only documentation/evidence to this code tree."
+  },
+  "source_binding_refresh": {
+    "source_files": 143,
+    "prior_history_entries_preserved": 62,
+    "history_entries_after": 63,
+    "candidate_values_unchanged": true,
+    "formal_classifications": {
+      "candidate": 9,
+      "unbound": 29
+    }
+  },
+  "delivery_ci_policy": "Fixed pre-delivery snapshot. The final code includes the independently published 2ccf043e diagnostic decoder change. Final documentation delivery and its CI have separate identities recorded in PR #350. Historical CEBB results and local 835 runs do not certify the later delivery source.",
+  "original_metadata_ir_archive": {
+    "schema_version": 1,
+    "kind": "ORIGINAL_LLVM_IR_BYTE_ARCHIVE",
+    "path": "fork-metadata-original.ll.xz",
+    "bytes": 7253372,
+    "sha256": "03c8c52586e4692674e4f68390b3d25d036c32209d615c8c114a87e0934243b1",
+    "git_blob": "ef42b0c3a9bc383faeb4e496893a9e903579f3e7",
+    "original_ir_bytes": 102816181,
+    "original_ir_sha256": "70b655bb7dd27b3c8074fc9207c2979bcf8b7c6715b71b0f6226e10240f7c679",
+    "readback_status": "PASS",
+    "elapsed_seconds": 41.587,
+    "source_boundary": "Actual preformat AArch64 compilation recorded in fork-supply-fix/metadata-proof.json; two original preformat module texts were not separately retained. The complete original IR is preserved, not reconstructed from final source."
+  },
+  "source_bundles": [
+    {
+      "path": "source-a68af0b5.bundle",
+      "sha256": "5412dea39ef700ea8ed8e13a9120b08fa7e4baca459f5c858204778658b86c0f",
+      "prerequisite": "f64c51cec2dfbce824d2d4843d3f8af7867900ae"
+    },
+    {
+      "file": "source-835f607f.bundle",
+      "bytes": 115513,
+      "sha256": "799ca073f7fc194cf851cd9e89ddf88bb1056a2487c8edeae216ccb8008a473d",
+      "git_blob": "a0af5ea009c85876f53f1f96dd7e1e62bc36d57a",
+      "heads": [
+        "835f607f095ee310e4e6429176bea29e46b4f3f9 HEAD",
+        "c233b76652ab7f2a6184d4c3af243d549aac6e97 refs/heads/work/v0303-r1-fork-supply-20261213"
+      ],
+      "prerequisite": "f64c51cec2dfbce824d2d4843d3f8af7867900ae",
+      "purpose": "Preserve original local execution and implementation commits with complete Git objects above the reachable repository base."
+    },
+    {
+      "file": "source-8c49a061.bundle",
+      "bytes": 119004,
+      "sha256": "eff0470b22b3f9aa1929bf48f28824490f9684580a2c48295740b23327a76611",
+      "git_blob": "fa594213e12407df2717449253f868a6a6dd78fb",
+      "heads": [
+        "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e HEAD",
+        "c233b76652ab7f2a6184d4c3af243d549aac6e97 refs/heads/work/v0303-r1-fork-supply-20261213"
+      ],
+      "prerequisite": "f64c51cec2dfbce824d2d4843d3f8af7867900ae",
+      "purpose": "Original local source history through final concurrent-change integration. Does not replace the earlier 835 execution bundle."
+    }
+  ],
+  "archive_readback_verification": [
+    "archive-validation.json",
+    "signal-archive-validation.json",
+    "fork-supply-evidence-readback-verification.json"
+  ]
+}

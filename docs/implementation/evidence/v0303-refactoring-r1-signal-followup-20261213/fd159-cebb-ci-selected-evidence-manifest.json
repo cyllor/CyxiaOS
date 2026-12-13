@@ -1,0 +1,4769 @@
+{
+  "kind": "SELECTED_ORIGINAL_CI_BYTES",
+  "guest_executed_by_packager": false,
+  "exclusions": "Runner tool binaries and uncompressed raw disk images. Already extracted original .raw.gz disks are included unchanged. No missing seed is reconstructed. Source-bound reviews describe each verification boundary.",
+  "archives": [
+    {
+      "name": "fd159-thread.zip",
+      "artifact_id": 16672721933,
+      "sha256": "39cc6c6f1cc85054c448f00483f858cb0797ff360ba6df5c16357f94bd7b98fa"
+    },
+    {
+      "name": "fd159-epoll.zip",
+      "artifact_id": 16673110244,
+      "sha256": "cf1fb0fad2cdd831962cd7667c6b6976ea17392ff64402f64c1b24e1d8a61317"
+    },
+    {
+      "name": "fd159-sdk.zip",
+      "artifact_id": 16672524427,
+      "sha256": "4f0cdc0478ace330fb5442b297d0be276ecfdccd154badf656d898c8c3bcb390"
+    },
+    {
+      "name": "fd159-rt.zip",
+      "artifact_id": 16673236025,
+      "sha256": "94ccc6c5365617d5c63dba58ab248e7f55c00c01c7cc4afbfe3b9c751454da38"
+    },
+    {
+      "name": "cebb-epoll.zip",
+      "artifact_id": 16673507493,
+      "sha256": "283efee3f9b74d41bb1a532a24350f40616add9769ae8e3e0291396134561eb8"
+    },
+    {
+      "name": "cebb-fork-vm.zip",
+      "artifact_id": 16672973336,
+      "sha256": "17a0039e8bc5c380e88ad0a97ad3349046774a420bfee06b9256f2ff2ea5c342"
+    },
+    {
+      "name": "cebb-rt.zip",
+      "artifact_id": 16674015303,
+      "sha256": "f67ce4044b535d03c88a53a096dbdaffbbc160a18a37986d1fa74da2dec32ff9"
+    },
+    {
+      "name": "cebb-sdk.zip",
+      "artifact_id": 16674240090,
+      "sha256": "532f53490390372cae87dcfff48496c7e7f286fc72867282de940eabeb1adc06"
+    },
+    {
+      "name": "cebb-owner-host.zip",
+      "artifact_id": 16672929918,
+      "sha256": "7af7d5cb285e68c0e2b28922703d644806fea6538ebe4595d366f83a81256265"
+    },
+    {
+      "name": "cebb-development-host.zip",
+      "artifact_id": 16673238936,
+      "sha256": "3370d3bea9edbc52854a38f3c8f636d683f8f8a263f26b666ec043766ce093fe"
+    }
+  ],
+  "members": [
+    {
+      "path": "fd159-thread/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "0905966c6083e3a8796c8f8d43fa690abd95137daa460ea448279b733d8e61dd"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "a037221944fbba39a23f2dde0558a977e2fc422da1d9a8737a0365f3fe6f8370"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "139c5bbd9b6aa398a248fdf6704210aaf1ad4d3dc3bf5af1e9b77b7a9dc34e15"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/linux-process.elf",
+      "bytes": 21800,
+      "sha256": "42ad71352b8f69c22c475e1cda7037c8750d3cf0e55ba000cebed449bb289cc7"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "sha256": "b17dfd887a91a8761fc12dbc7250cba400977788ae7543666da1a1766b35e32d"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "sha256": "6d4a421161100035a91e3e655c380e7964881fdf87725c6581e94bad16a4f3a0"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "sha256": "bf5f9f34e685b423b57f92054a269e7ce215d214e11d69997e5b576c874c1687"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/lifecycle.json",
+      "bytes": 468,
+      "sha256": "d50f2b84138e3fa7aac3c4e7aaede515db4c2855337885d514f6e75127be262f"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "fd159-thread/trial/fixture/prepare.json",
+      "bytes": 12707,
+      "sha256": "45fcfef61a7b264d0e202325a10ccfca641f141f391cb4b6f8bdf30da68b76ca"
+    },
+    {
+      "path": "fd159-thread/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "97cac1e119f5dfcc0676b4fa9df9bf09a4c029183f05ce912fea846d969fc84e"
+    },
+    {
+      "path": "fd159-thread/trial/guest/native-application-cpu-observation.bin",
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    {
+      "path": "fd159-thread/trial/guest/native-application-observation.bin",
+      "bytes": 1280,
+      "sha256": "88ba14e3031d65531cc10d589e65e2011a1302244ea33e3f34eb9cf7b048117e"
+    },
+    {
+      "path": "fd159-thread/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "fd159-thread/trial/guest/native-runtime-wait-diagnostic.bin",
+      "bytes": 256,
+      "sha256": "27e42fae12bb885e77401efe315674e738224275e939e55d387542b9b8ef135d"
+    },
+    {
+      "path": "fd159-thread/trial/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "f770906da6b0bd60c117da008fce60f66def5826bbf694887dcf50b257ad2826"
+    },
+    {
+      "path": "fd159-thread/trial/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-thread/trial/guest/qmp-host-timing.jsonl",
+      "bytes": 114675,
+      "sha256": "52bbf0c0b83d210e917781a056e0ab94591c59188a8d8df1ee1600ae126490cd"
+    },
+    {
+      "path": "fd159-thread/trial/guest/qmp.jsonl",
+      "bytes": 177389,
+      "sha256": "749d96ec6014b586f44b1c2207959f493192f51f98942332c88214fb061a1144"
+    },
+    {
+      "path": "fd159-thread/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "9e46beaeb05d69fd9db2a41e6873a53e8dbe8359ddad090aa07977755688b27a"
+    },
+    {
+      "path": "fd159-thread/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "9e46beaeb05d69fd9db2a41e6873a53e8dbe8359ddad090aa07977755688b27a"
+    },
+    {
+      "path": "fd159-thread/trial/guest/run.json",
+      "bytes": 17961,
+      "sha256": "e0d5aa72861ca7fece7e4b638183f7bf932ef98148ec2b6099b10ff468b592cf"
+    },
+    {
+      "path": "fd159-thread/trial/guest/serial.bin",
+      "bytes": 3920,
+      "sha256": "f619b4b507ba6dca60d4550aee7bec63f5d37668a7b60cc43a3a3d9b935bc639"
+    },
+    {
+      "path": "fd159-thread/trial/guest/serial.txt",
+      "bytes": 2435,
+      "sha256": "eb0f7c258d938dee67a777b131bcc3596162a3eb9cd02e5f00572ff36697134e"
+    },
+    {
+      "path": "fd159-thread/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "fd159-thread/trial/guest.jsonl",
+      "bytes": 17961,
+      "sha256": "e0d5aa72861ca7fece7e4b638183f7bf932ef98148ec2b6099b10ff468b592cf"
+    },
+    {
+      "path": "fd159-thread/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "fd159-thread/trial/kernel.elf",
+      "bytes": 2787792,
+      "sha256": "e0d1c67ff0a4176619d92d81e5cb1446125bf9e5da876c7281e56bf34dc4d9bb"
+    },
+    {
+      "path": "fd159-thread/trial/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    {
+      "path": "fd159-thread/trial/prepare.jsonl",
+      "bytes": 12707,
+      "sha256": "45fcfef61a7b264d0e202325a10ccfca641f141f391cb4b6f8bdf30da68b76ca"
+    },
+    {
+      "path": "fd159-thread/trial/prepare.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-thread/trial/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "fd159-thread/trial/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "6335bed791ca67de801ecd690bb7b58ba73f5c985b89a43aa1b5c2768f05a8dd"
+    },
+    {
+      "path": "fd159-thread/trial/recheck-report.jsonl",
+      "bytes": 6369,
+      "sha256": "83d98b4f6e8663c7be9154ddb610be1ac6396b90b46e9b10ffeb64788810b81c"
+    },
+    {
+      "path": "fd159-thread/trial/recheck-report.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-thread/trial/sign-lifecycle.jsonl",
+      "bytes": 468,
+      "sha256": "d50f2b84138e3fa7aac3c4e7aaede515db4c2855337885d514f6e75127be262f"
+    },
+    {
+      "path": "fd159-thread/trial/sign-lifecycle.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-thread/trial/signed-build.jsonl",
+      "bytes": 31513,
+      "sha256": "c872cce7c332daee979a05433a4e2b58ad3dda265f2cad4687ee71424e51773d"
+    },
+    {
+      "path": "fd159-thread/trial/signed-build.log",
+      "bytes": 26171,
+      "sha256": "afb0ddb15a5dc4f0cdc51befde02d12978239e187e4ac9719f16b5208bdfdd07"
+    },
+    {
+      "path": "fd159-thread/trial/source-inputs.json",
+      "bytes": 404673,
+      "sha256": "fec77f58cee6287ceb5bbb1857ed48b106a60fc6bfa8f7a588177986035231b3"
+    },
+    {
+      "path": "fd159-thread/trial/summary.json",
+      "bytes": 19320,
+      "sha256": "818c1ab58386ff96a977cca7752db5e90282e7592784b8e9e7ab42bc186c49c8"
+    },
+    {
+      "path": "fd159-thread/trial/unsigned-build.jsonl",
+      "bytes": 31511,
+      "sha256": "98583e23709f9c14e7ea2a978e47c056a0852113825be9f7b67a960e9fab9f67"
+    },
+    {
+      "path": "fd159-thread/trial/unsigned-build.log",
+      "bytes": 27957,
+      "sha256": "287af35a7d4b77bedafb3d0237a150dc65a829b6e4c342ac649614df81ae19a3"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "b6c85fa96d9f819aaa4afcbefc14d4091a5c408abc6ea7a2a90cd8d1fe688940"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "0e58d50eb15934c61981783210b231c40c1428f616e177ee446f2427121c4ee0"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "a037221944fbba39a23f2dde0558a977e2fc422da1d9a8737a0365f3fe6f8370"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "6b1c38c814ba33889bb69d589e1de5776d7bfa0c16caee0cf77f6964a4624fd0"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/linux-process.elf",
+      "bytes": 17296,
+      "sha256": "0e12965abdbb523d3fe10de6ea65ffaacf7e4805e9504c536818efe23146d3da"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "sha256": "2714285ad0bd882d53612ef3218e8c09cb35793225b6becf196af4b27d8381ae"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 256,
+      "sha256": "6a7c3018439d545f3096dc9ccd84824111b558b54510ba6b170803c7a42ebbd6"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "sha256": "919d1fc81882810aba23d26bd4f41ef7dfd45ee553da221254f5cd99983b733b"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/lifecycle.json",
+      "bytes": 468,
+      "sha256": "bf8bb1989957ed06c9105909a853d3e8165084f52ad2b323b3256c1d9c5c0ad6"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "fd159-epoll/trial/fixture/prepare.json",
+      "bytes": 13533,
+      "sha256": "c83204d4ca500c61e019286a3579ffd6e802400518506d0f7c132015ee163d73"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "5db47f54723d614c8627cb66b9f88be5cce1f9c2982cd69cfa9f47fa95326ad7"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/native-application-cpu-observation.bin",
+      "bytes": 192,
+      "sha256": "0defb74325377436f0f219812762834daf8bf57375e74b482b05c2138c6c5b0e"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/native-application-observation.bin",
+      "bytes": 1280,
+      "sha256": "88422d7e0b09435a2f60c0a76b1dc6057df918a69a8689479e359364eac0aabf"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/native-arena-progress-diagnostic.bin",
+      "bytes": 584,
+      "sha256": "1ba988890b26d09eebce271e49cd1080d51df99c21317937b5200abaf1861bf9"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/native-arena.bin",
+      "bytes": 128,
+      "sha256": "ab892236c1554a560a6ecebdcb7547c646380f6d8283e828f0bf2ca291069ba4"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/native-ipc-first-stop.bin",
+      "bytes": 160,
+      "sha256": "b393978842a0fa3d3e1470196f098f473f9678e72463cb65ec4ab5581856c2e4"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/native-ipc.bin",
+      "bytes": 144,
+      "sha256": "2bac15ee5125e33206b43e5b06344668ba318362565cbc173a16e7a92e39182f"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "c129e45c548247455fd6e607d0943e492d464b02a8e084b89e90146ed58f05f0"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/native-runtime-wait-diagnostic.bin",
+      "bytes": 256,
+      "sha256": "407b6f5df6d505706ea275dab2eb2efe0a731f4b714fa7349f4e7ca0aa8c6b45"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "61d989b79b7d26f050db1475b9d4ea1a856732a228383b7dfa60b4089c371331"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/qmp-host-timing.jsonl",
+      "bytes": 70512,
+      "sha256": "295cba3c8aa527fe69a6a8ff204e962fdd45ab5a156d1281e75899a1e81dedf2"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/qmp.jsonl",
+      "bytes": 121449,
+      "sha256": "e6d884ecb9e124f106e6b2b09336cd62060ca6753ad8e1ac7774a032f752402f"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "10c43e09d7d2644e2d51aeec7e1f6de8b5deb8fbecf6df5185deb0de7150a5a7"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "10c43e09d7d2644e2d51aeec7e1f6de8b5deb8fbecf6df5185deb0de7150a5a7"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/run.json",
+      "bytes": 28830,
+      "sha256": "d8285b3bdc66a8fd940195e1c4d4ca4cd74c27efa1e5f9407fde0ba48d409d16"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/serial.bin",
+      "bytes": 4246,
+      "sha256": "13afbe096f006be131475274441a6979dc16e8266514fed546b99a5744a1ce25"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/serial.txt",
+      "bytes": 2653,
+      "sha256": "e8fa82f96a27fbbba4010815fa86fd6eb42c448e81b102a67e942f98327d8685"
+    },
+    {
+      "path": "fd159-epoll/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "50718cc7ad5d6fb558507538db5d5162270b81c974edcae5b9d08d54e27b0de0"
+    },
+    {
+      "path": "fd159-epoll/trial/guest.jsonl",
+      "bytes": 28830,
+      "sha256": "d8285b3bdc66a8fd940195e1c4d4ca4cd74c27efa1e5f9407fde0ba48d409d16"
+    },
+    {
+      "path": "fd159-epoll/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "fd159-epoll/trial/kernel.elf",
+      "bytes": 3011088,
+      "sha256": "b8fde54403e215d83b004e840af0dc2191662015f3d40e2057e8c8bb62f25228"
+    },
+    {
+      "path": "fd159-epoll/trial/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    {
+      "path": "fd159-epoll/trial/prepare.jsonl",
+      "bytes": 13533,
+      "sha256": "c83204d4ca500c61e019286a3579ffd6e802400518506d0f7c132015ee163d73"
+    },
+    {
+      "path": "fd159-epoll/trial/prepare.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-epoll/trial/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "fd159-epoll/trial/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "6335bed791ca67de801ecd690bb7b58ba73f5c985b89a43aa1b5c2768f05a8dd"
+    },
+    {
+      "path": "fd159-epoll/trial/recheck-report.jsonl",
+      "bytes": 15277,
+      "sha256": "c9a6b1c541226835c3d28ee76d4b9bc9d3228e3f60701ad4bdcee068df123550"
+    },
+    {
+      "path": "fd159-epoll/trial/recheck-report.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-epoll/trial/sign-lifecycle.jsonl",
+      "bytes": 468,
+      "sha256": "bf8bb1989957ed06c9105909a853d3e8165084f52ad2b323b3256c1d9c5c0ad6"
+    },
+    {
+      "path": "fd159-epoll/trial/sign-lifecycle.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-epoll/trial/signed-build.jsonl",
+      "bytes": 31865,
+      "sha256": "0c02951396d410bcab21586e30eacc0d3269bcf9a1099ab8a45b6d71f338a5f9"
+    },
+    {
+      "path": "fd159-epoll/trial/signed-build.log",
+      "bytes": 21289,
+      "sha256": "db5efa36373c12825d92578633fca2b4213a25de158c25cd11ccea48564d8902"
+    },
+    {
+      "path": "fd159-epoll/trial/source-inputs.json",
+      "bytes": 404673,
+      "sha256": "fec77f58cee6287ceb5bbb1857ed48b106a60fc6bfa8f7a588177986035231b3"
+    },
+    {
+      "path": "fd159-epoll/trial/summary.json",
+      "bytes": 28733,
+      "sha256": "f23475396d659099e355a2673cab33e3200c9b52b181352f2daa35ec8333ce77"
+    },
+    {
+      "path": "fd159-epoll/trial/unsigned-build.jsonl",
+      "bytes": 31863,
+      "sha256": "0462a9d28b42d7d5c9ac2137b5e5e8a29920481803618f09376a4f837a8f3c3d"
+    },
+    {
+      "path": "fd159-epoll/trial/unsigned-build.log",
+      "bytes": 23075,
+      "sha256": "9869926cb23e2b6c96d24bd41e741be1c8271e6f6f170073d83c53a5277d179d"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "3780fd558e3198488a203a575be380134ec69d27d6604117620412478fe76240"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "a20cf696115513dba8b5262865a70d2be5e81e2aa0c3730a69b69035fc3ced90"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/dynamic-sdk-manifest.bin",
+      "bytes": 768,
+      "sha256": "60809d5366cedbcf655f7ebef9f182844220e336debc3e714c31fd00b267aed8"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/dynamic-sdk-manifest.sig",
+      "bytes": 64,
+      "sha256": "1c72b3c0cdfe79694a89f56bced7b6c6d65c63f55469f1fb0e18a92f77943726"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/file-client.bin",
+      "bytes": 64,
+      "sha256": "18cb0117383513081fc10d3ce418e1d21735f0799dae67d89e84e521b8fdc9de"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/file-client.sig",
+      "bytes": 64,
+      "sha256": "43f6d8d2708cbcb804d4a1ce850aa8df7425d78ff10207ac8afba2d5144b3fbb"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/file-owner.bin",
+      "bytes": 24,
+      "sha256": "9572f55566d110cf5918e91296cbc80dd25eee43b68c9ceb82fd11cd014e5221"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/file-owner.elf",
+      "bytes": 69808,
+      "sha256": "4274e2e2d0ae39aa01e2f917e75e4a838fb86a1d918910c8e2d0ee3d955b81d7"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/file-owner.sig",
+      "bytes": 64,
+      "sha256": "470872f1fb61831141457730f3d2b7f5f34aa0b8ab98fc8bb0409e6bf1fbf5b2"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "a037221944fbba39a23f2dde0558a977e2fc422da1d9a8737a0365f3fe6f8370"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "f4d04fd745b6012ae5b06bfe9bb003234453cd5a74771ebb453a8d54b2d54ed7"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/linux-process.elf",
+      "bytes": 6240,
+      "sha256": "49e7893b13f0cffa37cd590ec97b4860947903782172e100dd0d91916d5dc4f0"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "sha256": "087bc822e3aaad4359667111aaebd7226fcf6e5aaf625848618259d5a57f6be4"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "sha256": "d81f235ce6d405d3c923532666daa34d9b9050b6e58bf2df23a420ad09c016f9"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "sha256": "f0597b7176e22c268682f8847412fd8f5b12099747bd363fa8859e192ed5a09b"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/sdk-runtime.bundle",
+      "bytes": 221184,
+      "sha256": "d72da03f3013294257cfa786e92b5719e250eb17e8032d5ff001500c626ab93b"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/lifecycle.json",
+      "bytes": 476,
+      "sha256": "6195b1fe74afbdd9b3c2969f3d8ff9bf683c8cecf628e0bf287110c0129f91dd"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "fd159-sdk/epoll/fixture/prepare.json",
+      "bytes": 18712,
+      "sha256": "acd161dbbb4d2c1b10b72a311cc92a05e26f6177ece9e2ccd1fb762d2e08e57c"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "5d760cc7418a76723b7b0d5352658e14fa0dd9d7e23b5f9345c6c7888045d0b5"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-application-cpu-observation.bin",
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-application-observation.bin",
+      "bytes": 1280,
+      "sha256": "a6101cbf66ef10686590d9fc6c2df48c0a17c23eacf257f0c8938417c0deebe4"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-dynamic-file-custody.bin",
+      "bytes": 128,
+      "sha256": "5315a41aaa4c3b23557216561a31c9dc1226b1dc3d3b15969f80df811005af71"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-dynamic-sdk.bin",
+      "bytes": 768,
+      "sha256": "1cf6704e096bb1cf628121e02d09456e437ec009fd205ab56f6c8f0cbd9c8e29"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-dynamic-worker-observation.bin",
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-epoll.bin",
+      "bytes": 64,
+      "sha256": "5b1fd347607ad421cb8d6d0d73e61458d94d4b5de57df95c4a14eaa944d3bb71"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-ipc.bin",
+      "bytes": 144,
+      "sha256": "21fd1f55faa3255ca9f18f07878a309be96266c4988dc66d11bd3493f880e349"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-jit-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "4eb8aceef264ca04ec7dfdf816243ca006a6b77ddcb01a4363e81c86517c0982"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-jit.bin",
+      "bytes": 128,
+      "sha256": "0d0979f73866415371000f2802c0514373ef98065885df4d325a2c4c869b86ef"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-resident-fence-observation.bin",
+      "bytes": 80,
+      "sha256": "5b6fb58e61fa475939767d68a446f97f1bff02c0e5935a3ea8bb51e6515783d8"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "52d4831eb9b62fad561a655334019b6949c565b63ea65540bb7c59257823bec4"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/native-unmap-preflight-observation.bin",
+      "bytes": 320,
+      "sha256": "69ebeaf113fdd481d190bb4e48729f3cfaafe2c105644eba4713b88f5a4994ec"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/qemu-source.json",
+      "bytes": 1071,
+      "sha256": "b97763560e3223e7a3ac1945953cdfb8a503846e4039835a6ba40b54e70ef08a"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/qmp.jsonl",
+      "bytes": 357545,
+      "sha256": "ad716ae1464c29004bedacf859c9ea52383b158d6cd26a5ab42b33ba68635466"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "39560853d22207e0d194c9c8d6eadaebb1a951d6c008f1fdb4a7168c5fc640ac"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/report.bin",
+      "bytes": 96,
+      "sha256": "39560853d22207e0d194c9c8d6eadaebb1a951d6c008f1fdb4a7168c5fc640ac"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/run.json",
+      "bytes": 29622,
+      "sha256": "b7860a8c4b23a1a00b84d637d1b8eba44fb966cbeb64ded7e3e3b390f86b4649"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/serial.bin",
+      "bytes": 11254,
+      "sha256": "60dbf4b0c5d9ae42c4be949dcae53f81cd050db2e9501566e59483cebb273768"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/serial.txt",
+      "bytes": 7339,
+      "sha256": "aa05216c779b6834da062bbe4ef781f2198a61533ae372f55413170da78efb87"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "35b6ff0afbfb6784b90d644cc2a7e95b395dc88610a7b2ba8a07f4c140485ba2"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest.jsonl",
+      "bytes": 145,
+      "sha256": "98d0537a4f610a4dbdbc838397075a7f8b1adb21c12bbb0ec7fb32da5c28d331"
+    },
+    {
+      "path": "fd159-sdk/epoll/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "fd159-sdk/epoll/kernel.elf",
+      "bytes": 3221840,
+      "sha256": "2a9b6e76c982b1d31a74b6fc6869d11c165021f0dea52f99832791ce523780ae"
+    },
+    {
+      "path": "fd159-sdk/epoll/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    {
+      "path": "fd159-sdk/epoll/prepare.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/epoll/prepare.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/epoll/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "fd159-sdk/epoll/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "5ffc3444c2cd1d7d8410194e12e953a9f4355cbf9a85740e01e2c7d5997bfd0a"
+    },
+    {
+      "path": "fd159-sdk/epoll/recheck-capture.jsonl",
+      "bytes": 1728,
+      "sha256": "ea1e2f31f87fa196bece278027a9761bd4ea79956e7a3d2326f3482e95a17d03"
+    },
+    {
+      "path": "fd159-sdk/epoll/recheck-capture.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/epoll/recheck-runtime.jsonl",
+      "bytes": 3741,
+      "sha256": "bf6818ea1d686b1718e3e2d2b866dafae9a7ea34042743e61a274a992ef06b76"
+    },
+    {
+      "path": "fd159-sdk/epoll/recheck-runtime.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/epoll/recheck-sdk.jsonl",
+      "bytes": 1323,
+      "sha256": "d99c4b5ff2880d38803cc302ea6a7d5e025b62eba6c94f161746891002f03b52"
+    },
+    {
+      "path": "fd159-sdk/epoll/recheck-sdk.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/epoll/sign-lifecycle.jsonl",
+      "bytes": 476,
+      "sha256": "6195b1fe74afbdd9b3c2969f3d8ff9bf683c8cecf628e0bf287110c0129f91dd"
+    },
+    {
+      "path": "fd159-sdk/epoll/sign-lifecycle.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/epoll/signed-build.jsonl",
+      "bytes": 32684,
+      "sha256": "49a565344423d98cdf64627a31cfe9f55be01fe45853129746033d1a6ee08ab2"
+    },
+    {
+      "path": "fd159-sdk/epoll/signed-build.log",
+      "bytes": 28163,
+      "sha256": "b04b3256106eb7fb5dbf86fe9c9f735b257c54351df65ff2dd689f569ca1ba1b"
+    },
+    {
+      "path": "fd159-sdk/epoll/source-inputs.json",
+      "bytes": 404669,
+      "sha256": "082ce0dc3360f669ebfd56f179d246dcd6f42df2d7df8848fa49888982ca6b37"
+    },
+    {
+      "path": "fd159-sdk/epoll/summary.json",
+      "bytes": 36860,
+      "sha256": "65438e8a76d5f66ac54d2acfb9fe862b5e05e5fefc84fa6a5fdb0200eae5dc48"
+    },
+    {
+      "path": "fd159-sdk/epoll/unsigned-build.jsonl",
+      "bytes": 32682,
+      "sha256": "45ae08a5531975c134112ef2160a98fb41e4433dbf4b8b4fc2b07974241774d7"
+    },
+    {
+      "path": "fd159-sdk/epoll/unsigned-build.log",
+      "bytes": 29949,
+      "sha256": "dc460d58e0f7868f406f94d574605db2a1fadae4ffbcb0eeab2248c4e8e63ee5"
+    },
+    {
+      "path": "fd159-sdk/epoll/verify-runtime.jsonl",
+      "bytes": 3741,
+      "sha256": "bf6818ea1d686b1718e3e2d2b866dafae9a7ea34042743e61a274a992ef06b76"
+    },
+    {
+      "path": "fd159-sdk/epoll/verify-runtime.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/epoll/verify-sdk.jsonl",
+      "bytes": 1323,
+      "sha256": "d99c4b5ff2880d38803cc302ea6a7d5e025b62eba6c94f161746891002f03b52"
+    },
+    {
+      "path": "fd159-sdk/epoll/verify-sdk.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/c-probe/compiler.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/c-probe/compiler.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/c-probe/probe-receipt.json",
+      "bytes": 7071,
+      "sha256": "0210ae37aa5796941c7e1df8c8bbaadb74ed94d99d9a2be1e6cac35a65e128f9"
+    },
+    {
+      "path": "fd159-sdk/trial/c-probe/sdk-probe",
+      "bytes": 8048,
+      "sha256": "cdb3b6f21e317442123d17e383442db5321f40181d67cf718f4432682ed98c56"
+    },
+    {
+      "path": "fd159-sdk/trial/c-probe/sdk-probe.c",
+      "bytes": 196,
+      "sha256": "450cae6c208d70129946c5e64ad341f601a662cd4086b0860ab4e8313d4b05e8"
+    },
+    {
+      "path": "fd159-sdk/trial/cross-link-probe.jsonl",
+      "bytes": 1323,
+      "sha256": "9aa5c589447e9d93dca84e209aedd0b9ecac7819187ed8ebb7883a95caf13017"
+    },
+    {
+      "path": "fd159-sdk/trial/cross-link-probe.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "7ca2fd587363d13e65f98c0cb9e16c3245259e9ca7c4c6fa0ba9d10f395f9cc4"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "bcf6f35de3774707c3e32380b2237f601b9d7c35995a0455e010018c7aafbe84"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/dynamic-sdk-manifest.bin",
+      "bytes": 608,
+      "sha256": "49f3e2e8592deb0c5c04ba64a031fd74154c408d505921a8666b1422820794ee"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/dynamic-sdk-manifest.sig",
+      "bytes": 64,
+      "sha256": "647c909b72a693a998407c61ac55f00b1b838d9e90a3a4b3159dcdb3cba10f55"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/file-client.bin",
+      "bytes": 64,
+      "sha256": "18cb0117383513081fc10d3ce418e1d21735f0799dae67d89e84e521b8fdc9de"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/file-client.sig",
+      "bytes": 64,
+      "sha256": "43f6d8d2708cbcb804d4a1ce850aa8df7425d78ff10207ac8afba2d5144b3fbb"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/file-owner.bin",
+      "bytes": 24,
+      "sha256": "9572f55566d110cf5918e91296cbc80dd25eee43b68c9ceb82fd11cd014e5221"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/file-owner.elf",
+      "bytes": 69808,
+      "sha256": "4274e2e2d0ae39aa01e2f917e75e4a838fb86a1d918910c8e2d0ee3d955b81d7"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/file-owner.sig",
+      "bytes": 64,
+      "sha256": "470872f1fb61831141457730f3d2b7f5f34aa0b8ab98fc8bb0409e6bf1fbf5b2"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "a037221944fbba39a23f2dde0558a977e2fc422da1d9a8737a0365f3fe6f8370"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "f4d04fd745b6012ae5b06bfe9bb003234453cd5a74771ebb453a8d54b2d54ed7"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/linux-process.elf",
+      "bytes": 6240,
+      "sha256": "49e7893b13f0cffa37cd590ec97b4860947903782172e100dd0d91916d5dc4f0"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "sha256": "087bc822e3aaad4359667111aaebd7226fcf6e5aaf625848618259d5a57f6be4"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "sha256": "5f665cd5845f1ae375da33bb34337c6463cce12cd2562a7e4853c36d32d2c122"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "sha256": "74109ee1cc080ca467225accf9be2fac942f649be0d9d8c72d2a0a1e40c4f74b"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/sdk-runtime.bundle",
+      "bytes": 1933312,
+      "sha256": "a41df018a8c6f4f67b28423d8a77a75a5a1430281addc981e17d7ab2f5912d00"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/lifecycle.json",
+      "bytes": 474,
+      "sha256": "a4d1a58753568de3313395173dd760e05db44953194929578667b30a5c677687"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "fd159-sdk/trial/fixture/prepare.json",
+      "bytes": 23543,
+      "sha256": "3a787aa05a5fe6f448fc31f5973c684cb07668ef220011e1c3b8a7048831b4c9"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "c9b79250ae74a45b78a105a9e681a11307fde670d97a815c3cd40c0f43c22cde"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/native-application-cpu-observation.bin",
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/native-application-observation.bin",
+      "bytes": 1280,
+      "sha256": "64aa8a340d80407e1a573d0100c7fcb78abd0c6ad0d97b36607a4a6564db3551"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/native-dynamic-file-custody.bin",
+      "bytes": 128,
+      "sha256": "96d7d832da9accbc8d7c1d95a083bffb071092cbae92eadea064aa2c99e08639"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/native-dynamic-sdk.bin",
+      "bytes": 768,
+      "sha256": "62cd343bf4516af810f4302c0e12a4837881df811de2daec26ffbd07d0130eb4"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/native-dynamic-worker-observation.bin",
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/native-resident-fence-observation.bin",
+      "bytes": 80,
+      "sha256": "5b6fb58e61fa475939767d68a446f97f1bff02c0e5935a3ea8bb51e6515783d8"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/native-unmap-preflight-observation.bin",
+      "bytes": 320,
+      "sha256": "9e7d7d084cae74c612a862c2f7626bd01077396c95d55c40726b7969d5dd647b"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "5ffc3444c2cd1d7d8410194e12e953a9f4355cbf9a85740e01e2c7d5997bfd0a"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/qmp.jsonl",
+      "bytes": 1580503,
+      "sha256": "8b56023390a898d5e38f335b99daa493f991c71d94460e106332158f9b3405cb"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "585ee543b56c8436acb98209e3cd47f4c55881d0f3a96d015efc25b6edf07005"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "585ee543b56c8436acb98209e3cd47f4c55881d0f3a96d015efc25b6edf07005"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/run.json",
+      "bytes": 33918,
+      "sha256": "26cf3b90a253391de8943780ed6e458dd44bb454fa51119e032cc128066353ff"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/serial.bin",
+      "bytes": 65444,
+      "sha256": "a8c587da9c4e8459095a964e0aa86324d0edca267cf92f56a3113bbdaad0e902"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/serial.txt",
+      "bytes": 43682,
+      "sha256": "67a25519730539e860f1c5f8fd0dc03c80186d02a64ad2895f0132ac820212ba"
+    },
+    {
+      "path": "fd159-sdk/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "b0e1acc26cc8822a1dec94b818c4ad056d0061853355c0ff9d86a3687656416d"
+    },
+    {
+      "path": "fd159-sdk/trial/guest.jsonl",
+      "bytes": 197,
+      "sha256": "81bf3d477a7b7c0ecaf8bb3f27fab2a3bdf1769cf76f61fc082e8ba486f959bb"
+    },
+    {
+      "path": "fd159-sdk/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "fd159-sdk/trial/kernel.elf",
+      "bytes": 3123872,
+      "sha256": "825de3d540551da44f955c3da36f51f9341c32b82f131074c6609370286a0d80"
+    },
+    {
+      "path": "fd159-sdk/trial/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    {
+      "path": "fd159-sdk/trial/prepare.jsonl",
+      "bytes": 242,
+      "sha256": "2f80be3a7312ad818d417d432c6bc8f3286bf04621881b7e1e83533671697797"
+    },
+    {
+      "path": "fd159-sdk/trial/prepare.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "fd159-sdk/trial/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "5ffc3444c2cd1d7d8410194e12e953a9f4355cbf9a85740e01e2c7d5997bfd0a"
+    },
+    {
+      "path": "fd159-sdk/trial/recheck-capture.jsonl",
+      "bytes": 1878,
+      "sha256": "81b95092d661ba50544d990224f46eb3bb09731737fdbf4523c06c115ef9ccaa"
+    },
+    {
+      "path": "fd159-sdk/trial/recheck-capture.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/recheck-runtime.jsonl",
+      "bytes": 3741,
+      "sha256": "bf6818ea1d686b1718e3e2d2b866dafae9a7ea34042743e61a274a992ef06b76"
+    },
+    {
+      "path": "fd159-sdk/trial/recheck-runtime.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/recheck-sdk.jsonl",
+      "bytes": 1323,
+      "sha256": "d99c4b5ff2880d38803cc302ea6a7d5e025b62eba6c94f161746891002f03b52"
+    },
+    {
+      "path": "fd159-sdk/trial/recheck-sdk.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/sign-lifecycle.jsonl",
+      "bytes": 474,
+      "sha256": "a4d1a58753568de3313395173dd760e05db44953194929578667b30a5c677687"
+    },
+    {
+      "path": "fd159-sdk/trial/sign-lifecycle.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/signed-build.jsonl",
+      "bytes": 32176,
+      "sha256": "25e495c155517421572a473bb7cdead597aed3e8ef1361a605609cd576131aed"
+    },
+    {
+      "path": "fd159-sdk/trial/signed-build.log",
+      "bytes": 28901,
+      "sha256": "40c97cb7f94d98b7b5d50331f57a1823b7c0b29fcac16c2c2a5ce522ed2d2bab"
+    },
+    {
+      "path": "fd159-sdk/trial/source-inputs.json",
+      "bytes": 404669,
+      "sha256": "082ce0dc3360f669ebfd56f179d246dcd6f42df2d7df8848fa49888982ca6b37"
+    },
+    {
+      "path": "fd159-sdk/trial/summary.json",
+      "bytes": 40856,
+      "sha256": "8b8348c84348a4e5da3a84cdc571bc9e6b0727f0eff8e48c842341fcdba7da05"
+    },
+    {
+      "path": "fd159-sdk/trial/unsigned-build.jsonl",
+      "bytes": 32174,
+      "sha256": "8bfd5c248f725b3a279b76b4b4870d49ac48debfb4f37c441d848cc3605b6e3d"
+    },
+    {
+      "path": "fd159-sdk/trial/unsigned-build.log",
+      "bytes": 30687,
+      "sha256": "473e2aded4ac4625e0bbdad4584d69c6244e9f495628da6f9e18cf510539120b"
+    },
+    {
+      "path": "fd159-sdk/trial/verify-runtime.jsonl",
+      "bytes": 3741,
+      "sha256": "bf6818ea1d686b1718e3e2d2b866dafae9a7ea34042743e61a274a992ef06b76"
+    },
+    {
+      "path": "fd159-sdk/trial/verify-runtime.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-sdk/trial/verify-sdk.jsonl",
+      "bytes": 1323,
+      "sha256": "d99c4b5ff2880d38803cc302ea6a7d5e025b62eba6c94f161746891002f03b52"
+    },
+    {
+      "path": "fd159-sdk/trial/verify-sdk.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/host.log",
+      "bytes": 22975,
+      "sha256": "407be1da06029f50b8295c8918cf4cfac8fd9cc7b43608f30d649d563f46c9ea"
+    },
+    {
+      "path": "fd159-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/native-run.json",
+      "bytes": 416309,
+      "sha256": "91f760d9b94e194c171e9136520532597f76548764add1238fe7d24918131f8c"
+    },
+    {
+      "path": "fd159-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "fd159-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/qemu-build.log",
+      "bytes": 1473,
+      "sha256": "f8ba29445881bf094ed0f62d0324b9555208ec837d3efce695643b6964e9ffeb"
+    },
+    {
+      "path": "fd159-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/qemu.sha256",
+      "bytes": 124,
+      "sha256": "ab1b0a33b66b27734e1dd4782f4d73dfe768f7e1852407ad51680aee2cccc568"
+    },
+    {
+      "path": "fd159-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/rust.log",
+      "bytes": 346554,
+      "sha256": "7a8a912243e7f3ed384bb79dcf5ac15591ae3cd55cf66210234baf575e14fb69"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/build.json",
+      "bytes": 2543,
+      "sha256": "f012ce6c62223cb244071de25a792d588863837c3a97bf6113ab3b4edea2ba2f"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/capture/probe-1.bin",
+      "bytes": 64,
+      "sha256": "a0cebc0ee214d520571875a9e514db484882ac84fa9c690bb36343da5af4e8eb"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/capture/probe-2.bin",
+      "bytes": 64,
+      "sha256": "5a90c98fa25ededb29399a8d36ad970072b48cb443109b1273c7815229090e44"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/capture/probe-3.bin",
+      "bytes": 64,
+      "sha256": "9b523ad7fbf40cc19ed42dea68c6ec035dc12ac9653f7f0792afa3c5b1c915c5"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/capture/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/capture/qmp.jsonl",
+      "bytes": 134307,
+      "sha256": "560cfe5bf191242bda4524d5525736c44f5e81934ba674e4ac3f68ce870e163a"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/capture/run.json",
+      "bytes": 3128,
+      "sha256": "07e6612f216b3486ede58b26425f6c2cfc211fc8ff72ecc4b72579c2aaa5d6fe"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/capture/serial.bin",
+      "bytes": 6484,
+      "sha256": "925069699a1b50e678dcae98e9ad0a38e2dde789437c526abb1246f61ebebfe7"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/capture/serial.txt",
+      "bytes": 3946,
+      "sha256": "432e5d4fc01a7bf7810a18cba99a4a2cedfc0f1fea081e1695afab8ebf7c5d4e"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/business-package.elf",
+      "bytes": 4776,
+      "sha256": "f2e727c8705630bb3aac41b348881400301f3be7f6543014a15f8d96c13d3eea"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "3fc00a1ff44cb90a33d6e0196ac0c3160a4f08a946edefe3df24bde3d628393b"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/business-realtime.bin",
+      "bytes": 320,
+      "sha256": "3e5341ddd11d8a8d6bbd2468f0ea550c4cbbe89ca34d5828849fa73bc2157fe2"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/business-realtime.sig",
+      "bytes": 64,
+      "sha256": "bcaaf21f44c644a17fb73729bbe3c769d2fb60d306335ca79a58bd26c6d19d76"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/key-manifest.bin",
+      "bytes": 32,
+      "sha256": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "33aa2d8a44533c42d75a5b2bc33bab189596143865047add58088c2ad75c980c"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/lifecycle.json",
+      "bytes": 486,
+      "sha256": "50141381198136d1fecf6508b4eb37c653d22e6c19d6290a3d55c3f554c40646"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/native/business-package.elf",
+      "bytes": 4776,
+      "sha256": "f2e727c8705630bb3aac41b348881400301f3be7f6543014a15f8d96c13d3eea"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/native/business.ld",
+      "bytes": 174,
+      "sha256": "0aab9493454a83e11f0829e4406106c04d128b0a98d21bb773584e46602a70cd"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/native/business.o",
+      "bytes": 896,
+      "sha256": "a622ea39b39d8f33622f0e8df9d39efbbd17141001fff43d2ec06687348c6994"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/native/business.rs",
+      "bytes": 768,
+      "sha256": "76000c8083b43b579605a17ffdedbb7ad21cd17348da2311ff569cd1164b2436"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/fixture/prepare.json",
+      "bytes": 4695,
+      "sha256": "acf64bb300661a013c1bf503a325a4ac2cc5ba7f44216be429ef16af129bbefe"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/kernel.elf",
+      "bytes": 2080352,
+      "sha256": "6c9fa65a0c297f4393f04c7be54d3ebca2cd72b6d26014f46f74dd4ebfbbcaef"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/signed-build.log",
+      "bytes": 1827,
+      "sha256": "bb0cab32f92187268d91d2dd247fed382a72254be37207f8e799190dbbf2608f"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/signed-cargo.jsonl",
+      "bytes": 32331,
+      "sha256": "190840ba99a328287fb6febcfe723ab48d917f33eb247a5c077e217ce9c58f2a"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/unsigned-build.log",
+      "bytes": 3613,
+      "sha256": "07ca3f0f9a57f778575977374d152a5707ddca76bcca70de6c68755e23ecb614"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/budget-off/unsigned-cargo.jsonl",
+      "bytes": 32329,
+      "sha256": "8c1831f3332323f2dde9dc384d2daa57d239813b14cd270f60ca970c41c080df"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/build.json",
+      "bytes": 2551,
+      "sha256": "80f9da810c50621e4845c35e1fc139aa93cbbd83125677a6946241e53e683396"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/capture/probe-1.bin",
+      "bytes": 64,
+      "sha256": "1fc9745b8539d9a3512f07e27c0f4a094351870850a3d1dbec192de0fe8b0851"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/capture/probe-2.bin",
+      "bytes": 64,
+      "sha256": "6ce9892cf8123df527f6d32c144efb0dd768edcd6cfd66a27755cf1a39924d3d"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/capture/probe-3.bin",
+      "bytes": 64,
+      "sha256": "af460a46724d3d9c387ee5810b7dc7739b86af6ed956b9e7ccc4f9117b49be85"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/capture/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/capture/qmp.jsonl",
+      "bytes": 133821,
+      "sha256": "0075db6dc80598c43cd8c81d9c943607a9b88e918ec7cba8d961d1be50ddcd14"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/capture/run.json",
+      "bytes": 3832,
+      "sha256": "40fa3b801a10cbfc549928547e380e3f8bda3d9ab036443b04f9ade4cd6a32d7"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/capture/serial.bin",
+      "bytes": 5952,
+      "sha256": "66a7fdd4601dba89031f5e07a824f89287950f0fa106dc5cb0e6538884d02eb0"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/capture/serial.txt",
+      "bytes": 3630,
+      "sha256": "5df0ee2d76b90b27d84bd9c5c9d94eb3d03d6f17f21367ebc9e2abae7ef846cd"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/business-package.elf",
+      "bytes": 4784,
+      "sha256": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "5a23991a74792069a055b89348ef2e079f53e8a167a031351035dc11ccc1f245"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/business-realtime.bin",
+      "bytes": 320,
+      "sha256": "81de10c00350e3c77a6fd03e361c5e7a06acfe0d39f2391f89e981e95871ac27"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/business-realtime.sig",
+      "bytes": 64,
+      "sha256": "24da99037fdb9acb2f316a58dce705226a4a29018f79f58ed21d3731da9733e0"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/key-manifest.bin",
+      "bytes": 32,
+      "sha256": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "33aa2d8a44533c42d75a5b2bc33bab189596143865047add58088c2ad75c980c"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/lifecycle.json",
+      "bytes": 488,
+      "sha256": "74d53f967b3ba4b487b11149d5b433543cc3e105984eaf16247dac998d9eba39"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/native/business-package.elf",
+      "bytes": 4784,
+      "sha256": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/native/business.ld",
+      "bytes": 174,
+      "sha256": "0aab9493454a83e11f0829e4406106c04d128b0a98d21bb773584e46602a70cd"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/native/business.o",
+      "bytes": 904,
+      "sha256": "379c3fca6f1937fc38ffa615be05bdff343455e8fae866e05d5bfd8a835ca016"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/native/business.rs",
+      "bytes": 765,
+      "sha256": "cd0eba1a37c862506765e208bdad64d0bd491612e05405329ad15225cebc8ddf"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/prepare.json",
+      "bytes": 4707,
+      "sha256": "5ff7521d2114b8906117f4655c48a21a2b5ec2e4813e36aa29c6c434ea1b4bff"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/kernel.elf",
+      "bytes": 2080352,
+      "sha256": "e6844da01b6f9e373ee1c7c66e0746dc9f7ae3a1559c5e3f1c8312a665687c8f"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/signed-build.log",
+      "bytes": 1827,
+      "sha256": "aa3795c815f0410859b4f129c0738b68c3d3da3a97c0d58d31b6c6e7b3d20675"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/signed-cargo.jsonl",
+      "bytes": 32471,
+      "sha256": "a3fa166912520939f3d9e719e4b4f536b2bd76a7b3f8d5957cecb078cae5701c"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/unsigned-build.log",
+      "bytes": 3613,
+      "sha256": "7c2e52695a1dc9690aea34ee201d9d0a945721f6a9836566593d415765c41c86"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-off/unsigned-cargo.jsonl",
+      "bytes": 32469,
+      "sha256": "086873fe3f05204f7f6c25b5c43ff0e5dd5efa96b2cc0f90683dd1da0a9de9e0"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/build.json",
+      "bytes": 2688,
+      "sha256": "8745d1365549f3ae2f22ebd073a95c3437c7fd0ba9bd9fca6c5d59a26fee6354"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin",
+      "bytes": 266240,
+      "sha256": "7dbdeaf4d10dfd30b0676a88c5f3c3f14b51cfe77e880c5c698cb254c7fca9c9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+      "bytes": 424,
+      "sha256": "179dc344e394c08a17d739e1ae0ba146716f83fcc30f8cc32124f6ba5049f112"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/capture/probe-1.bin",
+      "bytes": 64,
+      "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/capture/probe-2.bin",
+      "bytes": 64,
+      "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/capture/probe-3.bin",
+      "bytes": 64,
+      "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/capture/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/capture/qmp.jsonl",
+      "bytes": 132745,
+      "sha256": "bbdfd98583d60f8ad2658d9acee9254b971f8a5d6a28fb274443f87d3f5b9c67"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/capture/run.json",
+      "bytes": 2880,
+      "sha256": "6bdf207087f113519ffee3efd8365594b4e6248d38c138f8fc5f57cc497da1ae"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/capture/serial.bin",
+      "bytes": 3184,
+      "sha256": "45ca9077ce737957494e3359894f7546633f53d25c3112f99fe16dbbc18e93d8"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/capture/serial.txt",
+      "bytes": 1941,
+      "sha256": "0c798185026a0edca8290e4f3876ccd70240fa752690a7cf3d9eaa514c3b7a05"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/business-package.elf",
+      "bytes": 4784,
+      "sha256": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "5a23991a74792069a055b89348ef2e079f53e8a167a031351035dc11ccc1f245"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/business-realtime.bin",
+      "bytes": 320,
+      "sha256": "81de10c00350e3c77a6fd03e361c5e7a06acfe0d39f2391f89e981e95871ac27"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/business-realtime.sig",
+      "bytes": 64,
+      "sha256": "24da99037fdb9acb2f316a58dce705226a4a29018f79f58ed21d3731da9733e0"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/key-manifest.bin",
+      "bytes": 32,
+      "sha256": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "22975d0f330643ba94a09c5c171c024717d9269d450041fa086b9c4ceab3b63d"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/role-services.bin",
+      "bytes": 88,
+      "sha256": "14c2f023a483759da4944256768c2a17db85e8db801e4991e5e1c3dfd6c84e8e"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/role-services.sig",
+      "bytes": 64,
+      "sha256": "9d1912b5ab074b19b0bcb085613a7154013d71bf86812ea8f0f2d762801112ba"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/compile.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-10.elf",
+      "bytes": 62904,
+      "sha256": "f24cf8ff551f8c9ec9030ca020f9c3e661b056b7e7fb3be17a4a659dc05d23b9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-11.elf",
+      "bytes": 68528,
+      "sha256": "60dd88487760199a3966939bc5936ef72f90689632b2f3788375b0bd1aa23aa5"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-2.elf",
+      "bytes": 70032,
+      "sha256": "8dd010350ab15ee6ca51017ca807011c5f7eb26133b2c2104f62b26d9796ba55"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-3.elf",
+      "bytes": 62904,
+      "sha256": "de034bb5ce3d86749135186d7bc029f43f0a71fdb5ff101f5b842609aceab3c3"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-6.elf",
+      "bytes": 62968,
+      "sha256": "fc4e5a59a22e0a753686427b2807de02b17fd988473453b7d41522b691b8b2de"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-7.elf",
+      "bytes": 62968,
+      "sha256": "5ef02dc79a44759fbe9919a51a7de0a370d0e0da6fc1fdba935174114a475953"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-8.elf",
+      "bytes": 69432,
+      "sha256": "6657fffc3aca31c419ff31f8883023fe72c918e79dd5bc0294fc4c7c2fb6d50c"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-9.elf",
+      "bytes": 62904,
+      "sha256": "29eb7209f2bde40f879093e34ae18c52581cccd3e6c097ed5a002b8e82e1ab6f"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/lifecycle.json",
+      "bytes": 487,
+      "sha256": "62dc3c74d9858bf2d6fd9c41b33d1556705fc01e78dce21b84c6a5d0a9edd8f9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/native/business-package.elf",
+      "bytes": 4784,
+      "sha256": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/native/business.ld",
+      "bytes": 174,
+      "sha256": "0aab9493454a83e11f0829e4406106c04d128b0a98d21bb773584e46602a70cd"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/native/business.o",
+      "bytes": 904,
+      "sha256": "379c3fca6f1937fc38ffa615be05bdff343455e8fae866e05d5bfd8a835ca016"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/native/business.rs",
+      "bytes": 765,
+      "sha256": "cd0eba1a37c862506765e208bdad64d0bd491612e05405329ad15225cebc8ddf"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/prepare.json",
+      "bytes": 14663,
+      "sha256": "7229ffa8e252897ae57932cadfc7e6214068059299fdd03dfee13bad61721418"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/kernel.elf",
+      "bytes": 2147160,
+      "sha256": "9511d18cdda91754fa3ec4a4141807e5ef94b0cfeacd733a9284befc2417c651"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/signed-build.log",
+      "bytes": 1827,
+      "sha256": "7bbce93bcbe3ccde0b4e52d22a93de9a591a96c4ab26886abf2e48d5353e588a"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/signed-cargo.jsonl",
+      "bytes": 32392,
+      "sha256": "a5694c2d5b8b7ea57792dce63b2b01c902c1d2b17458df9fff0b7c31eeb854b9"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/unsigned-build.log",
+      "bytes": 3613,
+      "sha256": "28f2b7c4de94e9b563e07128c81bc4c14337cf602c7967944f95ba274380e104"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/periodic-on/unsigned-cargo.jsonl",
+      "bytes": 32368,
+      "sha256": "318c9ba85e7b3ef47acba7a5c8242fcb0a3470ff64b6c08064bca5330a395f51"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/plan.json",
+      "bytes": 884,
+      "sha256": "93e3b8b7d5cb09ea27aeeb55fb5d969b99163eb38a9d1f6a7d723e32eeab06df"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/result.json",
+      "bytes": 416309,
+      "sha256": "91f760d9b94e194c171e9136520532597f76548764add1238fe7d24918131f8c"
+    },
+    {
+      "path": "fd159-rt/_temp/rt-default-evidence/source.json",
+      "bytes": 358274,
+      "sha256": "eee82e01382166f83693719877bfcf0b2b12fef093a6e28944348f17eb2147bb"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "b6c85fa96d9f819aaa4afcbefc14d4091a5c408abc6ea7a2a90cd8d1fe688940"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "efbeaa827519644f38e7ccca170a97acfe052edd55461ecae270aa041e73f38e"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "a037221944fbba39a23f2dde0558a977e2fc422da1d9a8737a0365f3fe6f8370"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "695e9d13ae4b46dd207db4a7689a7599b8f54abecd065e93c77af7b2a2f326b0"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/linux-process.elf",
+      "bytes": 17552,
+      "sha256": "d01650cef5ec6b0fc113b5e31ff48c058849253f5e390d0e1a5f2c8f7c8e45a2"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "sha256": "84ce33efd45ca10ba71324124fb41d6e3f9835c1cb207b7ae4c182a05fe39dcb"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 256,
+      "sha256": "f98152d8d9cc9c53199033f2d308a340fd6358317222d73f0dd696f6b4c23143"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "sha256": "89a90b7a5ff3d1b3383f6058034abec4505b90e254d5a2b34c343421e72a5e5d"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/lifecycle.json",
+      "bytes": 468,
+      "sha256": "bf8bb1989957ed06c9105909a853d3e8165084f52ad2b323b3256c1d9c5c0ad6"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "cebb-epoll/trial/fixture/prepare.json",
+      "bytes": 16538,
+      "sha256": "e887ff292781fd25f948494b2c13d42fc8f54ace5ac79f7cf5fa153868fa2611"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "fefdf7ed06121dffd819d3f7a812e3f7ee5e3d6218b7c56b8db07a80e99efe02"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/native-application-cpu-observation.bin",
+      "bytes": 192,
+      "sha256": "756eb1b18bdd1779a7da318e40eb3cce2667436f8eef71d0e12b5d164a1de8f5"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/native-application-observation.bin",
+      "bytes": 1280,
+      "sha256": "a238c33810e83bb6152a75496e271b3374b142f76bfce7279039f43af5971ec7"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/native-arena-progress-diagnostic.bin",
+      "bytes": 584,
+      "sha256": "c2355a690216187ac225649cb0a94c2eec8b501cb34d531821128bfe085aaf59"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/native-arena.bin",
+      "bytes": 128,
+      "sha256": "ab892236c1554a560a6ecebdcb7547c646380f6d8283e828f0bf2ca291069ba4"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/native-epoll.bin",
+      "bytes": 64,
+      "sha256": "7f762da7dcf84a4fc3f2cb1fd7429576d8e944a1c7f80027675f4603b4fdba87"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/native-ipc-first-stop.bin",
+      "bytes": 160,
+      "sha256": "b393978842a0fa3d3e1470196f098f473f9678e72463cb65ec4ab5581856c2e4"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/native-ipc.bin",
+      "bytes": 144,
+      "sha256": "2bac15ee5125e33206b43e5b06344668ba318362565cbc173a16e7a92e39182f"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/native-runtime-wait-diagnostic.bin",
+      "bytes": 256,
+      "sha256": "0ab613e4ffde5013be6c30693573826388e4dadd5b6763005d1da115b5e9000a"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "61d989b79b7d26f050db1475b9d4ea1a856732a228383b7dfa60b4089c371331"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/qmp-host-timing.jsonl",
+      "bytes": 162650,
+      "sha256": "fe9374c1b276eaeeaa30630405aed3edc57f2e48b2105a4c8588a3bd8687f7f9"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/qmp.jsonl",
+      "bytes": 254809,
+      "sha256": "9542ceee37398575d8b8879826c1d42a1f42cfcc0cae9595c89f2e40254e96fb"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "10c43e09d7d2644e2d51aeec7e1f6de8b5deb8fbecf6df5185deb0de7150a5a7"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "10c43e09d7d2644e2d51aeec7e1f6de8b5deb8fbecf6df5185deb0de7150a5a7"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/run.json",
+      "bytes": 31662,
+      "sha256": "4bd7c530bf612db34138a4845be17d3dcc2660397c630fa346c76d975ac14c33"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/serial.bin",
+      "bytes": 4013,
+      "sha256": "86ee2bf56889f110fb9081ce188644bbe86a2a8d2f57924efd74442d5b944708"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/serial.txt",
+      "bytes": 2501,
+      "sha256": "a80e5ba5177a3e0896281a1a15d484e46e136b55f4247c521958df05bcd5a4d3"
+    },
+    {
+      "path": "cebb-epoll/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "190ce6b106751dad567dbf0c660a1bbdeded2354377efd2c641ec9d96931859a"
+    },
+    {
+      "path": "cebb-epoll/trial/guest.jsonl",
+      "bytes": 31662,
+      "sha256": "4bd7c530bf612db34138a4845be17d3dcc2660397c630fa346c76d975ac14c33"
+    },
+    {
+      "path": "cebb-epoll/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "cebb-epoll/trial/kernel.elf",
+      "bytes": 3011112,
+      "sha256": "aef9e2ef6f2a21ca8bb66aafbaa280994d99c06f7245e1484088946583c86722"
+    },
+    {
+      "path": "cebb-epoll/trial/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    {
+      "path": "cebb-epoll/trial/prepare.jsonl",
+      "bytes": 16538,
+      "sha256": "e887ff292781fd25f948494b2c13d42fc8f54ace5ac79f7cf5fa153868fa2611"
+    },
+    {
+      "path": "cebb-epoll/trial/prepare.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-epoll/trial/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "cebb-epoll/trial/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "e8dcd19854f100fcf8cf4b97686e5fd98aeb2d768f6cadd1b7cd774e96d835e5"
+    },
+    {
+      "path": "cebb-epoll/trial/recheck-report.jsonl",
+      "bytes": 15003,
+      "sha256": "d87cc1c0d897b849d707f256976668c9e2fa350499a94a59775520bb086707dd"
+    },
+    {
+      "path": "cebb-epoll/trial/recheck-report.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-epoll/trial/sign-lifecycle.jsonl",
+      "bytes": 468,
+      "sha256": "bf8bb1989957ed06c9105909a853d3e8165084f52ad2b323b3256c1d9c5c0ad6"
+    },
+    {
+      "path": "cebb-epoll/trial/sign-lifecycle.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-epoll/trial/signed-build.jsonl",
+      "bytes": 31865,
+      "sha256": "bae9a9d656ac7dab119f442b0128e9f787c9f212a6698b694fe4ae4f7c5836c7"
+    },
+    {
+      "path": "cebb-epoll/trial/signed-build.log",
+      "bytes": 21289,
+      "sha256": "48dc90400ca3876d61de674fb93038a7e71e5bf5f05ca33f21efc505c2eb89f2"
+    },
+    {
+      "path": "cebb-epoll/trial/source-inputs.json",
+      "bytes": 404673,
+      "sha256": "dfe9c48661d8a70c79969e4ccd10a4dcc00aed5aff299b0178c008232f605e80"
+    },
+    {
+      "path": "cebb-epoll/trial/summary.json",
+      "bytes": 28459,
+      "sha256": "eea6b9a858f9c61e9cabeb21b245b58fdb45d9b249c0c2d6bfe56af92c314c12"
+    },
+    {
+      "path": "cebb-epoll/trial/unsigned-build.jsonl",
+      "bytes": 31863,
+      "sha256": "7cb7e14ecac6105d5a2076c258ee70416f90f8ef921daabcb145184739634b76"
+    },
+    {
+      "path": "cebb-epoll/trial/unsigned-build.log",
+      "bytes": 23075,
+      "sha256": "0c8239d8adcdad931fde28a679062079f456efd048f29b06113e957d13317dd3"
+    },
+    {
+      "path": "cebb-fork-vm/failure-disks.json",
+      "bytes": 529,
+      "sha256": "8cc7a312a5191a1ad47bab84a7b277f86ff3079b292fcaeb280e4fa21f9e7dfe"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "d23c5947ef81e012fc5de92088e9f78b11ee0447ed9fd8b3fd26b4e25997adc5"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "05648687753ec491fcd926403f25bce8a661f010b7a823c574df1374a39587ed"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "a037221944fbba39a23f2dde0558a977e2fc422da1d9a8737a0365f3fe6f8370"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "4db1380f4a464cedcec6f5a74e1620f8e809c6eab2848bf4706e9afcce0b220c"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/linux-process.elf",
+      "bytes": 12992,
+      "sha256": "0061ec475f831de86761f9aa85ad8813dfbbe2ee68417aba45a6e92a1bf5bbcb"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "sha256": "bb0b254ffb7ee67b10179b4515916dacbc86c7a63edcbe8c61a0fd37a9a8af21"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "sha256": "ec5a014184cd4f4eff14474c2b776ab73e5695c11beddf99d7b9bcb3ba8f970c"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "sha256": "057697f2dc7f3eceffa3a75deb9c579bb8c932ded49f1e353a5d337347fc51f9"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/lifecycle.json",
+      "bytes": 468,
+      "sha256": "c4e7e0116eb550c0a3881bd60278f5dd3fff2039e7b94dc8c4af5d469b877bd6"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/prepare.json",
+      "bytes": 11572,
+      "sha256": "bebbae8666a60c959bc628083eb0fe4883b1f96f7929c6ed32dc55e39c8f7df7"
+    },
+    {
+      "path": "cebb-fork-vm/trial/fixture/seed.raw.gz",
+      "bytes": 2346176,
+      "sha256": "fc0a01c7e6eb2468a37a953a7129284f4d634aa0b789557ccad57f1a954aff2b"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "0fb0b284ab2fbc673220219ae8ef988260055a8f6ee703bdd1843705fa6275d5"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/disposable.raw.gz",
+      "bytes": 2346528,
+      "sha256": "ad9631d92806927d77b5f01d9d4eb62e1ca43a2de2dcb483783f238e87817604"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "f3c9863bc53537f4eb63367ae9b300d94836c26a2d0d5e60af8829a59a462e53"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/failure-cpu0-budget-trace.bin",
+      "bytes": 266240,
+      "sha256": "30a9dfb32a06e9ea2ade20d144a40aff32c812b6e74ad32c493c82fbf7609084"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/failure-irq-timing.bin",
+      "bytes": 1536,
+      "sha256": "8ed8fc80e623605ba74f8401ec21a2e07f7fb6ff472e6b08a537ce8c5234a4de"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "8419c8e745e9f9b6df66e146f088cb841e0944b9fef4da49dfd6dd92e97d948b"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/native-application-cpu-observation.bin",
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/native-application-observation.bin",
+      "bytes": 1280,
+      "sha256": "bfe492baf731a0dbf6e1e050f5bc3fe8c1b049383194dcdf82f023bfa409f462"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/native-child-failure-diagnostic.bin",
+      "bytes": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/native-parallel.bin",
+      "bytes": 96,
+      "sha256": "6ae8226b680b3a1153c26b293ba31eae9d2a03f6e3194e3aaeb963b658110eb9"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/native-runtime-wait-diagnostic.bin",
+      "bytes": 256,
+      "sha256": "ea21bbf588d06cfb07cebaa11321f98e1dddad05f27788bcc194c9e3f2aa2b94"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "f6894b993a0be58ef658f14efb9e0fa5bdb6a9e62254d1933260e0b7f1f339cb"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/qmp-host-timing.jsonl",
+      "bytes": 184452,
+      "sha256": "6d46b1cd030410bf39f024a8a8db7475b0bcd7538088da1d4979f2935b8e11fc"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/qmp.jsonl",
+      "bytes": 344224,
+      "sha256": "ca544f4ce329624a366cb8b0abdac594db6e8485da8e0daa8c0ae2a08fffab78"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "412f2d4fe37136c218cc718dca01054c28a69a89ddf9097fa609b30a5a2a4034"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "412f2d4fe37136c218cc718dca01054c28a69a89ddf9097fa609b30a5a2a4034"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/run.json",
+      "bytes": 21472,
+      "sha256": "c74e8f700a5605b74b3274cad277cc30db996a8976c5b244518943ffa4bc8e2f"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/serial.bin",
+      "bytes": 6460,
+      "sha256": "aaf727fd0e9636a0aa3f68a695f469088d715a99a88a879d8563dfcdd128ea41"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/serial.txt",
+      "bytes": 4138,
+      "sha256": "bcb51c71337ba2ef1cf19cefb995cf3b492f862ea35fc7e45e1964311d9d7337"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/terminal-cpu-0.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/terminal-cpu-1.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/terminal-cpu-2.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/terminal-cpu-3.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/terminal-stop.bin",
+      "bytes": 4096,
+      "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest.jsonl",
+      "bytes": 21472,
+      "sha256": "c74e8f700a5605b74b3274cad277cc30db996a8976c5b244518943ffa4bc8e2f"
+    },
+    {
+      "path": "cebb-fork-vm/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "cebb-fork-vm/trial/kernel.elf",
+      "bytes": 2788368,
+      "sha256": "8581cc117746399d9d8850df8f21c294f3b938b1c9afe19b916afb4c147a94fc"
+    },
+    {
+      "path": "cebb-fork-vm/trial/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    {
+      "path": "cebb-fork-vm/trial/prepare.jsonl",
+      "bytes": 11572,
+      "sha256": "bebbae8666a60c959bc628083eb0fe4883b1f96f7929c6ed32dc55e39c8f7df7"
+    },
+    {
+      "path": "cebb-fork-vm/trial/prepare.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-fork-vm/trial/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "cebb-fork-vm/trial/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "e8dcd19854f100fcf8cf4b97686e5fd98aeb2d768f6cadd1b7cd774e96d835e5"
+    },
+    {
+      "path": "cebb-fork-vm/trial/sign-lifecycle.jsonl",
+      "bytes": 468,
+      "sha256": "c4e7e0116eb550c0a3881bd60278f5dd3fff2039e7b94dc8c4af5d469b877bd6"
+    },
+    {
+      "path": "cebb-fork-vm/trial/sign-lifecycle.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-fork-vm/trial/signed-build.jsonl",
+      "bytes": 31718,
+      "sha256": "650884c219fdbe9768743c7103cdfae9b8d963e4c3f621ab6381a611cae644b2"
+    },
+    {
+      "path": "cebb-fork-vm/trial/signed-build.log",
+      "bytes": 22302,
+      "sha256": "4031f3db547d0e7174a4c62141fe6e0153ec5ae39c92ef7e93c10d8e31b12267"
+    },
+    {
+      "path": "cebb-fork-vm/trial/source-inputs.json",
+      "bytes": 404673,
+      "sha256": "dfe9c48661d8a70c79969e4ccd10a4dcc00aed5aff299b0178c008232f605e80"
+    },
+    {
+      "path": "cebb-fork-vm/trial/summary.json",
+      "bytes": 18136,
+      "sha256": "926d59955e7b1405d63720bb323bce0a4eacbcdb7521c6bb3828884a4082df46"
+    },
+    {
+      "path": "cebb-fork-vm/trial/unsigned-build.jsonl",
+      "bytes": 31716,
+      "sha256": "abbbd5da2767058b2fba558c07fb1d038ccf1af917a420c723629679b0c22692"
+    },
+    {
+      "path": "cebb-fork-vm/trial/unsigned-build.log",
+      "bytes": 24088,
+      "sha256": "b3b8287b1a57469accc26362783269291509d4b2e7ed92104a3ab3f055116c03"
+    },
+    {
+      "path": "cebb-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/host.log",
+      "bytes": 22975,
+      "sha256": "79a67bc445e0b77f538f8b5547787e5c3c10473c84e8e85761c183d8528bccc4"
+    },
+    {
+      "path": "cebb-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/native-run.json",
+      "bytes": 416220,
+      "sha256": "6c8d30534e52b56269aab131dbfff2972ff268650b38c473f2eae50d4812c7e1"
+    },
+    {
+      "path": "cebb-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "cebb-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/qemu-build.log",
+      "bytes": 1473,
+      "sha256": "e76c4c3efcaa05ee89e9f6b0253a68c155b3b76afdeed397213f5b5da4a07a96"
+    },
+    {
+      "path": "cebb-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/qemu.sha256",
+      "bytes": 124,
+      "sha256": "c0e40a98aa16ae01d9db75156a993d13e33778e1fdb1f5d257354b0a553d2257"
+    },
+    {
+      "path": "cebb-rt/CyxiaOS/CyxiaOS/artifacts/realtime-default-host/rust.log",
+      "bytes": 346554,
+      "sha256": "08513690243b22f1b3bf9942a129c671a99a216849c408ececd290b8378fae76"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/build.json",
+      "bytes": 2543,
+      "sha256": "f012ce6c62223cb244071de25a792d588863837c3a97bf6113ab3b4edea2ba2f"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/capture/probe-1.bin",
+      "bytes": 64,
+      "sha256": "6870dc8a2fe63aa3fde11e76c7e4fe2fdf111a9ffd2f323055edf8ec9a86701d"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/capture/probe-2.bin",
+      "bytes": 64,
+      "sha256": "1d62d020fa797e6954b9764812601e8b7d28774352d8bb81879fb4f48a397e3f"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/capture/probe-3.bin",
+      "bytes": 64,
+      "sha256": "3b86e1ea13f3b5da56b6e90d43ef14cc9378b4d68f8fe51845ca8ab2ed719032"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/capture/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/capture/qmp.jsonl",
+      "bytes": 100723,
+      "sha256": "27592c3d93970e0bc860d0835392fefeee0950dd53a4d8bf0c0ee8fb4015a058"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/capture/run.json",
+      "bytes": 3072,
+      "sha256": "5572f8319a604fe80acd6b89b835464116661a2ad8f7ef60ed9da8ded6c73671"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/capture/serial.bin",
+      "bytes": 6105,
+      "sha256": "5a2f8ab3f1693dad60398d53f73c2ba2512d731af761dc82c15c49c74344eb1a"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/capture/serial.txt",
+      "bytes": 3702,
+      "sha256": "ec89565316de9d7046bc627b712a1293123625e09613871fb34cac4d34a031f9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/business-package.elf",
+      "bytes": 4776,
+      "sha256": "f2e727c8705630bb3aac41b348881400301f3be7f6543014a15f8d96c13d3eea"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "3fc00a1ff44cb90a33d6e0196ac0c3160a4f08a946edefe3df24bde3d628393b"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/business-realtime.bin",
+      "bytes": 320,
+      "sha256": "3e5341ddd11d8a8d6bbd2468f0ea550c4cbbe89ca34d5828849fa73bc2157fe2"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/business-realtime.sig",
+      "bytes": 64,
+      "sha256": "bcaaf21f44c644a17fb73729bbe3c769d2fb60d306335ca79a58bd26c6d19d76"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/key-manifest.bin",
+      "bytes": 32,
+      "sha256": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "33aa2d8a44533c42d75a5b2bc33bab189596143865047add58088c2ad75c980c"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/lifecycle.json",
+      "bytes": 486,
+      "sha256": "50141381198136d1fecf6508b4eb37c653d22e6c19d6290a3d55c3f554c40646"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/native/business-package.elf",
+      "bytes": 4776,
+      "sha256": "f2e727c8705630bb3aac41b348881400301f3be7f6543014a15f8d96c13d3eea"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/native/business.ld",
+      "bytes": 174,
+      "sha256": "0aab9493454a83e11f0829e4406106c04d128b0a98d21bb773584e46602a70cd"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/native/business.o",
+      "bytes": 896,
+      "sha256": "a622ea39b39d8f33622f0e8df9d39efbbd17141001fff43d2ec06687348c6994"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/native/business.rs",
+      "bytes": 768,
+      "sha256": "76000c8083b43b579605a17ffdedbb7ad21cd17348da2311ff569cd1164b2436"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/fixture/prepare.json",
+      "bytes": 4695,
+      "sha256": "acf64bb300661a013c1bf503a325a4ac2cc5ba7f44216be429ef16af129bbefe"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/kernel.elf",
+      "bytes": 2080352,
+      "sha256": "6c9fa65a0c297f4393f04c7be54d3ebca2cd72b6d26014f46f74dd4ebfbbcaef"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/signed-build.log",
+      "bytes": 1827,
+      "sha256": "e2066ceaadbef589704605d5e7aa7f5bf4efbb7c7afe3d08724215492e86b02a"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/signed-cargo.jsonl",
+      "bytes": 32331,
+      "sha256": "a6fe1254daad9a99a468bbc5088ef49a4d98399e909fafb7f894d206cd712ca9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/unsigned-build.log",
+      "bytes": 3613,
+      "sha256": "21c6f659f932bfbf5bd104e284907d9c57a840215f367d321b2dc4039e5b6dc0"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/budget-off/unsigned-cargo.jsonl",
+      "bytes": 32329,
+      "sha256": "313671ea7f4d5b5d0e42c8ee0c619396b68b0fab1a8b82c2720a7a8359930c47"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/build.json",
+      "bytes": 2551,
+      "sha256": "80f9da810c50621e4845c35e1fc139aa93cbbd83125677a6946241e53e683396"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/capture/probe-1.bin",
+      "bytes": 64,
+      "sha256": "78539b597f537e6fa8d4ba7d09f3d34f75a04e5e219ce78684c3c1749bc61e6c"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/capture/probe-2.bin",
+      "bytes": 64,
+      "sha256": "93e9827b10e407d0b8e528126e63438842ab6a2eb90946f1e14c68cf7dbad67c"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/capture/probe-3.bin",
+      "bytes": 64,
+      "sha256": "db2f4610cf1e510aaac150c7639fad45d10fe7ea8f51eb2678643c2a2f7ee66a"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/capture/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/capture/qmp.jsonl",
+      "bytes": 101589,
+      "sha256": "8d778956ea48c922bc1bdb855665b9d6e209cb5175b81de8d1a2aad150d6a214"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/capture/run.json",
+      "bytes": 3829,
+      "sha256": "869971521ee6dc5bc104c4d0622da1f5147868046586b6ac421f52a4a861dc46"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/capture/serial.bin",
+      "bytes": 5812,
+      "sha256": "e3e0e52d7eb808f824b4796dc45c8d2b01061e39ab5beaf8c414420bc29b9e80"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/capture/serial.txt",
+      "bytes": 3544,
+      "sha256": "cf9db75282cca0a30dd6aa8d670a3ab8df45f240d04b809932c947352aa363ee"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/business-package.elf",
+      "bytes": 4784,
+      "sha256": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "5a23991a74792069a055b89348ef2e079f53e8a167a031351035dc11ccc1f245"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/business-realtime.bin",
+      "bytes": 320,
+      "sha256": "81de10c00350e3c77a6fd03e361c5e7a06acfe0d39f2391f89e981e95871ac27"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/business-realtime.sig",
+      "bytes": 64,
+      "sha256": "24da99037fdb9acb2f316a58dce705226a4a29018f79f58ed21d3731da9733e0"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/key-manifest.bin",
+      "bytes": 32,
+      "sha256": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "33aa2d8a44533c42d75a5b2bc33bab189596143865047add58088c2ad75c980c"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/lifecycle.json",
+      "bytes": 488,
+      "sha256": "74d53f967b3ba4b487b11149d5b433543cc3e105984eaf16247dac998d9eba39"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/native/business-package.elf",
+      "bytes": 4784,
+      "sha256": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/native/business.ld",
+      "bytes": 174,
+      "sha256": "0aab9493454a83e11f0829e4406106c04d128b0a98d21bb773584e46602a70cd"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/native/business.o",
+      "bytes": 904,
+      "sha256": "379c3fca6f1937fc38ffa615be05bdff343455e8fae866e05d5bfd8a835ca016"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/native/business.rs",
+      "bytes": 765,
+      "sha256": "cd0eba1a37c862506765e208bdad64d0bd491612e05405329ad15225cebc8ddf"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/fixture/prepare.json",
+      "bytes": 4707,
+      "sha256": "5ff7521d2114b8906117f4655c48a21a2b5ec2e4813e36aa29c6c434ea1b4bff"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/kernel.elf",
+      "bytes": 2080352,
+      "sha256": "e6844da01b6f9e373ee1c7c66e0746dc9f7ae3a1559c5e3f1c8312a665687c8f"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/signed-build.log",
+      "bytes": 1827,
+      "sha256": "c50c7e9b8b462968c854996a76d5b56e4dcd7e9e0b12c307ecce57e68f95244f"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/signed-cargo.jsonl",
+      "bytes": 32471,
+      "sha256": "d06d96ffe45b6116e51b4e30a0cc7e0094cd2672fe76499e617b7b1b83964c46"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/unsigned-build.log",
+      "bytes": 3613,
+      "sha256": "708119b4916151fa6e09a1fdf420cfb1859df77683178f9deebf4e1d14a554da"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-off/unsigned-cargo.jsonl",
+      "bytes": 32469,
+      "sha256": "c4a3d85f06dfd0eb3f3dd596241a9115af71619f0aa030817ae6142afb285cb6"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/build.json",
+      "bytes": 2688,
+      "sha256": "8745d1365549f3ae2f22ebd073a95c3437c7fd0ba9bd9fca6c5d59a26fee6354"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin",
+      "bytes": 266240,
+      "sha256": "9c69e8c6bf8c5a6bc8c2b4c02bf35a79dc64bf0102588f733fcf3fdf0274eaf4"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+      "bytes": 424,
+      "sha256": "73d82baebfcbb2bdf48fa1c2510a6da515d3686e06c6dbf83c153fa129751623"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/capture/probe-1.bin",
+      "bytes": 64,
+      "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/capture/probe-2.bin",
+      "bytes": 64,
+      "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/capture/probe-3.bin",
+      "bytes": 64,
+      "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/capture/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/capture/qmp.jsonl",
+      "bytes": 102883,
+      "sha256": "dcbb88e37fa5b86599572a9f944795ac8a75938beab38edce1c5d1df12e4f213"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/capture/run.json",
+      "bytes": 2880,
+      "sha256": "e7e4a75c0fd599acc9f0212cce6a735fa91b94969bb861221b2cc8fa0c710580"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/capture/serial.bin",
+      "bytes": 3098,
+      "sha256": "a3d1e3fdfce823820e64daaeb68c364b3fccc5deeb5b360cac210f086321eceb"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/capture/serial.txt",
+      "bytes": 1937,
+      "sha256": "7b5f26c032f373dbe945203c87ea4bc786b3cc2c7090325da37207fd6244cdfb"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/business-package.elf",
+      "bytes": 4784,
+      "sha256": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "5a23991a74792069a055b89348ef2e079f53e8a167a031351035dc11ccc1f245"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/business-realtime.bin",
+      "bytes": 320,
+      "sha256": "81de10c00350e3c77a6fd03e361c5e7a06acfe0d39f2391f89e981e95871ac27"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/business-realtime.sig",
+      "bytes": 64,
+      "sha256": "24da99037fdb9acb2f316a58dce705226a4a29018f79f58ed21d3731da9733e0"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/key-manifest.bin",
+      "bytes": 32,
+      "sha256": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "22975d0f330643ba94a09c5c171c024717d9269d450041fa086b9c4ceab3b63d"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/role-services.bin",
+      "bytes": 88,
+      "sha256": "14c2f023a483759da4944256768c2a17db85e8db801e4991e5e1c3dfd6c84e8e"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/role-services.sig",
+      "bytes": 64,
+      "sha256": "9d1912b5ab074b19b0bcb085613a7154013d71bf86812ea8f0f2d762801112ba"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/compile.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-10.elf",
+      "bytes": 62904,
+      "sha256": "f24cf8ff551f8c9ec9030ca020f9c3e661b056b7e7fb3be17a4a659dc05d23b9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-11.elf",
+      "bytes": 68528,
+      "sha256": "60dd88487760199a3966939bc5936ef72f90689632b2f3788375b0bd1aa23aa5"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-2.elf",
+      "bytes": 70032,
+      "sha256": "8dd010350ab15ee6ca51017ca807011c5f7eb26133b2c2104f62b26d9796ba55"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-3.elf",
+      "bytes": 62904,
+      "sha256": "de034bb5ce3d86749135186d7bc029f43f0a71fdb5ff101f5b842609aceab3c3"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-6.elf",
+      "bytes": 62968,
+      "sha256": "fc4e5a59a22e0a753686427b2807de02b17fd988473453b7d41522b691b8b2de"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-7.elf",
+      "bytes": 62968,
+      "sha256": "5ef02dc79a44759fbe9919a51a7de0a370d0e0da6fc1fdba935174114a475953"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-8.elf",
+      "bytes": 69432,
+      "sha256": "6657fffc3aca31c419ff31f8883023fe72c918e79dd5bc0294fc4c7c2fb6d50c"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/control-roles/v0199-role-9.elf",
+      "bytes": 62904,
+      "sha256": "29eb7209f2bde40f879093e34ae18c52581cccd3e6c097ed5a002b8e82e1ab6f"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/lifecycle.json",
+      "bytes": 487,
+      "sha256": "62dc3c74d9858bf2d6fd9c41b33d1556705fc01e78dce21b84c6a5d0a9edd8f9"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/native/business-package.elf",
+      "bytes": 4784,
+      "sha256": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/native/business.ld",
+      "bytes": 174,
+      "sha256": "0aab9493454a83e11f0829e4406106c04d128b0a98d21bb773584e46602a70cd"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/native/business.o",
+      "bytes": 904,
+      "sha256": "379c3fca6f1937fc38ffa615be05bdff343455e8fae866e05d5bfd8a835ca016"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/native/business.rs",
+      "bytes": 765,
+      "sha256": "cd0eba1a37c862506765e208bdad64d0bd491612e05405329ad15225cebc8ddf"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/fixture/prepare.json",
+      "bytes": 14663,
+      "sha256": "7229ffa8e252897ae57932cadfc7e6214068059299fdd03dfee13bad61721418"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/kernel.elf",
+      "bytes": 2147160,
+      "sha256": "9511d18cdda91754fa3ec4a4141807e5ef94b0cfeacd733a9284befc2417c651"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/signed-build.log",
+      "bytes": 1827,
+      "sha256": "86c5abdd25670f43829115f7bdd83d6d0d668ea0d5ac117ef047f18611c2b82d"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/signed-cargo.jsonl",
+      "bytes": 32392,
+      "sha256": "475987917de3648fa64904dfd8e81236f1bd524b4bd136fede7f2350a4c86ee4"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/unsigned-build.log",
+      "bytes": 3613,
+      "sha256": "3a3071969fd50c68c9c186bf548ba3dd9eaecf4522979d653f9705de0b624fb0"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/periodic-on/unsigned-cargo.jsonl",
+      "bytes": 32368,
+      "sha256": "f336e3e11d9c36f4d907209518335c0bc81ef36678ec4ddca6a172d491f24547"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/plan.json",
+      "bytes": 884,
+      "sha256": "93e3b8b7d5cb09ea27aeeb55fb5d969b99163eb38a9d1f6a7d723e32eeab06df"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/result.json",
+      "bytes": 416220,
+      "sha256": "6c8d30534e52b56269aab131dbfff2972ff268650b38c473f2eae50d4812c7e1"
+    },
+    {
+      "path": "cebb-rt/_temp/rt-default-evidence/source.json",
+      "bytes": 358274,
+      "sha256": "93175f4cda0b884b70b6b5e266e699ad61d997d472973019b38c51f236feee08"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "3780fd558e3198488a203a575be380134ec69d27d6604117620412478fe76240"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "a20cf696115513dba8b5262865a70d2be5e81e2aa0c3730a69b69035fc3ced90"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/dynamic-sdk-manifest.bin",
+      "bytes": 768,
+      "sha256": "60809d5366cedbcf655f7ebef9f182844220e336debc3e714c31fd00b267aed8"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/dynamic-sdk-manifest.sig",
+      "bytes": 64,
+      "sha256": "1c72b3c0cdfe79694a89f56bced7b6c6d65c63f55469f1fb0e18a92f77943726"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/file-client.bin",
+      "bytes": 64,
+      "sha256": "18cb0117383513081fc10d3ce418e1d21735f0799dae67d89e84e521b8fdc9de"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/file-client.sig",
+      "bytes": 64,
+      "sha256": "43f6d8d2708cbcb804d4a1ce850aa8df7425d78ff10207ac8afba2d5144b3fbb"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/file-owner.bin",
+      "bytes": 24,
+      "sha256": "9572f55566d110cf5918e91296cbc80dd25eee43b68c9ceb82fd11cd014e5221"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/file-owner.elf",
+      "bytes": 69808,
+      "sha256": "4274e2e2d0ae39aa01e2f917e75e4a838fb86a1d918910c8e2d0ee3d955b81d7"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/file-owner.sig",
+      "bytes": 64,
+      "sha256": "470872f1fb61831141457730f3d2b7f5f34aa0b8ab98fc8bb0409e6bf1fbf5b2"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "a037221944fbba39a23f2dde0558a977e2fc422da1d9a8737a0365f3fe6f8370"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "f4d04fd745b6012ae5b06bfe9bb003234453cd5a74771ebb453a8d54b2d54ed7"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/linux-process.elf",
+      "bytes": 6240,
+      "sha256": "49e7893b13f0cffa37cd590ec97b4860947903782172e100dd0d91916d5dc4f0"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "sha256": "087bc822e3aaad4359667111aaebd7226fcf6e5aaf625848618259d5a57f6be4"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "sha256": "d81f235ce6d405d3c923532666daa34d9b9050b6e58bf2df23a420ad09c016f9"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "sha256": "f0597b7176e22c268682f8847412fd8f5b12099747bd363fa8859e192ed5a09b"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/sdk-runtime.bundle",
+      "bytes": 221184,
+      "sha256": "d72da03f3013294257cfa786e92b5719e250eb17e8032d5ff001500c626ab93b"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/lifecycle.json",
+      "bytes": 476,
+      "sha256": "6195b1fe74afbdd9b3c2969f3d8ff9bf683c8cecf628e0bf287110c0129f91dd"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/prepare.json",
+      "bytes": 18712,
+      "sha256": "659bda28bb6b257167055e877798bb8bf556c4c5cc3007d1f7e379a5210fe500"
+    },
+    {
+      "path": "cebb-sdk/epoll/fixture/seed.raw.gz",
+      "bytes": 2447602,
+      "sha256": "bddd99ece05748a320af7548eeb9863c89f5b84bd7828811c9f94e3ab7d63d63"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "e9268cd6cfeffafba014d5bc2757ec06c914520eecd32f4c3cee9405e6b6ab64"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/disposable.raw.gz",
+      "bytes": 2447980,
+      "sha256": "db12fa19543b423032ed6d304e5571ea753c641564f30543d43867821f0a04f2"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-application-cpu-observation.bin",
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-application-observation.bin",
+      "bytes": 1280,
+      "sha256": "c55c3af8acdf68f558dfb884ffee020cc3f013f4375c23fba35ff99a32246341"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-dynamic-file-custody.bin",
+      "bytes": 128,
+      "sha256": "5315a41aaa4c3b23557216561a31c9dc1226b1dc3d3b15969f80df811005af71"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-dynamic-sdk.bin",
+      "bytes": 768,
+      "sha256": "1cf6704e096bb1cf628121e02d09456e437ec009fd205ab56f6c8f0cbd9c8e29"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-dynamic-worker-observation.bin",
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-epoll.bin",
+      "bytes": 64,
+      "sha256": "5b1fd347607ad421cb8d6d0d73e61458d94d4b5de57df95c4a14eaa944d3bb71"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-ipc.bin",
+      "bytes": 144,
+      "sha256": "21fd1f55faa3255ca9f18f07878a309be96266c4988dc66d11bd3493f880e349"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-jit-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "6f3e4880a2355249de16501f562cfb51b8fcfe9bdf8b820b3f53e8faad797241"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-jit.bin",
+      "bytes": 128,
+      "sha256": "0d0979f73866415371000f2802c0514373ef98065885df4d325a2c4c869b86ef"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-resident-fence-observation.bin",
+      "bytes": 80,
+      "sha256": "5b6fb58e61fa475939767d68a446f97f1bff02c0e5935a3ea8bb51e6515783d8"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "52d4831eb9b62fad561a655334019b6949c565b63ea65540bb7c59257823bec4"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/native-unmap-preflight-observation.bin",
+      "bytes": 320,
+      "sha256": "8dcfebfc62839ec2fe4d3ecfa147650e01284c36097f97659d8425c0b628ec6a"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/qemu-source.json",
+      "bytes": 1071,
+      "sha256": "b9e72c685a97e409350d71e6b98780ade45870c1dba3915c449a0e8787cfd8ab"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/qmp.jsonl",
+      "bytes": 559013,
+      "sha256": "80709e6511682ead5f7e6bd84deacba7250390b222d12f513fbf57ddc69b3742"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "ce5885b2a996ad85be6b136ea02023cc8074589c4faaea8fef64d4122b46175a"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/report.bin",
+      "bytes": 96,
+      "sha256": "ce5885b2a996ad85be6b136ea02023cc8074589c4faaea8fef64d4122b46175a"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/run.json",
+      "bytes": 29622,
+      "sha256": "fe5ae2c262de5c6a8330b5aa5054da2f7a18bfd18d64632d3d3aaaa296154fce"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/serial.bin",
+      "bytes": 12253,
+      "sha256": "d747232f1f4014bbd329c4691866771614ecee8d4cca6c039ab6a54db5e32478"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/serial.txt",
+      "bytes": 8014,
+      "sha256": "e61a26eedbfd0b38643aabbef3c5e9dfe0de7f76f0199b6afe7257a6eb13db88"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "a068d99e414daa0d3e497ceabd6d660c55d12fbbe8ac4225a3deb80c0acc656f"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest.jsonl",
+      "bytes": 145,
+      "sha256": "98d0537a4f610a4dbdbc838397075a7f8b1adb21c12bbb0ec7fb32da5c28d331"
+    },
+    {
+      "path": "cebb-sdk/epoll/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "cebb-sdk/epoll/kernel.elf",
+      "bytes": 3221840,
+      "sha256": "2a9b6e76c982b1d31a74b6fc6869d11c165021f0dea52f99832791ce523780ae"
+    },
+    {
+      "path": "cebb-sdk/epoll/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    {
+      "path": "cebb-sdk/epoll/prepare.jsonl",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/epoll/prepare.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/epoll/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "cebb-sdk/epoll/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "7fb2301b647eba3ecfb3b706652e9cbd5244235d6f198f729612aa1c8a3532c8"
+    },
+    {
+      "path": "cebb-sdk/epoll/recheck-capture.jsonl",
+      "bytes": 1728,
+      "sha256": "0eb1e8a2b38565868454ef4608b36eb50cc788a946ccaaf060ec0b2e7e29c4b4"
+    },
+    {
+      "path": "cebb-sdk/epoll/recheck-capture.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/epoll/recheck-runtime.jsonl",
+      "bytes": 3741,
+      "sha256": "bf6818ea1d686b1718e3e2d2b866dafae9a7ea34042743e61a274a992ef06b76"
+    },
+    {
+      "path": "cebb-sdk/epoll/recheck-runtime.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/epoll/recheck-sdk.jsonl",
+      "bytes": 1323,
+      "sha256": "d99c4b5ff2880d38803cc302ea6a7d5e025b62eba6c94f161746891002f03b52"
+    },
+    {
+      "path": "cebb-sdk/epoll/recheck-sdk.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/epoll/sign-lifecycle.jsonl",
+      "bytes": 476,
+      "sha256": "6195b1fe74afbdd9b3c2969f3d8ff9bf683c8cecf628e0bf287110c0129f91dd"
+    },
+    {
+      "path": "cebb-sdk/epoll/sign-lifecycle.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/epoll/signed-build.jsonl",
+      "bytes": 32684,
+      "sha256": "ee04cffcbac4d314a109d64f844f419e25b6d5e43c525cbcc15104bb13962cc0"
+    },
+    {
+      "path": "cebb-sdk/epoll/signed-build.log",
+      "bytes": 28163,
+      "sha256": "c5360a8c7af5387acbf7d10781a50e4554aeb76ea0e7f8befe3fa3721126e4ae"
+    },
+    {
+      "path": "cebb-sdk/epoll/source-inputs.json",
+      "bytes": 404669,
+      "sha256": "064a1f2fbf3e737367d6e7c1c1f0527fd6c24c96e9758102ca83ec3cd19a3610"
+    },
+    {
+      "path": "cebb-sdk/epoll/summary.json",
+      "bytes": 36860,
+      "sha256": "9417bcaa7f66fa8f2cc4494437c1b4be5d5712f4a9fa100d8673346e518f4932"
+    },
+    {
+      "path": "cebb-sdk/epoll/unsigned-build.jsonl",
+      "bytes": 32682,
+      "sha256": "9bc405641d0e19c1d1a391e5089e26adafbe606fb33ae72585d1c2d396a1889c"
+    },
+    {
+      "path": "cebb-sdk/epoll/unsigned-build.log",
+      "bytes": 29949,
+      "sha256": "bfc4f50e46cf74ea0c1707a95134b9f2f454e73326de13f6f9c6e4dad840a5c5"
+    },
+    {
+      "path": "cebb-sdk/epoll/verify-runtime.jsonl",
+      "bytes": 3741,
+      "sha256": "bf6818ea1d686b1718e3e2d2b866dafae9a7ea34042743e61a274a992ef06b76"
+    },
+    {
+      "path": "cebb-sdk/epoll/verify-runtime.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/epoll/verify-sdk.jsonl",
+      "bytes": 1323,
+      "sha256": "d99c4b5ff2880d38803cc302ea6a7d5e025b62eba6c94f161746891002f03b52"
+    },
+    {
+      "path": "cebb-sdk/epoll/verify-sdk.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "859a7d183bd7073bcd2573e12e9e16d320c05e09dd8b0b3304eeb0b8924722de"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/disposable.raw.gz",
+      "bytes": 3294243,
+      "sha256": "94ee23ccb16a1ceb3e01cf453734777906a0fffc5fb32c8fd41a48ca5bf57e73"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "d139a8018bdfeeb0f2380dd7ba95cf27c16185d291f52ef7f70d7189f8791965"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/failure-cpu-3-registers.txt",
+      "bytes": 764,
+      "sha256": "a9238c9a98b5ce27a0ce24021c70b6208ae2faa321eb3865f02cec591a7ec038"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/failure-cpu0-budget-trace.bin",
+      "bytes": 266240,
+      "sha256": "1cd1206cb9ace6bb6f4f014db57f8c331befb1246cd8b660913bf1f57e47a07c"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/failure-irq-timing.bin",
+      "bytes": 1536,
+      "sha256": "1e6217c0a35fb9cb7add1a48fdee4c89d42ab63d9cf4fea214fbe72fb1a2eaa5"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "c7912e7646602927b860d285df7b2b45406540f8d782cdff04e09b3e74d339b5"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-application-cpu-observation.bin",
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-application-observation.bin",
+      "bytes": 1280,
+      "sha256": "a7e5894d4834fe535d47693168b5366fb202103680800ba57def9fe90e67ac0c"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-business-retired.bin",
+      "bytes": 8,
+      "sha256": "a111f275cc2e7588000001d300a31e76336d15b9d314cd1a1d8f3d3556975eed"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-cpu1-worker-observation.bin",
+      "bytes": 296,
+      "sha256": "8ce84c1ea8e431ff63f2b1806bd4761859f795bd8c6407c5fc07e1946eacaa08"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-dynamic-file-custody.bin",
+      "bytes": 128,
+      "sha256": "bf3f2bffcffd839fa3b231436421c60eabbb80c0fa69f87b7d1bc6825f18ad2e"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-dynamic-sdk.bin",
+      "bytes": 768,
+      "sha256": "e9aed9237cda0f1b9cac50e07c296bb22b87f7f7c2ef9b77a81de8e3d81473d5"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-dynamic-worker-observation.bin",
+      "bytes": 128,
+      "sha256": "2a27531a147d1491c0132016c568ab16e5b90351b8dfacbffb93e90ef88a1401"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-file-owner-budget.bin",
+      "bytes": 9280,
+      "sha256": "19be86a3ca4af37ec83a81caae5fa4740610115a8d59fd98f8867af34514011a"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-file-owner-evidence.bin",
+      "bytes": 72,
+      "sha256": "1838e973cd1d803b18dd1f9be5d858fc716b1c87f073049c20702dc0a74fa45a"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-file-owner-windows.bin",
+      "bytes": 2440,
+      "sha256": "08660e5f90ca697ccbfd794efadde1a73b3942381f7391d156775226356aa860"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-file-read-custody.bin",
+      "bytes": 32,
+      "sha256": "08ec41895a596920e4627770b312f428ea9f6c818b75e01aec73966aaa35f636"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-file-worker-observation.bin",
+      "bytes": 296,
+      "sha256": "a2521a1ab3e5ca3b50603347fbfccb4c29b74c2d9388fa55b0a23e9d674ebe17"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-resident-fence-observation.bin",
+      "bytes": 80,
+      "sha256": "eb09494cebfb4748ce19982d2835ca396060d94278a52fc55f113235f6ff7d20"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/native-unmap-preflight-observation.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "7fb2301b647eba3ecfb3b706652e9cbd5244235d6f198f729612aa1c8a3532c8"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/qmp.jsonl",
+      "bytes": 1093237,
+      "sha256": "8bbeb45ddaae90ec1265411d4769df951b780ed879a642ea1af8f93d2ae8c247"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/report-latest.bin",
+      "bytes": 96,
+      "sha256": "dd895bb34cd8ba28fb051f7ec9f23639c348a199542d55d06e81302be9b7c11b"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/report.bin",
+      "bytes": 96,
+      "sha256": "8f1dd3edb76861b28e9f0d314420c5d751919e374278616cef70df8ae0eee3de"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/run.json",
+      "bytes": 93468,
+      "sha256": "534582c521595a1c6803cdc4a6b799eaaaad56266537ac42e3de36666c51a708"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/serial.bin",
+      "bytes": 36895,
+      "sha256": "3b4f445bb4cd11bd6133a5238766c3a192f0834c35ce4961b111f42576450a6c"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/serial.txt",
+      "bytes": 24465,
+      "sha256": "11de21cb21a1e37ff89ec98b41efba02717dded7e8a82c164838c4dbc3c413b0"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/terminal-cpu-0.bin",
+      "bytes": 56,
+      "sha256": "43973487f2f32efb0f73866e61ef40e1ba4c671dda6e9266504158ff912a4d48"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/terminal-cpu-1.bin",
+      "bytes": 56,
+      "sha256": "aeb9341081cb7b1d976f7b4fe8ca1e1baec6d9874cab2991eb649f4d61d58987"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/terminal-cpu-2.bin",
+      "bytes": 56,
+      "sha256": "8343059ef4b87c0744c3527c17a8b7c6040b426114614b8711461293e6ac7809"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/terminal-cpu-3.bin",
+      "bytes": 56,
+      "sha256": "a551c52737e0ce39f39fdbe48b7443b49997f03ab79eab87e5f7442d10a29acd"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/terminal-stack-cpu-2.bin",
+      "bytes": 128,
+      "sha256": "e2d38fd3ad918619aaad2222c4d100994874b5ea5195ac616b9def6b08f5c35e"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/terminal-stop.bin",
+      "bytes": 4096,
+      "sha256": "8fab788d9c773b2094265e3dc77cbff8e5a7ca89ad7586860cb9251e2b75eb2e"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "cebb-sdk/extended-diagnostic-context.json",
+      "bytes": 637,
+      "sha256": "04d3bc0670ba54343dc143364d7275f46b921559edf4d07ffc88d3ed26668ee4"
+    },
+    {
+      "path": "cebb-sdk/failure-disks.json",
+      "bytes": 1723,
+      "sha256": "2bee9195fc097dba427b95091024501775c5d6aaf7392b754465a7f6594ef148"
+    },
+    {
+      "path": "cebb-sdk/tools/authority-tests.log",
+      "bytes": 785,
+      "sha256": "386722e8b6a969363e4d39bdf37d8c2a8ac4028f86cc82153c15a659ff302bc3"
+    },
+    {
+      "path": "cebb-sdk/tools/cdcf-prelink.bin",
+      "bytes": 32,
+      "sha256": "10f310f920a47ca9ca6049f7ebafd310a838e24a98758f8a2df4d555296067f0"
+    },
+    {
+      "path": "cebb-sdk/tools/driver.log",
+      "bytes": 81415,
+      "sha256": "487d75207d3a46a8993ea6b11a231c04e36a723e6860035acccacf050ac917ee"
+    },
+    {
+      "path": "cebb-sdk/tools/epoll-driver.log",
+      "bytes": 36860,
+      "sha256": "9417bcaa7f66fa8f2cc4494437c1b4be5d5712f4a9fa100d8673346e518f4932"
+    },
+    {
+      "path": "cebb-sdk/tools/extended-diagnostic.jsonl",
+      "bytes": 210,
+      "sha256": "efc8367aca512a7105b68b9c0604a2a089edbc6c07365c8b309c6124bb97d4b9"
+    },
+    {
+      "path": "cebb-sdk/tools/extended-diagnostic.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "cebb-sdk/tools/fetch-receipt.json",
+      "bytes": 4659,
+      "sha256": "ed1b56360726bac434aaad1a82274f87f719dbbae2a988d4859881f668fab9c2"
+    },
+    {
+      "path": "cebb-sdk/tools/host-tests.log",
+      "bytes": 71592,
+      "sha256": "b70fe0ed22046608a8a816f8cb11f6d1e2cfa2a67799b73a7844b3f8bd428ea6"
+    },
+    {
+      "path": "cebb-sdk/tools/journal-tests.log",
+      "bytes": 2178,
+      "sha256": "5d3d32077d4fe4f17bb84f2694ad76f83150fceaf6f162769c85c46b35c177e1"
+    },
+    {
+      "path": "cebb-sdk/tools/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "cebb-sdk/tools/qemu-binary.sha256",
+      "bytes": 121,
+      "sha256": "467ee465dba33d0e3d4697ec4e1b57665de6dea89906f1374315ea0ef96968f1"
+    },
+    {
+      "path": "cebb-sdk/tools/qemu-build.log",
+      "bytes": 158134,
+      "sha256": "5e219d9d515231c50d5fed487aaadb5728974254db6718eae262f6cecf1feb4f"
+    },
+    {
+      "path": "cebb-sdk/tools/qemu-configure.log",
+      "bytes": 28872,
+      "sha256": "68e579f5c4002e7b64a7bf067c0461685ad96c33a3a3d5c5b5b15b63b5f95100"
+    },
+    {
+      "path": "cebb-sdk/tools/qemu-patches.sha256",
+      "bytes": 204,
+      "sha256": "7606d946dd7b3385e5aa1cb4c368beed746549b8db54ce6a14ec0969ed30c5b3"
+    },
+    {
+      "path": "cebb-sdk/tools/qemu-upstream.txt",
+      "bytes": 41,
+      "sha256": "b762dd23923876885242f55c9a860958959f6adaa734e5964560c36a2ed6d13d"
+    },
+    {
+      "path": "cebb-sdk/tools/runtime-receipt.json",
+      "bytes": 70793,
+      "sha256": "5ea71861b94c224452c0b3515f06ab830acfdeae13022a8432edfc7323693b73"
+    },
+    {
+      "path": "cebb-sdk/tools/rustc.txt",
+      "bytes": 196,
+      "sha256": "4fdff2578428e9c5c08ddd7a0d3079c1a106b1cdaa46e73e46f7cd32b0fb9cad"
+    },
+    {
+      "path": "cebb-sdk/tools/sdk-receipt.json",
+      "bytes": 4282844,
+      "sha256": "41346f60555866c8926574167c14d2deb02d0810ded04dc59e509b4c442ae049"
+    },
+    {
+      "path": "cebb-sdk/tools/source.txt",
+      "bytes": 82,
+      "sha256": "c02ac96e22ba89db4edbb7a190faf441df6776fbfaea149b73516f4d8eb6f1eb"
+    },
+    {
+      "path": "cebb-sdk/trial/c-probe/compiler.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/trial/c-probe/compiler.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/trial/c-probe/probe-receipt.json",
+      "bytes": 7071,
+      "sha256": "0210ae37aa5796941c7e1df8c8bbaadb74ed94d99d9a2be1e6cac35a65e128f9"
+    },
+    {
+      "path": "cebb-sdk/trial/c-probe/sdk-probe",
+      "bytes": 8048,
+      "sha256": "cdb3b6f21e317442123d17e383442db5321f40181d67cf718f4432682ed98c56"
+    },
+    {
+      "path": "cebb-sdk/trial/c-probe/sdk-probe.c",
+      "bytes": 196,
+      "sha256": "450cae6c208d70129946c5e64ad341f601a662cd4086b0860ab4e8313d4b05e8"
+    },
+    {
+      "path": "cebb-sdk/trial/cross-link-probe.jsonl",
+      "bytes": 1323,
+      "sha256": "9aa5c589447e9d93dca84e209aedd0b9ecac7819187ed8ebb7883a95caf13017"
+    },
+    {
+      "path": "cebb-sdk/trial/cross-link-probe.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "7ca2fd587363d13e65f98c0cb9e16c3245259e9ca7c4c6fa0ba9d10f395f9cc4"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "bcf6f35de3774707c3e32380b2237f601b9d7c35995a0455e010018c7aafbe84"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/dynamic-sdk-manifest.bin",
+      "bytes": 608,
+      "sha256": "49f3e2e8592deb0c5c04ba64a031fd74154c408d505921a8666b1422820794ee"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/dynamic-sdk-manifest.sig",
+      "bytes": 64,
+      "sha256": "647c909b72a693a998407c61ac55f00b1b838d9e90a3a4b3159dcdb3cba10f55"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/file-client.bin",
+      "bytes": 64,
+      "sha256": "18cb0117383513081fc10d3ce418e1d21735f0799dae67d89e84e521b8fdc9de"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/file-client.sig",
+      "bytes": 64,
+      "sha256": "43f6d8d2708cbcb804d4a1ce850aa8df7425d78ff10207ac8afba2d5144b3fbb"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/file-owner.bin",
+      "bytes": 24,
+      "sha256": "9572f55566d110cf5918e91296cbc80dd25eee43b68c9ceb82fd11cd014e5221"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/file-owner.elf",
+      "bytes": 69808,
+      "sha256": "4274e2e2d0ae39aa01e2f917e75e4a838fb86a1d918910c8e2d0ee3d955b81d7"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/file-owner.sig",
+      "bytes": 64,
+      "sha256": "470872f1fb61831141457730f3d2b7f5f34aa0b8ab98fc8bb0409e6bf1fbf5b2"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "a037221944fbba39a23f2dde0558a977e2fc422da1d9a8737a0365f3fe6f8370"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "f4d04fd745b6012ae5b06bfe9bb003234453cd5a74771ebb453a8d54b2d54ed7"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/linux-process.elf",
+      "bytes": 6240,
+      "sha256": "49e7893b13f0cffa37cd590ec97b4860947903782172e100dd0d91916d5dc4f0"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "sha256": "087bc822e3aaad4359667111aaebd7226fcf6e5aaf625848618259d5a57f6be4"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "sha256": "5f665cd5845f1ae375da33bb34337c6463cce12cd2562a7e4853c36d32d2c122"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "sha256": "74109ee1cc080ca467225accf9be2fac942f649be0d9d8c72d2a0a1e40c4f74b"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/sdk-runtime.bundle",
+      "bytes": 1933312,
+      "sha256": "a41df018a8c6f4f67b28423d8a77a75a5a1430281addc981e17d7ab2f5912d00"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/lifecycle.json",
+      "bytes": 474,
+      "sha256": "a4d1a58753568de3313395173dd760e05db44953194929578667b30a5c677687"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/prepare.json",
+      "bytes": 23543,
+      "sha256": "cc6c4c5858b0925a7b5ec9b43e96c12e25055024c50b3a70c941d3a35cadeba0"
+    },
+    {
+      "path": "cebb-sdk/trial/fixture/seed.raw.gz",
+      "bytes": 3293985,
+      "sha256": "9f01ad4b98fa569929d610dc4cbf0cfdd877b04aab6ce27057db807faf9c6ec6"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "fdfb6a2708ae8073a38fefc687f23716e296dfbd9599ce34bca0668d88ba8d86"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/disposable.raw.gz",
+      "bytes": 3294243,
+      "sha256": "94ee23ccb16a1ceb3e01cf453734777906a0fffc5fb32c8fd41a48ca5bf57e73"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "26cb3d3a0663385241495e889133ab8308b0f5a3f8d6dced85a27483553b3940"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/failure-cpu-3-registers.txt",
+      "bytes": 764,
+      "sha256": "7b3d22d56506eec541a44baab7cb38f47e3f2f17c527b562c09e9291ee34aec2"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/failure-cpu0-budget-trace.bin",
+      "bytes": 266240,
+      "sha256": "72a4ee855220b2f5e92cbf6f818d007fecbd212e1a598f9e43097d11a67c0d29"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/failure-irq-timing.bin",
+      "bytes": 1536,
+      "sha256": "4270b4f1e07410a49f151474fc62c6d3a74fd1f83cf5d669823f3232332d4963"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "b6aa958b6a276a828c5bfdda426b053aa033dc318d89c5cf7cebcd4a6b216031"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-application-cpu-observation.bin",
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-application-observation.bin",
+      "bytes": 1280,
+      "sha256": "bfe492baf731a0dbf6e1e050f5bc3fe8c1b049383194dcdf82f023bfa409f462"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-business-retired.bin",
+      "bytes": 8,
+      "sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-cpu1-worker-observation.bin",
+      "bytes": 296,
+      "sha256": "250f52cb2d6f1966a29f6ac771fa1cd185b8f8531396c8a4026c0fe635617e0c"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-dynamic-file-custody.bin",
+      "bytes": 128,
+      "sha256": "78766530fe68482b6fa4206899e5d67028cd5faabd0b9cee5684dcdb38c7ff6d"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-dynamic-sdk.bin",
+      "bytes": 768,
+      "sha256": "1e5840dac9e424189fd3afec10958c1f5ac201a6655c3b575ec858565503a2e3"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-dynamic-worker-observation.bin",
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-file-owner-budget.bin",
+      "bytes": 9280,
+      "sha256": "b5d1cf9bcffff9e7e2337bad91e6e5ce45b832a71e0150de83f4975a6a11a101"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-file-owner-evidence.bin",
+      "bytes": 72,
+      "sha256": "d22d737044343c8639fa83f6d84a4042ee6b9fb0e94a94dcb31ab8016cbb57d5"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-file-owner-windows.bin",
+      "bytes": 2440,
+      "sha256": "6ced3f7b1726bc523705d323e83d0bc0c82ad33dad0178628c9abae41af8f747"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-file-read-custody.bin",
+      "bytes": 32,
+      "sha256": "84a654cb593903a1d75e4690e55285e69d3e337f184bfbb546689d2504f5c321"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-file-worker-observation.bin",
+      "bytes": 296,
+      "sha256": "250f52cb2d6f1966a29f6ac771fa1cd185b8f8531396c8a4026c0fe635617e0c"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-resident-fence-observation.bin",
+      "bytes": 80,
+      "sha256": "5b6fb58e61fa475939767d68a446f97f1bff02c0e5935a3ea8bb51e6515783d8"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/native-unmap-preflight-observation.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "7fb2301b647eba3ecfb3b706652e9cbd5244235d6f198f729612aa1c8a3532c8"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/qmp.jsonl",
+      "bytes": 1332262,
+      "sha256": "12f4d120a64a3b22661e07df8a24b16a394b3844a248aff13a57046d84adb05b"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "3bea70be15637266419b1b9e9ddd7737865937581245076a982e49040bbca8d5"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/report.bin",
+      "bytes": 96,
+      "sha256": "3bea70be15637266419b1b9e9ddd7737865937581245076a982e49040bbca8d5"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/run.json",
+      "bytes": 84241,
+      "sha256": "9a6cbad632c080d30f888d46e338a86fe9e8f9b75de41e29d558947305777664"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/serial.bin",
+      "bytes": 47175,
+      "sha256": "6f82c076913a32c239d681c6aa97258b037d6df2eb13ad58030d386c99583e29"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/serial.txt",
+      "bytes": 31434,
+      "sha256": "1e86fbdc8df2814c5f1e5e4acfdecc6a004bf4b155fe8d4a845acf4b0ff7401c"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/terminal-cpu-0.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/terminal-cpu-1.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/terminal-cpu-2.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/terminal-cpu-3.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/terminal-stop.bin",
+      "bytes": 4096,
+      "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+    },
+    {
+      "path": "cebb-sdk/trial/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "cebb-sdk/trial/guest.jsonl",
+      "bytes": 197,
+      "sha256": "d3aa24bdde0cbfd8a1cb2e8279623989c3ca17439004b0ec669b4fc85da20873"
+    },
+    {
+      "path": "cebb-sdk/trial/guest.log",
+      "bytes": 96,
+      "sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61"
+    },
+    {
+      "path": "cebb-sdk/trial/kernel.elf",
+      "bytes": 3123872,
+      "sha256": "825de3d540551da44f955c3da36f51f9341c32b82f131074c6609370286a0d80"
+    },
+    {
+      "path": "cebb-sdk/trial/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    {
+      "path": "cebb-sdk/trial/prepare.jsonl",
+      "bytes": 242,
+      "sha256": "2f80be3a7312ad818d417d432c6bc8f3286bf04621881b7e1e83533671697797"
+    },
+    {
+      "path": "cebb-sdk/trial/prepare.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/trial/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "cebb-sdk/trial/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "7fb2301b647eba3ecfb3b706652e9cbd5244235d6f198f729612aa1c8a3532c8"
+    },
+    {
+      "path": "cebb-sdk/trial/sign-lifecycle.jsonl",
+      "bytes": 474,
+      "sha256": "a4d1a58753568de3313395173dd760e05db44953194929578667b30a5c677687"
+    },
+    {
+      "path": "cebb-sdk/trial/sign-lifecycle.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/trial/signed-build.jsonl",
+      "bytes": 32176,
+      "sha256": "c00c7284c552fa03e39e8c71caf3179ec53cb1d00208fc531b22882d0f7e160c"
+    },
+    {
+      "path": "cebb-sdk/trial/signed-build.log",
+      "bytes": 28901,
+      "sha256": "099ff46d51c2d85a9692e341935be39c5788368bf265fb0d6a53e8fec4bf1bcc"
+    },
+    {
+      "path": "cebb-sdk/trial/source-inputs.json",
+      "bytes": 404669,
+      "sha256": "064a1f2fbf3e737367d6e7c1c1f0527fd6c24c96e9758102ca83ec3cd19a3610"
+    },
+    {
+      "path": "cebb-sdk/trial/summary.json",
+      "bytes": 81415,
+      "sha256": "487d75207d3a46a8993ea6b11a231c04e36a723e6860035acccacf050ac917ee"
+    },
+    {
+      "path": "cebb-sdk/trial/unsigned-build.jsonl",
+      "bytes": 32174,
+      "sha256": "48df362d4425e31381a9bc1a681dd7e89916df999839c7310ced7c0007a2634e"
+    },
+    {
+      "path": "cebb-sdk/trial/unsigned-build.log",
+      "bytes": 30687,
+      "sha256": "4f0ba48c8af7b41f5653450eb1c609159fb8d3d057d5c515aa32a0f138a9eef7"
+    },
+    {
+      "path": "cebb-sdk/trial/verify-runtime.jsonl",
+      "bytes": 3741,
+      "sha256": "bf6818ea1d686b1718e3e2d2b866dafae9a7ea34042743e61a274a992ef06b76"
+    },
+    {
+      "path": "cebb-sdk/trial/verify-runtime.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-sdk/trial/verify-sdk.jsonl",
+      "bytes": 1323,
+      "sha256": "d99c4b5ff2880d38803cc302ea6a7d5e025b62eba6c94f161746891002f03b52"
+    },
+    {
+      "path": "cebb-sdk/trial/verify-sdk.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-owner-host/admission-budget.log",
+      "bytes": 1175,
+      "sha256": "263aa150617a13f1bdad691cb6b35669ecd689e093ead81d032865add244e79c"
+    },
+    {
+      "path": "cebb-owner-host/fixture-tools/clang.json",
+      "bytes": 650,
+      "sha256": "027554860dd1432e0313d5a02c2dfb10ca04d33b7b721bdcb6b4e76e08792746"
+    },
+    {
+      "path": "cebb-owner-host/fixture-tools/lld.sha256",
+      "bytes": 65,
+      "sha256": "37fba085fa03e2ee25bb6b9a807d776c824bb257c53c1c84d8fbdd084a719c6f"
+    },
+    {
+      "path": "cebb-owner-host/fixture-tools/versions.txt",
+      "bytes": 414,
+      "sha256": "dba20734071c3cfeb2ef27fc977ee78c6f4923bd7cd484300f636ca10e2cd199"
+    },
+    {
+      "path": "cebb-owner-host/kernel-core.log",
+      "bytes": 250834,
+      "sha256": "4e3e18d01d32ddc81ec6ab76d10bae3f6724e4662bee3038caba3c826a90ec99"
+    },
+    {
+      "path": "cebb-owner-host/native-epoll.log",
+      "bytes": 1118,
+      "sha256": "bfdb0df478300c3d46d5f22f01b6a9763a15ef70ba98fa22b88d1ab40b23c9a2"
+    },
+    {
+      "path": "cebb-owner-host/native-methods.log",
+      "bytes": 127526,
+      "sha256": "082268936d623fa02681c7957ecb9ea866ca123aabfee465eac37fb38b03097f"
+    },
+    {
+      "path": "cebb-owner-host/native-posix-metadata.log",
+      "bytes": 54485,
+      "sha256": "b1d139054caad6834f425235f04d3c31805cc341e711b6e90057bb6b3b85ee6f"
+    },
+    {
+      "path": "cebb-owner-host/native-runtime-files-v1.log",
+      "bytes": 4140,
+      "sha256": "8f0a3f9d2cd10165111c2832a57ed0afd01ebe42ee04e161b849fd1513d03d2e"
+    },
+    {
+      "path": "cebb-owner-host/native-runtime-files-v2.log",
+      "bytes": 4140,
+      "sha256": "ae1790e66dafc8ea1cc9e0c7d6737c872c68f2c2e3974a41ecd17c4e8db32de0"
+    },
+    {
+      "path": "cebb-owner-host/posix.log",
+      "bytes": 54452,
+      "sha256": "fa3518559bf81481e16f50967f5f414ba392a5c756fdfadda456b2e05af89346"
+    },
+    {
+      "path": "cebb-owner-host/rustc.txt",
+      "bytes": 196,
+      "sha256": "4fdff2578428e9c5c08ddd7a0d3079c1a106b1cdaa46e73e46f7cd32b0fb9cad"
+    },
+    {
+      "path": "cebb-owner-host/rustfmt.patch",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cebb-owner-host/source.txt",
+      "bytes": 82,
+      "sha256": "c02ac96e22ba89db4edbb7a190faf441df6776fbfaea149b73516f4d8eb6f1eb"
+    },
+    {
+      "path": "cebb-development-host/cdcf-attachment-net.log",
+      "bytes": 978,
+      "sha256": "9dd8880341faab0860d2a52e77f32683969465c126cf1915aa906be361043f7e"
+    },
+    {
+      "path": "cebb-development-host/cdcf-attachment.log",
+      "bytes": 519,
+      "sha256": "706bef02a3cf21541bd5afb462fae8265cdfcea8d0fd040791e92be6471851c5"
+    },
+    {
+      "path": "cebb-development-host/cdcf-compat.log",
+      "bytes": 27615,
+      "sha256": "675a5eff9e8efbdbe406829607cd3a78e61ad7b4c1b3d65b87dcac8897a879c1"
+    },
+    {
+      "path": "cebb-development-host/cdcf-judges.log",
+      "bytes": 10391,
+      "sha256": "08168ff2d8399054fd79a4a38e7e43bae9108b50ad06934851af40fc09c5295c"
+    },
+    {
+      "path": "cebb-development-host/cdcf-native.log",
+      "bytes": 26936,
+      "sha256": "6048c4433952710a936e2c7aa162ee0d36328e90d7afed48577b7ee6cc0506a3"
+    },
+    {
+      "path": "cebb-development-host/design-custody.json",
+      "bytes": 1185,
+      "sha256": "b39e5b711ddf1896b68c6177f53c3a675057d1377be9611dcc146f6ca010210b"
+    },
+    {
+      "path": "cebb-development-host/fixture-tools/clang.json",
+      "bytes": 650,
+      "sha256": "027554860dd1432e0313d5a02c2dfb10ca04d33b7b721bdcb6b4e76e08792746"
+    },
+    {
+      "path": "cebb-development-host/fixture-tools/lld.sha256",
+      "bytes": 65,
+      "sha256": "37fba085fa03e2ee25bb6b9a807d776c824bb257c53c1c84d8fbdd084a719c6f"
+    },
+    {
+      "path": "cebb-development-host/fixture-tools/versions.txt",
+      "bytes": 414,
+      "sha256": "dba20734071c3cfeb2ef27fc977ee78c6f4923bd7cd484300f636ca10e2cd199"
+    },
+    {
+      "path": "cebb-development-host/inherited-checks.log",
+      "bytes": 359,
+      "sha256": "3f2b1e42c8f4f074380353ce5a0d6e9956e65f573a3daed303b9bcc2e6c0b89e"
+    },
+    {
+      "path": "cebb-development-host/kernel-layout.json",
+      "bytes": 1282,
+      "sha256": "f99a48b4dec68acaa5527bf141a50fee99c7302525d3ed5fb616108edeb2b932"
+    },
+    {
+      "path": "cebb-development-host/mapping-retirement-recovery-identity.log",
+      "bytes": 2246,
+      "sha256": "81c3dd1dc208ebbd0863b1a345e54a5d560372d248ea0fca91fdd7f9c1f1df61"
+    },
+    {
+      "path": "cebb-development-host/native-epoll-optin.log",
+      "bytes": 1143,
+      "sha256": "3aa58c2936ab558232ffb127b675673b8af97a26ca451a4ca14f516fbdc6eb3d"
+    },
+    {
+      "path": "cebb-development-host/native-ipc-optin.log",
+      "bytes": 2700,
+      "sha256": "977cfc6d50a71dbb309ab776c46e8ef68db5a0b0fbf46455a56741f3d4f4019b"
+    },
+    {
+      "path": "cebb-development-host/native-runtime-files-v1.log",
+      "bytes": 4265,
+      "sha256": "56ec7a63554f9cba7a52e0ae7a392f30caeeab076cf54ee027db1f2ac1d1fd84"
+    },
+    {
+      "path": "cebb-development-host/native-runtime-files-v2.log",
+      "bytes": 4265,
+      "sha256": "bf4e8de9b95f13b2bd0c1356cf01c955d8869653af38bddd79f189107866cc42"
+    },
+    {
+      "path": "cebb-development-host/optin-host-status.txt",
+      "bytes": 40,
+      "sha256": "6b5d2b717c77a93cca30399251936591da8a7606b93065d3ef3f258b310b9031"
+    },
+    {
+      "path": "cebb-development-host/proof-review.json",
+      "bytes": 3258,
+      "sha256": "99dd34629fe92a138ae17e55f64e3e57b45c45c3530b8b55b372a1f1d99f0712"
+    },
+    {
+      "path": "cebb-development-host/python.log",
+      "bytes": 11568,
+      "sha256": "127615dce16771a2f9a6add5cfc6097742cbe0a2778862431258a7d01779a97d"
+    },
+    {
+      "path": "cebb-development-host/ramfs-full-os-bounds.log",
+      "bytes": 568,
+      "sha256": "ed992a81afcec5f65eea9f7ea87b8d56fce8d74ee506a5aa6ecba6359c3f594e"
+    },
+    {
+      "path": "cebb-development-host/readiness-and-timer.log",
+      "bytes": 1183,
+      "sha256": "16d34e5a19bd3b3d62eccf09678a4abf3cda826d545e0d6b0b005aa7cccbd817"
+    },
+    {
+      "path": "cebb-development-host/recovery-audit-custody.log",
+      "bytes": 1134,
+      "sha256": "3b29a28ef167f622428a1fe6e50532774a32b5e34b700a53a6eb3f67ebd41517"
+    },
+    {
+      "path": "cebb-development-host/registry-review.log",
+      "bytes": 205,
+      "sha256": "bb0701eee74e56ddee4b20a19a8cc65a10a82e4c778b482e6c20de4c4c577f46"
+    },
+    {
+      "path": "cebb-development-host/segmented-file-host.log",
+      "bytes": 4450,
+      "sha256": "c99f72e19616a084248a938e7a4f8c9187615cfd7b094acd976f8f054f036cfa"
+    },
+    {
+      "path": "cebb-development-host/source.txt",
+      "bytes": 82,
+      "sha256": "c8c3f7e03ae1b522987d7e2636b528b36cafcbd8f9ab6509c8503e6f2b569f4e"
+    },
+    {
+      "path": "cebb-development-host/toolchain.txt",
+      "bytes": 196,
+      "sha256": "4fdff2578428e9c5c08ddd7a0d3079c1a106b1cdaa46e73e46f7cd32b0fb9cad"
+    },
+    {
+      "path": "cebb-development-host/workspace.log",
+      "bytes": 489167,
+      "sha256": "27167583073332b594ec62c088f16ee0ea6de07f7a1dab50cca2b8cde54fbce7"
+    }
+  ]
+}

@@ -5,7 +5,10 @@
 //! The kernel keeps prepared descriptors private until its sandbox and native
 //! scheduler transaction commit. Linux FD integers are lookup inputs only.
 #[cfg(feature = "native-ipc-trial")]
+pub mod epoll;
+#[cfg(feature = "native-ipc-trial")]
 pub mod ipc;
+pub mod runtime_file;
 #[cfg(feature = "native-ipc-trial")]
 mod stream;
 #[cfg(feature = "native-ipc-trial")]
@@ -13,6 +16,7 @@ pub(crate) use stream::Streams;
 
 use crate::open_description::Handle;
 use crate::pipe::Pipes;
+use crate::resource_limits::{Limit, NOFILE};
 use crate::{Errno, OPEN_MAX, Object, OpenDescriptions, Process, Released};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -67,7 +71,10 @@ impl PipeLease<'_> {
             return Err(Errno::Badf);
         }
         let (owner, pipe) = self.endpoint()?;
-        pipes.read(owner, pipe, bytes)
+        let result = pipes.read(owner, pipe, bytes);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.objects, pipes);
+        result
     }
 
     pub fn write(&self, pipes: &mut Pipes, bytes: &[u8], requested: usize) -> Result<usize, Errno> {
@@ -75,7 +82,10 @@ impl PipeLease<'_> {
             return Err(Errno::Badf);
         }
         let (owner, pipe) = self.endpoint()?;
-        pipes.write_prefix(owner, pipe, bytes, requested)
+        let result = pipes.write_prefix(owner, pipe, bytes, requested);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.objects, pipes);
+        result
     }
 
     /// OFD release and backend close are distinct obligations. If the latter
@@ -95,6 +105,8 @@ impl PipeLease<'_> {
             pipes.close(owner, handle)?;
             self.release = None;
         }
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.objects, pipes);
         Ok(())
     }
 }
@@ -106,6 +118,17 @@ impl<'a> Descriptors<'a> {
             #[cfg(feature = "native-ipc-trial")]
             page: None,
         }
+    }
+
+    /// Apply the signed role ceiling to every allocation, including dup,
+    /// SCM_RIGHTS and subsequent exec. Inherited limits may only shrink.
+    pub fn restrict_fds(&mut self, limit: usize) -> Result<(), Errno> {
+        let limit = self.process.fd_limit().min(limit);
+        if limit < 3 || self.process.fds[limit..].iter().any(Option::is_some) {
+            return Err(Errno::Access);
+        }
+        self.process
+            .set_resource_limit(NOFILE, Limit::fixed(limit as u64))
     }
 
     pub fn identity(&self, fd: i32) -> Result<u64, Errno> {
@@ -174,7 +197,10 @@ impl<'a> Descriptors<'a> {
             return Err(Errno::Badf);
         }
         let handle = self.process.pipe(fd)?.ok_or(Errno::Badf)?;
-        pipes.read(self.process.backend_owner(fd)?, handle, bytes)
+        let result = pipes.read(self.process.backend_owner(fd)?, handle, bytes);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.process.objects, pipes);
+        result
     }
 
     pub fn write(
@@ -188,7 +214,10 @@ impl<'a> Descriptors<'a> {
             return Err(Errno::Badf);
         }
         let handle = self.process.pipe(fd)?.ok_or(Errno::Badf)?;
-        pipes.write_prefix(self.process.backend_owner(fd)?, handle, bytes, requested)
+        let result = pipes.write_prefix(self.process.backend_owner(fd)?, handle, bytes, requested);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.process.objects, pipes);
+        result
     }
 
     pub fn ready(&self, pipes: &Pipes, fd: i32, write: bool) -> Result<bool, Errno> {
@@ -200,8 +229,9 @@ impl<'a> Descriptors<'a> {
     fn native_object(object: Object) -> bool {
         match object {
             Object::Pipe(_) => true,
+            Object::Runtime(_) => true,
             #[cfg(feature = "native-ipc-trial")]
-            Object::Socket(_) => true,
+            Object::Socket(_) | Object::Epoll(_) => true,
             _ => false,
         }
     }
@@ -219,7 +249,7 @@ impl<'a> Descriptors<'a> {
         let release = self.process.objects.release_without_filesystem(handle)?;
         self.process.fds[fd as usize] = None;
         self.process.cloexec[fd as usize] = false;
-        match release {
+        let result = match release {
             #[cfg(feature = "native-ipc-trial")]
             Some(Released::Socket { owner, handle }) => self.close_stream(pipes, owner, handle),
             // This OFD names a VM-owned group page. The source and borrowed
@@ -231,7 +261,10 @@ impl<'a> Descriptors<'a> {
             Some(Released::Pipe { owner, handle }) => pipes.close(owner, handle),
             None => Ok(()),
             _ => Err(Errno::Io),
-        }
+        };
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.process.objects, pipes);
+        result
     }
 
     pub fn close_all(&mut self, pipes: &mut Pipes) -> Result<(), Errno> {

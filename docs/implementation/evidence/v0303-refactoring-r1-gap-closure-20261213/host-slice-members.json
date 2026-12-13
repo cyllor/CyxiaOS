@@ -1,0 +1,2702 @@
+[
+  {
+    "path": "validation/application-view/cache-cleanup.json",
+    "bytes": 20885,
+    "sha256": "f8cfb5b83048612ae795291c049deaa992f544d8eb77a9a66f675ce0c8a86f4c"
+  },
+  {
+    "path": "validation/application-view/ci-case-isolation-review.log",
+    "bytes": 84,
+    "sha256": "b63e60e5eac2d188061d4ead7d7324d22a3f53fb61e329bd45a6fedea90dcd0b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping-aarch64.log",
+    "bytes": 28438,
+    "sha256": "b86040150e6b79852cefe739ab5fb535a3346de8a993048dc703840122afec3b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping-additional.log",
+    "bytes": 2364,
+    "sha256": "f7f165a89585ad4d2cbf1f2da27ae969dc0c1c61ce42441b9da06546fc7384e4"
+  },
+  {
+    "path": "validation/application-view/compact-mapping-green.log",
+    "bytes": 691,
+    "sha256": "986bb1b81e58c25754a0ba496a77674d86cf4a44cbd2d9a44c32d7ef367e7552"
+  },
+  {
+    "path": "validation/application-view/compact-mapping-linked-metadata.json",
+    "bytes": 706,
+    "sha256": "97dace552bd12e8a81e6c199cd447a3e407c30153e38c75d6437174082954698"
+  },
+  {
+    "path": "validation/application-view/compact-mapping-red.log",
+    "bytes": 2009,
+    "sha256": "ca09410a842a7cf9eef0e8de9b35e5061a0919e0ddd2141add85f7f36621620d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping-regression-fixed.log",
+    "bytes": 15347,
+    "sha256": "3f99843364e82f56e68a6277fc800cb3287fd304341cb9c47eddf1b1428c40cd"
+  },
+  {
+    "path": "validation/application-view/compact-mapping-regression.log",
+    "bytes": 50889,
+    "sha256": "b0e83ffd4600e39ccdff69e5e1c2cfd6b57a21fdf83f2a5eb2952cb63be595fa"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/expanded/compile.log",
+    "bytes": 8524,
+    "sha256": "ef9786f5198791b0905bbdd6ace01a45dfe3ef93d338fbb62d281ea8709ce0f6"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/expanded/harness.rs",
+    "bytes": 339691,
+    "sha256": "0e0ef52f38cb211519b1d3fd7de361edb0d097500daa462555716f73a139693e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/expanded/receipt.json",
+    "bytes": 5452,
+    "sha256": "01d32355a18512c27599dba1d2397309bd4d4aaf116f91295c7b3bef4c534fe7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/expanded/run.log",
+    "bytes": 787,
+    "sha256": "5e0b41a542ec1798466dce75169b722ef11da34af748ac490638787fa321601e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/lac-l7-negative-desynced-permission-metadata/compile.log",
+    "bytes": 9172,
+    "sha256": "16e9385f907601f64a0e7c4571a700dfde621443f8526e58bf2cdb27a26f3383"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/lac-l7-negative-desynced-permission-metadata/harness.rs",
+    "bytes": 326563,
+    "sha256": "b790b9b246878a2068af35962a4dc637a09ed1d40133f5c18d834b16839950ec"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/lac-l7-negative-desynced-permission-metadata/receipt.json",
+    "bytes": 5355,
+    "sha256": "5d1e539023838c48fa9a584ec188a16d3d25aa8c78d94273f78ecbc6de612b1d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/lac-l7-negative-desynced-permission-metadata/run.log",
+    "bytes": 847,
+    "sha256": "b06d909552930099baafb170020828d3cdeec7e52d15c5aad4d556fc6ea6d7f4"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/lac-l7-negative-dropped-break-tlbi/compile.log",
+    "bytes": 8992,
+    "sha256": "8ae9a370a0f4ecce15a813a1ac1c984ee20e2a73be98f1b57a597cfdb67fc593"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/lac-l7-negative-dropped-break-tlbi/harness.rs",
+    "bytes": 326603,
+    "sha256": "088a1c1614219687ebda84469aadc81760323922ca47f96be502769ecd965ef7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/lac-l7-negative-dropped-break-tlbi/receipt.json",
+    "bytes": 5325,
+    "sha256": "d719f9d421faf5594e45601a593a449d8ab37f401cf82f6b6f8b99900bd3b738"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/lac-l7-negative-dropped-break-tlbi/run.log",
+    "bytes": 807,
+    "sha256": "63a250df0e8ac6d55971178a0527ec231c4f850d80e00a14373c334161b0f4cb"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/mapped-backing-linux-browser/compile.log",
+    "bytes": 8884,
+    "sha256": "391d5325d284e4ad444e162966949cc0e085634105ff80cf8a729f4c8517b934"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/mapped-backing-linux-browser/harness.rs",
+    "bytes": 355476,
+    "sha256": "1c1acb68363933441787a199db8b13cf2d5f13546cc82ff845c7ed68d6bf4ca4"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/mapped-backing-linux-browser/receipt.json",
+    "bytes": 5731,
+    "sha256": "1bdf07f4be35c4f1eedd40db0486ecbc493c34068264e05d018deafa5af2d0eb"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/mapped-backing-linux-browser/run.log",
+    "bytes": 512,
+    "sha256": "194e4db35a444e69bdc4a00c065a47824a535ba903e74def331108f443c5cf34"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/mapped-backing-linux/compile.log",
+    "bytes": 8740,
+    "sha256": "9db71c2b16fa7d44a08f2d1eb2b5f4fa5eded67fc7b4aeb993951492192d559d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/mapped-backing-linux/harness.rs",
+    "bytes": 355412,
+    "sha256": "3ad3c354163f3b9dc93a2113aac602a343562e5d0532feac6ddb7d40459be771"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/mapped-backing-linux/receipt.json",
+    "bytes": 5428,
+    "sha256": "763f083dc2638a87d30a0e9cceaa8e89e355bf34c072758137f3e2703835e266"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/mapped-backing-linux/run.log",
+    "bytes": 1326,
+    "sha256": "53539577b07360e4c7d8018670b5c591cecc8d7f00b13dba69a9736d85378f79"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/negative-unmap-backing-bulk-reclaim/compile.log",
+    "bytes": 9010,
+    "sha256": "10c15fd13ec3c916d3b0ae7ba60dc5a13a834a589d64a8c0bace5750be73378a"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/negative-unmap-backing-bulk-reclaim/harness.rs",
+    "bytes": 355413,
+    "sha256": "c9bb304e1d66096f898b500faf8751159d6cad5297dca4afbd780515a8b33c60"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/negative-unmap-backing-bulk-reclaim/receipt.json",
+    "bytes": 5562,
+    "sha256": "d24985cacdf8c35eef1078dd63ba1e84ad192eb332a921bb2acd8bd619e84f5c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/negative-unmap-backing-bulk-reclaim/run.log",
+    "bytes": 835,
+    "sha256": "b629e6d324003a063d1094ceb8bee9e40220f5b17f5625334c105d01989cfac5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/negative-unmap-backing-no-progress/compile.log",
+    "bytes": 9631,
+    "sha256": "cb97804fb160b42a931fb7e181aa91ede78fe8d7ead8fba0e46d01327a5b1ac9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/negative-unmap-backing-no-progress/harness.rs",
+    "bytes": 355364,
+    "sha256": "b42c5f2a62b5219b8c3a249d36528638c509afb362547c8aab4f0913a5c586cd"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/negative-unmap-backing-no-progress/receipt.json",
+    "bytes": 5564,
+    "sha256": "8d149c1ea2a0b4eae2cc9d829e5516e384961d022a2808490faa46bd98dd20dc"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/negative-unmap-backing-no-progress/run.log",
+    "bytes": 885,
+    "sha256": "ef7bf49a48b76b6e288332ac3f4908ebf5c889686c036e44419ab49758593762"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/parallel-vm-partial-protect/compile.log",
+    "bytes": 8433,
+    "sha256": "c7af6c810ea0119f04ad54c83051e895b85715d48193497d36893629b48eb53d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/parallel-vm-partial-protect/harness.rs",
+    "bytes": 448826,
+    "sha256": "2137669bbb0591b886a579ecf1610102401c4ffa1acd9686691ba907098ba7e4"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/parallel-vm-partial-protect/receipt.json",
+    "bytes": 5807,
+    "sha256": "0411a403169449de4690fd08aaebf44a29b785f8829241de04df4ad3b2e78b56"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/parallel-vm-partial-protect/run.log",
+    "bytes": 214,
+    "sha256": "1dae3f7f4868b646def488da3625825036627973549cd5568cba3f768c2efe4f"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/parallel-vm-stop/compile.log",
+    "bytes": 8246,
+    "sha256": "008217661d9a4a30220c82a16abf39361a68139a64ae04a28f2a9816fd414227"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/parallel-vm-stop/harness.rs",
+    "bytes": 448826,
+    "sha256": "2137669bbb0591b886a579ecf1610102401c4ffa1acd9686691ba907098ba7e4"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/parallel-vm-stop/receipt.json",
+    "bytes": 5674,
+    "sha256": "9ef05099b1cfa157e90b1a8ba3c94b3028194c97a2f7c7d8164319a235fdabca"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/parallel-vm-stop/run.log",
+    "bytes": 874,
+    "sha256": "fbb34a6e39157e93e747f1831269e08aa38cf21ffdefde93d93137efc44bc306"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/sparse-cost/compile.log",
+    "bytes": 8578,
+    "sha256": "5ee71b93daa79be3dcd644a3bde7e44660f6eab4093e5f99638bb16883eea245"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/sparse-cost/cost-instrumentation.json",
+    "bytes": 314,
+    "sha256": "536d700054c0f9244fbf7872387b86cfa10bf89396feac051237608f7227d3c6"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/sparse-cost/counted_virtual_ranges.rs",
+    "bytes": 27158,
+    "sha256": "b7e91df2ada4bd165429b40a690469975541fdfa489692b7d3502c436253d84d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/sparse-cost/harness.rs",
+    "bytes": 333884,
+    "sha256": "b706b87bebc503d13ced15309eacec813934dc027ee30a9dc7a3f93e9a5b993d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/sparse-cost/receipt.json",
+    "bytes": 5390,
+    "sha256": "8b7292c6e19114705410bb49b77415618a61c58ae88321eda32d0c4532c4f1d6"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/additional/sparse-cost/run.log",
+    "bytes": 665,
+    "sha256": "86b59765bb4698f11b9f2e136219bd8acdcc253f5618924f7d3777a54c1e1c38"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/actual/compile.log",
+    "bytes": 8398,
+    "sha256": "63b7cfb2572e031cc433b0ba8665cbbe6ca163c6f5c67a06db5736bd8ed08c88"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/actual/harness.rs",
+    "bytes": 326576,
+    "sha256": "2efe0cb16b1d280b07806a726dc968f2d5f71680bba15d49047c41b7801774b7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/actual/receipt.json",
+    "bytes": 5110,
+    "sha256": "c79fd5fe95974b466dfefd1c9fff94c22d54b6f5b211cca2b7e53ba625cfae69"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/actual/run.log",
+    "bytes": 18706,
+    "sha256": "a54acfedf84f82547eef66e6e064de26bf26343a2a6b702f3958fc6ca2c8b023"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-budget-reservation-only/compile.log",
+    "bytes": 8348,
+    "sha256": "c2b5fda32e7db9aa6be8748a9a194169b8561797375a5b106342922bf20f9512"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-budget-reservation-only/harness.rs",
+    "bytes": 463807,
+    "sha256": "22b3d916aee8bba25e867772c63e0e4625b98537f3ea0dfdee055fcf0a1e0c5e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-budget-reservation-only/receipt.json",
+    "bytes": 6081,
+    "sha256": "94d6ec1d51620078536050f98066b1425498050c9ae70c2f46ed46cb11ad1a0d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-budget-reservation-only/run.log",
+    "bytes": 826,
+    "sha256": "650952e810d8039c4c9124efed730841bc155ca04ed7ffcc8f8b9ca0b9254221"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-budget/compile.log",
+    "bytes": 8059,
+    "sha256": "4c6c74b249bee4cdf42fd701b00ed92a72419256c6555b6381c4af786ee12bed"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-budget/harness.rs",
+    "bytes": 463790,
+    "sha256": "18ac3f1d8fa435e669006510fb23138cacf06643393f5c29a8aba4097b727efd"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-budget/receipt.json",
+    "bytes": 5939,
+    "sha256": "d8200b6bae2f88779173ef65bcded78361bdc8ee5fea9ad824b109e2d1625a76"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-budget/run.log",
+    "bytes": 1106,
+    "sha256": "e7d95e8cf25b6ceb5abb54bd93d696ede27db3b80c83b575c3e6ade0dfb29506"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-owner/compile.log",
+    "bytes": 8042,
+    "sha256": "fbc4b236a750795367db159ad962fde49241f190ea6156a1ab76863dc38ca3d1"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-owner/harness.rs",
+    "bytes": 433206,
+    "sha256": "67e3a0969c04ba58c2c22384da29df8b81f7d106b6ab36ab6ab43ad4f3f4d0dd"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-owner/receipt.json",
+    "bytes": 5484,
+    "sha256": "4ca60be1aa9907761d034172d7541b97452f7251623b758589e5eff15825cbde"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-owner/run.log",
+    "bytes": 1603,
+    "sha256": "b2368f434bcae07f9a63433834ab1ee0eb0eb8f2198554ee9d7d4937d3c1332d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-stop-custody/compile.log",
+    "bytes": 8161,
+    "sha256": "a8a66a3776c405c1f200d3ea634a8b816a47fa3d4a71eee9b0734f28f909f1ea"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-stop-custody/harness.rs",
+    "bytes": 451777,
+    "sha256": "fecfc0e47d59b9181673ce479044ce8f77557f6b4638516bfe09d7537c3a81a9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-stop-custody/receipt.json",
+    "bytes": 5743,
+    "sha256": "2752747af0f2298cbf2d39e33aa8b1a79a0d9f53c17631d57a2e5c89df82bc11"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-stop-custody/run.log",
+    "bytes": 405,
+    "sha256": "1ed794442d7d51409ea69f346612e5b11343f94d3cc2b2b3359ce89646373d70"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-tombstone-missing-leaf/compile.log",
+    "bytes": 8331,
+    "sha256": "e2da23151847c78de79fde568edf777523df9ea3073508c8ad190bacf23d10e4"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-tombstone-missing-leaf/harness.rs",
+    "bytes": 454685,
+    "sha256": "a198c72c201a9cb329388802f1575e678403eaef957f3cec7cea36f4d1310b7e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-tombstone-missing-leaf/receipt.json",
+    "bytes": 5821,
+    "sha256": "1f843f92420e44bf2d0ac801ed174a5c775390ae270c9894c65295532d6a1efe"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-tombstone-missing-leaf/run.log",
+    "bytes": 881,
+    "sha256": "b345d84f7a1f5e14a49219716390ac736a2d8b4ef8cec17798919cb8a7617231"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-tombstone/compile.log",
+    "bytes": 8110,
+    "sha256": "f5fa4d6700199ed8ca852daff7e5800bef1ee3bde18a6f81f7617eabcf962c62"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-tombstone/harness.rs",
+    "bytes": 454597,
+    "sha256": "ab2ce4230a48776a49814a19865e3e0ca9f8779807d63e1c9ca16b1f2530cccf"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-tombstone/receipt.json",
+    "bytes": 5691,
+    "sha256": "f785e8eb0ef679eaa7202b9da101d7a25bdf13b5f74c33820cf291c7e1470960"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/jit-tombstone/run.log",
+    "bytes": 1239,
+    "sha256": "93e4a7aabce91d145366612216b954ff545c7a459cec7bd2b826cec330eaaed3"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/leaf-table-image/compile.log",
+    "bytes": 8597,
+    "sha256": "2f4225e21f73d564084077c986ed2df07f143f03a1aa3497227c65e2c4055261"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/leaf-table-image/harness.rs",
+    "bytes": 353816,
+    "sha256": "3eca772ca6f98fefa3bd76e7bc566e2d93b57dc4e4b81d0c13872f46d790a416"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/leaf-table-image/receipt.json",
+    "bytes": 5392,
+    "sha256": "c35e07908a23c5dfa3d239378ed3e7f1cb0d93a68ad04aae575a339e3cf449f3"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/leaf-table-image/run.log",
+    "bytes": 599,
+    "sha256": "c13f2358e0a977d9255bc729a93075b8883236a977de3f01eaeb36a3b1c254ff"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-abandoned-fault-row/compile.log",
+    "bytes": 8794,
+    "sha256": "52acf4a63764b85dd2e314219353a9b09c88ec35ede2d002591817a73afef58c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-abandoned-fault-row/harness.rs",
+    "bytes": 326509,
+    "sha256": "30531d1fd1811edea546d0ac18e2ecc26fc679df2dd1981e08da355eb7c7dbe2"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-abandoned-fault-row/receipt.json",
+    "bytes": 5262,
+    "sha256": "c03edba09d32d787f5ca1cbcd75110c8208f1fa1d5e2ed5012cbf0c699552fbc"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-abandoned-fault-row/run.log",
+    "bytes": 693,
+    "sha256": "7bacd3b4ca66ca344378bae33cca6d9e10a0ab320588fedd756f06c838d1a03e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-aperture/compile.log",
+    "bytes": 8705,
+    "sha256": "c7fbb0fb297edb9a0a9521e4dfbf060f0b8014e2358647e980d0dc6e5acaecd9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-aperture/harness.rs",
+    "bytes": 353700,
+    "sha256": "122af81a9ae8a15e26c4127b4b981de5f085cb9dd910c165c3016561fd0355f0"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-aperture/receipt.json",
+    "bytes": 5455,
+    "sha256": "c65ff83d657d7e4364182e645b9b6ae43100f69ed5a0afb763af3d903f514c4d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-aperture/run.log",
+    "bytes": 868,
+    "sha256": "e67c8b98ee4a4bf2cddc2d76cd0d2cfe41b318fd954b54c0cb5038434facd353"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-coverage/compile.log",
+    "bytes": 8686,
+    "sha256": "f9bfe99c841963bbc6f3956c87f5c97f03852295d0af41dbee83c4962949933f"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-coverage/harness.rs",
+    "bytes": 326499,
+    "sha256": "215b7a25de751131bd3726330fcaee6bd949f911f2be6233ce68a4601c3cf363"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-coverage/receipt.json",
+    "bytes": 5277,
+    "sha256": "3d63f0cba9230f75f25c66845c737f3748e444c2cd88565a14e0eaf0d22a0420"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-coverage/run.log",
+    "bytes": 910,
+    "sha256": "91f279269760f0eaff79234e3d86c1278ee80f012170a094c505a704f0c37a1f"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-geometry/compile.log",
+    "bytes": 8705,
+    "sha256": "2298fc8bd309bc0af984e4d402c81dbaa816cb39a7d4b587521c194b258a678b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-geometry/harness.rs",
+    "bytes": 353699,
+    "sha256": "9f9f2a032a357f388b33c44693a516a9b1cd10fb35f4228c119a46d29427baf9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-geometry/receipt.json",
+    "bytes": 5441,
+    "sha256": "b96b25f3bd1be7e479bb36fd088e78e5682da82ce847715876b6609bac62272d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-geometry/run.log",
+    "bytes": 801,
+    "sha256": "8ef3842d8fa6346c2f93b473ee392db2a643f93ec1191cc320049f7b3ee2fdc9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-reverse/compile.log",
+    "bytes": 8668,
+    "sha256": "685dc97437a1dab3dcd863bffb09395e042238594ad9230fe240d2f79c9193cf"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-reverse/harness.rs",
+    "bytes": 326591,
+    "sha256": "d60b6f45a965b3fc9a2e02335c67fa8cc3b966e60381efa48ee917476faef0a1"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-reverse/receipt.json",
+    "bytes": 5274,
+    "sha256": "d07daf109798f8a2896d7f4be7a6797928ca6e620257fe153211dad385d24f7c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-reverse/run.log",
+    "bytes": 900,
+    "sha256": "bcabc9b58881c124d48c8893a20d8e0befdc771a0648bfc9bb2703d5c68572b8"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-table-search/compile.log",
+    "bytes": 8777,
+    "sha256": "7555ee1f620fc8486c365d2d45143c5f2bec1e9466b040361cdd5996c1cd53d3"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-table-search/harness.rs",
+    "bytes": 353745,
+    "sha256": "369ca5158dd19263bccdfb33be985096513e565f63ff8d304bacc6eb9e42dae7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-table-search/receipt.json",
+    "bytes": 5465,
+    "sha256": "76d782b479af365055490740012de936440330ef60cdfd38f0d664e3571da1bf"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-leaf-table-search/run.log",
+    "bytes": 743,
+    "sha256": "9486aa7011b0c18109e85d5a831693be165702bb95580630c0edb117aa960d88"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-linux-fixed-zero/compile.log",
+    "bytes": 8740,
+    "sha256": "8b1bcf020569d40ec9f861092c2776e45565beda16281b0ba627f174ad50336d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-linux-fixed-zero/harness.rs",
+    "bytes": 326484,
+    "sha256": "52389cbaa99a6d3f6d75891f7cef006860e519ffb9c6db1fa1e4ea1534d0f0b3"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-linux-fixed-zero/receipt.json",
+    "bytes": 5274,
+    "sha256": "b9cf979d77436a84609d5eb5f6e1cf55734ce5081b86847998b1e9a2f1154c53"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-linux-fixed-zero/run.log",
+    "bytes": 878,
+    "sha256": "3cf78b6f7589cb1e3e5f5e9ac0ffb44bd1d1896fd762732ba2be5299e1a50ff8"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-lost-reservation/compile.log",
+    "bytes": 8740,
+    "sha256": "099d23a89a7cb9c2d60491bd383f44489ee7f12af22efed6e8c0b2f72949cb1d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-lost-reservation/harness.rs",
+    "bytes": 326542,
+    "sha256": "a2b4dc0c6fca7e4240aca196a7340bef4a3c1dd38d74d67c00eae23f96edf7a5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-lost-reservation/receipt.json",
+    "bytes": 5265,
+    "sha256": "35e4abcd702172cf22a151843fab39a6b6af25fe324db5b429f0f21c56b90fb5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-lost-reservation/run.log",
+    "bytes": 893,
+    "sha256": "d75ae88c08573f5b3ec6272fb1a6d91f282f64f0e6bfe4ba648f7784b596469a"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-paid-exit-backing-batch/compile.log",
+    "bytes": 8866,
+    "sha256": "61b9178f0e9779f2b2bcc46ea6a10410f164750fad3e3962891846c01e8b367c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-paid-exit-backing-batch/harness.rs",
+    "bytes": 326577,
+    "sha256": "78ea652389efff93394debb548f654c6423237e030d319c9695d3a9779230fc9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-paid-exit-backing-batch/receipt.json",
+    "bytes": 5310,
+    "sha256": "487e94a936e194ec32441db1986b6bde2764204e124757603731add132de423b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-paid-exit-backing-batch/run.log",
+    "bytes": 858,
+    "sha256": "341c20b446239ede6d7b9dc05e8072f341df9846f1920866ab37a9e7ff1bc73d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-paid-exit-batch/compile.log",
+    "bytes": 8722,
+    "sha256": "67b4cb5e2001f8453481429b85c9a4ca46fa6e6bfca2f3b280be1487a2583e9c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-paid-exit-batch/harness.rs",
+    "bytes": 326577,
+    "sha256": "fdb8ca421003e0bd574f1e42ec2261c0a223354a621fbb2d3c9929b41112344b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-paid-exit-batch/receipt.json",
+    "bytes": 5272,
+    "sha256": "d522b0c6c87862dc011f385c5b8b653612e6bc8d64a88b1bcebc0d542a25fe43"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-paid-exit-batch/run.log",
+    "bytes": 785,
+    "sha256": "b4daacaf95f706d60ff738e649c3859f28c6f717ac2f05d767fb2282c24e436c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-protect-inline-settle/compile.log",
+    "bytes": 8830,
+    "sha256": "1c6bd668be5efb8a8848feb56bc3a94a6e557aab5552db2f78055dcb39b68a36"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-protect-inline-settle/harness.rs",
+    "bytes": 326581,
+    "sha256": "d4e6a01100a3df739ee709824efebed1fc52169c1064b76c640f4c4ff83a8ae5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-protect-inline-settle/receipt.json",
+    "bytes": 5300,
+    "sha256": "342747c6ecacf8fb2e8a36f0eeb7de7faf30a3895ca614e3885701284da8583a"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-protect-inline-settle/run.log",
+    "bytes": 931,
+    "sha256": "b09bcfffc1b5c9a4b831b4482de89f25b232213bd6bce7ee597ac3e7a76775c6"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-data-batch/compile.log",
+    "bytes": 8740,
+    "sha256": "a2691c3312e284794ec8dcba1428668fed982cb2304324ffb99a13ffda9bd6b5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-data-batch/harness.rs",
+    "bytes": 326544,
+    "sha256": "64a96b905b4799e96df1762ede7205060e824745521ca5f7a0994fd182e8a0eb"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-data-batch/receipt.json",
+    "bytes": 5282,
+    "sha256": "25b10675e75180802d77528e336beeace71fd23986e584ae0a49630eba326270"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-data-batch/run.log",
+    "bytes": 866,
+    "sha256": "a9fd7312c303e1434d1c07efcb4840483a2d0ef1ea8f2b23c090c1dcfb00c859"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-double-release/compile.log",
+    "bytes": 8812,
+    "sha256": "6bee9107ef890cec26fb29afcbef621786f5901389cd60874a2f391a82cd9767"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-double-release/harness.rs",
+    "bytes": 326576,
+    "sha256": "97597eb0b6d3fca9c222525bca9cbb6f6065037013942dfd2ea49cd99d7c4977"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-double-release/receipt.json",
+    "bytes": 5289,
+    "sha256": "cbfbe5c63f791b23e129bcb5fd878afa65187930dab37b9396c07370568d4c5b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-double-release/run.log",
+    "bytes": 879,
+    "sha256": "83fe96b9fefe89cb0c747c4b96f929233812168b5c71d89a86681bd2e2c382ad"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-expired-continuation/compile.log",
+    "bytes": 9298,
+    "sha256": "10265b44a5848f5d6337ff31307a898098cac2cb9bad823a29fab6831ca871c7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-expired-continuation/harness.rs",
+    "bytes": 326496,
+    "sha256": "c275ad9c299db0ee83b07f0c830728add1fdfefcb056b2e63d21eee17471acd7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-expired-continuation/receipt.json",
+    "bytes": 5319,
+    "sha256": "31e9bfef1668304b216b90ea2f5b91a098201bce8459cf588b21b2e607c694e4"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-expired-continuation/run.log",
+    "bytes": 908,
+    "sha256": "2446e3c6436f879263001a15b0a867b4b183786c58b328e53243503143e181c5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-no-progress/compile.log",
+    "bytes": 9134,
+    "sha256": "fac97fbf6b0e64cf83fac8bf1a940732d9b50cbc94c4d6656fda8bc7cb260b81"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-no-progress/harness.rs",
+    "bytes": 326560,
+    "sha256": "86c84c51ce13eddc0000821038b03d855c856ced5fc306c2a824a3c27c31c067"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-no-progress/receipt.json",
+    "bytes": 5275,
+    "sha256": "9b6839488c959c35657465e362e018636df89fa10b946a740687028cb2adcf2d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-no-progress/run.log",
+    "bytes": 854,
+    "sha256": "713db2dfc5f6f2f983ceee864c2b4b9d88707d4106ca2fe26b861570d9c7defb"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-prune-finalize-same-turn/compile.log",
+    "bytes": 8992,
+    "sha256": "03f0306b1f2653d2c0b0605b1ce348187c21149f197e64ce9773b33895f0a39d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-prune-finalize-same-turn/harness.rs",
+    "bytes": 326527,
+    "sha256": "11cc7ce65596f181b5c31dd8b0b7357879abd0c88d4ef0cc442c8767176c1082"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-prune-finalize-same-turn/receipt.json",
+    "bytes": 5324,
+    "sha256": "1192cf179947155a15a26ac6f077fbf6cfea11b8094252c5c41a507235fd2918"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/negative-unmap-prune-finalize-same-turn/run.log",
+    "bytes": 931,
+    "sha256": "f344ee73a54ffe492d78b176b6375bdd4bc9aac4d576e978dabab14d9a48d108"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-broad-pending/compile.log",
+    "bytes": 8467,
+    "sha256": "82e03f5cd50800274a54e65f5740e890b2aa44cc491b1db1711e0b3f2f2b7058"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-broad-pending/harness.rs",
+    "bytes": 461239,
+    "sha256": "1cf3674cc3c2010ee3257fb8b6e60b1598ebf9190448a0c2fdadb5a3eeed9388"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-broad-pending/receipt.json",
+    "bytes": 5945,
+    "sha256": "e3a5bc03f0dab0003fc170fbe8a75840b5e4492113279349c51fa1bc8ac6172d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-broad-pending/run.log",
+    "bytes": 898,
+    "sha256": "ee17bcb73cf985aaa08af2666c65d909da0de7fc1559fa89110ef22abe4ec0b5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-custody/compile.log",
+    "bytes": 8365,
+    "sha256": "608c0cca8f80ae916305bcaa0ad0cab4e0046602cda9966b18b3929b0a91d323"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-custody/harness.rs",
+    "bytes": 461178,
+    "sha256": "1f8b068724f23b3f10fa0fe0089ecb208ace97ae01f92c1e36cf762f945a3c63"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-custody/receipt.json",
+    "bytes": 5909,
+    "sha256": "772b4dbc00fe025ec19a31e22b1110412481a065c941870b324cead2f1351e65"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-custody/run.log",
+    "bytes": 520,
+    "sha256": "9695e03fe09eb07f46f1b9b1ae3d4ae93c801cb3c26ef88ec0446fa7dc127515"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-stop-theft/compile.log",
+    "bytes": 8416,
+    "sha256": "014ebd5f953833bd6c7981f3a453cb21ca06cbb6729fdf4897725270bee05980"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-stop-theft/harness.rs",
+    "bytes": 461146,
+    "sha256": "cf17d83ee0e4531422825a12d43aae0e2124cab0e8066dac58e7ea2386217623"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-stop-theft/receipt.json",
+    "bytes": 5937,
+    "sha256": "bb0d61bc3ca83b26ce38685b24a3a5125fa7891ec949237070f3c9d5a6ac5348"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/parallel-fault-linux-stop-theft/run.log",
+    "bytes": 875,
+    "sha256": "8486b1dedbe4b33d7973cfd387140825ad4e4ff0fdcf485a0d96c47de710d26b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-closed-gate-negative/compile.log",
+    "bytes": 9331,
+    "sha256": "79ceb48b50da786127a569023d26fc5b71cd67ae4487db0d5f0316a80acf4942"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-closed-gate-negative/counted_virtual_ranges.rs",
+    "bytes": 27158,
+    "sha256": "b7e91df2ada4bd165429b40a690469975541fdfa489692b7d3502c436253d84d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-closed-gate-negative/harness.rs",
+    "bytes": 472140,
+    "sha256": "5f24600091ec0178dbcf7304b3c7efd33918df92878ea90fc89df2c4523907a9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-closed-gate-negative/receipt.json",
+    "bytes": 5889,
+    "sha256": "b717ceec32d8c58d5bc893d36557ed1f7c1b2721922a0219922ba61f838046c0"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-closed-gate-negative/run.log",
+    "bytes": 756,
+    "sha256": "4150de8bf254c355b22d4e7cd1471918aeff3e906abae3a9e5877fb634c06d9b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-cost/compile.log",
+    "bytes": 9027,
+    "sha256": "361d579b304c0894bb0cba371b9d6e941366942dd9979097483469a8946380b5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-cost/cost-instrumentation.json",
+    "bytes": 443,
+    "sha256": "74e2337be5c26b0b60664c1146f12c83954858409ebad683efcae73138e90d76"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-cost/counted_virtual_ranges.rs",
+    "bytes": 27158,
+    "sha256": "b7e91df2ada4bd165429b40a690469975541fdfa489692b7d3502c436253d84d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-cost/harness.rs",
+    "bytes": 472366,
+    "sha256": "3aab57be4290d57279e025eae354004155deca84132ecef6fa07e4f994c6a2f4"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-cost/receipt.json",
+    "bytes": 5808,
+    "sha256": "2e5b4ba9115ef72c588a6717f226575334db983607c5ccb577693a4210e11ce1"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-cost/run.log",
+    "bytes": 1092,
+    "sha256": "6e99676daac3c9fbc9d730024c723261e44c4e1c40dd9fdb41277603a54fe251"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-make-gate-negative/compile.log",
+    "bytes": 9293,
+    "sha256": "e93b2cdf42e85502937c1f899ab326e51679a14f850ebfc3215b0292f72b6588"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-make-gate-negative/counted_virtual_ranges.rs",
+    "bytes": 27158,
+    "sha256": "b7e91df2ada4bd165429b40a690469975541fdfa489692b7d3502c436253d84d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-make-gate-negative/harness.rs",
+    "bytes": 472287,
+    "sha256": "9f894cce42e8cd38780dbb8a28eaa376ea3c8fd42d4e6d34111637929f1f837c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-make-gate-negative/receipt.json",
+    "bytes": 5873,
+    "sha256": "794eb0a411be14e3f54224c3797ff8f998652178eb318f5b4a3f7e1e892ea79a"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/final/pool-fault-make-gate-negative/run.log",
+    "bytes": 707,
+    "sha256": "a9a3d2681f4c320e4837805ccd326f7de1a1bd2daa346b3bf35a839b7914dde5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/browser-image-vm/compile.log",
+    "bytes": 7672,
+    "sha256": "4928b5a5390820f629c97a5cc3b4423ff329e43d052935b40f327f498a79df96"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/browser-image-vm/harness.rs",
+    "bytes": 455656,
+    "sha256": "f4f5d7abebfe63993428c9b596f94c2c60f3a1c3e8942b3cdbcf8eb55a7f6b0d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/browser-image-vm/receipt.json",
+    "bytes": 5980,
+    "sha256": "277b12c321baee4d2e4e6fc527242a5c39514b56fcddc4b8de88b6f51d2e3158"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/browser-image-vm/run.log",
+    "bytes": 837,
+    "sha256": "ec36cd7d9e745507940ee3db8eea2f472f1541acd26e9d952c7f0025a3f5770c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/browser-runtime-vm/compile.log",
+    "bytes": 7704,
+    "sha256": "0abee3f30808164f8ee86766f13451f87f0fde80eba3a46569fc1f0746364083"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/browser-runtime-vm/harness.rs",
+    "bytes": 455656,
+    "sha256": "f4f5d7abebfe63993428c9b596f94c2c60f3a1c3e8942b3cdbcf8eb55a7f6b0d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/browser-runtime-vm/receipt.json",
+    "bytes": 5796,
+    "sha256": "795348342ed123284acc75892f7965b152516225a5916842e64a820a08ae4ca7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/browser-runtime-vm/run.log",
+    "bytes": 671,
+    "sha256": "d82a9139cbe76d3c434c371ddcc3c4fbc5d26a14dd4b20c666365eb5b24e870e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/mapping-storage-browser/compile.log",
+    "bytes": 7784,
+    "sha256": "3c8f6a301756c0ef1287f268e83d1509fe98400ea909484ed0bbc2f09940f0bc"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/mapping-storage-browser/harness.rs",
+    "bytes": 455656,
+    "sha256": "f4f5d7abebfe63993428c9b596f94c2c60f3a1c3e8942b3cdbcf8eb55a7f6b0d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/mapping-storage-browser/receipt.json",
+    "bytes": 5816,
+    "sha256": "f37e5f29bff8a110e1a9f8941e20e69a6b7ec8c656101316f1d5f89fce578a23"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/mapping-storage-browser/run.log",
+    "bytes": 307,
+    "sha256": "0885ef5468acac9299422289d6c71e3dc74801f91a91d7c5b87f5600da859e85"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/mapping-storage-nonbrowser/compile.log",
+    "bytes": 8331,
+    "sha256": "1be796f650d608a1683630fa545fc1164047c269cbce81629c46ef83ffe92567"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/mapping-storage-nonbrowser/harness.rs",
+    "bytes": 433206,
+    "sha256": "67e3a0969c04ba58c2c22384da29df8b81f7d106b6ab36ab6ab43ad4f3f4d0dd"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/mapping-storage-nonbrowser/receipt.json",
+    "bytes": 5542,
+    "sha256": "e772250bac443ddd08d1a437808b7005712b2e8d0cb79f966174aaa550ec4f7a"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/mapping-storage-nonbrowser/run.log",
+    "bytes": 307,
+    "sha256": "1f00c80edd12dd1fa66b893f8cc37512273d85e221e55841cb95470b53f295fc"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/segmented-runtime-vm/compile.log",
+    "bytes": 7736,
+    "sha256": "571e27ac36aae6bdd154608f303fe1e4e16aeb4abd3171f76a84b6ba5d1f4a24"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/segmented-runtime-vm/harness.rs",
+    "bytes": 455656,
+    "sha256": "f4f5d7abebfe63993428c9b596f94c2c60f3a1c3e8942b3cdbcf8eb55a7f6b0d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/segmented-runtime-vm/receipt.json",
+    "bytes": 5901,
+    "sha256": "3e6060a6cbb4b5e06232ee4cb3fa72013bd1ef73f51c04a8c4c57db08f6c9545"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/green/segmented-runtime-vm/run.log",
+    "bytes": 671,
+    "sha256": "962ce4c366537dbac8ef526aa095e94ca90d28889cf050cfaf7f6fda63a21b00"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/red/browser-runtime-vm/compile.log",
+    "bytes": 7672,
+    "sha256": "b78363bd7ebc4a4c63716c41bb9e925e5314f3351800fbd51272a27ccac80419"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/red/browser-runtime-vm/harness.rs",
+    "bytes": 451644,
+    "sha256": "d21038f160434acb04717cb96622b60b53703efbb91f82cd9de75418d3186bc5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/red/browser-runtime-vm/receipt.json",
+    "bytes": 5639,
+    "sha256": "b12c711fff2249d282f72afa6669e20c9101fe14f2dbf7015cde2b469f4c12c1"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/red/browser-runtime-vm/run.log",
+    "bytes": 1236,
+    "sha256": "1d9401de3eeba1d77f7ad6f48226564b966c3aa37623f7a291781abfbff20597"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/actual/compile.log",
+    "bytes": 8488,
+    "sha256": "0750c05fa98f067bf77677d2d18de936be40f3ff7ddaab6dfc47e3c8a3096fd9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/actual/harness.rs",
+    "bytes": 326576,
+    "sha256": "2efe0cb16b1d280b07806a726dc968f2d5f71680bba15d49047c41b7801774b7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/actual/receipt.json",
+    "bytes": 5125,
+    "sha256": "950a042237b489884a0b4fbf5314ea4f9f9e911b4d6afaa9b599111b87899b95"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/actual/run.log",
+    "bytes": 18706,
+    "sha256": "952919168a7b8bd70badd64185495a97f157a40bb87d874a3ef16fc6d4e3609c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-budget-reservation-only/compile.log",
+    "bytes": 8433,
+    "sha256": "2f74240ed37189e82c2c55022b592764a3c0fdde40c6742bda8982a8a1cd0aa4"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-budget-reservation-only/harness.rs",
+    "bytes": 463807,
+    "sha256": "22b3d916aee8bba25e867772c63e0e4625b98537f3ea0dfdee055fcf0a1e0c5e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-budget-reservation-only/receipt.json",
+    "bytes": 6096,
+    "sha256": "cd7cc446d34c0463544853c31a3945f0e43f1a2c1e70bc078ecf80d01ebebdb7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-budget-reservation-only/run.log",
+    "bytes": 831,
+    "sha256": "83b3a5298caf70bf6fe343cd207bb48b0fad7aab5d2af8db41d278af9f122cde"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-budget/compile.log",
+    "bytes": 8144,
+    "sha256": "f5009c559e14130981f050c48cd1a55ceb4307c657155ff743fab0098990997d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-budget/harness.rs",
+    "bytes": 463790,
+    "sha256": "18ac3f1d8fa435e669006510fb23138cacf06643393f5c29a8aba4097b727efd"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-budget/receipt.json",
+    "bytes": 5954,
+    "sha256": "b74933094a7c78155f4601adb5fea03c4c1cd85621fb3d644cd8d7e005597d67"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-budget/run.log",
+    "bytes": 1106,
+    "sha256": "e7d95e8cf25b6ceb5abb54bd93d696ede27db3b80c83b575c3e6ade0dfb29506"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-owner/compile.log",
+    "bytes": 8127,
+    "sha256": "5a236a73283b76a8245d83a3c5f2b990cc260e018c32dfef1226765dc2ef6029"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-owner/harness.rs",
+    "bytes": 433206,
+    "sha256": "67e3a0969c04ba58c2c22384da29df8b81f7d106b6ab36ab6ab43ad4f3f4d0dd"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-owner/receipt.json",
+    "bytes": 5499,
+    "sha256": "aec46174ba529bad2c86f4cddd02525e6f8e8454e3e0bba8dbdf74aa26a9430e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-owner/run.log",
+    "bytes": 1603,
+    "sha256": "b2368f434bcae07f9a63433834ab1ee0eb0eb8f2198554ee9d7d4937d3c1332d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-stop-custody/compile-failed-8f9426eb29aa.json",
+    "bytes": 5593,
+    "sha256": "88a440b0d07867c91dd74a8b7dcd83abfda053365dea92c2b98acf1d123ff5dd"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-stop-custody/compile-failed-8f9426eb29aa.log",
+    "bytes": 7477,
+    "sha256": "90e2a242e5203022aa3b8150e4673ad3991d48670030d00a12e83f3799fff83f"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-stop-custody/compile.log",
+    "bytes": 7477,
+    "sha256": "90e2a242e5203022aa3b8150e4673ad3991d48670030d00a12e83f3799fff83f"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-stop-custody/harness.rs",
+    "bytes": 451769,
+    "sha256": "8f9426eb29aafa2de226e2636e145a718e8ab2768b74114ce7c1e4187359cf71"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-stop-custody/receipt.json",
+    "bytes": 5593,
+    "sha256": "88a440b0d07867c91dd74a8b7dcd83abfda053365dea92c2b98acf1d123ff5dd"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-tombstone-missing-leaf/compile.log",
+    "bytes": 8416,
+    "sha256": "336ce8ffc40d340fafb2f5f40749d39517bf0a8ab01818cb896bbb79df3332a6"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-tombstone-missing-leaf/harness.rs",
+    "bytes": 454685,
+    "sha256": "a198c72c201a9cb329388802f1575e678403eaef957f3cec7cea36f4d1310b7e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-tombstone-missing-leaf/receipt.json",
+    "bytes": 5836,
+    "sha256": "e6c24d3e3020e52d714cddad1fbef48d556459cf5f203de9be38f46a4fdd3931"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-tombstone-missing-leaf/run.log",
+    "bytes": 885,
+    "sha256": "44454d2b65b72f1e3a0aceec1a4659fdb1d6c291e4aef9e025fbbe9176a991d6"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-tombstone/compile.log",
+    "bytes": 8195,
+    "sha256": "1c99e783ef1b587decc90567084b31c0e6b4193d9bd73b1d1faa9de9b3d456a5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-tombstone/harness.rs",
+    "bytes": 454597,
+    "sha256": "ab2ce4230a48776a49814a19865e3e0ca9f8779807d63e1c9ca16b1f2530cccf"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-tombstone/receipt.json",
+    "bytes": 5706,
+    "sha256": "b12f3ad6158cff87916d08f21670cf28483ef1770f846b6f3b76f985fa9aaae3"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/jit-tombstone/run.log",
+    "bytes": 1239,
+    "sha256": "de2344f1f165d8e7f01f434b2b7aa46ab37b2cc487b0c66e37c2a63d378337ae"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/leaf-table-image/compile.log",
+    "bytes": 8687,
+    "sha256": "24e77c6cdb8897e1daa79bb28bc73af9cfa99458b1d90d742883bdf20946b3a0"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/leaf-table-image/harness.rs",
+    "bytes": 353816,
+    "sha256": "3eca772ca6f98fefa3bd76e7bc566e2d93b57dc4e4b81d0c13872f46d790a416"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/leaf-table-image/receipt.json",
+    "bytes": 5407,
+    "sha256": "f61af8b1131b73a4cf86edf28db149b78b43a74f7cdbe18de00ef313d53c4847"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/leaf-table-image/run.log",
+    "bytes": 599,
+    "sha256": "0f7481d6359756719c4ff593fc645993de2cd9bc14068a3f589304c26567b109"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-aperture/compile.log",
+    "bytes": 8795,
+    "sha256": "92c1f973368625095a03c142173d8e6e9128c3a578735ee504f5ec33f4f0fd51"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-aperture/harness.rs",
+    "bytes": 353700,
+    "sha256": "122af81a9ae8a15e26c4127b4b981de5f085cb9dd910c165c3016561fd0355f0"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-aperture/receipt.json",
+    "bytes": 5470,
+    "sha256": "03a4e460c8d13b7073d4c2d4c55bbaa8d24c981ea833089b2f1d333fa110b70e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-aperture/run.log",
+    "bytes": 873,
+    "sha256": "a7e49f3e57d0892397c02c58de39aa0771a3a173e18e8ad84cc56a4ca3de7f78"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-coverage/compile.log",
+    "bytes": 8776,
+    "sha256": "9ff8504d0c93d9693fc2cae12505d90d10f5a743d84a239ccae030c86a84f561"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-coverage/harness.rs",
+    "bytes": 326499,
+    "sha256": "215b7a25de751131bd3726330fcaee6bd949f911f2be6233ce68a4601c3cf363"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-coverage/receipt.json",
+    "bytes": 5292,
+    "sha256": "312f6e72df3d8226a44eb94a669da00a2f2ed5b5b6d604e5a010d8a88ffb1e13"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-coverage/run.log",
+    "bytes": 915,
+    "sha256": "2634ac9771c7c817f0009fc20a28509dda2970656a3b3fa8cf7367013b5a4f7a"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-geometry/compile.log",
+    "bytes": 8795,
+    "sha256": "71167407a3e101097d6aa655c89a4df58e66c59c17a303aea59f41c8294a134d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-geometry/harness.rs",
+    "bytes": 353699,
+    "sha256": "9f9f2a032a357f388b33c44693a516a9b1cd10fb35f4228c119a46d29427baf9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-geometry/receipt.json",
+    "bytes": 5456,
+    "sha256": "70eee932980a2dcfa71ef9faa707ecb66beddfca0e63264115789b4ff49d4d13"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-geometry/run.log",
+    "bytes": 806,
+    "sha256": "b8207f4166816a48c6680e01ee5a9d0f89c66b68ee5834b40845749fc43d22a2"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-reverse/compile.log",
+    "bytes": 8758,
+    "sha256": "085a983865500cd7a06ef84aef11a86afc508151de8d4a9ddaaf875312c7e771"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-reverse/harness.rs",
+    "bytes": 326591,
+    "sha256": "d60b6f45a965b3fc9a2e02335c67fa8cc3b966e60381efa48ee917476faef0a1"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-reverse/receipt.json",
+    "bytes": 5289,
+    "sha256": "a297750597e2c0bc3ff2619aa3fa7ed200d2337e078b5e566d595f127f3ffe46"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-reverse/run.log",
+    "bytes": 905,
+    "sha256": "a06422c067ae9cc76cda67da175f9a345bc9cfec5e8dd5491cab4521c3f3793f"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-table-search/compile.log",
+    "bytes": 8867,
+    "sha256": "6916482adfa6acd98d4344eb954c41f86304ab0e7a1df2421880d2c2e6dcf48c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-table-search/harness.rs",
+    "bytes": 353745,
+    "sha256": "369ca5158dd19263bccdfb33be985096513e565f63ff8d304bacc6eb9e42dae7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-table-search/receipt.json",
+    "bytes": 5480,
+    "sha256": "9a297828c25061bfde9654c08df6e1840e85676a24a6b1b2ffc49d6700838cf7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-leaf-table-search/run.log",
+    "bytes": 748,
+    "sha256": "f733acd5fff35c63a4c4b7f2d260a158635494730bda3a9dbee6de30bacbb93a"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-linux-fixed-zero/compile.log",
+    "bytes": 8830,
+    "sha256": "b9b299bd85238f29379efce2260935922b2bf22fdb4f4dd6885e82ff8af3a831"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-linux-fixed-zero/harness.rs",
+    "bytes": 326484,
+    "sha256": "52389cbaa99a6d3f6d75891f7cef006860e519ffb9c6db1fa1e4ea1534d0f0b3"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-linux-fixed-zero/receipt.json",
+    "bytes": 5289,
+    "sha256": "e7cc2a4bd3acf183ed0b0817198174cd26d091dcb6dc914eb20e0066169d8ab2"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-linux-fixed-zero/run.log",
+    "bytes": 883,
+    "sha256": "aa3a2e00bf24d98507fab5dcde036a1e3cc9735dd95229fe1fadece592b89b9c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-lost-reservation/compile.log",
+    "bytes": 8830,
+    "sha256": "57778d6113b6e2141109b3085adb128d1c2df1d93b370be790a18eee3d62b6e5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-lost-reservation/harness.rs",
+    "bytes": 326542,
+    "sha256": "a2b4dc0c6fca7e4240aca196a7340bef4a3c1dd38d74d67c00eae23f96edf7a5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-lost-reservation/receipt.json",
+    "bytes": 5280,
+    "sha256": "be28f68ea827acdf2d7538cebd07aceb593467147cffe6f2900a021cd1bae588"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-lost-reservation/run.log",
+    "bytes": 898,
+    "sha256": "345faeeec0ea1f5209bb447995f55b8317bc469b22b64e557ec4e980e60afd6c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-paid-exit-backing-batch/compile.log",
+    "bytes": 8956,
+    "sha256": "b3fcca5a178464609ae10d0a182fc6b3ba3643ab333f0a939f6b7e1b670783a9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-paid-exit-backing-batch/harness.rs",
+    "bytes": 326577,
+    "sha256": "78ea652389efff93394debb548f654c6423237e030d319c9695d3a9779230fc9"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-paid-exit-backing-batch/receipt.json",
+    "bytes": 5325,
+    "sha256": "c3f3223cf2a0a74a99dca8ad1a66d46505c253cfef9dbb4ae09054695146d6c8"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-paid-exit-backing-batch/run.log",
+    "bytes": 863,
+    "sha256": "870ae1ae0860c1eb2f31b246a49c49c0782284261855c212e1d51b30ff306324"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-paid-exit-batch/compile.log",
+    "bytes": 8812,
+    "sha256": "e753054116a4b758c7f07425de768795e313a36d6a37f74dfbdad7b701686c35"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-paid-exit-batch/harness.rs",
+    "bytes": 326577,
+    "sha256": "fdb8ca421003e0bd574f1e42ec2261c0a223354a621fbb2d3c9929b41112344b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-paid-exit-batch/receipt.json",
+    "bytes": 5287,
+    "sha256": "67c900bcc61e0ea61cc12b3905185db8457eaeada2e1addf0874c14456b32ea6"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-paid-exit-batch/run.log",
+    "bytes": 790,
+    "sha256": "e79ff54df4ba7c8b1ba9701faf483bcdbfe373255ade6c81bc6115f696536b16"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-protect-inline-settle/compile.log",
+    "bytes": 8920,
+    "sha256": "45cbbab7939467a26c105bb4b2fe7258287739428e153c1ef20dc275f1eec9d7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-protect-inline-settle/harness.rs",
+    "bytes": 326581,
+    "sha256": "d4e6a01100a3df739ee709824efebed1fc52169c1064b76c640f4c4ff83a8ae5"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-protect-inline-settle/receipt.json",
+    "bytes": 5315,
+    "sha256": "dd881846322e7de48cbf7a42b2d3a9555576886e54dd37222b857cb8319d3f0e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-protect-inline-settle/run.log",
+    "bytes": 936,
+    "sha256": "6a9a3ab998c1ea3a1b4647dd1049d2125f018a819a35e6e9c5cd6484d23b7319"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-data-batch/compile.log",
+    "bytes": 8830,
+    "sha256": "94a1b1a3de8af5b92bb77ef31908ecda92cf928012e3d3c1b7dd71bd2b34f71c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-data-batch/harness.rs",
+    "bytes": 326544,
+    "sha256": "64a96b905b4799e96df1762ede7205060e824745521ca5f7a0994fd182e8a0eb"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-data-batch/receipt.json",
+    "bytes": 5297,
+    "sha256": "76f7dd7c5b36c137c2acf70c108d3d9cd6c1cd4010f633043c9661f2d0a1b439"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-data-batch/run.log",
+    "bytes": 871,
+    "sha256": "7262f7cc0b04288445592fb4addc6dbf038eaacf13186997b7454271890a25ec"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-double-release/compile.log",
+    "bytes": 8902,
+    "sha256": "e9e930441b4c5a16875bbeb8061f0e31c01dbfc6cfc55b0548cfeb21eb7ec4c4"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-double-release/harness.rs",
+    "bytes": 326576,
+    "sha256": "97597eb0b6d3fca9c222525bca9cbb6f6065037013942dfd2ea49cd99d7c4977"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-double-release/receipt.json",
+    "bytes": 5304,
+    "sha256": "1990623846e6714d7ec137c366715115c411e708785e1012d0bd125531db2719"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-double-release/run.log",
+    "bytes": 884,
+    "sha256": "1fb7ad4edeb58d0474ba53e0a0d70c87a1b9b3693bd44cad5c1599e340cefe15"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-expired-continuation/compile.log",
+    "bytes": 9393,
+    "sha256": "2d3dd125d7cc9153f370902ae38792618ef9b8882075ef3396c30612cc19315b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-expired-continuation/harness.rs",
+    "bytes": 326496,
+    "sha256": "c275ad9c299db0ee83b07f0c830728add1fdfefcb056b2e63d21eee17471acd7"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-expired-continuation/receipt.json",
+    "bytes": 5334,
+    "sha256": "9c088ba30ee8edd1efbb9638d0c7975b2f8aa1dd4d48e5e20743618e47cf7117"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-expired-continuation/run.log",
+    "bytes": 913,
+    "sha256": "d38ffbcbeda27dc1c2ba6b9916e70155bf30b67c0d7fe5182d0ba6186d0229f6"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-no-progress/compile.log",
+    "bytes": 9229,
+    "sha256": "a55d78ffe5f3f5b6c94302a37ad3caeb2b2b543bba933c1e5682b9ec33f555c3"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-no-progress/harness.rs",
+    "bytes": 326560,
+    "sha256": "86c84c51ce13eddc0000821038b03d855c856ced5fc306c2a824a3c27c31c067"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-no-progress/receipt.json",
+    "bytes": 5290,
+    "sha256": "c902d5da62754041c74857ccb85dcd33208aa750c595ed2c09b24c1bb0b6c395"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-no-progress/run.log",
+    "bytes": 859,
+    "sha256": "36a228da3a14742a2819e34c3773e8bf2b19d212b1c649d08e75714a3b53c614"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-prune-finalize-same-turn/compile.log",
+    "bytes": 9082,
+    "sha256": "832e9705b81247a9512415063ee5ebdef7005f56bb69d13b13a28344bec9967a"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-prune-finalize-same-turn/harness.rs",
+    "bytes": 326527,
+    "sha256": "11cc7ce65596f181b5c31dd8b0b7357879abd0c88d4ef0cc442c8767176c1082"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-prune-finalize-same-turn/receipt.json",
+    "bytes": 5339,
+    "sha256": "94ce91c0ed318b99698751075e42145ca7e414e545da0fbf4a3a960066b325de"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/negative-unmap-prune-finalize-same-turn/run.log",
+    "bytes": 936,
+    "sha256": "d3e64430a585938a1af850ebca3d4eb91c095ab37dd6be49dbd95db12c391884"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-broad-pending/compile-failed-c011b6ba25e7.json",
+    "bytes": 5755,
+    "sha256": "8e5de5a6e01fd7f45662b77eaa780a6a6b5abc5d747b7c1598c529433bba4ad8"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-broad-pending/compile-failed-c011b6ba25e7.log",
+    "bytes": 7711,
+    "sha256": "77e36394046224d78eb9f78aaf53a26ed9e0567e3a9bd6b75523be8e1b3fd317"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-broad-pending/compile.log",
+    "bytes": 7711,
+    "sha256": "77e36394046224d78eb9f78aaf53a26ed9e0567e3a9bd6b75523be8e1b3fd317"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-broad-pending/harness.rs",
+    "bytes": 461231,
+    "sha256": "c011b6ba25e7f79aed3637310c3f71811886b14b38bad1969eb7111055040115"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-broad-pending/receipt.json",
+    "bytes": 5755,
+    "sha256": "8e5de5a6e01fd7f45662b77eaa780a6a6b5abc5d747b7c1598c529433bba4ad8"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-custody/compile-failed-a0b989d3c35d.json",
+    "bytes": 5743,
+    "sha256": "5936076e8e11b6de27b715e3d774e527b06449cf4498c92017c122b5ea3a9860"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-custody/compile-failed-a0b989d3c35d.log",
+    "bytes": 7633,
+    "sha256": "e4c546bf31daaa695b4870def75d378e22ce8096ed45cbca14b2282460f41fcc"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-custody/compile.log",
+    "bytes": 7633,
+    "sha256": "e4c546bf31daaa695b4870def75d378e22ce8096ed45cbca14b2282460f41fcc"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-custody/harness.rs",
+    "bytes": 461170,
+    "sha256": "a0b989d3c35d2950bf9417156e6712d6282c61e3e2f9e9519ce61d8511807f6b"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-custody/receipt.json",
+    "bytes": 5743,
+    "sha256": "5936076e8e11b6de27b715e3d774e527b06449cf4498c92017c122b5ea3a9860"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-stop-theft/compile-failed-8e5f420500c9.json",
+    "bytes": 5749,
+    "sha256": "2476e499648f0c924e00748f499add6cbeb0bced76214a6102c53149ba67b905"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-stop-theft/compile-failed-8e5f420500c9.log",
+    "bytes": 7672,
+    "sha256": "f3b21844cc410e9be7f4b389259e4e5ed4cc39b2bb6a76dcffca0617a5c0be70"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-stop-theft/compile.log",
+    "bytes": 7672,
+    "sha256": "f3b21844cc410e9be7f4b389259e4e5ed4cc39b2bb6a76dcffca0617a5c0be70"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-stop-theft/harness.rs",
+    "bytes": 461138,
+    "sha256": "8e5f420500c9f0f8632380599add048268f4f50d193128cf26a129dd5bfe00ce"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/parallel-fault-linux-stop-theft/receipt.json",
+    "bytes": 5749,
+    "sha256": "2476e499648f0c924e00748f499add6cbeb0bced76214a6102c53149ba67b905"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-closed-gate-negative/compile.log",
+    "bytes": 9426,
+    "sha256": "1b5fbdb907b9a27fea596b7bcbe43d66921a6d5e6ce6662a545ca397d045d129"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-closed-gate-negative/counted_virtual_ranges.rs",
+    "bytes": 27158,
+    "sha256": "b7e91df2ada4bd165429b40a690469975541fdfa489692b7d3502c436253d84d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-closed-gate-negative/harness.rs",
+    "bytes": 472145,
+    "sha256": "a711332400959d0a1175368e1d64f906016d8b30d643e3e3dfaf9be431948b1c"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-closed-gate-negative/receipt.json",
+    "bytes": 5904,
+    "sha256": "f6090eae67312b6953e1ab7555b0dad8dd3c62ce1ab1ab493fcac269d84fbead"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-closed-gate-negative/run.log",
+    "bytes": 761,
+    "sha256": "83a1191b8ec4b113e6afc273a1c9c8b48b6a8702f3ce29b18c43ff6085b7dafb"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-cost/compile.log",
+    "bytes": 9122,
+    "sha256": "ffc97f60a4a19ed716ea394bbec9e6a2fa9b9bb64955bd9662d0584afe5ea20e"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-cost/cost-instrumentation.json",
+    "bytes": 443,
+    "sha256": "74e2337be5c26b0b60664c1146f12c83954858409ebad683efcae73138e90d76"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-cost/counted_virtual_ranges.rs",
+    "bytes": 27158,
+    "sha256": "b7e91df2ada4bd165429b40a690469975541fdfa489692b7d3502c436253d84d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-cost/harness.rs",
+    "bytes": 472371,
+    "sha256": "9de13b7ac49786d8481b95771029e990dadd8f636c6c1807d9f41e5d39bce926"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-cost/receipt.json",
+    "bytes": 5823,
+    "sha256": "382f73e158f6e01d5f3c8181869f41b2c071f37f66b393376d3ae305947a3e50"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-cost/run.log",
+    "bytes": 1092,
+    "sha256": "6e99676daac3c9fbc9d730024c723261e44c4e1c40dd9fdb41277603a54fe251"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-make-gate-negative/compile.log",
+    "bytes": 9388,
+    "sha256": "687c4b060400606fe68bf1773268de7738b6d0f2d911ff1f85dd5d5b19005346"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-make-gate-negative/counted_virtual_ranges.rs",
+    "bytes": 27158,
+    "sha256": "b7e91df2ada4bd165429b40a690469975541fdfa489692b7d3502c436253d84d"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-make-gate-negative/harness.rs",
+    "bytes": 472292,
+    "sha256": "be19772b7d55f41f15f43eb6457db1cf389fb914c38e40b95a6f953e0cc7fc4a"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-make-gate-negative/receipt.json",
+    "bytes": 5888,
+    "sha256": "e45d82f2a2455cbf5be3aed21c3dca96478ed5b1bb469c6518bbb09a279b03bf"
+  },
+  {
+    "path": "validation/application-view/compact-mapping/regression/pool-fault-make-gate-negative/run.log",
+    "bytes": 712,
+    "sha256": "1b3a0791515ff4db2e80f0739c972833957498dac821b2e707076a5b3b160113"
+  },
+  {
+    "path": "validation/application-view/cpu-decoder-roundtrip.log",
+    "bytes": 917,
+    "sha256": "59efb6cc39224491c40b9668e09a9740b7f5379fbcfdeba7a3af6b3cefc9f321"
+  },
+  {
+    "path": "validation/application-view/host-regression-fixed.log",
+    "bytes": 15429,
+    "sha256": "59ee0af3ed8c23e2a698272708330df8487c9ae1d129602f5df291c9802ebae3"
+  },
+  {
+    "path": "validation/application-view/host-regression.log",
+    "bytes": 21755,
+    "sha256": "7eee9c621671075e5c5c5546b19dfbf4111a6dd85a4bf2307267596eec0c773d"
+  },
+  {
+    "path": "validation/application-view/layout-probe/compile-fixed.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "validation/application-view/layout-probe/compile.log",
+    "bytes": 3444,
+    "sha256": "a8440a39b775023c37ecad08a07f55807448c31357ee4b0b75b72eaa4e1e9d4b"
+  },
+  {
+    "path": "validation/application-view/layout-probe/layout-aarch64.o",
+    "bytes": 6680,
+    "sha256": "ec3a0502e682c560f19cac29b30815761e5bce1bfe039ea2f7fed0c857e6cd74"
+  },
+  {
+    "path": "validation/application-view/layout-probe/layout.json",
+    "bytes": 2142,
+    "sha256": "96396d5330f4f7b48d1596f25391c2174cedd45c2d7f9d3c4984be09d09de5f9"
+  },
+  {
+    "path": "validation/application-view/layout-probe/layout.rs",
+    "bytes": 9765,
+    "sha256": "c7f570426d0a781967f573e7a596a86c8bf2e75c3d31099436c477e627f1b04a"
+  },
+  {
+    "path": "validation/application-view/layout-probe/source-binding.json",
+    "bytes": 384,
+    "sha256": "90e8f7a5f4f9d54a8065cc8037c9dca76492a2d8e05935c46f7037d6f6950100"
+  },
+  {
+    "path": "validation/application-view/mapping-use-sites.txt",
+    "bytes": 21348,
+    "sha256": "8299a3d7cdd1097f78dc0b1ecae74e19c05c0a7cd93ecd438e88d6cd2344ec6c"
+  },
+  {
+    "path": "validation/application-view/native-observation-host.log",
+    "bytes": 803,
+    "sha256": "422c4e61391192206cecc69e11b839f4e4560acc5b536f443daf6b3d39515a3b"
+  },
+  {
+    "path": "validation/application-view/retirement-publication-order.log",
+    "bytes": 9667,
+    "sha256": "94375f250696a0dea1c8a16d719b429635e46fcc06a0e49f680cb035ca380b35"
+  },
+  {
+    "path": "validation/application-view/scheduler-green.log",
+    "bytes": 4105,
+    "sha256": "ea3d4b7d63379ff4886888ea49004c8ea2caf3c9ebb8975310d8d10c5cfea9ad"
+  },
+  {
+    "path": "validation/application-view/scheduler-red.log",
+    "bytes": 2384,
+    "sha256": "fec74809e7d73fc051d569e9f78dff0ccc10e2e11a44d09876ba3b160c24a2fe"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/aarch64-build.log",
+    "bytes": 29190,
+    "sha256": "f0132d5ca0ae87b86a5acfebe7d4bff93bfc2ee7a85b83a8c2dce3fb19cb93f8"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/canonical-handle.log",
+    "bytes": 643,
+    "sha256": "a7e99d2d3110a4fcb26a45a00489917c8d2dba83d18b4fb8b456149bda9fd0e8"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/compile-only-kernel.elf",
+    "bytes": 3119808,
+    "sha256": "2c2f1f0af76b4f90fa4643483325b2b2183ff7baad696bf4039555fc2d0793e1"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed.log",
+    "bytes": 879,
+    "sha256": "7ba601c86121926ea12bbd2c8882ff21fea87262542a2ca362e25f439530699c"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/browser-image-vm/compile.log",
+    "bytes": 7832,
+    "sha256": "887299cf80b0e68784fe8e7e3d5c78fcdbe80a5373ef72c5bdbfc6fa80987686"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/browser-image-vm/harness.rs",
+    "bytes": 457568,
+    "sha256": "3758166d5456cd8e8a2566664354f4a659a9f39d35581e480ba7cd3b5852dfe3"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/browser-image-vm/receipt.json",
+    "bytes": 6010,
+    "sha256": "7bc8bfa7ad24273c3670c455bd79508897d75b2ae90f607178218d92d74b308b"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/browser-image-vm/run.log",
+    "bytes": 837,
+    "sha256": "a83b79be40b482ba0840a2db3e1f6a6311d5f2a3d005809516b58557a663af1b"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/browser-runtime-vm/compile.log",
+    "bytes": 7864,
+    "sha256": "848e9385e4154aa820e008bf6e12d369f4ba928a8c4d589274b57432ff7ef3c5"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/browser-runtime-vm/harness.rs",
+    "bytes": 457568,
+    "sha256": "3758166d5456cd8e8a2566664354f4a659a9f39d35581e480ba7cd3b5852dfe3"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/browser-runtime-vm/receipt.json",
+    "bytes": 5826,
+    "sha256": "c9580c87842c50991d9700df0e55812a55d8035d4b536b391e4dbb1879839315"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/browser-runtime-vm/run.log",
+    "bytes": 671,
+    "sha256": "d50ab5a10bd0f4f77e3c12ceaec843d8b1f1fe47dc7f1e2da27b9bf58bdd0083"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/mapping-storage-browser/compile.log",
+    "bytes": 7944,
+    "sha256": "879ee6f583f4dedecaa65cdc758bf2e12f43861bb835f8b2e333d81d1bebd297"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/mapping-storage-browser/harness.rs",
+    "bytes": 457568,
+    "sha256": "3758166d5456cd8e8a2566664354f4a659a9f39d35581e480ba7cd3b5852dfe3"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/mapping-storage-browser/receipt.json",
+    "bytes": 5846,
+    "sha256": "c3d36b029873a1a5ae4ee26836100e1c82bc20bd73876fd02d491e3acd73204b"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/mapping-storage-browser/run.log",
+    "bytes": 307,
+    "sha256": "9f17c48dba8e1a46b492907fdb066de1571bf6bf0c78cf2abf2e3c3d166dd232"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/mapping-storage-nonbrowser/compile.log",
+    "bytes": 8501,
+    "sha256": "e40763311a493b8f5ae7c5586d69efbd3061380bc9f48cc3932f3b88a37a3a1b"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/mapping-storage-nonbrowser/harness.rs",
+    "bytes": 435118,
+    "sha256": "4446115416ba684c6747e93f07b1a57cc556b8846bd0dde919650dbb83647ab4"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/mapping-storage-nonbrowser/receipt.json",
+    "bytes": 5572,
+    "sha256": "61f5328351a73b01b29dcce0aa755210207e9e4d4bbf3c822707c3f1006f9b68"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/mapping-storage-nonbrowser/run.log",
+    "bytes": 307,
+    "sha256": "e528a24e59bf796d30e26d917b9337334c49669bcf9a80a1df0537b0b790ceaa"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/sdk-runtime-storage-vm/compile.log",
+    "bytes": 7928,
+    "sha256": "781429fa503b2abee49fca8bd2d119f111822ada1ed17032386081b76ac961f4"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/sdk-runtime-storage-vm/harness.rs",
+    "bytes": 435118,
+    "sha256": "4446115416ba684c6747e93f07b1a57cc556b8846bd0dde919650dbb83647ab4"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/sdk-runtime-storage-vm/receipt.json",
+    "bytes": 6133,
+    "sha256": "ab0cd49be6c99d6ce5e8a7fd53912cc89ab8fa0d16ef0e30d4be3d33befcdc2f"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/sdk-runtime-storage-vm/run.log",
+    "bytes": 926,
+    "sha256": "e3b350516a285a4556ee6e4b806f46b044425843acf5a08d3ac5ab2a6ab2177d"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/segmented-runtime-vm/compile.log",
+    "bytes": 7896,
+    "sha256": "c76bffb815cf8ff39a5a5a0d22855fb8f1440fcf344f5ed87766a97bd23e5cb0"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/segmented-runtime-vm/harness.rs",
+    "bytes": 457568,
+    "sha256": "3758166d5456cd8e8a2566664354f4a659a9f39d35581e480ba7cd3b5852dfe3"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/segmented-runtime-vm/receipt.json",
+    "bytes": 5931,
+    "sha256": "b7113debf5c6327b3f20c7deaccd0583d967c371cb7204e9a0511513a48baae0"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green-fixed/segmented-runtime-vm/run.log",
+    "bytes": 671,
+    "sha256": "ffc5a70486a18a2d814c54df786eb28522a9ad567a3135936cfa1715b9d2eea9"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green.log",
+    "bytes": 8775,
+    "sha256": "b3da38b166fb3a4d6df84f3fb1fc414f8ae760ec02e1e6a77cf235acbc86b5ba"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/browser-image-vm/compile.log",
+    "bytes": 7736,
+    "sha256": "1b9b80f17b0612225304130bff1d1ddd2483120824591c411544364608c11d84"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/browser-image-vm/harness.rs",
+    "bytes": 457527,
+    "sha256": "e880016e4512d548f739321699542db7424388586670875760bb4f951d87690d"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/browser-image-vm/receipt.json",
+    "bytes": 5992,
+    "sha256": "99927e1cb6010a7d1d36af832213293d96551d9fedd59e76a89c233270f85f7d"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/browser-image-vm/run.log",
+    "bytes": 837,
+    "sha256": "4f2640391ee3304418d8ba661e7098fb57968f7464483a0d23162bf1b2ec92d8"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/browser-runtime-vm/compile.log",
+    "bytes": 7768,
+    "sha256": "39cbcaa3ae5d87fffd7aba073d60223b83332e73a167e61886bb0d3ae3230d76"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/browser-runtime-vm/harness.rs",
+    "bytes": 457527,
+    "sha256": "e880016e4512d548f739321699542db7424388586670875760bb4f951d87690d"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/browser-runtime-vm/receipt.json",
+    "bytes": 5808,
+    "sha256": "e4a530d68dfd4095de9601acefaa3416e5f01dcb0ecc1fa1cbda2d18a1780483"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/browser-runtime-vm/run.log",
+    "bytes": 671,
+    "sha256": "b37bfcaf7a8a06c927bcd59b492518a070a352f4f69edb04e5398195f4032f25"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/mapping-storage-browser/compile.log",
+    "bytes": 7848,
+    "sha256": "093f5742534e82b36a4705cf858cf7c1fdd19ea6c9206d1116f0f22841b2540b"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/mapping-storage-browser/harness.rs",
+    "bytes": 457527,
+    "sha256": "e880016e4512d548f739321699542db7424388586670875760bb4f951d87690d"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/mapping-storage-browser/receipt.json",
+    "bytes": 5828,
+    "sha256": "f37f9b04e4062f80d34db77a41b283bb36643b1d5e2a181fdee4339914a9d046"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/mapping-storage-browser/run.log",
+    "bytes": 307,
+    "sha256": "9f17c48dba8e1a46b492907fdb066de1571bf6bf0c78cf2abf2e3c3d166dd232"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/mapping-storage-nonbrowser/compile.log",
+    "bytes": 8399,
+    "sha256": "513637c73bbe88aada589607d8a40e7a44b966eb98b4225bad7854b9df63029b"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/mapping-storage-nonbrowser/harness.rs",
+    "bytes": 435077,
+    "sha256": "7749100ad3691404e90a41c3e9293b109ca9c5e1d8d1b6278b6c9f9837b0c0e8"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/mapping-storage-nonbrowser/receipt.json",
+    "bytes": 5554,
+    "sha256": "9f6d181964a2b8a13e2e3d31b8d956663eac43a494da59ecc23b7118845322a6"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/mapping-storage-nonbrowser/run.log",
+    "bytes": 307,
+    "sha256": "e528a24e59bf796d30e26d917b9337334c49669bcf9a80a1df0537b0b790ceaa"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/sdk-runtime-storage-vm/compile-failed-7749100ad369.json",
+    "bytes": 5565,
+    "sha256": "24c1d506318a1c1865888a2132449881637adb03c16179dd8604cbab5b3f9f5f"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/sdk-runtime-storage-vm/compile-failed-7749100ad369.log",
+    "bytes": 7046,
+    "sha256": "4999a8ce76a694c15217d682d342dc4794f9705bc2d234d8cfbb4ea9a8e8f83f"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/sdk-runtime-storage-vm/compile.log",
+    "bytes": 7046,
+    "sha256": "4999a8ce76a694c15217d682d342dc4794f9705bc2d234d8cfbb4ea9a8e8f83f"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/sdk-runtime-storage-vm/harness.rs",
+    "bytes": 435077,
+    "sha256": "7749100ad3691404e90a41c3e9293b109ca9c5e1d8d1b6278b6c9f9837b0c0e8"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/sdk-runtime-storage-vm/receipt.json",
+    "bytes": 5565,
+    "sha256": "24c1d506318a1c1865888a2132449881637adb03c16179dd8604cbab5b3f9f5f"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/segmented-runtime-vm/compile.log",
+    "bytes": 7800,
+    "sha256": "74957c1c305967e4df75eeb1e8bb56974a55f41f4c3d6dd5d1b2ff185c0ad349"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/segmented-runtime-vm/harness.rs",
+    "bytes": 457527,
+    "sha256": "e880016e4512d548f739321699542db7424388586670875760bb4f951d87690d"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/segmented-runtime-vm/receipt.json",
+    "bytes": 5913,
+    "sha256": "5cd6e6298ce603d43ad70155198695fd5477d0e6d5b79d6045418d37146a4037"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/green/segmented-runtime-vm/run.log",
+    "bytes": 671,
+    "sha256": "0cdea54d3a1328c789172b756aedd113c7ab8d40750b5c673110b702c39c3eba"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/linked-metadata.json",
+    "bytes": 2196,
+    "sha256": "ddce80fc94c705158f067434324c10bc684cfd90216d999dcab4034c79919052"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/red.log",
+    "bytes": 2899,
+    "sha256": "9dbc37dfb341781733e8fd28d0128e3de645eca6dad6924bb8517d5a068a3c48"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/red/sdk-runtime-storage-vm/compile.log",
+    "bytes": 8031,
+    "sha256": "f206c35f3ccb9dfb314b1170de9d751cf2c85a02e315fe20d0e7ab1d4a99976f"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/red/sdk-runtime-storage-vm/harness.rs",
+    "bytes": 434877,
+    "sha256": "7916767981dbd102e5d1d1c2a9fa71a7f262a8006ce3d8b6422e3b8ed1485a95"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/red/sdk-runtime-storage-vm/receipt.json",
+    "bytes": 6111,
+    "sha256": "38a0e8b52b82f1a12dfefc8cc9edb3db0f6d137d82057cdfe473e026a3877900"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/red/sdk-runtime-storage-vm/run.log",
+    "bytes": 1966,
+    "sha256": "a082823ae47ce05829f555f7a815a7eb85ca61c0c1403f0cd3b6594c4cb90887"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/source-freeze.json",
+    "bytes": 803,
+    "sha256": "6fb693e06aa03dce8225b9fa8acb18fdeea67ef9ecef4e3a8e0b297f06a3bb1d"
+  },
+  {
+    "path": "validation/application-view/sdk-runtime-storage/validation-summary.json",
+    "bytes": 38905,
+    "sha256": "27c52ab39f61023b4d473382d7b54a0a1a53bbba4eea4cb569242c51a05908e2"
+  },
+  {
+    "path": "validation/application-view/source-freeze.json",
+    "bytes": 4305,
+    "sha256": "33878527e1b97610cfa06fb74c4766a47d29f3f95920e4841945e8e8f1186443"
+  },
+  {
+    "path": "validation/application-view/validation-summary.json",
+    "bytes": 302173,
+    "sha256": "a6936090f74bb37406bd52a55d7eb72649ff8b101a8ec414d0ed4ce3e4ea935f"
+  },
+  {
+    "path": "validation/assembled-evidence/driver-source-rebinding.json",
+    "bytes": 2506,
+    "sha256": "590847b486e5a02f431053478c07a01112dbfe32ba1358dc4978bdd8efd1abae"
+  },
+  {
+    "path": "validation/assembled-evidence/followup-signed-layouts-partial.json",
+    "bytes": 640,
+    "sha256": "a27f235e13e397c3ad44b59d37c2c1a1f32144043076b21c515e9f1264b70393"
+  },
+  {
+    "path": "validation/assembled-evidence/publish-code-tree.json",
+    "bytes": 3196511,
+    "sha256": "7d5f5fc091cc621fd3a5081d631f426ba9f3a5b4f1712d9d097d2210ad28a917"
+  },
+  {
+    "path": "validation/assembled-evidence/publish-followup-tree.json",
+    "bytes": 1429960,
+    "sha256": "a570ad8d2045c48d283877690428709688f60b672f2f451a6d53c522d441491a"
+  },
+  {
+    "path": "validation/assembled-evidence/signed-layouts.json",
+    "bytes": 2442,
+    "sha256": "3698f7d7c8a9165b3b97fa6b7d4b6deaac07beac19a51b3e543539680e38e41d"
+  },
+  {
+    "path": "validation/cache-cleanup.json",
+    "bytes": 1023,
+    "sha256": "5974d83ca1bf55bab348409ca741eec8ecee60180d52c32f98bf58d3a0382d10"
+  },
+  {
+    "path": "validation/dynamic-ci-channel-red.log",
+    "bytes": 1659,
+    "sha256": "01464bce03438d63a5244a4855020f58cf779d069d67348bb27c0c83de579bb9"
+  },
+  {
+    "path": "validation/dynamic-ci-final-host.log",
+    "bytes": 2514,
+    "sha256": "fba8dc51ca71d82c59a2b7e73c62c02d3bf66494ccb52baffe57365eca111889"
+  },
+  {
+    "path": "validation/dynamic-ci-isolation-fixed.log",
+    "bytes": 2321,
+    "sha256": "2f78b3826808afc5e8c9debe6ee94a1a9cc3fe30dd5b0cfb14f160c8178040aa"
+  },
+  {
+    "path": "validation/dynamic-combined-host.log",
+    "bytes": 5667,
+    "sha256": "c3932abce78dbda4ba62dafa9f4203d7360930d7f647c350534d3ab319b43903"
+  },
+  {
+    "path": "validation/dynamic-epoll-final-driver.log",
+    "bytes": 30575,
+    "sha256": "1e11be52f65d542868bd2cab938af86bf48fabafdf8ad237c5b391297f433f51"
+  },
+  {
+    "path": "validation/dynamic-epoll-metered-final-driver.log",
+    "bytes": 32720,
+    "sha256": "4bd619253c4921603490d6a5af65fa63ad1a1070f6f1d5d251f9cffd1f8f2b4e"
+  },
+  {
+    "path": "validation/dynamic-epoll-prepare.jsonl",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "validation/dynamic-epoll-prepare.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "validation/dynamic-file/IMPLEMENTATION.md",
+    "bytes": 8428,
+    "sha256": "023c7230399392e1049bbdd15306f88fc425647bb71d83f25e2ecd25d9c945c3"
+  },
+  {
+    "path": "validation/dynamic-file/METERED-BEGIN.md",
+    "bytes": 7378,
+    "sha256": "0f7809b89427fa7bf7543143e75ad16c8f67c58f2a4ec19a28679b5e7dae0391"
+  },
+  {
+    "path": "validation/dynamic-file/arm-build-actor.log",
+    "bytes": 28437,
+    "sha256": "44fa3414a214fc7811e1e63f77e11cbf3456a26ccc3a45023b7fc365cde4f107"
+  },
+  {
+    "path": "validation/dynamic-file/arm-build-compact.log",
+    "bytes": 28633,
+    "sha256": "9cfcc11a341ec3635eaec0b42225d4fa624971aca448755c6cfaea3772e8c0a8"
+  },
+  {
+    "path": "validation/dynamic-file/arm-build.log",
+    "bytes": 30354,
+    "sha256": "70a5d5d250304e642980c8a8f404ab0c56291b6a6d4ecf6b49a6fb89c568a533"
+  },
+  {
+    "path": "validation/dynamic-file/arm-check.log",
+    "bytes": 28475,
+    "sha256": "09d5fe07f553334ee13a689a49457b0cca79530f59ce67817a4ed9d3c4f6ec1c"
+  },
+  {
+    "path": "validation/dynamic-file/baseline_dup_red.log",
+    "bytes": 696,
+    "sha256": "6781796e1621af540fc3b7ea2155c7d1afe3ff3ffbc4d9ffcc7cfb488c039a71"
+  },
+  {
+    "path": "validation/dynamic-file/baseline_dup_red.rs",
+    "bytes": 1349,
+    "sha256": "f4c24721ef4acaface9fa894bfdea680d738e7dec41860d1dce2f954e6aab939"
+  },
+  {
+    "path": "validation/dynamic-file/caller-continuation.log",
+    "bytes": 2098,
+    "sha256": "94d8477128c6b5d0807280585bdb9ed9e957f3902add904f01c0b80ff1fec6e7"
+  },
+  {
+    "path": "validation/dynamic-file/catalog/business-package.elf",
+    "bytes": 7152,
+    "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+  },
+  {
+    "path": "validation/dynamic-file/catalog/file-owner.elf",
+    "bytes": 69808,
+    "sha256": "5cc998caac36d1be24128d92d7836b26435e7faf8d3d413294c7560febad0a5d"
+  },
+  {
+    "path": "validation/dynamic-file/catalog/key-generation.txt",
+    "bytes": 2,
+    "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+  },
+  {
+    "path": "validation/dynamic-file/catalog/linux-process.elf",
+    "bytes": 6240,
+    "sha256": "49e7893b13f0cffa37cd590ec97b4860947903782172e100dd0d91916d5dc4f0"
+  },
+  {
+    "path": "validation/dynamic-file/compact-handle-green.log",
+    "bytes": 33942,
+    "sha256": "a272b99ce0b42654b1b3c4ed51614177e8f192b0735130cdccd1a0df2473e73f"
+  },
+  {
+    "path": "validation/dynamic-file/compact-handle-red.log",
+    "bytes": 1034,
+    "sha256": "e1ab4ef507001bb67145785f5128e654e730628d129682172081b32d8b234a9a"
+  },
+  {
+    "path": "validation/dynamic-file/exit-adapter.log",
+    "bytes": 2146,
+    "sha256": "9dd949721094a76176c083ec8160351f777f9d1e9648887606e57ae4a3440930"
+  },
+  {
+    "path": "validation/dynamic-file/final-dynamic-host-suite.log",
+    "bytes": 16840,
+    "sha256": "bf41a7d6169080430ef6c519b33b7db1ddc235d14227eedfec27353f6ec2af0b"
+  },
+  {
+    "path": "validation/dynamic-file/linked-metadata-after-handles.json",
+    "bytes": 311,
+    "sha256": "180d3ab8a06f88e9cd3b49f17c6237975d8c61a42b2b81ef9607aa1febb27288"
+  },
+  {
+    "path": "validation/dynamic-file/linked-metadata-after-watch-cap.json",
+    "bytes": 312,
+    "sha256": "9094d5764e8d4df57a34808b6231b0b3cb14acaf9076d4310285131083f97f78"
+  },
+  {
+    "path": "validation/dynamic-file/linked-metadata-initial.json",
+    "bytes": 249,
+    "sha256": "d89556b2729a72a42525224498b3afd5b62a17ee42f3e143d12337dc9a1ec12a"
+  },
+  {
+    "path": "validation/dynamic-file/mapping-storage-review.md",
+    "bytes": 6155,
+    "sha256": "627fa0cbee398cc2d36f0e3e3e7d0cca52094d729b98e8a704312d198277b987"
+  },
+  {
+    "path": "validation/dynamic-file/metered-begin-driver-regression.log",
+    "bytes": 19304,
+    "sha256": "fdd6840f4b58dca58f08bf2fbbea12368678e600329319002ef48841b4498481"
+  },
+  {
+    "path": "validation/dynamic-file/metered-begin-format.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "validation/dynamic-file/metered-begin-green-expanded.log",
+    "bytes": 1420,
+    "sha256": "0e76bfc0a169f129fd19645e2b0871f68c24748246574a2231f6256e42f01d91"
+  },
+  {
+    "path": "validation/dynamic-file/metered-begin-green-initial.log",
+    "bytes": 929,
+    "sha256": "73c2a1ac530782a59380feefe12144fdd1215a7e4e5d66d3a31bbf256b63e312"
+  },
+  {
+    "path": "validation/dynamic-file/metered-begin-legacy-capture.json",
+    "bytes": 2577,
+    "sha256": "6f6a483f78081f5daf8435e81bd26330c3efee41efd70973f8483fdafea1cdbb"
+  },
+  {
+    "path": "validation/dynamic-file/metered-begin-observation-red.log",
+    "bytes": 8246,
+    "sha256": "be7a0dfb1634d343422d3c43ff0682d4f350104ad168fe7222294d49344fa912"
+  },
+  {
+    "path": "validation/dynamic-file/metered-begin-red.log",
+    "bytes": 2986,
+    "sha256": "5412aa1418ef8922992773b6df6f70a35d4089dcfdffbadfa63892c9c5c0a7ce"
+  },
+  {
+    "path": "validation/dynamic-file/metered-begin-scratch-host-initial.log",
+    "bytes": 6964,
+    "sha256": "152441c75cf7a00b2cd07ac5a60b4a3c21b15a391c13595d4874cf9c709274e6"
+  },
+  {
+    "path": "validation/dynamic-file/metered-begin-source-freeze.json",
+    "bytes": 3301,
+    "sha256": "f0d36093dd55b9265d63a17600a8edc3e84a27657f5de9787179fddeffb537ae"
+  },
+  {
+    "path": "validation/dynamic-file/metered-begin-test-compile-error.log",
+    "bytes": 698,
+    "sha256": "b9fa83ca9bc7341628159690eb40adb9915a63213bb8d0fdb98511e3b691d996"
+  },
+  {
+    "path": "validation/dynamic-file/output-adapter.log",
+    "bytes": 877,
+    "sha256": "67c4c324d515967f3fd86c6726e19559279bb69b6d5d4e7c7b97b7208bf7a3e5"
+  },
+  {
+    "path": "validation/dynamic-file/posix-check.log",
+    "bytes": 157,
+    "sha256": "9b62678cd1bfdcdf69e9c8b9da52ff300468218319af9ef8ca1cba664d280cd5"
+  },
+  {
+    "path": "validation/dynamic-file/posix-cosmic-identity.log",
+    "bytes": 1756,
+    "sha256": "a4328096b09fad358174db1f7086ceabafe312310d0ff94acf01c73173fb705a"
+  },
+  {
+    "path": "validation/dynamic-file/posix-default-regression.log",
+    "bytes": 32351,
+    "sha256": "3dba33ad43642df3556a708445ba67c9a21c41c2601e8cc6b3971b9c755498bb"
+  },
+  {
+    "path": "validation/dynamic-file/posix-dynamic-128.log",
+    "bytes": 33337,
+    "sha256": "fe1d7e284809c25f9d9fb4b1f9c1d8f0c0515bef0392c82c29ba872a865a676f"
+  },
+  {
+    "path": "validation/dynamic-file/posix-dynamic-unit.log",
+    "bytes": 33247,
+    "sha256": "3772be737f4079bd53980aaf3069cdb12c4ac79c499c9234cb178b838ee72491"
+  },
+  {
+    "path": "validation/dynamic-file/read-submit-regression.log",
+    "bytes": 2097,
+    "sha256": "e20514226f69dd20bbb229ed07fd5cdf9aaf2c354c6dc17450f3aec4766b3869"
+  },
+  {
+    "path": "validation/dynamic-file/runtime-file-128-tests.log",
+    "bytes": 1242,
+    "sha256": "484694cb6edb9d0f3369bdbda09418cd4d55e8e53a67ebb603f48e076096c0da"
+  },
+  {
+    "path": "validation/dynamic-file/runtime-file-tests.log",
+    "bytes": 2127,
+    "sha256": "b494f4c6c09fcb5700e6354a2086d2217ef6c240e49560f76a6a8c0346a7fcf6"
+  },
+  {
+    "path": "validation/dynamic-file/source-freeze.json",
+    "bytes": 3152,
+    "sha256": "15db52d44cda7a9e2b8ac00c1b9aa763d56fe68e8eebaa252b85b33532b8d2f1"
+  },
+  {
+    "path": "validation/dynamic-file/wake-adapter.log",
+    "bytes": 2014,
+    "sha256": "7525a20edfe00027158427295a9dbc86f7679593842236d7de85bfbccbe85d1d"
+  },
+  {
+    "path": "validation/dynamic-fixture-final.log",
+    "bytes": 6556,
+    "sha256": "eacdf5a8899c6053d0c7fe8a8ebc0dcef199f59a8a17118f0a2092f349c819bd"
+  },
+  {
+    "path": "validation/dynamic-fixture-host.log",
+    "bytes": 6337,
+    "sha256": "bc2f4a01680f08869ce720756862b15b06c0d4cfc8dc286ad8a9b2c21aa66bb8"
+  },
+  {
+    "path": "validation/followup-bindings-fixtures.log",
+    "bytes": 45869,
+    "sha256": "6cd9f38cfd6c931feb517feda6dcb5c4b3fb6f03464e99349f1a4b4e20850d37"
+  },
+  {
+    "path": "validation/format-check-before.log",
+    "bytes": 28005,
+    "sha256": "0a6abb393059b65dd6147cdcbc5262f3f1e9ef2426a2497076f05a9893a4f9b1"
+  },
+  {
+    "path": "validation/format-check-final.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "validation/format-check.log",
+    "bytes": 438,
+    "sha256": "13ff595fb3212573e5643c5b657c830781ce03e6a56fe4c4c19e71907589a064"
+  },
+  {
+    "path": "validation/format-followup.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "validation/format-integrated.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "validation/foundation-bindings.log",
+    "bytes": 28816,
+    "sha256": "076565e53446fda76f717e143598bb73f1adb17ad50564175f5dc55ca94391b9"
+  },
+  {
+    "path": "validation/integrated-bindings-fixtures.log",
+    "bytes": 14782,
+    "sha256": "9765675d53b15015c32b8722167c02939a3551126d06a83345d86cc31373b04a"
+  },
+  {
+    "path": "validation/runtime-epoll-final-driver.log",
+    "bytes": 16900,
+    "sha256": "907279b50db65cd91a11db18bcfb30db8852ffe5d73b311319afe0d531541fb9"
+  },
+  {
+    "path": "validation/runtime-epoll-metered-final-driver.log",
+    "bytes": 16980,
+    "sha256": "11f9c78195131222fdc6b542f2fc16d8579f6343a897e49af98532ae6cda084d"
+  },
+  {
+    "path": "validation/sdk-native-final-driver.log",
+    "bytes": 33100,
+    "sha256": "7dd11c79c9f9754349bb483320ef0c375d4ad90119a906295b3e70e27cbbd077"
+  },
+  {
+    "path": "validation/sdk-native-metered-final-driver.log",
+    "bytes": 33265,
+    "sha256": "f4cda2196ca862eca7b24944cb1e2200badc36a7646308884e6e3023aaf5a7a7"
+  },
+  {
+    "path": "validation/source-rebinding-followup.json",
+    "bytes": 411,
+    "sha256": "a76f62301c9b137e2cd3c43e0cdca0ad46e18b0944bedb3847626b1bf9e6a5db"
+  },
+  {
+    "path": "validation/source-rebinding.json",
+    "bytes": 679,
+    "sha256": "67b8bd9e1217c5b61ff832e3a1c6ba643b239a5da3ffbac2dd742c80a714b467"
+  },
+  {
+    "path": "validation/vm-metadata/core-identity.log",
+    "bytes": 1508,
+    "sha256": "b67157889ba8cc72058ef6617b2da873e68558b5b20673263b23adfedf79a7e4"
+  },
+  {
+    "path": "validation/vm-metadata/green-fixed/browser-runtime-vm/compile.log",
+    "bytes": 7464,
+    "sha256": "3c94f5700a33efd34154334bf36862da00c10eea02953033c632ed21e5417a26"
+  },
+  {
+    "path": "validation/vm-metadata/green-fixed/browser-runtime-vm/harness.rs",
+    "bytes": 451644,
+    "sha256": "71969a740cfa82bca66359d71b1561b8573cb10743f059933ecbde628d62b27b"
+  },
+  {
+    "path": "validation/vm-metadata/green-fixed/browser-runtime-vm/receipt.json",
+    "bytes": 5598,
+    "sha256": "bc84eb4d02c516010edd3228a1653b6a33f3c8eae208a70370d31b6a296b7a4d"
+  },
+  {
+    "path": "validation/vm-metadata/green-fixed/browser-runtime-vm/run.log",
+    "bytes": 671,
+    "sha256": "a33518dfbe2c7f184b9677c9d52fc208ea31e99af6794acb4272d1a5fd24edda"
+  },
+  {
+    "path": "validation/vm-metadata/green.log",
+    "bytes": 7298,
+    "sha256": "da2505490980f834c351247f7050be4821afa8bb49104477aeafab048a9509bc"
+  },
+  {
+    "path": "validation/vm-metadata/green/browser-image-vm/compile.log",
+    "bytes": 7336,
+    "sha256": "491436993eccd70dcbe1e36888107f180629ea695412e95846fc4d61d255362f"
+  },
+  {
+    "path": "validation/vm-metadata/green/browser-image-vm/harness.rs",
+    "bytes": 451603,
+    "sha256": "548b97bb3d85340662db88cf35b06aa1685868aa823ef5fc92f79cf8891e463a"
+  },
+  {
+    "path": "validation/vm-metadata/green/browser-image-vm/receipt.json",
+    "bytes": 5764,
+    "sha256": "669e1f6348518de1c8084a67d9730a9a9a2a038a19a455717a44868dca6c079b"
+  },
+  {
+    "path": "validation/vm-metadata/green/browser-image-vm/run.log",
+    "bytes": 837,
+    "sha256": "16021761e93c70d3533e949c1b4ff6c8612be683573a7b16ae156d8a4a289562"
+  },
+  {
+    "path": "validation/vm-metadata/green/browser-runtime-vm/compile-failed-548b97bb3d85.json",
+    "bytes": 5445,
+    "sha256": "862dde4ec34a23897ccc3c779a70b173ce1cfb58d2f43a15d1dacde2ac1f160e"
+  },
+  {
+    "path": "validation/vm-metadata/green/browser-runtime-vm/compile-failed-548b97bb3d85.log",
+    "bytes": 5468,
+    "sha256": "c10727b6e3a4ab235a36063921a50a5f64c4625491c3015519d527e1abf98749"
+  },
+  {
+    "path": "validation/vm-metadata/green/browser-runtime-vm/compile.log",
+    "bytes": 5468,
+    "sha256": "c10727b6e3a4ab235a36063921a50a5f64c4625491c3015519d527e1abf98749"
+  },
+  {
+    "path": "validation/vm-metadata/green/browser-runtime-vm/harness.rs",
+    "bytes": 451603,
+    "sha256": "548b97bb3d85340662db88cf35b06aa1685868aa823ef5fc92f79cf8891e463a"
+  },
+  {
+    "path": "validation/vm-metadata/green/browser-runtime-vm/receipt.json",
+    "bytes": 5445,
+    "sha256": "862dde4ec34a23897ccc3c779a70b173ce1cfb58d2f43a15d1dacde2ac1f160e"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-closed-gate-negative/compile.log",
+    "bytes": 8701,
+    "sha256": "c3efbc9d4e40e79ecb927ecee6b0cd60f3c051126cf5ca91228a5bb84f8e4250"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-closed-gate-negative/counted_virtual_ranges.rs",
+    "bytes": 27158,
+    "sha256": "b7e91df2ada4bd165429b40a690469975541fdfa489692b7d3502c436253d84d"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-closed-gate-negative/harness.rs",
+    "bytes": 468044,
+    "sha256": "7120a230632b61455147341b5d8024ae57196443fd46c9e90093f6bcc1e04612"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-closed-gate-negative/receipt.json",
+    "bytes": 5673,
+    "sha256": "968dc6b674b8900a7f5accf2764649404bde9298f8896cf732a66a7beb59fea4"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-closed-gate-negative/run.log",
+    "bytes": 732,
+    "sha256": "edaf9d338c282af50562a7a1469024a80003d69734f14f3750a60217e949c680"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-cost/compile.log",
+    "bytes": 8397,
+    "sha256": "5c55bce01d09cb85e49854ca9ee9a18d137ff0c74b4adde998e6445bb0a9ee3c"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-cost/cost-instrumentation.json",
+    "bytes": 443,
+    "sha256": "f74d2bcd82680891ad1409607f40c7182b509eeed781f1088fed7ae893c62924"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-cost/counted_virtual_ranges.rs",
+    "bytes": 27158,
+    "sha256": "b7e91df2ada4bd165429b40a690469975541fdfa489692b7d3502c436253d84d"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-cost/harness.rs",
+    "bytes": 468270,
+    "sha256": "24d77129418aceec612f755474e7be72ba529fee7b8572425e6c95116560d623"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-cost/receipt.json",
+    "bytes": 5592,
+    "sha256": "2548a105a5c3839b1c8bbac96dba7724204f56258231f5f50575f2641c26a369"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-cost/run.log",
+    "bytes": 1092,
+    "sha256": "fe669b92fb8038776a3a1d2491937b9fb0c960cc9726136a038fda4f28c1521a"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-make-gate-negative/compile.log",
+    "bytes": 8663,
+    "sha256": "75ceb8faeedf42daa26ce84997826e237c0d8cecca5369791d45e0ddc95b265d"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-make-gate-negative/counted_virtual_ranges.rs",
+    "bytes": 27158,
+    "sha256": "b7e91df2ada4bd165429b40a690469975541fdfa489692b7d3502c436253d84d"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-make-gate-negative/harness.rs",
+    "bytes": 468191,
+    "sha256": "62bc3c3d82d23dc372d80cc3ab6117bb7cab06c99374ac919614e50e2eedf53a"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-make-gate-negative/receipt.json",
+    "bytes": 5657,
+    "sha256": "95419f8da81cb9e2eb734617cc7cd5af3967b967ec3b6bc10c46d01e632296cb"
+  },
+  {
+    "path": "validation/vm-metadata/green/pool-fault-make-gate-negative/run.log",
+    "bytes": 685,
+    "sha256": "6d34ea1c810c6a1bb68d07e029ee512c1b628280a352fac276cbb25501a97027"
+  },
+  {
+    "path": "validation/vm-metadata/green/segmented-runtime-vm/compile.log",
+    "bytes": 7400,
+    "sha256": "6165a2468dd695b11c318f87d8dae3ca4a4c654d2565f74d0ba569936409323f"
+  },
+  {
+    "path": "validation/vm-metadata/green/segmented-runtime-vm/harness.rs",
+    "bytes": 451603,
+    "sha256": "548b97bb3d85340662db88cf35b06aa1685868aa823ef5fc92f79cf8891e463a"
+  },
+  {
+    "path": "validation/vm-metadata/green/segmented-runtime-vm/receipt.json",
+    "bytes": 5685,
+    "sha256": "d936709084bf46396a68aed08f654002d3912e2a6c7a175f5796014e943c1e1d"
+  },
+  {
+    "path": "validation/vm-metadata/green/segmented-runtime-vm/run.log",
+    "bytes": 671,
+    "sha256": "5351116be160e05ae23d45c0510fc486be906b4bf655ec9e437cbd3a191fa7f9"
+  },
+  {
+    "path": "validation/vm-metadata/red.log",
+    "bytes": 1988,
+    "sha256": "a9aa51326c67141634a8e260d050370d834d0389512402a4e4de86a0de477e6d"
+  },
+  {
+    "path": "validation/vm-metadata/red/browser-runtime-vm/compile.log",
+    "bytes": 7336,
+    "sha256": "782c4f2c43df1c84c1dda0996a74574b2359e27cbcca6b949c6cb1d4106865c4"
+  },
+  {
+    "path": "validation/vm-metadata/red/browser-runtime-vm/harness.rs",
+    "bytes": 451533,
+    "sha256": "64921996e71740d49ad2d9adf5949930ed999e282d0e7a4b10ab6e752db1fde7"
+  },
+  {
+    "path": "validation/vm-metadata/red/browser-runtime-vm/receipt.json",
+    "bytes": 5576,
+    "sha256": "9f4118350c71871987c4398ce8cd343a5beeda0265f708ef73fdef402f73e40d"
+  },
+  {
+    "path": "validation/vm-metadata/red/browser-runtime-vm/run.log",
+    "bytes": 1215,
+    "sha256": "e775e97c3f3c56c2bff1e9ca1c664dd17361cc9e7946ec7dcc00403dcfde0708"
+  },
+  {
+    "path": "validation/wait-adapter/application-capture-evidence.json",
+    "bytes": 2825,
+    "sha256": "393316cbb7338e70ef6c4389291527eb04ec90a603c9b9b5d84687df81fa01be"
+  },
+  {
+    "path": "validation/wait-adapter/application-capture-green.log",
+    "bytes": 208,
+    "sha256": "a3e3a7d7b59a716b9fb6dff2455fc4a0431e32eb44fcc5b33c67b48895d31007"
+  },
+  {
+    "path": "validation/wait-adapter/application-capture-red.log",
+    "bytes": 27766,
+    "sha256": "8274aa0b844f54992f2454dd25f172a2927bf3acb8c517bb2e122886a48c501d"
+  },
+  {
+    "path": "validation/wait-adapter/dynamic-epoll-review.md",
+    "bytes": 7995,
+    "sha256": "9989432feb1c31397abab8149b4429fa6c9fe1552bb78b991e688d1ecdcc3ce1"
+  },
+  {
+    "path": "validation/wait-adapter/evidence.json",
+    "bytes": 3971,
+    "sha256": "a5a8c61ef62cb6465794d0272833ff3354c22a4bd713118fdf2e77663ad1a616"
+  },
+  {
+    "path": "validation/wait-adapter/final-source-first-failures.json",
+    "bytes": 86990,
+    "sha256": "ec3ff77e73c0f1712d5d38ebc63228099e33635569cfb425b3f9889874fd0d38"
+  },
+  {
+    "path": "validation/wait-adapter/final-source-first-failures.md",
+    "bytes": 11372,
+    "sha256": "b62b380a374e9cac9c9be55690f485d25f05827cfa00318d7942d9538a846f6e"
+  },
+  {
+    "path": "validation/wait-adapter/green/compile.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "validation/wait-adapter/green/result.log",
+    "bytes": 860,
+    "sha256": "5328eec1399f1ff620349ecadb66d4c51d9eca92451d74fed8143af15f306f8f"
+  },
+  {
+    "path": "validation/wait-adapter/green/wait-mask.rs",
+    "bytes": 42713,
+    "sha256": "26c7395ad303c4a7d7d2fb3b8ad5d85d2a9050c4533881098c6dee8e9d04d244"
+  },
+  {
+    "path": "validation/wait-adapter/host-final.log",
+    "bytes": 1384,
+    "sha256": "a511b4155b9ea5838e40f6c8f91f12b43e8cb1f146554dc50b40e60c1e75b53a"
+  },
+  {
+    "path": "validation/wait-adapter/host-focused.log",
+    "bytes": 886,
+    "sha256": "66d8b0b3598177c9c5bcb871fc52976df5517d027aab955b4724db5d5cada701"
+  },
+  {
+    "path": "validation/wait-adapter/host-regression.log",
+    "bytes": 6962,
+    "sha256": "e1e6fef7d8168101c3292c9b3a59dd9c1c8a342902425767d7407dcaf689bc00"
+  },
+  {
+    "path": "validation/wait-adapter/independent-file-review-tests.log",
+    "bytes": 1689,
+    "sha256": "f50c21db8442fa3b3b7bca6603306d807596cdb12eefc0705301754c1acd64a5"
+  },
+  {
+    "path": "validation/wait-adapter/independent-file-review.json",
+    "bytes": 4875,
+    "sha256": "d3bcff7ad8cbe80e9dcddb00ef4118026e610706de4e2de0ab09f194fc5843a7"
+  },
+  {
+    "path": "validation/wait-adapter/metered-begin-review-evidence.json",
+    "bytes": 5591,
+    "sha256": "57115af9fec8f4541d68580995deacfe7e6ec23cf21bb513d8c8935efd9f268b"
+  },
+  {
+    "path": "validation/wait-adapter/metered-begin-review.md",
+    "bytes": 9475,
+    "sha256": "614b19f2ac1c648faf14535c26f3acdff9d507d8948dba564db8186e295c8b85"
+  },
+  {
+    "path": "validation/wait-adapter/posix.log",
+    "bytes": 4365,
+    "sha256": "e3702dc56022b3ab366f3bea83e6d06cbf7fc5d7def785b3db1f7a83ecaf33f3"
+  },
+  {
+    "path": "validation/wait-adapter/red/compile.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "validation/wait-adapter/red/result.log",
+    "bytes": 2492,
+    "sha256": "23b9c9c42d0ca795792ca9c93929b7486d1695799fa1b09ef111ba1973d8bb20"
+  },
+  {
+    "path": "validation/wait-adapter/red/wait-mask.rs",
+    "bytes": 29909,
+    "sha256": "186fa2f3b3e131ec02a9b94ccd39232e4917d92ce1a35f9e96cc815b267015e2"
+  },
+  {
+    "path": "validation/wait-adapter/remaining-r1-map-review.md",
+    "bytes": 9728,
+    "sha256": "2698a4b07085140e9c77621a66dc5dcef7d0bb223cc85f50049ef5f98ddc08b0"
+  },
+  {
+    "path": "validation/wait-adapter/startup-first-failure-decoded.json",
+    "bytes": 52618,
+    "sha256": "035cf5d7234d33966132e6b89bad122e21c57f75f86aa536dadb4b301e7d5eaf"
+  },
+  {
+    "path": "validation/wait-adapter/startup-first-failure-review.md",
+    "bytes": 12769,
+    "sha256": "6dd700dfff8f35071029c2c789c1b80766ddc3ddda8a566c819391886221e70f"
+  },
+  {
+    "path": "validation/workspace-host-retry.log",
+    "bytes": 500407,
+    "sha256": "287b53c9687c567670395bb0b2b7532d61bae3dd3584a70afa14de286771dd79"
+  },
+  {
+    "path": "validation/workspace-host-summary.json",
+    "bytes": 417,
+    "sha256": "4ddb4e19ce6937679736474684817b045af9360749e2f3101e384a6417935b7c"
+  },
+  {
+    "path": "validation/workspace-host.log",
+    "bytes": 131072,
+    "sha256": "31daf76d9625b847f8b3349f089b41dabb58f8bea113c88db5ad1a7c5cc67f42"
+  }
+]

@@ -15,13 +15,24 @@ const SLOT_BITS: u32 = 9;
 const SLOT_BITS: u32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Handle {
-    pub slot: usize,
-    pub generation: u64,
-}
+#[repr(transparent)]
+pub(crate) struct Handle(core::num::NonZeroU64);
 impl Handle {
-    pub(crate) fn identity(self) -> u64 {
-        (self.generation << SLOT_BITS) | self.slot as u64
+    // Unused fixed-array positions have generation zero, which no live entry
+    // can accept. Nonzero storage leaves Option<Handle> a single u64.
+    pub(crate) const EMPTY: Self = Self(core::num::NonZeroU64::MIN);
+    pub(crate) const fn new(slot: usize, generation: u64) -> Self {
+        assert!(slot < 1 << SLOT_BITS && generation != 0 && generation <= MAX_GENERATION);
+        Self(core::num::NonZeroU64::new((generation << SLOT_BITS) | slot as u64).unwrap())
+    }
+    pub(crate) const fn slot(self) -> usize {
+        (self.0.get() & ((1 << SLOT_BITS) - 1)) as usize
+    }
+    pub(crate) const fn generation(self) -> u64 {
+        self.0.get() >> SLOT_BITS
+    }
+    pub(crate) const fn identity(self) -> u64 {
+        self.0.get()
     }
 }
 const MAX_GENERATION: u64 = u64::MAX >> SLOT_BITS;
@@ -37,8 +48,20 @@ pub enum Released {
     Memfd { handle: u64 },
 }
 
+/// Weak socket identities for a single display handoff. Stored on the
+/// generation-qualified description so dup cannot mint another grant.
+#[cfg(feature = "browser-wayland-session")]
+#[derive(Clone, Copy)]
+pub(crate) enum Canvas {
+    None,
+    Bound { channel: u64, display: u64 },
+    Delivered,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Entry {
+    #[cfg(feature = "browser-wayland-session")]
+    pub(crate) canvas: Canvas,
     pub(crate) generation: u64,
     pub(crate) references: u16,
     pub(crate) staged: u16,
@@ -49,6 +72,8 @@ pub(crate) struct Entry {
 }
 impl Entry {
     const EMPTY: Self = Self {
+        #[cfg(feature = "browser-wayland-session")]
+        canvas: Canvas::None,
         generation: 0,
         references: 0,
         staged: 0,
@@ -205,10 +230,7 @@ impl OpenDescriptions {
         }
     }
     pub(crate) fn free_slots<const N: usize>(&self) -> Result<[Handle; N], Errno> {
-        let mut slots = [Handle {
-            slot: 0,
-            generation: 0,
-        }; N];
+        let mut slots = [Handle::EMPTY; N];
         self.free_into(&mut slots)?;
         Ok(slots)
     }
@@ -222,10 +244,7 @@ impl OpenDescriptions {
             .filter(|(_, e)| e.value.is_none() && e.generation < MAX_GENERATION);
         for out in slots {
             let (slot, entry) = free.next().ok_or(Errno::Mfile)?;
-            *out = Handle {
-                slot,
-                generation: entry.generation + 1,
-            };
+            *out = Handle::new(slot, entry.generation + 1);
         }
         Ok(())
     }
@@ -236,15 +255,17 @@ impl OpenDescriptions {
         value: Description,
     ) -> Result<(), Errno> {
         let mut table = self.inner.borrow_mut();
-        let entry = table.entries.get_mut(handle.slot).ok_or(Errno::Badf)?;
+        let entry = table.entries.get_mut(handle.slot()).ok_or(Errno::Badf)?;
         if entry.value.is_some()
-            || entry.generation.checked_add(1) != Some(handle.generation)
-            || handle.generation > MAX_GENERATION
+            || entry.generation.checked_add(1) != Some(handle.generation())
+            || handle.generation() > MAX_GENERATION
         {
             return Err(Errno::Badf);
         }
         *entry = Entry {
-            generation: handle.generation,
+            #[cfg(feature = "browser-wayland-session")]
+            canvas: Canvas::None,
+            generation: handle.generation(),
             references: 1,
             staged: 0,
             inflight: 0,
@@ -267,7 +288,7 @@ impl OpenDescriptions {
     pub(crate) fn update(&self, handle: Handle, description: Description) -> Result<(), Errno> {
         let mut table = self.inner.borrow_mut();
         table.entry(handle)?;
-        table.entries[handle.slot].value = Some(description);
+        table.entries[handle.slot()].value = Some(description);
         Ok(())
     }
     pub(crate) fn retain(&self, handle: Handle) -> Result<(), Errno> {
@@ -277,7 +298,7 @@ impl OpenDescriptions {
             .references
             .checked_add(1)
             .ok_or(Errno::Overflow)?;
-        table.entries[handle.slot].references = references;
+        table.entries[handle.slot()].references = references;
         Ok(())
     }
     /// A native blocked operation owns an in-flight reference independently
@@ -288,8 +309,8 @@ impl OpenDescriptions {
         let entry = table.entry(handle)?;
         let references = entry.references.checked_add(1).ok_or(Errno::Overflow)?;
         let inflight = entry.inflight.checked_add(1).ok_or(Errno::Overflow)?;
-        table.entries[handle.slot].references = references;
-        table.entries[handle.slot].inflight = inflight;
+        table.entries[handle.slot()].references = references;
+        table.entries[handle.slot()].inflight = inflight;
         Ok(())
     }
     /// Acquire one ordinary FD reference per entry, including duplicate aliases.
@@ -298,23 +319,19 @@ impl OpenDescriptions {
     /// or any cumulative alias overflow leaves every old reference unchanged.
     /// Work and scratch space are bounded by OPEN_MAX and CAPACITY respectively.
     pub(crate) fn retain_many(&self, handles: &[Option<Handle>]) -> Result<(), Errno> {
-        if handles.len() > super::OPEN_MAX {
-            return Err(Errno::Inval);
-        }
         let mut table = self.inner.borrow_mut();
-        let mut additions = [0u16; CAPACITY];
-        for handle in handles.iter().flatten() {
-            let entry = table.entry(*handle)?;
-            let count = additions[handle.slot]
-                .checked_add(1)
-                .ok_or(Errno::Overflow)?;
-            entry.references.checked_add(count).ok_or(Errno::Overflow)?;
-            additions[handle.slot] = count;
-        }
+        let additions = table.retention_additions(handles)?;
         for (entry, count) in table.entries.iter_mut().zip(additions) {
             entry.references += count;
         }
         Ok(())
+    }
+
+    /// Read-only counterpart of `retain_many`. A caller may use it before
+    /// admitting a process, but commit must call `retain_many` again: validation
+    /// neither reserves references nor grants permission to publish a table.
+    pub(crate) fn validate_retain_many(&self, handles: &[Option<Handle>]) -> Result<(), Errno> {
+        self.inner.borrow().retention_additions(handles).map(|_| ())
     }
     /// Weak watches do not count as references, and are removed only on actual
     /// OFD final release (or explicit DEL / destruction of their epoll instance).
@@ -400,13 +417,13 @@ impl OpenDescriptions {
             fs.as_mut().ok_or(Errno::Access)?.unpin(inode)?;
         }
         if kind == 1 {
-            table.entries[handle.slot].staged -= 1;
+            table.entries[handle.slot()].staged -= 1;
         }
         if kind == 2 {
-            table.entries[handle.slot].inflight -= 1;
+            table.entries[handle.slot()].inflight -= 1;
         }
         if entry.references > 1 {
-            table.entries[handle.slot].references -= 1;
+            table.entries[handle.slot()].references -= 1;
             return Ok(None);
         }
         let description = entry.value.ok_or(Errno::Badf)?;
@@ -417,12 +434,12 @@ impl OpenDescriptions {
             table.inotifies[index] = super::inotify::Instance::EMPTY;
         }
         if matches!(description.object, Object::Timer(_)) {
-            table.timer_deadlines.remove(handle.slot);
+            table.timer_deadlines.remove(handle.slot());
         }
         table.remove_epoll_description(handle);
-        table.entries[handle.slot].value = None;
-        table.entries[handle.slot].references = 0;
-        table.entries[handle.slot].flock = super::flock::Mode::Unlocked;
+        table.entries[handle.slot()].value = None;
+        table.entries[handle.slot()].references = 0;
+        table.entries[handle.slot()].flock = super::flock::Mode::Unlocked;
         table.propagate_nested(0);
         let owner = entry.owner;
         Ok(match description.object {
@@ -430,20 +447,55 @@ impl OpenDescriptions {
             Object::InetSocket(handle) => Some(Released::InetSocket { owner, handle }),
             Object::Pipe(handle) => Some(Released::Pipe { owner, handle }),
             Object::Pty(handle) => Some(Released::Pty { owner, handle }),
-            Object::Memfd(handle) => Some(Released::Memfd { handle }),
+            Object::Memfd(handle) => {
+                // A /proc/self/fd reopen creates a separate read-only description.
+                // One backing remains charged across both OFDs, their dup aliases
+                // and in-flight rights. Only the final OFD drops that charge.
+                #[cfg(feature = "browser-wayland-session")]
+                if table.entries.iter().any(|other| {
+                    other.owner == owner
+                        && other
+                            .value
+                            .is_some_and(|d| matches!(d.object, Object::Memfd(h) if h == handle))
+                }) {
+                    return Ok(None);
+                }
+                Some(Released::Memfd { handle })
+            }
             _ => None,
         })
     }
 }
 impl Table {
+    /// Count exact multiplicities once for fork, exec, mapped spawn and native
+    /// inheritance. There is no second reference ledger: this bounded scratch
+    /// is discarded after validation or applied under the same table borrow.
+    fn retention_additions(&self, handles: &[Option<Handle>]) -> Result<[u16; CAPACITY], Errno> {
+        if handles.len() > super::OPEN_MAX {
+            return Err(Errno::Inval);
+        }
+        let mut additions = [0u16; CAPACITY];
+        for handle in handles.iter().flatten() {
+            let entry = self.entry(*handle)?;
+            let count = additions[handle.slot()]
+                .checked_add(1)
+                .ok_or(Errno::Overflow)?;
+            entry.references.checked_add(count).ok_or(Errno::Overflow)?;
+            additions[handle.slot()] = count;
+        }
+        Ok(additions)
+    }
+
     pub(crate) fn publish_poll_change(&mut self) {
         self.poll_readiness_epoch = self.poll_readiness_epoch.saturating_add(1);
     }
 
     pub(crate) fn entry(&self, handle: Handle) -> Result<&Entry, Errno> {
         self.entries
-            .get(handle.slot)
-            .filter(|e| e.generation == handle.generation && e.references != 0 && e.value.is_some())
+            .get(handle.slot())
+            .filter(|e| {
+                e.generation == handle.generation() && e.references != 0 && e.value.is_some()
+            })
             .ok_or(Errno::Badf)
     }
 }
@@ -460,12 +512,27 @@ mod tests {
     use cyxia_ai_fs::FileSystem;
     struct Sink;
     #[test]
+    fn compact_handle_preserves_every_existing_identity_bit() {
+        extern crate std;
+        std::println!(
+            "OFD_METADATA handle={} option_handle={} entry={} objects={} process={}",
+            core::mem::size_of::<Handle>(),
+            core::mem::size_of::<Option<Handle>>(),
+            core::mem::size_of::<Entry>(),
+            core::mem::size_of::<OpenDescriptions>(),
+            core::mem::size_of::<Process>()
+        );
+        assert_eq!(core::mem::size_of::<Handle>(), 8);
+        assert_eq!(core::mem::size_of::<Option<Handle>>(), 8);
+    }
+
+    #[test]
     fn retain_many_checks_late_stale_handles_before_any_reference_changes() {
         let objects = OpenDescriptions::new();
         let mut process = Process::new(&objects, 10).unwrap();
         let first = process.description(0).unwrap();
         let mut stale = process.description(2).unwrap();
-        stale.generation += 1;
+        stale = Handle::new(stale.slot(), stale.generation() + 1);
         let before = objects.snapshot();
         assert_eq!(
             objects.retain_many(&[Some(first), None, Some(stale)]),
@@ -482,7 +549,11 @@ mod tests {
         let mut count = 0;
         for generation in [1, 2, MAX_GENERATION] {
             for slot in 0..CAPACITY {
-                let identity = Handle { slot, generation }.identity();
+                let handle = Handle::new(slot, generation);
+                let identity = handle.identity();
+                assert_eq!(handle.slot(), slot);
+                assert_eq!(handle.generation(), generation);
+                assert_eq!(identity, (generation << SLOT_BITS) | slot as u64);
                 assert!(
                     !seen[..count].contains(&identity),
                     "retry identity aliased slot {slot} generation {generation}"
@@ -491,14 +562,7 @@ mod tests {
                 count += 1;
             }
         }
-        assert_eq!(
-            Handle {
-                slot: 0,
-                generation: 1
-            }
-            .identity(),
-            1 << SLOT_BITS
-        );
+        assert_eq!(Handle::new(0, 1).identity(), 1 << SLOT_BITS);
     }
     impl Console for Sink {
         fn write(&mut self, bytes: &[u8]) -> Result<usize, Errno> {
@@ -622,7 +686,9 @@ mod tests {
     fn failed_maps_and_full_global_pool_do_not_retain_or_create_files() {
         let objects = OpenDescriptions::new();
         let mut fs = FileSystem::new();
-        let mut processes: [Process<'_>; super::super::usermem::MAX_PROCESSES] =
+        // Exhaust the OFD table even when a guest profile runs fewer processes
+        // than the number of descriptor tables needed to fill it.
+        let mut processes: [Process<'_>; CAPACITY.div_ceil(OPEN_MAX)] =
             core::array::from_fn(|i| Process::new(&objects, i as u32 + 1).unwrap());
         for process in &mut processes {
             for _ in 3..OPEN_MAX {
@@ -707,7 +773,7 @@ mod tests {
         p.close_all(&mut fs).unwrap();
         objects.inner.borrow_mut().entries[0].generation = MAX_GENERATION;
         let fd = p.eventfd(2, 0).unwrap();
-        assert_ne!(p.description(fd).unwrap().slot, 0);
+        assert_ne!(p.description(fd).unwrap().slot(), 0);
         assert_eq!(objects.snapshot().retired, 1);
         p.close_all(&mut fs).unwrap();
     }

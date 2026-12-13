@@ -93,12 +93,13 @@ CASES = r"""
             let (saved, fresh) = pool.with_space(key, |view| {
                 assert_eq!(view.states.len(), 1);
                 let state = *view.states.get(0, 0).unwrap();
-                assert!(state.mapping.is_none() && !state.reserved_committed);
+                assert!(state.mapping().is_none() && !state.reserved_committed);
                 assert_eq!(view.usage().unwrap().committed_pages, 3);
                 assert_eq!(view.tables.leaf(SPACE, context.far), Ok(0));
                 let (retained, count) = view.retained_table_pages();
                 assert_eq!(&retained[..count], &[(context.far - view.header.base) / PAGE as u64]);
-                Ok((state.reserved.unwrap(), current_fault(view, context.far, true)))
+                Ok((view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(),
+                    current_fault(view, context.far, true)))
             }).unwrap();
             assert_eq!(context.esr & 0x3f, 5);
             assert_eq!(fresh.esr & 0x3f, 7);
@@ -112,31 +113,32 @@ CASES = r"""
             assert!(completion_visits <= 2 * SPARSE_PAGE_SLOTS + 2);
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
-                assert_eq!(state.mapping.unwrap().frame.handle, saved.handle);
+                assert_eq!(state.mapping().unwrap().frame.handle, saved);
                 assert!(state.reserved.is_none() && !state.reserved_committed);
-                assert!(!state.mapping.unwrap().execute);
+                assert!(!state.mapping().unwrap().execute);
                 assert_eq!(view.usage().unwrap().committed_pages, 3);
                 Ok(())
             }).unwrap();
             EFFECTS.with(|e| { let e = e.borrow();
-                assert_eq!(e.commits, [saved.handle]);
+                assert_eq!(e.commits, [saved]);
                 assert_eq!(e.publications, 1);
                 assert_eq!(e.paths.len(), 1, "completion must reuse its prepared path");
                 assert!(e.timeline.iter().position(|x| *x == "commit").unwrap()
                     < e.timeline.iter().position(|x| *x == "publish").unwrap());
             });
-            LEDGER.with(|l| assert_eq!(l.borrow().reserved, [saved.handle]));
+            LEDGER.with(|l| assert_eq!(l.borrow().reserved, [saved]));
         }
-        fn fault_cost_reservation(pool: &mut VmPool) -> (pool::AddressSpaceKey, user::Context, Frame) {
+        fn fault_cost_reservation(pool: &mut VmPool) -> (pool::AddressSpaceKey, user::Context, Handle) {
             let (key, first) = fault_cost_prepare(pool);
             assert_eq!(pool.with_space(key, |view| Ok(view.fault(SPACE, &first))), Ok(true));
-            let (fresh, frame) = pool.with_space(key, |view| {
+            let (fresh, handle) = pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
-                assert!(state.mapping.is_none() && !state.reserved_committed,
+                assert!(state.mapping().is_none() && !state.reserved_committed,
                     "first turn must retain an unpublished reservation");
-                Ok((current_fault(view, first.far, true), state.reserved.unwrap()))
+                Ok((current_fault(view, first.far, true),
+                    view.header.pending_frames.handle(state.reserved.unwrap()).unwrap()))
             }).unwrap();
-            (key, fresh, frame)
+            (key, fresh, handle)
         }
         #[test]
         fn pool_fault_cost_gate_close_retains_reservation_until_authoritative_cleanup() {
@@ -146,8 +148,8 @@ CASES = r"""
             assert_eq!(pool.with_space(key, |view| Ok(view.fault(SPACE, &fresh))), Ok(false));
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
-                assert_eq!(state.reserved.unwrap().handle, saved.handle);
-                assert!(state.mapping.is_none() && !state.reserved_committed);
+                assert_eq!(view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), saved);
+                assert!(state.mapping().is_none() && !state.reserved_committed);
                 assert_eq!(view.tables.leaf(SPACE, fresh.far), Ok(0));
                 assert_eq!(view.usage().unwrap().committed_pages, 3);
                 Ok(())
@@ -168,7 +170,7 @@ CASES = r"""
             }).unwrap();
             EFFECTS.with(|e| {
                 let e = e.borrow();
-                assert_eq!(e.reclaimed.iter().filter(|h| **h == saved.handle).count(), 1);
+                assert_eq!(e.reclaimed.iter().filter(|h| **h == saved).count(), 1);
                 assert!(e.commits.is_empty());
                 assert_eq!(e.publications, 0);
             });
@@ -194,7 +196,7 @@ CASES = r"""
             EFFECTS.with(|e| { assert!(e.borrow().commits.is_empty()); assert_eq!(e.borrow().publications, 0); });
             pool.cost_limit(3);
             assert_eq!(pool.with_space(key, |view| Ok(view.fault(SPACE, &fresh))), Ok(true));
-            EFFECTS.with(|e| { assert_eq!(e.borrow().commits, [saved.handle]); assert_eq!(e.borrow().publications, 1); });
+            EFFECTS.with(|e| { assert_eq!(e.borrow().commits, [saved]); assert_eq!(e.borrow().publications, 1); });
         }
         #[test]
         fn pool_fault_cost_commit_failure_keeps_custody_and_is_not_an_endless_retry() {
@@ -204,11 +206,11 @@ CASES = r"""
             assert_eq!(pool.with_space(key, |view| Ok(view.fault(SPACE, &fresh))), Ok(false));
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
-                assert_eq!(state.reserved.unwrap().handle, saved.handle);
-                assert!(state.mapping.is_none() && !state.reserved_committed);
+                assert_eq!(view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), saved);
+                assert!(state.mapping().is_none() && !state.reserved_committed);
                 Ok(())
             }).unwrap();
-            EFFECTS.with(|e| { assert_eq!(e.borrow().commits, [saved.handle]); assert_eq!(e.borrow().publications, 0); });
+            EFFECTS.with(|e| { assert_eq!(e.borrow().commits, [saved]); assert_eq!(e.borrow().publications, 0); });
         }
         #[test]
         fn pool_fault_cost_gate_close_at_commit_cannot_publish_the_leaf() {
@@ -218,17 +220,17 @@ CASES = r"""
             assert_eq!(pool.with_space(key, |view| Ok(view.fault(SPACE, &fresh))), Ok(false));
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
-                assert_eq!(state.reserved.unwrap().handle, saved.handle);
-                assert!(state.mapping.is_none() && state.reserved_committed);
+                assert_eq!(view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), saved);
+                assert!(state.mapping().is_none() && state.reserved_committed);
                 assert_eq!(view.tables.leaf(SPACE, fresh.far), Ok(0));
                 Ok(())
             }).unwrap();
             pool.with_space(key, |view| view.try_retire()).unwrap();
             pool.with_space(key, |view| view.try_retire()).unwrap();
             EFFECTS.with(|e| { let e = e.borrow();
-                assert_eq!(e.commits, [saved.handle]);
+                assert_eq!(e.commits, [saved]);
                 assert_eq!(e.publications, 0);
-                assert_eq!(e.reclaimed.iter().filter(|h| **h == saved.handle).count(), 1);
+                assert_eq!(e.reclaimed.iter().filter(|h| **h == saved).count(), 1);
             });
         }
         #[test]
@@ -245,19 +247,19 @@ CASES = r"""
             }).unwrap();
             EFFECTS.with(|e| { let e = e.borrow();
                 assert!(e.commits.is_empty()); assert_eq!(e.publications, 0);
-                assert_eq!(e.reclaimed, [saved.handle]);
+                assert_eq!(e.reclaimed, [saved]);
             });
         }
         #[test]
         fn pool_fault_cost_fork_does_not_read_an_uncommitted_reservation() {
             let mut pool = fault_cost_pool();
             let (key, fresh, saved) = fault_cost_reservation(&mut pool);
-            FRAME_BYTES.with(|bytes| bytes.borrow_mut()[saved.handle.index as usize].fill(0xa5));
+            FRAME_BYTES.with(|bytes| bytes.borrow_mut()[saved.index as usize].fill(0xa5));
             pool.with_space(key, |view| {
                 let mut bytes = [0xcc; PAGE];
                 let page = view.fork_source_page(0, &mut bytes).unwrap().unwrap();
                 assert_eq!((page.region, page.offset), (0, 0));
-                assert_eq!(page.state.reserved.unwrap().handle, saved.handle);
+                assert_eq!(view.header.pending_frames.handle(page.state.reserved.unwrap()).unwrap(), saved);
                 assert!(!page.state.reserved_committed);
                 assert!(bytes.iter().all(|byte| *byte == 0));
                 Ok(())
@@ -266,11 +268,11 @@ CASES = r"""
             assert_eq!(pool.with_space(key, |view| Ok(view.fault(SPACE, &fresh))), Ok(true));
             // Explicit host byte storage models a later write to the now
             // published page; the real fork/pinned bodies must copy it.
-            FRAME_BYTES.with(|bytes| bytes.borrow_mut()[saved.handle.index as usize].fill(0x7b));
+            FRAME_BYTES.with(|bytes| bytes.borrow_mut()[saved.index as usize].fill(0x7b));
             pool.with_space(key, |view| {
                 let mut bytes = [0; PAGE];
                 let page = view.fork_source_page(0, &mut bytes).unwrap().unwrap();
-                assert_eq!(page.state.mapping.unwrap().frame.handle, saved.handle);
+                assert_eq!(page.state.mapping().unwrap().frame.handle, saved);
                 assert!(bytes.iter().all(|byte| *byte == 0x7b));
                 Ok(())
             }).unwrap();
@@ -285,7 +287,7 @@ CASES = r"""
                 handle: Handle { index: 40, table: 1, generation: 4,
                     owner: Owner { slot: 12, generation: 7 } },
                 address: FRAME_BASE + 40 * PAGE as u64,
-            }), ..PageState::default() };
+            }.into()), ..PageState::default() };
             pool.cost_foreign(foreign);
             pool.cost_limit(3); // Two root frames plus the foreign commitment.
             assert_eq!(pool.with_space(key, |view| Ok(view.fault(SPACE, &context))), Ok(false));
@@ -307,7 +309,7 @@ CASES = r"""
                 owner: Owner { slot: 9, generation: 7 } },
                 address: FRAME_BASE + 20 * PAGE as u64 };
             pool.with_space(key, |view| {
-                view.states.insert(0, 0, PageState { reserved: Some(frame),
+                view.states.insert(0, 0, PageState { reserved: Some(frame.into()),
                     reserved_committed: true, ..PageState::default() }).unwrap();
                 Ok(())
             }).unwrap();
@@ -318,7 +320,7 @@ CASES = r"""
                 let page = (context.far - view.header.base) / PAGE as u64;
                 view.tables.paths.insert(view.tables.region.page_address(page).unwrap() >> 21);
                 assert!(view.fault(SPACE, &context));
-                assert_eq!(view.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, frame.handle);
+                assert_eq!(view.states.get(0, 0).unwrap().mapping().unwrap().frame.handle, frame.handle);
                 Ok(())
             }).unwrap();
             EFFECTS.with(|e| { assert!(e.borrow().commits.is_empty()); assert_eq!(e.borrow().publications, 1); });
@@ -466,7 +468,7 @@ class NativeVmFaultCostTests(unittest.TestCase):
             guard = """            if defer_anonymous {
                 // This recorded reservation may outlive the admission gate.
                 // Refusal keeps its exact frame for authoritative cleanup.
-                admit_vm(subject, None)?;
+                admit_vm(subject, deadline_ns)?;
             }
 """
             self.assertEqual(actual.count(guard), 1)
@@ -475,7 +477,7 @@ class NativeVmFaultCostTests(unittest.TestCase):
                              ("v0303-native-owner-trial", "v0303-native-fork-vm-trial", "v0303-group-arena-trial", "v0303-browser-capacity-trial"),
                              extra_inputs=(Path(__file__), POOL, FORK))
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("assertion failed: state.mapping.is_none() && !state.reserved_committed", result.stdout + result.stderr)
+            self.assertIn("assertion failed: state.mapping().is_none() && !state.reserved_committed", result.stdout + result.stderr)
 
     def test_negative_control_leaf_make_cannot_bypass_closed_gate(self):
         with tempfile.TemporaryDirectory(prefix="cyx-pool-fault-make-") as temporary:
@@ -494,6 +496,9 @@ class NativeVmFaultCostTests(unittest.TestCase):
                              extra_inputs=(Path(__file__), POOL, FORK))
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("pool_fault_cost_gate_close_at_commit_cannot_publish_the_leaf", result.stdout)
+            self.assertIn("assertion `left == right` failed", result.stdout + result.stderr)
+            self.assertIn("left: Ok(true)", result.stdout + result.stderr)
+            self.assertIn("right: Ok(false)", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,29 @@ mod realtime;
 const MAX_ELF_BYTES: usize = 128 * 1024;
 
 pub(super) fn build(default_catalog: bool) {
+    if env::var_os("CARGO_FEATURE_V0303_BROWSER_PROFILE").is_some() {
+        assert!(
+            env::var_os("CARGO_FEATURE_V0303_NATIVE_FORK_VM_TRIAL").is_none(),
+            "The signed V4 browser profile requires its own single-root capacity"
+        );
+        for input in [
+            "src",
+            "build",
+            "Cargo.toml",
+            "../crates",
+            "../tools/chromium_va_layout.py",
+            "../tools/chromium_browser_profile.py",
+        ] {
+            println!("cargo:rerun-if-changed={input}");
+        }
+        let output = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
+        let status = std::process::Command::new("python3")
+            .args(["-E", "-s", "-B", "../tools/chromium_browser_profile.py"])
+            .arg(output.join("browser-profile.sha256"))
+            .status()
+            .expect("hash browser profile sources");
+        assert!(status.success(), "browser input fingerprint failed");
+    }
     let has_realtime = realtime::discover(default_catalog);
     let linux_process = env::var_os("CARGO_FEATURE_V0303_LINUX_PROCESS_TRIAL").is_some();
     let native_owner = env::var_os("CARGO_FEATURE_V0303_NATIVE_OWNER_TRIAL").is_some();

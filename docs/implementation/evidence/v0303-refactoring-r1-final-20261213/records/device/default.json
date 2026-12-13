@@ -1,0 +1,28 @@
+{
+  "command": [
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "-p",
+    "cyxia-driver-virtio"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 3.192,
+  "source": {
+    "source_head": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+    "source_hashes": {
+      "crates/driver-virtio/src/lib.rs": "950bd5eda801484595279bc6276199787d039edf0ca4fc8e5af0f89121c4b0b3",
+      "crates/driver-virtio/src/transport.rs": "02a5e6539b38a03c019a5ff7b802c992fb2e5e1b708f3de54ad1824ba1a0c750",
+      "crates/driver-virtio/src/transport/reset_tests.rs": "2744ac050a5a70c0830f1fd901888566a6c476a96bcc7a82426bdf9ec57b16cf",
+      "crates/driver-virtio/src/block.rs": "485b9911e1394c28133c1e019aa3decac06b8b15b55af403256ded50a72ac3a9",
+      "crates/driver-virtio/src/block/batched.rs": "aeb95e569970e39e76a822640306be8b3df7257c55599504dcb20afce2c02d8f",
+      "crates/driver-virtio/src/net.rs": "008b9e0d2f1e6885e68fc5603fe7af7999a6a8e5071110e6740b0d32f918ce07"
+    },
+    "tracked_diff_sha256": "be707457669f851926893579920d90124aac9d00075349a6f0b177bdc047b496"
+  },
+  "log_sha256": "4f90c36e17426fadf8341995339214f8e2c31ce25caf3a36f4590fe1e0f580c4",
+  "target": "/workspace/scratch/c52dad881bbf/targets/device-refactor",
+  "test_debug": "0",
+  "incremental": "0"
+}

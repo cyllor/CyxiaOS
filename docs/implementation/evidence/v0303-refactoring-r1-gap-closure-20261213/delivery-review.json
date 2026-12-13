@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "kind": "INDEPENDENT_READ_ONLY_DELIVERY_EVIDENCE_REVIEW",
+  "date": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "reviewer": "r1_gap_inventory",
+  "status": "PASS_WITH_EXPLICIT_SCOPE_LIMITS",
+  "scope": "Consistency of the listed fixed delivery documents with preserved raw receipts, failure reconstructions, actual signed ELF reports and original map values. This is not runtime acceptance or a publication/merge attestation.",
+  "reviewed_inputs": [
+    {
+      "path": "docs/implementation/refactoring-r1-map.json",
+      "sha256": "06365b6cfc622a9da078c3c5b8b9c0bd18ad8017c120a9015c3c483f607ced64",
+      "bytes": 293088
+    },
+    {
+      "path": "docs/implementation/evidence/v0303-refactoring-r1-gap-closure-20261213/validation-report.json",
+      "sha256": "3adf334fad0e8fe9a92429388240997ddf496beb0c7b14aeaebb842356ede82c",
+      "bytes": 33376
+    },
+    {
+      "path": "docs/implementation/evidence/v0303-refactoring-r1-gap-closure-20261213/README.md",
+      "sha256": "0a0ce0eded04b2b7f5a7ebb4c7a8c896fd9837e97bdf96e85351f0b1e433fbc1",
+      "bytes": 6989
+    },
+    {
+      "path": "docs/implementation/v0303-refactoring-r1-gap-closure-20261213.md",
+      "sha256": "16f4ae5a87bef09140e1c1bbd2255cafc62c933287b32a12e75d39120881374e",
+      "bytes": 21166
+    },
+    {
+      "path": "docs/implementation/evidence/v0303-refactoring-r1-gap-closure-20261213/signed-layouts.json",
+      "sha256": "e326bbfd9db358013768b7744f2d0c4b4daf30ebe8968085ae21696ae06e05fd",
+      "bytes": 4359
+    },
+    {
+      "path": "docs/implementation/evidence/v0303-refactoring-r1-gap-closure-20261213/publication-equivalence.json",
+      "sha256": "03fef296bea18d96042b288cf4339cd7d27a9ee85a4bed30292dca8f3b595879",
+      "bytes": 1250
+    }
+  ],
+  "checks": {
+    "historical_map": {
+      "baseline_commit": "e4606cf9758e390bee75c2a78a3f30e01fba813f",
+      "baseline_file": "docs/implementation/refactoring-r1-map.json",
+      "baseline_file_sha256": "d698dcdfb26d5af6a82d3efda993c19f5019cb9e0526ceebf1738617aea1dbe0",
+      "baseline_top_level_fields": 39,
+      "preserved_original_fields_excluding_reader_contract": 38,
+      "all_38_original_parsed_json_values_unchanged": true,
+      "allowed_updated_pointer": "reader_contract",
+      "new_section": "r1_gap_closure_20261213",
+      "embedded_validation_equals_standalone_report": true,
+      "historical_status_sources_explicit": true
+    },
+    "whole_work_packages": {
+      "count": 11,
+      "whole_work_package_complete": {
+        "WP00": false,
+        "WP01": false,
+        "WP02": false,
+        "WP03": false,
+        "WP04": false,
+        "WP05": false,
+        "WP06": false,
+        "WP07": false,
+        "WP08": false,
+        "WP09": false,
+        "WP10": false
+      },
+      "whole_r1_complete": false
+    },
+    "six_actual_runs": {
+      "capture_count": 6,
+      "formal_passed": 0,
+      "formal_failed": 6,
+      "actual_execution_commits": [
+        "31cfb9aeff675dcb30400105551a9ad4def25192",
+        "4058232eac5fa1ec9660ffa50003a39c6cf2fde1"
+      ],
+      "raw_directories": [
+        "sdk-native-final",
+        "dynamic-epoll-final",
+        "runtime-epoll-final",
+        "sdk-native-metered-final",
+        "dynamic-epoll-metered-final",
+        "runtime-epoll-metered-final"
+      ],
+      "summary_run_manifest_file_and_kernel_digests_match": true,
+      "execution_source_feature_timeout_and_terminal_fields_match": true,
+      "first_failure_records_match_original_decoded_evidence": true,
+      "all_terminal_phases": "before_linux_retirement",
+      "all_linux_report_states": 0,
+      "all_application_worker_oracles": "NOT_RUN",
+      "all_trace_reconstructions_remain_non_authoritative": true
+    },
+    "full_source_hash_verification": {
+      "performed_by": "root",
+      "root_reported_status": "PASS",
+      "files_per_capture": 3493,
+      "capture_count": 6,
+      "distinct_source_manifest_sets": 4,
+      "root_method": "Compare every captured source SHA-256 with git archive of its actual execution commit.",
+      "reviewer_repeated_full_3493_file_verification": false,
+      "reviewer_scope": "Checked each original manifest file digest and its 3493-entry count, the four distinct manifest digests, and consistency of the recorded root result. Did not repeat the full per-source git-archive comparison."
+    },
+    "signed_layouts": {
+      "six_actual_elf_pt_load_reports_reread": true,
+      "metadata_and_vm_arrays_match_signed_layouts": true,
+      "latest_three_metadata_bytes": {
+        "sdk-native-metered-final": 484765,
+        "dynamic-epoll-metered-final": 514733,
+        "runtime-epoll-metered-final": 513699
+      },
+      "metadata_limit_bytes": 524288,
+      "runtime_metadata_admission_check_executed": false,
+      "layout_fit_claimed_as_application_pass": false,
+      "new_begin_stage_37_claimed_as_application_pass": false
+    },
+    "host_history": {
+      "original_workspace_log_result_groups_recounted": 269,
+      "passed": 3505,
+      "failed": 0,
+      "ignored": 1,
+      "production_source_equivalent_through": "31cfb9aeff675dcb30400105551a9ad4def25192",
+      "fixture_allocation_oracle_changes_during_historical_command_disclosed": true,
+      "final_405_full_workspace_locally": "NOT_RERUN",
+      "overlapping_host_counts_not_summed_into_new_workspace_total": true
+    },
+    "documentation_and_identity": {
+      "readme_nonarchive_nonindex_markdown_links_exist": true,
+      "five_published_failure_and_begin_review_copies_byte_identical": true,
+      "two_local_git_trees_match_publication_equivalence_record": true,
+      "equivalent_remote_commits_not_relabelled_as_executed_commits": true,
+      "six_failures_and_business_not_run_explicit_in_readme_and_main_document": true
+    }
+  },
+  "excluded_from_this_review": [
+    "Archive creation, completeness, compression, member hashes and extraction.",
+    "artifact-index.json and archive member indexes.",
+    "Independent remote GitHub object existence, final delivery branch/head, PR state or live CI queries.",
+    "Any new build, test, Guest execution, runtime acceptance or work-package completion."
+  ],
+  "builds_run_by_reviewer": false,
+  "tests_run_by_reviewer": false,
+  "guests_run_by_reviewer": false,
+  "files_changed_in_this_save_step": [
+    "docs/implementation/evidence/v0303-refactoring-r1-gap-closure-20261213/delivery-review.json"
+  ],
+  "frozen": true,
+  "freeze_policy": "The conclusion binds only the exact reviewed input hashes above; later edits require a new or explicitly updated review. This file does not elevate any FAIL or NOT_RUN result."
+}

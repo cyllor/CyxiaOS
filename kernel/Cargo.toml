@@ -56,6 +56,12 @@ cosmic-bg-v1 = ["cosmic-notifications-applet-v1"]
 cosmic-app-library-v1 = ["cosmic-bg-v1", "cyxia-posix/cosmic-app-library-v1"]
 # Four-vCPU native mechanism acceptance; not the desktop production boot.
 smp-selftest = ["selftest"]
+# Isolated native bootstrap of one pinned Chromium application. No deployment authority.
+# Cold CPU0 desktop diagnostic. Independent of the SMP startup gate.
+v0303-browser-x11-selftest = ["graphics", "ported", "prototype-memory", "cyxia-arch-aarch64/software-pan", "cyxia-posix/linux-elf", "cyxia-posix/browser-x11-session", "dep:ed25519-dalek", "dep:sha2"]
+# AArch64 Linux-ABI Wayland trial. Separate from the x86 full-os profile.
+v0303-browser-wayland-selftest = ["graphics", "ported", "prototype-memory", "cyxia-arch-aarch64/software-pan", "cyxia-posix/linux-elf", "cyxia-posix/browser-wayland-session", "cyxia-ai-runtime/browser-wayland-session", "dep:ed25519-dalek", "dep:sha2"]
+v0303-browser-start-selftest = ["smp-selftest", "prototype-memory", "cyxia-arch-aarch64/software-pan", "cyxia-posix/linux-elf", "dep:ed25519-dalek", "dep:sha2"]
 # Dedicated V0.19.9 4-vCPU native CPU0 EL0 role/TTBR isolation fixture.
 # Not a certification of the 8 real control services or G4.
 v0199-cpu0-role-selftest = ["smp-selftest"]
@@ -113,13 +119,16 @@ v0303-group-arena-trial = ["v0303-native-fork-vm-trial", "cyxia-kernel-core/v030
 v0303-jit-tombstone-trial = ["v0303-browser-capacity-trial"]
 # Isolated signed multi-library runtime and non-overlapping V8 geometry.
 # Group IPC still uses its own, independently authenticated owner policy.
-v0303-browser-runtime-trial = ["v0303-dynamic-runtime-trial", "v0303-jit-tombstone-trial", "cyxia-kernel-core/v0303-browser-runtime-trial"]
+v0303-browser-runtime-trial = ["v0303-dynamic-runtime-trial", "v0303-jit-tombstone-trial", "cyxia-kernel-core/v0303-browser-runtime-trial", "cyxia-posix/native-runtime-files-v1"]
 # V3 requires independent read-only FILE grants for each physical extent.
 v0303-segmented-runtime-trial = ["v0303-browser-runtime-trial", "cyxia-kernel-core/v0303-segmented-runtime-trial"]
 # Two D01 contexts share one signed FILE-backed root. No static child image.
 v0303-dynamic-thread-trial = ["v0303-browser-runtime-trial", "cyxia-kernel-core/v0303-dynamic-thread-trial"]
 v0303-dynamic-channel-trial = ["v0303-dynamic-thread-trial", "cyxia-kernel-core/v0303-dynamic-channel-trial", "cyxia-posix/native-ipc-trial"]
-v0303-browser-image-trial = ["v0303-segmented-runtime-trial", "cyxia-kernel-core/v0303-browser-image-trial"]
+v0303-browser-image-trial = ["v0303-segmented-runtime-trial", "cyxia-kernel-core/v0303-browser-image-trial", "cyxia-posix/native-runtime-files-v2"]
+# Independent small-VA deployment, requiring the signed V4 FILE bundle,
+# native owner and grant. The ordinary task path is unchanged.
+v0303-browser-profile = ["v0303-browser-image-trial"]
 v0303-native-ipc-trial = ["v0303-group-arena-trial", "cyxia-posix/native-ipc-trial"]
 # Opt-in write-protection migration candidate for the remaining static control
 # tables: bootstrap identity/device/RAM-L2 seal, the role_loader fixed-table
@@ -267,6 +276,7 @@ abi-trace = []
 large-memory = ["cyxia-posix/large-memory", "cyxia-platform-virt/large-memory"]
 
 [dependencies]
+ed25519-dalek = { version = "=2.2.0", default-features = false, optional = true }
 # Optional single-machine transport for sec-n-native and the explicit OpenSSH
 # compatibility profile. Neither selects rustls/ring in the bare-metal closure.
 cyxia-net-transport = { path = "../crates/net-transport", optional = true }

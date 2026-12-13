@@ -550,8 +550,18 @@ fn read_zero_batch(
         let sector = first + i as u64 * SECTORS_PER_TRANSFER;
         budget_observation::before(budget_observation::Work::Begin, i as u64);
         let begun = device
-            .begin(Operation::Read(sector), &EMPTY_INPUT, false, false, &Board)
-            .map_err(driver(sector, KIND_READ, PHASE_BEGIN));
+            .begin_with_checkpoint(
+                Operation::Read(sector),
+                &EMPTY_INPUT,
+                false,
+                false,
+                &Board,
+                checkpoint,
+            )
+            .map_err(|error| match error {
+                PollError::Driver(error) => driver(sector, KIND_READ, PHASE_BEGIN)(error),
+                PollError::Checkpoint(error) => error,
+            });
         budget_observation::after(budget_observation::Work::Begin);
         *slot = Some(begun?);
     }
@@ -764,8 +774,11 @@ fn transfer(
         let op = operation(first, i, write.is_some());
         budget_observation::before(budget_observation::Work::Begin, i as u64);
         let begun = device
-            .begin(op, input, false, false, &Board)
-            .map_err(driver(sector, kind, PHASE_BEGIN));
+            .begin_with_checkpoint(op, input, false, false, &Board, checkpoint)
+            .map_err(|error| match error {
+                PollError::Driver(error) => driver(sector, kind, PHASE_BEGIN)(error),
+                PollError::Checkpoint(error) => error,
+            });
         budget_observation::after(budget_observation::Work::Begin);
         *slot = Some(begun?);
     }
@@ -926,8 +939,11 @@ fn issue_flush(
     checkpoint()?;
     budget_observation::before(budget_observation::Work::Begin, 0);
     let begun = device
-        .begin(Operation::Flush, &EMPTY_INPUT, true, true, &Board)
-        .map_err(driver(0, KIND_FLUSH, PHASE_BEGIN));
+        .begin_with_checkpoint(Operation::Flush, &EMPTY_INPUT, true, true, &Board, checkpoint)
+        .map_err(|error| match error {
+            PollError::Driver(error) => driver(0, KIND_FLUSH, PHASE_BEGIN)(error),
+            PollError::Checkpoint(error) => error,
+        });
     budget_observation::after(budget_observation::Work::Begin);
     let token = begun?;
     #[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]

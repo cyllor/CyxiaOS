@@ -1,0 +1,230 @@
+{
+  "schema_version": 1,
+  "scope": "READ_ONLY_CI_LOG_CAPTURE_ARTIFACT_PRESERVATION_AND_ORIGINAL_JUDGE_REPLAY",
+  "source_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+  "run_attempt": 1,
+  "chromium_run_id": 49084830417,
+  "native_run_id": 49084830435,
+  "chromium": {
+    "conclusion": "failure",
+    "jobs": [
+      {
+        "name": "source-and-host",
+        "id": 150987755437,
+        "conclusion": "failure"
+      },
+      {
+        "name": "native-build",
+        "id": 150987755701,
+        "conclusion": "success"
+      },
+      {
+        "name": "native-window",
+        "id": 150987755736,
+        "conclusion": "success"
+      }
+    ],
+    "executed_host_tests": 175,
+    "errors": 4,
+    "failure_tests": [
+      "test_candidate_build_plan_selects_public_layout_and_keeps_runtime_blocked (tests.host.test_chromium_va_layout.ChromiumVALayoutTests.test_candidate_build_plan_selects_public_layout_and_keeps_runtime_blocked)",
+      "test_changed_native_source_binding_cannot_inherit_old_capacity (tests.host.test_chromium_va_layout.ChromiumVALayoutTests.test_changed_native_source_binding_cannot_inherit_old_capacity)",
+      "test_extracted_observation_source_cannot_inherit_parent_binding (tests.host.test_chromium_va_layout.ChromiumVALayoutTests.test_extracted_observation_source_cannot_inherit_parent_binding)",
+      "test_source_evidence_requires_the_actual_backend_files (tests.host.test_chromium_va_layout.ChromiumVALayoutTests.test_source_evidence_requires_the_actual_backend_files)"
+    ],
+    "unique_exception": "Native reference changed: crates/posix/src/epoll.rs",
+    "scope_limit": "All observed failed tests share the same source-binding error; downstream source-and-host steps were skipped."
+  },
+  "native": {
+    "conclusion": "failure",
+    "matrix_cases": [
+      {
+        "case": "jit",
+        "job_id": 150989016145,
+        "conclusion": "success"
+      },
+      {
+        "case": "runtime-fork-vm",
+        "job_id": 150989016156,
+        "conclusion": "success"
+      },
+      {
+        "case": "runtime-fork",
+        "job_id": 150989016185,
+        "conclusion": "success"
+      },
+      {
+        "case": "jit-tombstone",
+        "job_id": 150989016190,
+        "conclusion": "success"
+      },
+      {
+        "case": "provider-dynamic",
+        "job_id": 150989016196,
+        "conclusion": "success"
+      },
+      {
+        "case": "runtime-epoll",
+        "job_id": 150989016201,
+        "conclusion": "success"
+      },
+      {
+        "case": "runtime-parallel",
+        "job_id": 150989016213,
+        "conclusion": "success"
+      },
+      {
+        "case": "provider",
+        "job_id": 150989016216,
+        "conclusion": "failure"
+      },
+      {
+        "case": "runtime-thread",
+        "job_id": 150989016224,
+        "conclusion": "success"
+      },
+      {
+        "case": "runtime-continuation",
+        "job_id": 150989016235,
+        "conclusion": "failure"
+      },
+      {
+        "case": "runtime-arena",
+        "job_id": 150989016251,
+        "conclusion": "success"
+      }
+    ],
+    "matrix_successes": 9,
+    "matrix_failures": 2,
+    "support_jobs": [
+      {
+        "name": "native-inputs",
+        "id": 150987755600,
+        "conclusion": "success"
+      },
+      {
+        "name": "host-contracts",
+        "id": 150987755897,
+        "conclusion": "success"
+      }
+    ]
+  },
+  "epoll_original_replay": "epoll-original-judge.json",
+  "epoll_binding_replay": "epoll-replay-binding.json",
+  "no_rerun_triggered": true,
+  "no_source_or_budget_edited": true,
+  "downloaded_job_logs": [
+    {
+      "path": "job-150987755437.log",
+      "bytes": 59147,
+      "sha256": "b0ccf4f5308f2aaa4463de287bec78d3882b9558298bc262dda51361217fc346"
+    },
+    {
+      "path": "job-150987755689.log",
+      "bytes": 886472,
+      "sha256": "8cbf6a8f435fd0a6e1ae714ebdcb5f418b649777f51411fe7daeeff046ef9ced"
+    },
+    {
+      "path": "job-150989016201.log",
+      "bytes": 114368,
+      "sha256": "66aaf44a63a33f653b0ea3db3ddf73fa84cad730831a005c53403d02fb75a496"
+    },
+    {
+      "path": "job-150989016216.log",
+      "bytes": 108468,
+      "sha256": "1b1d88dd095049c4023fc6cca63a7675a51950e61683123dc238452aceddce08"
+    },
+    {
+      "path": "job-150989016235.log",
+      "bytes": 104336,
+      "sha256": "ff397b46c8dc6bfd8ba01062fc530353cbb8545f618a5702e97525cc9c9e3a51"
+    }
+  ],
+  "artifacts": {
+    "runtime-epoll": {
+      "artifact_id": 16663837640,
+      "job_id": 150989016201,
+      "archive_path": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/runtime-epoll.zip",
+      "archive_bytes": 43001806,
+      "archive_sha256": "6ea89990be28e7cbff27a43dfc8709d1c640b8566aebccae682f7a95232c06f3",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49084830435/artifacts/16663837640",
+      "api_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16663837640",
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49084830435/job/150989016201",
+      "run_status": "PASS",
+      "source_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+      "source_manifest_files": 3478,
+      "source_manifest_matches_original_snapshot": true,
+      "source_manifest_sha256": "b24f945bde4b72e5df5607bc2e39bcaff82c3f9ad3b711c3ff40d3c6171a651f",
+      "guest_run_sha256": "b6086b5b42eaab4a2508c3cb8ad431b8da21172fe18a320b222033d320855803",
+      "kernel_sha256": "1a0f1c01d02fa4fd7ec62d1ef13bcc094243da398e65b18ca3afd1bf8d09b339",
+      "trial_directory": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/runtime-epoll/trial",
+      "raw_guest_directory": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/runtime-epoll/trial/guest",
+      "source_snapshot": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/source-587",
+      "first_explicit_resident_fault": null,
+      "raw_linux_report_all_zero": false,
+      "raw_linux_diagnostic_all_zero": false,
+      "guest_error": null,
+      "archive_preserves_large_files": "Original ZIP retains kernel ELF, QEMU binary, and failed-run disk gzip where present; no disk bytes regenerated"
+    },
+    "provider": {
+      "artifact_id": 16663897648,
+      "job_id": 150989016216,
+      "archive_path": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/provider.zip",
+      "archive_bytes": 43763857,
+      "archive_sha256": "6a944e384db3c53053d129fd2ca1c1abf251d04f07d182e19f421f494d2ccbfe",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49084830435/artifacts/16663897648",
+      "api_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16663897648",
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49084830435/job/150989016216",
+      "run_status": "FAIL",
+      "source_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+      "source_manifest_files": 3478,
+      "source_manifest_matches_original_snapshot": true,
+      "source_manifest_sha256": "b24f945bde4b72e5df5607bc2e39bcaff82c3f9ad3b711c3ff40d3c6171a651f",
+      "guest_run_sha256": "36d5f0c3ee93cf0aa3af31e1aa803c4ce0e54c595b745693e24c2d705f70bf01",
+      "kernel_sha256": "00591c60add4211db25a6af83442a43c24678d3a164dcd9e7c8a3a139601b5b5",
+      "trial_directory": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/provider/trial",
+      "raw_guest_directory": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/provider/trial/guest",
+      "source_snapshot": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/source-587",
+      "first_explicit_resident_fault": {
+        "marker": "V020_SIGNED_RESIDENT_DEADLINE",
+        "a": 0,
+        "b": 43725134160,
+        "c": 43650238960
+      },
+      "raw_linux_report_all_zero": true,
+      "raw_linux_diagnostic_all_zero": true,
+      "guest_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "archive_preserves_large_files": "Original ZIP retains kernel ELF, QEMU binary, and failed-run disk gzip where present; no disk bytes regenerated"
+    },
+    "runtime-continuation": {
+      "artifact_id": 16664270579,
+      "job_id": 150989016235,
+      "archive_path": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/runtime-continuation.zip",
+      "archive_bytes": 42858013,
+      "archive_sha256": "145fb2b3cdaf21ed1a17d2d4fcfaa75ac58eb2a284bbdec6cd00a8027f99148a",
+      "artifact_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49084830435/artifacts/16664270579",
+      "api_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16664270579",
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49084830435/job/150989016235",
+      "run_status": "FAIL",
+      "source_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+      "source_manifest_files": 3478,
+      "source_manifest_matches_original_snapshot": true,
+      "source_manifest_sha256": "b24f945bde4b72e5df5607bc2e39bcaff82c3f9ad3b711c3ff40d3c6171a651f",
+      "guest_run_sha256": "5d7110de4e9907e1b1ab1e84097e9ba1c73ea5401c667e025c65a5725b722c31",
+      "kernel_sha256": "2027b750ecea03d3475aab05b8abcbf79b9b14b3e84f485d3bcd3cef271b02cb",
+      "trial_directory": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/runtime-continuation/trial",
+      "raw_guest_directory": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/runtime-continuation/trial/guest",
+      "source_snapshot": "/workspace/scratch/9da6b1ae2ad6/validation/epoll/ci-587/source-587",
+      "first_explicit_resident_fault": {
+        "marker": "V020_SIGNED_RESIDENT_OVERRUN",
+        "a": 0,
+        "b": 8371580,
+        "c": 8000000
+      },
+      "raw_linux_report_all_zero": true,
+      "raw_linux_diagnostic_all_zero": true,
+      "guest_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "archive_preserves_large_files": "Original ZIP retains kernel ELF, QEMU binary, and failed-run disk gzip where present; no disk bytes regenerated"
+    }
+  }
+}

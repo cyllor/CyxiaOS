@@ -22,6 +22,10 @@ const SVC64: u64 = 0x5600_0000;
 const MMAP: u64 = 222;
 const MPROTECT: u64 = 226;
 const MUNMAP: u64 = 215;
+#[cfg(feature = "v0303-browser-image-trial")]
+pub const MADVISE: u64 = 233;
+#[cfg(feature = "v0303-browser-image-trial")]
+const MADV_DONTNEED: u64 = 4;
 const MAP_SHARED: u64 = 1;
 const MAP_PRIVATE: u64 = 2;
 const MAP_SHARED_VALIDATE: u64 = 3;
@@ -203,6 +207,14 @@ pub enum Call {
         length: u64,
         protection: Protection,
     },
+    /// Drop private backing but retain the reservation. Only the native
+    /// Memory endpoint can request decommit and revoke access as well.
+    #[cfg(feature = "v0303-browser-image-trial")]
+    ReclaimPrivate {
+        address: u64,
+        length: u64,
+        decommit: bool,
+    },
 }
 
 fn rounded(length: u64) -> Result<u64, Error> {
@@ -288,6 +300,19 @@ pub fn decode_aarch64(esr: u64, regs: &[u64; 31]) -> Result<Call, Error> {
             address: regs[0],
             length: range(regs[0], regs[1])?,
         }),
+        #[cfg(feature = "v0303-browser-image-trial")]
+        MADVISE => {
+            if regs[2] != MADV_DONTNEED {
+                return Err(Error::Invalid);
+            }
+            // A nonempty range must fit one live private data mapping.
+            // The VM owner checks that and preserves the current permissions.
+            Ok(Call::ReclaimPrivate {
+                address: regs[0],
+                length: range(regs[0], regs[1])?,
+                decommit: false,
+            })
+        }
         MPROTECT => Ok(Call::Mprotect {
             address: regs[0],
             // Linux permits an aligned, empty mprotect range.

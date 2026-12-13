@@ -1,0 +1,100 @@
+{
+  "case": "budget",
+  "guest_execution": false,
+  "test_signing_key": "PUBLIC_RFC8032_VECTOR_1",
+  "business": {
+    "commands": [
+      [
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+        "--edition=2024",
+        "--crate-type=lib",
+        "--emit=obj",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "-Cpanic=abort",
+        "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/fixture/native/business.rs",
+        "-o",
+        "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/fixture/native/business.o"
+      ],
+      [
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld",
+        "-flavor",
+        "gnu",
+        "-m",
+        "aarch64elf",
+        "-pie",
+        "-z",
+        "max-page-size=4096",
+        "-T",
+        "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/fixture/native/business.ld",
+        "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/fixture/native/business.o",
+        "-o",
+        "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/fixture/native/business-package.elf"
+      ]
+    ],
+    "rustc_version": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2\n",
+    "linker_sha256": "60f305b55da767671e895b231e0c78e87f4ccbf790d7181842039c53bb60281c",
+    "source_sha256": "76000c8083b43b579605a17ffdedbb7ad21cd17348da2311ff569cd1164b2436",
+    "package_sha256": "f2e727c8705630bb3aac41b348881400301f3be7f6543014a15f8d96c13d3eea"
+  },
+  "signature_checks": [
+    {
+      "name": "offline-config",
+      "message_sha256": "e2209378d4d2804b7b5a94391a95fcc171fe7c0cdf0c9f576fff1d7199b5ac46",
+      "signature_sha256": "02435612a15d89a02a35df266a8a0d77290d0ccff4a40d032238799faa5bf50a"
+    },
+    {
+      "name": "file-volume",
+      "message_sha256": "12a6ef7eee10f12183a919ff1d39242631b17541ea63be11046d6800f066999c",
+      "signature_sha256": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca"
+    },
+    {
+      "name": "business-package",
+      "message_sha256": "09b82999b91e2e92a401f33ae79e0931369bb63fb70fa63a465eae7b40e57d6e",
+      "signature_sha256": "3fc00a1ff44cb90a33d6e0196ac0c3160a4f08a946edefe3df24bde3d628393b"
+    }
+  ],
+  "realtime": {
+    "mode": "RT_SOFT",
+    "generation": 1,
+    "entries": 1,
+    "config_sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a",
+    "manifest_sha256": "3e5341ddd11d8a8d6bbd2468f0ea550c4cbbe89ca34d5828849fa73bc2157fe2",
+    "signature_sha256": "bcaaf21f44c644a17fb73729bbe3c769d2fb60d306335ca79a58bd26c6d19d76",
+    "test_key_only": true
+  },
+  "control_plane": "off",
+  "control_roles": null,
+  "genesis": {
+    "candidate": "g1-v1-independent-signed-genesis",
+    "legacy_continuity": "NOT_RUN",
+    "fs_uuid": "794326c1fb634988b9cb237c8c32656f",
+    "boot_epoch": 0,
+    "security_state_generation": 1,
+    "root_principal": {
+      "id": 2,
+      "generation": 1
+    },
+    "writes_open": false,
+    "signed_config_sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a",
+    "file_volume_sha256": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9",
+    "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "image_bytes": 536870912,
+    "image_sha256": "1847affd594425e324c6d6ede480f01d620c4aded40e49c6feeef4939cb5c08b",
+    "nonzero_blocks": 31
+  },
+  "catalog_sha256": {
+    "business-package.elf": "f2e727c8705630bb3aac41b348881400301f3be7f6543014a15f8d96c13d3eea",
+    "business-package.sig": "3fc00a1ff44cb90a33d6e0196ac0c3160a4f08a946edefe3df24bde3d628393b",
+    "business-realtime.bin": "3e5341ddd11d8a8d6bbd2468f0ea550c4cbbe89ca34d5828849fa73bc2157fe2",
+    "business-realtime.sig": "bcaaf21f44c644a17fb73729bbe3c769d2fb60d306335ca79a58bd26c6d19d76",
+    "file-volume.bin": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9",
+    "file-volume.sig": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca",
+    "key-generation.txt": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+    "key-manifest.bin": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c",
+    "offline-config.bin": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a",
+    "offline-ed25519-pubkey.bin": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "rule-profile.bin": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf",
+    "security-profile.bin": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f"
+  }
+}

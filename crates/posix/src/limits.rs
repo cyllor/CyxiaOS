@@ -46,6 +46,29 @@ pub const PROFILE: ObjectProfile = if cfg!(feature = "cosmic-applets-v1") {
         inotify_per_owner: 8,
         inotify_instances: 32,
     }
+} else if cfg!(feature = "native-runtime-files-v1") {
+    ObjectProfile {
+        name: if cfg!(feature = "native-runtime-files-v2") {
+            "native-runtime-files-v2"
+        } else {
+            "native-runtime-files-v1"
+        },
+        fds_per_process: if cfg!(feature = "native-runtime-files-v2") {
+            128
+        } else {
+            64
+        },
+        open_descriptions: 32
+            + if cfg!(feature = "native-runtime-files-v2") {
+                128
+            } else {
+                64
+            },
+        epolls_per_owner: 2,
+        epoll_instances: 8,
+        inotify_per_owner: 2,
+        inotify_instances: 2,
+    }
 } else if cfg!(feature = "native-owner-metadata-v1") {
     ObjectProfile {
         name: "native-owner-metadata-v1",
@@ -60,6 +83,18 @@ pub const PROFILE: ObjectProfile = if cfg!(feature = "cosmic-applets-v1") {
         inotify_per_owner: 2,
         inotify_instances: 2,
     }
+} else if cfg!(feature = "browser-wayland-session") {
+    // cosmic-comp's calloop and config watchers exhaust the legacy two
+    // epoll slots during startup. Keep each owner inside a bounded profile.
+    ObjectProfile {
+        name: "browser-wayland-objects-v1",
+        fds_per_process: 64,
+        open_descriptions: 192,
+        epolls_per_owner: 16,
+        epoll_instances: 48,
+        inotify_per_owner: 8,
+        inotify_instances: 24,
+    }
 } else {
     ObjectProfile {
         name: "legacy-objects-v1",
@@ -72,7 +107,24 @@ pub const PROFILE: ObjectProfile = if cfg!(feature = "cosmic-applets-v1") {
     }
 };
 
-#[cfg(all(test, feature = "native-owner-metadata-v1", not(feature = "full-os")))]
+// Expanding signed immutable FILE names must not enlarge the IPC epoll grant.
+// These are the original native metadata profile's physical watch slots;
+// other object profiles retain their existing OPEN_MAX watch envelope.
+pub(crate) const EPOLL_WATCHES: usize = if cfg!(feature = "native-runtime-files-v1")
+    && !cfg!(feature = "full-os")
+    && !cfg!(feature = "cosmic-applets-v1")
+{
+    16
+} else {
+    PROFILE.fds_per_process
+};
+
+#[cfg(all(
+    test,
+    feature = "native-owner-metadata-v1",
+    not(feature = "full-os"),
+    not(feature = "native-runtime-files-v1")
+))]
 mod native_metadata_tests {
     use super::*;
     use crate::{Errno, OpenDescriptions};
@@ -98,5 +150,43 @@ mod native_metadata_tests {
         // Check the real representation, including epoll/inotify arrays and
         // unused slots. A boot quota alone cannot satisfy this storage bound.
         assert!(core::mem::size_of::<OpenDescriptions>() <= 64 * 1024);
+    }
+}
+
+#[cfg(all(
+    test,
+    feature = "native-runtime-files-v1",
+    not(feature = "full-os"),
+    not(feature = "cosmic-applets-v1")
+))]
+mod native_runtime_metadata_tests {
+    use super::*;
+    use crate::{Errno, OpenDescriptions};
+
+    #[test]
+    fn file_names_preserve_the_original_native_watch_envelope() {
+        assert_eq!(EPOLL_WATCHES, 16);
+        assert_eq!(PROFILE.epoll_instances, 8);
+        assert_eq!(PROFILE.epolls_per_owner, 2);
+        assert_eq!(
+            PROFILE.fds_per_process,
+            if cfg!(feature = "native-runtime-files-v2") {
+                128
+            } else {
+                64
+            }
+        );
+        let objects = OpenDescriptions::new();
+        let mut attempted = PROFILE;
+        attempted.open_descriptions += 1;
+        assert_eq!(objects.set_boot_limits(attempted), Err(Errno::Inval));
+        assert_eq!(objects.snapshot().capacity, PROFILE.open_descriptions);
+        // Actual storage, including all metadata; unused capacity is charged.
+        let ceiling = if cfg!(feature = "native-runtime-files-v2") {
+            64
+        } else {
+            48
+        } * 1024;
+        assert!(core::mem::size_of::<OpenDescriptions>() <= ceiling);
     }
 }

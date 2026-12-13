@@ -6,16 +6,20 @@ pub const DATA_BYTES: usize = 8192;
 pub const STACK_BASE: u64 = BASE + 0x7000;
 pub const STACK_TOP: u64 = BASE + 0x9000;
 pub const MAPPED_PAGES: u32 = 8;
-/// Demo Arena layout: 8 process slots. The full-OS COSMIC session profile widens
-/// this to the session slot count (40 = 33 documented intact-default demand +
-/// headroom), matching `cyxia_ai_runtime::SESSION_PROCESS_SLOTS`; the kernel
-/// asserts the two agree under the session feature. Demo and existing full-os
-/// builds keep 8 because `cosmic-session` is a new opt-in feature.
+/// The full-OS COSMIC session uses the slot count checked against
+/// `cyxia_ai_runtime::SESSION_PROCESS_SLOTS` by the kernel.
 #[cfg(feature = "cosmic-session")]
 pub const MAX_PROCESSES: usize = 40;
+const BROWSER_X11_SESSION: bool = cfg!(all(
+    feature = "browser-x11-session",
+    not(feature = "large-memory")
+));
 #[cfg(not(feature = "cosmic-session"))]
-pub const MAX_PROCESSES: usize = 8;
-pub const POOL_PAGES: u32 = MAPPED_PAGES * MAX_PROCESSES as u32;
+pub const MAX_PROCESSES: usize = if BROWSER_X11_SESSION { 3 } else { 8 };
+// Model 8193 leaves a minimum reserve. In the browser trial each desktop
+// runner backs one extra page in ExecMemory, outside its user mappings.
+pub const PROCESS_RESERVE_PAGES: usize = BROWSER_X11_SESSION as usize;
+pub const POOL_PAGES: u32 = (MAPPED_PAGES + PROCESS_RESERVE_PAGES as u32) * MAX_PROCESSES as u32;
 #[repr(C, align(4096))]
 pub struct Arena {
     bytes: [u8; MAPPED_PAGES as usize * 4096],
@@ -79,4 +83,18 @@ impl Arena {
         self.bytes[r].copy_from_slice(data);
         Ok(())
     }
+}
+
+#[cfg(all(test, feature = "browser-x11-session", not(feature = "large-memory")))]
+#[test]
+fn browser_desktop_keeps_three_arenas_and_a_backed_admission_reserve() {
+    assert_eq!(MAX_PROCESSES, 3);
+    assert_eq!(MAPPED_PAGES, 8);
+    assert_eq!(POOL_PAGES - 3 * MAPPED_PAGES, 3);
+    let mib = if cfg!(feature = "browser-wayland-session") {
+        48
+    } else {
+        8
+    };
+    assert_eq!(crate::vm::PAGE_COUNT * crate::vm::PAGE_SIZE, mib << 20);
 }

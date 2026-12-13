@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "scope": "Immutable Git objects prepared; not a branch publication receipt",
+  "all_returned_git_shas_match_local_hash_object": true,
+  "files": [
+    {
+      "path": "fork-metadata-original.ll.xz",
+      "sha": "ef42b0c3a9bc383faeb4e496893a9e903579f3e7"
+    },
+    {
+      "path": "source-835f607f.bundle",
+      "sha": "a0af5ea009c85876f53f1f96dd7e1e62bc36d57a"
+    },
+    {
+      "path": "source-8c49a061.bundle",
+      "sha": "fa594213e12407df2717449253f868a6a6dd78fb"
+    },
+    {
+      "path": "fork-supply-evidence.tar.xz",
+      "sha": "95f18b93bcd283f0164f98c42535d9f518a77f10"
+    }
+  ]
+}

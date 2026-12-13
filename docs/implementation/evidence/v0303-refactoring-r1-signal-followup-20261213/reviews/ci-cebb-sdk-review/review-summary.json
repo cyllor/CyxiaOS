@@ -1,0 +1,87 @@
+{
+  "review_integrity": "PASS",
+  "standard_sdk_status": "FAIL",
+  "dynamic_epoll_status": "PASS",
+  "independent_extended_status": "FAIL",
+  "fixed_source_commit": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+  "archived_commit": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+  "tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+  "source_inputs_verified": 3498,
+  "source_changes_from_fd159": [
+    "tests/host/native_epoll_phase10.py",
+    "tests/host/test_native_owner_epoll_fixture.py",
+    "tests/host/test_native_owner_native_ci.py",
+    "tools/fixtures/v0303-native-epoll.S",
+    "tools/native_owner_epoll_fixture.py"
+  ],
+  "production_source_changes_from_fd159": [],
+  "qemu_declared_source_and_patches_equal_fd159": true,
+  "qemu_binary_equal_fd159": false,
+  "actual_kernel_identical_fd159": {
+    "trial": true,
+    "epoll": true
+  },
+  "all_catalog_outputs_identical_fd159": {
+    "trial": true,
+    "epoll": true
+  },
+  "independent_extended_identity_and_scope_check_passed": true,
+  "original_compressed_disk_integrity": {
+    "status": "PASS",
+    "kind": "STREAMED_ORIGINAL_GZIP_DISK_INTEGRITY_REVIEW",
+    "seed_rebuilt": false,
+    "new_raw_disk_written": false,
+    "all_records_match": true,
+    "disks": [
+      {
+        "path": "epoll/fixture/seed.raw",
+        "bytes": 536870912,
+        "sha256": "4164df46d22ff7f47575999d0cb724266bc2c243b2d2eb1945f251d04c4cd5a9",
+        "gzip_path": "epoll/fixture/seed.raw.gz",
+        "gzip_bytes": 2447602,
+        "gzip_sha256": "bddd99ece05748a320af7548eeb9863c89f5b84bd7828811c9f94e3ab7d63d63",
+        "archived_gzip_and_uncompressed_sha256_match": true
+      },
+      {
+        "path": "epoll/guest/disposable.raw",
+        "bytes": 536870912,
+        "sha256": "5a635546b841a621a2e95a0264d992c817c357df99c1365a87672da497374961",
+        "gzip_path": "epoll/guest/disposable.raw.gz",
+        "gzip_bytes": 2447980,
+        "gzip_sha256": "db12fa19543b423032ed6d304e5571ea753c641564f30543d43867821f0a04f2",
+        "archived_gzip_and_uncompressed_sha256_match": true
+      },
+      {
+        "path": "extended-diagnostic/disposable.raw",
+        "bytes": 536870912,
+        "sha256": "941f5b964ed1899f3f6e27f735b4d67954c5ffe61f2abde411c40d7903692c41",
+        "gzip_path": "extended-diagnostic/disposable.raw.gz",
+        "gzip_bytes": 3294243,
+        "gzip_sha256": "94ee23ccb16a1ceb3e01cf453734777906a0fffc5fb32c8fd41a48ca5bf57e73",
+        "archived_gzip_and_uncompressed_sha256_match": true
+      },
+      {
+        "path": "trial/fixture/seed.raw",
+        "bytes": 536870912,
+        "sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+        "gzip_path": "trial/fixture/seed.raw.gz",
+        "gzip_bytes": 3293985,
+        "gzip_sha256": "9f01ad4b98fa569929d610dc4cbf0cfdd877b04aab6ce27057db807faf9c6ec6",
+        "archived_gzip_and_uncompressed_sha256_match": true
+      },
+      {
+        "path": "trial/guest/disposable.raw",
+        "bytes": 536870912,
+        "sha256": "941f5b964ed1899f3f6e27f735b4d67954c5ffe61f2abde411c40d7903692c41",
+        "gzip_path": "trial/guest/disposable.raw.gz",
+        "gzip_bytes": 3294243,
+        "gzip_sha256": "94ee23ccb16a1ceb3e01cf453734777906a0fffc5fb32c8fd41a48ca5bf57e73",
+        "archived_gzip_and_uncompressed_sha256_match": true
+      }
+    ]
+  },
+  "no_guest_executed_by_review": true,
+  "code_modified": false,
+  "causal_limit": "These are different outcomes on byte-identical kernels/catalogs. The QEMU binary and host runs differ. No evidence attributes the failures to the new epoll fixture or proves a unique throughput/overrun root cause.",
+  "proven_new_minimal_production_fix": null
+}

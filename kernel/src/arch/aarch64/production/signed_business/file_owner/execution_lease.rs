@@ -340,9 +340,12 @@ impl Leases {
         // Compute it only for a saved ACK or an advancing verifier, sharing
         // the value if this receipt matches more than one bounded slot.
         let mut chunk_digest: Option<[u8; 32]> = None;
+        // Preflight every matching replay before changing any slot. A later
+        // conflict must not leave an earlier (possibly reused) slot advanced.
+        // Both passes hold the same exclusive borrow of this bounded owner.
         for slot in self
             .slots
-            .iter_mut()
+            .iter()
             .flatten()
             .filter(|slot| slot.binding == binding)
         {
@@ -353,6 +356,15 @@ impl Leases {
                 if (offset, bytes.len(), digest) != (old_offset, len, old_digest) {
                     return Err(LeaseError::Conflict);
                 }
+            }
+        }
+        for slot in self
+            .slots
+            .iter_mut()
+            .flatten()
+            .filter(|slot| slot.binding == binding)
+        {
+            if slot.last_ack.is_some_and(|(id, _, _, _)| id == request_id) {
                 continue;
             }
             if slot.phase != Phase::Verifying

@@ -1,6 +1,8 @@
 //! Strong SCM_RIGHTS references, independent of sender descriptor tables.
 //! Fixed metadata is bootstrapped. The kernel admits logical message/reference
 //! occupancy before staging; this mechanism never runs policy during cleanup.
+#[cfg(feature = "browser-wayland-session")]
+use crate::open_description::Canvas;
 use crate::{Errno, Object, OpenDescriptions, Process, Released, open_description::Handle};
 use cyxia_ai_fs::FileSystem;
 mod socket;
@@ -8,10 +10,7 @@ pub use socket::{DiscardedMessage, Reclaimed, TicketBatch};
 pub const MAX_RIGHTS: usize = 8;
 pub const MESSAGES: usize = 16;
 pub const REFERENCES: usize = 64;
-const EMPTY_HANDLE: Handle = Handle {
-    slot: 0,
-    generation: 0,
-};
+const EMPTY_HANDLE: Handle = Handle::EMPTY;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticket {
     slot: usize,
@@ -65,6 +64,16 @@ pub struct Received {
     #[cfg(feature = "fd-ofd-candidate")]
     pub sender: u32,
 }
+
+/// Which (if any) socket grant can accompany a foreground memory transfer?
+/// The caller determines the direction from a committed launch connection.
+#[cfg(feature = "browser-wayland-session")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BrowserRights {
+    Memory,
+    Broker,
+    Introduction,
+}
 impl OpenDescriptions {
     pub fn rights_capacity(&self) -> Capacity {
         let t = self.inner.borrow();
@@ -115,7 +124,7 @@ impl OpenDescriptions {
         }
         let mut t = self.inner.borrow_mut();
         for h in &slot.handles[..slot.count] {
-            let entry = &mut t.entries[h.slot];
+            let entry = &mut t.entries[h.slot()];
             entry.staged -= 1;
             entry.inflight += 1;
         }
@@ -141,12 +150,273 @@ impl OpenDescriptions {
     }
 }
 impl Process<'_> {
+    /// The kernel supplies the authenticated graphics channel and the only
+    /// display present at receive time. A later receive cannot rebind it.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn bind_canvas(&self, fd: i32, channel: u64, display: u64) -> Result<(), Errno> {
+        let h = self.description(fd)?;
+        let mut table = self.objects.inner.borrow_mut();
+        let e = table.entry(h)?;
+        if channel == 0
+            || channel == display
+            || e.owner == self.owner
+            || !e
+                .value
+                .is_some_and(|d| matches!(d.object, Object::Memfd(_)))
+        {
+            return Err(Errno::Access);
+        }
+        if matches!(e.canvas, Canvas::None) {
+            table.entries[h.slot()].canvas = Canvas::Bound { channel, display };
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn canvas_channel(&self, fd: i32, target: u64) -> Result<u64, Errno> {
+        let h = self.description(fd)?;
+        let table = self.objects.inner.borrow();
+        let entry = table.entry(h)?;
+        match entry.canvas {
+            Canvas::Bound { channel, display }
+                if display != 0 && target == display && entry.owner != self.owner =>
+            {
+                Ok(channel)
+            }
+            _ => Err(Errno::Access),
+        }
+    }
+
+    /// CPU0 commits the already checked display authority immediately
+    /// after publishing a successful send, before either side can run.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn commit_canvas(&self, fd: i32, target: u64) -> Result<(), Errno> {
+        self.canvas_channel(fd, target)?;
+        let h = self.description(fd)?;
+        self.objects.inner.borrow_mut().entries[h.slot()].canvas = Canvas::Delivered;
+        Ok(())
+    }
+    /// Verify live roots on both sides of a browser socketpair. The caller
+    /// supplies generation-qualified endpoint handles from UnixSockets
+    /// after checking exclusive ownership and launch authorization.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn browser_pair_pinned(&self, local: u64, peer: u32, remote: u64) -> bool {
+        peer != self.owner && self.pair_pinned(self.owner, local, peer, remote)
+    }
+
+    /// The original child remains the backend owner on both ends of a
+    /// broker socketpair. Its remote OFD lives in the browser after recvmsg.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn broker_pair_pinned(&self, child: u32, local: u64, remote: u64) -> bool {
+        self.pair_pinned(child, local, child, remote)
+    }
+
+    /// A first introduction can only begin with two private aliases, the
+    /// original and the clone that the broker will send to opposite peers.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn private_link_memory(&self, fd: i32) -> Result<bool, Errno> {
+        let h = self.description(fd)?;
+        let table = self.objects.inner.borrow();
+        let entry = table.entry(h)?;
+        Ok(entry.owner == self.owner
+            && entry.references == 2
+            && self.fds.iter().filter(|f| **f == Some(h)).count() == 2
+            && entry
+                .value
+                .is_some_and(|d| matches!(d.object, Object::Memfd(_))))
+    }
+
+    #[cfg(feature = "browser-wayland-session")]
+    fn pair_pinned(&self, owner: u32, local: u64, peer: u32, remote: u64) -> bool {
+        if local == remote {
+            return false;
+        }
+        let table = self.objects.inner.borrow();
+        self.fds.iter().flatten().any(|&h| {
+            table.entry(h).is_ok_and(|entry| {
+                entry.owner == owner
+                    && entry
+                        .value
+                        .is_some_and(|v| matches!(v.object,Object::Socket(raw) if raw==local))
+            })
+        }) && table.entries.iter().any(|entry| {
+            entry.owner == peer
+                && entry.references > entry.staged + entry.inflight
+                && entry
+                    .value
+                    .is_some_and(|v| matches!(v.object,Object::Socket(raw) if raw==remote))
+        })
+    }
+
+    /// The foreground browser has no filesystem borrow. Only complete batches
+    /// of memfds belonging to the authenticated peer or a directed socket
+    /// grant explicitly enabled on its launch connection can cross.
+    /// Rejection keeps the entire ticket in flight for the desktop to discard.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn receive_browser_rights(
+        &mut self,
+        ticket: Ticket,
+        peer: u32,
+        limit: usize,
+        cloexec: bool,
+        route: BrowserRights,
+    ) -> Result<Received, Errno> {
+        let slot = self.objects.rights_slot(ticket)?;
+        if slot.state != State::Inflight {
+            return Err(Errno::Badf);
+        }
+        let mut introduction = false;
+        for (index, &h) in slot.handles[..slot.count].iter().enumerate() {
+            let accepted = match self.objects.get(h)?.object {
+                Object::Memfd(_) => true,
+                Object::Socket(_) if route == BrowserRights::Introduction => {
+                    introduction = true;
+                    index == 0 && slot.count == 2
+                }
+                Object::Socket(_) => route == BrowserRights::Broker && slot.count == 1,
+                _ => false,
+            };
+            if self.objects.inner.borrow().entry(h)?.owner != peer || !accepted {
+                return Err(Errno::Access);
+            }
+        }
+        // The first right is unusable without the matching link-memory OFD.
+        // On truncation drop both references, exposing neither descriptor.
+        if introduction
+            && (limit < 2
+                || (0..self.fd_limit())
+                    .filter(|&fd| self.fd_available(fd))
+                    .nth(1)
+                    .is_none())
+        {
+            return self.receive_rights_inner(None, ticket, 0, cloexec);
+        }
+        self.receive_rights_inner(None, ticket, limit, cloexec)
+    }
+
+    /// Roll back a failed synchronous send before any source FD can close.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn cancel_browser_rights(&self, ticket: Ticket) -> Result<(), Errno> {
+        let slot = self.objects.rights_slot(ticket)?;
+        if slot.state != State::Staged {
+            return Err(Errno::Badf);
+        }
+        for &h in &slot.handles[..slot.count] {
+            let entry = *self.objects.inner.borrow().entry(h)?;
+            if !self.fds.contains(&Some(h))
+                || (entry.owner != self.owner && !matches!(entry.canvas, Canvas::Bound { .. }))
+                || !matches!(
+                    self.objects.get(h)?.object,
+                    Object::Memfd(_) | Object::Socket(_)
+                )
+            {
+                return Err(Errno::Access);
+            }
+        }
+        for &h in &slot.handles[..slot.count] {
+            let released = self.objects.release_with_filesystem(None, h, 1)?;
+            debug_assert!(released.is_none());
+        }
+        let mut table = self.objects.inner.borrow_mut();
+        table.rights[ticket.slot].state = State::Free;
+        table.rights[ticket.slot].count = 0;
+        Ok(())
+    }
+
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn close_display_memfd(&mut self, fd: i32) -> Result<Option<Released>, Errno> {
+        self.memfd(fd)?.ok_or(Errno::Access)?;
+        self.close_display_object(fd)
+    }
+
+    /// Drop the foreground Unix root. The supervisor closes the actual socket
+    /// after the last OFD reference, with the usual detached-ticket sink.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn close_display_socket(&mut self, fd: i32) -> Result<Option<Released>, Errno> {
+        self.socket(fd)?.ok_or(Errno::Access)?;
+        self.close_display_object(fd)
+    }
+
+    #[cfg(feature = "browser-wayland-session")]
+    fn close_display_object(&mut self, fd: i32) -> Result<Option<Released>, Errno> {
+        let released = self
+            .objects
+            .release_with_filesystem(None, self.description(fd)?, 0)?;
+        self.fds[fd as usize] = None;
+        self.cloexec[fd as usize] = false;
+        Ok(released)
+    }
+
+    /// Reopen rather than duplicate: a shared backing but a new read-only
+    /// description with independent offset and close-on-exec state.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn reopen_browser_memfd(&mut self, fd: i32) -> Result<i32, Errno> {
+        if self.backend_owner(fd)? != self.owner {
+            return Err(Errno::Access);
+        }
+        let (handle, _, _) = self.memfd_position(fd, true)?;
+        let new = self.free_fd()?;
+        let slot = self.objects.free_slots::<1>()?[0];
+        self.objects.create(
+            slot,
+            self.owner,
+            crate::Description {
+                object: Object::Memfd(handle),
+                flags: crate::O_RDONLY,
+                offset: 0,
+            },
+        )?;
+        self.fds[new] = Some(slot);
+        self.cloexec[new] = true;
+        Ok(new as i32)
+    }
+
+    /// Transfer only browser-created memory OFDs to an empty, unpublished
+    /// launch table. The supervisor validates the role before this call.
+    /// Preserve the actual OFD, including position, after the parent closes.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn inherit_browser_memfds(
+        &mut self,
+        source: &Process<'_>,
+        files: [Option<i32>; 2],
+        origin: u32,
+    ) -> Result<(), Errno> {
+        if !core::ptr::eq(self.objects, source.objects)
+            || self.owner == source.owner
+            || self.fds.iter().any(Option::is_some)
+        {
+            return Err(Errno::Access);
+        }
+        let mut entries = [None; 2];
+        for (i, fd) in files.into_iter().enumerate() {
+            let Some(fd) = fd else { continue };
+            if i >= self.fd_limit()
+                || !self.fd_available(i)
+                || source.backend_owner(fd)? != origin
+                || source.memfd_position(fd, false)?.2 & 3 != crate::O_RDONLY
+            {
+                return Err(Errno::Access);
+            }
+            entries[i] = Some(source.description(fd)?);
+        }
+        self.objects.retain_many(&entries)?;
+        self.fds[..entries.len()].copy_from_slice(&entries);
+        Ok(())
+    }
+
     pub fn validate_rights(&self, descriptors: &[i32]) -> Result<(), Errno> {
         if descriptors.is_empty() || descriptors.len() > MAX_RIGHTS {
             return Err(Errno::Inval);
         }
         for fd in descriptors {
             let h = self.description(*fd)?;
+            #[cfg(feature = "browser-wayland-session")]
+            if matches!(
+                self.objects.inner.borrow().entry(h)?.canvas,
+                Canvas::Delivered
+            ) {
+                return Err(Errno::Access);
+            }
             let object = self.objects.get(h)?.object;
             if !matches!(
                 object,
@@ -202,8 +472,8 @@ impl Process<'_> {
             .ok_or(Errno::Nobufs)?;
         let generation = t.rights[index].generation + 1;
         for h in &handles[..descriptors.len()] {
-            t.entries[h.slot].references += 1;
-            t.entries[h.slot].staged += 1;
+            t.entries[h.slot()].references += 1;
+            t.entries[h.slot()].staged += 1;
         }
         t.rights[index] = Slot {
             generation,
@@ -307,7 +577,7 @@ impl Process<'_> {
         for (i, h) in slot.handles[..slot.count].iter().enumerate() {
             if i < count {
                 let fd = self.free_fd()?;
-                self.objects.inner.borrow_mut().entries[h.slot].inflight -= 1;
+                self.objects.inner.borrow_mut().entries[h.slot()].inflight -= 1;
                 self.fds[fd] = Some(*h);
                 self.cloexec[fd] = cloexec;
                 out.fds[i] = fd as i32;
@@ -397,6 +667,67 @@ mod tests {
         );
         objects.commit_rights(ticket).unwrap();
         ticket
+    }
+    #[cfg(feature = "browser-wayland-session")]
+    #[test]
+    fn introductions_require_both_rights_and_a_launch_receiver() {
+        let objects = OpenDescriptions::new();
+        let mut fs = FileSystem::new();
+        let mut sender = Process::empty(&objects, 1);
+        let mut receiver = Process::empty(&objects, 2);
+        let stream = sender.install_socket(13, O_NONBLOCK).unwrap();
+        let memory = sender.install_memfd(23, O_CLOEXEC).unwrap();
+        for fds in [&[stream][..], &[memory, stream], &[stream, stream]] {
+            let ticket = sender.stage_rights(fds).unwrap();
+            objects.commit_rights(ticket).unwrap();
+            assert!(
+                receiver
+                    .receive_browser_rights(ticket, 1, 2, false, BrowserRights::Introduction)
+                    .is_err()
+            );
+            discard(&objects, &mut fs, ticket);
+        }
+        for limit in [0, 1] {
+            let ticket = sender.stage_rights(&[stream, memory]).unwrap();
+            objects.commit_rights(ticket).unwrap();
+            for (peer, route) in [
+                (1, BrowserRights::Memory),
+                (1, BrowserRights::Broker),
+                (3, BrowserRights::Introduction),
+            ] {
+                assert!(
+                    receiver
+                        .receive_browser_rights(ticket, peer, 2, false, route)
+                        .is_err()
+                );
+            }
+            let received = receiver
+                .receive_browser_rights(ticket, 1, limit, true, BrowserRights::Introduction)
+                .unwrap();
+            assert!(received.truncated);
+            assert_eq!((received.original_count, received.count), (2, 0));
+            assert_eq!(objects.snapshot().inflight_references, 0);
+            assert_eq!(objects.snapshot().fd_references, 2);
+        }
+        // Native descriptor capacity must also never expose a single socket.
+        while receiver
+            .fds
+            .iter()
+            .take(receiver.fd_limit())
+            .filter(|fd| fd.is_none())
+            .count()
+            > 1
+        {
+            receiver.install_socket(60, 0).unwrap();
+        }
+        let ticket = sender.stage_rights(&[stream, memory]).unwrap();
+        objects.commit_rights(ticket).unwrap();
+        let received = receiver
+            .receive_browser_rights(ticket, 1, 2, true, BrowserRights::Introduction)
+            .unwrap();
+        assert!(received.truncated);
+        assert_eq!(received.count, 0);
+        assert_eq!(objects.snapshot().inflight_references, 0);
     }
     #[test]
     fn unlinked_file_is_pinned_by_staging_and_flight_then_shared_offset_and_cloexec() {

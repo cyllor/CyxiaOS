@@ -20,6 +20,9 @@ mod linux_process;
 #[path = "task_services/native_runtime.rs"]
 pub(super) mod native_runtime;
 #[cfg(feature = "v0303-native-owner-trial")]
+#[path = "task_services/application_observation.rs"]
+mod application_observation;
+#[cfg(feature = "v0303-native-owner-trial")]
 #[path = "task_services/native_owner.rs"]
 mod native_owner;
 #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -50,18 +53,26 @@ mod managed_roots;
 pub(super) mod owner_context;
 #[path = "task_services/tlb_requests.rs"]
 pub(super) mod tlb_requests;
+#[cfg(feature = "v0303-browser-profile")]
+#[path = "task_services/browser_profile.rs"]
+pub(super) mod browser_profile;
 #[path = "task_vm.rs"]
 mod vm;
 
+#[cfg(feature = "v0303-browser-profile")]
+const BROWSER_PLACEMENT_BYTES: usize = browser_profile::METADATA_BYTES;
+#[cfg(not(feature = "v0303-browser-profile"))]
+const BROWSER_PLACEMENT_BYTES: usize = 0;
 pub(in super::super) const BBM_PROTECTED_BYTES: usize = vm::BBM_PROTECTED_BYTES;
 pub(in super::super) const LOCK_TICKET_PROTECTED_BYTES: usize = vm::LOCK_TICKET_PROTECTED_BYTES;
 pub(in super::super) const OWNER_CONTEXT_METADATA_BYTES: usize = owner_context::METADATA_BYTES
     + tlb_requests::METADATA_BYTES
     + vm::METADATA_BYTES
+    + BROWSER_PLACEMENT_BYTES
     + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>()
     + NATIVE_OWNER_METADATA_BYTES;
 #[cfg(feature = "v0303-native-owner-trial")]
-const NATIVE_OWNER_METADATA_BYTES: usize = native_runtime::METADATA_BYTES + native_owner::METADATA_BYTES + vm::jit::METADATA_BYTES + stop_requests::METADATA_BYTES + core::mem::size_of::<AtomicU64>() + PARALLEL_METADATA_BYTES + DYNAMIC_METADATA_BYTES;
+const NATIVE_OWNER_METADATA_BYTES: usize = native_runtime::METADATA_BYTES + native_owner::METADATA_BYTES + vm::jit::METADATA_BYTES + stop_requests::METADATA_BYTES + core::mem::size_of::<AtomicU64>() + PARALLEL_METADATA_BYTES + DYNAMIC_METADATA_BYTES + application_observation::METADATA_BYTES;
 #[cfg(feature = "v0303-dynamic-runtime-trial")]
 const DYNAMIC_METADATA_BYTES: usize = dynamic_runtime::METADATA_BYTES
     + file_owner::client_read::DYNAMIC_METADATA_BYTES;
@@ -1303,8 +1314,8 @@ impl Group {
 
     pub(super) fn wake(&mut self) {
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
-        if self.dynamic_wake_ready() {
-            self.wake_retained(thread(GROUP_CPU, self.owner.actor.generation));
+        if let Some(key) = self.dynamic_wake_key() {
+            self.wake_retained(key);
         }
         #[cfg(feature = "v0303-native-owner-trial")]
         {
@@ -1571,5 +1582,7 @@ impl Group {
             self.linux.vm_retired(vm);
             Ok(())
         }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        #[cfg(feature = "v0303-native-owner-trial")]
+        self.publish_application_retirement(2);
     }
 }

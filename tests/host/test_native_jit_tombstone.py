@@ -176,7 +176,7 @@ TESTS = r'''
         fn jit_tombstone_multi_batch_publishes_and_retires_one_original_request() {
             let pages = MAX_PAGES * 2 + 1;
             let (mut v, address, _, next) = jit_many_pages(pages);
-            assert!(v.states.iter().all(|(_, _, s)| s.mapping.unwrap().execute));
+            assert!(v.states.iter().all(|(_, _, s)| s.mapping().unwrap().execute));
             let request = jit_request(next, jit::Command::RetireRange, jit::Ticket::default(),
                 address, pages as u64 * PAGE as u64);
             jit_many_ticket(&mut v, request);
@@ -248,7 +248,7 @@ TESTS = r'''
             assert_eq!(v.jit(SPACE, 123, request), Ok(jit::Outcome::Pending));
             assert_eq!(v.jit(SPACE, 123, request), Err(Errno::Again));
             assert_eq!(v.states.len(), pages);
-            assert!(v.states.iter().all(|(_, _, s)| s.mapping.unwrap().execute));
+            assert!(v.states.iter().all(|(_, _, s)| s.mapping().unwrap().execute));
             assert!(v.jit_allows_entry(SPACE.actor));
             assert!(!v.jit_request_retained(request.request_id));
             for offset in 0..pages {
@@ -260,7 +260,7 @@ TESTS = r'''
         fn jit_tombstone_published_page_reclaims_physical_but_keeps_virtual_guard() {
             let (mut v, address, ticket) = jit_page();
             jit_ticket(&mut v, 123, jit_request(3, jit::Command::EndWrite, ticket, 0, 0));
-            let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            let frame = v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle;
             let retire = jit_request(4, jit::Command::RetireRange, jit::Ticket::default(), address, PAGE as u64);
             jit_ticket(&mut v, 123, retire);
             assert!(v.states.get(0, 0).is_none());
@@ -299,6 +299,36 @@ TESTS = r'''
             jit_ticket(&mut v, 123, jit_request(5, jit::Command::RetireRange,
                 jit::Ticket::default(), address, PAGE as u64));
             assert!(v.states.get(0, 0).is_none());
+        }
+
+        #[test]
+        fn jit_tombstone_physical_cleanup_is_not_new_authority() {
+            let (mut v, address, ticket) = jit_page();
+            jit_ticket(&mut v, 123, jit_request(3, jit::Command::EndWrite, ticket, 0, 0));
+            let frame = v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle;
+            let retire = jit_request(4, jit::Command::RetireRange, jit::Ticket::default(), address, PAGE as u64);
+            v.observe_enter(2, 7).unwrap();
+            assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
+            let stop = v.execution_stop_key().unwrap();
+            jit_stopped(&mut v, 2, 7);
+            for _ in 0..8 {
+                assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
+                if v.states.is_empty() { break; }
+            }
+            assert!(v.states.is_empty());
+            EFFECTS.with(|e| e.borrow_mut().admission_error = Some(SvcError::Unauthorized));
+            assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending),
+                "reclaiming a page must not reopen a revoked VM");
+            EFFECTS.with(|e| e.borrow_mut().admission_error = None);
+            assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
+            assert_eq!(v.execution_stop_key(), Some(stop));
+            assert!(v.jit_tombstone_covers(address, PAGE as u64));
+            assert!(v.jit_request_retained(retire.request_id));
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            assert!(!jit::review_receipted(&v, retire));
+            v.try_retire().unwrap();
+            assert!(v.retired && v.execution_stop_key().is_none());
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.iter().filter(|f| **f == frame).count(), 1));
         }
 
         #[test]
@@ -391,7 +421,7 @@ class NativeJitTombstoneTests(unittest.TestCase):
                           "v0303-browser-capacity-trial"),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("12 passed", result.stdout)
+        self.assertIn("13 passed", result.stdout)
 
     def test_negative_control_mapping_without_a_leaf_is_not_a_ready_jit_page(self):
         actual = retirement_source()

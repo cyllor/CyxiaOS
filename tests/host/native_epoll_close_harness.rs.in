@@ -1,0 +1,240 @@
+
+const OLD_DATA:u64=0xfedc_ba98_7654_3210;
+const NEW_DATA:u64=0x0123_4567_89ab_cdef;
+
+fn epoll_ctl(g:&mut Group<'_>,ep:i32,op:u64,fd:i32,data:u64) {
+    let mut event=[0u8;16];event[..4].copy_from_slice(&(1u32|(1<<30)).to_le_bytes());
+    event[8..].copy_from_slice(&data.to_le_bytes());g.vm.memory.put(32,&event);
+    let mut regs=[0u64;31];regs[8]=21;regs[..4].copy_from_slice(&[ep as u64,op,fd as u64,32]);
+    g.runtime.processes[0].descriptors.as_mut().unwrap()
+        .local_ipc(&mut g.runtime.pipes,g.vm.memory,&regs).unwrap();
+}
+fn epoll_create(g:&mut Group<'_>)->i32 {
+    let mut regs=[0u64;31];regs[8]=20;
+    g.runtime.processes[0].descriptors.as_mut().unwrap()
+        .local_ipc(&mut g.runtime.pipes,g.vm.memory,&regs).unwrap() as i32
+}
+fn epoll_setup<'a>(objects:&'a OpenDescriptions,memory:&'a Memory)->(Group<'a>,user::Context,i32,i32) {
+    NOW.set(100);let mut g=Group::new(objects,memory);
+    let context=wait(&mut g,22,0);let ep=context.regs[0] as i32;
+    let [read,write]=g.runtime.processes[0].descriptors.as_mut().unwrap()
+        .pipe2(&mut g.runtime.pipes,O_NONBLOCK).unwrap();
+    epoll_ctl(&mut g,ep,1,read,OLD_DATA);(g,context,read,write)
+}
+fn epoll_close_name(g:&mut Group<'_>,fd:i32) {
+    g.runtime.current=1;
+    g.runtime.processes[0].descriptors.as_mut().unwrap().close(&mut g.runtime.pipes,fd).unwrap();
+    g.runtime.current=0;
+}
+fn epoll_write(g:&mut Group<'_>,fd:i32) {
+    g.runtime.processes[0].descriptors.as_ref().unwrap().write(&mut g.runtime.pipes,fd,b"x",1).unwrap();
+}
+fn epoll_clear(g:&mut Group<'_>,objects:&OpenDescriptions) {
+    assert_eq!(objects.snapshot().inflight_references,0,"wait leaked an OFD operation reference");
+    for row in &g.runtime.contexts {assert!(row.poll.is_none()&&row.ipc_input.is_none()&&row.wait.is_none());}
+    clean(g,objects);
+}
+
+#[test]
+fn epoll_close_registered_wait_observes_old_instance_after_integer_reuse() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();
+    let (mut g,mut context,read,write)=epoll_setup(&objects,&memory);
+    let ep=context.regs[0] as i32;
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+    assert!(!g.runtime_poll_ready_for(0,0));
+    epoll_close_name(&mut g,ep);
+    assert_eq!(epoll_create(&mut g),ep);
+    epoll_ctl(&mut g,ep,1,read,NEW_DATA);epoll_write(&mut g,write);
+    assert!(g.runtime_poll_ready_for(0,0));
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0],1,"accepted old epoll wait was rebound or invalidated by close/reuse");
+    assert_eq!(memory.word(136),OLD_DATA,"replacement epoll consumed the old wait");
+    assert_eq!(objects.snapshot().inflight_references,0);
+    context.regs[0]=ep as u64;context.regs[3]=0;
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0],1);assert_eq!(memory.word(136),NEW_DATA);
+    epoll_clear(&mut g,&objects);
+}
+
+#[test]
+fn epoll_close_without_alias_keeps_deadline_and_ignores_replacement_readiness() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();
+    let (mut g,mut context,_,_)=epoll_setup(&objects,&memory);
+    let ep=context.regs[0] as i32;context.regs[3]=1;
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+    epoll_close_name(&mut g,ep);
+    let [fresh,writer]=g.runtime.processes[0].descriptors.as_mut().unwrap()
+        .pipe2(&mut g.runtime.pipes,O_NONBLOCK).unwrap();assert_eq!(fresh,ep);
+    epoll_write(&mut g,writer);
+    assert!(!g.runtime_poll_ready_for(0,0),"close or unrelated replacement incorrectly wakes registered epoll");
+    NOW.set(1_000_100);assert!(g.runtime_poll_ready_for(0,0));
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);assert_eq!(context.regs[0],0);
+    assert_eq!(memory.writes.get(),0);epoll_clear(&mut g,&objects);
+}
+
+#[test]
+fn epoll_close_alias_ctl_updates_the_retained_instance_only() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();
+    let (mut g,mut context,read,write)=epoll_setup(&objects,&memory);let ep=context.regs[0] as i32;
+    let alias=g.runtime.processes[0].descriptors.as_mut().unwrap().dup(ep,0,false).unwrap();
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+    epoll_close_name(&mut g,ep);assert_eq!(epoll_create(&mut g),ep);
+    // These are new explicit ctl calls, resolved against each current name.
+    epoll_ctl(&mut g,ep,1,read,NEW_DATA);epoll_ctl(&mut g,alias,3,read,OLD_DATA-1);
+    epoll_write(&mut g,write);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0],1);assert_eq!(memory.word(136),OLD_DATA-1);
+    context.regs[0]=ep as u64;context.regs[3]=0;
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0],1);assert_eq!(memory.word(136),NEW_DATA);
+    context.regs[0]=alias as u64;
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);assert_eq!(context.regs[0],0);
+    epoll_clear(&mut g,&objects);
+}
+
+#[test]
+fn epoll_close_busy_copy_keeps_one_reference_and_original_input() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();
+    let (mut g,mut context,read,write)=epoll_setup(&objects,&memory);let ep=context.regs[0] as i32;
+    let calls=EPOLL_REPORT[2].load(Ordering::Acquire);let terminals=EPOLL_REPORT[6].load(Ordering::Acquire);
+    g.runtime.contexts[0].signals.set_mask(BIT);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+    let original_stream=g.runtime.contexts[0].ipc_input.unwrap().stream;
+    epoll_close_name(&mut g,ep);assert_eq!(epoll_create(&mut g),ep);epoll_ctl(&mut g,ep,1,read,NEW_DATA);
+    epoll_write(&mut g,write);memory.busy_output.set(true);
+    for _ in 0..3 {
+        assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+        assert_eq!(g.runtime.contexts[0].ipc_input.unwrap().stream,original_stream);
+        assert_eq!(objects.snapshot().inflight_references,1);
+        assert_eq!(memory.writes.get(),0);assert_eq!(context.regs[0],ep as u64);
+    }
+    assert_eq!(EPOLL_REPORT[2].load(Ordering::Acquire),calls+1);
+    assert_eq!(EPOLL_REPORT[6].load(Ordering::Acquire),terminals);
+    memory.busy_output.set(false);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0],1);assert_eq!(memory.word(136),OLD_DATA);
+    assert_eq!(g.runtime.contexts[0].signals.mask(),BIT);
+    assert_eq!(EPOLL_REPORT[6].load(Ordering::Acquire),terminals+1);
+    assert!(!g.runtime_cancel_wait(0,-4));assert_eq!(objects.snapshot().watches,1);
+    epoll_clear(&mut g,&objects);
+}
+
+#[test]
+fn epoll_close_permanent_copy_fault_releases_wait_without_consuming_oneshot() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();
+    let (mut g,mut context,_,write)=epoll_setup(&objects,&memory);let ep=context.regs[0] as i32;
+    let alias=g.runtime.processes[0].descriptors.as_mut().unwrap().dup(ep,0,false).unwrap();
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+    epoll_close_name(&mut g,ep);epoll_write(&mut g,write);memory.fail_output.set(true);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0] as i64,-14);assert_eq!(objects.snapshot().inflight_references,0);
+    memory.fail_output.set(false);context.regs[0]=alias as u64;context.regs[3]=0;
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0],1);assert_eq!(memory.word(136),OLD_DATA);
+    epoll_clear(&mut g,&objects);
+}
+
+#[test]
+fn epoll_close_signal_cancellation_has_one_terminal_and_frame_mask_owner() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();
+    let (mut g,mut context,_,_)=epoll_setup(&objects,&memory);let ep=context.regs[0] as i32;
+    let terminals=EPOLL_REPORT[6].load(Ordering::Acquire);let eintr=EPOLL_REPORT[7].load(Ordering::Acquire);
+    g.runtime.contexts[0].signals.set_mask(BIT);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+    epoll_close_name(&mut g,ep);queue(&mut g,0);
+    assert!(g.runtime_cancel_wait(0,-4));assert!(!g.runtime_cancel_wait(0,-9));
+    assert_eq!(objects.snapshot().inflight_references,0);assert_eq!(objects.snapshot().watches,0);
+    assert_eq!(EPOLL_REPORT[6].load(Ordering::Acquire),terminals+1);
+    assert_eq!(EPOLL_REPORT[7].load(Ordering::Acquire),eintr+1);
+    context.regs[0]=g.runtime.contexts[0].wake_result.take().unwrap() as u64;
+    memory.busy_output.set(true);assert_eq!(g.runtime_deliver_signal(&mut context),Some(RunState::Blocked));
+    assert!(g.runtime.contexts[0].wait_sigmask.is_some());
+    memory.busy_output.set(false);assert_eq!(g.runtime_deliver_signal(&mut context),Some(RunState::Runnable));
+    let mut frame=[0u8;signal::FRAME_BYTES];memory.read(context.sp,&mut frame).unwrap();
+    let (saved,mask)=signal::decode_frame(&frame).unwrap();assert_eq!(saved.regs[0] as i64,-4);assert_eq!(mask,BIT);
+    epoll_clear(&mut g,&objects);
+}
+
+#[test]
+fn epoll_close_actual_thread_exit_releases_once_after_last_fd() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();
+    let (mut g,mut context,_,_)=epoll_setup(&objects,&memory);let ep=context.regs[0] as i32;
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);epoll_close_name(&mut g,ep);
+    assert_eq!(objects.snapshot().inflight_references,1);assert_eq!(objects.snapshot().watches,1);
+    assert!(g.runtime_thread_exit(0));let released=objects.snapshot();
+    assert_eq!(released.inflight_references,0);assert_eq!(released.watches,0);
+    assert!(g.runtime_thread_exit(0));assert_eq!(objects.snapshot(),released);
+    assert!(!g.runtime_cancel_wait(0,-4));epoll_clear(&mut g,&objects);
+}
+
+#[test]
+fn epoll_close_two_waiters_release_independently_after_event_and_timeout() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();
+    let (mut g,mut first,_,write)=epoll_setup(&objects,&memory);let ep=first.regs[0] as i32;
+    let mut second=first.clone();second.regs[3]=1;second.regs[1]=256;
+    assert_eq!(g.runtime_ipc_call(&mut first,19),RunState::Blocked);
+    g.runtime.current=1;assert_eq!(g.runtime_ipc_call(&mut second,19),RunState::Blocked);
+    assert_eq!(objects.snapshot().inflight_references,2);epoll_close_name(&mut g,ep);epoll_write(&mut g,write);
+    assert_eq!(g.runtime_ipc_call(&mut first,19),RunState::Runnable);assert_eq!(first.regs[0],1);
+    assert_eq!(objects.snapshot().inflight_references,1);assert!(!g.runtime_poll_ready_for(1,0));
+    NOW.set(1_000_100);g.runtime.current=1;
+    assert_eq!(g.runtime_ipc_call(&mut second,19),RunState::Runnable);assert_eq!(second.regs[0],0);
+    assert_eq!(objects.snapshot().watches,0);epoll_clear(&mut g,&objects);
+}
+
+#[test]
+fn epoll_close_before_capture_still_rejects_reused_name_without_a_lease() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();
+    let (mut g,mut context,read,write)=epoll_setup(&objects,&memory);let ep=context.regs[0] as i32;
+    memory.busy_output.set(true);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert!(g.runtime.contexts[0].poll.is_none());assert_eq!(objects.snapshot().inflight_references,0);
+    epoll_close_name(&mut g,ep);assert_eq!(epoll_create(&mut g),ep);epoll_ctl(&mut g,ep,1,read,NEW_DATA);
+    epoll_write(&mut g,write);memory.busy_output.set(false);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);assert_eq!(context.regs[0] as i64,-9);
+    context.regs[0]=ep as u64;context.regs[3]=0;
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0],1);assert_eq!(memory.word(136),NEW_DATA);epoll_clear(&mut g,&objects);
+}
+
+#[test]
+fn epoll_close_missing_or_foreign_owner_keeps_reference_and_original_terminal() {
+    for foreign in [false,true] {
+        let objects=OpenDescriptions::new();let other=OpenDescriptions::new();let memory=Memory::new();
+        let (mut g,mut context,_,_)=epoll_setup(&objects,&memory);
+        assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+        let original=g.runtime.processes[0].descriptors.take().unwrap();
+        if foreign {g.runtime.processes[0].descriptors=Some(Descriptors::empty(&other,1));epoll_create(&mut g);}
+        let other_before=other.snapshot();let terminals=EPOLL_REPORT[6].load(Ordering::Acquire);
+        for _ in 0..3 {
+            assert!(!g.runtime_cancel_wait(0,-4));assert!(!g.runtime_thread_exit(0));
+        }
+        assert_eq!(objects.snapshot().inflight_references,1);assert_eq!(other.snapshot(),other_before);
+        assert_eq!(EPOLL_REPORT[6].load(Ordering::Acquire),terminals);
+        let row=&g.runtime.contexts[0];assert!(row.retained&&row.poll.is_some()&&row.wait.is_some());
+        assert!(row.ipc_input.is_some()&&row.wake_result.is_none());
+        let mut foreign_table=g.runtime.processes[0].descriptors.replace(original);
+        assert!(g.runtime_thread_exit(0));epoll_clear(&mut g,&objects);
+        if let Some(fds)=foreign_table.as_mut(){fds.close_all(&mut g.runtime.pipes).unwrap();}
+        assert_eq!(other.snapshot().references,0);
+    }
+}
+
+#[test]
+fn epoll_close_rejected_entry_does_not_retain_an_operation() {
+    for invalid in [0,17] {
+        let objects=OpenDescriptions::new();let memory=Memory::new();
+        let (mut g,mut context,_,_)=epoll_setup(&objects,&memory);let before=objects.snapshot();
+        context.regs[2]=invalid;assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+        assert_eq!(context.regs[0] as i64,-22);assert_eq!(objects.snapshot(),before);
+        epoll_clear(&mut g,&objects);
+    }
+}
+
+#[test]
+fn epoll_close_layout_stays_within_existing_pending_storage() {
+    println!("epoll bytes={} pending bytes={} context fixture bytes={}",
+        std::mem::size_of::<Epoll>(),std::mem::size_of::<Pending>(),std::mem::size_of::<ContextRuntime>());
+    // Poll, the other original variant, already determines the storage size.
+    assert!(std::mem::size_of::<Epoll>()<=std::mem::size_of::<Poll>());
+}

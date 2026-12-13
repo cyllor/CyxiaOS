@@ -1,0 +1,54 @@
+name: Build one native verification shard
+description: Preserve the existing native profiles and publish source-bound build evidence.
+inputs:
+  shard:
+    description: One of arm, x86, cdcf-native, cdcf-compat, support.
+    required: true
+outputs:
+  artifact-name:
+    description: Exact artifact produced by this run and producer attempt.
+    value: ${{ steps.identity.outputs.artifact-name }}
+runs:
+  using: composite
+  steps:
+    - name: Bind the shard to the tested source and producer attempt
+      id: identity
+      shell: bash
+      env:
+        NATIVE_SHARD: ${{ inputs.shard }}
+      run: python3 -B tools/v0303_native_artifacts.py begin --shard "$NATIVE_SHARD" --directory "artifacts/native-shard-$NATIVE_SHARD"
+    - uses: ./.github/actions/cargo-cache
+    - name: Install the target toolchains
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup toolchain install 1.95.0 --profile minimal --no-self-update \
+          --target aarch64-unknown-none-softfloat --target aarch64-unknown-none --target x86_64-unknown-none
+        if ! command -v clang >/dev/null; then
+          bash tools/native_owner_qemu_deps.sh compiler
+        fi
+        cargo fetch --locked
+        cargo fetch --locked --manifest-path user/local-echo/Cargo.toml
+    - name: Build and verify every assigned profile
+      id: build
+      shell: bash
+      env:
+        NATIVE_SHARD: ${{ inputs.shard }}
+      run: |
+        set -euo pipefail
+        bash tools/v0303_native_build_shard.sh "$NATIVE_SHARD" \
+          2>&1 | tee "artifacts/native-shard-$NATIVE_SHARD/producer.log"
+    - name: Seal complete or failed evidence without changing its verdict
+      if: always() && steps.identity.outcome == 'success'
+      shell: bash
+      env:
+        NATIVE_SHARD: ${{ inputs.shard }}
+        PRODUCER_RESULT: ${{ steps.build.outcome }}
+      run: python3 -B tools/v0303_native_artifacts.py seal --directory "artifacts/native-shard-$NATIVE_SHARD" --result "$PRODUCER_RESULT"
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always() && steps.identity.outcome == 'success'
+      with:
+        name: ${{ steps.identity.outputs.artifact-name }}
+        path: artifacts/native-shard-${{ inputs.shard }}/
+        if-no-files-found: error
+        retention-days: 7

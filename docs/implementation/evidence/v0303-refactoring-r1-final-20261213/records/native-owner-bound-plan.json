@@ -1,0 +1,18 @@
+{
+  "source_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+  "source_tree": "f3593b8d84e556e990bbcb57bfa455badff2520b",
+  "remote_equivalent_source_commit": "fa72062b96cbd2916b5a9f53f03d233d56f48d1f",
+  "cases": [
+    "runtime-thread",
+    "runtime-continuation",
+    "runtime-arena"
+  ],
+  "runs_per_case": 1,
+  "producer": "tools/native_owner_native_ci.py",
+  "purpose": "Frozen first refactoring slices: fixed waits, pipe continuations and arena/Poll target configurations",
+  "claims_excluded": [
+    "Full Chromium execution",
+    "Hardware qualification",
+    "All RF groups passed"
+  ]
+}
