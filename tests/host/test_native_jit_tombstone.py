@@ -176,7 +176,7 @@ TESTS = r'''
         fn jit_tombstone_multi_batch_publishes_and_retires_one_original_request() {
             let pages = MAX_PAGES * 2 + 1;
             let (mut v, address, _, next) = jit_many_pages(pages);
-            assert!(v.states.iter().all(|(_, _, s)| s.mapping.unwrap().execute));
+            assert!(v.states.iter().all(|(_, _, s)| s.mapping().unwrap().execute));
             let request = jit_request(next, jit::Command::RetireRange, jit::Ticket::default(),
                 address, pages as u64 * PAGE as u64);
             jit_many_ticket(&mut v, request);
@@ -248,7 +248,7 @@ TESTS = r'''
             assert_eq!(v.jit(SPACE, 123, request), Ok(jit::Outcome::Pending));
             assert_eq!(v.jit(SPACE, 123, request), Err(Errno::Again));
             assert_eq!(v.states.len(), pages);
-            assert!(v.states.iter().all(|(_, _, s)| s.mapping.unwrap().execute));
+            assert!(v.states.iter().all(|(_, _, s)| s.mapping().unwrap().execute));
             assert!(v.jit_allows_entry(SPACE.actor));
             assert!(!v.jit_request_retained(request.request_id));
             for offset in 0..pages {
@@ -260,7 +260,7 @@ TESTS = r'''
         fn jit_tombstone_published_page_reclaims_physical_but_keeps_virtual_guard() {
             let (mut v, address, ticket) = jit_page();
             jit_ticket(&mut v, 123, jit_request(3, jit::Command::EndWrite, ticket, 0, 0));
-            let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            let frame = v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle;
             let retire = jit_request(4, jit::Command::RetireRange, jit::Ticket::default(), address, PAGE as u64);
             jit_ticket(&mut v, 123, retire);
             assert!(v.states.get(0, 0).is_none());

@@ -49,7 +49,7 @@ CASES = r'''
             v.map(124, args).unwrap();
             let state = v.states.get(0, 0).unwrap();
             assert_eq!(state.reserved, Some(key));
-            assert_ne!(state.mapping.unwrap().frame.handle, frame);
+            assert_ne!(state.mapping().unwrap().frame.handle, frame);
             let args = [last_reply()[0], 0, 2 * PAGE as u64, 3, 0, 0];
             v.unmap(SPACE.actor, 123, args).unwrap();
             assert_eq!(v.header.pending_frames.handle(key), Err(SvcError::Stale));
@@ -292,8 +292,8 @@ CASES = r'''
             const COUNT: usize = if cfg!(feature = "v0303-browser-image-trial") { 3584 } else { 2304 };
             assert_eq!(SPARSE_PAGE_SLOTS, COUNT);
             assert!(PAGE_STATE_BYTES <= 245_760, "do not borrow the global metadata margin");
-            #[cfg(feature = "v0303-segmented-runtime-trial")]
-            assert!(PAGE_STATE_BYTES <= (if COUNT == 3584 { 64 } else { 88 }) * COUNT as u64, "keep joint group metadata in bounds");
+            #[cfg(feature = "v0303-browser-runtime-trial")]
+            assert!(PAGE_STATE_BYTES <= (if COUNT == 3584 { 64 } else { 80 }) * COUNT as u64, "keep joint group metadata in bounds");
             assert_eq!(v.capacity.vm_limits().committed_pages, COUNT as u64 + MAX_PAGES as u64);
             let base = 128 * G;
             let page = PAGE as u64;
@@ -422,6 +422,17 @@ def process_source():
 
 
 class BrowserRuntimeVmTests(unittest.TestCase):
+    def test_mapping_storage_preserves_full_values_and_nonbrowser_layout(self):
+        for name, actual, features in (
+                ("mapping-storage-browser", process_source(),
+                 ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
+                  "v0303-browser-capacity-trial", "v0303-browser-runtime-trial")),
+                ("mapping-storage-nonbrowser", source(), ("v0303-native-owner-trial",))):
+            with self.subTest(profile=name):
+                result = execute(actual, name, ("mapping_storage_",), features, (JIT, Path(__file__)))
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("2 passed", result.stdout)
+
     def test_browser_image_resident_rows(self):
         result = execute(process_source(), "browser-image-vm", ("runtime_va_",),
                          ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",

@@ -8,10 +8,7 @@ pub use socket::{DiscardedMessage, Reclaimed, TicketBatch};
 pub const MAX_RIGHTS: usize = 8;
 pub const MESSAGES: usize = 16;
 pub const REFERENCES: usize = 64;
-const EMPTY_HANDLE: Handle = Handle {
-    slot: 0,
-    generation: 0,
-};
+const EMPTY_HANDLE: Handle = Handle::EMPTY;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticket {
     slot: usize,
@@ -115,7 +112,7 @@ impl OpenDescriptions {
         }
         let mut t = self.inner.borrow_mut();
         for h in &slot.handles[..slot.count] {
-            let entry = &mut t.entries[h.slot];
+            let entry = &mut t.entries[h.slot()];
             entry.staged -= 1;
             entry.inflight += 1;
         }
@@ -202,8 +199,8 @@ impl Process<'_> {
             .ok_or(Errno::Nobufs)?;
         let generation = t.rights[index].generation + 1;
         for h in &handles[..descriptors.len()] {
-            t.entries[h.slot].references += 1;
-            t.entries[h.slot].staged += 1;
+            t.entries[h.slot()].references += 1;
+            t.entries[h.slot()].staged += 1;
         }
         t.rights[index] = Slot {
             generation,
@@ -307,7 +304,7 @@ impl Process<'_> {
         for (i, h) in slot.handles[..slot.count].iter().enumerate() {
             if i < count {
                 let fd = self.free_fd()?;
-                self.objects.inner.borrow_mut().entries[h.slot].inflight -= 1;
+                self.objects.inner.borrow_mut().entries[h.slot()].inflight -= 1;
                 self.fds[fd] = Some(*h);
                 self.cloexec[fd] = cloexec;
                 out.fds[i] = fd as i32;

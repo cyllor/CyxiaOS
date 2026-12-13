@@ -185,7 +185,15 @@ jobs:
             --features native-ipc-trial,native-owner-metadata-v1 --test native_epoll_abi \
             2>&1 | tee artifacts/native-owner-host/native-epoll.log
           cargo test --locked --offline -p cyxia-prototype --test native_owner_admission_budget \
+            --test application_resource_observation \
             2>&1 | tee artifacts/native-owner-host/admission-budget.log
+          for file_profile in native-runtime-files-v1 native-runtime-files-v2; do
+            cargo test --locked --offline -p cyxia-posix \
+              --features "native-ipc-trial,native-owner-metadata-v1,$file_profile" \
+              --test native_runtime_file --test native_epoll_abi --test native_ipc_abi \
+              --test native_stream --test native_process \
+              2>&1 | tee "artifacts/native-owner-host/$file_profile.log"
+          done
       - name: Execute actual native methods and strong provider rejection controls
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: |
@@ -213,6 +221,8 @@ jobs:
               tests.host.test_native_owner_fork_budget tests.host.test_native_owner_wait_custody \
               tests.host.test_native_owner_ipc_copy tests.host.test_native_owner_epoll_fixture \
               tests.host.test_native_wait_resolution \
+              tests.host.test_native_wait_signal_mask tests.host.test_application_observation \
+              tests.host.test_native_dynamic_file_owner \
               tests.host.test_native_fork_error_observation tests.host.test_sparse_vm_cost tests.host.test_native_vm_fault_cost \
               tests.host.test_signed_startup_wait tests.host.test_scratch_block_metered \
               tests.host.test_scratch_block_observation \

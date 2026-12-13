@@ -19,6 +19,9 @@ def scheduler_source():
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)
+    scheduler = scheduler.replace("mod observation;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs")
+        + '"] mod observation;', 1)
     return "\n".join((
         "extern crate self as cyxia_contracts; extern crate self as cyxia_prototype;",
         '#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',

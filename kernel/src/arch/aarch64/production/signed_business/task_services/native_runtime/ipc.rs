@@ -53,6 +53,39 @@ impl Pending {
     }
 }
 
+/// The original mask belongs to this context's existing wait. On EINTR it
+/// stays here until signal-frame publication saves it; restoring it earlier
+/// could hide the very signal that the temporary mask made deliverable.
+pub(super) struct SignalMask {
+    original: u64,
+    interrupted: bool,
+}
+
+impl SignalMask {
+    fn capture(
+        memory: &impl UserMemory,
+        regs: &[u64; 31],
+        signals: &mut Signals,
+    ) -> Result<Option<Self>, PosixError> {
+        let slot = match regs[8] {
+            22 => 4,
+            73 => 3,
+            _ => return Ok(None),
+        };
+        if regs[slot] == 0 {
+            return Ok(None);
+        }
+        if regs[slot + 1] != 8 {
+            return Err(PosixError::Inval);
+        }
+        let mut bytes = [0u8; 8];
+        memory.read(regs[slot], &mut bytes)?;
+        let original = signals.mask();
+        signals.set_mask(u64::from_le_bytes(bytes));
+        Ok(Some(Self { original, interrupted: false }))
+    }
+}
+
 // The guest judge reads these counters only after physical retirement.
 // Rights consumed include truncation, so the guest must also prove it used
 // the received OFD and that the original endpoint was absent at entry.
@@ -66,8 +99,37 @@ pub(super) const PAGE_SLOT: u32 = 4;
 #[used]
 #[unsafe(export_name = "V0303_NATIVE_IPC_FIRST_STOP")]
 static FIRST_STOP: [AtomicU64; 20] = [const { AtomicU64::new(0) }; 20];
+// Observation only: version, first authenticated nr22 calls, parked Thread
+// context mask, terminal Thread mask, parked Arena mask, terminal count, EINTR.
+// A retry is not another syscall; all cleanup balances remain with the owner.
+#[used]
+#[unsafe(export_name = "V0303_NATIVE_EPOLL_REPORT")]
+static EPOLL_REPORT: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 pub(super) const REPORT_BYTES: usize =
-    core::mem::size_of_val(&IPC_REPORT) + core::mem::size_of_val(&FIRST_STOP);
+    core::mem::size_of_val(&IPC_REPORT) + core::mem::size_of_val(&FIRST_STOP)
+        + core::mem::size_of_val(&EPOLL_REPORT);
+
+fn epoll_begin(nr: u64) {
+    if nr != 22 { return; }
+    EPOLL_REPORT[2].fetch_add(1, Ordering::Relaxed);
+    EPOLL_REPORT[1].store(1, Ordering::Relaxed);
+    EPOLL_REPORT[0].store(0x4359_5845_504f_4c31, Ordering::Release);
+}
+
+fn epoll_park(nr: u64, index: usize, threaded: bool) {
+    if nr == 22 && index < u64::BITS as usize {
+        EPOLL_REPORT[if threaded { 3 } else { 5 }].fetch_or(1 << index, Ordering::Release);
+    }
+}
+
+fn epoll_terminal(nr: u64, index: usize, threaded: bool, result: i64) {
+    if nr != 22 { return; }
+    if threaded && index < u64::BITS as usize {
+        EPOLL_REPORT[4].fetch_or(1 << index, Ordering::Release);
+    }
+    EPOLL_REPORT[6].fetch_add(1, Ordering::Release);
+    if result == -4 { EPOLL_REPORT[7].fetch_add(1, Ordering::Release); }
+}
 
 #[cfg(feature = "v0303-native-ipc-trial")]
 fn first_stop(fields: [u64; 19]) {
@@ -242,6 +304,52 @@ impl UserMemory for StoppedSpace<'_, '_> {
 }
 
 impl Group {
+    pub(super) fn runtime_epoll_threaded(&self) -> bool {
+        #[cfg(feature = "v0303-dynamic-channel-trial")]
+        if self.runtime_channel_enabled() { return true; }
+        false
+    }
+
+    pub(super) fn runtime_finish_wait_mask(&mut self, index: usize, result: i64) {
+        let row = &mut self.runtime.contexts[index];
+        if result == -4 {
+            if let Some(mask) = row.wait_sigmask.as_mut() { mask.interrupted = true; }
+        } else if let Some(mask) = row.wait_sigmask.take() {
+            row.signals.set_mask(mask.original);
+        }
+    }
+
+    pub(super) fn runtime_restore_wait_mask(&mut self, index: usize) {
+        let row = &mut self.runtime.contexts[index];
+        if row.wait_sigmask.as_ref().is_some_and(|mask| mask.interrupted) {
+            let mask = row.wait_sigmask.take().unwrap();
+            row.signals.set_mask(mask.original);
+        }
+    }
+
+    pub(super) fn runtime_signal_frame_mask(&self, index: usize) -> u64 {
+        let row = &self.runtime.contexts[index];
+        row.wait_sigmask.as_ref().filter(|mask| mask.interrupted)
+            .map_or_else(|| row.signals.mask(), |mask| mask.original)
+    }
+
+    pub(super) fn runtime_signal_mask_delivered(&mut self, index: usize) {
+        let row = &mut self.runtime.contexts[index];
+        if row.wait_sigmask.as_ref().is_some_and(|mask| mask.interrupted) {
+            // The successfully written signal frame now owns restoration.
+            row.wait_sigmask = None;
+        }
+    }
+
+    pub(super) fn runtime_cancel_ipc_wait(&mut self, index: usize, result: i64) {
+        if let Some(input) = self.runtime.contexts[index].ipc_input {
+            epoll_terminal(input.nr, index, self.runtime_epoll_threaded(), result);
+        }
+        self.runtime.contexts[index].poll = None;
+        self.runtime.contexts[index].ipc_input = None;
+        self.runtime_finish_wait_mask(index, result);
+    }
+
     #[cfg(feature = "v0303-dynamic-channel-trial")]
     pub(in super::super) fn runtime_channel_enabled(&self) -> bool {
         let owner = self.runtime_profile();
@@ -353,6 +461,8 @@ impl Group {
         if !self.runtime_authenticate(root) {
             return self.runtime_ipc_reject();
         }
+        let threaded = self.runtime_epoll_threaded();
+        if self.runtime.contexts[index].ipc_input.is_none() { epoll_begin(input.nr); }
         if let Some(previous) = self.runtime.contexts[index].ipc_input.take() {
             if (Input {
                 stream: input.stream,
@@ -367,6 +477,8 @@ impl Group {
             if previous.stream != input.stream || previous.target != input.target {
                 self.runtime.contexts[index].wait = None;
                 self.runtime.contexts[index].poll = None;
+                self.runtime_finish_wait_mask(index, -9);
+                epoll_terminal(input.nr, index, threaded, -9);
                 context.regs[0] = (-9i64) as u64;
                 return RunState::Runnable;
             }
@@ -386,6 +498,8 @@ impl Group {
         {
             self.runtime.contexts[index].poll = None;
             self.runtime.contexts[index].wait = None;
+            self.runtime_finish_wait_mask(index, -4);
+            epoll_terminal(input.nr, index, threaded, -4);
             context.regs[0] = (-4i64) as u64;
             return RunState::Runnable;
         }
@@ -403,10 +517,13 @@ impl Group {
             Ok(None) => {
                 self.runtime.contexts[index].ipc_input = Some(input);
                 self.runtime.contexts[index].wait = Some(Wait::Poll);
+                epoll_park(input.nr, index, threaded);
                 return RunState::Blocked;
             }
         }
         self.runtime.contexts[index].poll = None;
+        self.runtime_finish_wait_mask(index, context.regs[0] as i64);
+        epoll_terminal(input.nr, index, threaded, context.regs[0] as i64);
         RunState::Runnable
     }
 
@@ -460,7 +577,10 @@ impl Group {
             .ok_or(RuntimeError::Retained)?;
         let pipes = &mut self.runtime.pipes;
         let before = descriptors.queued_rights();
-        let poll = &mut self.runtime.contexts[self.runtime.current].poll;
+        let row = &mut self.runtime.contexts[self.runtime.current];
+        let poll = &mut row.poll;
+        let wait_sigmask = &mut row.wait_sigmask;
+        let signals = &mut row.signals;
         let mut admitted = false;
         let result = self
             .vm
@@ -470,10 +590,21 @@ impl Group {
                 if !matches!(regs[8], 22 | 73) {
                     return Ok(descriptors.local_ipc(pipes, &memory, regs).map(Some));
                 }
+                if wait_sigmask.is_none() {
+                    match SignalMask::capture(&memory, regs, signals) {
+                        Ok(mask) => *wait_sigmask = mask,
+                        Err(error) => return Ok(Err(error)),
+                    }
+                }
+                // The owner installed the checked mask under the same Group
+                // gate as enrollment. The POSIX object adapter has no signal
+                // authority; only its already-supported no-mask input is used.
+                let mut wait_regs = *regs;
+                wait_regs[if regs[8] == 22 { 4 } else { 3 }] = 0;
                 let now = now_ns();
                 let pending = match poll {
                     Some(snapshot) => snapshot,
-                    None => match Pending::capture(descriptors, &memory, regs, now) {
+                    None => match Pending::capture(descriptors, &memory, &wait_regs, now) {
                         Ok(snapshot) => poll.insert(snapshot),
                         Err(error) => return Ok(Err(error)),
                     },

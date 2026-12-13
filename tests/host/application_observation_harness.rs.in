@@ -1,0 +1,210 @@
+#![allow(dead_code, unused_imports, unused_mut)]
+extern crate self as cyxia_kernel_core;
+extern crate self as cyxia_posix;
+extern crate self as cyxia_prototype;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::ptr::addr_of;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Identity { id:u64, generation:u64 }
+impl Identity { fn valid(self)->bool { self.id!=0 && self.generation!=0 } }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObjectKey { pub id:u64, pub generation:u64 }
+pub mod security { pub mod memory { pub mod vm_budget {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct Usage { pub virtual_pages:u64,pub committed_pages:u64,
+        pub page_table_pages:u64,pub metadata_bytes:u64 }
+}}}
+pub mod open_description {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct Snapshot { pub live:usize,pub references:usize,pub fd_references:usize,
+        pub staged_references:usize,pub inflight_references:usize,pub staged_messages:usize,
+        pub inflight_messages:usize,pub epolls:usize,pub watches:usize }
+}
+pub mod domains { pub mod tasks {
+    use crate::ObjectKey;
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct GroupObservation { pub group:ObjectKey,pub sampled_ns:u64,pub threads:usize,
+        pub runnable:usize,pub current_weight:u16,pub weight_version:u64 }
+    // ACTUAL_SCHEDULER_VIEW_TYPE
+}}
+pub const OPEN_MAX:usize=64;
+#[derive(Debug,PartialEq)] enum PosixError { Badf, Inval }
+struct Descriptors<'a> { ids:[Option<u64>;OPEN_MAX], fail:bool, marker:std::marker::PhantomData<&'a ()> }
+impl Descriptors<'_> {
+    fn identity(&self,fd:i32)->Result<u64,PosixError> {
+        if self.fail { return Err(PosixError::Inval); }
+        self.ids.get(fd as usize).copied().flatten().ok_or(PosixError::Badf)
+    }
+}
+fn fds()->Descriptors<'static> {
+    // Dynamic FILE names may occupy slots beyond the native object's limit.
+    let mut ids=[None;OPEN_MAX];ids[0]=Some(9);ids[OPEN_MAX-1]=Some(9);
+    Descriptors{ids,fail:false,marker:std::marker::PhantomData}
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct AddressSpaceKey{slot:usize,generation:u64}
+impl AddressSpaceKey{fn slot(self)->usize{self.slot}fn generation(self)->u64{self.generation}}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]enum RuntimeError{Rejected(i64),Retained}
+#[derive(Clone,Copy)]struct Profile;
+impl Profile{fn group_policy(self)->Option<()>{Some(())}}
+struct Objects;
+impl Objects { fn snapshot(&self)->open_description::Snapshot {
+    open_description::Snapshot{live:1,references:5,fd_references:5,staged_references:0,
+        inflight_references:0,staged_messages:0,inflight_messages:0,epolls:0,watches:0}
+}}
+fn now_ns()->u64{77}
+struct Scheduler;
+static SCHEDULER_AVAILABLE:AtomicU64=AtomicU64::new(1);
+static SCHEDULER_READS:AtomicU64=AtomicU64::new(0);
+impl Scheduler{
+    fn group_resource_observation(&self,key:ObjectKey,now:u64)->Result<domains::tasks::GroupResourceObservation,()>{
+        SCHEDULER_READS.fetch_add(1,Ordering::Relaxed);
+        Ok(domains::tasks::GroupResourceObservation{
+            group:domains::tasks::GroupObservation{group:key,sampled_ns:now,threads:3,runnable:1,current_weight:100,weight_version:4},
+            owner_time_ns:65,blocked:1,exited_retained:1,realtime_members:1,retained_actual_ns:Some(11),
+            active_reserved_ns:0,active_cpus:0,queued_runnable:1,queued_wait_union_ns:None,queued_wait_task_ns:None,
+        })
+    }
+}
+fn try_scheduler<T>(f:impl FnOnce(&Scheduler)->T)->Option<T>{
+    if SCHEDULER_AVAILABLE.load(Ordering::Relaxed)==0{None}else{Some(f(&Scheduler))}
+}
+
+mod owner {
+    use super::*;
+    mod native_runtime {
+        use super::*;
+        const RUNTIME_PROCESS_SLOTS:usize=3;
+        const RUNTIME_CONTEXT_SLOTS:usize=3;
+        static OBJECTS:Objects=Objects;
+        mod arena {
+            use super::*;
+            const SLOTS:usize=3;
+            // ACTUAL_ARENA_IDENTITIES
+        }
+        struct ProcessRuntime{record:arena::ProcessRecord,descriptors:Option<Descriptors<'static>>}
+        struct ContextRuntime{record:arena::ContextRecord,wait:Option<()>,pipe_operation:Option<()>,retained:bool,exit_pending:bool,wake_result:Option<i64>,poll:Option<()>,ipc_input:Option<()>}
+        pub(super) struct State{
+            processes:[ProcessRuntime;3],contexts:[ContextRuntime;3],profile:Option<Profile>,
+            admission:Option<()>,launch:Option<()>,constructor:Option<()>,exec:Option<()>,prepared_exec:Option<Descriptors<'static>>,
+        }
+        mod observation {
+            // ACTUAL_RUNTIME_OBSERVATION
+        }
+        impl State {
+            pub(super) fn fixture()->Self {
+                let mut processes=core::array::from_fn(|_|ProcessRuntime{record:arena::ProcessRecord::empty(),descriptors:None});
+                let mut contexts=core::array::from_fn(|_|ContextRuntime{record:arena::ContextRecord::empty(),wait:None,
+                    pipe_operation:None,retained:false,exit_pending:false,wake_result:None,poll:None,ipc_input:None});
+                let root=processes[0].record.reserve(0,Identity{id:100,generation:7},None,0).unwrap();
+                let child=processes[1].record.reserve(1,Identity{id:101,generation:7},Some(root),1).unwrap();
+                for (i,key) in [(0,root),(1,child)] {
+                    let space=AddressSpaceKey{slot:i,generation:3};
+                    processes[i].record.attach_space(key,space).unwrap();processes[i].record.publish(key).unwrap();
+                    processes[i].descriptors=Some(fds());
+                    let c=contexts[i].record.reserve(i,Identity{id:100+i as u64,generation:7},key).unwrap();
+                    contexts[i].record.publish(c).unwrap();
+                }
+                processes[1].record.close(child,0).unwrap();
+                contexts[1].wait=Some(());contexts[1].pipe_operation=Some(());contexts[1].retained=true;contexts[1].exit_pending=true;
+                contexts[0].poll=Some(());contexts[0].ipc_input=Some(());contexts[0].wake_result=Some(1);
+                Self{processes,contexts,profile:Some(Profile),admission:None,launch:None,constructor:None,exec:None,prepared_exec:None}
+            }
+            pub(super) fn closed_rows_stay_retained(&self)->bool{
+                self.processes[1].record.phase()==arena::Phase::Closing && self.contexts[1].wait.is_some() && self.contexts[1].retained
+            }
+            pub(super) fn corrupt_fd(&mut self){self.processes[1].descriptors.as_mut().unwrap().fail=true;}
+            pub(super) fn clear_profile(&mut self){self.profile=None;}
+        }
+    }
+    struct Vm{value:security::memory::vm_budget::Usage,available:bool}
+    impl Vm{fn usage(&self)->Result<security::memory::vm_budget::Usage,()>{if self.available{Ok(self.value)}else{Err(())}}}
+    struct Grant;
+    impl Grant{fn group(&self,epoch:u64)->ObjectKey{ObjectKey{id:42,generation:epoch}}}
+    struct Owner{actor:Identity}
+    struct Group{runtime:native_runtime::State,vm:Vm,grant:Grant,owner:Owner}
+    fn fixture()->Group{
+        Group{runtime:native_runtime::State::fixture(),vm:Vm{value:security::memory::vm_budget::Usage{
+            virtual_pages:100,committed_pages:5,page_table_pages:9,metadata_bytes:1000},available:true},
+            grant:Grant,owner:Owner{actor:Identity{id:100,generation:7}}}
+    }
+    mod application_observation {
+        // ACTUAL_APPLICATION_OBSERVATION
+        #[test]fn real_parent_incarnations_and_closing_obligations_remain_visible(){
+            let g=fixture();let a=g.application_observation();let b=g.application_observation();
+            assert_eq!(a,b);assert!(g.runtime.closed_rows_stay_retained());
+            assert_eq!(a.runtime.processes[1].unwrap().parent,Some((0,1)));
+            assert_eq!(a.runtime.processes[1].unwrap().space,Some((1,3)));
+            assert_eq!(a.runtime.processes[1].unwrap().actor,Identity{id:101,generation:7});
+            assert_eq!(a.runtime.processes[1].unwrap().phase,4);
+            assert_eq!((a.runtime.pending_waits,a.runtime.pipe_operations,a.runtime.retained_contexts),(1,1,1));
+            assert_eq!(a.group,ObjectKey{id:42,generation:7});
+        }
+        #[test]fn shared_ofd_and_group_vm_usage_are_not_resummed_for_each_process(){
+            let a=fixture().application_observation();let words=a.words(1);
+            assert_eq!(a.runtime.fd_entries,Some(4));assert_eq!(a.objects.live,1);
+            assert_eq!(a.objects.references,5); // four FD refs plus one admitted operation
+            assert_eq!(a.vm.unwrap().committed_pages,5);
+            assert_eq!((words[10],words[11],words[18],words[20],words[21],words[30]),(2,1,4,1,5,5));
+        }
+        #[test]fn unavailable_owners_and_unimplemented_dimensions_are_unknown_not_zero(){
+            let mut g=fixture();g.vm.available=false;g.runtime.clear_profile();g.runtime.corrupt_fd();
+            let words=g.application_observation().words(2);
+            assert_eq!(words[10],UNKNOWN);assert_eq!(words[11],UNKNOWN);assert_eq!(words[18],UNKNOWN);
+            assert_eq!(&words[29..37],&[UNKNOWN;8]);
+            assert_eq!(&words[37..40],&[1,1,1]);
+            assert_eq!(words[9]>>63,1);assert_eq!(words[9]&3,0);
+            assert_eq!(words[23],0); // real owner observed no staged message references
+        }
+        #[test]fn diagnostic_first_and_latest_are_coherent_and_preserve_old_charge(){
+            for word in &REPORT{word.store(0,Ordering::Relaxed);}
+            let mut g=fixture();g.publish_application_retirement(1);
+            g.vm.value.committed_pages=0;g.publish_application_retirement(2);
+            assert_eq!(REPORT[0].load(Ordering::Acquire),2);
+            assert_eq!(REPORT[WORDS-1].load(Ordering::Acquire),2);
+            assert_eq!(REPORT[30].load(Ordering::Acquire),5);
+            assert_eq!(REPORT[WORDS].load(Ordering::Acquire),4);
+            assert_eq!(REPORT[2*WORDS-1].load(Ordering::Acquire),4);
+            assert_eq!(REPORT[WORDS+30].load(Ordering::Acquire),0);
+            assert_eq!(REPORT[WORDS+8].load(Ordering::Acquire),2);
+            assert_eq!(METADATA_BYTES,1480);
+            if let Ok(path)=std::env::var("CYX_APPLICATION_SAMPLE_PATH") {
+                let bytes:Vec<u8>=REPORT.iter().flat_map(|word|word.load(Ordering::Acquire).to_le_bytes()).collect();
+                std::fs::write(path,bytes).unwrap();
+            }
+        }
+        #[test]fn cpu_sample_checks_native_sequence_and_keeps_old_sample_when_contended(){
+            for word in &REPORT{word.store(0,Ordering::Relaxed);}
+            for word in &CPU_REPORT{word.store(0,Ordering::Relaxed);}
+            SCHEDULER_AVAILABLE.store(1,Ordering::Relaxed);SCHEDULER_READS.store(0,Ordering::Relaxed);
+            CPU_REPORT_TAKEN.store(0,Ordering::Relaxed);
+            let g=fixture();g.publish_application_retirement(1);
+            sample_retirement_cpu(8); // a different boot cannot borrow this identity
+            REPORT[WORDS].store(3,Ordering::Release);sample_retirement_cpu(7);
+            REPORT[WORDS].store(2,Ordering::Release);REPORT[2*WORDS-1].store(4,Ordering::Release);
+            sample_retirement_cpu(7);
+            assert_eq!(SCHEDULER_READS.load(Ordering::Relaxed),0);
+            REPORT[2*WORDS-1].store(2,Ordering::Release);sample_retirement_cpu(7);
+            assert_eq!(SCHEDULER_READS.load(Ordering::Relaxed),1);
+            assert_eq!(CPU_REPORT[0].load(Ordering::Acquire),2);
+            assert_eq!(CPU_REPORT[23].load(Ordering::Acquire),2);
+            assert_eq!(CPU_REPORT[3].load(Ordering::Acquire),42);
+            assert_eq!(CPU_REPORT[4].load(Ordering::Acquire),7);
+            assert_eq!(CPU_REPORT[5].load(Ordering::Acquire),77);
+            assert_eq!(CPU_REPORT[6].load(Ordering::Acquire),65);
+            assert_eq!(CPU_REPORT[16].load(Ordering::Acquire),UNKNOWN);
+            SCHEDULER_AVAILABLE.store(0,Ordering::Relaxed);sample_retirement_cpu(7);
+            assert_eq!(SCHEDULER_READS.load(Ordering::Relaxed),1);
+            assert_eq!(CPU_REPORT[0].load(Ordering::Acquire),2);
+            SCHEDULER_AVAILABLE.store(1,Ordering::Relaxed);CPU_REPORT_TAKEN.store(1,Ordering::Relaxed);
+            sample_retirement_cpu(7);
+            assert_eq!(CPU_REPORT[0].load(Ordering::Acquire),2);
+            CPU_REPORT_TAKEN.store(0,Ordering::Relaxed);
+            if let Ok(path)=std::env::var("CYX_APPLICATION_CPU_SAMPLE_PATH") {
+                let bytes:Vec<u8>=CPU_REPORT.iter().flat_map(|word|word.load(Ordering::Acquire).to_le_bytes()).collect();
+                std::fs::write(path,bytes).unwrap();
+            }
+        }
+    }
+}

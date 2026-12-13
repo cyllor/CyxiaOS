@@ -61,7 +61,8 @@ def native_source():
         "// ACTUAL_OWNER_BINDING": "\n".join(block(
             (CORE / "security/memory/process_owner.rs").read_text(), marker, True)
             for marker in ("pub struct OwnerBinding", "impl OwnerBinding")),
-        "// ACTUAL_PAGE_RECORDS": "\n".join(block(native, marker, True) for marker in ("struct Frame", "struct Mapping", "struct PageState", "enum Operation", "struct Receipt")),
+        "// ACTUAL_PAGE_RECORDS": f'#[path = "{NATIVE.parent / "task_vm/mapping_storage.rs"}"] mod mapping_storage;\nuse mapping_storage::StoredMapping;\n'
+            + "\n".join(block(native, marker, True) for marker in ("struct Frame", "struct Mapping", "struct PageState", "enum Operation", "struct Receipt")),
         "// ACTUAL_PENDING_FRAMES": native[
             native.index("// Pending reservations remain independent"):
             native.index("\n#[derive(Clone, Copy, Default)]\nstruct PageState")],

@@ -9,6 +9,9 @@ mod nesting;
 pub(crate) use nesting::Topology;
 
 pub const INSTANCES: usize = super::limits::PROFILE.epolls_per_owner;
+// FILE names share the original FD table but confer no epoll-watch grant.
+// Preserve the signed native watch envelope when the FILE namespace expands.
+const WATCH_CAPACITY: usize = super::limits::EPOLL_WATCHES;
 pub const IN: u32 = 1;
 // A valid interest even on backends that never produce priority data. It is
 // retained in the watch and only returned when the backend reports this bit.
@@ -21,7 +24,8 @@ pub const ONESHOT: u32 = 1 << 30;
 pub const EDGE: u32 = 1 << 31;
 const SUPPORTED: u32 = IN | PRI | OUT | ERR | HUP | RDHUP | ONESHOT | EDGE;
 const _: () = assert!(OPEN_MAX <= u128::BITS as usize);
-const _: () = assert!(EPOLLS * OPEN_MAX <= u16::MAX as usize);
+const _: () = assert!(WATCH_CAPACITY <= OPEN_MAX);
+const _: () = assert!(EPOLLS * WATCH_CAPACITY <= u16::MAX as usize);
 
 #[derive(Clone, Copy)]
 struct Watch {
@@ -73,7 +77,7 @@ pub(crate) struct Instance {
     pub(crate) used: bool,
     owner: u32,
     description: Option<Handle>,
-    watches: [Option<Watch>; OPEN_MAX],
+    watches: [Option<Watch>; WATCH_CAPACITY],
     occupied: u128,
     ready: u128,
     backends: [u128; 5],
@@ -87,7 +91,7 @@ impl Instance {
         used: false,
         owner: 0,
         description: None,
-        watches: [None; OPEN_MAX],
+        watches: [None; WATCH_CAPACITY],
         occupied: 0,
         ready: 0,
         backends: [0; 5],
@@ -135,7 +139,7 @@ impl Instance {
 
 fn watch_indices(link: NonZeroU16) -> (usize, usize) {
     let index = usize::from(link.get() - 1);
-    (index / OPEN_MAX, index % OPEN_MAX)
+    (index / WATCH_CAPACITY, index % WATCH_CAPACITY)
 }
 
 impl Table {
@@ -150,19 +154,19 @@ impl Table {
             if let Some(prev) = old.prev {
                 self.linked_watch(prev).next = old.next;
             } else {
-                self.watch_heads[old.description.slot] = old.next;
+                self.watch_heads[old.description.slot()] = old.next;
             }
             if let Some(next) = old.next {
                 self.linked_watch(next).prev = old.prev;
             }
         }
         if let Some(new) = &mut watch {
-            let link = NonZeroU16::new((index * OPEN_MAX + slot + 1) as u16);
-            new.next = self.watch_heads[new.description.slot];
+            let link = NonZeroU16::new((index * WATCH_CAPACITY + slot + 1) as u16);
+            new.next = self.watch_heads[new.description.slot()];
             if let Some(next) = new.next {
                 self.linked_watch(next).prev = link;
             }
-            self.watch_heads[new.description.slot] = link;
+            self.watch_heads[new.description.slot()] = link;
         }
         self.epolls[index].set_watch(slot, watch);
         self.note_epoll_readability(index, was_readable);
@@ -181,7 +185,7 @@ impl Table {
         readiness: u32,
         notifications: u32,
     ) -> usize {
-        let mut link = self.watch_heads[handle.slot];
+        let mut link = self.watch_heads[handle.slot()];
         if link.is_none() || self.entry(handle).is_err() {
             return 0;
         }
@@ -219,7 +223,7 @@ impl Table {
     }
 
     pub(crate) fn remove_epoll_description(&mut self, handle: Handle) {
-        while let Some(link) = self.watch_heads[handle.slot] {
+        while let Some(link) = self.watch_heads[handle.slot()] {
             let (index, slot) = watch_indices(link);
             self.set_epoll_watch(index, slot, None);
         }
@@ -316,8 +320,8 @@ impl super::OpenDescriptions {
                 let Some(watch) = instance.watches[slot].filter(|watch| watch.armed) else {
                     continue;
                 };
-                let entry = &entries[watch.description.slot];
-                if entry.generation != watch.description.generation {
+                let entry = &entries[watch.description.slot()];
+                if entry.generation != watch.description.generation() {
                     continue;
                 }
                 let Some(description) = entry.value else {
@@ -634,7 +638,7 @@ impl Process<'_> {
                                 .inner
                                 .borrow()
                                 .timer_deadlines
-                                .scheduled(watch.description.slot);
+                                .scheduled(watch.description.slot());
                             readiness[slot] =
                                 u32::from(timer.deadline.is_some() && !scheduled) * IN;
                         }
@@ -692,9 +696,9 @@ impl Process<'_> {
         let was_readable = instance.readable();
         let start = instance.cursor;
         let mut count = 0;
-        let mut selected = [0usize; OPEN_MAX];
-        for offset in 0..OPEN_MAX {
-            let slot = (start + offset) % OPEN_MAX;
+        let mut selected = [0usize; WATCH_CAPACITY];
+        for offset in 0..WATCH_CAPACITY {
+            let slot = (start + offset) % WATCH_CAPACITY;
             let Some(watch) = &instance.watches[slot] else {
                 continue;
             };
@@ -721,7 +725,7 @@ impl Process<'_> {
                     watch.armed = false;
                 }
                 instance.refresh_ready(slot);
-                instance.cursor = (slot + 1) % OPEN_MAX;
+                instance.cursor = (slot + 1) % WATCH_CAPACITY;
             }
         }
         table.note_epoll_readability(index, was_readable);
@@ -762,7 +766,7 @@ mod tests {
         let mut owner = Process::new(&objects, 1).unwrap();
         let mut other = Process::new(&objects, 2).unwrap();
         let epfd = owner.epoll_create(0).unwrap();
-        let targets: [i32; OPEN_MAX - 4] = core::array::from_fn(|slot| {
+        let targets: [i32; WATCH_CAPACITY - 4] = core::array::from_fn(|slot| {
             let fd = owner.eventfd(1, 0).unwrap();
             owner
                 .epoll_ctl(
@@ -1502,8 +1506,8 @@ mod tests {
         p.close(&mut fs, alias).unwrap();
         let replacement = p.eventfd(0, 0).unwrap();
         let live = p.description(replacement).unwrap();
-        assert_eq!(live.slot, retired.slot);
-        assert_ne!(live.generation, retired.generation);
+        assert_eq!(live.slot(), retired.slot());
+        assert_ne!(live.generation(), retired.generation());
         p.epoll_ctl(
             epfd,
             1,
@@ -1593,8 +1597,8 @@ mod tests {
         p.close(&mut fs, alias).unwrap();
         let replacement = p.eventfd(0, 0).unwrap();
         let live = p.description(replacement).unwrap();
-        assert_eq!(live.slot, retired.slot);
-        assert_ne!(live.generation, retired.generation);
+        assert_eq!(live.slot(), retired.slot());
+        assert_ne!(live.generation(), retired.generation());
         p.epoll_ctl(
             epfd,
             1,

@@ -102,14 +102,8 @@ impl<'a> Process<'a> {
             fds: [None; OPEN_MAX],
             cwd: directory.cwd,
             cwd_identity: directory.cwd_identity,
-            nulls: [Handle {
-                slot: 0,
-                generation: 0,
-            }; OPEN_MAX],
-            consoles: [Handle {
-                slot: 0,
-                generation: 0,
-            }; OPEN_MAX],
+            nulls: [Handle::EMPTY; OPEN_MAX],
+            consoles: [Handle::EMPTY; OPEN_MAX],
         };
         let mut used = [false; OPEN_MAX];
         let mut null_count = 0;
@@ -469,7 +463,7 @@ mod tests {
             .unwrap();
         let alias = parent.dup(fd).unwrap();
         let handle = parent.description(fd).unwrap();
-        objects.inner.borrow_mut().entries[handle.slot].references = u16::MAX - 1;
+        objects.inner.borrow_mut().entries[handle.slot()].references = u16::MAX - 1;
         let before = objects.snapshot();
         assert!(matches!(parent.fork_descriptors(11), Err(Errno::Overflow)));
         assert_eq!(objects.snapshot(), before);
@@ -482,7 +476,7 @@ mod tests {
             parent.description_identity(alias),
             parent.description_identity(fd)
         );
-        objects.inner.borrow_mut().entries[handle.slot].references = 2;
+        objects.inner.borrow_mut().entries[handle.slot()].references = 2;
         parent.close_all(&mut fs).unwrap();
     }
 
@@ -559,7 +553,8 @@ mod tests {
             let mut parent = Process::empty(&objects, 10);
             let fd = parent.eventfd(7, O_CLOEXEC).unwrap();
             let handle = parent.description(fd).unwrap();
-            objects.inner.borrow_mut().entries[handle.slot].references = u16::MAX - aliases as u16;
+            objects.inner.borrow_mut().entries[handle.slot()].references =
+                u16::MAX - aliases as u16;
             let maps = [
                 Mapping {
                     source: fd,
@@ -584,7 +579,7 @@ mod tests {
             assert_eq!(parent.close_on_exec(fd), Ok(true));
             child.close_all(&mut fs).unwrap();
             assert_eq!(objects.snapshot(), before);
-            objects.inner.borrow_mut().entries[handle.slot].references = 1;
+            objects.inner.borrow_mut().entries[handle.slot()].references = 1;
             parent.close_all(&mut fs).unwrap();
             assert_eq!(objects.snapshot().references, 0);
         }
@@ -598,7 +593,7 @@ mod tests {
         let first = parent.eventfd(1, 0).unwrap();
         let last = parent.eventfd(2, 0).unwrap();
         let handle = parent.description(last).unwrap();
-        objects.inner.borrow_mut().entries[handle.slot].references = u16::MAX - 1;
+        objects.inner.borrow_mut().entries[handle.slot()].references = u16::MAX - 1;
         let maps = [
             Mapping {
                 source: first,
@@ -623,7 +618,7 @@ mod tests {
             Err(Errno::Overflow)
         ));
         assert_eq!(objects.snapshot(), before);
-        objects.inner.borrow_mut().entries[handle.slot].references = 1;
+        objects.inner.borrow_mut().entries[handle.slot()].references = 1;
         parent.close_all(&mut fs).unwrap();
         assert_eq!(objects.snapshot().references, 0);
     }
@@ -706,12 +701,12 @@ mod tests {
                 prepared.unwrap();
                 let mut child = parent.spawn_descriptors(&fs, None, &maps, 2).unwrap();
                 assert_ne!(
-                    child.description(0).unwrap().slot,
-                    child.description(1).unwrap().slot
+                    child.description(0).unwrap().slot(),
+                    child.description(1).unwrap().slot()
                 );
                 assert_eq!(
-                    child.description(2).unwrap().slot,
-                    parent.description(2).unwrap().slot
+                    child.description(2).unwrap().slot(),
+                    parent.description(2).unwrap().slot()
                 );
                 assert_eq!(objects.snapshot().live, baseline.live + 2);
                 let _ = child.close_all(&mut fs).unwrap();

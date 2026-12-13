@@ -994,6 +994,7 @@ impl Group {
             context.regs[0]=u64::from(terminal);
             self.runtime.processes[slot].record.close(process,i32::from(terminal)).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
             self.runtime.contexts[key.slot()].record.close(key).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+            self.publish_application_retirement(1);
             // Thread/FD closure follows the user's EL0 work in this dispatch.
             // VM retirement gets a fresh paid turn; Closing plus exit_pending
             // preserves the first terminal code and the existing wake path.
@@ -1087,7 +1088,12 @@ impl Group {
         ARENA_REPORT[13].fetch_or(self.runtime.processes[slot].record.exit_code as u64,Ordering::AcqRel);
         ARENA_REPORT[14].fetch_add(1,Ordering::AcqRel);
         observe_child_terminal(actor,self.runtime.processes[slot].record.exit_code,now_ns());
+        self.publish_application_retirement(1);
         if self.runtime.processes.iter().all(|p|matches!(p.record.phase(),Phase::Vacant|Phase::Zombie)){
+            // All original context/VM retirements are complete. Publish this
+            // diagnostic before the protected terminal sentinel can stop a
+            // capture reader; the observation does not grant completion.
+            self.publish_application_retirement(2);
             self.linux.finish_retirement(self.owner);
             let objects=unsafe{&*addr_of!(OBJECTS)};report(12,objects.snapshot().references as u64);
             report(13,self.runtime.contexts.iter().filter(|c|c.wait.is_some()).count() as u64);report(2,4);

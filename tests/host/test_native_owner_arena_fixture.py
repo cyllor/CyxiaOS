@@ -88,7 +88,8 @@ class ArenaFixtureTests(unittest.TestCase):
         after[28:32]=before[28:32];self.assertEqual(after,before)
         self.assertEqual(struct.unpack_from('<Q',arena.encode_manifest(bytes([7])*32),112),(448*1024,))
         self.assertEqual(ci.workload_for('runtime-arena').case,'runtime-arena')
-        self.assertEqual(set(self.work.extra_reports),{'arena','runtime','runtime-admission-diagnostic','runtime-wait-diagnostic','arena-progress-diagnostic'})
+        self.assertEqual(set(self.work.extra_reports),{'arena','runtime','runtime-admission-diagnostic','runtime-wait-diagnostic','arena-progress-diagnostic',
+                                                      'application-observation','application-cpu-observation'})
 
     def test_three_actual_roots_are_required_and_each_terminal_obligation_is_checked(self):
         base=self.work.verify_report(protected())

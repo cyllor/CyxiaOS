@@ -86,6 +86,9 @@ def wake_source():
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)
+    scheduler = scheduler.replace("mod observation;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs")
+        + '"] mod observation;', 1)
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     business = (SERVICES.parent.parent / "signed_business.rs").read_text()
     pool = (SERVICES.parent / "task_vm/pool.rs").read_text()

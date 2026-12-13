@@ -10,10 +10,7 @@ struct Deadline {
 }
 impl Deadline {
     const EMPTY: Self = Self {
-        handle: Handle {
-            slot: 0,
-            generation: 0,
-        },
+        handle: Handle::EMPTY,
         time: 0,
     };
 }
@@ -40,7 +37,7 @@ impl Deadlines {
         self.positions[slot].is_some()
     }
     fn record_position(&mut self, index: usize) {
-        self.positions[self.nodes[index].handle.slot] = NonZeroU16::new((index + 1) as u16);
+        self.positions[self.nodes[index].handle.slot()] = NonZeroU16::new((index + 1) as u16);
     }
     fn swap(&mut self, left: usize, right: usize) {
         self.nodes.swap(left, right);
@@ -92,7 +89,7 @@ impl Deadlines {
         }
     }
     pub(super) fn set(&mut self, handle: Handle, time: Option<u64>) {
-        self.remove(handle.slot);
+        self.remove(handle.slot());
         if let Some(time) = time {
             let index = self.len;
             self.len += 1;
@@ -106,7 +103,7 @@ impl Deadlines {
         if self.is_empty() || head.time > now {
             return None;
         }
-        self.remove(head.handle.slot);
+        self.remove(head.handle.slot());
         Some(head.handle)
     }
 }

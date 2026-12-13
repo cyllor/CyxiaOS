@@ -93,7 +93,7 @@ CASES = r"""
             let (saved, fresh) = pool.with_space(key, |view| {
                 assert_eq!(view.states.len(), 1);
                 let state = *view.states.get(0, 0).unwrap();
-                assert!(state.mapping.is_none() && !state.reserved_committed);
+                assert!(state.mapping().is_none() && !state.reserved_committed);
                 assert_eq!(view.usage().unwrap().committed_pages, 3);
                 assert_eq!(view.tables.leaf(SPACE, context.far), Ok(0));
                 let (retained, count) = view.retained_table_pages();
@@ -113,9 +113,9 @@ CASES = r"""
             assert!(completion_visits <= 2 * SPARSE_PAGE_SLOTS + 2);
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
-                assert_eq!(state.mapping.unwrap().frame.handle, saved);
+                assert_eq!(state.mapping().unwrap().frame.handle, saved);
                 assert!(state.reserved.is_none() && !state.reserved_committed);
-                assert!(!state.mapping.unwrap().execute);
+                assert!(!state.mapping().unwrap().execute);
                 assert_eq!(view.usage().unwrap().committed_pages, 3);
                 Ok(())
             }).unwrap();
@@ -133,7 +133,7 @@ CASES = r"""
             assert_eq!(pool.with_space(key, |view| Ok(view.fault(SPACE, &first))), Ok(true));
             let (fresh, frame) = pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
-                assert!(state.mapping.is_none() && !state.reserved_committed,
+                assert!(state.mapping().is_none() && !state.reserved_committed,
                     "first turn must retain an unpublished reservation");
                 Ok((current_fault(view, first.far, true),
                     view.header.pending_frames.handle(state.reserved.unwrap()).unwrap()))
@@ -149,7 +149,7 @@ CASES = r"""
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
                 assert_eq!(view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), saved);
-                assert!(state.mapping.is_none() && !state.reserved_committed);
+                assert!(state.mapping().is_none() && !state.reserved_committed);
                 assert_eq!(view.tables.leaf(SPACE, fresh.far), Ok(0));
                 assert_eq!(view.usage().unwrap().committed_pages, 3);
                 Ok(())
@@ -207,7 +207,7 @@ CASES = r"""
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
                 assert_eq!(view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), saved);
-                assert!(state.mapping.is_none() && !state.reserved_committed);
+                assert!(state.mapping().is_none() && !state.reserved_committed);
                 Ok(())
             }).unwrap();
             EFFECTS.with(|e| { assert_eq!(e.borrow().commits, [saved]); assert_eq!(e.borrow().publications, 0); });
@@ -221,7 +221,7 @@ CASES = r"""
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
                 assert_eq!(view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), saved);
-                assert!(state.mapping.is_none() && state.reserved_committed);
+                assert!(state.mapping().is_none() && state.reserved_committed);
                 assert_eq!(view.tables.leaf(SPACE, fresh.far), Ok(0));
                 Ok(())
             }).unwrap();
@@ -272,7 +272,7 @@ CASES = r"""
             pool.with_space(key, |view| {
                 let mut bytes = [0; PAGE];
                 let page = view.fork_source_page(0, &mut bytes).unwrap().unwrap();
-                assert_eq!(page.state.mapping.unwrap().frame.handle, saved);
+                assert_eq!(page.state.mapping().unwrap().frame.handle, saved);
                 assert!(bytes.iter().all(|byte| *byte == 0x7b));
                 Ok(())
             }).unwrap();
@@ -320,7 +320,7 @@ CASES = r"""
                 let page = (context.far - view.header.base) / PAGE as u64;
                 view.tables.paths.insert(view.tables.region.page_address(page).unwrap() >> 21);
                 assert!(view.fault(SPACE, &context));
-                assert_eq!(view.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, frame.handle);
+                assert_eq!(view.states.get(0, 0).unwrap().mapping().unwrap().frame.handle, frame.handle);
                 Ok(())
             }).unwrap();
             EFFECTS.with(|e| { assert!(e.borrow().commits.is_empty()); assert_eq!(e.borrow().publications, 1); });
@@ -477,7 +477,7 @@ class NativeVmFaultCostTests(unittest.TestCase):
                              ("v0303-native-owner-trial", "v0303-native-fork-vm-trial", "v0303-group-arena-trial", "v0303-browser-capacity-trial"),
                              extra_inputs=(Path(__file__), POOL, FORK))
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("assertion failed: state.mapping.is_none() && !state.reserved_committed", result.stdout + result.stderr)
+            self.assertIn("assertion failed: state.mapping().is_none() && !state.reserved_committed", result.stdout + result.stderr)
 
     def test_negative_control_leaf_make_cannot_bypass_closed_gate(self):
         with tempfile.TemporaryDirectory(prefix="cyx-pool-fault-make-") as temporary:

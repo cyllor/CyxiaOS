@@ -157,6 +157,7 @@ def native_vm_layout():
         *(block(backing, signature, True) for signature in (
             "struct SharedFrame {", "enum Content {", "struct Source {", "pub(super) struct NativeBackings {")),
         "}",
+        f'#[path = "{directory / "task_vm/mapping_storage.rs"}"] mod mapping_storage;\nuse mapping_storage::StoredMapping;',
         *(block(vm, signature, True) for signature in (
             "struct Frame {", "struct Mapping {", "struct PageState {", "enum Operation {",
             "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",

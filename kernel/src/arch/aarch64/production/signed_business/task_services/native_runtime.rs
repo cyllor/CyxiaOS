@@ -18,6 +18,8 @@ use cyxia_posix::{Errno as PosixError, OpenDescriptions};
 use cyxia_posix::native_process::{Descriptors, Mapping, PipeLease};
 use cyxia_posix::pipe::Pipes;
 use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
+#[path = "native_runtime/observation.rs"]
+mod observation;
 
 #[cfg(feature = "v0303-group-arena-trial")]
 #[path="native_runtime/arena.rs"]
@@ -487,6 +489,8 @@ struct ContextRuntime {
     ipc_input: Option<ipc::Input>,
     #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
     poll: Option<ipc::Pending>,
+    #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+    wait_sigmask: Option<ipc::SignalMask>,
     wake_result: Option<i64>,
     retained: bool,
     exit_pending: bool,
@@ -511,6 +515,8 @@ impl ContextRuntime {
             ipc_input: None,
             #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
             poll: None,
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+            wait_sigmask: None,
             wake_result: None, retained: false, exit_pending: false,
             signals: Signals::new(), altstack: AltStack::DISABLED,
             signal_stopped: false, signal_resume: false,
@@ -549,6 +555,14 @@ pub(super) struct State {
     child_failure: Option<i32>,
 }
 impl State {
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    pub(super) fn descriptors(&self, index: usize) -> Option<&Descriptors<'static>> {
+        self.processes.get(index)?.descriptors.as_ref()
+    }
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    pub(super) fn descriptors_mut(&mut self, index: usize) -> Option<&mut Descriptors<'static>> {
+        self.processes.get_mut(index)?.descriptors.as_mut()
+    }
     const fn empty() -> Self {
         Self {
             #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -615,12 +629,16 @@ pub(super) fn prepare(profile: VerifiedNativeOwnerRuntime, owner: Space,
     let state = unsafe { &mut *addr_of_mut!(STATE) };
     if state.profile.is_some() { return Err(Error::Denied); }
     let objects = unsafe { &*addr_of!(OBJECTS) };
+    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+    let runtime_file_capacity = 0;
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    let runtime_file_capacity = cyxia_kernel_core::security::dynamic_runtime::ACTIVE_FDS;
     let object_profile = cyxia_posix::limits::ObjectProfile {
         name: "native-owner-static-trial-v1",
         fds_per_process: usize::from(profile.max_fds()),
         // One Group-owned OFD pool is shared by every process. A third
         // address space does not multiply this existing metadata provision.
-        open_descriptions: usize::from(profile.max_fds()) * 2,
+        open_descriptions: usize::from(profile.max_fds()) * 2 + runtime_file_capacity,
         ..cyxia_posix::limits::PROFILE
     };
     objects.set_boot_limits(object_profile).map_err(|_| Error::Denied)?;
@@ -1724,8 +1742,7 @@ impl Group {
         {return false;}
         #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
         if matches!(self.runtime.contexts[index].wait, Some(Wait::Poll)) {
-            self.runtime.contexts[index].poll = None;
-            self.runtime.contexts[index].ipc_input = None;
+            self.runtime_cancel_ipc_wait(index, result);
         }
         if let Some(operation)=self.runtime.contexts[index].pipe_operation.as_mut(){
             // Only a not-yet-effective backend wait is interruptible. A read
@@ -1815,7 +1832,13 @@ impl Group {
         self.runtime.contexts[index].signal_resume=false;
         if self.runtime.contexts[index].signal_stopped {return Some(RunState::Blocked);}
         for _ in 0..64 {
-            match self.runtime.contexts[index].signals.next(&self.runtime.processes[table].actions)? {
+            let delivery = self.runtime.contexts[index].signals.next(&self.runtime.processes[table].actions);
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+            let delivery = if delivery.is_none() {
+                self.runtime_restore_wait_mask(index);
+                self.runtime.contexts[index].signals.next(&self.runtime.processes[table].actions)
+            } else { delivery };
+            match delivery? {
                 signal::Delivery::Ignore(signal)=>{let _=self.runtime.contexts[index].signals.consume(signal);},
                 signal::Delivery::Stop(signal)=>{
                     let _=self.runtime.contexts[index].signals.consume(signal);self.runtime.contexts[index].signal_stopped=true;
@@ -1832,10 +1855,16 @@ impl Group {
                     let result=(||->Result<(),RuntimeError>{
                         let address=stack.frame_address(context.sp,action.flags & signal::SA_ONSTACK!=0)?;
                         let mut bytes=[0u8;signal::FRAME_BYTES];
-                        signal::encode_frame(&mut bytes,&saved,self.runtime.contexts[index].signals.mask(),signal,info)?;
+                        #[cfg(not(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial")))]
+                        let mask = self.runtime.contexts[index].signals.mask();
+                        #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+                        let mask = self.runtime_signal_frame_mask(index);
+                        signal::encode_frame(&mut bytes,&saved,mask,signal,info)?;
                         signal::set_frame_stack(&mut bytes,stack,context.sp);
                         self.runtime_user_write(space,address,&bytes)?;
                         self.runtime.contexts[index].signals.enter(&mut self.runtime.processes[table].actions,signal,address)?;
+                        #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+                        self.runtime_signal_mask_delivered(index);
                         context.regs[0]=u64::from(signal);context.regs[1]=address;context.regs[2]=address+signal::UCONTEXT_OFFSET as u64;
                         context.regs[29]=address+signal::RT_FRAME_BYTES as u64;context.regs[30]=action.restorer;
                         context.sp=address;context.pc=action.handler;Ok(())
@@ -2185,6 +2214,8 @@ impl Group {
         }
         self.runtime.contexts[index].wait=None;
         self.runtime.contexts[index].wake_result=None;
+        #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+        { self.runtime.contexts[index].wait_sigmask=None; }
         self.runtime.contexts[index].signals=Signals::new();self.runtime.contexts[index].signal_resume=false;
         true
     }
@@ -2363,6 +2394,7 @@ impl Group {
         self.runtime.processes[1].descriptors=None;
     }
     pub(super) fn runtime_retire(&mut self) {
+        self.publish_application_retirement(1);
         while !self.runtime_thread_exit(0){poll_later();}
         self.runtime.contexts[0].exit_pending=false;
         if let Some(table)=self.runtime.prepared_exec.as_mut(){table.close_all(&mut self.runtime.pipes).unwrap_or_else(|_|fatal(BUSINESS_FAULT));}
@@ -2409,6 +2441,10 @@ impl Group {
         let deadline_ns=((u128::from(deadline)*1_000_000_000)/u128::from(timer::frequency())) as u64;
         let space=self.runtime_current_space();
         if !self.runtime_authenticate(space.root()|u64::from(space.asid)<<48){count(15,1);return (RunState::Exited,-1,false);}
+        // Finish an accepted shared-root FILE operation in the original
+        // stopped worker before signal/exit cleanup can retire its context.
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        if let Some(state)=self.dynamic_resume(context,deadline_ns){return (state,context.regs[0] as i32,false);}
         if let Some(state)=self.resume_native_owner(context,deadline_ns){return (state,context.regs[0] as i32,false);}
         if let Some(state)=self.runtime_resume_wait(context,deadline_ns){return (state,context.regs[0] as i32,false);}
         if let Some(state)=self.runtime_deliver_signal(context){return (state,context.regs[0] as i32,false);}

@@ -8,6 +8,7 @@
 pub mod epoll;
 #[cfg(feature = "native-ipc-trial")]
 pub mod ipc;
+pub mod runtime_file;
 #[cfg(feature = "native-ipc-trial")]
 mod stream;
 #[cfg(feature = "native-ipc-trial")]
@@ -216,6 +217,7 @@ impl<'a> Descriptors<'a> {
     fn native_object(object: Object) -> bool {
         match object {
             Object::Pipe(_) => true,
+            Object::Runtime(_) => true,
             #[cfg(feature = "native-ipc-trial")]
             Object::Socket(_) | Object::Epoll(_) => true,
             _ => false,

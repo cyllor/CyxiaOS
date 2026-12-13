@@ -37,7 +37,7 @@ const VM_METADATA_LIMIT_BYTES: u64 = CAPACITY_PROFILE.vm.metadata_bytes;
 // ACTUAL_FRAME_RECORDS
 extern crate self as cyxia_kernel_core;
 pub mod frame_meta_v0199 {
-    #[cfg(any(feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-browser-runtime-trial", feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial"))]
     pub use super::StoredHandle;
 }
 type FrameOwner = Owner;
@@ -244,8 +244,10 @@ mod native_pool_tests {
                 owner: Owner { slot: slot as u32, generation: 7 } } }
     }
     fn mapped(id: u32, slot: usize) -> PageState {
-        PageState { mapping: Some(Mapping { frame: frame(id, slot), owned: false,
-            shared: false, write: true, execute: false, present: true }), ..PageState::default() }
+        let mut state=PageState::default();
+        state.set_mapping(Some(Mapping { frame: frame(id, slot), owned: false,
+            shared: false, write: true, execute: false, present: true }));
+        state
     }
     fn region(pool: &mut VmPool, key: AddressSpaceKey, row: usize, pages: u64) {
         pool.regions.rows[row] = RegionRow { owner: Some(key), region: Some(Region::new(0, pages).unwrap()),

@@ -28,7 +28,14 @@ mod fixture {
     struct Slot { ipc_input: Option<Input>, retained:bool, wait:Option<Wait>, poll:Option<u8>, signals:Signals }
     struct Runtime { current: usize, contexts: [Slot;1] }
     struct Group { runtime: Runtime, key:u64, session:u64, stream:Option<u64>, target:Option<u64>, calls:u64, mode:u8 }
+    // No mask is passed in these copy-boundary cases. The separate real-POSIX
+    // wait-mask harness exercises mask capture/restoration and signal frames.
+    fn epoll_begin(_:u64){}
+    fn epoll_park(_:u64,_:usize,_:bool){}
+    fn epoll_terminal(_:u64,_:usize,_:bool,_:i64){}
     impl Group {
+        fn runtime_epoll_threaded(&self)->bool{false}
+        fn runtime_finish_wait_mask(&mut self,_:usize,_:i64){}
         fn runtime_ipc_caller(&self)->Option<u64>{Some(self.key)}
         fn runtime_ipc_stream(&self,_:&[u64;31])->Option<u64>{self.stream}
         fn runtime_ipc_target(&self,_:&[u64;31])->Option<u64>{self.target}

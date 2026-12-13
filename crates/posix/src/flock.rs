@@ -61,10 +61,10 @@ impl Process<'_> {
         }
         // Linux conversion first drops the old lock. A conflicting upgrade
         // therefore leaves this description unlocked, including with LOCK_NB.
-        table.entries[handle.slot].flock = Mode::Unlocked;
+        table.entries[handle.slot()].flock = Mode::Unlocked;
         if mode != Mode::Unlocked
             && table.entries.iter().enumerate().any(|(slot, other)| {
-                slot != handle.slot
+                slot != handle.slot()
                     && other.flock != Mode::Unlocked
                     && (mode == Mode::Exclusive || other.flock == Mode::Exclusive)
                     && matches!(other.value, Some(description)
@@ -73,7 +73,7 @@ impl Process<'_> {
         {
             return Err(Errno::Again);
         }
-        table.entries[handle.slot].flock = mode;
+        table.entries[handle.slot()].flock = mode;
         Ok(())
     }
 }

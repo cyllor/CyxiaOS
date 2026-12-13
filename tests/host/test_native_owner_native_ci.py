@@ -100,6 +100,87 @@ class NativeVerdictTests(unittest.TestCase):
             self.workload.instruction_contract(struct.pack("<" + "I" * len(changed), *changed))
 
 
+class NativeApplicationObservationTests(unittest.TestCase):
+    def reports(self):
+        import native_application_observation as application
+        native = [0] * 80
+        native[:10] = [2, application.MAGIC, 1, 7, 42, 7, 100, 101, 1, 4]
+        native[21:25] = [1, 1, 0, 0]
+        native[33:37] = [application.UNKNOWN] * 4
+        native[40:76] = [application.UNKNOWN] * 36
+        native[-1] = 2
+        cpu = [0] * 24
+        cpu[:9] = [2, application.MAGIC, 1, 42, 7, 110, 105, 1, 1]
+        cpu[-1] = 2
+        return {"application-observation": struct.pack("<160Q", *(native * 2)),
+                "application-cpu-observation": struct.pack("<24Q", *cpu)}
+
+    def fixtures(self):
+        import native_owner_ipc_fixture as ipc
+        from tests.host import test_native_owner_arena_fixture as arena
+        work = ci.NativeWorkload("jit")
+        yield work, work.verify_report(report_bytes()), jit_captures(), {"jit": jit_bytes(end_completed=0)}
+        for work in (ci.workload_for("runtime-arena"), ipc.IpcWorkload(), ci.workload_for("runtime-epoll")):
+            captures = {"arena": arena.capture(), "runtime": arena.runtime()}
+            if "ipc" in work.extra_reports:
+                captures["ipc"] = struct.pack(f"<{len(ipc.FIELDS)}Q", *ipc.EXPECTED)
+            yield work, work.verify_report(arena.protected()), captures, {"runtime": arena.runtime(live_ofd_refs=1)}
+
+    def test_every_native_source_closure_captures_both_optional_owner_views(self):
+        import native_owner_ipc_fixture as ipc
+        import native_application_observation as application
+        reports = {"application-observation": ("V0303_NATIVE_APPLICATION_OBSERVATION", application.APPLICATION_BYTES),
+                   "application-cpu-observation": ("V0303_NATIVE_APPLICATION_CPU_OBSERVATION", application.CPU_BYTES)}
+        for work in (*map(ci.workload_for, ci.CASES), ipc.IpcWorkload()):
+            with self.subTest(case=work.case):
+                self.assertIn(ROOT / "tools/native_application_observation.py", work.extra_sources)
+                for name, location in reports.items():
+                    self.assertEqual(work.extra_reports[name], location)
+                    self.assertIn(name, work.optional_observation_reports)
+
+    def test_missing_or_torn_application_views_never_change_original_verdict(self):
+        reports = self.reports()
+        torn = {name: struct.pack("<Q", 3) + raw[8:] for name, raw in reports.items()}
+        variants = ({}, {name: b"bad" for name in reports},
+                    {name: bytes(len(raw)) for name, raw in reports.items()}, reports, torn)
+        for work, protected, captures, rejected in self.fixtures():
+            expected = work.verify_extra(captures, protected)
+            for optional in variants:
+                with self.subTest(case=work.case, lengths={k: len(v) for k, v in optional.items()}):
+                    supplied = {**captures, **optional}
+                    self.assertEqual(work.verify_extra(supplied, protected), expected)
+                    observed = work.observations(supplied)
+                    for name in reports:
+                        self.assertFalse(observed[name]["authoritative"])
+                    with self.assertRaises(ValueError):
+                        work.verify_extra({**supplied, **rejected}, protected)
+                    with self.assertRaises(ValueError):
+                        work.verify_extra(supplied, {**protected, "status": "FAIL"})
+            decoded = work.observations(reports)
+            self.assertEqual(decoded["application-observation"]["observation"]["first"]["group"],
+                             {"id": 42, "generation": 7})
+            self.assertFalse(decoded["application-observation"]["observation"]["formal_verdict"])
+            self.assertEqual(decoded["application-cpu-observation"]["observation"]["sampled_ns"], 110)
+            for name in reports:
+                self.assertIn("decode_error", work.observations(torn)[name])
+
+    def test_missing_application_files_remain_optional_at_capture_readback(self):
+        for work, protected, captures, _ in self.fixtures():
+            with self.subTest(case=work.case), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory)
+                for name, raw in captures.items():
+                    (path / ("native-" + name + ".bin")).write_bytes(raw)
+                loaded = work.read_extra_captures(path)
+                self.assertEqual(work.verify_extra(loaded, protected), work.verify_extra(captures, protected))
+                for name, raw in self.reports().items():
+                    (path / ("native-" + name + ".bin")).write_bytes(raw)
+                observed = work.observations(work.read_extra_captures(path))
+                self.assertEqual(observed["application-cpu-observation"]["observation"]["group"]["id"], 42)
+                (path / ("native-" + next(iter(captures)) + ".bin")).unlink()
+                with self.assertRaises(FileNotFoundError):
+                    work.read_extra_captures(path)
+
+
 class NativeRunIdentityTests(unittest.TestCase):
     def data(self):
         workload = ci.NativeWorkload("jit")

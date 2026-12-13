@@ -472,6 +472,7 @@ pub(in super::super) fn observe(
             [0, cost, u64::from(continued)],
         )
     });
+    application_observation::sample_retirement_cpu(epoch);
 }
 
 fn child_failure_context(context: &user::Context, root: u64) -> [u64; 8] {

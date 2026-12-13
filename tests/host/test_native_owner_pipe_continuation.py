@@ -25,6 +25,8 @@ def source():
                         ("enum PipePhase {", "struct PipeOperation {"))
     methods = "\n".join(block(source, item) for item in
                         ("fn runtime_pipe_io(", "fn runtime_cancel_wait(", "fn runtime_publish_wait("))
+    ipc = RUNTIME.with_suffix("").joinpath("ipc.rs").read_text()
+    methods += "\n" + block(ipc, "pub(super) fn runtime_cancel_ipc_wait(").replace("pub(super)", "pub")
     return HARNESS.replace("// ACTUAL_RECORDS", records).replace("// ACTUAL_METHODS", methods)
 
 
@@ -35,6 +37,7 @@ const PAGE:usize=4096;
 mod cyxia_posix{pub const O_NONBLOCK:u32=0x800;}
 fn count(_:usize,_:u64){}
 fn continuation_count(_:usize){}
+fn epoll_terminal(_:u64,_:usize,_:bool,_:i64){}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct Identity{id:u64,generation:u64}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -84,7 +87,9 @@ impl Descriptors{
 enum Wait{Pipe,Poll}
 // ACTUAL_RECORDS
 struct ProcessRuntime{descriptors:Option<Descriptors>}
-struct ContextRuntime{ipc_input:Option<u64>,poll:Option<u64>,pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool}
+#[derive(Clone,Copy)]
+struct Input{nr:u64}
+struct ContextRuntime{ipc_input:Option<Input>,poll:Option<u64>,pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool}
 struct State{
     current:usize,contexts:[ContextRuntime;2],pipes:Pipes,processes:[ProcessRuntime;2],
 }
@@ -92,6 +97,10 @@ struct State{
 struct Space;
 struct Group{runtime:State,memory:[u8;PAGE],copy_out_error:Option<i64>,preflight_error:Option<i64>}
 impl Group{
+    // This pipe harness passes no temporary mask; actual mask handling and
+    // signal-frame restoration run in test_native_wait_signal_mask.
+    fn runtime_finish_wait_mask(&mut self,_:usize,_:i64){}
+    fn runtime_epoll_threaded(&self)->bool{false}
     fn runtime_current_actor(&self)->Identity{Identity{id:0x102,generation:7}}
     fn runtime_current_space(&self)->Space{Space}
     fn runtime_table(&self)->usize{0}
@@ -122,7 +131,7 @@ fn regs(length:usize)->[u64;31]{let mut out=[0;31];out[1]=32;out[2]=length as u6
 fn interrupted_poll_discards_both_saved_input_and_deadline(){
     let(mut g,_)=setup();
     g.runtime.contexts[0].wait=Some(Wait::Poll);
-    g.runtime.contexts[0].ipc_input=Some(73);
+    g.runtime.contexts[0].ipc_input=Some(Input{nr:73});
     g.runtime.contexts[0].poll=Some(11);
     assert!(g.runtime_cancel_wait(0,-4));
     let c=&g.runtime.contexts[0];
@@ -142,7 +151,7 @@ fn cancellation_without_an_enrolled_wait_does_not_invent_a_reply(){
 fn cancelled_poll_preserves_the_first_terminal_until_delivery(){
     let(mut g,_)=setup();
     g.runtime.contexts[0].wait=Some(Wait::Poll);
-    g.runtime.contexts[0].ipc_input=Some(73);
+    g.runtime.contexts[0].ipc_input=Some(Input{nr:73});
     g.runtime.contexts[0].poll=Some(11);
     assert!(g.runtime_cancel_wait(0,-4));
     for later in [-110,-9,0]{

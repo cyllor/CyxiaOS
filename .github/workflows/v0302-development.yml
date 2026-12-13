@@ -58,6 +58,8 @@ jobs:
             tools.test_verify_v0302_test_registry_candidate tools.test_summarize_control_plane_runtime \
             tests.host.test_active_scheduler_publication tests.host.test_native_dynamic_output \
             tests.host.test_native_dynamic_sdk_ci \
+            tests.host.test_native_wait_signal_mask tests.host.test_application_observation \
+            tests.host.test_native_dynamic_file_owner \
             test_pair_probe_payload test_cosmic_patch_serialization test_cosmic_interaction_deadline \
             2>&1 | tee artifacts/v0302-host/python.log
           python3 -B -m tools.verify_v0302_test_registry_candidate --check \
@@ -98,6 +100,18 @@ jobs:
             -- --nocapture --test-threads=1 \
             2>&1 | tee artifacts/v0302-host/native-epoll-optin.log
           test "$(grep -c '^test result: ok\. 10 passed; 0 failed; 0 ignored;' artifacts/v0302-host/native-epoll-optin.log)" = 1
+      - name: Execute unified dynamic FILE and IPC profile contracts
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          for file_profile in native-runtime-files-v1 native-runtime-files-v2; do
+            cargo test --locked --offline -p cyxia-posix --target x86_64-unknown-linux-gnu \
+              --features "native-ipc-trial,native-owner-metadata-v1,$file_profile" \
+              --test native_runtime_file --test native_epoll_abi --test native_ipc_abi \
+              --test native_stream --test native_process \
+              -- --nocapture --test-threads=1 \
+              2>&1 | tee "artifacts/v0302-host/$file_profile.log"
+          done
       - name: Verify versioned full-os RAMFS snapshot bounds (host evidence only)
         timeout-minutes: 10
         env:

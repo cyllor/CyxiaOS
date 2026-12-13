@@ -1,5 +1,7 @@
 #![allow(dead_code,unused_variables,unused_imports)]
 use std::{cell::{Cell,RefCell},collections::VecDeque,sync::Mutex};
+use cyxia_posix::{OpenDescriptions,native_process::Descriptors};
+use cyxia_posix::native_process::runtime_file::{FileKey,ReadLease};
 const PAGE:usize=4096; const OBJECTS:usize=3; const FDS:usize=8; const OUTPUT:usize=256;
 const HEAP_BASE:u64=0x2008000000; const BUSINESS_FAULT:u32=1;
 fn fatal(_:u32)->!{panic!("retirement precondition failed")}
@@ -21,7 +23,8 @@ mod file_worker_observation {
 }
 mod user{// ACTUAL_CONTEXT
 }
-mod signed_exec_trap{pub enum Return{Syscall}}
+mod signed_exec_trap{pub enum Return{Syscall}pub struct Execution;}
+mod timer{pub fn frequency()->u64{1_000_000_000}}
 mod linux_vm{#[derive(Clone,Copy)]pub enum Call{Mprotect}}
 mod paged{
  pub struct Plan<T>(pub core::marker::PhantomData<T>);
@@ -68,17 +71,21 @@ struct Lease{held:bool}
 impl Lease{fn finish(&mut self,pipes:&mut usize)->Result<(),Errno>{if self.held{*pipes+=1;self.held=false;}Ok(())}}
 struct PipeOperation{lease:Lease,actor:Identity}
 struct ContextRuntime{
- ipc_input:Option<u64>,poll:Option<u64>,
+ ipc_input:Option<u64>,poll:Option<u64>,wait_sigmask:Option<u64>,
  pipe_operation:Option<PipeOperation>,wait:Option<u64>,wake_result:Option<i64>,retained:bool,
  robust_list:u64,clear_tid:u64,signals:Signals,signal_resume:bool,signal_stopped:bool,exit_pending:bool,
 }
-impl ContextRuntime{fn empty()->Self{Self{ipc_input:None,poll:None,pipe_operation:None,wait:None,wake_result:None,retained:false,
+impl ContextRuntime{fn empty()->Self{Self{ipc_input:None,poll:None,wait_sigmask:None,pipe_operation:None,wait:None,wake_result:None,retained:false,
  robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,signal_stopped:false,exit_pending:false}}}
-struct ProcessRuntime{actions:()}
+struct ProcessRuntime{actions:(),descriptors:Descriptors<'static>}
 struct Exec{caller:usize}
 struct Runtime{
  current:usize,contexts:[ContextRuntime;2],pipes:usize,processes:[ProcessRuntime;2],
  exec:Option<Exec>,exec_in_progress:Option<usize>,parent_exited:bool,exit_code:u8,child:Option<Child>,terminate_group:bool,
+}
+impl Runtime{
+ fn descriptors(&self,index:usize)->Option<&Descriptors<'static>>{self.processes.get(index).map(|process|&process.descriptors)}
+ fn descriptors_mut(&mut self,index:usize)->Option<&mut Descriptors<'static>>{self.processes.get_mut(index).map(|process|&mut process.descriptors)}
 }
 struct Vm{calls:usize,work:usize,batches:usize,retired:bool,error:Option<Errno>,usage:(u64,u64)}
 impl Vm{
@@ -100,7 +107,7 @@ struct Linux{exit_calls:usize}
 impl Linux{fn resume(&mut self,_:Space,_:&mut user::Context,_:&mut Vm,_:u64)->Option<RunState>{None}}
 struct Group{
  owner:Space,child:Space,dynamic:State,runtime:Runtime,vm:VmPool,linux:Linux,receipt:Option<Receipt>,
- memory:[u8;128],write_busy:bool,writes:usize,thread_calls:Cell<usize>,wake_calls:usize,
+ objects:&'static OpenDescriptions,work_result:Option<i64>,memory:[u8;128],write_busy:bool,writes:usize,thread_calls:Cell<usize>,wake_calls:usize,
 }
 impl Group{
  // Authority, memory and scheduler producer seams: production authorization
@@ -141,7 +148,12 @@ impl Group{
  fn runtime_parent_turn(&mut self){assert_eq!(self.runtime.current,0);}
  fn resume_native_owner(&mut self,_:&mut user::Context,_:u64)->Option<RunState>{None}
  fn runtime_deliver_signal(&mut self,_:&mut user::Context)->Option<RunState>{None}
- fn dynamic_work(&mut self,_:u64)->Result<Option<i64>,i64>{panic!("unexpected dynamic work")}
+ fn dynamic_work(&mut self,_:u64)->Result<Option<i64>,i64>{
+  let result=self.work_result.take().expect("unexpected dynamic work");
+  if let Some(lease)=self.dynamic.file_read.as_mut(){lease.commit(result as usize).unwrap();}
+  Ok(Some(result))
+ }
+ fn runtime_authenticate(&self,root:u64)->bool{root==self.owner.root()|u64::from(self.owner.asid)<<48}
  fn dynamic_boot_step(&mut self,_:&mut user::Context,_:u64)->Result<bool,i64>{panic!("unexpected boot")}
  fn dynamic_fail(&mut self,_:&mut user::Context,_:i64)->RunState{panic!("unexpected dynamic failure")}
  fn syscall(&mut self,c:&mut user::Context,_:&mut Option<u64>,deadline:u64,root:u64)->RunState{
@@ -178,15 +190,19 @@ fn continuation_paid_turn(g:&mut Group,context:&mut user::Context,turn:u64)->Run
 fn setup()->(Group,user::Context){
  REPORT.lock().unwrap().fill(0);file::F.with(|f|*f.borrow_mut()=file::Fixture::default());
  let owner=Space{actor:Identity{id:258,generation:7},root_pa:0x44000000,asid:21};
- let mut state=State::empty();state.stage=8;state.fds[0]=Some(0);state.fds[1]=Some(1);state.fds[2]=Some(2);
+ let mut state=State::empty();state.stage=8;
+ let objects=Box::leak(Box::new(OpenDescriptions::new()));
  for i in 0..OBJECTS{state.tokens[i]=Some(file::ExecutableToken(i));state.mappings[i]=Some(file::ExecutionMapping(i));
   state.reservations[i]=Some(ImageReservation(i as u64));}
  let mut g=Group{owner,child:Space{actor:Identity{id:259,generation:7},..owner},dynamic:state,
   runtime:Runtime{current:0,contexts:std::array::from_fn(|_|ContextRuntime::empty()),pipes:0,
-   processes:std::array::from_fn(|_|ProcessRuntime{actions:()}),exec:None,exec_in_progress:None,
+   processes:std::array::from_fn(|index|{
+     let mut descriptors=Descriptors::empty(objects,41+index as u32);
+     if index==0{descriptors.install_runtime_stdio().unwrap();}
+     ProcessRuntime{actions:(),descriptors}}),exec:None,exec_in_progress:None,
    parent_exited:false,exit_code:0,child:None,terminate_group:false},
   vm:VmPool{vm:Vm{calls:0,work:0,batches:2,retired:false,error:None,usage:(0,0)}},
-  linux:Linux{exit_calls:0},receipt:None,memory:[0;128],write_busy:false,writes:0,thread_calls:Cell::new(0),wake_calls:0};
+  linux:Linux{exit_calls:0},receipt:None,objects,work_result:None,memory:[0;128],write_busy:false,writes:0,thread_calls:Cell::new(0),wake_calls:0};
  g.runtime.contexts[0].clear_tid=64;g.memory[64..68].copy_from_slice(&258u32.to_le_bytes());
  let mut c=user::Context::empty();c.regs[0]=37;c.regs[8]=94;c.regs[1]=0xabcde;
  c.esr=0x5600_0000;c.pc=0x200201b280;c.sp=0x4000;
@@ -268,7 +284,7 @@ fn retained_exit_code_cannot_be_replaced_before_vm_retirement(){
 #[test]
 fn pending_vm_or_file_never_publishes_terminal_success(){
  let(mut g,mut c)=setup();first_paid_turn(&mut g,&mut c);
- g.dynamic.pending=Some(Pending{context:user::Context::empty(),work:Work::Vm{request:14,call:linux_vm::Call::Mprotect,brk:None,reply:None}});
+ g.dynamic.pending=Some(Pending{actor:g.owner.actor,context:user::Context::empty(),work:Work::Vm{request:14,call:linux_vm::Call::Mprotect,brk:None,reply:None}});
  for turn in 1..=3{assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);}
  assert_eq!(g.vm.vm.calls,0);assert_eq!(g.linux.exit_calls,0);assert_eq!(g.thread_calls.get(),1);
  g.dynamic.pending=None;g.vm.vm.batches=0;
@@ -319,4 +335,49 @@ fn live_thread_prevents_dynamic_vm_and_file_release() {
   assert!(g.dynamic_thread_exit_complete());
   assert_eq!(g.vm.vm.calls,0);
  }
+}
+
+
+#[test]
+fn failed_accepted_read_keeps_original_ofd_until_real_terminal_file_drain(){
+ let(mut g,mut c)=setup();let fd=g.runtime.processes[0].descriptors.open_runtime_file(FileKey{generation:7,object:2},false,64).unwrap();
+ g.dynamic.file_read=Some(g.runtime.processes[0].descriptors.lease_runtime_read(fd,None).unwrap());
+ g.runtime.processes[0].descriptors.close_runtime_file(fd).unwrap();
+ first_paid_turn(&mut g,&mut c);g.vm.vm.batches=0;
+ file::F.with(|f|f.borrow_mut().drain=VecDeque::from([Ok(false),Err(-11),Ok(true)]));
+ for turn in 1..=2{assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);
+  assert!(g.dynamic.file_read.is_some());assert_eq!(g.objects.snapshot().inflight_references,1);
+  assert!(g.dynamic.tokens.iter().all(Option::is_some));}
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,3),RunState::Blocked);
+ assert!(g.dynamic.file_read.is_none());assert_eq!(g.objects.snapshot().inflight_references,0);
+ assert_eq!(g.objects.snapshot().references,0);assert_eq!(g.dynamic.mappings.iter().flatten().count(),2);
+}
+
+#[test]
+fn root_group_exit_drains_accepted_worker_before_context_and_shared_files_retire(){
+ let(mut g,mut root)=setup();g.dynamic.stage=7;
+ g.runtime.child=Some(Child{mode:Mode::Thread,released:true});
+ let table=&mut g.runtime.processes[0].descriptors;
+ let fd=table.open_runtime_file(FileKey{generation:7,object:2},false,64).unwrap();
+ g.dynamic.file_read=Some(table.lease_runtime_read(fd,None).unwrap());
+ let mut original=user::Context::empty();original.regs[0]=fd as u64;original.regs[8]=63;original.pc=0x123456;original.sp=0x6000;
+ g.dynamic.pending=Some(Pending{actor:g.child.actor,context:original,
+  work:Work::Read{object:2,fd:fd as usize,offset:0,address:64,bytes:1,cursor:0,advance:true}});
+ let before=g.objects.snapshot();assert_eq!(g.runtime_finish_exit(&mut root,1_000_000),RunState::Blocked);
+ assert_eq!(g.objects.snapshot(),before);assert!(g.runtime.contexts[1].exit_pending);
+ assert_eq!(g.runtime.processes[0].descriptors.runtime_view(fd).unwrap().offset,0);
+ assert_eq!(g.vm.vm.calls,0);assert_eq!(file::calls(),0);
+ g.runtime.current=1;g.work_result=Some(1);let mut worker=user::Context::empty();
+ let(state,_,_)=g.runtime_drive_child_context(&mut worker,signed_exec_trap::Execution,2_000_000,true);
+ assert_eq!(state,RunState::Runnable);assert_eq!(worker.pc,0x123456);assert_eq!(worker.regs[0],1);
+ assert_eq!(g.runtime.processes[0].descriptors.runtime_view(fd).unwrap().offset,1);
+ assert!(g.runtime.contexts[1].exit_pending);assert_eq!(g.vm.vm.calls,0);assert_eq!(file::calls(),0);
+ let(state,_,_)=g.runtime_drive_child_context(&mut worker,signed_exec_trap::Execution,3_000_000,true);
+ assert_eq!(state,RunState::Exited);assert!(g.runtime.processes[0].descriptors.runtime_view(fd).is_ok());
+ assert_eq!(g.objects.snapshot().inflight_references,0);assert_eq!(g.vm.vm.calls,0);
+ // Original terminal child receipt is the explicit scheduler seam here.
+ g.runtime.child=None;g.runtime.current=0;
+ assert_eq!(g.runtime_resume_wait(&mut root,4_000_000),Some(RunState::Blocked));
+ assert!(g.dynamic.exit_started.is_some());assert_eq!(g.dynamic.stage,8);assert_eq!(g.vm.vm.calls,0);
+ g.runtime.processes[0].descriptors.close_runtime_files().unwrap();
 }

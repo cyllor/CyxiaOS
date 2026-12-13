@@ -11,7 +11,7 @@ import native_owner_runtime_fixture as runtime_input
 import v0303_linux_process_fixture as process_fixture
 from elf64 import require, symbol
 from verify_ed25519 import signature as verify_signature
-from native_owner_native_ci import NativeWorkload, DRIVER, ROOT, RUNTIME_FIELDS, RUNTIME_MAGIC
+from native_owner_native_ci import APPLICATION_REPORTS, NativeWorkload, DRIVER, ROOT, RUNTIME_FIELDS, RUNTIME_MAGIC
 
 FEATURE='v0303-group-arena-trial'
 LABEL=b'CYX/STARTUP-NATIVE-GROUP-TRIAL/v1'
@@ -120,13 +120,14 @@ class ArenaWorkload(NativeWorkload):
     def __init__(self,*,target_sdk=None,cxx_sources=None):
         self.case='runtime-arena';self.feature=FEATURE;self.source=SOURCE
         self.target_sdk,self.cxx_sources=target_sdk,cxx_sources
-        self.extra_sources=(DRIVER,ROOT/'tools/native_owner_runtime_fixture.py',Path(__file__).resolve(),
+        self.extra_sources=(*NativeWorkload.extra_sources,Path(__file__).resolve(),
             ROOT/'crates/kernel-core/src/security/startup_catalog_v0199/native_owner/group_policy.rs')
         self.extra_reports={'arena':('V0303_NATIVE_ARENA_REPORT',128),
             'runtime':('V0303_NATIVE_RUNTIME_REPORT',128),
             'arena-progress-diagnostic':('V0303_NATIVE_ARENA_PROGRESS_DIAGNOSTIC',PROGRESS_BYTES),
             'runtime-admission-diagnostic':('V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC',72),
-            'runtime-wait-diagnostic':('V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC',256)}
+            'runtime-wait-diagnostic':('V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC',256),
+            **APPLICATION_REPORTS}
         self.profile={};self.phases=11
     def observations(self,captures):
         result=super().observations(captures)

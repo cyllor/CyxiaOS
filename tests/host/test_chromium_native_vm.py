@@ -142,6 +142,7 @@ def harness_source():
                 "pub struct StoredHandle {", "impl From<Handle> for StoredHandle",
                 "impl From<StoredHandle> for Handle", "pub enum Reference {")),
         "// ACTUAL_TYPES": "\n".join([
+            f'#[path = "{NATIVE.parent / "task_vm/mapping_storage.rs"}"] mod mapping_storage;\nuse mapping_storage::StoredMapping;',
             *(block(native, signature, True) for signature in (
                 "struct Frame {", "struct Mapping {", "impl Mapping {", "struct PageState {",
                 "enum Operation {", "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
@@ -201,6 +202,7 @@ def execute(source, name, filters=(), features=(), extra_inputs=()):
                 VIRTUAL.with_suffix("") / "tests.rs", CORE / "security/linux_vm.rs",
                 CORE / "security/memory/vm_budget.rs", CORE / "security/memory/browser_layout.rs",
                 CORE / "security/memory/transitions.rs", NATIVE.parent / "task_vm/linux.rs", NATIVE.parent / "task_vm/protect.rs",
+                NATIVE.parent / "task_vm/mapping_storage.rs",
                 CORE / "security/memory/process_owner.rs", CORE / "security/memory/vm_capacity.rs",
                 CORE / "security/memory/mapped_backing.rs", NATIVE.parent / "task_vm/backing.rs",
                 NATIVE.parent / "task_vm/pool.rs", NATIVE.parent / "task_vm/tables.rs",
@@ -440,7 +442,7 @@ class ChromiumNativeVmTests(unittest.TestCase):
     def test_negative_control_abandoned_fault_row_is_detected(self):
         source = harness_source()
         original = (
-            "if state.reserved.is_none() && state.mapping.is_none() {\n"
+            "if state.reserved.is_none() && state.mapping().is_none() {\n"
             "            self.states.remove(slot, offset);\n"
             "        }"
         )

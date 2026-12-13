@@ -20,6 +20,7 @@ import sys
 import tempfile
 
 import linux_process_native_ci as build_ci
+import native_application_observation
 import native_owner_provider_fixture as provider_input
 import native_owner_runtime_fixture as runtime_input
 import v0303_linux_process_fixture as process_fixture
@@ -31,6 +32,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DRIVER = Path(__file__).resolve()
 FEATURE = "v0303-native-owner-trial"
 TARGET = build_ci.TARGET
+APPLICATION_REPORTS = {
+    "application-observation": ("V0303_NATIVE_APPLICATION_OBSERVATION",
+                                native_application_observation.APPLICATION_BYTES),
+    "application-cpu-observation": ("V0303_NATIVE_APPLICATION_CPU_OBSERVATION",
+                                    native_application_observation.CPU_BYTES),
+}
 LEGACY_CASES = ("jit", "jit-tombstone", "runtime-fork", "runtime-fork-vm", "runtime-thread", "runtime-continuation", "runtime-parallel", "provider", "provider-dynamic")
 CASES = (*LEGACY_CASES, "runtime-arena", "runtime-epoll")
 JIT_CASES = ("jit", "jit-tombstone")
@@ -309,8 +316,10 @@ class NativeWorkload:
     input_kind = "ISOLATED_NATIVE_OWNER_EXECUTOR_TEST_INPUT"
     run_kind = "NATIVE_QEMU_PROTECTED_OWNER_EXECUTOR"
     judge_file = DRIVER
-    extra_sources = (DRIVER, ROOT / "tools/native_owner_runtime_fixture.py")
-    optional_observation_reports = frozenset(("runtime-admission-diagnostic", "runtime-wait-diagnostic"))
+    extra_sources = (DRIVER, ROOT / "tools/native_owner_runtime_fixture.py",
+                     ROOT / "tools/native_application_observation.py")
+    optional_observation_reports = frozenset(("runtime-admission-diagnostic", "runtime-wait-diagnostic",
+                                            *APPLICATION_REPORTS))
 
     def __init__(self, case, *, target_sdk=None, cxx_sources=None):
         require(case in LEGACY_CASES, "unsupported native owner trial case")
@@ -370,6 +379,7 @@ class NativeWorkload:
         self.extra_reports["runtime-admission-diagnostic"] = (
             "V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC", 72)
         self.extra_reports["runtime-wait-diagnostic"] = ("V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC", 256)
+        self.extra_reports.update(APPLICATION_REPORTS)
 
     def preparation_arguments(self):
         if self.case not in PROVIDER_CASES:
@@ -677,6 +687,14 @@ class NativeWorkload:
         except ValueError as error:
             wait = {"authoritative": False, "decode_error": str(error)}
         result["runtime_wait"] = wait
+        for name, decoder in (("application-observation", native_application_observation.decode_application),
+                              ("application-cpu-observation", native_application_observation.decode_cpu)):
+            try:
+                sample = decoder(captures.get(name, b""))
+            except ValueError as error:
+                result[name] = {"authoritative": False, "decode_error": str(error)}
+            else:
+                result[name] = {"authoritative": False, "observation": sample}
         if "child-failure-diagnostic" in self.extra_reports:
             try:
                 child_failure = decode_child_failure_diagnostic(captures.get("child-failure-diagnostic", b""))

@@ -7,12 +7,13 @@ use super::native_runtime::RuntimeError;
 use super::*;
 use cyxia_kernel_core::security::{
     dynamic_runtime::{
-        ACTIVE_FDS as FDS, ACTIVE_OBJECTS as OBJECTS, VerifiedRuntimeBundle, VerifiedRuntimeObject,
+        ACTIVE_OBJECTS as OBJECTS, VerifiedRuntimeBundle, VerifiedRuntimeObject,
     },
     linux_vm,
 };
 use cyxia_posix::{
     ImageAbi,
+    native_process::runtime_file::{FileKey, ReadLease, RuntimeObject},
     executable::{self, Region, paged},
 };
 use vm::runtime_image::ImageReservation;
@@ -70,10 +71,11 @@ struct Fd {
     object: u8,
     offset: u64,
     cloexec: bool,
+    stream: u8,
 }
-// 0xff is a bounded stream; other values index immutable manifest views. All FD
-// syscalls use this finite provider while the dynamic profile is installed;
-// it cannot alias or inherit the older pipe-only trial's descriptor table.
+// Snapshot only: the original Descriptors/OpenDescriptions own every name,
+// shared offset and reference. FILE execution tokens remain with their native
+// owner. 0xff distinguishes streams from verified immutable manifest views.
 #[derive(Clone, Copy)]
 enum Work {
     Output,
@@ -108,6 +110,7 @@ enum Work {
     },
 }
 struct Pending {
+    actor: Identity,
     context: user::Context,
     work: Work,
 }
@@ -125,7 +128,8 @@ pub(super) struct State {
     page: Option<OwnedPageRead>,
     page_index: usize,
     pending: Option<Pending>,
-    fds: [Option<Fd>; FDS],
+    files_initialized: bool,
+    file_read: Option<ReadLease<'static>>,
     stdout: [u8; OUTPUT],
     stderr: [u8; OUTPUT],
     stdout_bytes: usize,
@@ -156,7 +160,8 @@ impl State {
             page: None,
             page_index: 0,
             pending: None,
-            fds: [None; FDS],
+            files_initialized: false,
+            file_read: None,
             stdout: [0; OUTPUT],
             stderr: [0; OUTPUT],
             stdout_bytes: 0,
@@ -184,24 +189,19 @@ impl State {
     }
     // glibc issues an anonymous, fd-less alignment reservation. Only one
     // still-open, not-yet-mapped library may match. Never guess on a tie.
-    fn placeholder(&self, size: u64) -> Option<usize> {
+    fn placeholder(&self, size: u64, open_objects: u64) -> Option<usize> {
         let size = size.checked_add(PAGE as u64 - 1)? & !(PAGE as u64 - 1);
         let mut candidates = (2..self.count()).filter(|&i| {
             let window = self.object(i).window();
             !self.library_placeholder[i]
                 && !self.library_loaded[i]
                 && size == window.end - window.start + 65536
-                && self
-                    .fds
-                    .iter()
-                    .flatten()
-                    .any(|fd| usize::from(fd.object) == i)
+                && open_objects & (1 << i) != 0
         });
         let index = candidates.next()?;
         candidates.next().is_none().then_some(index)
     }
     fn report_balances(&self) {
-        observe(15, self.fds.iter().flatten().count() as u64);
         observe(
             16,
             (self.tokens.iter().flatten().count() + self.mappings.iter().flatten().count()) as u64,
@@ -235,13 +235,6 @@ pub(super) fn prepare(
     state.entropy = unsafe { addr_of!(ENTROPY).read() };
     unsafe {
         addr_of_mut!(ENTROPY).write([0; 272]);
-    }
-    for fd in &mut state.fds[..3] {
-        *fd = Some(Fd {
-            object: 0xff,
-            offset: 0,
-            cloexec: false,
-        });
     }
     state.stage = 1;
     observe(0, MAGIC);
@@ -410,6 +403,9 @@ fn posix(error: RuntimeError) -> i64 {
 fn native(error: Errno) -> i64 {
     posix(error.into())
 }
+fn fd_errno(error: cyxia_posix::Errno) -> i64 {
+    posix(error.into())
+}
 // The native FILE service uses ControlRpc codes, not Linux errno numbers.
 fn file_errno(error: i64) -> i64 {
     match error {
@@ -452,7 +448,9 @@ impl Group {
         observe(24, context.pc);
         observe(25, context.far);
         observe(26, context.esr);
-        self.dynamic.stage = 8;
+        // A peer may own an accepted FILE read. Its real stopped context
+        // must still run the paid continuation before shared-root retirement.
+        if !self.has_child() { self.dynamic.stage = 8; }
         context.regs[0] = 139;
         context.regs[8] = 94;
         context.esr = 0x5600_0000;
@@ -465,21 +463,12 @@ impl Group {
     }
     fn dynamic_seek(&mut self, regs: &[u64; 31]) -> Result<i64, i64> {
         let (fd, entry) = self.dynamic_fd(regs[0])?;
-        if entry.object == 0xff {
-            return Err(-29);
-        }
-        let base = match regs[2] {
-            0 => 0,
-            1 => entry.offset,
-            2 => self.dynamic.object(entry.object as usize).object_bytes(),
-            _ => return Err(-22),
-        };
-        let offset = i128::from(base) + i128::from(regs[1] as i64);
-        if !(0..=i128::from(i64::MAX)).contains(&offset) {
-            return Err(-22);
-        }
-        self.dynamic.fds[fd].as_mut().unwrap().offset = offset as u64;
-        Ok(offset as i64)
+        if entry.object == 0xff { return Err(-29); }
+        let bytes = self.dynamic.object(entry.object as usize).object_bytes();
+        let table = self.runtime_table();
+        self.runtime.descriptors_mut(table).ok_or(-9)?
+            .seek_runtime_file(fd as i32, regs[1] as i64, regs[2], bytes)
+            .map(|value| value as i64).map_err(fd_errno)
     }
     fn dynamic_readlink(&mut self, regs: &[u64; 31]) -> Result<i64, i64> {
         if regs[0] as i64 != -100 {
@@ -601,7 +590,8 @@ impl Group {
         if self.dynamic.pending.is_some() {
             return Err(Errno::Again);
         }
-        self.dynamic.fds.fill(None);
+        self.runtime.descriptors_mut(0).ok_or(Errno::Conflict)?
+            .close_runtime_files().map_err(|_| Errno::Conflict)?;
         let space = self.owner;
         self.vm
             .with_space(self.vm.root_key(), |vm| vm.try_retire_step())?;
@@ -626,6 +616,12 @@ impl Group {
                 Err(_) => return Err(Errno::Conflict),
             }
         }
+        // A failed accepted read may outlive its actor and numeric FD. Keep
+        // the original OFD in-flight reference until the actual FILE drain
+        // above has returned terminal after VM retirement.
+        if let Some(mut lease) = self.dynamic.file_read.take() {
+            lease.finish().map_err(|_| Errno::Conflict)?;
+        }
         for index in 0..OBJECTS {
             if let Some(mapping) = self.dynamic.mappings[index].as_mut() {
                 match file::poll_release_execution_mapping(
@@ -640,7 +636,7 @@ impl Group {
                     Err(error) if file_errno(error) == -11 => return Ok(false),
                     Err(_) => return Err(Errno::Conflict),
                 }
-                self.dynamic.report_balances();
+                self.dynamic_report_balances();
                 return Ok(false);
             }
             if let Some(token) = self.dynamic.tokens[index].as_ref() {
@@ -659,13 +655,13 @@ impl Group {
                     Err(error) if file_errno(error) == -11 => return Ok(false),
                     Err(_) => return Err(Errno::Conflict),
                 }
-                self.dynamic.report_balances();
+                self.dynamic_report_balances();
                 return Ok(false);
             }
         }
         self.dynamic.entropy.fill(0);
         self.dynamic.stage = 9;
-        self.dynamic.report_balances();
+        self.dynamic_report_balances();
         Ok(true)
     }
     pub(super) fn dynamic_finish_retirement(&self) {
@@ -674,7 +670,8 @@ impl Group {
             || self.dynamic.tokens.iter().any(Option::is_some)
             || self.dynamic.mappings.iter().any(Option::is_some)
             || self.dynamic.reservations.iter().any(Option::is_some)
-            || self.dynamic.fds.iter().any(Option::is_some)
+            || self.dynamic.file_read.is_some()
+            || self.runtime.descriptors(0).is_some_and(|table| table.runtime_descriptors() != 0)
         {
             fatal(BUSINESS_FAULT);
         }
@@ -685,7 +682,7 @@ impl Group {
         {
             fatal(BUSINESS_FAULT);
         }
-        self.dynamic.report_balances();
+        self.dynamic_report_balances();
         observe(16, custody[3] + custody[4]);
         observe(2, if self.dynamic.failed { 255 } else { 4 });
     }
@@ -725,6 +722,9 @@ impl Group {
                 advance,
             } => {
                 let proof = self.dynamic.object(object);
+                let lease = self.dynamic.file_read.as_ref().ok_or(-9)?;
+                if lease.key() != (FileKey { generation: proof.runtime_generation(), object: object as u32 })
+                    || lease.position() != offset + cursor as u64 { return Err(-5); }
                 let mut source = Source {
                     space,
                     object: proof,
@@ -746,11 +746,17 @@ impl Group {
                 else {
                     return Ok(None);
                 };
-                self.runtime_copy_out(
-                    address.checked_add(cursor as u64).ok_or(-14)?,
-                    &output[..count],
-                )
-                .map_err(posix)?;
+                match self.runtime_copy_out(
+                    address.checked_add(cursor as u64).ok_or(-14)?, &output[..count],
+                ).map_err(posix) {
+                    Ok(()) => (),
+                    Err(-11) => return Ok(None),
+                    // Earlier fragments are already visible. Return the
+                    // committed prefix rather than reporting a retryable
+                    // full failure after changing the shared OFD offset.
+                    Err(error) => return Ok(Some(if cursor == 0 { error } else { cursor as i64 })),
+                }
+                self.dynamic.file_read.as_mut().ok_or(-9)?.commit(count).map_err(fd_errno)?;
                 let copied = cursor + count;
                 if copied != bytes {
                     if let Work::Read { cursor, .. } =
@@ -760,9 +766,7 @@ impl Group {
                     }
                     return Ok(None);
                 }
-                if advance {
-                    self.dynamic.fds[fd].as_mut().ok_or(-9)?.offset = offset + bytes as u64;
-                }
+                let _ = (fd, advance); // original input only; never resolve a reused FD
                 Ok(Some(bytes as i64))
             }
             Work::Vm {
@@ -972,14 +976,46 @@ impl Group {
         }
         Err(-36)
     }
+    fn dynamic_report_balances(&self) {
+        self.dynamic.report_balances();
+        observe(15, self.runtime.descriptors(0)
+            .map_or(0, |table| table.runtime_descriptors()) as u64);
+    }
+    fn dynamic_open_objects(&self) -> u64 {
+        let Some(table) = self.runtime.descriptors(0) else { return 0 };
+        (0..self.dynamic.fd_limit()).filter_map(|fd| table.runtime_view(fd as i32).ok())
+            .fold(0, |mask, view| match view.object {
+                RuntimeObject::File(key) if key.generation == self.dynamic.profile.as_ref().unwrap().runtime_generation()
+                    && key.object < self.dynamic.count() as u32 => mask | (1 << key.object),
+                _ => mask,
+            })
+    }
     fn dynamic_fd(&self, raw: u64) -> Result<(usize, Fd), i64> {
-        let fd = usize::try_from(raw).map_err(|_| -9)?;
-        self.dynamic
-            .fds
-            .get(fd)
-            .and_then(|fd| *fd)
-            .map(|entry| (fd, entry))
-            .ok_or(-9)
+        let fd = i32::try_from(raw).map_err(|_| -9)?;
+        let table = self.runtime_table();
+        let view = self.runtime.descriptors(table).ok_or(-9)?
+            .runtime_view(fd).map_err(fd_errno)?;
+        let (object, stream) = match view.object {
+            RuntimeObject::File(key) if key.generation == self.dynamic.profile.as_ref().unwrap().runtime_generation()
+                && key.object < self.dynamic.count() as u32 => (key.object as u8, 0xff),
+            RuntimeObject::Stream(stream) if stream <= 2 => (0xff, stream),
+            _ => return Err(-9),
+        };
+        Ok((fd as usize, Fd { object, stream, offset: view.offset, cloexec: view.close_on_exec }))
+    }
+    fn dynamic_fcntl(&mut self, regs: &[u64; 31]) -> Result<i64, i64> {
+        let (fd, _) = self.dynamic_fd(regs[0])?;
+        let table = self.runtime_table();
+        let limit = self.dynamic.fd_limit();
+        let descriptors = self.runtime.descriptors_mut(table).ok_or(-9)?;
+        match regs[1] {
+            0 | 1030 => descriptors.dup_runtime_file(fd as i32, i32::try_from(regs[2]).map_err(|_| -22)?, regs[1] == 1030, limit)
+                .map(i64::from).map_err(fd_errno),
+            1 => descriptors.close_on_exec(fd as i32).map(i64::from).map_err(fd_errno),
+            2 if regs[2] <= 1 => descriptors.set_close_on_exec(fd as i32, regs[2] != 0).map(|()| 0).map_err(fd_errno),
+            3 => descriptors.flags(fd as i32).map(i64::from).map_err(fd_errno),
+            _ => Err(-95),
+        }
     }
     fn dynamic_open(&mut self, regs: &[u64; 31]) -> Result<i64, i64> {
         if regs[0] as i64 != -100 || regs[2] & !(0x80000 | 0x8000) != 0 {
@@ -1004,28 +1040,19 @@ impl Group {
             &object,
         )
         .map_err(file_errno)?;
-        let fd = (3..self.dynamic.fd_limit())
-            .find(|fd| {
-                #[cfg(feature = "v0303-dynamic-channel-trial")]
-                if self.runtime_channel_enabled() && self.runtime_native_name(*fd as u64) {
-                    return false;
-                }
-                self.dynamic.fds[*fd].is_none()
-            })
-            .ok_or(-24)?;
-        self.dynamic.fds[fd] = Some(Fd {
-            object: index as u8,
-            offset: 0,
-            cloexec: regs[2] & 0x80000 != 0,
-        });
-        self.dynamic.report_balances();
-        Ok(fd as i64)
+        let limit = self.dynamic.fd_limit();
+        let table = self.runtime_table();
+        let fd = self.runtime.descriptors_mut(table).ok_or(-9)?
+            .open_runtime_file(FileKey { generation: object.runtime_generation(), object: index as u32 },
+                regs[2] & 0x80000 != 0, limit).map_err(fd_errno)?;
+        self.dynamic_report_balances();
+        Ok(i64::from(fd))
     }
     fn dynamic_stat(&mut self, raw: u64, address: u64) -> Result<i64, i64> {
-        let (fd, entry) = self.dynamic_fd(raw)?;
+        let (_, entry) = self.dynamic_fd(raw)?;
         let mut out = [0u8; 128];
         let (inode, size, mode) = if entry.object == 0xff {
-            (fd as u64 + 1, 0, 0o020600u32)
+            (u64::from(entry.stream) + 1, 0, 0o020600u32)
         } else {
             (
                 u64::from(entry.object) + 4,
@@ -1045,8 +1072,9 @@ impl Group {
         Ok(0)
     }
     fn dynamic_write(&mut self, fd: u64, address: u64, length: u64) -> Result<i64, i64> {
-        self.dynamic_fd(fd)?;
-        if fd != 1 && fd != 2 {
+        let (_, entry) = self.dynamic_fd(fd)?;
+        let fd = u64::from(entry.stream);
+        if entry.object != 0xff || fd != 1 && fd != 2 {
             return Err(-9);
         }
         let length = usize::try_from(length.min(OUTPUT as u64)).map_err(|_| -22)?;
@@ -1176,19 +1204,24 @@ impl Group {
     }
     fn dynamic_keep(&mut self, context: &mut user::Context, work: Work) -> RunState {
         if self.dynamic.pending.is_some() {
-            return RunState::Blocked;
+            // The bounded mailbox has not accepted this caller. Leave its
+            // stopped context in place and reject without stealing another
+            // actor's continuation or manufacturing a blocked success.
+            context.regs[0] = (-11i64) as u64;
+            return RunState::Runnable;
         }
         self.dynamic.pending = Some(Pending {
+            actor: self.runtime_current_actor(),
             context: core::mem::replace(context, user::Context::empty()),
             work,
         });
-        self.dynamic.report_balances();
+        self.dynamic_report_balances();
         RunState::Blocked
     }
     fn dynamic_read_call(&mut self, regs: &[u64; 31], pread: bool) -> Result<Option<Work>, i64> {
         let (fd, entry) = self.dynamic_fd(regs[0])?;
         if entry.object == 0xff {
-            return if fd == 0 { Ok(None) } else { Err(-9) };
+            return if entry.stream == 0 { Ok(None) } else { Err(-9) };
         }
         let object = entry.object as usize;
         let size = self.dynamic.object(object).object_bytes();
@@ -1207,6 +1240,11 @@ impl Group {
         if bytes == 0 {
             return Ok(None);
         }
+        if self.dynamic.file_read.is_some() || self.dynamic.pending.is_some() { return Err(-11); }
+        let table = self.runtime_table();
+        let lease = self.runtime.descriptors(table).ok_or(-9)?
+            .lease_runtime_read(fd as i32, pread.then_some(offset)).map_err(fd_errno)?;
+        self.dynamic.file_read = Some(lease);
         Ok(Some(Work::Read {
             object,
             fd,
@@ -1256,10 +1294,10 @@ impl Group {
 
     #[cfg(feature = "v0303-dynamic-channel-trial")]
     pub(super) fn dynamic_file_names(&self) -> Option<u16> {
-        (self.dynamic.stage == 7).then(|| {
-            self.dynamic.fds.iter().take(u16::BITS as usize).enumerate()
-                .fold(0u16, |mask, (fd, entry)| mask | (u16::from(entry.is_some()) << fd))
-        })
+        // Every live FILE/stdio FD is now in the original table. No external
+        // namespace reservation is necessary; existing native allocation sees
+        // and charges these names directly.
+        (self.dynamic.stage == 7).then_some(0)
     }
 
     /// This entry runs only AFTER native runtime authentication has checked
@@ -1279,7 +1317,7 @@ impl Group {
         if self.dynamic.stage == 7 && self.runtime_channel_enabled()
             && (matches!(nr,20|21|22|73|199|211|212)
                 || nr == 59 && !self.runtime_is_child()
-                || matches!(nr,25|57|63|64) && self.runtime_native_name(regs[0]))
+                || matches!(nr,25|57|63|64) && self.runtime_native_name(regs[0]) && self.dynamic_fd(regs[0]).is_err())
         {
             // Socket operations refresh on each paid turn, including a
             // deferred user copy. Other native operations refresh here.
@@ -1289,10 +1327,19 @@ impl Group {
             context.regs[0]=(-13i64) as u64;
             return Some(RunState::Runnable);
         }
-        // The worker shares this process's root. It never takes the
-        // parent's single FILE cursor, VM continuation or exit obligation.
+        // This bounded FILE continuation is driven by the serialized thread
+        // dispatcher. The independently entered parallel-child driver has no
+        // FILE resume hook, so it must reject before accepting a lease.
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        if self.runtime_is_child() && matches!(nr, 63 | 67) {
+            context.regs[0] = (-95i64) as u64;
+            return Some(RunState::Runnable);
+        }
+        // CLONE_FILES workers share the original names/OFDs. Only the bounded
+        // read continuation additionally supported here may enter the FILE
+        // mailbox; unrelated VM, open/exec and fork combinations stay rejected.
         #[cfg(feature = "v0303-dynamic-thread-trial")]
-        if self.runtime_is_child() {
+        if self.runtime_is_child() && !matches!(nr, 23 | 25 | 57 | 62 | 63 | 67 | 80) {
             if self.runtime_profile().max_threads_per_process() == 2
                 && matches!(nr, 93 | 94 | 96 | 98 | 99 | 124 | 129..=132 | 134..=136 | 139 | 172 | 173 | 178)
             {
@@ -1310,6 +1357,14 @@ impl Group {
         }
         if self.dynamic.stage != 7 {
             return Some(self.dynamic_fail(context, -13));
+        }
+        // Reject a second asynchronous dynamic operation before allocating
+        // a VM request, retaining an OFD or performing a user-visible copy.
+        // Synchronous descriptor operations and the original native IPC/wait
+        // owner remain independently available to the other shared-root actor.
+        if self.dynamic.pending.is_some() && matches!(nr, 56 | 63 | 64 | 66 | 67 | 214 | 222) {
+            context.regs[0] = (-11i64) as u64;
+            return Some(RunState::Runnable);
         }
         #[cfg(feature = "v0303-segmented-runtime-trial")]
         if (nr == 29 || nr == 215)
@@ -1346,10 +1401,13 @@ impl Group {
                 Err(-11) => return Some(self.dynamic_keep(context, Work::Open)),
                 result => result,
             },
-            57 => self.dynamic_fd(regs[0]).map(|(fd, _)| {
-                self.dynamic.fds[fd] = None;
-                self.dynamic.report_balances();
-                0
+            23 => { let mut duplicate = regs; duplicate[1] = 0; duplicate[2] = 0; self.dynamic_fcntl(&duplicate) },
+            57 => self.dynamic_fd(regs[0]).and_then(|(fd, _)| {
+                let table = self.runtime_table();
+                self.runtime.descriptors_mut(table).ok_or(-9)?
+                    .close_runtime_file(fd as i32).map_err(fd_errno)?;
+                self.dynamic_report_balances();
+                Ok(0)
             }),
             63 | 67 => match self.dynamic_read_call(&regs, nr == 67) {
                 Ok(Some(work)) => return Some(self.dynamic_keep(context, work)),
@@ -1369,17 +1427,7 @@ impl Group {
                     Err(error) => Err(error),
                 }
             }
-            25 => self
-                .dynamic_fd(regs[0])
-                .and_then(|(fd, entry)| match regs[1] {
-                    1 => Ok(i64::from(entry.cloexec)),
-                    2 if regs[2] <= 1 => {
-                        self.dynamic.fds[fd].as_mut().unwrap().cloexec = regs[2] == 1;
-                        Ok(0)
-                    }
-                    3 => Ok(if fd == 1 || fd == 2 { 1 } else { 0 }),
-                    _ => Err(-95),
-                }),
+            25 => self.dynamic_fcntl(&regs),
             29 => self.dynamic_fd(regs[0]).and(Err(-25)),
             62 => self.dynamic_seek(&regs),
             48 => Err(-2),
@@ -1394,12 +1442,12 @@ impl Group {
                 && regs[2] == 0
                 && regs[3] & !0x800 == 0x22
                 && regs[5] == 0
-                && self.dynamic.placeholder(regs[1]).is_some() =>
+                && self.dynamic.placeholder(regs[1], self.dynamic_open_objects()).is_some() =>
             {
                 // glibc's 64 KiB alignment first reserves NOACCESS space.
                 // The signed image already owns its exact window; add real
                 // non-executable alignment slack and return the combined base.
-                let index = self.dynamic.placeholder(regs[1]).unwrap();
+                let index = self.dynamic.placeholder(regs[1], self.dynamic_open_objects()).unwrap();
                 let window = self.dynamic.object(index).window();
                 match self.linux.allocate_vm_request_id() {
                     Ok(request) => {
@@ -1451,15 +1499,17 @@ impl Group {
         self.dynamic.failed = true;
         observe(21, u64::from(self.dynamic.stage));
         observe(22, error as u64);
-        if let Some(pending) = self.dynamic.pending.take() {
-            *context = pending.context;
+        if self.dynamic.pending.as_ref().is_some_and(|pending| pending.actor == self.runtime_current_actor()) {
+            *context = self.dynamic.pending.take().unwrap().context;
         }
+        // An accepted FILE operation keeps its original OFD lease through the
+        // real terminal drain. A peer failure must never take its context.
         self.dynamic.metadata = None;
         self.dynamic.page = None;
         context.regs[0] = 126;
         context.regs[8] = 94;
         context.esr = 0x5600_0000;
-        self.dynamic.stage = 8;
+        if !self.has_child() { self.dynamic.stage = 8; }
         self.runtime_syscall(
             context,
             self.owner.root() | u64::from(self.owner.asid) << 48,
@@ -1512,6 +1562,20 @@ impl Group {
         )
         .unwrap_or(true)
     }
+    /// Resolve the real retained actor before touching the scheduler. The FILE
+    /// transport is still bound to the original shared-root execution token;
+    /// this only routes its continuation to the context that accepted read.
+    pub(super) fn dynamic_wake_key(&self) -> Option<ObjectKey> {
+        if !self.dynamic_wake_ready() { return None; }
+        let actor = self.dynamic.pending.as_ref().map_or(self.owner.actor, |pending| pending.actor);
+        if actor == self.owner.actor {
+            Some(thread(GROUP_CPU, actor.generation))
+        } else if self.has_child() && actor == self.child.actor {
+            Some(self.child_key())
+        } else {
+            fatal(BUSINESS_FAULT)
+        }
+    }
     /// Paid D01 continuation before EL0 entry. Pending keeps the original
     /// stopped context and never exposes incomplete bytes as a Linux result.
     pub(super) fn dynamic_resume(
@@ -1523,16 +1587,19 @@ impl Group {
             return None;
         }
         if self.dynamic.stage == 7 {
-            if self.dynamic.pending.is_none() {
+            if self.dynamic.pending.as_ref().is_none_or(|pending| pending.actor != self.runtime_current_actor()) {
                 return None;
             }
             return Some(match self.dynamic_work(deadline) {
                 Ok(Some(result)) => {
+                    if let Some(mut lease) = self.dynamic.file_read.take() {
+                        lease.finish().unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    }
                     let pending = self.dynamic.pending.take().unwrap();
                     *context = pending.context;
                     context.regs[0] = result as u64;
                     observe(30, result as u64);
-                    self.dynamic.report_balances();
+                    self.dynamic_report_balances();
                     RunState::Runnable
                 }
                 Ok(None) | Err(-11) => RunState::Blocked,
@@ -1540,7 +1607,7 @@ impl Group {
             });
         }
         let result = self.dynamic_boot_step(context, deadline);
-        self.dynamic.report_balances();
+        self.dynamic_report_balances();
         match result {
             Ok(true) => None,
             Ok(false) | Err(-11) => Some(RunState::Blocked),
@@ -1556,6 +1623,11 @@ impl Group {
         let index = self.dynamic.object;
         match self.dynamic.stage {
             1 => {
+                if !self.dynamic.files_initialized {
+                    let table = self.runtime.descriptors_mut(0).ok_or(-9)?;
+                    table.install_runtime_stdio().map_err(fd_errno)?;
+                    self.dynamic.files_initialized = true;
+                }
                 let proof = self.dynamic.object(index);
                 if let Some(token) = file::poll_open_execution(
                     space.actor.generation,

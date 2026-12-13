@@ -32,7 +32,7 @@ env:
 
 jobs:
   dynamic-sdk:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -60,6 +60,11 @@ jobs:
           RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. \
             python3 -B -m unittest -v tests.host.test_native_dynamic_sdk_fixture \
               tests.host.test_native_dynamic_sdk_ci \
+              tests.host.test_native_dynamic_file_owner \
+              tests.host.test_browser_runtime_bundle \
+              tests.host.test_native_wait_signal_mask \
+              tests.host.test_application_observation \
+              tests.host.test_browser_runtime_vm \
               tests.host.test_scratch_block_observation.BlockObservationDecodeTests \
               tests.host.test_file_execution_lease \
               tests.host.test_file_execution_cache \
@@ -97,6 +102,7 @@ jobs:
             --target aarch64-unknown-none-softfloat --rustc "$(rustup which rustc)" \
             --output artifacts/native-dynamic-sdk/tools/cdcf-prelink.bin
       - name: Authenticate the fixed SDK and real runtime closure
+        id: runtime-inputs
         run: |
           set -euo pipefail
           python3 -B - <<'PY'
@@ -116,6 +122,7 @@ jobs:
           shutil.copyfile(root / 'runtime/runtime-receipt.json', evidence / 'runtime-receipt.json')
           PY
       - name: Build pinned QEMU with the existing PMU and CNTPCT patches
+        id: qemu-inputs
         run: |
           set -euo pipefail
           # This job only: do not consult optional Microsoft/other image
@@ -181,6 +188,20 @@ jobs:
             --qemu "$RUNNER_TEMP/native-dynamic-sdk-qemu/build/qemu-system-aarch64" \
             --expected-commit "$EXPECTED_SOURCE" \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/driver.log
+      - name: Run the real dynamic worker epoll and shared FILE workflow
+        if: ${{ !cancelled() && steps.runtime-inputs.outcome == 'success' && steps.qemu-inputs.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/native_dynamic_sdk_ci.py run --case dynamic-epoll \
+            --output artifacts/native-dynamic-sdk/epoll \
+            --target-dir "$RUNNER_TEMP/native-dynamic-epoll-target" \
+            --sdk "$RUNNER_TEMP/native-dynamic-sdk-inputs/sdk" \
+            --runtime "$RUNNER_TEMP/native-dynamic-sdk-inputs/runtime" \
+            --rustc "$(rustup which rustc)" --cargo "$(rustup which cargo)" \
+            --qemu-source "$RUNNER_TEMP/native-dynamic-sdk-qemu" \
+            --qemu "$RUNNER_TEMP/native-dynamic-sdk-qemu/build/qemu-system-aarch64" \
+            --expected-commit "$EXPECTED_SOURCE" \
+            2>&1 | tee artifacts/native-dynamic-sdk/tools/epoll-driver.log
       - name: Observe a timed-out dynamic closure in a separate diagnostic run
         if: failure()
         run: |
