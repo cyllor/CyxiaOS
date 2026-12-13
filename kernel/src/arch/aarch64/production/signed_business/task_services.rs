@@ -181,10 +181,15 @@ impl Grant {
     pub(super) fn qualify_dynamic(&mut self, config: &VerifiedOfflineConfig<'_>) -> Result<(), Error> {
         let bundle = startup_catalog::qualify_dynamic_runtime(config, self.owner_runtime)
             .map_err(|_| Error::Denied)?;
-        // Version one of the native SDK slice implements this exact envelope.
-        // A smaller signed budget cannot inherit the compiled maximum.
-        if bundle.vm_page_budget() != 1024 || u32::from(self.vm_pages) != 1024
-            || bundle.fd_budget() != 16 || bundle.max_read_bytes() != 256
+        // Browser trials authorize immutable FILE descriptors. They never enlarge
+        // the native owner's inherited pipe table or the signed VM grant.
+        let envelope = if cfg!(feature = "v0303-browser-runtime-trial") {
+            bundle.is_active_browser_trial() && bundle.vm_page_budget() == u32::from(self.vm_pages)
+        } else {
+            bundle.version() == 1 && bundle.vm_page_budget() == 1024
+                && u32::from(self.vm_pages) == 1024 && bundle.fd_budget() == 16
+        };
+        if !envelope || bundle.max_read_bytes() != cyxia_kernel_core::security::dynamic_runtime::ACTIVE_READ_BYTES
             || bundle.max_output_bytes() != 256 || self.dynamic.is_some() {
             return Err(Error::Denied);
         }
@@ -363,6 +368,15 @@ fn copy_in(space: Space, vm: &vm::Vm, address: u64, out: &mut [u8]) -> Result<()
 }
 
 fn copy_out(space: Space, vm: Option<&vm::Vm>, address: u64, bytes: &[u8]) -> Result<(), Errno> {
+    copy_out_tracked(space, vm, address, bytes, || ())
+}
+
+// Resolving a managed mapping or acquiring the first pin can defer without
+// touching the destination. Mark publication only at the actual copy boundary.
+fn copy_out_tracked(
+    space: Space, vm: Option<&vm::Vm>, address: u64, bytes: &[u8],
+    mut publishing: impl FnMut(),
+) -> Result<(), Errno> {
     visit_span(
         space,
         vm,
@@ -371,6 +385,7 @@ fn copy_out(space: Space, vm: Option<&vm::Vm>, address: u64, bytes: &[u8]) -> Re
         true,
         |fragment, start, len| {
             let exact = vm::pinned(fragment, |pa| {
+                publishing();
                 // SAFETY: same exclusive custody as copy_in, with an actual RW leaf.
                 unsafe {
                     copy_window::copy_out_and_check(
@@ -625,7 +640,7 @@ pub(super) fn prepare(
                         id: 0x564d_0004,
                         generation: owner.actor.generation,
                     },
-                    2,
+                    if cfg!(feature = "v0303-native-ipc-trial") { 1 } else { 2 },
                     true,
                 )
             }))).and_then(|result| result.map_err(|_| Errno::Fault));

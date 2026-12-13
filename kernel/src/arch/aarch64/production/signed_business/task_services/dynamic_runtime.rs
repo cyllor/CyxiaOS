@@ -6,7 +6,9 @@ use super::dynamic_image::{OwnedPageRead, build_initial_stack};
 use super::native_runtime::RuntimeError;
 use super::*;
 use cyxia_kernel_core::security::{
-    dynamic_runtime::{VerifiedRuntimeBundle, VerifiedRuntimeObject},
+    dynamic_runtime::{
+        ACTIVE_FDS as FDS, ACTIVE_OBJECTS as OBJECTS, VerifiedRuntimeBundle, VerifiedRuntimeObject,
+    },
     linux_vm,
 };
 use cyxia_posix::{
@@ -15,15 +17,30 @@ use cyxia_posix::{
 };
 use vm::runtime_image::ImageReservation;
 
-const OBJECTS: usize = 3;
-const FDS: usize = 16;
 const OUTPUT: usize = 256;
-const HEAP_BASE: u64 = 0x2004_000000;
+const HEAP_BASE: u64 = if cfg!(feature = "v0303-browser-runtime-trial") {
+    320 << 30
+} else {
+    0x2004_000000
+};
+#[cfg(not(feature = "v0303-browser-runtime-trial"))]
 const HEAP_LIMIT: u64 = HEAP_BASE + 128 * PAGE as u64;
+#[cfg(feature = "v0303-browser-runtime-trial")]
+const HEAP_LIMIT: u64 =
+    HEAP_BASE + cyxia_kernel_core::security::memory::browser_layout::PROCESS_BRK_BYTES;
 const MAGIC: u64 = 0x4359_5844_5344_4b31;
 #[used]
 #[unsafe(export_name = "V0303_DYNAMIC_SDK_REPORT")]
 static REPORT: [AtomicU64; 96] = [const { AtomicU64::new(0) }; 96];
+#[cfg(feature = "v0303-segmented-runtime-trial")]
+#[used]
+#[unsafe(export_name = "V0303_BROWSER_RESIDENT_REPORT")]
+static RESIDENT: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+#[cfg(feature = "v0303-segmented-runtime-trial")]
+const RESIDENT_BYTES: usize = core::mem::size_of_val(&RESIDENT);
+#[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+const RESIDENT_BYTES: usize = 0;
+
 fn observe(index: usize, value: u64) {
     REPORT[index].store(value, Ordering::Release);
 }
@@ -54,12 +71,13 @@ struct Fd {
     offset: u64,
     cloexec: bool,
 }
-// 0xff is a bounded stream; 0..2 names immutable manifest views. All FD
+// 0xff is a bounded stream; other values index immutable manifest views. All FD
 // syscalls use this finite provider while the dynamic profile is installed;
 // it cannot alias or inherit the older pipe-only trial's descriptor table.
 #[derive(Clone, Copy)]
 enum Work {
     Output,
+    Open,
     Read {
         object: usize,
         fd: usize,
@@ -86,7 +104,7 @@ enum Work {
         request: u64,
         call: linux_vm::Call,
         brk: Option<u64>,
-        reply: Option<u64>,
+        reply: Option<usize>,
     },
 }
 struct Pending {
@@ -117,8 +135,8 @@ pub(super) struct State {
     entropy_used: usize,
     brk: u64,
     failed: bool,
-    library_placeholder: bool,
-    library_loaded: bool,
+    library_placeholder: [bool; OBJECTS],
+    library_loaded: [bool; OBJECTS],
     exit_started: Option<u8>,
     exit_drained: bool,
     first_entry: Option<u64>,
@@ -148,15 +166,39 @@ impl State {
             entropy_used: 16,
             brk: HEAP_BASE,
             failed: false,
-            library_placeholder: false,
-            library_loaded: false,
+            library_placeholder: [false; OBJECTS],
+            library_loaded: [false; OBJECTS],
             exit_started: None,
             exit_drained: false,
             first_entry: None,
         }
     }
     fn object(&self, index: usize) -> VerifiedRuntimeObject {
-        self.profile.unwrap().objects()[index]
+        self.profile.as_ref().unwrap().objects()[index]
+    }
+    fn count(&self) -> usize {
+        self.profile.as_ref().unwrap().objects().len()
+    }
+    fn fd_limit(&self) -> usize {
+        self.profile.as_ref().unwrap().fd_budget() as usize
+    }
+    // glibc issues an anonymous, fd-less alignment reservation. Only one
+    // still-open, not-yet-mapped library may match. Never guess on a tie.
+    fn placeholder(&self, size: u64) -> Option<usize> {
+        let size = size.checked_add(PAGE as u64 - 1)? & !(PAGE as u64 - 1);
+        let mut candidates = (2..self.count()).filter(|&i| {
+            let window = self.object(i).window();
+            !self.library_placeholder[i]
+                && !self.library_loaded[i]
+                && size == window.end - window.start + 65536
+                && self
+                    .fds
+                    .iter()
+                    .flatten()
+                    .any(|fd| usize::from(fd.object) == i)
+        });
+        let index = candidates.next()?;
+        candidates.next().is_none().then_some(index)
     }
     fn report_balances(&self) {
         observe(15, self.fds.iter().flatten().count() as u64);
@@ -175,6 +217,7 @@ static mut STATE: State = State::empty();
 static PREPARED: AtomicBool = AtomicBool::new(false);
 pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>()
     + core::mem::size_of_val(&REPORT)
+    + RESIDENT_BYTES
     + 272
     + 2 * core::mem::size_of::<AtomicU64>();
 pub(super) fn prepare(
@@ -227,6 +270,40 @@ impl Source<'_> {
         )
         .map(|_| ())
         .map_err(|_| paged::ReadError::Denied)
+    }
+
+    /// One paid regular-file read step. A page-sized destination permits the
+    /// existing CPU3 page transport. An unaligned prefix stops at the page
+    /// boundary. Short reads keep the ordinary cross-inode pread path.
+    fn poll_regular_read(
+        &mut self,
+        offset: u64,
+        out: &mut [u8],
+    ) -> Result<Option<usize>, paged::ReadError> {
+        if out.is_empty()
+            || out.len() > PAGE
+            || offset
+                .checked_add(out.len() as u64)
+                .is_none_or(|end| end > self.object.object_bytes())
+        {
+            return Err(paged::ReadError::Denied);
+        }
+        let count = if out.len() == PAGE {
+            let within = (offset % PAGE as u64) as usize;
+            if within == 0 {
+                PAGE
+            } else {
+                (PAGE - within).min(paged::READ_BYTES)
+            }
+        } else {
+            out.len().min(paged::READ_BYTES)
+        };
+        let status = if count == PAGE {
+            paged::AsyncPageSource::poll_file_page_at(self, offset, out)?
+        } else {
+            paged::AsyncSource::poll_read_exact_at(self, offset, &mut out[..count])?
+        };
+        Ok((status == paged::ReadStatus::Complete).then_some(count))
     }
 
     fn poll_page(
@@ -283,7 +360,7 @@ impl paged::AsyncSource for Source<'_> {
             Ok(true) => {
                 self.received = true;
                 add(10, 1);
-                bit(8, self.object.role() as usize - 1);
+                bit(8, self.object.index());
                 Ok(paged::ReadStatus::Complete)
             }
             Err(error) if file_errno(error) == -11 => Ok(paged::ReadStatus::Pending),
@@ -311,8 +388,12 @@ impl paged::AsyncPageSource for Source<'_> {
             Ok(true) => {
                 self.check()?;
                 // Each chunk was independently ACKed before page publication.
-                add(10, out.len().div_ceil(paged::READ_BYTES) as u64);
-                bit(8, self.object.role() as usize - 1);
+                #[cfg(feature = "v0303-browser-image-trial")]
+                let chunk = cyxia_kernel_core::security::dynamic_runtime::ACTIVE_READ_BYTES as usize;
+                #[cfg(not(feature = "v0303-browser-image-trial"))]
+                let chunk = paged::READ_BYTES;
+                add(10, out.len().div_ceil(chunk) as u64);
+                bit(8, self.object.index());
                 Ok(paged::ReadStatus::Complete)
             }
             Err(error) if file_errno(error) == -11 => Ok(paged::ReadStatus::Pending),
@@ -409,7 +490,8 @@ impl Group {
         if &path[..size] != b"/proc/self/exe" {
             return Err(-2);
         }
-        let name = dynamic_image::EXECUTABLE_PATH;
+        let main = self.dynamic.object(0);
+        let name = main.path();
         let count = name.len().min(regs[3] as usize);
         if count == 0 {
             return Err(-22);
@@ -436,17 +518,18 @@ impl Group {
                 self.runtime_copy_in(regs[1].checked_add(i * 16).ok_or(-14)?, &mut iov)
                     .map_err(posix)?;
                 let address = u64::from_le_bytes(iov[..8].try_into().unwrap());
-                let length = u64::from_le_bytes(iov[8..].try_into().unwrap()).min(256 - done);
+                let length =
+                    u64::from_le_bytes(iov[8..].try_into().unwrap()).min(OUTPUT as u64 - done);
                 self.dynamic_write(regs[0], address, length)
             })();
             match part {
                 Ok(count) => done += count as u64,
                 // A prior vector has already published this prefix. Report
                 // a short write so a retry can never duplicate those bytes.
-                Err(-11) if done != 0 => break,
+                Err(_) if done != 0 => break,
                 Err(error) => return Err(error),
             }
-            if done == 256 {
+            if done == OUTPUT as u64 {
                 break;
             }
         }
@@ -480,7 +563,7 @@ impl Group {
         }
         let limit = match regs[1] {
             3 => ROLE_STACK_BYTES as u64,
-            7 => FDS as u64,
+            7 => self.dynamic.fd_limit() as u64,
             _ => return Err(-22),
         };
         if regs[3] != 0 {
@@ -622,6 +705,16 @@ impl Group {
                     Ok(value) | Err(value) => Ok(Some(value)),
                 }
             }
+            Work::Open => {
+                let regs = self.dynamic.pending.as_ref().ok_or(-22)?.context.regs;
+                // Input copies can yield while acquiring the page pin. No FD
+                // is installed on failure. Recheck path and live FILE custody
+                // before the sole commit, then return the original syscall.
+                match self.dynamic_open(&regs) {
+                    Err(-11) => Ok(None),
+                    Ok(value) | Err(value) => Ok(Some(value)),
+                }
+            }
             Work::Read {
                 object,
                 fd,
@@ -638,18 +731,21 @@ impl Group {
                     token: self.dynamic.tokens[object].as_ref().unwrap(),
                     received: false,
                 };
-                let mut output = [0u8; 256];
-                let count = (bytes - cursor).min(256);
-                if paged::AsyncSource::poll_read_exact_at(
-                    &mut source,
-                    offset + cursor as u64,
-                    &mut output[..count],
-                )
-                .map_err(|_| -5)?
-                    == paged::ReadStatus::Pending
-                {
+                const STEP: usize = if cfg!(feature = "v0303-browser-image-trial") {
+                    PAGE
+                } else {
+                    paged::READ_BYTES
+                };
+                let mut output = [0u8; STEP];
+                let Some(count) = source
+                    .poll_regular_read(
+                        offset + cursor as u64,
+                        &mut output[..(bytes - cursor).min(STEP)],
+                    )
+                    .map_err(|_| -5)?
+                else {
                     return Ok(None);
-                }
+                };
                 self.runtime_copy_out(
                     address.checked_add(cursor as u64).ok_or(-14)?,
                     &output[..count],
@@ -687,9 +783,9 @@ impl Group {
                         if let Some(new) = brk {
                             self.dynamic.brk = new;
                             Ok(Some(new as i64))
-                        } else if let Some(base) = reply {
-                            self.dynamic.library_placeholder = true;
-                            Ok(Some(base as i64))
+                        } else if let Some(index) = reply {
+                            self.dynamic.library_placeholder[index] = true;
+                            Ok(Some(self.dynamic.object(index).window().start as i64))
                         } else {
                             Ok(Some(value as i64))
                         }
@@ -753,8 +849,12 @@ impl Group {
                     return Ok(None);
                 }
                 if cursor == length {
-                    if address == proof.window().start && offset == 0 && execute {
-                        self.dynamic.library_loaded = true;
+                    if !anonymous
+                        && address == proof.window().start
+                        && offset == 0
+                        && length == proof.window().end - proof.window().start
+                    {
+                        self.dynamic.library_loaded[object] = true;
                     }
                     return Ok(Some(address as i64));
                 }
@@ -890,10 +990,11 @@ impl Group {
         let object = self
             .dynamic
             .profile
+            .as_ref()
             .unwrap()
             .lookup(&path[..size])
             .ok_or(-2)?;
-        let index = object.role() as usize - 1;
+        let index = object.index();
         file::check_execution_object(
             self.owner.actor.generation,
             self.owner.actor,
@@ -903,8 +1004,14 @@ impl Group {
             &object,
         )
         .map_err(file_errno)?;
-        let fd = (3..FDS)
-            .find(|fd| self.dynamic.fds[*fd].is_none())
+        let fd = (3..self.dynamic.fd_limit())
+            .find(|fd| {
+                #[cfg(feature = "v0303-dynamic-channel-trial")]
+                if self.runtime_channel_enabled() && self.runtime_native_name(*fd as u64) {
+                    return false;
+                }
+                self.dynamic.fds[*fd].is_none()
+            })
             .ok_or(-24)?;
         self.dynamic.fds[fd] = Some(Fd {
             object: index as u8,
@@ -942,11 +1049,11 @@ impl Group {
         if fd != 1 && fd != 2 {
             return Err(-9);
         }
-        let length = usize::try_from(length.min(256)).map_err(|_| -22)?;
+        let length = usize::try_from(length.min(OUTPUT as u64)).map_err(|_| -22)?;
         if length == 0 {
             return Ok(0);
         }
-        let mut bytes = [0u8; 256];
+        let mut bytes = [0u8; OUTPUT];
         self.runtime_copy_in(address, &mut bytes[..length])
             .map_err(posix)?;
         let (output, used, report) = if fd == 1 {
@@ -958,9 +1065,13 @@ impl Group {
             observe(20, 1);
             return Err(-28);
         }
+        // Output is append-only. Republish the partial first word, then
+        // release the new length only after every changed word is visible.
+        let first_word = *used / 8;
         output[*used..*used + length].copy_from_slice(&bytes[..length]);
         *used += length;
-        for (index, word) in output.chunks_exact(8).enumerate() {
+        for index in first_word..used.div_ceil(8) {
+            let word = &output[index * 8..index * 8 + 8];
             observe(report + index, u64::from_le_bytes(word.try_into().unwrap()));
         }
         observe(if fd == 1 { 12 } else { 13 }, *used as u64);
@@ -983,11 +1094,15 @@ impl Group {
         let replace = flags & 0x10 != 0;
         let anonymous = flags & 0x20 != 0;
         let object = if anonymous {
-            2
+            // BSS carries no fd. The entire replacement must remain in the
+            // matching signed library and its writable PT_LOAD below.
+            (2..self.dynamic.count())
+                .find(|&i| self.dynamic.object(i).window().contains(&regs[0]))
+                .ok_or(-13)?
         } else {
             self.dynamic_fd(regs[4])?.1.object as usize
         };
-        if object != 2 {
+        if !(2..self.dynamic.count()).contains(&object) {
             return Err(-13);
         }
         let proof = self.dynamic.object(object);
@@ -1009,7 +1124,7 @@ impl Group {
         }
         let write = protection & 2 != 0;
         let execute = protection & 4 != 0;
-        let initial_linear = !self.dynamic.library_loaded
+        let initial_linear = !self.dynamic.library_loaded[object]
             && !anonymous
             && !write
             && address == window.start
@@ -1081,10 +1196,14 @@ impl Group {
         if offset > i64::MAX as u64 {
             return Err(-22);
         }
-        // FILE transport remains 256 B per turn. A single regular-file read
-        // is accumulated under its original context, including ld.so's
-        // complete 728 B program-header pread, up to this finite 64 KiB limit.
-        let bytes = (regs[2].min(65536).min(size.saturating_sub(offset))) as usize;
+        // A V4 read can span 1 MiB over many bounded turns. CPU3 still needs
+        // a separately retired READ receipt for every transport fragment.
+        let limit = if cfg!(feature = "v0303-browser-image-trial") {
+            1024 * 1024
+        } else {
+            65536
+        };
+        let bytes = regs[2].min(limit).min(size.saturating_sub(offset)) as usize;
         if bytes == 0 {
             return Ok(None);
         }
@@ -1135,15 +1254,53 @@ impl Group {
         }))
     }
 
+    #[cfg(feature = "v0303-dynamic-channel-trial")]
+    pub(super) fn dynamic_file_names(&self) -> Option<u16> {
+        (self.dynamic.stage == 7).then(|| {
+            self.dynamic.fds.iter().take(u16::BITS as usize).enumerate()
+                .fold(0u16, |mask, (fd, entry)| mask | (u16::from(entry.is_some()) << fd))
+        })
+    }
+
     /// This entry runs only AFTER native runtime authentication has checked
-    /// actor, sole-context custody, root/ASID, epoch and signed template.
+    /// actor, stopped-context custody, root/ASID, epoch and signed template.
     pub(super) fn dynamic_syscall(
         &mut self,
         context: &mut user::Context,
+        _captured_root: u64,
         _deadline: u64,
     ) -> Option<RunState> {
         let nr = context.regs[8];
         let regs = context.regs;
+        // File names and local channels are disjoint even when a local right
+        // is installed during recvmsg. Only the signed channel profile routes
+        // these calls to the existing sandbox and descriptor owner.
+        #[cfg(feature = "v0303-dynamic-channel-trial")]
+        if self.dynamic.stage == 7 && self.runtime_channel_enabled()
+            && (matches!(nr,73|199|211|212)
+                || nr == 59 && !self.runtime_is_child()
+                || matches!(nr,25|57|63|64) && self.runtime_native_name(regs[0]))
+        {
+            // Socket operations refresh on each paid turn, including a
+            // deferred user copy. Other native operations refresh here.
+            if matches!(nr,73|199|211|212) || self.runtime_refresh_file_names() {
+                return None;
+            }
+            context.regs[0]=(-13i64) as u64;
+            return Some(RunState::Runnable);
+        }
+        // The worker shares this process's root. It never takes the
+        // parent's single FILE cursor, VM continuation or exit obligation.
+        #[cfg(feature = "v0303-dynamic-thread-trial")]
+        if self.runtime_is_child() {
+            if self.runtime_profile().max_threads_per_process() == 2
+                && matches!(nr, 93 | 94 | 96 | 98 | 99 | 124 | 129..=132 | 134..=136 | 139 | 172 | 173 | 178)
+            {
+                return None;
+            }
+            context.regs[0] = (-95i64) as u64;
+            return Some(RunState::Runnable);
+        }
         if self.dynamic.stage == 8 || self.dynamic.stage == 9 {
             return if nr == 93 || nr == 94 {
                 None
@@ -1154,16 +1311,41 @@ impl Group {
         if self.dynamic.stage != 7 {
             return Some(self.dynamic_fail(context, -13));
         }
+        #[cfg(feature = "v0303-segmented-runtime-trial")]
+        if (nr == 29 || nr == 215)
+            && let Some((present, probe)) = self.vm.browser_resident_sample()
+        {
+            RESIDENT[2].fetch_max(present, Ordering::Relaxed);
+            RESIDENT[3].fetch_max(probe, Ordering::Relaxed);
+            if nr == 215 && regs[0] == 64 << 30 && regs[1] == 256 << 30 {
+                RESIDENT[4].store(probe, Ordering::Relaxed);
+            }
+            RESIDENT[1].store(1, Ordering::Relaxed);
+            RESIDENT[0].store(0x4359_5852_4553_3031, Ordering::Release);
+        }
+        // Only the active browser trial can address the native VM/JIT endpoint.
+        // Carry the actual trapped root through both authentication layers.
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if let Some(state) = self.native_owner_call(context, _captured_root, _deadline) {
+            return Some(state);
+        }
         observe(23, nr);
         for index in 0..6 {
             observe(24 + index, regs[index]);
         }
         let result: Result<i64, i64> = match nr {
             93 | 94 => {
-                self.dynamic.stage = 8;
+                if !self.has_child() {
+                    self.dynamic.stage = 8;
+                }
                 return None;
             }
-            56 => self.dynamic_open(&regs),
+            #[cfg(feature = "v0303-dynamic-thread-trial")]
+            220 if self.runtime_profile().max_threads_per_process() == 2 => return None,
+            56 => match self.dynamic_open(&regs) {
+                Err(-11) => return Some(self.dynamic_keep(context, Work::Open)),
+                result => result,
+            },
             57 => self.dynamic_fd(regs[0]).map(|(fd, _)| {
                 self.dynamic.fds[fd] = None;
                 self.dynamic.report_balances();
@@ -1212,18 +1394,13 @@ impl Group {
                 && regs[2] == 0
                 && regs[3] & !0x800 == 0x22
                 && regs[5] == 0
-                && !self.dynamic.library_placeholder
-                && !self.dynamic.library_loaded
-                && regs[1].checked_add(4095).map(|n| n & !4095)
-                    == Some(
-                        self.dynamic.object(2).window().end - self.dynamic.object(2).window().start
-                            + 65536,
-                    ) =>
+                && self.dynamic.placeholder(regs[1]).is_some() =>
             {
                 // glibc's 64 KiB alignment first reserves NOACCESS space.
                 // The signed image already owns its exact window; add real
                 // non-executable alignment slack and return the combined base.
-                let window = self.dynamic.object(2).window();
+                let index = self.dynamic.placeholder(regs[1]).unwrap();
+                let window = self.dynamic.object(index).window();
                 match self.linux.allocate_vm_request_id() {
                     Ok(request) => {
                         return Some(self.dynamic_keep(
@@ -1235,10 +1412,13 @@ impl Group {
                                     length: 65536,
                                     protection: linux_vm::Protection::None,
                                     fixed_noreplace: true,
+                                    #[cfg(feature = "v0303-browser-runtime-trial")]
+                                    backing: linux_vm::Backing::RuntimePadding,
+                                    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
                                     backing: linux_vm::Backing::Anonymous,
                                 },
                                 brk: None,
-                                reply: Some(window.start),
+                                reply: Some(index),
                             },
                         ));
                     }
@@ -1390,7 +1570,7 @@ impl Group {
                     bit(7, index);
                     bit(8, index);
                     self.dynamic.object += 1;
-                    if self.dynamic.object == OBJECTS {
+                    if self.dynamic.object == self.dynamic.count() {
                         self.dynamic.stage = 2;
                         self.dynamic.object = 0;
                     }
@@ -1408,7 +1588,7 @@ impl Group {
                 {
                     self.dynamic.mappings[index] = Some(mapping);
                     self.dynamic.object += 1;
-                    if self.dynamic.object == OBJECTS {
+                    if self.dynamic.object == self.dynamic.count() {
                         self.dynamic.stage = 3;
                         self.dynamic.object = 0;
                     }
@@ -1471,7 +1651,7 @@ impl Group {
                     self.dynamic.plans[index] = Some(plan);
                     self.dynamic.metadata = None;
                     self.dynamic.object += 1;
-                    if self.dynamic.object == OBJECTS {
+                    if self.dynamic.object == self.dynamic.count() {
                         self.dynamic.stage = 4;
                         self.dynamic.object = 0;
                     }
@@ -1506,7 +1686,7 @@ impl Group {
                     .map_err(native)?;
                 self.dynamic.reservations[index] = Some(reservation);
                 self.dynamic.object += 1;
-                if self.dynamic.object == OBJECTS {
+                if self.dynamic.object == self.dynamic.count() {
                     self.dynamic.stage = 5;
                     self.dynamic.object = 0;
                     self.dynamic.page_index = 0;
@@ -1605,12 +1785,16 @@ impl Group {
             6 => {
                 let base = space.layout.stack_top - 2 * PAGE as u64;
                 let state = &mut self.dynamic;
+                #[cfg(feature = "v0303-browser-runtime-trial")]
+                let executable = state.object(0);
                 let entry = build_initial_stack(
                     &mut state.stack,
                     base,
                     state.plans[0].as_ref().unwrap(),
                     state.plans[1].as_ref().unwrap(),
                     state.entropy[..16].try_into().unwrap(),
+                    #[cfg(feature = "v0303-browser-runtime-trial")]
+                    executable.path(),
                 )
                 .map_err(|_| -8)?;
                 // The initial stack belongs to the sealed fixed root, outside

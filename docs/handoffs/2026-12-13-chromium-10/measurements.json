@@ -1,0 +1,636 @@
+{
+  "verification": "Local signed fixture and archived observations only",
+  "production_approval": false,
+  "content_shell_executed": false,
+  "before_cursor_commit": "25cf8bec",
+  "integration_commit": "25db13c3",
+  "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+  "zip_sha256": "b4c861162f4cd8419513227d8dc796acaa2f18105a01e906bcd6e2f5bb00094b",
+  "cases": {
+    "cpu0-baseline": {
+      "status": "FAIL",
+      "feature": "v0303-segmented-runtime-trial",
+      "source_index_sha256": "a4cd8070afd43898bcdd97eb1cc9b215fe54db4c4e0f6960a991f143c9502b49",
+      "run_sha256": "ce7c424584eaf71c9f15c697163711638461ea29b95b2281c9ab2cb726bda779",
+      "kernel_sha256": "c5aa76b204325a8d8dd42eee010f9ed9fa9eeb96a7af05373690e77ac9e659a5",
+      "seed_sha256": "2b2b576b044b2be6c7142b8f97983085dfada83c7ad901096779a79ea9c61583",
+      "last_finished_ns": 0,
+      "elf_bytes": [
+        4424,
+        201344,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "cpu0_late_ns": [
+        10364000
+      ],
+      "media_errors": [],
+      "failure_snapshot": {
+        "verified_mask": 0,
+        "read_mask": 0,
+        "mapped_mask": 0,
+        "last_syscall": 0
+      },
+      "last_turn": {
+        "reserved_ns": 0,
+        "actual_ns": 0,
+        "continued": 0
+      }
+    },
+    "cpu0-ssd": {
+      "status": "PASS",
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_index_sha256": "1dc9929925ddc1d8b0938c5f0fa82ea7d04d7c66eea4924fdcf2477b0aaa9b72",
+      "run_sha256": "5be1c0b80d036f32e6b0733aaf6bcdffc5bcb6b23fd2d73d5d0b019cfe1c7c17",
+      "kernel_sha256": "553f34d72faa51ae03cbcbab9bfb639719a960bc146a40a696451bff2584a433",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "last_finished_ns": 106326424992,
+      "file_issued_admitted_completed_acked": [
+        15013,
+        15013,
+        15013,
+        15013
+      ],
+      "exit_code": 0,
+      "dynamic": {
+        "verified_mask": 7,
+        "file_read_mask": 7,
+        "mapped_mask": 7,
+        "read_calls": 7488,
+        "map_calls": 486,
+        "live_fds": 0,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 0
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 69493,
+        "continued": 1
+      }
+    },
+    "cpu0-pressure": {
+      "status": "PASS",
+      "feature": "v0303-segmented-runtime-trial",
+      "source_index_sha256": "1dc9929925ddc1d8b0938c5f0fa82ea7d04d7c66eea4924fdcf2477b0aaa9b72",
+      "run_sha256": "0eba3d63588d7471cebaaf5cb963fbb54e422a0a7d3ff330898116008904d0c8",
+      "kernel_sha256": "3abfd9aea86660917d387fabec51abd4def08a31b31bc07269427ba619f561d7",
+      "seed_sha256": "2b2b576b044b2be6c7142b8f97983085dfada83c7ad901096779a79ea9c61583",
+      "last_finished_ns": 48326600000,
+      "elf_bytes": [
+        4424,
+        201344,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        1569,
+        1569,
+        1569,
+        1569
+      ],
+      "exit_code": 0,
+      "dynamic": {
+        "verified_mask": 15,
+        "file_read_mask": 15,
+        "mapped_mask": 15,
+        "read_calls": 748,
+        "map_calls": 53,
+        "live_fds": 0,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 0
+      },
+      "resident": {
+        "sampled_private_pages": 2104,
+        "writable_probe_pages": 2048,
+        "probe_pages_before_munmap": 2048
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 76829,
+        "continued": 1
+      }
+    },
+    "cpu0-volume": {
+      "status": "FAIL",
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_index_sha256": "1dc9929925ddc1d8b0938c5f0fa82ea7d04d7c66eea4924fdcf2477b0aaa9b72",
+      "run_sha256": "afad177cbc598d48d0e9ac2b84968246f8c27277d23d8ec89e41706e427b72f7",
+      "kernel_sha256": "553f34d72faa51ae03cbcbab9bfb639719a960bc146a40a696451bff2584a433",
+      "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+      "last_finished_ns": 0,
+      "file_issued_admitted_completed_acked": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "cpu0_late_ns": [],
+      "media_errors": [
+        "V020_W11_MEDIA_IO_ERROR a=6 b=32928 c=13"
+      ],
+      "failure_snapshot": {
+        "verified_mask": 0,
+        "read_mask": 0,
+        "mapped_mask": 0,
+        "last_syscall": 0
+      },
+      "last_turn": {
+        "reserved_ns": 0,
+        "actual_ns": 0,
+        "continued": 0
+      }
+    },
+    "ipc": {
+      "status": "PASS",
+      "feature": "v0303-native-ipc-trial",
+      "source_index_sha256": "7d0fe4923facb989054ee4bbf6c8605a6a644ec2eacc5c0fb5d3213f02acd293",
+      "run_sha256": "82859301619d7c4c4295124c46c8d774e7d8d8db41bbd0b62683065eb7a32c41",
+      "kernel_sha256": "371ddc3389bfef53d7741e3dc9e2b201c46af49bf996e3ba2c030e520660001f",
+      "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "last_finished_ns": 18323160000,
+      "exit_code": 0,
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 181289,
+        "continued": 1
+      }
+    },
+    "threads": {
+      "status": "PASS",
+      "feature": "v0303-dynamic-thread-trial",
+      "source_index_sha256": "537d06efa1707ad39e91273c2c3327d8e2c7e71d7cf5c29d7f237ff56f202a7c",
+      "run_sha256": "90ab23a786697dffee6af535bd179d8055e8a331c56bd49f2351cd2b4c4f6e29",
+      "kernel_sha256": "d8fb01816d0797396e15e91093208f40ea0c1ae798afecfc1a12694132b0236a",
+      "seed_sha256": "05c6b921976897b6d52601b7c3b4b7652f3e57a9408dbb9e9e73f9185f890a2b",
+      "last_finished_ns": 45452426000,
+      "elf_bytes": [
+        4648,
+        201344,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        1570,
+        1570,
+        1570,
+        1570
+      ],
+      "exit_code": 0,
+      "dynamic": {
+        "verified_mask": 15,
+        "file_read_mask": 15,
+        "mapped_mask": 15,
+        "read_calls": 748,
+        "map_calls": 53,
+        "live_fds": 0,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 0
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 262125,
+        "continued": 1
+      }
+    },
+    "channels": {
+      "status": "PASS",
+      "feature": "v0303-dynamic-channel-trial",
+      "source_index_sha256": "47b82d8e408aab82cf739088914018ee71485336f23ae31d95fd8010bfb541d3",
+      "run_sha256": "cc3b9871dc5c1a37cf0a707448b67f294b3745a8c8507b61574740cf5b4d68ba",
+      "kernel_sha256": "07f622c5e8869cfd11acb2ef04ba748da1b54780d9f8b228082dc1519de46ec2",
+      "seed_sha256": "cb9368d6a3e4e0e7f4d1c4a544f64e88f37ccb2f1e0bf16dd3e06dd8a1419298",
+      "last_finished_ns": 43001132992,
+      "elf_bytes": [
+        5560,
+        201344,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        1577,
+        1577,
+        1577,
+        1577
+      ],
+      "exit_code": 0,
+      "dynamic": {
+        "verified_mask": 15,
+        "file_read_mask": 15,
+        "mapped_mask": 15,
+        "read_calls": 752,
+        "map_calls": 53,
+        "live_fds": 0,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 0
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 97463,
+        "continued": 1
+      }
+    },
+    "large-256": {
+      "status": "FAIL",
+      "feature": "v0303-browser-image-trial",
+      "source_index_sha256": "21de20d215c3ed9dfc8c6df3360e0dd3b1a26a578825861b8c043da6f7846bd1",
+      "run_sha256": "747ab7c7fb0ce60e954bd8700d3f7e5fb3c508e8ec1e7caa87c1a012a29940c1",
+      "kernel_sha256": "5b4fdfb94c0f95eb339372da66a2a595f8438ed3b25029faa4900f812f20df4b",
+      "seed_sha256": "898a57b0e77bd9c5b49169321c8fabe0a25e9b3a5cbe5423426cb757f3cfb76b",
+      "last_finished_ns": 27915684992,
+      "elf_bytes": [
+        8394104,
+        201344,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        31639,
+        31638,
+        31638,
+        31638
+      ],
+      "error": "protected Linux process did not retire before the capture deadline",
+      "cpu0_late_ns": [],
+      "media_errors": [],
+      "failure_snapshot": {
+        "verified_mask": 0,
+        "read_mask": 0,
+        "mapped_mask": 0,
+        "last_syscall": 0
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 29042,
+        "continued": 1
+      }
+    },
+    "large-416": {
+      "status": "FAIL",
+      "feature": "v0303-browser-image-trial",
+      "source_index_sha256": "aae54eb521f723360322bbe8816b2315824e85bdf0988947cfc6e1f108aa4e4b",
+      "run_sha256": "9428461c79b2b5b30ae8029d42e362b3044cdf6dc30955c2ac7d018a0152325e",
+      "kernel_sha256": "64cb6f5ae42282b7ce6c9fa8ded5fbc3893d91674d8cc0dbf9b95a86501ae2e6",
+      "seed_sha256": "a7c67f7cf4640e07da706d6b9f2cabb236bdd391c6a0e32cb3944db32cd4174f",
+      "last_finished_ns": 111422116992,
+      "elf_bytes": [
+        8394616,
+        201344,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        21611,
+        21611,
+        21611,
+        21611
+      ],
+      "error": "guest reported PANIC_STOP during before_linux_retirement",
+      "cpu0_late_ns": [],
+      "media_errors": [],
+      "failure_snapshot": {
+        "verified_mask": 255,
+        "read_mask": 255,
+        "mapped_mask": 255,
+        "last_syscall": 226
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 2728793,
+        "continued": 1
+      }
+    },
+    "short-turn": {
+      "status": "FAIL",
+      "feature": "v0303-browser-image-trial",
+      "source_index_sha256": "1ca641e5cc7f865fd1912117f595a391ba9ce8063476682516e190548ac4cb80",
+      "run_sha256": "86fb98cdcf7bf9f1986e8d737425773fd008bff1b2e9768f5e36ef1ec559af28",
+      "kernel_sha256": "0e9c273f937eb341a15fc9c0a1c5a859973a3ccf8b6d6236c45f49ae831a7b7b",
+      "seed_sha256": "3d56297242f1a96a09329514a9492fffdcd76a60a7f5c9981426de800f41ff03",
+      "last_finished_ns": 32583518000,
+      "elf_bytes": [
+        5904,
+        201344,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        1131,
+        1131,
+        1131,
+        1131
+      ],
+      "error": "guest reported PANIC_STOP during before_linux_retirement",
+      "cpu0_late_ns": [],
+      "media_errors": [],
+      "failure_snapshot": {
+        "verified_mask": 255,
+        "read_mask": 255,
+        "mapped_mask": 255,
+        "last_syscall": 215
+      },
+      "last_turn": {
+        "reserved_ns": 702948,
+        "actual_ns": 735126,
+        "continued": 1
+      }
+    },
+    "resident": {
+      "status": "PASS",
+      "feature": "v0303-browser-image-trial",
+      "source_index_sha256": "03ea5c7a73ec7d7fc7ac0343b37823fc3fafa182afabbaa6c7eddfed62babc4d",
+      "run_sha256": "b05d0047fd3be7a26cf74a300bb0f12d9aa3dc4ff9c8883d0dc8aad266b3b7f4",
+      "kernel_sha256": "58e25698c1fc60be3b3044f64b66101b37a460ab9ead508d2023c9680f286d6a",
+      "seed_sha256": "3d56297242f1a96a09329514a9492fffdcd76a60a7f5c9981426de800f41ff03",
+      "last_finished_ns": 43381314000,
+      "elf_bytes": [
+        5904,
+        201344,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        1131,
+        1131,
+        1131,
+        1131
+      ],
+      "exit_code": 0,
+      "dynamic": {
+        "verified_mask": 255,
+        "file_read_mask": 255,
+        "mapped_mask": 255,
+        "read_calls": 593,
+        "map_calls": 65,
+        "live_fds": 0,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 0
+      },
+      "resident": {
+        "sampled_private_pages": 3143,
+        "writable_probe_pages": 3072,
+        "probe_pages_before_munmap": 3072
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 93420,
+        "continued": 1
+      }
+    },
+    "large": {
+      "status": "PASS",
+      "feature": "v0303-browser-image-trial",
+      "source_index_sha256": "03ea5c7a73ec7d7fc7ac0343b37823fc3fafa182afabbaa6c7eddfed62babc4d",
+      "run_sha256": "0bd7ae50f63ae2160cc3794abbad2951bb4bc54bc82bfa39784bb03852b0c18c",
+      "kernel_sha256": "412bd5791cd6a24ce0afd342c2fe0c2c6ce2666fdfdbf7783f2f9415072257d3",
+      "seed_sha256": "bb24ff80c90947baf0445aad27b0600007eaab7dce6722ea1c00be0220b3d211",
+      "last_finished_ns": 94129500992,
+      "elf_bytes": [
+        8394616,
+        201344,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        21611,
+        21611,
+        21611,
+        21611
+      ],
+      "exit_code": 0,
+      "dynamic": {
+        "verified_mask": 255,
+        "file_read_mask": 255,
+        "mapped_mask": 255,
+        "read_calls": 593,
+        "map_calls": 65,
+        "live_fds": 0,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 0
+      },
+      "resident": {
+        "sampled_private_pages": 103,
+        "writable_probe_pages": 32,
+        "probe_pages_before_munmap": 32
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 95664,
+        "continued": 1
+      }
+    },
+    "combined-first": {
+      "status": "FAIL",
+      "feature": "v0303-browser-image-trial",
+      "source_index_sha256": "03ea5c7a73ec7d7fc7ac0343b37823fc3fafa182afabbaa6c7eddfed62babc4d",
+      "run_sha256": "ab3087c25fbcdcfec3a4e99c479a5e3927a47b3f64e2e29a8291569a34ebba47",
+      "kernel_sha256": "c7e1a4cb5afaaa5ecb6afc89ea5126c8f3bb64ceae926804a4924c36e63cc348",
+      "seed_sha256": "a7c67f7cf4640e07da706d6b9f2cabb236bdd391c6a0e32cb3944db32cd4174f",
+      "last_finished_ns": 119978812000,
+      "elf_bytes": [
+        8394616,
+        201344,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        21611,
+        21611,
+        21611,
+        21611
+      ],
+      "error": "protected Linux process did not retire before the capture deadline",
+      "cpu0_late_ns": [],
+      "media_errors": [],
+      "failure_snapshot": {
+        "verified_mask": 255,
+        "read_mask": 255,
+        "mapped_mask": 255,
+        "last_syscall": 226
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 235208,
+        "continued": 0
+      }
+    },
+    "combined-retry": {
+      "status": "FAIL",
+      "feature": "v0303-browser-image-trial",
+      "source_index_sha256": "03ea5c7a73ec7d7fc7ac0343b37823fc3fafa182afabbaa6c7eddfed62babc4d",
+      "run_sha256": "cff778bc388c1fffc20ceef214c99fbf16de3b87fe33531e2ab5572bbda810db",
+      "kernel_sha256": "c7e1a4cb5afaaa5ecb6afc89ea5126c8f3bb64ceae926804a4924c36e63cc348",
+      "seed_sha256": "a7c67f7cf4640e07da706d6b9f2cabb236bdd391c6a0e32cb3944db32cd4174f",
+      "last_finished_ns": 105437882992,
+      "elf_bytes": [
+        8394616,
+        201344,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        21611,
+        21611,
+        21611,
+        21611
+      ],
+      "error": "dynamic root exited unsuccessfully or retains VM obligations",
+      "cpu0_late_ns": [],
+      "media_errors": [],
+      "failure_snapshot": {
+        "verified_mask": 255,
+        "read_mask": 255,
+        "mapped_mask": 255,
+        "last_syscall": 215
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 2046709,
+        "continued": 1
+      }
+    },
+    "combined": {
+      "status": "PASS",
+      "feature": "v0303-browser-image-trial",
+      "source_index_sha256": "2a01264b16a76a6deaa13351fa7e1e2903c27d20e8d1aa280b64270d7e0579b2",
+      "run_sha256": "eae3fae32add10aa629af710b1f7d333db60e773df6b2035f55056d6187a4539",
+      "kernel_sha256": "aa063acd92f66300ce98ddc4de949c2f7feea1b4b87a893e3b09f3879329d709",
+      "seed_sha256": "a7c67f7cf4640e07da706d6b9f2cabb236bdd391c6a0e32cb3944db32cd4174f",
+      "last_finished_ns": 98512674000,
+      "elf_bytes": [
+        8394616,
+        201344,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        21611,
+        21611,
+        21611,
+        21611
+      ],
+      "exit_code": 0,
+      "dynamic": {
+        "verified_mask": 255,
+        "file_read_mask": 255,
+        "mapped_mask": 255,
+        "read_calls": 593,
+        "map_calls": 65,
+        "live_fds": 0,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 0
+      },
+      "resident": {
+        "sampled_private_pages": 3143,
+        "writable_probe_pages": 3072,
+        "probe_pages_before_munmap": 3072
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 85118,
+        "continued": 1
+      }
+    },
+    "combined-repeat": {
+      "status": "PASS",
+      "feature": "v0303-browser-image-trial",
+      "source_index_sha256": "2a01264b16a76a6deaa13351fa7e1e2903c27d20e8d1aa280b64270d7e0579b2",
+      "run_sha256": "33dd19bec2765c0fe244b4dd74571d3104e4950fd90b066efee763b6e5ae5a72",
+      "kernel_sha256": "aa063acd92f66300ce98ddc4de949c2f7feea1b4b87a893e3b09f3879329d709",
+      "seed_sha256": "a7c67f7cf4640e07da706d6b9f2cabb236bdd391c6a0e32cb3944db32cd4174f",
+      "last_finished_ns": 96715874992,
+      "elf_bytes": [
+        8394616,
+        201344,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864,
+        1864
+      ],
+      "file_issued_admitted_completed_acked": [
+        21611,
+        21611,
+        21611,
+        21611
+      ],
+      "exit_code": 0,
+      "dynamic": {
+        "verified_mask": 255,
+        "file_read_mask": 255,
+        "mapped_mask": 255,
+        "read_calls": 593,
+        "map_calls": 65,
+        "live_fds": 0,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 0
+      },
+      "resident": {
+        "sampled_private_pages": 3143,
+        "writable_probe_pages": 3072,
+        "probe_pages_before_munmap": 3072
+      },
+      "last_turn": {
+        "reserved_ns": 2000000,
+        "actual_ns": 93464,
+        "continued": 1
+      }
+    }
+  }
+}

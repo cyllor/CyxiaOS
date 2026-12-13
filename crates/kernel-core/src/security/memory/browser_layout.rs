@@ -7,6 +7,8 @@ use super::super::Error;
 use super::PAGE_SIZE;
 
 pub const GIB: u64 = 1 << 30;
+/// Keep automatic anonymous placements clear of the dynamic brk prefix.
+pub const PROCESS_BRK_BYTES: u64 = 128 * PAGE_SIZE;
 pub const USER_VA_BYTES: u64 = 512 * GIB;
 pub const V8_RESERVATION_BYTES: u64 = 256 * GIB;
 pub const V8_GUARD_BYTES: u64 = 64 * GIB;
@@ -320,16 +322,28 @@ impl BrowserLayout {
 
 /// Process classes for the complete per-class layout candidate (BA-01/BR-22).
 ///
-/// Concrete Chromium roles (browser/renderer/GPU/network/utility) bind to a
-/// class through a future frozen BrowserProfile. This candidate binds no role
-/// and does not resolve the 256 GiB-vs-grant capacity conflict; a Service class
-/// simply hosts no V8 cage, which is not a sandbox downgrade of a V8 host.
+/// The opt-in browser runtime uses a finite native role classification.
+/// Production role bindings, physical commitments and ASLR policy remain
+/// separate deployment decisions. Service roles cannot consume a V8 cage.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProcessClass {
     /// Hosts the complete V8 sandbox reservation (trial v1 V8 geometry).
     V8Host,
     /// No V8 cage/JIT: those windows stay explicitly reserved, never mapped.
     Service,
+}
+
+impl ProcessClass {
+    /// Native runtime role numbers come from the authenticated root or child
+    /// policy, never from a memory request or a userspace command line.
+    /// This trial classification is independent of actual JIT authority.
+    pub fn for_runtime_role(role: u8) -> Result<Self, Error> {
+        match role {
+            0..=2 => Ok(Self::V8Host),  // Browser, Zygote, Renderer
+            3 | 4 => Ok(Self::Service), // Network, Graphics
+            _ => Err(Error::Unauthorized),
+        }
+    }
 }
 
 pub const PROCESS_REGION_COUNT: usize = 13;
@@ -524,6 +538,73 @@ impl ProcessLayout {
         Ok(())
     }
 
+    /// Bind the process VM to the native placement and capacity contracts
+    /// before installing a root. Service processes reserve the same partition
+    /// but have no mapping rights in the V8 or JIT windows.
+    pub fn check_vm_aperture(
+        &self,
+        base: u64,
+        end: u64,
+        required_reservation: u64,
+    ) -> Result<(), Error> {
+        self.validate()?;
+        let aperture = Range { start: base, end };
+        let expected = Range {
+            start: self.reservation_window(Purpose::Libc)?.end,
+            end: self.reservation_window(Purpose::MainStack)?.start,
+        };
+        if aperture != expected
+            || required_reservation != V8_RESERVATION_BYTES
+            || self.v8.is_some_and(|v8| {
+                !aperture.contains(v8.reservation) || v8.reservation.bytes() != required_reservation
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+
+    /// Defense in depth for fault, protect and map. A full reservation
+    /// can include V8 guards, but a visible mapping must remain inside
+    /// exactly one of these classes and never in either guard.
+    pub fn check_process_mapping(&self, address: u64, length: u64) -> Result<(), Error> {
+        let end = address.checked_add(length).ok_or(Error::Invalid)?;
+        let purpose = self
+            .regions
+            .iter()
+            .find(|region| {
+                region.range.contains(Range {
+                    start: address,
+                    end,
+                })
+            })
+            .ok_or(Error::Unauthorized)?
+            .purpose;
+        match purpose {
+            Purpose::JitCode
+            | Purpose::PointerTables
+            | Purpose::V8Reservation
+            | Purpose::Anonymous
+            | Purpose::File
+            | Purpose::SharedIpc => self.check_mapping(purpose, address, length),
+            _ => Err(Error::Unauthorized),
+        }
+    }
+
+    /// Trial subrange for a sparse reservation. Only the complete V8
+    /// PROT_NONE reservation may include both uncommittable guards.
+    pub fn reservation_window(&self, purpose: Purpose) -> Result<Range, Error> {
+        self.validate()?;
+        if purpose == Purpose::Reserved {
+            return Err(Error::Unauthorized);
+        }
+        self.regions
+            .iter()
+            .find(|r| r.purpose == purpose)
+            .map(|r| r.range)
+            .ok_or(Error::Unauthorized)
+    }
+
     /// Geometry-only mapping admission for the class. Reserved windows and any
     /// class absent purpose are refused; V8 mappings stay inside the sandbox.
     pub fn check_mapping(&self, purpose: Purpose, address: u64, length: u64) -> Result<(), Error> {
@@ -626,6 +707,28 @@ impl ProcessLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_aperture_covers_the_complete_signed_process_partition() {
+        for role in 0..=4 {
+            let layout = ProcessLayout::candidate(ProcessClass::for_runtime_role(role).unwrap());
+            let start = 32 * GIB;
+            let end = 384 * GIB;
+            assert_eq!(
+                layout.check_vm_aperture(start, end, V8_RESERVATION_BYTES),
+                Ok(())
+            );
+            for (lo, hi, required) in [
+                (start, 224 * GIB, V8_RESERVATION_BYTES),
+                (start, end - PAGE_SIZE, V8_RESERVATION_BYTES),
+                (start + GIB, end + GIB, V8_RESERVATION_BYTES),
+                (start, end, 192 * GIB),
+                (start, end, V8_RESERVATION_BYTES + PAGE_SIZE),
+            ] {
+                assert!(layout.check_vm_aperture(lo, hi, required).is_err());
+            }
+        }
+    }
 
     #[test]
     fn full_partition_and_contained_cage_never_double_charge() {

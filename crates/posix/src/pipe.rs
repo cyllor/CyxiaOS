@@ -145,6 +145,24 @@ impl Pipes {
             pipe.wakes = [0; 2];
         }
     }
+    /// Copy a stopped native stream window without advancing the ring. Its
+    /// serialized owner only consumes the bytes after checked user copy-out.
+    #[cfg(feature = "native-ipc-trial")]
+    pub(crate) fn peek(&self, owner: u32, handle: u64, out: &mut [u8]) -> Result<usize, Errno> {
+        let (index, side) = self.endpoint(owner, handle)?;
+        if side != 0 {
+            return Err(Errno::Badf);
+        }
+        let pipe = &self.entries[index];
+        if !out.is_empty() && pipe.len == 0 && pipe.open[1] {
+            return Err(Errno::Again);
+        }
+        let n = out.len().min(pipe.len);
+        let first = n.min(CAPACITY - pipe.head);
+        out[..first].copy_from_slice(&pipe.bytes[pipe.head..pipe.head + first]);
+        out[first..n].copy_from_slice(&pipe.bytes[..n - first]);
+        Ok(n)
+    }
     pub fn read(&mut self, owner: u32, handle: u64, out: &mut [u8]) -> Result<usize, Errno> {
         let (index, side) = self.endpoint(owner, handle)?;
         if side != 0 {

@@ -197,7 +197,7 @@ pub fn fixture(data:&[u8])->(Leases,ExecutableToken,VerifiedRuntimeObject,Space)
  unsafe{(*addr_of_mut!(REGISTRATION)).write(registered)};REGISTERED.store(true,Ordering::Release);
  let proof=VerifiedRuntimeObject{manifest:object.manifest,generation:1,container_bytes:data.len()as u64,
   offset:0,bytes:data.len()as u64,bias:0x2003000000,base:0x2003000000,span:4096,digest:object.digest,
-  role:Role::Library,path:[0;64],path_len:0};(leases,token,proof,space)
+  role:Role::Library,index:2,path:[0;64],path_len:0};(leases,token,proof,space)
 }
 pub fn phase()->u8{PHASE.load(Ordering::Acquire)}
 pub fn queued()->(u64,usize){assert_eq!(phase(),QUEUED);
@@ -276,7 +276,7 @@ fn loader()->Vec<u8>{
 }
 fn run_load(p:&mut OwnedPageRead,space:Space,mut object:VerifiedRuntimeObject,token:&file::ExecutableToken,
  plan:&paged::Plan,page:executable::Page)->Result<bool,i64>{
- object.role=Role::Interpreter;object.span=16*PAGE_SIZE;EXPECTED_OBJECT.store(1,Ordering::Release);
+ object.role=Role::Interpreter;object.index=1;object.span=16*PAGE_SIZE;EXPECTED_OBJECT.store(1,Ordering::Release);
  let mut group=Group{dynamic:DynamicPage{page:Some(p),tokens:[Some(token)],plans:[Some(plan)]}};
  group.boot_page(space,object,page)
 }
@@ -325,6 +325,29 @@ fn bytes(len:usize)->Vec<u8>{(0..len).map(|i|((i*31+i/256)%251)as u8).collect()}
 fn page(object:VerifiedRuntimeObject)->OwnedPageRead{
  OwnedPageRead::new_file(paged::Identity{digest:object.object_digest(),generation:1,bytes:object.object_bytes()},
   object.window().start,0,executable::Permissions{read:true,write:false,execute:true}).unwrap()
+}
+#[test]fn regular_read_uses_single_page_receipt_at_each_aligned_file_boundary(){
+ let data=bytes(2*PAGE+15);let(_leases,token,object,space)=file::fixture(&data);
+ let mut source=Source{space,object,token:&token,received:false};
+ let mut out=[0xcc;PAGE];
+ // An unaligned prefix reaches the next FILE page without exposing bytes
+ // from the following receipt. CPU2 can then consume 16 ACKs as one page.
+ for (offset,len,count) in [(PAGE-13,PAGE,13),(PAGE,PAGE,PAGE),(2*PAGE,15,15)] {
+  out.fill(0xcc);
+  for _ in 0..2 {
+   assert_eq!(source.poll_regular_read(offset as u64,&mut out[..len]).unwrap(),None);
+   assert_eq!(file::queued(),(offset as u64,count));assert!(out.iter().all(|b|*b==0xcc));
+  }
+  if count==PAGE{file::page_reply(&data,false)}else{assert!(file::owner_reply(&data,true,true,true));}
+  assert_eq!(source.poll_regular_read(offset as u64,&mut out[..len]).unwrap(),Some(count));
+  assert_eq!(&out[..count],&data[offset..offset+count]);assert!(out[count..].iter().all(|b|*b==0xcc));
+ }
+ assert_eq!(READS.load(Ordering::Acquire),18);
+ out.fill(0xcc);
+ assert_eq!(source.poll_regular_read(0,&mut out).unwrap(),None);
+ file::page_reply(&data,true);
+ assert!(source.poll_regular_read(0,&mut out).is_err());assert!(out.iter().all(|b|*b==0xcc));
+ assert!(source.poll_regular_read(object.object_bytes(),&mut out[..1]).is_err());
 }
 #[test]fn mapped_file_submits_whole_page_once(){
  let data=bytes(4096);let(_leases,token,object,space)=file::fixture(&data);let mut p=page(object);

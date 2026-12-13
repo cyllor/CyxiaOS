@@ -1090,6 +1090,26 @@ mod dynamic {
         }
 
         #[test]
+        fn paged_no_entry_dso_has_no_runnable_pc() {
+            let mut bytes = interpreter();
+            put64(&mut bytes, 24, 0);
+            header(&mut bytes, 0, 1, 4, 0, 0, 2048, 2048);
+            let library =
+                paged::parse_shared_library(&mut File::new(&bytes), AARCH64, LEGACY, IMAGE_BASE)
+                    .unwrap();
+            assert_eq!(library.entry(), 0);
+            assert!(
+                paged::parse_interpreter(&mut File::new(&bytes), AARCH64, LEGACY, IMAGE_BASE)
+                    .is_err()
+            );
+            put64(&mut bytes, 24, 128);
+            assert!(
+                paged::parse_shared_library(&mut File::new(&bytes), AARCH64, LEGACY, IMAGE_BASE)
+                    .is_err()
+            );
+        }
+
+        #[test]
         fn paged_library_accepts_validated_optional_interp_without_widening_interpreter() {
             let bytes = dynamic_exec(3);
             let mut file = File::new(&bytes);

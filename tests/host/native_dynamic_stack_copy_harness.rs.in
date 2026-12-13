@@ -231,6 +231,21 @@ impl Group {
         (backing, group, user::Context { pc: 1, sp: 2, tpidr_el0: 3 })
     }
     fn fixed_stack(group: &Group) -> u64 { group.owner.layout.stack_top - ROLE_STACK_BYTES as u64 }
+    #[test] fn publication_starts_after_the_first_checked_pin_and_survives_partial_failure() {
+        let (mut backing, mut group, _) = fixture();
+        let space = group.owner;
+        let base = fixed_stack(&group);
+        let mut writes = 0;
+        let denied = space.layout.stack_top;
+        assert_eq!(group.vm.with_space(group.vm.root_key(), |vm|
+            copy_out_tracked(space, Some(vm), denied, &[1], || writes += 1)), Err(Errno::Fault));
+        assert_eq!(writes, 0);
+        backing.stack_leaf.0[((base >> 12) as usize + 1) & 511] = 0;
+        assert_eq!(group.vm.with_space(group.vm.root_key(), |vm|
+            copy_out_tracked(space, Some(vm), base + PAGE as u64 - 1, &[5, 9], || writes += 1)), Err(Errno::Fault));
+        assert_eq!(writes, 1);
+        assert_eq!(&backing.stack[PAGE - 1 .. PAGE + 1], &[5, 0]);
+    }
     #[test] fn fixed_stack_stage6_copies_both_pages_and_publishes_only_after_copy() {
         let (backing, mut group, mut context) = fixture();
         let result = group.stage6(&mut context);

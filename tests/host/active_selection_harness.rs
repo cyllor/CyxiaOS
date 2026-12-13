@@ -1,7 +1,7 @@
 // Actual ordinary selection with real stability and the task publication view.
 use cyxia_prototype::domains::stability::Guard as StabilityGuard;
 use cyxia_prototype::policy::ExecutionState;
-const WINDOW_NS:u64=100_000_000;
+use cyxia_prototype::domains::WINDOW_NS;
 static CURRENT_CALLS:AtomicUsize=AtomicUsize::new(0);
 #[derive(Clone,Copy)]struct Family{domain:u16,kind:u16,current:fn(u16,u16,ObjectKey)->Result<Action,Error>,legal_options:fn(&[Option<Action>],ObjectKey,u64,&mut[Option<Action>])->Result<usize,Error>}
 struct Owner{stability:[Option<StabilityGuard>;1],stability_high:usize}

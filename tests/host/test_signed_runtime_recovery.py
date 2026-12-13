@@ -27,13 +27,15 @@ def source_program():
     ledger = full_admission_source().split(
         "#[derive(Clone,Copy,Debug,PartialEq,Eq)] struct Sample", 1)[0]
     constants = [re.search(r"const " + name + r":.*?;", resident, re.S)[0]
-                 for name in ("STARTUP_OPERATION_MARGIN_NS", "FILE_RECOVERY_RETRY_NS")]
+                 for name in ("STARTUP_OPERATION_MARGIN_NS", "MEDIA_OPERATION_MARGIN_NS", "FILE_RECOVERY_RETRY_NS")]
     methods = "\n".join(function(resident, signature) for signature in
                         ("fn reserve_recovery(", "fn try_reserve_runtime_recovery("))
     native = "\n".join(function(resident, signature) for signature in
                        ("fn next_boundary(", "struct RecoveryBatches<'a>",
                         "impl<'a> RecoveryBatches<'a>", "struct RecoverySchedule {",
                         "impl RecoverySchedule {"))
+    native += "\n" + function(resident, "fn request_scratch_idle")
+    native += "\n" + function(resident, "fn scratch_idle_deadline(")
     # Compile the whole production branch: the former boolean-only seam
     # never executed mailbox checks, wake shortening, or idle/gap accounting.
     match = re.search(r"if\s+dispatch_ready\s+&&\s+ready_record\.is_none\(\)", resident)
@@ -49,6 +51,7 @@ def source_program():
 
 
 SEAM = r'''
+use core::sync::atomic::{AtomicU64,Ordering};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)] struct Sample { wall:u64, cpu_tick:u64 }
 #[derive(Debug,PartialEq,Eq)] enum Fault {
     Operation(Error), Coordination(u64), Budget(u64,u64), Deadline,
@@ -82,7 +85,7 @@ impl CountedLedger {
 }
 struct Budget {
     ledger:CountedLedger, continuous:Option<()>, cursor:Sample,
-    gap_costs:std::collections::VecDeque<u64>, waits:Vec<u64>,
+    gap_costs:std::collections::VecDeque<u64>, waits:Vec<u64>, late_wake:u64,
     settled:Vec<(Turn,Sample,u64)>,
 }
 impl Budget {
@@ -96,7 +99,7 @@ impl Budget {
         }
         let cursor=Sample{wall:now,cpu_tick:now};CLOCK.with(|c|c.set(cursor));
         Self{ledger:CountedLedger{inner,attempts:0},continuous:Some(()),cursor,
-             gap_costs:Default::default(),waits:Vec::new(),settled:Vec::new()}
+             gap_costs:Default::default(),waits:Vec::new(),late_wake:0,settled:Vec::new()}
     }
     fn sample_gap(&mut self)->Result<Sample,Fault> {
         let cpu=self.gap_costs.pop_front().unwrap_or(0);advance(cpu,cpu);
@@ -110,7 +113,7 @@ impl Budget {
     fn idle_until(&mut self,deadline:u64)->Result<(),Fault> {
         self.sample_gap()?;
         self.waits.push(deadline);
-        CLOCK.with(|c|c.set(Sample{wall:deadline,..c.get()}));
+        CLOCK.with(|c|c.set(Sample{wall:deadline+std::mem::take(&mut self.late_wake),..c.get()}));
         self.sample_gap()?;
         Ok(())
     }
@@ -221,6 +224,151 @@ CASES = r'''
     assert_eq!(b.try_reserve_runtime_recovery(0),Err(Fault::Operation(Error::Clock)));
     let mut b=Budget::seeded(0);let _=b.reserve_recovery().unwrap();
     assert_eq!(b.try_reserve_runtime_recovery(0),Err(Fault::Operation(Error::Busy)));
+}
+// Split the observed 2026-12-12 CPU0 grant at the last poll entry
+// (work_entry_wall_before at 62.5 MHz and work_entry_cpu at 1 GHz).
+// This models a checkpoint at that boundary. It does not ascribe the
+// entire final interval to the device or predict host scheduling.
+#[test] fn slow_metered_io_settles_before_reentering_a_short_wall_tail() {
+    for (media,offset,wall,cpu,tail,tail_cpu) in [
+        (true,9_665_008,40_335_984,890_630,22_507_024,43_205), // pressure8/guest2
+        (false,4_954_016,46_578_976,2_079_367,3_527_024,10_750), // pressure8/guest
+        (true,2_264_016,45_888_976,2_873_323,5_542_016,50_586), // volume8/guest3
+        (true,5_701_008,41_577_984,2_290_124,22_176_016,138_418), // staged8/guest
+    ] {
+        let mut b=Budget::seeded(0);advance(offset-now_ns(),0);
+        let mut work=RecoveryBatches::new(&mut b);
+        if media {work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;}
+        let mut device=ScratchBlock::default();
+        let status=drive_metered(&mut device,&mut||work.checkpoint_io(),|_,check|{
+            check()?;
+            advance(wall,cpu);check()?;
+            advance(tail,tail_cpu);check()
+        });
+        assert_eq!(status,Ok(()),"media={media} elapsed={wall}");
+        assert!(!device.fenced && !device.retained);
+        assert_eq!(work.finish(),Ok((2,cpu+tail_cpu)));
+        assert_eq!(b.ledger.lifetime_spent(Class::Recovery),cpu+tail_cpu);
+        assert!(b.settled.iter().all(|(g,start,_)|g.deadline_ns()==start.wall+MAX_WALL_NS));
+    }
+}
+#[test] fn slow_poll_can_reuse_only_remaining_paid_credit_in_the_same_window() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    work.checkpoint_io().unwrap();
+    advance(25_000_000,1_000_000);work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,25_000_001);
+    assert_eq!(grant.reserved_ns(),7_000_000);
+    advance(1_000_000,500_000);work.checkpoint_io().unwrap();
+    assert_eq!(work.finish(),Ok((2,1_500_000)));
+    assert!(b.waits.is_empty());
+    assert_eq!(b.ledger.spent(Class::Recovery),1_500_000);
+    assert_eq!(b.ledger.attempts,2);
+}
+#[test] fn short_wall_tail_never_splits_non_io_or_discounts_signature_work() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.checkpoint().unwrap();
+    advance(25_000_000,1_000_000);work.checkpoint().unwrap();
+    assert_eq!(work.active.unwrap().0.wall,1);
+    work.prepay_signature().unwrap();
+    assert_eq!(work.active.unwrap().0.wall,WINDOW_NS);
+    assert_eq!(work.active.unwrap().1.reserved_ns(),RECOVERY_NS);
+    advance(400_000,400_000);
+    assert_eq!(work.finish(),Ok((2,1_400_000)));
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+}
+#[test] fn low_credit_media_split_waits_for_a_new_full_turn() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    work.checkpoint_io().unwrap();
+    advance(25_000_000,4_000_001);work.checkpoint_io().unwrap();
+    assert_eq!(work.active.unwrap().0.wall,WINDOW_NS);
+    assert_eq!(work.active.unwrap().1.reserved_ns(),RECOVERY_NS);
+    advance(100_000,100_000);assert_eq!(work.finish(),Ok((2,4_100_001)));
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),4_100_001);
+}
+#[test] fn an_uninterruptible_poll_beyond_the_wall_grant_still_seals_custody() {
+    let mut b=Budget::seeded(0);let mut work=RecoveryBatches::new(&mut b);
+    let mut device=ScratchBlock::default();
+    let status=drive_metered(&mut device,&mut||work.checkpoint_io(),|_,check|{
+        check()?;
+        advance(23_921_984,1_867_009);check()?;
+        advance(157_120_016,76_211);check() // volume8/guest2
+    });
+    assert_eq!(status,Err(SvcError::Unknown));
+    assert!(device.fenced && device.retained && device.finished==0);
+    assert_eq!(work.finish(),Err(Fault::Deadline));
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),1_943_220);
+    assert!(b.waits.is_empty());
+}
+// V4 fifth capture: the eighth empty zero-scan poll returned with
+// 46.71 ms left. The first post-pause checkpoint arrived 50.85 ms later.
+#[test] fn intentional_read_pause_keeps_the_physical_request_but_not_a_live_grant() {
+    let mut b=Budget::seeded(0);advance(5_782_015,0);
+    b.late_wake=50_600_016;
+    b.gap_costs.extend([0,0,57_877]);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    let mut device=ScratchBlock::default();
+    let result=drive_metered(&mut device,&mut||work.checkpoint_io(),|_,check|{
+        check()?;advance(3_289_984,1_779_685);
+        // The first gap precedes the timer arm. Charge the next gap's wake.
+        assert!(request_scratch_idle(now_ns()+250_000,&mut||check())?);
+        check()?;advance(50_000,50_000);Ok(())
+    });
+    assert_eq!(result,Ok(()));
+    assert_eq!(work.finish(),Ok((2,1_829_685)));
+    assert_eq!(b.waits,vec![9_322_000,WINDOW_NS]);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),1_829_685);
+    assert_eq!(b.ledger.lifetime_spent(Class::Coordination),57_877);
+    assert!(!device.fenced && !device.retained);
+}
+#[test] fn idle_coordination_overrun_fences_before_readmission() {
+    let mut b=Budget::seeded(0);
+    b.gap_costs.extend([0,0,2_000_001]);
+    let mut work=RecoveryBatches::new(&mut b);
+    let mut device=ScratchBlock::default();
+    let result=drive_metered(&mut device,&mut||work.checkpoint_io(),|_,check|{
+        check()?;advance(1_000_000,100_000);
+        request_scratch_idle(now_ns()+250_000,&mut||check())?;
+        panic!("renewal failure must stop the transfer")
+    });
+    assert_eq!(result,Err(SvcError::Unknown));
+    assert!(device.fenced && device.retained && device.finished==0);
+    assert_eq!(work.finish(),Err(Fault::Coordination(2_000_001)));
+    assert_eq!(b.ledger.attempts,1);
+    assert_eq!(b.ledger.spent(Class::Recovery),100_000);
+    assert_eq!(b.ledger.spent(Class::Coordination),2_000_001);
+    assert_eq!(scratch_idle_deadline().load(Ordering::Relaxed),0);
+}
+#[test] fn a_late_device_checkpoint_is_not_reclassified_as_idle_time() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.checkpoint_io().unwrap();advance(50_000_001,400_000);
+    let result=request_scratch_idle(now_ns()+250_000,&mut||work.checkpoint_io());
+    assert_eq!(result,Err(SvcError::Unknown));
+    assert_eq!(work.finish(),Err(Fault::Deadline));
+    assert!(b.waits.is_empty());
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),400_000);
+    assert_eq!(b.ledger.lifetime_spent(Class::Coordination),0);
+}
+#[test] fn idle_hint_skips_low_credit_and_never_leaks_to_another_operation() {
+    let mut b=Budget::seeded(0);b.gap_costs.push_back(1_100_000);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.checkpoint_io().unwrap();advance(500_000,100_000);
+    assert_eq!(request_scratch_idle(now_ns()+250_000,&mut||work.checkpoint_io()),Ok(true));
+    assert_eq!(request_scratch_idle(now_ns()+250_000,&mut||Err(SvcError::Busy)),Err(SvcError::Busy));
+    assert_eq!(request_scratch_idle(now_ns()+250_000,&mut||Ok::<_,SvcError>(())),Ok(false));
+    assert_eq!(scratch_idle_deadline().load(Ordering::Relaxed),0);
+    work.checkpoint_io().unwrap();
+    assert_eq!(work.finish(),Ok((1,100_000)));
+    assert_eq!(b.ledger.attempts,1);
+    assert!(b.waits.is_empty());
 }
 #[test] fn in_flight_overrun_keeps_unknown_fence_custody_and_actual_debit() {
     let mut b=Budget::seeded(2_000_000);
@@ -406,7 +554,7 @@ class SignedRuntimeRecoveryTests(unittest.TestCase):
                                     "--test", str(source), "-o", str(binary)],
                                    text=True, capture_output=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
-            ran = subprocess.run([str(binary), "--nocapture"], text=True,
+            ran = subprocess.run([str(binary), "--test-threads=1", "--nocapture"], text=True,
                                  capture_output=True, timeout=20)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
             print(ran.stdout)

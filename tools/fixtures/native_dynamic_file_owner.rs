@@ -10,7 +10,13 @@ mod audit_hash;
 use audit_hash::sha256;
 
 const FRAME_BYTES: usize = 552;
-const MAX_READ: usize = 256;
+const MAX_READ: usize = if cfg!(feature = "v0303-browser-image-trial") {
+    416
+} else {
+    256
+};
+const MAX_FRAME: usize = 120 + MAX_READ;
+const _: () = assert!(MAX_FRAME <= FRAME_BYTES);
 
 fn word(raw: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(raw[at..at + 8].try_into().unwrap())
@@ -35,7 +41,7 @@ fn prepare_read(
     version: u64,
     frame: &[u8],
 ) -> Result<ReadEvidence, u32> {
-    if epoch == 0 || generation == 0 || version == 0 || !(120..=376).contains(&frame.len()) {
+    if epoch == 0 || generation == 0 || version == 0 || !(120..=MAX_FRAME).contains(&frame.len()) {
         return Err(1);
     }
     let work = &frame[40..];
@@ -213,7 +219,7 @@ mod guest {
                 }
                 pause();
             };
-            if !(120..=376).contains(&used) {
+            if !(120..=MAX_FRAME as i64).contains(&used) {
                 fail(0x20);
             }
             let evidence = prepare_read(epoch, generation, sequence, &frame[..used as usize])
@@ -285,6 +291,23 @@ mod tests {
         raw
     }
     #[test]
+    fn read_width_is_bound_to_the_selected_role_and_all_bytes_enter_the_effect() {
+        let maximum = if cfg!(feature = "v0303-browser-image-trial") {
+            416
+        } else {
+            256
+        };
+        let mut raw = message(maximum, maximum);
+        let len = 120 + maximum;
+        let first = prepare_read(1, 1, 1, &raw[..len]).unwrap_or_else(|e| panic!("{e}"));
+        raw[len - 1] ^= 1;
+        let changed = prepare_read(1, 1, 1, &raw[..len]).unwrap_or_else(|e| panic!("{e}"));
+        assert_ne!(first.response, changed.response);
+        assert!(prepare_read(1, 1, 1, &raw[..len - 1]).is_err());
+        let over = message(maximum + 1, maximum + 1);
+        assert!(prepare_read(1, 1, 1, &over[..len + 1]).is_err());
+    }
+    #[test]
     fn actual_read_extent_and_data_bind_terminal_evidence() {
         for count in [0, 1, 8, 255, 256] {
             let raw = message(count, 256);
@@ -346,7 +369,7 @@ mod tests {
         assert!(prepare_read(2, 1, 1, &original[..376]).is_err());
         assert!(prepare_read(1, 2, 1, &original[..376]).is_err());
         assert!(prepare_read(1, 1, 0, &original[..376]).is_err());
-        let too_long = message(256, 257);
+        let too_long = message(256, MAX_READ + 1);
         assert!(prepare_read(1, 1, 1, &too_long[..376]).is_err());
         let too_short = message(8, 7);
         assert!(prepare_read(1, 1, 1, &too_short[..128]).is_err());

@@ -131,6 +131,20 @@ impl<'a> PinnedStartupCatalog<'a> {
         verify_startup_signature(self.boot_public_key, signature, &message)
     }
 
+    /// Authenticate optional normal-task RT_SOFT contracts under this exact
+    /// deployment policy. Resource and task admission remain with their owner.
+    pub fn qualify_realtime(
+        &self,
+        policy: &VerifiedOfflineConfig<'_>,
+        manifest: &[u8],
+        signature: &[u8; 64],
+    ) -> Result<super::realtime::VerifiedRealtime, Error> {
+        if policy.wire() != self.offline_config {
+            return Err(Error::Conflict);
+        }
+        super::realtime::qualify(policy, self.boot_public_key, manifest, signature)
+    }
+
     fn bindings(&self) -> Result<CatalogBindings, Error> {
         let rules = Profile::parse(self.rules).map_err(|_| Error::Invalid)?;
         let rule_hash = rules.digest();
@@ -177,6 +191,10 @@ mod linux_process_tests;
 #[cfg(all(test, feature = "v0303-native-owner-trial"))]
 #[path = "startup_catalog_v0199/native_owner_tests.rs"]
 mod native_owner_tests;
+
+#[cfg(test)]
+#[path = "startup_catalog_v0199/realtime_tests.rs"]
+mod realtime_tests;
 
 #[cfg(test)]
 mod tests {

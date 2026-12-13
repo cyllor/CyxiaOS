@@ -181,6 +181,93 @@ fn read(state:&mut ReadState,binding:Binding,offset:usize,len:usize)->Vec<u8> {
  }
  panic!("bounded read did not complete")
 }
+#[test]
+fn sequential_open_overlaps_both_cold_runs_and_preserves_every_ack() {
+    let end = 6 * BLOCK + 17;
+    let (mut state, binding, verifier, data) = fixture(0, end);
+    let mut waits = 0;
+    for offset in (0..end).step_by(READ_BYTES) {
+        let len = READ_BYTES.min(end - offset);
+        let mut id = None;
+        if matches!(drive_read(&mut state, binding, offset as u64, len, &mut id), Err(EAGAIN)) {
+            waits += 1;
+            durable::complete(None);
+            assert!(matches!(drive_read(&mut state, binding, offset as u64, len, &mut id), Ok(None)));
+        }
+        assert!(id.is_some());
+        state.prefetch_open(binding, offset as u64, end as u64);
+        // Run CPU0 after 8 real jobs from a resident page, before the next
+        // cold request. Only queued commands can complete in this seam.
+        if offset % BLOCK == 7 * READ_BYTES {
+            durable::complete(None);
+        }
+        state.complete_work();
+        let bytes = drive_read(&mut state, binding, offset as u64, len, &mut id)
+            .unwrap().unwrap();
+        assert_eq!(&bytes[..len], &data[offset..offset + len]);
+    }
+    assert_eq!(state.owner_counts, [97; 4]);
+    assert_eq!(durable::sent(), [
+        Fetch::ExecutionPages { first: 1, count: 3 },
+        Fetch::ExecutionPages { first: 4, count: 3 },
+    ]);
+    assert_eq!(durable::versions(), vec![state.view.committed; 6]);
+    assert!(state.execution.finish(&verifier, binding).is_ok());
+    assert!(state.fetching.is_none() && durable::available());
+    assert_eq!(waits, 0, "next run waited for demand instead of overlapping OPEN");
+}
+
+#[test]
+fn failed_overlapped_fetch_never_installs_bytes_or_reissues_unknown() {
+    for error in [SecurityError::Stale, SecurityError::Unknown] {
+        let (mut state, binding, verifier, data) = fixture(0, 4 * BLOCK);
+        let mut id = None;
+        assert!(matches!(drive_read(&mut state, binding, 0, READ_BYTES, &mut id), Ok(None)));
+        state.prefetch_open(binding, 0, (4 * BLOCK) as u64);
+        let original = state.view.cache;
+        durable::complete(Some(error));
+        state.complete_work();
+        assert!(matches!(drive_read(&mut state, binding, 0, READ_BYTES, &mut id), Ok(Some(_))));
+        for offset in (READ_BYTES..BLOCK).step_by(READ_BYTES) {
+            assert_eq!(read(&mut state, binding, offset, READ_BYTES), data[offset..offset + READ_BYTES]);
+        }
+        let result = drive_read(&mut state, binding, BLOCK as u64, READ_BYTES, &mut id);
+        assert_eq!(result, Err(if error == SecurityError::Stale { E_STALE } else { EAGAIN }));
+        assert_eq!(state.view.cache, original);
+        assert_eq!(state.owner_counts, [16; 4]);
+        assert!(state.job.is_none() && id.is_none());
+        assert_eq!(state.fetching.is_some(), error == SecurityError::Unknown);
+        if error == SecurityError::Unknown {
+            assert!(durable::receive_fetch().is_none() && !durable::available());
+            assert_eq!(state.execution.cancel(&verifier, binding, true), Err(LeaseError::Pending));
+        }
+        assert_eq!(durable::sent().len(), 1);
+    }
+}
+
+#[test]
+fn overlap_needs_live_immutable_contiguous_range_and_a_real_job() {
+    let (mut state, binding, _, _) = fixture(0, 4 * BLOCK);
+    let end = (4 * BLOCK) as u64;
+    state.prefetch_open(binding, 0, end);
+    let mut id = None;
+    assert!(matches!(drive_read(&mut state, binding, 0, READ_BYTES, &mut id), Ok(None)));
+    state.prefetch_open(binding, 0, BLOCK as u64);
+    state.prefetch_open(binding, 1, end);
+    state.prefetch_open(binding, 0, binding.file_bytes + 1);
+    state.prefetch_open(Binding { acl_generation: binding.acl_generation + 1, ..binding }, 0, end);
+    state.grant.writable = true;
+    state.prefetch_open(binding, 0, end);
+    state.grant.writable = false;
+    state.view.cache[1].logical = 2;
+    state.prefetch_open(binding, 0, end);
+    assert!(durable::sent().is_empty() && state.fetching.is_none());
+    state.view.cache[1].logical = NO_PAGE;
+    for _ in 0..3 { state.prefetch_open(binding, 0, end); }
+    assert_eq!(durable::sent(), [Fetch::ExecutionPages { first: 1, count: 3 }]);
+    assert_eq!(state.owner_counts, [1, 0, 0, 0]);
+}
+
 #[test] fn forty_eight_read_jobs_share_one_three_page_turn() {
  let(mut state,binding,verifier,data)=fixture(BLOCK,3*BLOCK);
  assert_eq!(state.view.cache.len(),2);

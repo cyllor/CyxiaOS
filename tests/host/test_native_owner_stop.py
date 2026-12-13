@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_process_vm_owner import ROOT, native_types, item
+from test_process_vm_owner import ROOT, host_owner_module, native_types, item
 
 TRANSPORT = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/stop_requests.rs"
 OWNER = TRANSPORT.with_name("owner_context.rs")
@@ -39,8 +39,7 @@ pub(super) fn host_old_ack(binding: OwnerBinding, cpu: usize, old: u64) {
 """
     template = Path(__file__).with_name("process_vm_stop_requests_harness.rs.in").read_text()
     template = template.replace("// ACTUAL_TYPES", native_types()).replace(
-        "// ACTUAL_CPU_TARGETS", targets).replace(
-        "// ACTUAL_NATIVE_OWNER", f'#[path = "{OWNER}"] mod owner_context;')
+        "// ACTUAL_CPU_TARGETS", targets)
     return actual, template
 
 
@@ -61,7 +60,9 @@ class NativeOwnerStop(unittest.TestCase):
                     self.assertNotEqual(changed, actual, "mutation anchor must affect production code")
                 path = Path(directory)
                 (path / "stop.rs").write_text(changed)
-                source = template.replace("// ACTUAL_NATIVE_STOP", f'#[path = "{path / "stop.rs"}"] pub(super) mod stop_requests;')
+                owner = host_owner_module(OWNER, path)
+                source = template.replace("// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;').replace(
+                    "// ACTUAL_NATIVE_STOP", f'#[path = "{path / "stop.rs"}"] pub(super) mod stop_requests;')
                 (path / "test.rs").write_text(source)
                 build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "test.rs"), "-o", str(path / "test")],
                                        capture_output=True, text=True, timeout=120)

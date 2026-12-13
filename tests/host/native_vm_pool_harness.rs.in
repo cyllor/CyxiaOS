@@ -70,6 +70,9 @@ mod fork {
 mod placement {
     #[derive(Clone, Copy, Eq, PartialEq)]
     pub enum AnonymousGeometry { BrowserTrial256GiBV1, Bounded }
+    impl AnonymousGeometry {
+        pub fn sparse_browser(self) -> bool { self == Self::BrowserTrial256GiBV1 }
+    }
 }
 #[derive(Clone, Copy)]
 struct Geometry(placement::AnonymousGeometry);
@@ -343,16 +346,22 @@ mod native_pool_tests {
         let mut rows = [None; RECEIPTS];
         let a = key(0, 1); let b = key(1, 1);
         ReceiptView { rows: &mut rows, key: a, limit: 2 }.prepare(7, op(1)).unwrap();
-        ReceiptView { rows: &mut rows, key: b, limit: 2 }.prepare(7, op(1)).unwrap();
+        let mut fresh = ReceiptView { rows: &mut rows, key: b, limit: 2 };
+        assert_eq!(fresh.allocated(), 1);
+        assert!(!fresh.has_local_receipts(), "the sender cannot make a new VM appear active");
+        fresh.prepare(7, op(1)).unwrap();
+        assert!(fresh.has_local_receipts(), "a prepared receipt excludes imports");
         let mut view = ReceiptView { rows: &mut rows, key: a, limit: 2 };
         assert_eq!(view.prepare(8, op(1)), Err(Errno::Capacity));
         assert_eq!(view.prepare(7, op(2)), Err(Errno::Conflict));
         view.complete(Receipt { id: 7, operation: op(1), region: 0, error: None }).unwrap();
         assert_eq!(view.allocated(), 2);
+        assert!(view.has_local_receipts(), "a complete receipt still excludes imports");
         view.cancel_unaccepted(7, op(1));
         assert_eq!(view.completed().count(), 1);
         let mut view = ReceiptView { rows: &mut rows, key: key(0, 2), limit: 2 };
         assert_eq!(view.prepare(7, op(1)), Err(Errno::Capacity));
+        assert!(!view.has_local_receipts(), "generations must not alias");
         assert_eq!(view.completed().count(), 0);
     }
     #[test]

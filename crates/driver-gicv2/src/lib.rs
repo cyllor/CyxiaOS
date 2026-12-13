@@ -149,7 +149,10 @@ impl Gic {
             return Err(PlatformError::Invalid);
         }
         let target = if id >= 32 {
-            Some(self.local_target_mask()?)
+            // A single interface can deliver SPIs locally without a writable
+            // target bit. Ambiguous multi-interface masks still fail before
+            // any configuration or enable write.
+            self.discover_local_target()?
         } else {
             None
         };

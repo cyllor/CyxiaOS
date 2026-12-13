@@ -40,6 +40,8 @@ impl<'a> Process<'a> {
             resource_limits: self.resource_limits,
             seccomp: self.seccomp.clone(),
             mask: self.mask,
+            #[cfg(feature = "native-ipc-trial")]
+            file_names: self.file_names,
             cloexec: self.cloexec,
         })
     }
@@ -74,6 +76,8 @@ impl<'a> Process<'a> {
             resource_limits: self.resource_limits,
             seccomp: self.seccomp.clone(),
             mask: self.mask,
+            #[cfg(feature = "native-ipc-trial")]
+            file_names: self.file_names,
             cloexec: [false; OPEN_MAX],
         })
     }

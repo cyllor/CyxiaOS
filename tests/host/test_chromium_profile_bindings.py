@@ -55,6 +55,13 @@ class Fixture:
         self.candidates_path.write_text(
             json.dumps(self.doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
+    def rebind(self, path):
+        digest = tool.sha256_file(self.root / path)
+        for entry in self.doc["bindings"].values():
+            for ref in entry["evidence_refs"]:
+                if ref["path"] == path:
+                    ref["sha256"] = digest
+
     def binding(self, key):
         return self.doc["bindings"][key]
 
@@ -266,6 +273,16 @@ class NegativeFixtureTests(unittest.TestCase):
                                   if ref["path"] != tool.VM_CAPACITY]
         self.fixture.expect_error("default capacity source")
 
+    def test_image_capacity_requires_a_single_root(self):
+        target = self.fixture.root / tool.TASK_VM
+        original = target.read_text(encoding="utf-8")
+        changed = original.replace('not(feature = "v0303-native-fork-vm-trial")',
+                                   'feature = "v0303-native-fork-vm-trial"', 1)
+        self.assertNotEqual(original, changed)
+        target.write_text(changed, encoding="utf-8")
+        self.fixture.rebind(tool.TASK_VM)
+        self.fixture.expect_error("CAPACITY_PROFILE default selector")
+
     def test_expanded_default_selector_cannot_inherit_old_capacity(self):
         target = self.fixture.root / tool.TASK_VM
         original = target.read_text(encoding="utf-8")
@@ -273,10 +290,7 @@ class NegativeFixtureTests(unittest.TestCase):
                                    "DeploymentProfile::browser_capacity_trial_v2()")
         self.assertNotEqual(original, changed)
         target.write_text(changed, encoding="utf-8")
-        for entry in self.fixture.doc["bindings"].values():
-            for ref in entry["evidence_refs"]:
-                if ref["path"] == tool.TASK_VM:
-                    ref["sha256"] = tool.sha256_file(target)
+        self.fixture.rebind(tool.TASK_VM)
         self.fixture.expect_error("CAPACITY_PROFILE default selector")
 
     def test_rebound_default_capacity_change_cannot_inherit_old_candidate(self):
@@ -286,11 +300,18 @@ class NegativeFixtureTests(unittest.TestCase):
         changed = body.replace("metadata_bytes: 64 * 1024,", "metadata_bytes: 65 * 1024,", 1)
         self.assertNotEqual(body, changed)
         target.write_text(prefix + "pub const fn bounded_trial_v1()" + changed, encoding="utf-8")
-        for entry in self.fixture.doc["bindings"].values():
-            for ref in entry["evidence_refs"]:
-                if ref["path"] == tool.VM_CAPACITY:
-                    ref["sha256"] = tool.sha256_file(target)
+        self.fixture.rebind(tool.VM_CAPACITY)
         self.fixture.expect_error("metadata_bytes mismatch")
+
+    def test_resident_trial_cannot_become_the_default(self):
+        target = self.fixture.root / tool.TASK_VM
+        original = target.read_text(encoding="utf-8")
+        changed = original.replace("DeploymentProfile::bounded_trial_v1()",
+                                   "DeploymentProfile::browser_resident_trial_v5()")
+        self.assertNotEqual(original, changed)
+        target.write_text(changed, encoding="utf-8")
+        self.fixture.rebind(tool.TASK_VM)
+        self.fixture.expect_error("CAPACITY_PROFILE default selector")
 
     def test_arena_default_selector_cannot_inherit_old_capacity(self):
         target = self.fixture.root / tool.TASK_VM
@@ -299,10 +320,7 @@ class NegativeFixtureTests(unittest.TestCase):
                                    "DeploymentProfile::browser_group_capacity_trial_v3()")
         self.assertNotEqual(original, changed)
         target.write_text(changed, encoding="utf-8")
-        for entry in self.fixture.doc["bindings"].values():
-            for ref in entry["evidence_refs"]:
-                if ref["path"] == tool.TASK_VM:
-                    ref["sha256"] = tool.sha256_file(target)
+        self.fixture.rebind(tool.TASK_VM)
         self.fixture.expect_error("CAPACITY_PROFILE default selector")
 
     def test_frozen_profile_drift_rejected(self):

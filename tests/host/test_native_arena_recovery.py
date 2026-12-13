@@ -16,8 +16,12 @@ from tests.host.test_chromium_native_vm import ROOT, block, declaration
 def scheduler_source():
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    scheduler = scheduler.replace("mod realtime;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
+        + '"] mod realtime;', 1)
     return "\n".join((
         "extern crate self as cyxia_contracts; extern crate self as cyxia_prototype;",
+        '#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',
         declaration((ROOT / "crates/contracts/src/resource.rs").read_text(), "CPU_ACCOUNTING_WINDOW_NS"),
         "mod domains {", (ROOT / "crates/prototype/src/domains/types.rs").read_text(),
         "pub mod tasks { use super::{Error,ObjectKey,PolicyStamp};",

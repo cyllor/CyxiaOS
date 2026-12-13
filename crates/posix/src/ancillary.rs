@@ -229,14 +229,61 @@ impl Process<'_> {
         limit: usize,
         cloexec: bool,
     ) -> Result<Received, Errno> {
+        self.receive_rights_inner(Some(fs), ticket, limit, cloexec)
+    }
+
+    /// A native group has no private filesystem. Only pipe and VM-bound
+    /// group-page OFDs enter this path. Publish prospective numbers while the in-flight ticket
+    /// still owns them so a rejected user copy leaves no live recipient FDs.
+    #[cfg(feature = "native-ipc-trial")]
+    pub(crate) fn receive_native_rights(
+        &mut self,
+        ticket: Ticket,
+        limit: usize,
+        cloexec: bool,
+        publish: impl FnOnce(&[i32], bool) -> Result<(), Errno>,
+    ) -> Result<Received, Errno> {
+        let slot = self.objects.rights_slot(ticket)?;
+        if slot.state != State::Inflight {
+            return Err(Errno::Badf);
+        }
+        for h in &slot.handles[..slot.count] {
+            if !matches!(
+                self.objects.get(*h)?.object,
+                Object::Pipe(_) | Object::Memfd(_)
+            ) {
+                return Err(Errno::Access);
+            }
+        }
+        let mut fds = [-1; MAX_RIGHTS];
+        let mut count = 0;
+        for fd in 0..self.fd_limit() {
+            if count == slot.count.min(limit) {
+                break;
+            }
+            if self.fd_available(fd) {
+                fds[count] = fd as i32;
+                count += 1;
+            }
+        }
+        publish(&fds[..count], count < slot.count)?;
+        self.receive_rights_inner(None, ticket, limit, cloexec)
+    }
+
+    fn receive_rights_inner(
+        &mut self,
+        mut fs: Option<&mut FileSystem>,
+        ticket: Ticket,
+        limit: usize,
+        cloexec: bool,
+    ) -> Result<Received, Errno> {
         let slot = self.objects.rights_slot(ticket)?;
         if slot.state != State::Inflight {
             return Err(Errno::Badf);
         }
         let count = slot.count.min(limit).min(
-            self.fds[..self.fd_limit()]
-                .iter()
-                .filter(|f| f.is_none())
+            (0..self.fd_limit())
+                .filter(|&fd| self.fd_available(fd))
                 .count(),
         );
         // Fail-closed permission lineage: validate the whole installed prefix
@@ -265,7 +312,9 @@ impl Process<'_> {
                 self.cloexec[fd] = cloexec;
                 out.fds[i] = fd as i32;
             } else {
-                out.released[i] = self.objects.release_kind(fs, *h, 2)?;
+                out.released[i] = self
+                    .objects
+                    .release_with_filesystem(fs.as_deref_mut(), *h, 2)?;
             }
         }
         let mut t = self.objects.inner.borrow_mut();

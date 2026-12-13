@@ -5,6 +5,7 @@ pub mod cpu;
 mod ids;
 mod image;
 mod platform;
+pub mod realtime;
 mod resource;
 pub use audit::*;
 pub use ids::*;
