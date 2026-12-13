@@ -20,7 +20,7 @@ def source_program():
     source = ADAPTER.read_text()
     queue = source[source.index("const CPUS:"):source.index("pub(super) fn update_alarm(")]
     queue = queue.replace(
-        "mod observation;",
+        '#[path = "realtime/observation.rs"]\nmod observation;',
         '#[path = "' + str(ADAPTER.with_suffix("") / "observation.rs") + '"] mod observation;',
     )
     consumer = "\n".join(block(source, signature) for signature in (

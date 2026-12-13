@@ -25,6 +25,7 @@ const SIGNATURE: &[u8; 64] = include_bytes!(concat!(
 const CPUS: usize = BUSINESS_CORES + 1;
 const RECORDS: usize = 128;
 
+#[path = "realtime/observation.rs"]
 mod observation;
 use observation::{Event, Trace};
 
