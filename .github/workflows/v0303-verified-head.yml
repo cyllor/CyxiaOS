@@ -1,0 +1,38 @@
+name: Find equivalent integration evidence
+
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        type: string
+        required: true
+    outputs:
+      verified:
+        value: ${{ jobs.lookup.outputs.verified }}
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  lookup:
+    if: >-
+      github.event_name == 'pull_request' && github.base_ref == 'validation/v0303-pr' &&
+      github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      verified: ${{ steps.lookup.outputs.verified }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/v0303_verified_head.py
+      - id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          WORKFLOW_FILE: ${{ inputs.workflow }}
+        run: python3 -I -B tools/v0303_verified_head.py

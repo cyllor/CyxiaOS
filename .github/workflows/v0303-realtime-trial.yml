@@ -1,8 +1,9 @@
 name: V0.30.3 R1.2 realtime trial (opt-in evidence)
 on:
   pull_request:
-    branches: ['work/v0303-unified-integration']
+    branches: ['work/v0303-unified-integration', 'validation/v0303-pr']
     paths:
+      - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/v0303-realtime-trial.yml'
       - 'crates/kernel-core/src/v0302/scheduling/**'
       - 'crates/kernel-core/src/v0302/budget/**'
@@ -29,6 +30,7 @@ on:
   push:
     branches: ['work/v0303-unified-integration']
     paths:
+      - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/v0303-realtime-trial.yml'
       - 'crates/kernel-core/src/v0302/scheduling/**'
       - 'crates/kernel-core/src/v0302/budget/**'
@@ -57,8 +59,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: realtime-trial-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: v0303-realtime-trial-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   RUSTUP_TOOLCHAIN: '1.95.0'
   CARGO_TERM_COLOR: never
@@ -76,6 +78,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - uses: ./.github/actions/cargo-cache
       - name: Bind exact source and locked toolchain
         run: |
           set -euo pipefail

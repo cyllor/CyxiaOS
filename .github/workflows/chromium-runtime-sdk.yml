@@ -10,6 +10,8 @@ on:
       - 'tests/host/chromium_*harness.cc'
       - 'docs/implementation/v0303-chromium-*.md'
       - 'docs/implementation/v0303-v8-native-jit-wiring.md'
+      - 'tools/v0303_verified_head.py'
+      - '.github/workflows/v0303-verified-head.yml'
       - '.github/workflows/chromium-runtime-sdk.yml'
   push:
     branches: ['work/v0303-unified-integration']
@@ -21,6 +23,8 @@ on:
       - 'tests/host/chromium_*harness.cc'
       - 'docs/implementation/v0303-chromium-*.md'
       - 'docs/implementation/v0303-v8-native-jit-wiring.md'
+      - 'tools/v0303_verified_head.py'
+      - '.github/workflows/v0303-verified-head.yml'
       - '.github/workflows/chromium-runtime-sdk.yml'
   workflow_dispatch:
 
@@ -28,11 +32,22 @@ permissions:
   contents: read
 
 concurrency:
-  group: chromium-runtime-sdk-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: chromium-runtime-sdk-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  integration-evidence:
+    if: github.event_name == 'pull_request' && github.base_ref == 'validation/v0303-pr'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/v0303-verified-head.yml
+    with:
+      workflow: chromium-runtime-sdk.yml
+
   target-sdk:
+    needs: integration-evidence
+    if: ${{ !cancelled() && needs.integration-evidence.outputs.verified != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -61,6 +76,12 @@ jobs:
             tools.test_chromium_jit_bridge tests.host.test_chromium_port \
             tests.host.test_chromium_binding_freshness \
             2>&1 | tee artifacts/chromium-sdk/unit-tests.log
+      - name: Restore only locked SDK input archives
+        id: sdk-inputs
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: artifacts/chromium-sdk/inputs
+          key: chromium-sdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ports/chromium/upstream.lock.json', 'ports/chromium/cxx_sources.lock.json', 'ports/chromium/runtime_sources.lock.json') }}
       - name: Acquire exact SDK archives and authenticate real runtime packages
         run: |
           set -euo pipefail
@@ -78,6 +99,12 @@ jobs:
           runtime.assemble(cache, root / 'runtime')
           cxx.prepare(cache, root / 'cxx-sources')
           PY
+      - name: Publish verified archives from the integration branch
+        if: github.event_name == 'push' && steps.sdk-inputs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: artifacts/chromium-sdk/inputs
+          key: ${{ steps.sdk-inputs.outputs.cache-primary-key }}
       - name: Cross-link actual AArch64 C and C++ runtime probes
         run: |
           set -euo pipefail

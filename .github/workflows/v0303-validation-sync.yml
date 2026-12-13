@@ -1,0 +1,59 @@
+name: V0.30.3 validation branch sync
+
+on:
+  push:
+    branches: ['work/v0303-unified-integration']
+  pull_request:
+    branches: ['work/v0303-unified-integration', 'validation/v0303-pr']
+    paths:
+      - '.github/workflows/v0303-validation-sync.yml'
+      - '.github/workflows/v0302-development.yml'
+      - '.github/workflows/v0303-lac-security-host.yml'
+      - '.github/workflows/v0303-realtime-trial.yml'
+      - 'tools/sync_v0303_validation.py'
+      - 'tools/test_sync_v0303_validation.py'
+
+permissions:
+  contents: read
+
+# Serialize publishers. A pending run fetches both live tips, even on a rerun.
+concurrency:
+  group: v0303-validation-sync-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  offline-tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/v030*.yml
+            /tools/*sync_v0303_validation.py
+      - run: python3 -B -m unittest -v tools.test_sync_v0303_validation
+
+  publish:
+    if: >-
+      github.event_name == 'push' && github.repository == 'cyllor/CyxiaOS' &&
+      github.ref == 'refs/heads/work/v0303-unified-integration' && !github.event.deleted
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/sync_v0303_validation.py
+      # GITHUB_TOKEN may be refused for new workflow contents or protected refs.
+      # Report the failure and leave recovery to the existing hourly synchronizer.
+      - name: Merge integration into validation and verify the published tips
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: python3 -I -B tools/sync_v0303_validation.py

@@ -2,6 +2,8 @@ name: V0.30.3 design and skills preparation
 
 on:
   push:
+    # A validation sync already has an integration run. Real PRs still run here.
+    branches-ignore: ['validation/v0303-pr']
     paths:
       - '.gitattributes'
       - '.gitignore'
@@ -59,8 +61,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: v0303-preparation-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: v0303-preparation-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   PYTHONDONTWRITEBYTECODE: '1'

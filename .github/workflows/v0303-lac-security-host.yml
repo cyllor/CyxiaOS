@@ -2,8 +2,9 @@ name: V0.30.3 opt-in LAC security host checks
 
 on:
   pull_request:
-    branches: ['work/v0303-unified-integration']
+    branches: ['work/v0303-unified-integration', 'validation/v0303-pr']
     paths:
+      - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/v0303-lac-security-host.yml'
       - 'crates/posix/**'
       - 'crates/contracts/**'
@@ -15,6 +16,7 @@ on:
   push:
     branches: ['work/v0303-unified-integration']
     paths:
+      - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/v0303-lac-security-host.yml'
       - 'crates/posix/**'
       - 'crates/contracts/**'
@@ -26,6 +28,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: v0303-lac-security-host-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   RUSTUP_TOOLCHAIN: '1.95.0'
@@ -42,6 +48,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: ./.github/actions/cargo-cache
       - name: Bind exact source and locked toolchain
         run: |
           set -euo pipefail
