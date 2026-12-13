@@ -47,6 +47,17 @@ class SessionTests(unittest.TestCase):
         for wrong in ("x11-interactive", "chromium", "shell"):
             self.assertFalse(trial.content_shell_client(dict(instance=wrong, **{"class": cls})))
 
+    def test_drag_preserves_the_exact_client_and_size(self):
+        before = dict(id=4194306, pid=258, x=50, y=50, width=804, height=627,
+                      instance="chromium-content_shell", **{"class": "chromium-content_shell"})
+        after = dict(before, x=130, y=110)
+        self.assertTrue(trial.moved(before, after))
+        for key, value in (("id", 4194307), ("pid", 260), ("class", "probe"), ("instance", ""),
+                           ("width", 803), ("height", 626), ("x", 129), ("y", 109)):
+            with self.subTest(key=key):
+                self.assertFalse(trial.moved(before, dict(after, **{key: value})))
+        self.assertFalse(trial.moved(before, before))
+
     def test_guest_socket_operations_and_rejection(self):
         with tempfile.TemporaryDirectory(prefix="cyx-xstream-") as directory:
             source = Path(directory) / "streams.rs"

@@ -9,7 +9,7 @@ import time
 
 import chromium_start_evidence as evidence
 from chromium_start_trial import ci, digest, save
-from chromium_x11_session_check import PAGE_URL, check_session
+from chromium_x11_session_check import PAGE_URL, check_session, _input_receipts
 from chromium_x11_interaction import content_shell_client
 from desktop_session import embedded_programs, windows
 from doctor import env
@@ -84,6 +84,11 @@ class InspectorChannel:
         self._read()
 
 
+def moved(before, after):
+    return (all(before[k] == after[k] for k in ("pid", "id", "width", "height", "class", "instance"))
+            and after["x"] == before["x"] + 80 and after["y"] == before["y"] + 60)
+
+
 def capture_desktop(guest, output, observations):
     guest.until(b"cyxia:/> ")
     guest.command("posix exec xorg")
@@ -113,29 +118,34 @@ def capture_desktop(guest, output, observations):
                     current.qmp.execute("screendump", {"filename": str(output / "client.ppm")})
                     # Verify TWM itself separately from the page interaction.
                     # The pinned system.twmrc binds Button1 on the title to f.move.
+                    start = current.qmp.seq
                     move(current, -10000, -10000)
                     move(current, client["x"] + 100, client["y"] - 10)
-                    pump(current, .20)
+                    # Give X.Org time for EnterNotify and TWM's grab on TCG.
+                    pump(current, .5)
                     button(current, True)
-                    pump(current, .12)
+                    pump(current, .35)
                     move(current, 40, 30)
+                    pump(current, .5)
                     move(current, 40, 30)
-                    pump(current, .18)
+                    pump(current, .25)
                     button(current, False)
+                    observations[-1]["drag_input"] = _input_receipts(current.qmp, start, 6)
                     return []
-                if not (output / "after-drag.ppm").exists():
+                if moved(initial, client) and not (output / "after-drag.ppm").exists():
                     current.qmp.execute("screendump", {"filename": str(output / "after-drag.ppm")})
                     # An empty client may exist before renderer startup. Test
                     # native focus and a non-navigating key separately. Never
                     # count these as the page script's click / KeyA sequence.
-                    if (not client["title"] and client["id"] == initial["id"]
-                            and (client["x"], client["y"]) == (initial["x"]+80, initial["y"]+60)):
+                    if not client["title"]:
+                        start = current.qmp.seq
                         move(current, 60, 90)
                         pump(current, .25)
                         button(current, True)
                         button(current, False)
                         key(current, "b", True)
                         key(current, "b", False)
+                        observations[-1]["native_input"] = _input_receipts(current.qmp, start, 5)
         return clients
 
     guest.observing = True
@@ -201,13 +211,18 @@ def classify(raw, trace, image_hash, interaction, observations):
     visible = connected and bool(clients) and evidence.ordered(
         symbols, ("X11Window::CreateXWindow", "X11Window::Map"))
     dragged = bool(visible and any(
-        all(client[k] == clients[0][k] for k in ("id", "width", "height", "class", "instance"))
-        and client["x"] == clients[0]["x"] + 80 and client["y"] == clients[0]["y"] + 60
-        for client in clients[1:]))
-    passed = bool(visible and interaction and interaction.get("status") == "PASS"
+        row.get("drag_input") and row["clients"] == [clients[0]] and
+        any(moved(clients[0], after) for later in observations[i+1:] for after in later["clients"]
+            if after.get("pid") == 258)
+        for i, row in enumerate(observations)))
+    # The isolated startup verdict describes a deliberately absent X0.
+    # Report the common execution evidence and this session's own verdict.
+    runtime = {k: v for k, v in runtime.items() if k not in ("desktop_verified", "runtime_status")}
+    passed = bool(visible and "NavigationRequest::StartNavigation" in symbols
+                  and interaction and interaction.get("status") == "PASS"
                   and len(interaction["frames"]) == 3
                   and all(frame["window"] in clients for frame in interaction["frames"])
-                  and not any(k in log for k in ("FAULT", "SIGNAL", "TRAP", "CORRUPT", "RIGHTS_DENIED", "ROLE_DENIED")))
+                  and not any(k in log for k in ("FAULT", "SIGNAL", "TRAP", "CORRUPT", "STALLED", "RIGHTS_DENIED", "ROLE_DENIED")))
     return dict(status="PASS" if passed else "BLOCKED" if connected else "INCOMPLETE",
                 transport_frames=frames, runtime=runtime, x11_connected=connected, x11_traffic=traffic,
                 load_url_seen="Shell::LoadURL" in symbols or
@@ -218,6 +233,7 @@ def classify(raw, trace, image_hash, interaction, observations):
                 key_dispatch_seen=visible and "WindowEventDispatcher::PreDispatchKeyEvent" in symbols,
                 mouse_dispatch_seen=visible and "WindowEventDispatcher::PreDispatchMouseEvent" in symbols,
                 client_observed=visible, window_drag_verified=dragged, client=clients[0] if visible else None,
+                native_input_sent=any(row.get("native_input") for row in observations),
                 page_and_input_verified=passed, production_acceptance=False,
                 denied_roles=[dict(pid=pid, role=ROLES[role], sequence=seq)
                               for pid, role, seq in log.get("ROLE_DENIED", [])],

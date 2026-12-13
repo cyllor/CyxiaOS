@@ -14,7 +14,11 @@ use crate::{
 
 #[cfg(not(feature = "large-memory"))]
 // X.Org, its clients, and independent Mojo socketpairs share this pool.
-pub const ENDPOINTS: usize = if cfg!(feature = "browser-x11-session") { 32 } else { 16 };
+pub const ENDPOINTS: usize = if cfg!(feature = "browser-x11-session") {
+    32
+} else {
+    16
+};
 #[cfg(all(feature = "large-memory", not(feature = "cosmic-applets-v1")))]
 pub const ENDPOINTS: usize = 64;
 #[cfg(feature = "cosmic-applets-v1")]

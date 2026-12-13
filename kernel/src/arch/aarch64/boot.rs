@@ -135,7 +135,10 @@ fn primary_services(info: BootInfo) -> ! {
             Ok(()) => {
                 #[cfg(feature = "v0303-browser-x11-selftest")]
                 log(b"USER_HEAP_RESERVED 24MiB BOOTSTRAP\n");
-                #[cfg(not(any(feature = "large-memory", feature = "v0303-browser-x11-selftest")))]
+                #[cfg(not(any(
+                    feature = "large-memory",
+                    feature = "v0303-browser-x11-selftest"
+                )))]
                 log(b"USER_HEAP_RESERVED 64MiB BOOTSTRAP\n");
                 #[cfg(feature = "large-memory")]
                 log(b"USER_HEAP_RESERVED 128MiB BOOTSTRAP\n");
