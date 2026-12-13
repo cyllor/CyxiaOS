@@ -1,4 +1,4 @@
-"""D07 preparation shares one immutable platform view without weakening live checks."""
+"""Static D07 projection checks for the retained domain-control sources."""
 from pathlib import Path
 import unittest
 
@@ -59,16 +59,27 @@ class TimerPreparationProjection(unittest.TestCase):
         registration = function(platform, "pub fn register_control(")
         self.assertIn("legal: control_legal", registration)
         self.assertIn("control_legal(action, key, now_ns())?", registration)
-        executor = control[control.index("impl<S: PublicationScope> policy::Executor"):]
+        executor = control[control.index("policy::Executor<P> for Executor"):]
         check = executor[executor.index("    fn check("):executor.index("    fn prepare(")]
         revalidate = executor[
             executor.index("    fn revalidate("):executor.index("    fn publish(")
         ]
-        self.assertEqual(
-            policy.count("self.validate(&plan"),
-            2,
-            "Registry no longer performs live validation before and after prepare",
-        )
+        # Both validations must reach the live callback, with a fresh clock
+        # sample after preparation. PlanView is already borrowed by the caller.
+        validate = policy[policy.index("    fn validate<P: PlanView"):policy.index("    pub fn submit<")]
+        self.assertIn("executor.check(d, set, now)?;", validate)
+        submit = policy[policy.index("    fn submit_decoded_job_debited<"):]
+        self.assertEqual(submit.count("self.validate(plan,"), 2)
+        for step in (
+            "self.validate(plan, first.wall_ns, &mut registered, executor)?;",
+            "executor.prepare(plan, next_version)?;",
+            "let now = clock.read();",
+            "self.validate(plan, now.wall_ns, &mut registered, executor)?;",
+            "executor.revalidate(plan, now.wall_ns)?;",
+            "executor.publish(plan, next_version, commit_ns.wall_ns)?;",
+        ):
+            self.assertIn(step, submit, f"missing or out-of-order D07 step: {step}")
+            submit = submit.partition(step)[2]
         self.assertIn(
             "self.scope.legal(f, d.action, d.envelope.target, now)?;",
             check,

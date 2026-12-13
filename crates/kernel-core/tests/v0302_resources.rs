@@ -635,6 +635,72 @@ fn unknown_execution_and_stale_cpu_do_not_return_ordinary_credit() {
 }
 
 #[test]
+fn settlement_uses_the_measured_stop_even_with_a_zero_cpu_tail() {
+    // Same boundary sample, with either an empty tail, a real wall-clock
+    // overrun, or a shorter reservation that expired before the boundary.
+    for (reserved, stopped, late) in [(5, 100, false), (5, 101, true), (4, 100, true)] {
+        let (mut ordinary, _) = ledgers();
+        let turn = ordinary.reserve(None, CPU0, now(95), reserved).unwrap();
+        ordinary
+            .dispatch(turn, now(95), sample(CPU0, 0), |_, _| Ok(()))
+            .unwrap();
+        let receipt = ordinary
+            .settle(
+                turn,
+                CPU0,
+                interval(CPU0, 95, 100, reserved),
+                Some(counter_interval(sample(CPU0, reserved), 100, stopped, 0)),
+                |_| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(
+            (receipt.actual_ns, receipt.debt_ns, receipt.late),
+            (u128::from(reserved), 0, late)
+        );
+        assert_eq!(ordinary.admissions_closed(), late);
+        assert_eq!(
+            ordinary.roll_window(now(stopped - 1)),
+            Err(BudgetError::Clock)
+        );
+        assert_eq!(
+            ordinary.roll_window(now(stopped)),
+            if late { Err(BudgetError::Busy) } else { Ok(()) }
+        );
+    }
+}
+
+#[test]
+fn an_empty_tail_cannot_hide_subnanosecond_cpu_time() {
+    let (mut ordinary, _) = ledgers();
+    let turn = ordinary.reserve(None, CPU0, now(95), 5).unwrap();
+    ordinary
+        .dispatch(turn, now(95), sample(CPU0, 0), |_, _| Ok(()))
+        .unwrap();
+    let hz = NonZeroU64::new(2_000_000_000).unwrap();
+    let measured = |start, end, first, last| Interval {
+        start: now(start),
+        end: now(end),
+        execution: Some(
+            ExecutionTime::measure(sample(CPU0, first), sample(CPU0, last), hz).unwrap(),
+        ),
+    };
+    let before = measured(95, 100, 0, 10);
+    let invalid = measured(100, 100, 10, 11);
+    assert_eq!(
+        ordinary.settle(turn, CPU0, before, Some(invalid), |_| panic!()),
+        Err(BudgetError::Unknown)
+    );
+    assert_eq!(ordinary.account(None).unwrap().held_ns, 5);
+    assert!(ordinary.admissions_closed());
+    let valid = measured(100, 100, 10, 10);
+    let receipt = ordinary
+        .settle(turn, CPU0, before, Some(valid), |_| Ok(()))
+        .unwrap();
+    assert!(!receipt.late);
+    assert!(!ordinary.admissions_closed());
+}
+
+#[test]
 fn a_late_turn_requires_a_window_boundary_sample_and_preserves_debt() {
     let (mut ordinary, _) = ledgers();
     let turn = ordinary.reserve(None, CPU0, now(95), 10).unwrap();

@@ -724,12 +724,15 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
             return Err(error);
         }
         let charge = turn.reserved_ns.min(before.cpu_ns);
+        // The final sample can coincide with the window boundary. An empty
+        // tail leaves the stop time unchanged even when explicitly reported.
+        let measured_until = after.map_or(before.end_ns, |later| later.end_ns);
         let settlement = Settlement {
             actual_ns: u128::from(before.cpu_ns)
                 + after.map_or(0, |later| u128::from(later.cpu_ns)),
             debt_ns: u128::from(before.cpu_ns - charge)
                 + after.map_or(0, |later| u128::from(later.cpu_ns)),
-            late: after.is_some() || before.end_ns > turn.deadline().time.0,
+            late: measured_until > turn.deadline().time.0,
         };
         let lifetime = self
             .lifetime_ns
@@ -743,7 +746,6 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         self.lifetime_ns = lifetime;
         self.debt_ns = debt;
         self.late |= settlement.late;
-        let measured_until = after.map_or(before.end_ns, |later| later.end_ns);
         self.clock_high_water_ns = self.clock_high_water_ns.max(measured_until);
         Ok(settlement)
     }
