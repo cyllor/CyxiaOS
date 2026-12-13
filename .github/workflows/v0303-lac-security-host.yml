@@ -2,7 +2,7 @@ name: V0.30.3 opt-in LAC security host checks
 
 on:
   pull_request:
-    branches: ['work/v0303-unified-integration', 'validation/v0303-pr']
+    branches: ['work/v0303-unified-integration']
     paths:
       - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/v0303-lac-security-host.yml'

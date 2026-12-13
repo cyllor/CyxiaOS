@@ -64,8 +64,6 @@ on:
       - 'tests/host/*native*managed*root*'
       - 'tests/host/test_process_vm_owner.py'
       - 'tests/host/process_vm_*harness.rs.in'
-      - 'tools/v0303_verified_head.py'
-      - '.github/workflows/v0303-verified-head.yml'
       - '.github/workflows/native-owner-executors.yml'
   pull_request:
     paths:
@@ -129,8 +127,6 @@ on:
       - 'tests/host/*native*managed*root*'
       - 'tests/host/test_process_vm_owner.py'
       - 'tests/host/process_vm_*harness.rs.in'
-      - 'tools/v0303_verified_head.py'
-      - '.github/workflows/v0303-verified-head.yml'
       - '.github/workflows/native-owner-executors.yml'
   workflow_dispatch:
 
@@ -147,18 +143,7 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
-  integration-evidence:
-    if: github.event_name == 'pull_request' && github.base_ref == 'validation/v0303-pr'
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/v0303-verified-head.yml
-    with:
-      workflow: native-owner-executors.yml
-
   host-contracts:
-    needs: integration-evidence
-    if: ${{ !cancelled() && needs.integration-evidence.outputs.verified != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -252,8 +237,6 @@ jobs:
           retention-days: 14
 
   native-inputs:
-    needs: integration-evidence
-    if: ${{ !cancelled() && needs.integration-evidence.outputs.verified != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -339,7 +322,6 @@ jobs:
 
   native-executors:
     needs: native-inputs
-    if: ${{ !cancelled() && needs.native-inputs.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:

@@ -86,15 +86,6 @@ class Workflows(unittest.TestCase):
         self.assertIn("Cargo.lock", action)
         self.assertIn("RUSTUP_TOOLCHAIN", action)
 
-    def test_sync_push_is_not_a_second_validation_run(self):
-        prep = (WORKFLOWS / "v0303-preparation.yml").read_text()
-        self.assertIn("branches-ignore: ['validation/v0303-pr']", prep.partition("  pull_request:")[0])
-        for name in ("v0302-development", "v0303-realtime-trial", "v0303-lac-security-host",
-                     "chromium-runtime-sdk", "linux-process-native", "chromium-port-foundation"):
-            text = (WORKFLOWS / (name + ".yml")).read_text()
-            pushes = text.split("\n  push:\n", 1)[1].split("branches:", 1)[1].splitlines()[0]
-            self.assertNotIn("validation/", pushes)
-
     def test_chromium_cache_does_not_skip_validation(self):
         text = (WORKFLOWS / "chromium-runtime-sdk.yml").read_text()
         self.assertLess(text.index("actions/cache/restore@"), text.index("sdk.fetch(cache)"))

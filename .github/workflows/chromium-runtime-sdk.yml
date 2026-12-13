@@ -12,8 +12,6 @@ on:
       - 'tests/host/chromium_*harness.cc'
       - 'docs/implementation/v0303-chromium-*.md'
       - 'docs/implementation/v0303-v8-native-jit-wiring.md'
-      - 'tools/v0303_verified_head.py'
-      - '.github/workflows/v0303-verified-head.yml'
       - '.github/workflows/chromium-runtime-sdk.yml'
   push:
     branches: ['work/v0303-unified-integration']
@@ -27,8 +25,6 @@ on:
       - 'tests/host/chromium_*harness.cc'
       - 'docs/implementation/v0303-chromium-*.md'
       - 'docs/implementation/v0303-v8-native-jit-wiring.md'
-      - 'tools/v0303_verified_head.py'
-      - '.github/workflows/v0303-verified-head.yml'
       - '.github/workflows/chromium-runtime-sdk.yml'
   workflow_dispatch:
 
@@ -40,18 +36,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  integration-evidence:
-    if: github.event_name == 'pull_request' && github.base_ref == 'validation/v0303-pr'
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/v0303-verified-head.yml
-    with:
-      workflow: chromium-runtime-sdk.yml
-
   target-sdk:
-    needs: integration-evidence
-    if: ${{ !cancelled() && needs.integration-evidence.outputs.verified != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

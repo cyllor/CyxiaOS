@@ -1,7 +1,7 @@
 name: V0.30.3 R1.2 realtime trial (opt-in evidence)
 on:
   pull_request:
-    branches: ['work/v0303-unified-integration', 'validation/v0303-pr']
+    branches: ['work/v0303-unified-integration']
     paths:
       - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/v0303-realtime-trial.yml'
