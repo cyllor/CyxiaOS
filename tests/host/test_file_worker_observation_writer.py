@@ -70,8 +70,14 @@ mod file_owner {
                     business.index("        let Ok(permit) = GATES[slot].try_enter(token)")]
     exit_route = block(business, "if next == RunState::Exited {")
     retirement = block(business, "fn retire(")
-    fallback = retirement[retirement.index("    // Capture entry"):
-                          retirement.index('    #[cfg(feature = "v0303-group-arena-trial")]')]
+    # Keep the real observation guard and its complete body. The next cleanup
+    # branch has configuration-specific gates (arena and static fork), so it
+    # cannot delimit this independent FILE/worker observation slice.
+    fallback_start = retirement.index("    // Capture entry")
+    fallback_body = block(retirement[fallback_start:],
+                          "if file_worker_observation::observes(slot) {")
+    fallback_end = retirement.index(fallback_body, fallback_start) + len(fallback_body)
+    fallback = retirement[fallback_start:fallback_end]
     epochs = {}
     for name in ("AfterTakeEpoch", "LoopEpoch", "AfterPermitEpoch"):
         at = business.index("file_worker_observation::Origin::" + name)

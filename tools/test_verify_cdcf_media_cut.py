@@ -1,6 +1,8 @@
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, redirect_stderr
 import hashlib
 import json
+from io import StringIO
+import socket
 from pathlib import Path
 import tempfile
 import unittest
@@ -28,6 +30,52 @@ class MediaCutTests(unittest.TestCase):
                          [right[1], right[0], *right[2:]], right[:4] + [right[3], right[4]]]:
             with self.subTest(sequence=sequence), self.assertRaises(ValueError):
                 check_schedule(sequence, 650)
+
+
+class CutWaitEvidence(unittest.TestCase):
+    def exercise(self, *, selected=False, payload=b'STORAGE_REBIND mode=read-only\n', late=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = socket.socketpair()
+            with left, right:
+                path = Path(tmp) / 'serial.raw'
+                console = media.os_smoke.Console(left, Mock(), path)
+                backend = Mock()
+                backend.cut_event.wait.return_value = selected
+                backend.cut_event.is_set.return_value = late
+                right.sendall(payload)
+                log = StringIO()
+                with redirect_stderr(log):
+                    if selected:
+                        media.wait_for_cut(console, backend)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'selected NBD mutation never reached'):
+                            media.wait_for_cut(console, backend)
+                backend.cut_event.wait.assert_called_once_with(10)
+                backend.cut_event.is_set.assert_not_called()
+                if selected:
+                    self.assertEqual(path.read_bytes(), b'')
+                    self.assertEqual(log.getvalue(), '')
+                else:
+                    self.assertEqual(path.read_bytes(), payload)
+                    self.assertEqual(console.raw, payload)
+                    self.assertIn('host_monotonic_ns=', log.getvalue())
+                    self.assertIn(f'serial_bytes=0..{len(payload)}', log.getvalue())
+                    if b'STORAGE_ERROR' in payload:
+                        self.assertIn('UNKNOWN: ValueError: guest failure', log.getvalue())
+                    else:
+                        self.assertIn('observation=OBSERVED', log.getvalue())
+
+    def test_success_preserves_capture_path(self):
+        self.exercise(selected=True)
+
+    def test_failed_wait_captures_pending_serial(self):
+        self.exercise()
+
+    def test_failed_wait_preserves_guest_error_and_original_failure(self):
+        self.exercise(payload=b'STORAGE_ERROR\n')
+
+    def test_late_cut_does_not_become_success(self):
+        self.exercise(late=True)
 
 
 class FailedSeedEvidence(unittest.TestCase):

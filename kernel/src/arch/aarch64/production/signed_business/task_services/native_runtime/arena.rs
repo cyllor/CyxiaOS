@@ -976,11 +976,8 @@ impl Group {
         // Retain the stopped Context before checking the remaining dispatch.
         // An expired syscall turn must wake this same exit, never reenter EL0.
         self.runtime.contexts[key.slot()].exit_pending=true;
-        #[cfg(feature="v0303-native-ipc-trial")]
-        {
-            self.runtime.contexts[key.slot()].ipc_input=None;
-            self.runtime.contexts[key.slot()].poll=None;
-        }
+        // Accepted IPC/epoll operation references remain in this context
+        // until runtime_thread_exit runs in the actual paid cleanup turn.
         if expired(){return RunState::Blocked;}
         if self.runtime.processes[slot].record.phase()==Phase::Live{
             if !self.runtime_thread_exit(key.slot()){
@@ -994,6 +991,7 @@ impl Group {
             context.regs[0]=u64::from(terminal);
             self.runtime.processes[slot].record.close(process,i32::from(terminal)).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
             self.runtime.contexts[key.slot()].record.close(key).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+            self.publish_application_retirement(1);
             // Thread/FD closure follows the user's EL0 work in this dispatch.
             // VM retirement gets a fresh paid turn; Closing plus exit_pending
             // preserves the first terminal code and the existing wake path.
@@ -1087,7 +1085,12 @@ impl Group {
         ARENA_REPORT[13].fetch_or(self.runtime.processes[slot].record.exit_code as u64,Ordering::AcqRel);
         ARENA_REPORT[14].fetch_add(1,Ordering::AcqRel);
         observe_child_terminal(actor,self.runtime.processes[slot].record.exit_code,now_ns());
+        self.publish_application_retirement(1);
         if self.runtime.processes.iter().all(|p|matches!(p.record.phase(),Phase::Vacant|Phase::Zombie)){
+            // All original context/VM retirements are complete. Publish this
+            // diagnostic before the protected terminal sentinel can stop a
+            // capture reader; the observation does not grant completion.
+            self.publish_application_retirement(2);
             self.linux.finish_retirement(self.owner);
             let objects=unsafe{&*addr_of!(OBJECTS)};report(12,objects.snapshot().references as u64);
             report(13,self.runtime.contexts.iter().filter(|c|c.wait.is_some()).count() as u64);report(2,4);
@@ -1113,14 +1116,8 @@ impl Group {
             if let Some(wait)=self.runtime.contexts[index].wait{
                 let space=self.runtime_current_space();
                 let result=match wait{
-                    Wait::Futex{address,key,deadline,..}=>match self.runtime_futex_key(space,address,key.root!=0){
-                        Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>None,
-                        Ok(current) if current==key=>deadline.filter(|deadline|now_ns()>=*deadline).map(|_|-110),
-                        _=>Some(-14),
-                    },
-                    Wait::Pipe=>match self.runtime.contexts[index].pipe_operation.as_ref().map(|p|p.lease.ready(&self.runtime.pipes)){
-                        Some(Ok(true))=>Some(i64::MIN),Some(Ok(false))=>None,Some(Err(error))=>Some(-(error as i32 as i64)),None=>Some(-9),
-                    },
+                    Wait::Futex{address,key,deadline,..}=>self.runtime_futex_wait_result(space,address,key,deadline),
+                    Wait::Pipe=>self.runtime_pipe_wait_result(index),
                     Wait::ArenaChild{status,parent,target}=>match self.runtime_wait_status(parent,target,status){
                         Ok(value)=>value,Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>None,
                         Err(RuntimeError::Rejected(error))=>Some(error),
@@ -1130,9 +1127,9 @@ impl Group {
                     Wait::Poll=>None,
                 };
                 if let Some(result)=result{
-                    if matches!(wait,Wait::ArenaChild{..}){wait_diagnostic::wake_result(result);}
-                    if matches!(wait,Wait::Pipe)&&result!=i64::MIN{self.runtime_cancel_wait(index,result);}
-                    else{self.runtime.contexts[index].wait=None;self.runtime.contexts[index].wake_result=Some(result);}
+                    let resolved=if matches!(wait,Wait::Pipe)&&result!=i64::MIN{self.runtime_cancel_wait(index,result)}
+                        else{self.runtime_publish_wait(index,result)};
+                    if resolved&&matches!(wait,Wait::ArenaChild{..}){wait_diagnostic::wake_result(result);}
                 }
             }
             let row=&self.runtime.contexts[index];

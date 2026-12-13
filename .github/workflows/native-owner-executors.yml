@@ -20,6 +20,7 @@ on:
       - 'tools/native_owner_*.py'
       - 'tools/native_owner_qemu_deps.sh'
       - '.github/actions/cargo-cache/action.yml'
+      - '.github/actions/native-fixture-tools/action.yml'
       - 'tools/chromium_sdk.py'
       - 'tools/chromium_cxx.py'
       - 'tools/chromium_debian_runtime.py'
@@ -44,7 +45,18 @@ on:
       - 'tools/fixtures/v0303-native-*.cc'
       - 'tools/fixtures/v0303-native-*.c'
       - 'tests/host/*native*owner*'
+      - 'tests/host/test_native_wait_resolution.py'
+      - 'tests/host/test_native_wait_signal_mask.py'
+      - 'tests/host/test_native_epoll_close.py'
+      - 'tests/host/native_epoll_close_harness.rs.in'
+      - 'tests/host/test_native_wait_sigreturn.py'
+      - 'tests/host/native_wait_sigreturn_harness.rs.in'
+      - 'tests/host/test_native_boot_poll_gate.py'
+      - 'tests/host/test_native_thread_signal_fixture.py'
+      - 'tests/host/native_epoll_phase10.py'
       - 'tests/host/test_native_fork_error_observation.py'
+      - 'tests/host/*native*fork*'
+      - 'tests/host/test_stopped_worker_registers.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_parallel_fault_linux_custody.py'
@@ -83,6 +95,7 @@ on:
       - 'tools/native_owner_*.py'
       - 'tools/native_owner_qemu_deps.sh'
       - '.github/actions/cargo-cache/action.yml'
+      - '.github/actions/native-fixture-tools/action.yml'
       - 'tools/chromium_sdk.py'
       - 'tools/chromium_cxx.py'
       - 'tools/chromium_debian_runtime.py'
@@ -107,7 +120,18 @@ on:
       - 'tools/fixtures/v0303-native-*.cc'
       - 'tools/fixtures/v0303-native-*.c'
       - 'tests/host/*native*owner*'
+      - 'tests/host/test_native_wait_resolution.py'
+      - 'tests/host/test_native_wait_signal_mask.py'
+      - 'tests/host/test_native_epoll_close.py'
+      - 'tests/host/native_epoll_close_harness.rs.in'
+      - 'tests/host/test_native_wait_sigreturn.py'
+      - 'tests/host/native_wait_sigreturn_harness.rs.in'
+      - 'tests/host/test_native_boot_poll_gate.py'
+      - 'tests/host/test_native_thread_signal_fixture.py'
+      - 'tests/host/native_epoll_phase10.py'
       - 'tests/host/test_native_fork_error_observation.py'
+      - 'tests/host/*native*fork*'
+      - 'tests/host/test_stopped_worker_registers.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_parallel_fault_linux_custody.py'
@@ -152,6 +176,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/cargo-cache
+      - uses: ./.github/actions/native-fixture-tools
+        with:
+          evidence-directory: artifacts/native-owner-host/fixture-tools
       - name: Pin the actual source and Rust compiler
         id: toolchain
         env:
@@ -179,8 +206,19 @@ jobs:
             2>&1 | tee artifacts/native-owner-host/posix.log
           cargo test --locked --offline -p cyxia-posix --features native-owner-trial,native-owner-metadata-v1 \
             2>&1 | tee artifacts/native-owner-host/native-posix-metadata.log
+          cargo test --locked --offline -p cyxia-posix \
+            --features native-ipc-trial,native-owner-metadata-v1 --test native_epoll_abi \
+            2>&1 | tee artifacts/native-owner-host/native-epoll.log
           cargo test --locked --offline -p cyxia-prototype --test native_owner_admission_budget \
+            --test application_resource_observation \
             2>&1 | tee artifacts/native-owner-host/admission-budget.log
+          for file_profile in native-runtime-files-v1 native-runtime-files-v2; do
+            cargo test --locked --offline -p cyxia-posix \
+              --features "native-ipc-trial,native-owner-metadata-v1,$file_profile" \
+              --test native_runtime_file --test native_epoll_abi --test native_ipc_abi \
+              --test native_stream --test native_process \
+              2>&1 | tee "artifacts/native-owner-host/$file_profile.log"
+          done
       - name: Execute actual native methods and strong provider rejection controls
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: |
@@ -206,6 +244,16 @@ jobs:
               tests.host.test_native_owner_admission tests.host.test_native_owner_admission_state \
               tests.host.test_native_owner_launch_custody tests.host.test_native_owner_fork_staging \
               tests.host.test_native_owner_fork_budget tests.host.test_native_owner_wait_custody \
+              tests.host.test_native_owner_ipc_copy tests.host.test_native_owner_epoll_fixture \
+              tests.host.test_native_wait_resolution \
+              tests.host.test_native_wait_signal_mask tests.host.test_application_observation \
+              tests.host.test_native_epoll_close \
+              tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
+              tests.host.test_native_thread_signal_fixture \
+              tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \
+              tests.host.test_native_fork_observation \
+              tests.host.test_native_fork_drain tests.host.test_stopped_worker_registers \
+              tests.host.test_native_dynamic_file_owner \
               tests.host.test_native_fork_error_observation tests.host.test_sparse_vm_cost tests.host.test_native_vm_fault_cost \
               tests.host.test_signed_startup_wait tests.host.test_scratch_block_metered \
               tests.host.test_scratch_block_observation \
@@ -325,7 +373,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-arena, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic]
+        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-arena, runtime-epoll, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic]
     env:
       EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: ubuntu-24.04

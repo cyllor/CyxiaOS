@@ -1,0 +1,927 @@
+{
+  "schema_version": 1,
+  "kind": "R1_BOUNDED_GAP_IMPLEMENTATION_FIXED_EVIDENCE",
+  "date": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "overall_status": "IMPLEMENTED_HOST_VERIFIED_TARGET_STARTUP_GATE_FAILED",
+  "whole_r1_complete": false,
+  "whole_work_package_complete": false,
+  "baseline_commit": "e4606cf9758e390bee75c2a78a3f30e01fba813f",
+  "implementation_source": {
+    "actual_local_code_commit": "4058232eac5fa1ec9660ffa50003a39c6cf2fde1",
+    "actual_local_code_tree": "6df52fb21516a647dc60c41217c2bd986b28e86b",
+    "remote_equivalent_code_commit": "984b1da9174cff13395faca9e288fb6336a148a8",
+    "remote_equivalent_code_tree": "6df52fb21516a647dc60c41217c2bd986b28e86b",
+    "complete_code_tree_match": true,
+    "prior_execution_commit": "31cfb9aeff675dcb30400105551a9ad4def25192",
+    "source_bundle": "validated-source.bundle",
+    "equivalence_record": "publication-equivalence.json",
+    "immutable_design": {
+      "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.md",
+      "sha256": "0cdf8d00dba4a591f91b5cd0ee9a4934e8a724948fe0de6f3bb52c69c8d35b45"
+    },
+    "identity_policy": "Actual runtime receipts retain their local execution commits. Equivalent GitHub commit IDs are not relabeled as executed sources.",
+    "delivery_and_ci_policy": "Adding this evidence changes the delivery tree. The local delivery / final GitHub tree equality and live CI head are recorded in PR #350, outside this self-referential commit."
+  },
+  "host_validation": {
+    "full_workspace_history": {
+      "result_groups": 269,
+      "passed": 3505,
+      "failed": 0,
+      "ignored": 1,
+      "not_all_counted_as_distinct_R1_cases": true,
+      "log": "workspace-host-retry.log",
+      "command_exit": 0,
+      "initial_attempt": "workspace-host.log: ENOSPC compiler failure, preserved",
+      "source_note": "Production source remained identical through 31cfb9ae; only dynamic fixture allocation/oracle fixes committed during this host command.",
+      "scope": "HISTORICAL_FULL_WORKSPACE_HOST_RESULT",
+      "production_source_equivalent_through": "31cfb9aeff675dcb30400105551a9ad4def25192",
+      "not_a_full_tree_rerun_on_final_code": true,
+      "source_attribution": "Production source frozen through 31cf; fixture FD allocation/oracle commits occurred during the host command. No final 405 full-workspace rerun claimed."
+    },
+    "final_full_workspace_locally": "NOT_RERUN",
+    "followup_source_boundary": "4058232eac5fa1ec9660ffa50003a39c6cf2fde1",
+    "final_targeted": [
+      {
+        "name": "SDK-only and browser mapping storage",
+        "status": "PASS",
+        "python_wrappers": 5,
+        "scope": "SDK dynamic runtime gate and lossless full-width keys; paired production Rust behavior harnesses retained in host archive",
+        "evidence": "validation/application-view/sdk-runtime-storage/validation-summary.json"
+      },
+      {
+        "name": "Metered block begin and driver regression",
+        "status": "PASS",
+        "unit_tests": 196,
+        "pci_integration_tests": 8,
+        "rng_integration_tests": 3,
+        "new_begin_tests_within_unit_total": 10,
+        "python_wrappers": 20,
+        "behavior_red": "Original begin ignored callbacks: 5 actual behavior failures before fix; separate observer/decoder RED retained",
+        "evidence": "validation/dynamic-file/METERED-BEGIN.md"
+      },
+      {
+        "name": "CDCF, source bindings, fixtures and CI contracts",
+        "status": "PASS",
+        "python_tests": 276,
+        "includes_cdcf": 13,
+        "evidence": "validation/followup-bindings-fixtures.log"
+      },
+      {
+        "name": "Format and whitespace",
+        "status": "PASS",
+        "evidence": "validation/format-followup.log"
+      }
+    ],
+    "initial_slices": [
+      {
+        "name": "Original FILE/OFD and actor read custody",
+        "status": "PASS_WITH_RETAINED_RED_HISTORY",
+        "evidence": "validation/dynamic-file/IMPLEMENTATION.md"
+      },
+      {
+        "name": "Temporary signal-mask terminal ownership",
+        "status": "PASS",
+        "rust_behavior_tests": 10,
+        "python_wrappers": 13,
+        "evidence": "validation/wait-adapter/evidence.json"
+      },
+      {
+        "name": "Read-only application observations",
+        "status": "PASS",
+        "evidence": "validation/application-view/validation-summary.json"
+      },
+      {
+        "name": "Lossless mapping storage and regression harnesses",
+        "status": "PASS",
+        "evidence": "validation/dynamic-file/mapping-storage-review.md"
+      }
+    ],
+    "counting_policy": "Host wrapper counts, Rust tests, historical workspace tests and targeted slices overlap; never sum them into an R1 completion percentage or a new workspace total.",
+    "retained_failures": [
+      "Initial workspace ENOSPC compiler failure",
+      "Original behavior RED logs",
+      "Two original stack-copy harness compilation failures, followed by separately recorded corrections and actual reruns",
+      "Early metadata admission build failures and all six runtime FAIL captures"
+    ]
+  },
+  "initial_attempts": [
+    {
+      "case": "dynamic-sdk",
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_commit": "31cfb9aeff675dcb30400105551a9ad4def25192",
+      "source_tree": "996fc6cf5a8f4239e2ae3bc9f68a9b2f5e0b858e",
+      "source_manifest_sha256": "660fe99bc485f715b7a8a8a699d9d213d698f4b81e8a64524043b385cda8d5b5",
+      "source_inputs_file_sha256": "660fe99bc485f715b7a8a8a699d9d213d698f4b81e8a64524043b385cda8d5b5",
+      "source_integrity_recheck": {
+        "status": "PASS",
+        "matched_source_files": 3493,
+        "method": "SHA-256 of each captured source file against git archive of actual execution commit",
+        "not_a_runtime_rerun": true
+      },
+      "status": "FAIL",
+      "proof_class": "RUNTIME_QEMU",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "native_ready": false,
+      "terminal_phase": "before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "linux_report_state": 0,
+      "application_worker_oracle": "NOT_RUN",
+      "browser_execution": "NOT_RUN",
+      "kernel_sha256": "a820dacaafe951ec94ba0e2eec85b47ed40e7adced6d79142dbbb5e79f814bfe",
+      "summary_sha256": "7dd11c79c9f9754349bb483320ef0c375d4ad90119a906295b3e70e27cbbd077",
+      "run_sha256": "e5ee333f6ff5d5a19f2c608ecc28d14587a71696e8a5e0ffe54f26ec8b680dff",
+      "guest_timeout_seconds": 120.0,
+      "qemu_binary_sha256": "89362d36593e8bc4034f13daf548f99086c03a4fe1767a5fad2bb6d6ef9994eb",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-vm-trial",
+        "v0303-dynamic-runtime-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "build_commands": [
+        {
+          "label": "verify-sdk",
+          "returncode": 0
+        },
+        {
+          "label": "verify-runtime",
+          "returncode": 0
+        },
+        {
+          "label": "cross-link-probe",
+          "returncode": 0
+        },
+        {
+          "label": "prepare",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "returncode": 1
+        }
+      ],
+      "metadata_layout": {
+        "bytes": 550301,
+        "limit_bytes": 524288,
+        "headroom_bytes": -26013,
+        "fits": false,
+        "runtime_check_executed": false,
+        "not_first_failure_cause": true
+      },
+      "first_failure_diagnostic": {
+        "authoritative_acceptance": false,
+        "trace_sealed": false,
+        "scope": "Coordination",
+        "limit_ns": 2000000,
+        "reconstructed_endpoint_check": {
+          "row_zero_based": 531,
+          "start_wall_ns": 6322324720,
+          "end_wall_ns": 6406122672,
+          "start_cpu": 279340224,
+          "end_cpu": 280364451,
+          "cpu_ns": 1024227,
+          "scope": 0,
+          "reserved_ns": 0,
+          "deadline_ns": 0,
+          "start_window": 63,
+          "ending_window": 64,
+          "prior_window_spent": [
+            0,
+            0,
+            0,
+            1112613,
+            7960620,
+            0
+          ],
+          "early_coordination_upper_ns": 2136840,
+          "late_coordination_upper_ns": 1024227,
+          "reason": "COORDINATION_UPPER"
+        }
+      },
+      "raw_evidence_archive": "sdk-native-final.tar.xz",
+      "raw_summary_member": "validation/sdk-native-final/summary.json",
+      "raw_run_member": "validation/sdk-native-final/guest/run.json",
+      "raw_source_inputs_member": "validation/sdk-native-final/source-inputs.json"
+    },
+    {
+      "case": "dynamic-epoll",
+      "feature": "v0303-dynamic-channel-trial",
+      "source_commit": "31cfb9aeff675dcb30400105551a9ad4def25192",
+      "source_tree": "996fc6cf5a8f4239e2ae3bc9f68a9b2f5e0b858e",
+      "source_manifest_sha256": "660fe99bc485f715b7a8a8a699d9d213d698f4b81e8a64524043b385cda8d5b5",
+      "source_inputs_file_sha256": "660fe99bc485f715b7a8a8a699d9d213d698f4b81e8a64524043b385cda8d5b5",
+      "source_integrity_recheck": {
+        "status": "PASS",
+        "matched_source_files": 3493,
+        "method": "SHA-256 of each captured source file against git archive of actual execution commit",
+        "not_a_runtime_rerun": true
+      },
+      "status": "FAIL",
+      "proof_class": "RUNTIME_QEMU",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "native_ready": false,
+      "terminal_phase": "before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "linux_report_state": 0,
+      "application_worker_oracle": "NOT_RUN",
+      "browser_execution": "NOT_RUN",
+      "kernel_sha256": "b1156cad1ec0962b3344186c92e980efd49442c22de118104cdb97271c8e0c4d",
+      "summary_sha256": "1e11be52f65d542868bd2cab938af86bf48fabafdf8ad237c5b391297f433f51",
+      "run_sha256": "6bbd191d4f1dafb25be524a4366617bfe0a5f6f0807fd753a8d8b6cbc196bf65",
+      "guest_timeout_seconds": 120,
+      "qemu_binary_sha256": "89362d36593e8bc4034f13daf548f99086c03a4fe1767a5fad2bb6d6ef9994eb",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-runtime-trial",
+        "v0303-browser-vm-trial",
+        "v0303-dynamic-channel-trial",
+        "v0303-dynamic-runtime-trial",
+        "v0303-dynamic-thread-trial",
+        "v0303-jit-tombstone-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "build_commands": [
+        {
+          "label": "verify-sdk",
+          "returncode": 0
+        },
+        {
+          "label": "verify-runtime",
+          "returncode": 0
+        },
+        {
+          "label": "prepare",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "returncode": 1
+        }
+      ],
+      "metadata_layout": {
+        "bytes": 514733,
+        "limit_bytes": 524288,
+        "headroom_bytes": 9555,
+        "fits": true,
+        "runtime_check_executed": false,
+        "not_first_failure_cause": true
+      },
+      "first_failure_diagnostic": {
+        "authoritative_acceptance": false,
+        "trace_sealed": false,
+        "scope": "Coordination",
+        "limit_ns": 2000000,
+        "reconstructed_endpoint_check": {
+          "row_zero_based": 33,
+          "start_wall_ns": 641587680,
+          "end_wall_ns": 711556256,
+          "start_cpu": 34621998,
+          "end_cpu": 35852708,
+          "cpu_ns": 1230710,
+          "scope": 0,
+          "reserved_ns": 0,
+          "deadline_ns": 0,
+          "start_window": 6,
+          "ending_window": 7,
+          "prior_window_spent": [
+            0,
+            0,
+            0,
+            1161257,
+            4457742,
+            0
+          ],
+          "early_coordination_upper_ns": 2391967,
+          "late_coordination_upper_ns": 1230710,
+          "reason": "COORDINATION_UPPER"
+        }
+      },
+      "raw_evidence_archive": "dynamic-epoll-final.tar.xz",
+      "raw_summary_member": "validation/dynamic-epoll-final/summary.json",
+      "raw_run_member": "validation/dynamic-epoll-final/guest/run.json",
+      "raw_source_inputs_member": "validation/dynamic-epoll-final/source-inputs.json"
+    },
+    {
+      "case": "runtime-epoll",
+      "feature": "v0303-native-ipc-trial",
+      "source_commit": "31cfb9aeff675dcb30400105551a9ad4def25192",
+      "source_tree": "996fc6cf5a8f4239e2ae3bc9f68a9b2f5e0b858e",
+      "source_manifest_sha256": "4cc6cdc660a0ce7ec36528bcd534ef52280137db576eba8196a7dc8119e2999d",
+      "source_inputs_file_sha256": "4cc6cdc660a0ce7ec36528bcd534ef52280137db576eba8196a7dc8119e2999d",
+      "source_integrity_recheck": {
+        "status": "PASS",
+        "matched_source_files": 3493,
+        "method": "SHA-256 of each captured source file against git archive of actual execution commit",
+        "not_a_runtime_rerun": true
+      },
+      "status": "FAIL",
+      "proof_class": "RUNTIME_QEMU",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "native_ready": false,
+      "terminal_phase": "before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "linux_report_state": 0,
+      "application_worker_oracle": "NOT_RUN",
+      "browser_execution": "NOT_RUN",
+      "kernel_sha256": "326b01c99aac1e0a56ee540f0357384d1b7e4375971f010e95f5010c069f808b",
+      "summary_sha256": "907279b50db65cd91a11db18bcfb30db8852ffe5d73b311319afe0d531541fb9",
+      "run_sha256": "c95060cc1bb145f82c12fc07280ed24967ac6f5a6fe4aa80efc6586b482aaf3e",
+      "guest_timeout_seconds": 60,
+      "qemu_binary_sha256": "89362d36593e8bc4034f13daf548f99086c03a4fe1767a5fad2bb6d6ef9994eb",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-vm-trial",
+        "v0303-group-arena-trial",
+        "v0303-group-parallel-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-fork-vm-trial",
+        "v0303-native-ipc-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "build_commands": [
+        {
+          "label": "prepare",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "returncode": 1
+        }
+      ],
+      "metadata_layout": {
+        "bytes": 513699,
+        "limit_bytes": 524288,
+        "headroom_bytes": 10589,
+        "fits": true,
+        "runtime_check_executed": false,
+        "not_first_failure_cause": true
+      },
+      "first_failure_diagnostic": {
+        "authoritative_acceptance": false,
+        "trace_sealed": false,
+        "scope": "Recovery",
+        "limit_ns": 8000000,
+        "reconstructed_endpoint_check": {
+          "row_zero_based": 320,
+          "start_wall_ns": 6401977216,
+          "end_wall_ns": 6414602288,
+          "start_cpu": 281050784,
+          "end_cpu": 289572862,
+          "cpu_ns": 8522078,
+          "scope": 5,
+          "reserved_ns": 8000000,
+          "deadline_ns": 6451977216,
+          "start_window": 64,
+          "ending_window": 64,
+          "prior_window_spent": [
+            0,
+            0,
+            0,
+            206415,
+            0,
+            0
+          ],
+          "reason": "TURN_BUDGET"
+        }
+      },
+      "raw_evidence_archive": "runtime-epoll-final.tar.xz",
+      "raw_summary_member": "validation/runtime-epoll-final/summary.json",
+      "raw_run_member": "validation/runtime-epoll-final/guest/run.json",
+      "raw_source_inputs_member": "validation/runtime-epoll-final/source-inputs.json"
+    }
+  ],
+  "final_attempts": [
+    {
+      "case": "dynamic-sdk",
+      "feature": "v0303-dynamic-runtime-trial",
+      "source_commit": "4058232eac5fa1ec9660ffa50003a39c6cf2fde1",
+      "source_tree": "6df52fb21516a647dc60c41217c2bd986b28e86b",
+      "source_manifest_sha256": "8b1100b3154ae4ce2e5b49dbf193893ec5f17463269719a603f33c10cd72675d",
+      "source_inputs_file_sha256": "8b1100b3154ae4ce2e5b49dbf193893ec5f17463269719a603f33c10cd72675d",
+      "source_integrity_recheck": {
+        "status": "PASS",
+        "matched_source_files": 3493,
+        "method": "SHA-256 of each captured source file against git archive of actual execution commit",
+        "not_a_runtime_rerun": true
+      },
+      "status": "FAIL",
+      "proof_class": "RUNTIME_QEMU",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "native_ready": false,
+      "terminal_phase": "before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "linux_report_state": 0,
+      "application_worker_oracle": "NOT_RUN",
+      "browser_execution": "NOT_RUN",
+      "kernel_sha256": "b9366169b202d587de50c66dd26974bd7a5b7d3bea9cbf03ac4e35b9cf3934a0",
+      "summary_sha256": "f4cda2196ca862eca7b24944cb1e2200badc36a7646308884e6e3023aaf5a7a7",
+      "run_sha256": "7681b464b5909890328e16ef046f548a9006b38dc94480ef4bd387d9bce3aa6f",
+      "guest_timeout_seconds": 120.0,
+      "qemu_binary_sha256": "89362d36593e8bc4034f13daf548f99086c03a4fe1767a5fad2bb6d6ef9994eb",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-vm-trial",
+        "v0303-dynamic-runtime-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "build_commands": [
+        {
+          "label": "verify-sdk",
+          "returncode": 0
+        },
+        {
+          "label": "verify-runtime",
+          "returncode": 0
+        },
+        {
+          "label": "cross-link-probe",
+          "returncode": 0
+        },
+        {
+          "label": "prepare",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "returncode": 1
+        }
+      ],
+      "metadata_layout": {
+        "bytes": 484765,
+        "limit_bytes": 524288,
+        "headroom_bytes": 39523,
+        "fits": true,
+        "runtime_check_executed": false,
+        "not_first_failure_cause": true
+      },
+      "first_failure_diagnostic": {
+        "authoritative_acceptance": false,
+        "trace_sealed": false,
+        "scope": "Coordination",
+        "limit_ns": 2000000,
+        "reconstructed_endpoint_check": {
+          "row_zero_based": 234,
+          "start_wall_ns": 2911500688,
+          "end_wall_ns": 3002493040,
+          "end_wall_before_ns": 3002491360,
+          "start_cpu_ns": 114413665,
+          "end_cpu_ns": 116687032,
+          "cpu_ns": 2273367,
+          "scope": 0,
+          "reserved_ns": 0,
+          "deadline_ns": 0,
+          "start_window": 29,
+          "ending_window": 30,
+          "prior_window_spent": [
+            0,
+            0,
+            0,
+            152545,
+            5096819,
+            0
+          ],
+          "early_coordination_upper_ns": 2425912,
+          "late_coordination_upper_ns": 2273367,
+          "early_total_upper_ns": 7522731,
+          "late_total_upper_ns": 2273367,
+          "kernel_coordination_limit_ns": 2000000,
+          "early_overrun": true,
+          "late_overrun": true,
+          "reason": "COORDINATION_ENDPOINT_UPPER"
+        }
+      },
+      "raw_evidence_archive": "sdk-native-metered-final.tar.xz",
+      "raw_summary_member": "validation/sdk-native-metered-final/summary.json",
+      "raw_run_member": "validation/sdk-native-metered-final/guest/run.json",
+      "raw_source_inputs_member": "validation/sdk-native-metered-final/source-inputs.json"
+    },
+    {
+      "case": "dynamic-epoll",
+      "feature": "v0303-dynamic-channel-trial",
+      "source_commit": "4058232eac5fa1ec9660ffa50003a39c6cf2fde1",
+      "source_tree": "6df52fb21516a647dc60c41217c2bd986b28e86b",
+      "source_manifest_sha256": "8b1100b3154ae4ce2e5b49dbf193893ec5f17463269719a603f33c10cd72675d",
+      "source_inputs_file_sha256": "8b1100b3154ae4ce2e5b49dbf193893ec5f17463269719a603f33c10cd72675d",
+      "source_integrity_recheck": {
+        "status": "PASS",
+        "matched_source_files": 3493,
+        "method": "SHA-256 of each captured source file against git archive of actual execution commit",
+        "not_a_runtime_rerun": true
+      },
+      "status": "FAIL",
+      "proof_class": "RUNTIME_QEMU",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "native_ready": false,
+      "terminal_phase": "before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "linux_report_state": 0,
+      "application_worker_oracle": "NOT_RUN",
+      "browser_execution": "NOT_RUN",
+      "kernel_sha256": "baffeb1c983c8f8614d5ddb47620a81e0b96591d25ffbd5e22da3ca4318adc92",
+      "summary_sha256": "4bd619253c4921603490d6a5af65fa63ad1a1070f6f1d5d251f9cffd1f8f2b4e",
+      "run_sha256": "fd888b2910119b7ac2a7a1d7430f7dc77d28221327d42e69f98481828f4beb03",
+      "guest_timeout_seconds": 120,
+      "qemu_binary_sha256": "89362d36593e8bc4034f13daf548f99086c03a4fe1767a5fad2bb6d6ef9994eb",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-runtime-trial",
+        "v0303-browser-vm-trial",
+        "v0303-dynamic-channel-trial",
+        "v0303-dynamic-runtime-trial",
+        "v0303-dynamic-thread-trial",
+        "v0303-jit-tombstone-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "build_commands": [
+        {
+          "label": "verify-sdk",
+          "returncode": 0
+        },
+        {
+          "label": "verify-runtime",
+          "returncode": 0
+        },
+        {
+          "label": "prepare",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "returncode": 1
+        }
+      ],
+      "metadata_layout": {
+        "bytes": 514733,
+        "limit_bytes": 524288,
+        "headroom_bytes": 9555,
+        "fits": true,
+        "runtime_check_executed": false,
+        "not_first_failure_cause": true
+      },
+      "first_failure_diagnostic": {
+        "authoritative_acceptance": false,
+        "trace_sealed": false,
+        "scope": "Coordination",
+        "limit_ns": 2000000,
+        "reconstructed_endpoint_check": {
+          "row_zero_based": 340,
+          "start_wall_ns": 5418494560,
+          "end_wall_ns": 5500606096,
+          "end_wall_before_ns": 5500604336,
+          "start_cpu_ns": 236055274,
+          "end_cpu_ns": 237065479,
+          "cpu_ns": 1010205,
+          "scope": 0,
+          "reserved_ns": 0,
+          "deadline_ns": 0,
+          "start_window": 54,
+          "ending_window": 55,
+          "prior_window_spent": [
+            0,
+            0,
+            0,
+            1030911,
+            5289817,
+            0
+          ],
+          "early_coordination_upper_ns": 2041116,
+          "late_coordination_upper_ns": 1010205,
+          "early_total_upper_ns": 7330933,
+          "late_total_upper_ns": 1010205,
+          "kernel_coordination_limit_ns": 2000000,
+          "early_overrun": true,
+          "late_overrun": false,
+          "reason": "COORDINATION_ENDPOINT_UPPER"
+        }
+      },
+      "raw_evidence_archive": "dynamic-epoll-metered-final.tar.xz",
+      "raw_summary_member": "validation/dynamic-epoll-metered-final/summary.json",
+      "raw_run_member": "validation/dynamic-epoll-metered-final/guest/run.json",
+      "raw_source_inputs_member": "validation/dynamic-epoll-metered-final/source-inputs.json"
+    },
+    {
+      "case": "runtime-epoll",
+      "feature": "v0303-native-ipc-trial",
+      "source_commit": "4058232eac5fa1ec9660ffa50003a39c6cf2fde1",
+      "source_tree": "6df52fb21516a647dc60c41217c2bd986b28e86b",
+      "source_manifest_sha256": "c139490d658083720c1ad197b409c68b61b75b9081078aabac01233058f9b492",
+      "source_inputs_file_sha256": "c139490d658083720c1ad197b409c68b61b75b9081078aabac01233058f9b492",
+      "source_integrity_recheck": {
+        "status": "PASS",
+        "matched_source_files": 3493,
+        "method": "SHA-256 of each captured source file against git archive of actual execution commit",
+        "not_a_runtime_rerun": true
+      },
+      "status": "FAIL",
+      "proof_class": "RUNTIME_QEMU",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "native_ready": false,
+      "terminal_phase": "before_linux_retirement",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "linux_report_state": 0,
+      "application_worker_oracle": "NOT_RUN",
+      "browser_execution": "NOT_RUN",
+      "kernel_sha256": "b7ee60b851e2bc5e5d88146d6d6cf5678251c3da0ae2ee1017f665d5dc239fbc",
+      "summary_sha256": "11f9c78195131222fdc6b542f2fc16d8579f6343a897e49af98532ae6cda084d",
+      "run_sha256": "ff32862931db0183475252d03f084d7aa1c85cd0ae814cd487340328742a0bac",
+      "guest_timeout_seconds": 60,
+      "qemu_binary_sha256": "89362d36593e8bc4034f13daf548f99086c03a4fe1767a5fad2bb6d6ef9994eb",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-vm-trial",
+        "v0303-group-arena-trial",
+        "v0303-group-parallel-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-fork-vm-trial",
+        "v0303-native-ipc-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "build_commands": [
+        {
+          "label": "prepare",
+          "returncode": 0
+        },
+        {
+          "label": "unsigned-build",
+          "returncode": 0
+        },
+        {
+          "label": "sign-lifecycle",
+          "returncode": 0
+        },
+        {
+          "label": "signed-build",
+          "returncode": 0
+        },
+        {
+          "label": "guest",
+          "returncode": 1
+        }
+      ],
+      "metadata_layout": {
+        "bytes": 513699,
+        "limit_bytes": 524288,
+        "headroom_bytes": 10589,
+        "fits": true,
+        "runtime_check_executed": false,
+        "not_first_failure_cause": true
+      },
+      "first_failure_diagnostic": {
+        "authoritative_acceptance": false,
+        "trace_sealed": false,
+        "scope": "Coordination",
+        "limit_ns": 2000000,
+        "reconstructed_endpoint_check": {
+          "row_zero_based": 28,
+          "start_wall_ns": 519275152,
+          "end_wall_ns": 611439584,
+          "end_wall_before_ns": 611437568,
+          "start_cpu_ns": 25309228,
+          "end_cpu_ns": 28840186,
+          "cpu_ns": 3530958,
+          "scope": 0,
+          "reserved_ns": 0,
+          "deadline_ns": 0,
+          "start_window": 5,
+          "ending_window": 6,
+          "prior_window_spent": [
+            0,
+            0,
+            0,
+            193053,
+            1310994,
+            0
+          ],
+          "early_coordination_upper_ns": 3724011,
+          "late_coordination_upper_ns": 3530958,
+          "early_total_upper_ns": 5035005,
+          "late_total_upper_ns": 3530958,
+          "kernel_coordination_limit_ns": 2000000,
+          "early_overrun": true,
+          "late_overrun": true,
+          "reason": "COORDINATION_ENDPOINT_UPPER"
+        }
+      },
+      "raw_evidence_archive": "runtime-epoll-metered-final.tar.xz",
+      "raw_summary_member": "validation/runtime-epoll-metered-final/summary.json",
+      "raw_run_member": "validation/runtime-epoll-metered-final/guest/run.json",
+      "raw_source_inputs_member": "validation/runtime-epoll-metered-final/source-inputs.json"
+    }
+  ],
+  "target_summary": {
+    "actual_qemu_attempts": 6,
+    "passed": 0,
+    "failed": 6,
+    "distinct_code_snapshots": 2,
+    "same_source_performance_retry": false,
+    "all_signed_builds_completed": true,
+    "latest_three_metadata_fit": true,
+    "latest_three_first_failure_scope": "Coordination",
+    "linux_application_workload_executed": false,
+    "dynamic_epoll_added_checkpoint_observed": {
+      "directory": "dynamic-epoll-metered-final",
+      "operation": "READ",
+      "first_sector": 3520,
+      "part_ordinal": 2,
+      "phase": "begin_before",
+      "driver_stage": 37,
+      "checkpoint_ordinal": 15,
+      "meaning": "Capacity snapshot completed; third request rejected before private preparation. UART retains earlier READ 3520/3524, generation 296, without proof of completion or reset.",
+      "business_file_epoll_oracle": "NOT_RUN"
+    },
+    "diagnostic_limits": "Stopped dense trace prefixes are unsealed, not formal budget acceptance. Callback endpoints include Recovery settlement and supply waits. No unique device/host/PMU root cause is claimed."
+  },
+  "unchanged_constraints": {
+    "kernel_metadata_limit_bytes": 524288,
+    "coordination_limit_ns": 2000000,
+    "recovery_turn_limit_ns": 8000000,
+    "block_meter_margin_ns": 3500000,
+    "block_request_timeout_ns": 250000000,
+    "no_capacity_reduction": true,
+    "no_quota_bypass": true,
+    "optional_observations_change_verdict": false,
+    "formal_browser_gate_changed": false,
+    "browser_parameters_total": 38,
+    "candidate_bound": 9,
+    "still_unbound": 29,
+    "reference_source_files": 141,
+    "preserved_rebindings_plus_append": 61,
+    "all_eleven_work_packages_remain_incomplete": true
+  },
+  "remaining": [
+    "Startup Coordination budget qualification and independent Recovery deadline/supply qualification",
+    "Actual target mask EINTR to handler/sigreturn and concurrent close/registration races",
+    "Generic mutable FILE/short I/O, dynamic fork/exec and all CLONE_FILES/SCM FILE combinations",
+    "Complete residency/COW/backing sponsorship migration, UNKNOWN projection, historical PSI and I/O stalls",
+    "Every metadata/VA profile and production browser geometry/ASLR qualification",
+    "Real V8 references/safepoints/subpage GC, rollback drill, all-device DMA and persistence end-to-end closure",
+    "Independent real CLI, multiprocess content_shell and full Chromium stages"
+  ],
+  "artifact_index": "artifact-index.json",
+  "native_archive_members": "native-members.json",
+  "host_archive_members": "host-slice-members.json",
+  "ci_at_evidence_creation": "NOT_YET_TRIGGERED_FOR_FINAL_DELIVERY_HEAD",
+  "live_ci_source": "https://github.com/cyllor/CyxiaOS/pull/350",
+  "ci_policy": "Consult exact final GitHub head checks. No prior e460 or equivalent code-object CI is inherited."
+}

@@ -15,7 +15,7 @@ use super::{
         RpcTable, State,
     },
     decision_record_v3::DECISION_BYTES,
-    plan_wire_v2::{MAX_PLAN_BYTES, PlanV2},
+    plan_wire_v2::{EncodedSingleAction, MAX_PLAN_BYTES, PlanV2},
     registered_gate_v3::{
         AssistedScope, FrozenAction, Publication, RegisteredDecisionGate, Registration,
         TrustedRegistrationScope,
@@ -530,6 +530,37 @@ impl SvcV3Bridge<'_, '_> {
         verified_user_copy: &[u8],
         frozen: &FrozenNativePlan<'_>,
     ) -> Result<Registration, Error> {
+        self.check_rule_only_input(caller, args, verified_user_copy, frozen)?;
+        let plan = PlanV2::decode(frozen.bytes)?;
+        self.register_checked_rule_only(caller, frozen, &plan)
+    }
+
+    /// Native owner encoder fast path. The immutable token certifies exactly
+    /// these plan bytes, not an actor, snapshot, digest or execution right.
+    /// All current input and registered-gate checks are shared with the wire
+    /// path; the only omitted work is a second canonical parse.
+    pub fn register_encoded_rule_only(
+        &mut self,
+        caller: VerifiedNativeCaller,
+        args: [u64; 6],
+        verified_user_copy: &[u8],
+        frozen: &FrozenNativePlan<'_>,
+        encoded: &EncodedSingleAction<'_>,
+    ) -> Result<Registration, Error> {
+        self.check_rule_only_input(caller, args, verified_user_copy, frozen)?;
+        if encoded.bytes() != frozen.bytes {
+            return Err(Error::Denied);
+        }
+        self.register_checked_rule_only(caller, frozen, encoded.decoded())
+    }
+
+    fn check_rule_only_input(
+        &self,
+        caller: VerifiedNativeCaller,
+        args: [u64; 6],
+        verified_user_copy: &[u8],
+        frozen: &FrozenNativePlan<'_>,
+    ) -> Result<(), Error> {
         decode_v3(caller.package_abi, 0x50, args).map_err(|_| Error::Invalid)?;
         if caller.cpu!=0
             || !caller.identity.valid()
@@ -545,13 +576,21 @@ impl SvcV3Bridge<'_, '_> {
         {
             return Err(Error::Denied);
         }
-        let plan = PlanV2::decode(frozen.bytes)?;
+        Ok(())
+    }
+
+    fn register_checked_rule_only(
+        &mut self,
+        caller: VerifiedNativeCaller,
+        frozen: &FrozenNativePlan<'_>,
+        plan: &PlanV2<'_>,
+    ) -> Result<Registration, Error> {
         if plan.header.action_count != 1 {
             return Err(Error::NotReady);
         }
         self.gate.register_rule_only_decoded(
             caller.identity,
-            &plan,
+            plan,
             frozen.sidecars,
             frozen.rules,
             frozen.actions,
@@ -980,6 +1019,172 @@ mod tests {
         b[224..256].copy_from_slice(&[1u8; 32]);
         b
     }
+    #[test]
+    fn owner_encoded_registration_preserves_authority_freshness_and_exact_bytes() {
+        use super::super::plan_wire_v2::encode_single_action_validated;
+
+        let rules_bytes = profile_bytes();
+        let rules = Profile::parse(&rules_bytes).unwrap();
+        let canonical = plan_bytes();
+        let decoded = PlanV2::decode(&canonical).unwrap();
+        let mut encoded_bytes = [0; 212];
+        let encoded = encode_single_action_validated(
+            decoded.header,
+            decoded.action(0).unwrap(),
+            &mut encoded_bytes,
+        )
+        .unwrap();
+        assert_eq!(encoded.bytes(), canonical);
+        let original_sidecars = [decision(&canonical, &rules_bytes)];
+        let static_ordinals = [2u16, 4u16];
+        let actions = [FrozenAction {
+            domain_id: 1,
+            target: Identity {
+                id: 17,
+                generation: 1,
+            },
+            candidate_set_hash: [1; 32],
+            static_ordinals: &static_ordinals,
+            candidate_payloads: &[&[2, 0], &[4, 0]],
+            raw_fields: [None; 7],
+            action_payload: &[2, 0],
+        }];
+        let controller = Identity {
+            id: 2,
+            generation: 1,
+        };
+        let publisher = Identity {
+            id: 8,
+            generation: 1,
+        };
+        let valid_caller = VerifiedNativeCaller {
+            identity: controller,
+            package_abi: 3,
+            endpoint_cap: 77,
+            cpu: 0,
+        };
+        let valid_args = [77, 0x1000, 256, 0, 0x2000, 8];
+        let valid_context = TrustedRegistrationScope {
+            boot_epoch: 1,
+            controller_epoch: 2,
+            rules_generation: 7,
+            rules_hash: sha(&rules_bytes),
+            base_plan_version: 0,
+            ledger_generation: 5,
+            core_generation: 6,
+            snapshot_seq: 3,
+            sampled_ns: 100,
+            now_ns: 150,
+        };
+        // The typed encoder proves only canonical parsing. Both transports
+        // still reach the real gate for every live authority/time/hash check.
+        for variant in 0..17 {
+            let mut caller = valid_caller;
+            let mut args = valid_args;
+            let mut context = valid_context;
+            let mut sidecars = original_sidecars;
+            match variant {
+                1 => caller.identity = publisher,
+                2 => caller.identity.generation += 1,
+                3 => caller.cpu = 1,
+                4 => caller.package_abi = 1,
+                5 => caller.endpoint_cap += 1,
+                6 => args[0] += 1,
+                7 => args[3] = 1,
+                8 => context.controller_epoch += 1,
+                9 => context.ledger_generation += 1,
+                10 => context.core_generation += 1,
+                11 => context.snapshot_seq += 1,
+                12 => context.rules_hash[0] ^= 1,
+                13 => context.now_ns = context.sampled_ns + 100_000_000,
+                14 => sidecars[0][192] ^= 1,
+                15 => sidecars[0][224] ^= 1,
+                16 => args[5] = 7,
+                _ => (),
+            }
+            let frozen = FrozenNativePlan {
+                bytes: encoded.bytes(),
+                sidecars: &sidecars,
+                rules: &rules,
+                actions: &actions,
+                context,
+            };
+            let mut old_gate = RegisteredDecisionGate::new(controller, publisher, 1, 2).unwrap();
+            let mut typed_gate = RegisteredDecisionGate::new(controller, publisher, 1, 2).unwrap();
+            let mut old = SvcV3Bridge {
+                gate: &mut old_gate,
+                decision_endpoint_cap: 77,
+                publisher_cap: 88,
+            };
+            let mut typed = SvcV3Bridge {
+                gate: &mut typed_gate,
+                decision_endpoint_cap: 77,
+                publisher_cap: 88,
+            };
+            let expected = old.register_rule_only(caller, args, &sidecars[0], &frozen);
+            let actual =
+                typed.register_encoded_rule_only(caller, args, &sidecars[0], &frozen, &encoded);
+            assert_eq!(actual, expected, "variant {variant}");
+            if variant == 0 {
+                assert_eq!(actual, Ok(Registration::Frozen));
+                assert_eq!(
+                    typed.register_encoded_rule_only(caller, args, &sidecars[0], &frozen, &encoded),
+                    Ok(Registration::ExactRetry),
+                );
+                assert_eq!(
+                    old.gate.read_decision(publisher, 1, 2, 4),
+                    typed.gate.read_decision(publisher, 1, 2, 4),
+                );
+            } else {
+                assert!(actual.is_err(), "invalid variant {variant} was registered");
+                assert_eq!(
+                    typed.gate.read_decision(publisher, 1, 2, 4),
+                    Err(Error::Stale),
+                );
+            }
+        }
+
+        // A valid encoder token cannot certify another frozen plan, even if
+        // both plans individually parse. Rejection must leave registration free.
+        let mut other = canonical;
+        other[16..24].copy_from_slice(&2u64.to_le_bytes());
+        assert!(PlanV2::decode(&other).is_ok());
+        let mut gate = RegisteredDecisionGate::new(controller, publisher, 1, 2).unwrap();
+        let mut bridge = SvcV3Bridge {
+            gate: &mut gate,
+            decision_endpoint_cap: 77,
+            publisher_cap: 88,
+        };
+        let mut frozen = FrozenNativePlan {
+            bytes: &other,
+            sidecars: &original_sidecars,
+            rules: &rules,
+            actions: &actions,
+            context: valid_context,
+        };
+        assert_eq!(
+            bridge.register_encoded_rule_only(
+                valid_caller,
+                valid_args,
+                &original_sidecars[0],
+                &frozen,
+                &encoded
+            ),
+            Err(Error::Denied),
+        );
+        frozen.bytes = encoded.bytes();
+        assert_eq!(
+            bridge.register_encoded_rule_only(
+                valid_caller,
+                valid_args,
+                &original_sidecars[0],
+                &frozen,
+                &encoded
+            ),
+            Ok(Registration::Frozen),
+        );
+    }
+
     #[test]
     fn verified_role2_register_and_role8_publish_once_through_svc_v3_gate() {
         let rules_bytes = profile_bytes();

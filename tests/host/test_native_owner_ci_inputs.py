@@ -42,9 +42,39 @@ class NativeOwnerWorkflowTests(unittest.TestCase):
         self.assertEqual(writes, expected)
 
     def test_single_build_supplies_every_case_including_failed_job_reruns(self):
+        from tools import native_owner_native_ci as native_ci
+
         jobs = self.jobs
         matrix = jobs["native-executors"]
-        self.assertEqual(len(matrix["strategy"]["matrix"]["case"]), 10)
+        # Keep each original case when adding the independent epoll trial;
+        # a count alone would miss an accidental replacement or duplicate.
+        expected = {
+            "jit": ("v0303-native-owner-trial", "v0303-native-jit.S"),
+            "jit-tombstone": ("v0303-jit-tombstone-trial", "v0303-native-jit-tombstone.S"),
+            "runtime-fork": ("v0303-native-owner-trial", "v0303-native-runtime-fork.S"),
+            "runtime-fork-vm": ("v0303-native-fork-vm-trial", "v0303-native-runtime-fork-vm.S"),
+            "runtime-arena": ("v0303-group-arena-trial", "v0303-native-arena.S"),
+            "runtime-epoll": ("v0303-native-ipc-trial", "v0303-native-epoll.S"),
+            "runtime-thread": ("v0303-native-owner-trial", "v0303-native-runtime-thread.S"),
+            "runtime-continuation": ("v0303-native-owner-trial", "v0303-native-runtime-continuation.S"),
+            "runtime-parallel": ("v0303-group-parallel-trial", "v0303-native-runtime-parallel.S"),
+            "provider": ("v0303-native-owner-trial", "v0303-native-provider.cc"),
+            "provider-dynamic": ("v0303-native-owner-trial", "v0303-native-provider.cc"),
+        }
+        self.assertCountEqual(matrix["strategy"]["matrix"]["case"], expected)
+        self.assertCountEqual(native_ci.CASES, expected)
+        for case, (feature, source) in expected.items():
+            with self.subTest(case=case):
+                work = native_ci.workload_for(case)
+                self.assertEqual(work.case, case)
+                self.assertEqual(work.feature, feature)
+                self.assertEqual(work.source, ROOT / "tools/fixtures" / source)
+                self.assertEqual(work.judge_file, native_ci.DRIVER)
+                self.assertIn(native_ci.DRIVER, work.extra_sources)
+                self.assertTrue(work.source.is_file())
+        runner, = [step for step in matrix["steps"]
+                   if "tools/native_owner_native_ci.py run" in step.get("run", "")]
+        self.assertIn('--case "${{ matrix.case }}"', runner["run"])
         builders = [name for name, job in jobs.items()
                     if any("ninja -C build qemu-system-aarch64" in step.get("run", "")
                            for step in job.get("steps", []))]

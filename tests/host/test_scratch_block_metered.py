@@ -70,7 +70,7 @@ struct ScratchBlock {
     fenced: bool, sealed: Cell<bool>, stops: usize, flush: bool,
     driver_error: bool,
     unpublished: usize, hints: usize, fail_after_hint: bool,
-    begins: usize, drains: usize, drain_checks: usize,
+    begins: usize, begin_checks: usize, drains: usize, drain_checks: usize,
     operations: [Option<Operation>; CHAINS_PER_BLOCK],
 }
 impl ScratchBlock {
@@ -81,6 +81,22 @@ impl ScratchBlock {
         self.operations[self.begins] = Some(operation);
         self.begins += 1;
         self.flush = matches!(operation, Operation::Flush); Ok(token)
+    }
+    fn begin_with_checkpoint<E>(
+        &mut self, operation: Operation, input: &[u8; TRANSFER_BYTES], sync: bool,
+        isolated: bool, p: &Board,
+        checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+    ) -> Result<Token, PollError<E>> {
+        // Only callback/error wiring is modeled here. The real driver's tests
+        // verify capacity snapshots, DMA reservation and publication custody.
+        for _ in 0..4 {
+            self.begin_checks += 1;
+            checkpoint().map_err(PollError::Checkpoint)?;
+        }
+        let token = self.begin(operation, input, sync, isolated, p).map_err(PollError::Driver)?;
+        self.begin_checks += 1;
+        checkpoint().map_err(PollError::Checkpoint)?;
+        Ok(token)
     }
     fn drain(&mut self, _: &Board) -> Result<(), DriverError> {
         self.drains += 1;
@@ -161,7 +177,7 @@ fn inner_transfer_refusal_retains_custody_before_any_ack_or_reset() {
 fn inner_flush_refusal_is_returned_unchanged_and_never_acknowledged() {
     let mut device = ScratchBlock::default();
     let mut calls = 0;
-    let mut checkpoint = || { calls += 1; if calls == 3 { Err(SecurityError::Budget) } else { Ok(()) } };
+    let mut checkpoint = || { calls += 1; if calls == 8 { Err(SecurityError::Budget) } else { Ok(()) } };
     let result = drive_metered(&mut device, &mut checkpoint, |device, checkpoint| {
         issue_flush(device, checkpoint)
     });
@@ -209,7 +225,7 @@ fn explicit_drain_forwards_each_inner_refusal_without_poll_ack_or_reset() {
             let mut calls = 0;
             let mut checkpoint = || {
                 calls += 1;
-                if calls == 3 + refused_at { Err(SecurityError::Budget) } else { Ok(()) }
+                if calls == 13 + refused_at { Err(SecurityError::Budget) } else { Ok(()) }
             };
             let input = [0x42; BLOCK_BYTES];
             let result = drive_metered(&mut device, &mut checkpoint, |device, checkpoint| {
@@ -217,7 +233,7 @@ fn explicit_drain_forwards_each_inner_refusal_without_poll_ack_or_reset() {
             });
             assert_eq!(result, Err(SecurityError::Budget));
             assert_eq!(device.drain_checks, refused_at, "scratch called unmetered explicit drain");
-            assert_eq!(calls, 3 + refused_at);
+            assert_eq!(calls, 13 + refused_at);
             assert_eq!((device.begins, device.drains, device.polls, device.acknowledgments), (2, 0, 0, 0));
             assert!(device.fenced && device.sealed.get());
             assert_eq!(device.stops, 0, "budget refusal authorized device reset");
@@ -250,10 +266,10 @@ fn first_post_drain_checkpoint_still_refuses_before_any_completion_or_ack() {
     let mut calls = 0;
     let result = drive_metered(&mut device, &mut || {
         calls += 1;
-        if calls == 7 { Err(SecurityError::Budget) } else { Ok(()) }
+        if calls == 17 { Err(SecurityError::Budget) } else { Ok(()) }
     }, |device, checkpoint| transfer(device, 0, None, &mut [0; BLOCK_BYTES], checkpoint));
     assert_eq!(result, Err(SecurityError::Budget));
-    assert_eq!(calls, 7);
+    assert_eq!(calls, 17);
     assert_eq!((device.begins, device.drain_checks, device.drains), (2, 3, 1));
     assert_eq!((device.polls, device.acknowledgments, device.stops), (0, 0, 0));
     assert!(device.fenced && device.sealed.get());
@@ -261,6 +277,34 @@ fn first_post_drain_checkpoint_still_refuses_before_any_completion_or_ack() {
 '''
 
 
+
+BEGIN_CASES = r'''
+#[test]
+fn ordinary_and_flush_begin_forward_all_inner_refusals_without_losing_prepared_tokens() {
+    for kind in 0..3 {
+        for part in 0..if kind == 2 { 1 } else { 2 } {
+            for gate in 1..=5 {
+                let mut device = ScratchBlock::default();
+                let mut calls = 0;
+                let refusal = part * 6 + 1 + gate;
+                let result = drive_metered(&mut device, &mut || {
+                    calls += 1;
+                    if calls == refusal { Err(SecurityError::Budget) } else { Ok(()) }
+                }, |d, checkpoint| {
+                    if kind == 2 { issue_flush(d, checkpoint) }
+                    else { transfer(d, 0, (kind == 1).then_some(&[0x42; BLOCK_BYTES]),
+                                    &mut [0; BLOCK_BYTES], checkpoint) }
+                });
+                assert_eq!(result, Err(SecurityError::Budget));
+                assert_eq!((calls,device.begin_checks),(refusal,part*5+gate));
+                assert_eq!(device.begins, part + usize::from(gate == 5));
+                assert_eq!((device.drains,device.polls,device.acknowledgments,device.stops),(0,0,0,0));
+                assert!(device.fenced && device.sealed.get());
+            }
+        }
+    }
+}
+'''
 
 READ_CASES = r'''
 #[test]
@@ -325,6 +369,9 @@ fn hint_never_approves_a_malformed_completion() {
 
 
 class ScratchBlockMeteredTests(unittest.TestCase):
+    def test_actual_begin_callers_propagate_pre_and_post_acceptance_refusals(self):
+        self.run_actual(("operation", "drive_metered", "transfer", "complete", "issue_flush"), BEGIN_CASES)
+
     def test_dynamic_read_backoff_and_last_pre_ack_checkpoint(self):
         self.run_actual(("operation", "drive_metered", "transfer", "complete"), READ_CASES,
                         "--cfg", 'feature="v0303-dynamic-runtime-trial"')

@@ -1,0 +1,278 @@
+{
+  "schema_version": 1,
+  "kind": "READ_ONLY_CEBB_DEFAULT_RT_REVIEW",
+  "requested_head": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+  "actual_ci_source": "9e1b56e7c540637cb1e15253caa38d99485bd0d6",
+  "source_identity": "PR_MERGE",
+  "fixed_local_content_source": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+  "fixed_tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+  "all_captured_source_files_match_clean_fixed_git_tree": 3035,
+  "archive_sha256": "f67ce4044b535d03c88a53a096dbdaffbbc160a18a37986d1fa74da2dec32ff9",
+  "artifact_id": 16674015303,
+  "workflow_run": 49106930231,
+  "job": 151057585320,
+  "guest_executed_by_review": false,
+  "cases": {
+    "periodic-on": {
+      "status": "FAIL",
+      "guest_execution": true,
+      "timeout_seconds": 90,
+      "replay": {
+        "status": "FAIL",
+        "same_original_error": "guest reported failure"
+      },
+      "kernel_sha256": "9511d18cdda91754fa3ec4a4141807e5ef94b0cfeacd733a9284befc2417c651",
+      "qemu_sha256": "7a9f1d6bee2374ed58ecaac011504e794c5070b56041ecf9f7bf91f7f6b9b3ac",
+      "run_sha256": "e7e4a75c0fd599acc9f0212cce6a735fa91b94969bb861221b2cc8fa0c710580",
+      "serial_sha256": "a3d1e3fdfce823820e64daaeb68c364b3fccc5deeb5b360cac210f086321eceb",
+      "transport": {
+        "frames": 43,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "original_verdict": null,
+      "catalog_content_digests_checked": 12,
+      "probe_addresses_and_bytes_bound_to_actual_kernel": true,
+      "hmp_before_stop": 0,
+      "failure_observations_bound_to_actual_kernel": {
+        "V020_SIGNED_CPU_BUDGET_TRACE": {
+          "file": "V020_SIGNED_CPU_BUDGET_TRACE.bin",
+          "location": {
+            "va": 18446743799911149568,
+            "pa": 1079504896,
+            "size": 266240
+          },
+          "bytes": 266240,
+          "sha256": "9c69e8c6bf8c5a6bc8c2b4c02bf35a79dc64bf0102588f733fcf3fdf0274eaf4",
+          "complete": true
+        },
+        "V020_SIGNED_STARTUP_WAIT_TRACE": {
+          "file": "V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+          "location": {
+            "va": 18446743799913494376,
+            "pa": 1081849704,
+            "size": 424
+          },
+          "bytes": 424,
+          "sha256": "73d82baebfcbb2bdf48fa1c2510a6da515d3686e06c6dbf83c153fa129751623",
+          "complete": true
+        }
+      },
+      "failure_markers": [
+        "V020_SIGNED_CONTROL_UNREADY a=1 b=0 c=0",
+        "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0",
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "control_ready_or_rt_admit_seen": false
+    },
+    "periodic-off": {
+      "status": "PASS",
+      "guest_execution": true,
+      "timeout_seconds": 90,
+      "replay": {
+        "status": "PASS",
+        "verdict_and_probes_equal_archived": true
+      },
+      "kernel_sha256": "e6844da01b6f9e373ee1c7c66e0746dc9f7ae3a1559c5e3f1c8312a665687c8f",
+      "qemu_sha256": "7a9f1d6bee2374ed58ecaac011504e794c5070b56041ecf9f7bf91f7f6b9b3ac",
+      "run_sha256": "869971521ee6dc5bc104c4d0622da1f5147868046586b6ac421f52a4a861dc46",
+      "serial_sha256": "e3e0e52d7eb808f824b4796dc45c8d2b01061e39ab5beaf8c414420bc29b9e80",
+      "transport": {
+        "frames": 84,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "original_verdict": {
+        "status": "PASS",
+        "case": "periodic",
+        "mode": "RT_SOFT",
+        "control_plane": "off",
+        "epoch": 1,
+        "completed_jobs": 3,
+        "jobs": [
+          {
+            "release": 21001738912,
+            "deadline": 21401738912,
+            "cpu": 4354264,
+            "slices": 6,
+            "completed_at_ns": 21090415360,
+            "next_release_ns": 21501738912
+          },
+          {
+            "release": 21501738912,
+            "deadline": 21901738912,
+            "cpu": 3386995,
+            "slices": 5,
+            "completed_at_ns": 21594069680,
+            "next_release_ns": 22001738912
+          },
+          {
+            "release": 22001738912,
+            "deadline": 22401738912,
+            "cpu": 3649501,
+            "slices": 5,
+            "completed_at_ns": 22104189280,
+            "next_release_ns": 22501738912
+          }
+        ],
+        "cpu_ns": [
+          4354264,
+          3386995,
+          3649501
+        ],
+        "response_ns": [
+          88676448,
+          92330768,
+          102450368
+        ],
+        "anchor_ns": 21001738912,
+        "stopped_cpu_ns": null,
+        "stop_reason": null,
+        "cancelled_tail_ns": null,
+        "ordinary_progress": [
+          [
+            11,
+            11,
+            7
+          ],
+          [
+            11,
+            11,
+            11
+          ],
+          [
+            16,
+            16,
+            16
+          ]
+        ],
+        "hardware_qualification": false,
+        "formal_verdict": false
+      },
+      "catalog_content_digests_checked": 12,
+      "probe_addresses_and_bytes_bound_to_actual_kernel": true,
+      "hmp_before_stop": 0,
+      "failure_observations_bound_to_actual_kernel": {},
+      "failure_markers": [],
+      "control_ready_or_rt_admit_seen": true
+    },
+    "budget-off": {
+      "status": "PASS",
+      "guest_execution": true,
+      "timeout_seconds": 90,
+      "replay": {
+        "status": "PASS",
+        "verdict_and_probes_equal_archived": true
+      },
+      "kernel_sha256": "6c9fa65a0c297f4393f04c7be54d3ebca2cd72b6d26014f46f74dd4ebfbbcaef",
+      "qemu_sha256": "7a9f1d6bee2374ed58ecaac011504e794c5070b56041ecf9f7bf91f7f6b9b3ac",
+      "run_sha256": "5572f8319a604fe80acd6b89b835464116661a2ad8f7ef60ed9da8ded6c73671",
+      "serial_sha256": "5a2f8ab3f1693dad60398d53f73c2ba2512d731af761dc82c15c49c74344eb1a",
+      "transport": {
+        "frames": 89,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "original_verdict": {
+        "status": "PASS",
+        "case": "budget",
+        "mode": "RT_SOFT",
+        "control_plane": "off",
+        "epoch": 1,
+        "completed_jobs": 0,
+        "jobs": [],
+        "cpu_ns": [],
+        "response_ns": [],
+        "anchor_ns": 20601900240,
+        "stopped_cpu_ns": 26166858,
+        "stop_reason": "StopReserve",
+        "cancelled_tail_ns": 3833142,
+        "ordinary_progress": [
+          [
+            441,
+            24,
+            434
+          ],
+          [
+            720,
+            24,
+            734
+          ],
+          [
+            1040,
+            24,
+            1045
+          ]
+        ],
+        "hardware_qualification": false,
+        "formal_verdict": false
+      },
+      "catalog_content_digests_checked": 12,
+      "probe_addresses_and_bytes_bound_to_actual_kernel": true,
+      "hmp_before_stop": 0,
+      "failure_observations_bound_to_actual_kernel": {},
+      "failure_markers": [],
+      "control_ready_or_rt_admit_seen": true
+    }
+  },
+  "periodic_on_diagnostic_prefix": {
+    "authoritative": false,
+    "header_words": 20,
+    "rows": 1207,
+    "actors": {
+      "8": {
+        "grant_count": 7,
+        "max_cpu_ns": 350474,
+        "first_start_ns": 21404706000,
+        "last_end_ns": 21902288400,
+        "quotas_ns": [
+          370722,
+          500000
+        ]
+      },
+      "2": {
+        "grant_count": 28,
+        "max_cpu_ns": 244323,
+        "first_start_ns": 22000171600,
+        "last_end_ns": 23400387488,
+        "quotas_ns": [
+          301439,
+          314620,
+          358278,
+          375340,
+          381323,
+          381912,
+          382380,
+          383131,
+          396935,
+          401940,
+          402268,
+          402566,
+          403080,
+          500000
+        ]
+      }
+    },
+    "grant_cpu_or_wall_violation_candidates": [],
+    "last_wait": {
+      "deadline_ns": 23403939696,
+      "start_ns": 23400401264,
+      "end_ns": 23404036016,
+      "cpu_ns": 49811,
+      "fault": 0
+    },
+    "inferred_startup_origin_ns": 21403939696,
+    "inference": "Original min(next-window-boundary, startup-deadline) wait reaches a non-window-aligned deadline; next loop rejects NotReady before RT_ADMIT.",
+    "internal_readiness_cause": "UNKNOWN; service phase, errno, sample age and final controller state were not captured."
+  },
+  "claims_excluded": [
+    "hardware qualification",
+    "ON success",
+    "startup root cause fixed",
+    "active-report gate caused timing improvement",
+    "sealed ledger qualification"
+  ]
+}

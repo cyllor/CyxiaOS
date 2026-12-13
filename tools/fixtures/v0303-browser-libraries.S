@@ -100,8 +100,8 @@ _start:
     svc #0
     cbnz x0, failure
 #endif
-    // Distinct from the native owner's IPC tables. Confirm both signed
-    // limits, fill exactly descriptors 3..FD_LIMIT-1, then close every FILE view.
+    // Confirm the signed descriptor limit, fill exactly descriptors
+    // 3..FD_LIMIT-1, then close every FILE view through the native OFD owner.
     sub sp, sp, #16
     mov x0, #0
     mov x1, #7
@@ -191,6 +191,24 @@ close_next:
         mov x0, #\fd
         mov x2, xzr
     .endm
+#if defined(CYX_DYNAMIC_EPOLL)
+    .macro epoll_wait timeout, result
+        mov x0, #8
+        add x1, x21, #400
+        mov x2, #1
+        mov x3, #\timeout
+        add x4, x21, #440
+        mov x5, #8
+        checked 22, \result
+    .endm
+    .macro epoll_rearm
+        mov x0, #8
+        mov x1, #3
+        mov x2, #5
+        add x3, x21, #384
+        checked 21, 0
+    .endm
+#endif
     sub sp, sp, #512
     mov x21, sp
     mov x10, #512
@@ -244,6 +262,32 @@ close_next:
     mov x10, #7
     str x10, [x9, #16]
     checked 211, 1
+#if defined(CYX_DYNAMIC_EPOLL)
+    // The real worker shares this table; the subscription belongs to the
+    // existing epoll OFD and watches the actual local stream readiness.
+    mov x0, xzr
+    checked 20, 8
+    mov w9, #1
+    movk w9, #0x4000, lsl #16
+    str w9, [x21, #384]
+    mov x9, #0x3210
+    movk x9, #0x7654, lsl #16
+    movk x9, #0xba98, lsl #32
+    movk x9, #0xfedc, lsl #48
+    str x9, [x21, #392]
+    mov x0, #8
+    mov x1, #1
+    mov x2, #5
+    add x3, x21, #384
+    checked 21, 0
+    // A real non-null temporary mask must be copied by the protected owner
+    // and restored on every normal completion, including a zero timeout.
+    mov x9, #512
+    str x9, [x21, #440]
+#endif
+    // Keep the sender's fd7 occupied until epoll gets fd8. The queued SCM
+    // reference keeps the original OFD alive after close and lets recvmsg
+    // install it in the now-free shared fd7 slot.
     close_name 7
 #else
     sub sp, sp, #64
@@ -282,9 +326,20 @@ close_next:
     cmp w9, #0xb6
     b.ne failure
     close_name 6
+#if defined(CYX_DYNAMIC_EPOLL)
+    // A second, independently checked stream byte releases the worker's
+    // epoll. Keep shared names alive until CHILD_CLEARTID proves it exited.
+    mov w9, #0x69
+    strb w9, [x21, #432]
+    mov x0, #4
+    add x1, x21, #432
+    mov x2, #1
+    checked 64, 1
+#else
     close_name 5
     close_name 4
     close_name 3
+#endif
 #endif
 .Ljoin:
     ldar w2, [x21]
@@ -315,7 +370,7 @@ close_next:
     add x10, x21, #32
     cmp x9, x10
     b.ne failure
-    // The worker must never take the root FILE cursor or VM/JIT owner.
+    // Shared FILE operations do not authorize new FILE names or VM/JIT ownership.
     mov x0, #-100
     adr x1, library_path
     mov x8, #56
@@ -336,7 +391,7 @@ close_next:
     add x9, x21, #8
     stlr x23, [x9]
 #if defined(CYX_DYNAMIC_CHANNEL)
-    // A worker cannot create a new channel or take a FILE lease.
+    // The worker cannot create a new channel; existing names retain their owner.
     mov x8, #199
     svc #0
     cmn x0, #38
@@ -362,6 +417,63 @@ close_next:
     mov w9, #0x5a
     strb w9, [x11]
     checked 211, 1
+#if defined(CYX_DYNAMIC_EPOLL)
+    epoll_wait 30000, 1
+    ldr w9, [x21, #400]
+    cmp w9, #1
+    b.ne failure
+    ldr x9, [x21, #408]
+    ldr x10, [x21, #392]
+    cmp x9, x10
+    b.ne failure
+    // ONESHOT must stay disabled while the byte is still unread. MOD then
+    // re-enables the same subscription, preserving the full 64-bit token.
+    epoll_wait 0, 0
+    epoll_rearm
+    epoll_wait 0, 1
+    ldr x9, [x21, #408]
+    cmp x9, x10
+    b.ne failure
+    mov x0, #5
+    add x1, x21, #433
+    mov x2, #1
+    checked 63, 1
+    ldrb w9, [x21, #433]
+    cmp w9, #0x69
+    b.ne failure
+    epoll_rearm
+    epoll_wait 0, 0
+    close_name 8
+    mov x0, xzr
+    mov x1, xzr
+    add x2, x21, #448
+    mov x3, #8
+    checked 135, 0
+    ldr x9, [x21, #448]
+    cbnz x9, failure
+    // FILE operations share the original FD table/OFD. The worker's READ
+    // resumes under its own context and keeps the original OFD lease.
+    mov x0, #3
+    checked 23, 6
+    mov x0, #6
+    mov x1, #7
+    mov x2, xzr
+    checked 62, 7
+    mov x0, #6
+    add x1, x21, #435
+    mov x2, #1
+    checked 63, 1
+    mov x0, #3
+    mov x1, #2
+    mov x2, #1
+    checked 25, 0
+    close_name 6
+    // clear_tid alone only proves exit. Publish success after the final
+    // explicit close so a failed worker cannot pass through root cleanup.
+    mov x9, #1
+    add x10, x21, #456
+    stlr x9, [x10]
+#endif
 #endif
     mov x0, xzr
     b finish
@@ -371,6 +483,44 @@ close_next:
     cmp x9, x23
     b.ne failure
 #if defined(CYX_DYNAMIC_CHANNEL)
+#if defined(CYX_DYNAMIC_EPOLL)
+    add x9, x21, #456
+    ldar x9, [x9]
+    cmp x9, #1
+    b.ne failure
+    mov x0, #3
+    mov x1, xzr
+    mov x2, #1
+    checked 62, 8
+    mov x0, #3
+    mov x1, #1
+    mov x2, xzr
+    checked 25, 1
+    mov x0, #3
+    add x1, x21, #434
+    mov x2, #1
+    checked 63, 1
+    mov x0, #3
+    mov x1, xzr
+    mov x2, #1
+    checked 62, 9
+    close_name 3
+    mov x0, #-100
+    adr x1, library_path
+    mov x2, xzr
+    checked 56, 3
+    mov x0, #3
+    mov x1, xzr
+    mov x2, #1
+    checked 62, 0
+    mov x0, #3
+    mov x1, #1
+    mov x2, xzr
+    checked 25, 0
+    close_name 3
+    close_name 5
+    close_name 4
+#endif
     add sp, sp, #512
 #else
     add sp, sp, #64

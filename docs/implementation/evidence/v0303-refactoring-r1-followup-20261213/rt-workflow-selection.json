@@ -1,0 +1,49 @@
+{
+  "source_base": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+  "workflow_sha256": "3b2fb3a791f1c123ce95fd0ab4ee1efd4b1c56398f3f24ff7cb483f62fd0e2e5",
+  "scope": "workflow path selection, not executed CI",
+  "cases": [
+    {
+      "event": "pull_request",
+      "only_changed_file": "crates/kernel-core/src/control_plane/plan_wire_v2.rs",
+      "selected": true
+    },
+    {
+      "event": "pull_request",
+      "only_changed_file": "crates/kernel-core/src/control_plane/svc_bridge_v3.rs",
+      "selected": true
+    },
+    {
+      "event": "pull_request",
+      "only_changed_file": "kernel/src/arch/aarch64/production/signed_control/native.rs",
+      "selected": true
+    },
+    {
+      "event": "pull_request",
+      "only_changed_file": "kernel/src/arch/aarch64/production/signed_d01.rs",
+      "selected": true
+    },
+    {
+      "event": "push",
+      "only_changed_file": "crates/kernel-core/src/control_plane/plan_wire_v2.rs",
+      "selected": true
+    },
+    {
+      "event": "push",
+      "only_changed_file": "crates/kernel-core/src/control_plane/svc_bridge_v3.rs",
+      "selected": true
+    },
+    {
+      "event": "push",
+      "only_changed_file": "kernel/src/arch/aarch64/production/signed_control/native.rs",
+      "selected": true
+    },
+    {
+      "event": "push",
+      "only_changed_file": "kernel/src/arch/aarch64/production/signed_d01.rs",
+      "selected": true
+    }
+  ],
+  "all_non_path_fields_unchanged": true,
+  "status": "PASS"
+}

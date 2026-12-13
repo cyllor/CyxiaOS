@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, PUBLIC-sign and run one fixed native dynamic SDK closure.
+"""Build, PUBLIC-sign and run a fixed native dynamic SDK or epoll closure.
 
 The existing dynamic fixture owns all guest assertions and authority checks.
 This driver binds its exact SDK/runtime, source, two kernel builds, real
@@ -30,7 +30,8 @@ WORKFLOW = ".github/workflows/native-dynamic-sdk.yml"
 FEATURE = fixture.FEATURE
 TARGET = build_ci.TARGET
 COMPETING_FEATURES = frozenset(("v0303-group-parallel-trial", "v0303-group-arena-trial",
-                                "v0303-native-fork-vm-trial", "v0303-jit-tombstone-trial"))
+                                "v0303-native-fork-vm-trial", "v0303-jit-tombstone-trial",
+                                "v0303-segmented-runtime-trial", "v0303-browser-image-trial"))
 require = build_ci.require
 
 
@@ -42,17 +43,30 @@ def source_inputs():
     return dict(sorted(sources.items()))
 
 
-def checked_build(messages, target, *, signed):
+def checked_build(messages, target, *, signed, feature=FEATURE):
     result = build_ci.checked_build(messages, target, signed=signed)
     features = set(result["features"])
-    require(FEATURE in features and not features & COMPETING_FEATURES,
-            "kernel does not have the isolated dynamic SDK feature profile")
+    conflicts = COMPETING_FEATURES if feature == FEATURE else (
+        COMPETING_FEATURES - {"v0303-jit-tombstone-trial"})
+    require(feature in (FEATURE, "v0303-dynamic-channel-trial")
+            and feature in features and not features & conflicts,
+            "kernel does not have the requested isolated dynamic feature profile")
+    if feature == FEATURE:
+        require(not features & {"v0303-dynamic-thread-trial", "v0303-dynamic-channel-trial"},
+                "one-context SDK capture cannot consume a threaded kernel")
+    else:
+        require({FEATURE, "v0303-browser-runtime-trial", "v0303-jit-tombstone-trial",
+                 "v0303-dynamic-thread-trial", "v0303-dynamic-channel-trial"} <= features,
+                "dynamic epoll capture requires the full existing channel feature closure")
     return result
 
 
 def check_run(result, verified, *, workload, kernel_sha, qemu_sha, judge_sha, prepared):
+    channel = workload.case == "dynamic-epoll"
+    oracle = "BROWSER_LIBRARIES_CAPTURE_ORACLE_ONLY" if channel else "DYNAMIC_SDK_CAPTURE_ORACLE_ONLY"
+    reports = {"dynamic-sdk", "jit", "runtime", "ipc", "epoll"} if channel else {"dynamic-sdk"}
     require(verified.get("status") == "PASS"
-            and verified.get("kind") == "DYNAMIC_SDK_CAPTURE_ORACLE_ONLY"
+            and verified.get("kind") == oracle
             and verified.get("native_execution_evidence") == "NOT_VERIFIED_BY_THIS_RECHECK"
             and verified.get("production_authority") is False,
             "dynamic raw recheck has the wrong evidence scope")
@@ -60,7 +74,7 @@ def check_run(result, verified, *, workload, kernel_sha, qemu_sha, judge_sha, pr
             and result.get("timeout_seconds") == 120 and result.get("diagnostic_only") is not True
             and result.get("guest_execution") is True and result.get("qemu_started") is True
             and result.get("production_acceptance") is False and result.get("control_plane") == "off"
-            and result.get("feature") == FEATURE and result.get("qemu_exit") == 0,
+            and result.get("feature") == workload.feature and result.get("qemu_exit") == 0,
             "dynamic SDK guest did not complete its bounded trial")
     require(result.get("kernel", {}).get("sha256") == kernel_sha
             and result.get("qemu", {}).get("sha256") == qemu_sha
@@ -69,7 +83,7 @@ def check_run(result, verified, *, workload, kernel_sha, qemu_sha, judge_sha, pr
     protected, native = verified.get("report", {}), verified.get("native_reports", {})
     require(protected.get("status") == "PASS" and protected.get("state") == 4
             and result.get("report") == protected and result.get("native_reports") == native
-            and set(native) == {"dynamic-sdk"}
+            and set(native) == reports
             and native["dynamic-sdk"].get("status") == "PASS"
             and native["dynamic-sdk"].get("production_acceptance") is False
             and native["dynamic-sdk"].get("browser_execution") == "NOT_RUN",
@@ -180,10 +194,21 @@ def execute(command, *, env, stdout, stderr, timeout):
 def run(args):
     output, target = args.output.resolve(), args.target_dir.resolve()
     output.mkdir(parents=True, exist_ok=False)
-    workload = fixture.DynamicWorkload({})
+    case = getattr(args, "case", "dynamic-sdk")
+    if case == "dynamic-epoll":
+        if __package__:
+            from .native_browser_runtime_fixture import EpollWorkload
+        else:
+            from native_browser_runtime_fixture import EpollWorkload
+        workload = EpollWorkload({})
+    else:
+        require(case == "dynamic-sdk", "unknown dynamic workload")
+        workload = fixture.DynamicWorkload({})
+    driver = workload.judge_file
+    mode = ["--epoll"] if case == "dynamic-epoll" else []
     report = {"schema_version": 1, "kind": "NATIVE_DYNAMIC_SDK_CI",
-              "status": "FAIL", "proof_class": "RUNTIME_QEMU", "case": "dynamic-sdk",
-              "feature": FEATURE, "guest_execution": False, "production_acceptance": False,
+              "status": "FAIL", "proof_class": "RUNTIME_QEMU", "case": case,
+              "feature": workload.feature, "guest_execution": False, "production_acceptance": False,
               "browser_execution": "NOT_RUN", "native_ready": False,
               "formal_gate_status_changed": False, "commands": []}
 
@@ -247,29 +272,32 @@ def run(args):
         report["qemu_source"] = build_ci.qemu_identity(args.qemu_source.resolve(), args.qemu.resolve())
         build_ci.write_json(output / "qemu-source.json", report["qemu_source"])
         (output / "qemu-applied.patch").write_text(build_ci.git("diff", "--binary", "HEAD", cwd=args.qemu_source) + "\n")
-        invoke("cross-link-probe", [sys.executable, "-B", ROOT / "tools/chromium_sdk.py", "probe",
-                                   "--sdk", sdk, "--runtime", runtime, "--output", output / "c-probe"], env)
-        invoke("prepare", [sys.executable, "-B", DRIVER, "prepare", "--output", inputs,
+        if case == "dynamic-sdk":
+            invoke("cross-link-probe", [sys.executable, "-B", ROOT / "tools/chromium_sdk.py", "probe",
+                                       "--sdk", sdk, "--runtime", runtime, "--output", output / "c-probe"], env)
+        application = (["--image", output / "c-probe/sdk-probe",
+                        "--libc", runtime / "rootfs/lib/aarch64-linux-gnu/libc.so.6"]
+                       if case == "dynamic-sdk" else mode)
+        invoke("prepare", [sys.executable, "-B", driver, "prepare", "--output", inputs,
                            "--clang", clang, "--rustc", args.rustc.resolve(),
-                           "--image", output / "c-probe/sdk-probe",
                            "--loader", runtime / "rootfs/lib/ld-linux-aarch64.so.1",
-                           "--libc", runtime / "rootfs/lib/aarch64-linux-gnu/libc.so.6"], env)
+                           *application], env)
         prepared = json.loads((inputs / "prepare.json").read_text())
-        require(prepared.get("kind") == workload.input_kind and prepared.get("feature") == FEATURE
+        require(prepared.get("kind") == workload.input_kind and prepared.get("feature") == workload.feature
                 and prepared.get("production_authority") is False and prepared.get("guest_execution") is False
                 and prepared.get("test_signing_key") == "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1"
                 and prepared.get("lifecycle_signature") == "NOT_CREATED",
                 "expected a fresh separate PUBLIC dynamic input before lifecycle signing")
         build = [args.cargo.resolve(), "build", "--locked", "--offline", "--release",
-                 "-p", "cyxia-kernel", "--target", TARGET, "--features", FEATURE,
+                 "-p", "cyxia-kernel", "--target", TARGET, "--features", workload.feature,
                  "--message-format=json-render-diagnostics"]
         invoke("unsigned-build", build, env)
-        unsigned = checked_build(output / "unsigned-build.jsonl", target, signed=False)
+        unsigned = checked_build(output / "unsigned-build.jsonl", target, signed=False, feature=workload.feature)
         (output / "lifecycle-message.bin").write_bytes(Path(unsigned["message"]).read_bytes())
         invoke("sign-lifecycle", [sys.executable, "-B", build_ci.FIXTURE, "sign-lifecycle",
                                   "--fixture", inputs, "--message", unsigned["message"]], env, timeout=60)
         invoke("signed-build", build, env)
-        signed = checked_build(output / "signed-build.jsonl", target, signed=True)
+        signed = checked_build(output / "signed-build.jsonl", target, signed=True, feature=workload.feature)
         kernel = Path(signed["executable"])
         build_ci.check_rebuild(unsigned, signed, (inputs / "catalog/lifecycle-packages.sig").read_bytes(),
                                kernel.read_bytes())
@@ -278,17 +306,18 @@ def run(args):
         report["task_service_supply"] = prepared["task_service_supply"]
         shutil.copy2(kernel, output / "kernel.elf")
         require(source_inputs() == before, "dynamic source changed during the signed builds")
-        invoke("guest", [sys.executable, "-B", DRIVER, "run", "--qemu", args.qemu.resolve(),
+        timing = ["--timeout", "120"] if case == "dynamic-sdk" else []
+        invoke("guest", [sys.executable, "-B", driver, "run", "--qemu", args.qemu.resolve(),
                          "--qemu-source", args.qemu_source.resolve(), "--kernel", output / "kernel.elf",
-                         "--fixture", inputs, "--output", output / "guest", "--timeout", "120"],
+                         "--fixture", inputs, "--output", output / "guest", *timing, *mode],
                env, timeout=180)
-        invoke("recheck-capture", [sys.executable, "-B", DRIVER, "verify-capture",
+        invoke("recheck-capture", [sys.executable, "-B", driver, "verify-capture",
                                    "--kernel", output / "kernel.elf", "--fixture", inputs,
-                                   "--capture", output / "guest"], env, timeout=60)
+                                   "--capture", output / "guest", *mode], env, timeout=60)
         result = json.loads((output / "guest/run.json").read_text())
         verified = json.loads((output / "recheck-capture.jsonl").read_text())
         check_run(result, verified, workload=workload, kernel_sha=signed["elf_sha256"],
-                  qemu_sha=tools["qemu"]["sha256"], judge_sha=before[str(DRIVER.relative_to(ROOT))],
+                  qemu_sha=tools["qemu"]["sha256"], judge_sha=before[str(driver.relative_to(ROOT))],
                   prepared=prepared)
         require(json.loads((output / "guest/qemu-source.json").read_text()) == report["qemu_source"],
                 "guest QEMU source differs from the pre-build verified identity")
@@ -332,6 +361,7 @@ def main():
     for name in ("output", "target-dir", "rustc", "cargo", "sdk", "runtime", "qemu", "qemu-source"):
         native.add_argument("--" + name, type=Path, required=True)
     native.add_argument("--expected-commit", required=True)
+    native.add_argument("--case", choices=("dynamic-sdk", "dynamic-epoll"), default="dynamic-sdk")
     args = parser.parse_args()
     try:
         result = run(args)

@@ -1,0 +1,540 @@
+{
+  "status": "PASS",
+  "report": {
+    "status": "PASS",
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 4,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 2,
+    "faults": 1,
+    "pending_resumes": 8,
+    "exit_code": 0,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 2
+  },
+  "native_reports": {
+    "arena": {
+      "status": "PASS",
+      "magic": 4853007111044812337,
+      "version": 1,
+      "published_processes": 3,
+      "peak_live_at_actual_role_entry": 3,
+      "entered_roles": 7,
+      "retired_roles": 7,
+      "browser_pid": 258,
+      "zygote_pid": 288,
+      "renderer_pid": 289,
+      "browser_root": 1081704448,
+      "zygote_root": 1168130048,
+      "renderer_root": 1168252928,
+      "successful_waits": 2,
+      "exit_error_or": 0,
+      "retired_processes": 3,
+      "epoch": 1
+    },
+    "runtime": {
+      "status": "PASS",
+      "magic": 4853007184110179377,
+      "version": 1,
+      "state": 4,
+      "launches": 2,
+      "clones": 0,
+      "execs": 0,
+      "child_entries": 0,
+      "futex_waits": 0,
+      "futex_woken": 0,
+      "bytes_read": 1,
+      "bytes_written": 1,
+      "retired_children": 0,
+      "live_ofd_refs": 0,
+      "pending_waits": 0,
+      "clear_tid_stores": 0,
+      "identity_rejects": 0
+    },
+    "ipc": {
+      "status": "PASS",
+      "magic": 4853007145370857521,
+      "version": 3,
+      "pairs": 1,
+      "sendmsg": 2,
+      "recvmsg": 2,
+      "ppoll": 4,
+      "rights_queued": 2,
+      "rights_consumed": 2,
+      "sender_roles": 5,
+      "receiver_roles": 5,
+      "renderer_pair_denials": 1,
+      "renderer_shared_imports": 1,
+      "shared_mapping_roles": 5,
+      "shared_policy_denials": 2,
+      "shared_badfd_denials": 3,
+      "shared_mapping_admissions": 2,
+      "parked_poll_roles": 1,
+      "expired_polls": 1
+    },
+    "epoll": {
+      "status": "PASS",
+      "magic": 4853007128191781937,
+      "version": 1,
+      "calls": 24,
+      "thread_parked_mask": 0,
+      "thread_terminal_mask": 0,
+      "arena_parked_mask": 1,
+      "terminals": 24,
+      "eintr": 1
+    }
+  },
+  "native_observations": {
+    "runtime_admission_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+    },
+    "runtime_wait": {
+      "recorded": true,
+      "authoritative": false,
+      "static_bytes": 256,
+      "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+      "atomic_snapshot": false,
+      "raw_fields": {
+        "magic": 4853007205249143857,
+        "version": 1,
+        "sequence_begin": 30,
+        "valid_mask": 63,
+        "stage": 6,
+        "wait_serial": 2,
+        "terminal_actor": 258,
+        "terminal_generation": 1,
+        "terminal_code": 0,
+        "terminal_at_ns": 56253092896,
+        "wait_actor": 258,
+        "wait_generation": 1,
+        "expected_child": 288,
+        "expected_child_generation": 1,
+        "requested_pid": 288,
+        "status_pointer": 27455930388,
+        "options": 0,
+        "immediate_kind": 2,
+        "immediate_value": 0,
+        "probe_stage": 3,
+        "probe_kind": 1,
+        "probe_errno": 0,
+        "wake_value": 288,
+        "delivered_value": 288,
+        "delivered_actor": 258,
+        "delivered_generation": 1,
+        "delivered_status_pointer": 27455930388,
+        "copies_completed": 2,
+        "copy_retry_errno": 0,
+        "copy_retained": 0,
+        "copy_permanent_errno": 0,
+        "sequence_end": 30
+      },
+      "validity": {
+        "terminal": true,
+        "request": true,
+        "immediate": true,
+        "probe": true,
+        "wake": true,
+        "delivered": true
+      },
+      "unknown_valid_bits": 0,
+      "sequence_markers_match": true,
+      "stage_name": "child_terminal",
+      "terminal_matches_wait_child": false,
+      "delivery_matches_wait_request": true,
+      "child_terminal": {
+        "actor": 258,
+        "generation": 1,
+        "code": 0,
+        "at_ns": 56253092896
+      },
+      "wait_request": {
+        "serial": 2,
+        "actor": 258,
+        "generation": 1,
+        "expected_child": 288,
+        "expected_child_generation": 1,
+        "pid": 288,
+        "status_pointer": 27455930388,
+        "options": 0
+      },
+      "copyout_counts": {
+        "completed": 2,
+        "retry_linux_errno": 0,
+        "retained": 0,
+        "permanent_linux_errno": 0
+      },
+      "immediate": {
+        "kind": "pending",
+        "value": null,
+        "error_domain": "NONE"
+      },
+      "last_status_probe": {
+        "stage": "wake_copyout",
+        "kind": "completed",
+        "error_domain": "NONE",
+        "errno": null
+      },
+      "wake_result": 288,
+      "delivery": {
+        "actor": 258,
+        "generation": 1,
+        "status_pointer": 27455930388,
+        "value": 288
+      }
+    },
+    "application-observation": {
+      "authoritative": false,
+      "observation": {
+        "schema": 1,
+        "first": {
+          "sequence": 2,
+          "coverage": "PARTIAL",
+          "scope": "native Group owner subset",
+          "stage": "RETIREMENT_IN_PROGRESS",
+          "boot_epoch": 1,
+          "group": {
+            "id": 8192,
+            "generation": 1
+          },
+          "time": {
+            "domain": "native_monotonic",
+            "start_ns": 56177182704,
+            "end_ns": 56179500256,
+            "ordered": true
+          },
+          "process_tree_known": true,
+          "processes": [
+            {
+              "process": {
+                "slot": 0,
+                "generation": 1
+              },
+              "actor": {
+                "id": 258,
+                "generation": 1
+              },
+              "parent": null,
+              "address_space": {
+                "slot": 0,
+                "generation": 1
+              },
+              "lifecycle": "LIVE",
+              "fd_entries": 3,
+              "retained_context_records": 1
+            },
+            {
+              "process": {
+                "slot": 1,
+                "generation": 1
+              },
+              "actor": {
+                "id": 288,
+                "generation": 1
+              },
+              "parent": {
+                "slot": 0,
+                "generation": 1
+              },
+              "address_space": {
+                "slot": 1,
+                "generation": 1
+              },
+              "lifecycle": "LIVE",
+              "fd_entries": 1,
+              "retained_context_records": 1
+            },
+            {
+              "process": {
+                "slot": 2,
+                "generation": 1
+              },
+              "actor": {
+                "id": 289,
+                "generation": 1
+              },
+              "parent": {
+                "slot": 1,
+                "generation": 1
+              },
+              "address_space": {
+                "slot": 2,
+                "generation": 1
+              },
+              "lifecycle": "CLOSING",
+              "fd_entries": 0,
+              "retained_context_records": 1
+            }
+          ],
+          "retained_processes": 3,
+          "closing_processes": 1,
+          "context_capacity": 3,
+          "pending_wait_records": 1,
+          "pipe_operations": 1,
+          "retained_contexts": 0,
+          "exiting_contexts": 1,
+          "preparation_flags": 0,
+          "fd_entries": 4,
+          "prepared_fd_entries": 0,
+          "ofd": {
+            "live": 4,
+            "references": 5,
+            "non_message_references": 4,
+            "staged_references": 0,
+            "inflight_references": 1,
+            "staged_messages": 0,
+            "inflight_messages": 0,
+            "epolls": 1,
+            "watches": 1
+          },
+          "vm_usage": {
+            "virtual_pages": 1,
+            "committed_pages": 52,
+            "page_table_pages": 17,
+            "metadata_bytes": 313592
+          },
+          "unknown_request_count": null,
+          "physical_resident_pages": null,
+          "separate_cow_commitments": null,
+          "cross_domain_backing_sponsorship": null,
+          "poll_continuations": 0,
+          "ipc_input_preparations": 0,
+          "undelivered_wakes": 1,
+          "retirement_proof": false
+        },
+        "latest": {
+          "sequence": 14,
+          "coverage": "PARTIAL",
+          "scope": "native Group owner subset",
+          "stage": "RUNTIME_AND_VM_RETIREMENT_COMPLETED",
+          "boot_epoch": 1,
+          "group": {
+            "id": 8192,
+            "generation": 1
+          },
+          "time": {
+            "domain": "native_monotonic",
+            "start_ns": 56253236064,
+            "end_ns": 56253261632,
+            "ordered": true
+          },
+          "process_tree_known": true,
+          "processes": [
+            {
+              "process": {
+                "slot": 0,
+                "generation": 1
+              },
+              "actor": {
+                "id": 258,
+                "generation": 1
+              },
+              "parent": null,
+              "address_space": null,
+              "lifecycle": "ZOMBIE",
+              "fd_entries": 0,
+              "retained_context_records": 1
+            }
+          ],
+          "retained_processes": 1,
+          "closing_processes": 0,
+          "context_capacity": 3,
+          "pending_wait_records": 0,
+          "pipe_operations": 0,
+          "retained_contexts": 0,
+          "exiting_contexts": 0,
+          "preparation_flags": 0,
+          "fd_entries": 0,
+          "prepared_fd_entries": 0,
+          "ofd": {
+            "live": 0,
+            "references": 0,
+            "non_message_references": 0,
+            "staged_references": 0,
+            "inflight_references": 0,
+            "staged_messages": 0,
+            "inflight_messages": 0,
+            "epolls": 0,
+            "watches": 0
+          },
+          "vm_usage": {
+            "virtual_pages": 0,
+            "committed_pages": 0,
+            "page_table_pages": 15,
+            "metadata_bytes": 313592
+          },
+          "unknown_request_count": null,
+          "physical_resident_pages": null,
+          "separate_cow_commitments": null,
+          "cross_domain_backing_sponsorship": null,
+          "poll_continuations": 0,
+          "ipc_input_preparations": 0,
+          "undelivered_wakes": 0,
+          "retirement_proof": false
+        },
+        "formal_verdict": false,
+        "whole_work_package_complete": false
+      }
+    },
+    "application-cpu-observation": {
+      "authoritative": false,
+      "observation": {
+        "sequence": 108,
+        "group": {
+          "id": 8192,
+          "generation": 1
+        },
+        "sampled_ns": 56252012704,
+        "owner_time_ns": 56251982032,
+        "retained_threads": 1,
+        "runnable_state_threads": 0,
+        "blocked_threads": 0,
+        "exited_retained_threads": 1,
+        "realtime_members": 0,
+        "retained_actual_cpu_ns": 55486300,
+        "active_reserved_ns": 0,
+        "active_cpu_mask": 0,
+        "queued_runnable_state_threads": 0,
+        "current_ready_episode_union_ns": 0,
+        "current_ready_episode_task_ns": 0,
+        "current_weight": 1,
+        "weight_version": 0,
+        "atomic_with_native_snapshot": false,
+        "historical_psi": false,
+        "formal_verdict": false
+      }
+    },
+    "arena_progress": {
+      "recorded": true,
+      "authoritative": false,
+      "atomic_snapshot": false,
+      "static_bytes": 584,
+      "selection": "LAST_OBSERVED_ARENA_CONTEXT_AND_CONSTRUCTOR",
+      "sequence": 842,
+      "last_context_slot": 0,
+      "last_context_generation": 1,
+      "at_ns": 56251968912,
+      "constructor_present": false,
+      "reserved_header": 0,
+      "contexts": [
+        {
+          "context_generation": 1,
+          "actor_id": 258,
+          "actor_generation": 1,
+          "process_slot": 0,
+          "process_generation": 1,
+          "context_phase": 4,
+          "process_phase": 4,
+          "flags": 1,
+          "wait_kind": 0,
+          "last_x8": 94,
+          "last_x19": 15,
+          "last_pc": 27455921604,
+          "last_esr": 1442840576,
+          "last_far": 137438953472,
+          "fault_root": 0,
+          "at_ns": 56251968912,
+          "slot": 0,
+          "recorded": true,
+          "context_phase_name": "closing",
+          "process_phase_name": "closing",
+          "wait_name": "none",
+          "pending": {
+            "loaned": true,
+            "linux": false,
+            "exit": false,
+            "forced_exit": false,
+            "signal_resume": false,
+            "signal_stopped": false,
+            "native_owner": false,
+            "pipe_operation": false,
+            "wake_result": false
+          },
+          "unknown_flags": 0,
+          "fault_retained": false
+        },
+        {
+          "context_generation": 1,
+          "actor_id": 288,
+          "actor_generation": 1,
+          "process_slot": 1,
+          "process_generation": 1,
+          "context_phase": 4,
+          "process_phase": 4,
+          "flags": 1,
+          "wait_kind": 0,
+          "last_x8": 93,
+          "last_x19": 19,
+          "last_pc": 27455922020,
+          "last_esr": 1442840576,
+          "last_far": 137438953472,
+          "fault_root": 0,
+          "at_ns": 56243643504,
+          "slot": 1,
+          "recorded": true,
+          "context_phase_name": "closing",
+          "process_phase_name": "closing",
+          "wait_name": "none",
+          "pending": {
+            "loaned": true,
+            "linux": false,
+            "exit": false,
+            "forced_exit": false,
+            "signal_resume": false,
+            "signal_stopped": false,
+            "native_owner": false,
+            "pipe_operation": false,
+            "wake_result": false
+          },
+          "unknown_flags": 0,
+          "fault_retained": false
+        },
+        {
+          "context_generation": 1,
+          "actor_id": 289,
+          "actor_generation": 1,
+          "process_slot": 2,
+          "process_generation": 1,
+          "context_phase": 4,
+          "process_phase": 4,
+          "flags": 1,
+          "wait_kind": 0,
+          "last_x8": 93,
+          "last_x19": 35,
+          "last_pc": 27455922940,
+          "last_esr": 1442840576,
+          "last_far": 137438953472,
+          "fault_root": 0,
+          "at_ns": 56220470256,
+          "slot": 2,
+          "recorded": true,
+          "context_phase_name": "closing",
+          "process_phase_name": "closing",
+          "wait_name": "none",
+          "pending": {
+            "loaned": true,
+            "linux": false,
+            "exit": false,
+            "forced_exit": false,
+            "signal_resume": false,
+            "signal_stopped": false,
+            "native_owner": false,
+            "pipe_operation": false,
+            "wake_result": false
+          },
+          "unknown_flags": 0,
+          "fault_retained": false
+        }
+      ]
+    },
+    "ipc_first_stop": {
+      "recorded": false,
+      "authoritative": false
+    }
+  }
+}

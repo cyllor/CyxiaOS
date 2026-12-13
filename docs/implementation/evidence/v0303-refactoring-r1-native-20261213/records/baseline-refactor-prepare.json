@@ -1,0 +1,72 @@
+{
+  "method": "independent init with read-only object alternates and copied shallow boundary",
+  "source_repository": "/workspace/scratch/c52dad881bbf/CyxiaOS",
+  "baseline": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "path": "/workspace/scratch/c52dad881bbf/baseline-refactor",
+  "started_at": "2026-12-13T05:09:44.496020+00:00",
+  "head": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "status": "",
+  "sparse_paths": [
+    ".cargo",
+    ".github",
+    "crates",
+    "kernel",
+    "ports",
+    "tests",
+    "tools",
+    "user",
+    "vendor"
+  ],
+  "result": "PASS",
+  "commands": [
+    [
+      "git",
+      "init",
+      "/workspace/scratch/c52dad881bbf/baseline-refactor"
+    ],
+    [
+      "git",
+      "sparse-checkout",
+      "init",
+      "--cone"
+    ],
+    [
+      "git",
+      "sparse-checkout",
+      "set",
+      "crates",
+      "kernel",
+      "tests",
+      "tools",
+      ".github",
+      "vendor",
+      "user",
+      ".cargo",
+      "ports"
+    ],
+    [
+      "git",
+      "-c",
+      "advice.detachedHead=false",
+      "checkout",
+      "--detach",
+      "ed4bbb006c95f94fa69b3582e4372518fbc3383f"
+    ],
+    [
+      "git",
+      "rev-parse",
+      "HEAD"
+    ],
+    [
+      "git",
+      "status",
+      "--porcelain"
+    ],
+    [
+      "git",
+      "sparse-checkout",
+      "list"
+    ]
+  ],
+  "finished_at": "2026-12-13T05:09:44.982645+00:00"
+}

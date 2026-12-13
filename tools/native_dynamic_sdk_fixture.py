@@ -29,6 +29,7 @@ if __package__:
     from . import v020_g1_genesis as genesis
     from . import v0303_linux_process_fixture as process_fixture
     from . import file_worker_observation
+    from . import native_application_observation
 else:
     import chromium_runtime_closure as closure
     from elf64 import decode as decode_elf, require
@@ -39,6 +40,7 @@ else:
     import v020_g1_genesis as genesis
     import v0303_linux_process_fixture as process_fixture
     import file_worker_observation
+    import native_application_observation
 
 
 FEATURE = "v0303-dynamic-runtime-trial"
@@ -619,9 +621,11 @@ class DynamicWorkload:
                      ROOT / "user/v0199-control/audit_hash.rs", ROOT / "user/v0199-control/linker.ld",
                      ROOT / "tools/native_owner_runtime_fixture.py", ROOT / "tools/package_v020_file_owner.py",
                      ROOT / "tools/v020_g1_genesis.py", ROOT / "tools/linux_process_native_ci.py",
-                     ROOT / "tools/file_worker_observation.py")
+                     ROOT / "tools/file_worker_observation.py",
+                     ROOT / "tools/native_application_observation.py")
     optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation",
-                                               "resident-fence-observation", "unmap-preflight-observation")) | frozenset(file_worker_observation.REPORTS)
+                                               "resident-fence-observation", "unmap-preflight-observation",
+                                               "application-observation", "application-cpu-observation")) | frozenset(file_worker_observation.REPORTS)
     failure_only_observation_reports = frozenset(file_worker_observation.REPORTS)
     failure_register_cpus = (3,)
 
@@ -636,6 +640,12 @@ class DynamicWorkload:
                               "unmap-preflight-observation": (UNMAP_PREFLIGHT_SYMBOL,
                                                               UNMAP_PREFLIGHT_BYTES)}
         self.extra_reports.update(file_worker_observation.REPORTS)
+        self.extra_reports.update({
+            "application-observation": ("V0303_NATIVE_APPLICATION_OBSERVATION",
+                                        native_application_observation.APPLICATION_BYTES),
+            "application-cpu-observation": ("V0303_NATIVE_APPLICATION_CPU_OBSERVATION",
+                                            native_application_observation.CPU_BYTES),
+        })
         self.manifest = None
 
     def contract(self, raw, parsed):
@@ -782,6 +792,14 @@ class DynamicWorkload:
             unmap = {"authoritative": False, "decode_error": str(error)}
         result["unmap-preflight-observation"] = unmap
         result.update(file_worker_observation.observations(captures))
+        for name, decoder in (("application-observation", native_application_observation.decode_application),
+                              ("application-cpu-observation", native_application_observation.decode_cpu)):
+            try:
+                sample = decoder(captures.get(name, b""))
+            except ValueError as error:
+                result[name] = {"authoritative": False, "decode_error": str(error)}
+            else:
+                result[name] = {"authoritative": False, "observation": sample}
         return result
 
     def read_extra_captures(self, directory):

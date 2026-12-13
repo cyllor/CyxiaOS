@@ -1,0 +1,159 @@
+#![allow(dead_code,unused_variables)]
+use std::cell::RefCell;
+use cyxia_posix::{OpenDescriptions,native_process::Descriptors};
+use cyxia_posix::native_process::runtime_file::{FileKey,RuntimeObject,ReadLease};
+const BUSINESS_FAULT:u32=1;const PAGE:usize=4096;
+fn fatal(_:u32)->!{panic!("invalid continuation")}
+fn observe(_:usize,_:u64){}
+fn now_ns()->u64{50}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]struct Identity{id:u64,generation:u64}
+#[derive(Clone,Copy,Debug)]struct Space{actor:Identity,asid:u8}
+impl Space{fn root(self)->u64{0x44000000}}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]enum RunState{Runnable,Blocked}
+#[derive(Debug)]enum RuntimeError{Rejected(i64),Retained}
+fn posix(error:RuntimeError)->i64{match error{RuntimeError::Rejected(code)=>code,RuntimeError::Retained=>-11}}
+fn fd_errno(error:cyxia_posix::Errno)->i64{-(error as i64)}
+mod user{
+ #[derive(Clone,Debug,PartialEq,Eq)]pub struct Context{pub regs:[u64;31],pub pc:u64,pub sp:u64,pub esr:u64,pub far:u64}
+ impl Context{pub fn empty()->Self{Self{regs:[0;31],pc:0,sp:0,esr:0,far:0}}}
+}
+mod paged{pub const READ_BYTES:usize=4;}
+#[derive(Clone,Copy)]// ACTUAL_FD
+#[derive(Clone,Copy)]// ACTUAL_WORK
+// ACTUAL_PENDING
+#[derive(Clone,Copy)]struct Profile;
+impl Profile{fn runtime_generation(self)->u64{7}fn max_threads_per_process(self)->u16{2}}
+#[derive(Clone,Copy)]struct Proof;
+impl Proof{fn runtime_generation(self)->u64{7}fn object_bytes(self)->u64{64}}
+struct State{stage:u8,profile:Option<Profile>,pending:Option<Pending>,file_read:Option<ReadLease<'static>>,
+ tokens:[Option<usize>;3],failed:bool,metadata:Option<()>,page:Option<()>}
+impl State{fn object(&self,_:usize)->Proof{Proof}fn count(&self)->usize{3}}
+struct Runtime{table:Descriptors<'static>,current:usize}
+impl Runtime{fn descriptors(&self,index:usize)->Option<&Descriptors<'static>>{(index==0).then_some(&self.table)}}
+#[derive(Default)]struct Transport{ready:bool,fail:bool,polls:usize,positions:Vec<u64>}
+thread_local!{static FILE:RefCell<Transport>=RefCell::new(Transport::default());}
+struct Source<'a>{space:Space,object:Proof,token:&'a usize,received:bool}
+impl Source<'_>{fn poll_regular_read(&mut self,offset:u64,out:&mut[u8])->Result<Option<usize>,()>{
+ assert_eq!(self.space.actor,Identity{id:258,generation:7},"FILE authority remains the original registered root");
+ assert_eq!(*self.token,2);FILE.with(|file|{let mut file=file.borrow_mut();file.polls+=1;
+  if file.fail{return Err(());}if !file.ready{return Ok(None);}file.positions.push(offset);
+  for(i,byte)in out.iter_mut().enumerate(){*byte=(offset+i as u64)as u8;}Ok(Some(out.len()))})}}
+struct Group{owner:Space,child:Space,dynamic:State,runtime:Runtime,objects:&'static OpenDescriptions,
+ memory:[u8;256],copies:usize,copy_failure:Option<i64>,copy_actors:Vec<Identity>,exit:Option<Identity>}
+impl Group{
+ fn new()->Self{
+  FILE.with(|file|*file.borrow_mut()=Transport::default());
+  let objects=Box::leak(Box::new(OpenDescriptions::new()));let mut table=Descriptors::empty(objects,41);
+  table.install_runtime_stdio().unwrap();assert_eq!(table.open_runtime_file(FileKey{generation:7,object:2},false,64),Ok(3));
+  Self{owner:Space{actor:Identity{id:258,generation:7},asid:21},child:Space{actor:Identity{id:259,generation:7},asid:21},
+   dynamic:State{stage:7,profile:Some(Profile),pending:None,file_read:None,tokens:[Some(0),Some(1),Some(2)],
+    failed:false,metadata:None,page:None},runtime:Runtime{table,current:1},objects,memory:[0;256],copies:0,
+   copy_failure:None,copy_actors:Vec::new(),exit:None}
+ }
+ fn runtime_current_actor(&self)->Identity{if self.runtime.current==0{self.owner.actor}else{self.child.actor}}
+ fn runtime_table(&self)->usize{0}
+ fn runtime_profile(&self)->Profile{Profile}
+ fn runtime_is_child(&self)->bool{self.runtime.current==1}
+ fn has_child(&self)->bool{true}
+ fn dynamic_report_balances(&self){}
+ fn runtime_copy_out(&mut self,address:u64,bytes:&[u8])->Result<(),RuntimeError>{
+  self.copies+=1;if let Some(error)=self.copy_failure.take(){return Err(RuntimeError::Rejected(error));}
+  self.copy_actors.push(self.runtime_current_actor());
+  self.memory[address as usize..address as usize+bytes.len()].copy_from_slice(bytes);Ok(())}
+ fn dynamic_output(&mut self,_:&[u64;31])->Result<i64,i64>{panic!("unexpected output")}
+ fn dynamic_open(&mut self,_:&[u64;31])->Result<i64,i64>{panic!("unexpected open")}
+ fn dynamic_boot_step(&mut self,_:&mut user::Context,_:u64)->Result<bool,i64>{panic!("unexpected boot")}
+ fn runtime_syscall(&mut self,c:&mut user::Context,root:u64,_:u64)->Option<RunState>{
+  assert_eq!(root,self.owner.root()|u64::from(self.owner.asid)<<48);assert_eq!(c.regs[8],94);
+  self.exit=Some(self.runtime_current_actor());Some(RunState::Blocked)}
+ // ACTUAL_METHODS
+ fn begin(&mut self,c:&mut user::Context){let work=self.dynamic_read_call(&c.regs,false).unwrap().unwrap();
+  assert_eq!(self.dynamic_keep(c,work),RunState::Blocked);}
+ fn clean(&mut self){if let Some(mut lease)=self.dynamic.file_read.take(){lease.finish().unwrap();}
+  self.dynamic.pending=None;self.runtime.table.close_runtime_files().unwrap();assert_eq!(self.objects.snapshot().references,0);}
+}
+fn context(bytes:u64)->user::Context{let mut c=user::Context::empty();c.regs[0]=3;c.regs[1]=64;c.regs[2]=bytes;
+ c.regs[8]=63;c.pc=0x203040;c.sp=0x4000;c.esr=0x56000000;c}
+fn ready(){FILE.with(|file|file.borrow_mut().ready=true);}
+#[test]
+fn accepted_worker_read_never_restores_into_root_and_survives_close_reuse(){
+ let mut g=Group::new();let alias=g.runtime.table.dup(3,4,false).unwrap();let mut child=context(6);let saved=child.clone();
+ g.begin(&mut child);assert_eq!(g.objects.snapshot().inflight_references,1);
+ g.runtime.current=0;let mut root=context(1);root.pc=0xdeadbeef;let expected=root.clone();
+ assert_eq!(g.dynamic_resume(&mut root,1),None);assert_eq!(root,expected);FILE.with(|f|assert_eq!(f.borrow().polls,0));
+ g.runtime.table.close_runtime_file(3).unwrap();
+ assert_eq!(g.runtime.table.open_runtime_file(FileKey{generation:7,object:1},false,64),Ok(3));
+ ready();g.runtime.current=1;assert_eq!(g.dynamic_resume(&mut child,2),Some(RunState::Blocked));
+ assert_eq!(g.dynamic_resume(&mut child,3),Some(RunState::Runnable));let mut completed=saved;completed.regs[0]=6;
+ assert_eq!(child,completed);assert_eq!(&g.memory[64..70],&[0,1,2,3,4,5]);
+ assert!(g.copy_actors.iter().all(|actor|*actor==g.child.actor));
+ assert_eq!(g.runtime.table.runtime_view(alias).unwrap().offset,6);assert_eq!(g.runtime.table.runtime_view(3).unwrap().offset,0);
+ assert_eq!(g.objects.snapshot().inflight_references,0);g.clean();
+}
+#[test]
+fn mailbox_busy_rejects_before_acceptance_and_does_not_steal_a_context(){
+ let mut g=Group::new();let mut child=context(1);g.begin(&mut child);let saved=g.dynamic.pending.as_ref().unwrap().context.clone();
+ let before=g.objects.snapshot();g.runtime.current=0;let mut root=context(2);let pc=root.pc;
+ assert!(matches!(g.dynamic_read_call(&root.regs,false),Err(-11)));assert_eq!(g.objects.snapshot(),before);
+ assert_eq!(g.dynamic_keep(&mut root,Work::Open),RunState::Runnable);assert_eq!(root.regs[0]as i64,-11);assert_eq!(root.pc,pc);
+ assert_eq!(g.dynamic.pending.as_ref().unwrap().actor,g.child.actor);assert_eq!(g.dynamic.pending.as_ref().unwrap().context,saved);
+ g.runtime.current=1;ready();assert_eq!(g.dynamic_resume(&mut child,3),Some(RunState::Runnable));g.clean();
+}
+#[test]
+fn transient_copy_keeps_same_offset_until_the_original_actor_commits(){
+ let mut g=Group::new();let mut child=context(1);g.begin(&mut child);ready();g.copy_failure=Some(-11);
+ assert_eq!(g.dynamic_resume(&mut child,1),Some(RunState::Blocked));assert_eq!(g.runtime.table.runtime_view(3).unwrap().offset,0);
+ assert_eq!(g.objects.snapshot().inflight_references,1);assert_eq!(g.dynamic_resume(&mut child,2),Some(RunState::Runnable));
+ assert_eq!(g.runtime.table.runtime_view(3).unwrap().offset,1);FILE.with(|f|assert_eq!(f.borrow().positions,[0,0]));g.clean();
+}
+#[test]
+fn later_copy_fault_returns_only_the_committed_prefix(){
+ let mut g=Group::new();let mut child=context(6);g.begin(&mut child);ready();
+ assert_eq!(g.dynamic_resume(&mut child,1),Some(RunState::Blocked));g.copy_failure=Some(-14);
+ assert_eq!(g.dynamic_resume(&mut child,2),Some(RunState::Runnable));assert_eq!(child.regs[0],4);
+ assert_eq!(g.runtime.table.runtime_view(3).unwrap().offset,4);assert_eq!(&g.memory[64..70],&[0,1,2,3,0,0]);g.clean();
+}
+#[test]
+fn transport_failure_retains_inflight_reference_for_terminal_exit_drain(){
+ let mut g=Group::new();let mut child=context(2);g.begin(&mut child);FILE.with(|f|f.borrow_mut().fail=true);
+ assert_eq!(g.dynamic_resume(&mut child,1),Some(RunState::Blocked));assert_eq!(child.regs[8],94);
+ assert_eq!(g.exit,Some(g.child.actor));assert!(g.dynamic.pending.is_none());assert!(g.dynamic.file_read.is_some());
+ g.runtime.table.close_runtime_file(3).unwrap();assert_eq!(g.objects.snapshot().inflight_references,1);
+ assert_eq!(g.runtime.table.open_runtime_file(FileKey{generation:7,object:1},false,64),Ok(3));
+ assert_eq!(g.runtime.table.runtime_view(3).unwrap().offset,0);g.clean();
+}
+#[test]
+fn root_failure_keeps_the_accepted_worker_context_and_lease_until_completion(){
+ let mut g=Group::new();let mut child=context(1);let saved=child.clone();g.begin(&mut child);
+ g.runtime.current=0;let mut root=context(1);root.pc=0xdeadbeef;
+ assert_eq!(g.dynamic_fail(&mut root,-5),RunState::Blocked);assert_eq!(root.pc,0xdeadbeef);assert_eq!(g.exit,Some(g.owner.actor));
+ assert_eq!(g.dynamic.stage,7);assert_eq!(g.dynamic.pending.as_ref().unwrap().context,saved);
+ assert_eq!(g.objects.snapshot().inflight_references,1);g.runtime.current=1;ready();
+ assert_eq!(g.dynamic_resume(&mut child,2),Some(RunState::Runnable));assert_eq!(child.pc,saved.pc);g.clean();
+}
+#[test]
+fn changed_actor_generation_cannot_resume_a_stale_pending_context(){
+ let mut g=Group::new();let mut child=context(1);g.begin(&mut child);g.child.actor.generation=8;ready();
+ assert_eq!(g.dynamic_resume(&mut child,1),None);assert_eq!(g.objects.snapshot().inflight_references,1);
+ FILE.with(|f|assert_eq!(f.borrow().polls,0));g.child.actor.generation=7;
+ assert_eq!(g.dynamic_resume(&mut child,2),Some(RunState::Runnable));g.clean();
+}
+
+#[test]
+fn root_fault_keeps_worker_read_on_its_original_drain_path(){
+ let mut g=Group::new();let mut child=context(1);g.begin(&mut child);g.runtime.current=0;
+ let mut root=context(1);root.pc=0xdeadbeef;root.far=0xfa017_u64;
+ assert_eq!(g.dynamic_fault_exit(&mut root,1),RunState::Blocked);assert_eq!(root.pc,0xdeadbeef);
+ assert_eq!(root.regs[0],139);assert_eq!(g.dynamic.stage,7);assert_eq!(g.objects.snapshot().inflight_references,1);
+ assert_eq!(g.dynamic.pending.as_ref().unwrap().actor,g.child.actor);g.runtime.current=1;ready();
+ assert_eq!(g.dynamic_resume(&mut child,2),Some(RunState::Runnable));assert_eq!(child.regs[0],1);g.clean();
+}
+#[test]
+fn worker_read_admission_respects_the_declared_dispatcher_combination(){
+ let mut g=Group::new();let mut child=context(1);let before=g.objects.snapshot();
+ let result=g.dynamic_syscall(&mut child,0,1);
+ if cfg!(feature="v0303-group-parallel-trial"){
+  assert_eq!(result,Some(RunState::Runnable));assert_eq!(child.regs[0]as i64,-95);
+ }else{assert_eq!(result,None);}
+ assert_eq!(g.objects.snapshot(),before);assert!(g.dynamic.pending.is_none()&&g.dynamic.file_read.is_none());g.clean();
+}

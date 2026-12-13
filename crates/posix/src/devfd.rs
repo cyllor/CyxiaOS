@@ -593,7 +593,10 @@ mod tests {
         let objects = OpenDescriptions::new();
         let mut process = Process::new(&objects, 10).unwrap();
         let original = process.fds[0].unwrap();
-        process.fds[0].as_mut().unwrap().generation += 1;
+        process.fds[0] = Some(crate::open_description::Handle::new(
+            original.slot(),
+            original.generation() + 1,
+        ));
         let before = objects.snapshot();
         assert_eq!(
             process.descriptor_path_node(&fs, "/dev/stdin"),

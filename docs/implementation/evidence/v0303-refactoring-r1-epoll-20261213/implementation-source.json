@@ -1,0 +1,119 @@
+{
+  "kind": "FIXED_EPOLL_IMPLEMENTATION_SOURCE",
+  "commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+  "parent": "be4ff23cdc3adaacd67c9a906de24492536c2f83",
+  "tree": "bfa1099fd12165e76297d033f14815ba13f39b07",
+  "paths": [
+    {
+      "path": ".github/workflows/native-owner-executors.yml",
+      "sha256": "c7802eb6747bcbb0ac09e9995845612c78a8b20c2ec2a496e829460d4ab8407d",
+      "git_blob": "21f09057fb1eaae86ce0310cd2e8815cf932fdbc",
+      "bytes": 24883
+    },
+    {
+      "path": ".github/workflows/v0302-development.yml",
+      "sha256": "b3d2a2d65bd79630485af6a3ddd9d051eae46d7d04de9a823e574b59924018e5",
+      "git_blob": "21159c389fb30793043b0c647715d84d0327ea0a",
+      "bytes": 46082
+    },
+    {
+      "path": "crates/posix/src/epoll.rs",
+      "sha256": "2ea5257e04f7196a6445e3421d2b473d2a3036978769f453780663f2bc1d11a4",
+      "git_blob": "6938196862bbcb98573cc8620261e2ede5d36953",
+      "bytes": 87644
+    },
+    {
+      "path": "crates/posix/src/native_process.rs",
+      "sha256": "9aacee0df1d3e1ef8bcdd30a714383db2673b6bbfcee761406d5e6e5854683ef",
+      "git_blob": "1a9be439578bea1b58dd2ed3fa9c8c05383cff68",
+      "bytes": 12902
+    },
+    {
+      "path": "crates/posix/src/native_process/epoll.rs",
+      "sha256": "35b85f509281102a056642ad19bb2658c0c45cd5fa8891eb1577a8cd544bf9d9",
+      "git_blob": "5939c2d4e1ae54eace6953922d229ed64a9acfc3",
+      "bytes": 7193
+    },
+    {
+      "path": "crates/posix/src/native_process/ipc.rs",
+      "sha256": "8f02e9dfe33f6a27a3a5700bf689af2191a488b6491ae46491b46a8e21a3667c",
+      "git_blob": "f92d7ed929a7bdea6fb2bbf59190b66132c5514c",
+      "bytes": 14537
+    },
+    {
+      "path": "crates/posix/src/native_process/stream.rs",
+      "sha256": "ef6d942a705d60ae9e885bdc13568ffdea53d0475067a7d1a5c658f7828678a3",
+      "git_blob": "8a66f0fe190caaad402bf41d7d629312b5d6004a",
+      "bytes": 16872
+    },
+    {
+      "path": "crates/posix/tests/native_epoll_abi.rs",
+      "sha256": "fa73e9e8d1e2118d2c5b52c0fbc5cf02d78277e50919402ea191f70b708eadda",
+      "git_blob": "e8462ebf667a28edf7685fa0507d9179b26f4ccb",
+      "bytes": 17714
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+      "sha256": "2527690dbeff2be3503ddfb1bfd47c6124c2ac03ad86fffa04bd16f29a05818a",
+      "git_blob": "e619f3ca5088d0286e5b806331267200c396956f",
+      "bytes": 69600
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+      "sha256": "91e21a5000f41ac9b40ba974c8c3174adff4a50d8f47391a709be141a259064d",
+      "git_blob": "b1077a17bf3ea8dd34daac70eff290d30259835f",
+      "bytes": 148084
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/ipc.rs",
+      "sha256": "20f3730510ee34ab316f39f99cbed8e6049367a0b00d3dee7403fa7f8616c1ea",
+      "git_blob": "e2839bb7cf199682de0bd304fb0bd4d550097f20",
+      "bytes": 23528
+    },
+    {
+      "path": "tests/host/test_native_owner_ci_inputs.py",
+      "sha256": "305b8b2e67b9ef6fcddde02100b453b84f6385ca0c482e413f5c091393220816",
+      "git_blob": "a8646b360a2deae6d8cec045c3df95694325bdf8",
+      "bytes": 10991
+    },
+    {
+      "path": "tests/host/test_native_owner_epoll_fixture.py",
+      "sha256": "afc58641c7e227ad974bcb603c563479bdac863ab595bbe9c37c7a33c9109898",
+      "git_blob": "7930d303feec83e5a273dd6eb9efb094d6d04386",
+      "bytes": 4068
+    },
+    {
+      "path": "tests/host/test_native_owner_ipc_copy.py",
+      "sha256": "541eaec6621fc910faa6935bd3f8d8deed78336cbd53b60af2d89321a6644685",
+      "git_blob": "a7ce166dc6a97152e0c6b36003859a7f711a6dc3",
+      "bytes": 9693
+    },
+    {
+      "path": "tests/host/test_native_owner_native_ci.py",
+      "sha256": "9253a0d13ae0b5f72aecc56a171ed49aeadbf555f68d025070ab8b4be6161897",
+      "git_blob": "e2670ec9832fc3544963f643025a2ccdd24346f5",
+      "bytes": 69738
+    },
+    {
+      "path": "tools/fixtures/v0303-native-epoll.S",
+      "sha256": "8154df94a81c947cc6cb3c21d8f011e4011e347bf05c34d16d5e48715f527944",
+      "git_blob": "597ba64ec80ec03bf6a66a3948097e992d597b5e",
+      "bytes": 11485
+    },
+    {
+      "path": "tools/native_owner_epoll_fixture.py",
+      "sha256": "72023022203a99d4821dded2d92a26a910abe0b4d5ee6cceda71d905bec09c2d",
+      "git_blob": "77cee63471dca2afa81cb4ee63820b8514a5c7f9",
+      "bytes": 4878
+    },
+    {
+      "path": "tools/native_owner_native_ci.py",
+      "sha256": "0fe5cdd848cd6c9c95a4ddfdb7074b4581b7f5a37e6a798c60704e47ceed2697",
+      "git_blob": "bf5ef52c9a1d3d05e4d4ed6ca19fca21ee47228f",
+      "bytes": 62559
+    }
+  ],
+  "total_paths": 18,
+  "local_equivalent_commit": "4c22814007ab9e51ce6d933752aace84b6df85d5",
+  "scope": "Implementation source; later binding/document changes have separate hashes and CI identities."
+}

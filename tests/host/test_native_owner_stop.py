@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_process_vm_owner import ROOT, host_owner_module, native_types, item
+from test_process_vm_owner import ROOT, owner_host_module, native_types, item
 
 TRANSPORT = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/stop_requests.rs"
 OWNER = TRANSPORT.with_name("owner_context.rs")
@@ -60,8 +60,7 @@ class NativeOwnerStop(unittest.TestCase):
                     self.assertNotEqual(changed, actual, "mutation anchor must affect production code")
                 path = Path(directory)
                 (path / "stop.rs").write_text(changed)
-                owner = host_owner_module(OWNER, path)
-                source = template.replace("// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;').replace(
+                source = template.replace("// ACTUAL_NATIVE_OWNER", owner_host_module(OWNER)).replace(
                     "// ACTUAL_NATIVE_STOP", f'#[path = "{path / "stop.rs"}"] pub(super) mod stop_requests;')
                 (path / "test.rs").write_text(source)
                 build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "test.rs"), "-o", str(path / "test")],

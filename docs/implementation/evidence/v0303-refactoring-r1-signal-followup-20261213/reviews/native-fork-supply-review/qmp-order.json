@@ -1,0 +1,880 @@
+{
+  "transcript_records": 177,
+  "before_stop_command_counts": {
+    "qmp_capabilities": 1,
+    "ringbuf-read": 60
+  },
+  "stop_id": 62,
+  "stop_ack_record_zero_based": 125,
+  "first_pmemsave_id": 63,
+  "all_pmemsave_after_stop_ack": true,
+  "pmemsave_count": 19,
+  "query_status_id": 82,
+  "query_status_reply": {
+    "status": "paused",
+    "running": false
+  },
+  "register_read_ids": [
+    83,
+    84,
+    85
+  ],
+  "register_cpu_indices": [
+    1,
+    2,
+    3
+  ],
+  "cont_commands": 0,
+  "reconstructed_uart_matches_serial_bin": true,
+  "shared_post_stop_diagnostic_allowance_seconds_from_source": 5.0,
+  "per_command_wall_durations_available": false,
+  "command_sequence": [
+    {
+      "record": 1,
+      "execute": "qmp_capabilities",
+      "id": 1
+    },
+    {
+      "record": 3,
+      "execute": "ringbuf-read",
+      "id": 2,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 5,
+      "execute": "ringbuf-read",
+      "id": 3,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 7,
+      "execute": "ringbuf-read",
+      "id": 4,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 9,
+      "execute": "ringbuf-read",
+      "id": 5,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 11,
+      "execute": "ringbuf-read",
+      "id": 6,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 13,
+      "execute": "ringbuf-read",
+      "id": 7,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 15,
+      "execute": "ringbuf-read",
+      "id": 8,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 17,
+      "execute": "ringbuf-read",
+      "id": 9,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 19,
+      "execute": "ringbuf-read",
+      "id": 10,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 21,
+      "execute": "ringbuf-read",
+      "id": 11,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 23,
+      "execute": "ringbuf-read",
+      "id": 12,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 25,
+      "execute": "ringbuf-read",
+      "id": 13,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 27,
+      "execute": "ringbuf-read",
+      "id": 14,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 29,
+      "execute": "ringbuf-read",
+      "id": 15,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 31,
+      "execute": "ringbuf-read",
+      "id": 16,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 33,
+      "execute": "ringbuf-read",
+      "id": 17,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 35,
+      "execute": "ringbuf-read",
+      "id": 18,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 37,
+      "execute": "ringbuf-read",
+      "id": 19,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 39,
+      "execute": "ringbuf-read",
+      "id": 20,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 41,
+      "execute": "ringbuf-read",
+      "id": 21,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 43,
+      "execute": "ringbuf-read",
+      "id": 22,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 45,
+      "execute": "ringbuf-read",
+      "id": 23,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 47,
+      "execute": "ringbuf-read",
+      "id": 24,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 49,
+      "execute": "ringbuf-read",
+      "id": 25,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 51,
+      "execute": "ringbuf-read",
+      "id": 26,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 53,
+      "execute": "ringbuf-read",
+      "id": 27,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 55,
+      "execute": "ringbuf-read",
+      "id": 28,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 57,
+      "execute": "ringbuf-read",
+      "id": 29,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 59,
+      "execute": "ringbuf-read",
+      "id": 30,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 61,
+      "execute": "ringbuf-read",
+      "id": 31,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 63,
+      "execute": "ringbuf-read",
+      "id": 32,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 65,
+      "execute": "ringbuf-read",
+      "id": 33,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 67,
+      "execute": "ringbuf-read",
+      "id": 34,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 69,
+      "execute": "ringbuf-read",
+      "id": 35,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 71,
+      "execute": "ringbuf-read",
+      "id": 36,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 73,
+      "execute": "ringbuf-read",
+      "id": 37,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 75,
+      "execute": "ringbuf-read",
+      "id": 38,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 77,
+      "execute": "ringbuf-read",
+      "id": 39,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 79,
+      "execute": "ringbuf-read",
+      "id": 40,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 81,
+      "execute": "ringbuf-read",
+      "id": 41,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 83,
+      "execute": "ringbuf-read",
+      "id": 42,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 85,
+      "execute": "ringbuf-read",
+      "id": 43,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 87,
+      "execute": "ringbuf-read",
+      "id": 44,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 89,
+      "execute": "ringbuf-read",
+      "id": 45,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 91,
+      "execute": "ringbuf-read",
+      "id": 46,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 93,
+      "execute": "ringbuf-read",
+      "id": 47,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 95,
+      "execute": "ringbuf-read",
+      "id": 48,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 97,
+      "execute": "ringbuf-read",
+      "id": 49,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 99,
+      "execute": "ringbuf-read",
+      "id": 50,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 101,
+      "execute": "ringbuf-read",
+      "id": 51,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 103,
+      "execute": "ringbuf-read",
+      "id": 52,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 105,
+      "execute": "ringbuf-read",
+      "id": 53,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 107,
+      "execute": "ringbuf-read",
+      "id": 54,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 109,
+      "execute": "ringbuf-read",
+      "id": 55,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 111,
+      "execute": "ringbuf-read",
+      "id": 56,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 113,
+      "execute": "ringbuf-read",
+      "id": 57,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 115,
+      "execute": "ringbuf-read",
+      "id": 58,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 117,
+      "execute": "ringbuf-read",
+      "id": 59,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 119,
+      "execute": "ringbuf-read",
+      "id": 60,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 121,
+      "execute": "ringbuf-read",
+      "id": 61,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 123,
+      "execute": "stop",
+      "id": 62
+    },
+    {
+      "record": 126,
+      "execute": "pmemsave",
+      "id": 63,
+      "arguments": {
+        "val": 1082933320,
+        "size": 96,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/report.bin"
+      }
+    },
+    {
+      "record": 128,
+      "execute": "pmemsave",
+      "id": 64,
+      "arguments": {
+        "val": 1082933248,
+        "size": 72,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/diagnostic.bin"
+      }
+    },
+    {
+      "record": 130,
+      "execute": "pmemsave",
+      "id": 65,
+      "arguments": {
+        "val": 1082936216,
+        "size": 128,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-runtime.bin"
+      }
+    },
+    {
+      "record": 132,
+      "execute": "pmemsave",
+      "id": 66,
+      "arguments": {
+        "val": 1082935984,
+        "size": 96,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-parallel.bin"
+      }
+    },
+    {
+      "record": 134,
+      "execute": "pmemsave",
+      "id": 67,
+      "arguments": {
+        "val": 1082935528,
+        "size": 256,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-child-failure-diagnostic.bin"
+      }
+    },
+    {
+      "record": 136,
+      "execute": "pmemsave",
+      "id": 68,
+      "arguments": {
+        "val": 1082936080,
+        "size": 72,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-runtime-admission-diagnostic.bin"
+      }
+    },
+    {
+      "record": 138,
+      "execute": "pmemsave",
+      "id": 69,
+      "arguments": {
+        "val": 1082936344,
+        "size": 256,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-runtime-wait-diagnostic.bin"
+      }
+    },
+    {
+      "record": 140,
+      "execute": "pmemsave",
+      "id": 70,
+      "arguments": {
+        "val": 1082934248,
+        "size": 1280,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-application-observation.bin"
+      }
+    },
+    {
+      "record": 142,
+      "execute": "pmemsave",
+      "id": 71,
+      "arguments": {
+        "val": 1082934056,
+        "size": 192,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-application-cpu-observation.bin"
+      }
+    },
+    {
+      "record": 144,
+      "execute": "pmemsave",
+      "id": 72,
+      "arguments": {
+        "val": 1082933416,
+        "size": 320,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/unmap-diagnostic.bin"
+      }
+    },
+    {
+      "record": 146,
+      "execute": "pmemsave",
+      "id": 73,
+      "arguments": {
+        "val": 1084326288,
+        "size": 56,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/terminal-cpu-0.bin"
+      }
+    },
+    {
+      "record": 148,
+      "execute": "pmemsave",
+      "id": 74,
+      "arguments": {
+        "val": 1084330384,
+        "size": 56,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/terminal-cpu-1.bin"
+      }
+    },
+    {
+      "record": 150,
+      "execute": "pmemsave",
+      "id": 75,
+      "arguments": {
+        "val": 1084334480,
+        "size": 56,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/terminal-cpu-2.bin"
+      }
+    },
+    {
+      "record": 152,
+      "execute": "pmemsave",
+      "id": 76,
+      "arguments": {
+        "val": 1084338576,
+        "size": 56,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/terminal-cpu-3.bin"
+      }
+    },
+    {
+      "record": 154,
+      "execute": "pmemsave",
+      "id": 77,
+      "arguments": {
+        "val": 1081765888,
+        "size": 4096,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/terminal-stop.bin"
+      }
+    },
+    {
+      "record": 156,
+      "execute": "pmemsave",
+      "id": 78,
+      "arguments": {
+        "val": 1081778176,
+        "size": 266240,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-cpu0-budget-trace.bin"
+      }
+    },
+    {
+      "record": 158,
+      "execute": "pmemsave",
+      "id": 79,
+      "arguments": {
+        "val": 1084316008,
+        "size": 424,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-startup-wait-trace.bin"
+      }
+    },
+    {
+      "record": 160,
+      "execute": "pmemsave",
+      "id": 80,
+      "arguments": {
+        "val": 1084320704,
+        "size": 1536,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-irq-timing.bin"
+      }
+    },
+    {
+      "record": 162,
+      "execute": "pmemsave",
+      "id": 81,
+      "arguments": {
+        "val": 1084315112,
+        "size": 256,
+        "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-block-budget-observation.bin"
+      }
+    },
+    {
+      "record": 164,
+      "execute": "query-status",
+      "id": 82
+    },
+    {
+      "record": 166,
+      "execute": "human-monitor-command",
+      "id": 83,
+      "arguments": {
+        "command-line": "info registers",
+        "cpu-index": 1
+      }
+    },
+    {
+      "record": 168,
+      "execute": "human-monitor-command",
+      "id": 84,
+      "arguments": {
+        "command-line": "info registers",
+        "cpu-index": 2
+      }
+    },
+    {
+      "record": 170,
+      "execute": "human-monitor-command",
+      "id": 85,
+      "arguments": {
+        "command-line": "info registers",
+        "cpu-index": 3
+      }
+    },
+    {
+      "record": 172,
+      "execute": "ringbuf-read",
+      "id": 86,
+      "arguments": {
+        "device": "cyxlog",
+        "size": 1048576,
+        "format": "base64"
+      }
+    },
+    {
+      "record": 174,
+      "execute": "quit",
+      "id": 87
+    }
+  ]
+}

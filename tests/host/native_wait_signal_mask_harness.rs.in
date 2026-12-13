@@ -1,0 +1,368 @@
+#![allow(dead_code)]
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicU64, Ordering};
+use cyxia_posix::{Errno as PosixError, OpenDescriptions, O_NONBLOCK};
+use cyxia_posix::native_process::{Descriptors, epoll::Epoll, ipc::{Poll, UserMemory}};
+use cyxia_posix::pipe::Pipes;
+use cyxia_posix::signal::{self, Actions, AltStack, Signals};
+
+type Caller = u64;
+#[derive(Clone, Copy, Debug)]
+enum Errno { Again, Busy, Budget, Fault }
+#[derive(Debug)]
+enum RuntimeError { Rejected(i64), Retained }
+impl From<PosixError> for RuntimeError {
+    fn from(error:PosixError)->Self { Self::Rejected(-(error as i32 as i64)) }
+}
+impl From<Errno> for RuntimeError {
+    fn from(error:Errno)->Self { Self::Rejected(match error { Errno::Fault=>-14,_=>-11 }) }
+}
+#[derive(Debug, PartialEq, Eq)]
+enum RunState { Runnable, Blocked, Exited }
+#[derive(Clone, Copy)]
+enum Wait { Poll }
+enum PipePhase { CopyInput, Waiting, Release(i64) }
+struct Operation { phase:PipePhase,lease:cyxia_posix::native_process::PipeLease<'static> }
+fn continuation_count(_:usize) {}
+fn count(_:usize,_:u64) {}
+#[derive(Clone, Copy)]
+struct Space;
+#[derive(Clone, Copy)]
+struct Identity { generation:u64 }
+struct Sandbox { role:u8, subject:Identity }
+impl Sandbox { fn allows(&self,nr:u64)->bool { matches!(nr,20|21|22|73) } }
+fn is_live_epoch(epoch:u64)->bool { epoch==1 }
+mod recovery { pub fn audit_degraded()->bool { false } }
+thread_local! { static NOW:Cell<u64>=const{Cell::new(100)}; }
+fn now_ns()->u64 { NOW.get() }
+static IPC_REPORT:[AtomicU64;18]=[const{AtomicU64::new(0)};18];
+static EPOLL_REPORT:[AtomicU64;8]=[const{AtomicU64::new(0)};8];
+fn observe(_:u8,_:u64,_:usize,_:usize) {}
+
+mod user {
+    #[derive(Clone)]
+    pub struct Context {
+        pub regs:[u64;31],pub pc:u64,pub sp:u64,pub status:u64,pub far:u64,
+        pub simd:[[u64;2];32],pub fpsr:u64,pub fpcr:u64,pub esr:u64,
+    }
+    impl Context {
+        pub fn new()->Self { Self{regs:[0;31],pc:0x3000,sp:0x4000,status:0,far:0,
+            simd:[[0;2];32],fpsr:0,fpcr:0,esr:0} }
+    }
+}
+struct Memory {
+    bytes:RefCell<[u8;16384]>,busy_read:Cell<Option<u64>>,busy_output:Cell<bool>,
+    fail_output:Cell<bool>,reads:Cell<usize>,writes:Cell<usize>,
+}
+impl Memory {
+    fn new()->Self { Self{bytes:RefCell::new([0;16384]),busy_read:Cell::new(None),
+        busy_output:Cell::new(false),fail_output:Cell::new(false),reads:Cell::new(0),writes:Cell::new(0)} }
+    fn range(address:u64,len:usize)->Result<std::ops::Range<usize>,PosixError> {
+        let end=address.checked_add(len as u64).ok_or(PosixError::Fault)?;
+        if address==0 || end>16384 { return Err(PosixError::Fault); }
+        Ok(address as usize..end as usize)
+    }
+    fn put(&self,address:u64,bytes:&[u8]) { self.bytes.borrow_mut()[Self::range(address,bytes.len()).unwrap()].copy_from_slice(bytes); }
+    fn word(&self,address:u64)->u64 { u64::from_le_bytes(self.bytes.borrow()[address as usize..address as usize+8].try_into().unwrap()) }
+}
+impl UserMemory for Memory {
+    fn read(&self,address:u64,bytes:&mut [u8])->Result<(),PosixError> {
+        self.reads.set(self.reads.get()+1);
+        if self.busy_read.get()==Some(address) { return Err(PosixError::Again); }
+        bytes.copy_from_slice(&self.bytes.borrow()[Self::range(address,bytes.len())?]);Ok(())
+    }
+    fn writable(&self,address:u64,count:usize)->Result<(),PosixError> {
+        if self.busy_output.get() { return Err(PosixError::Again); }
+        if self.fail_output.get() { return Err(PosixError::Fault); }
+        Self::range(address,count).map(|_|())
+    }
+    fn write(&self,address:u64,bytes:&[u8])->Result<(),PosixError> {
+        self.writable(address,bytes.len())?;
+        self.writes.set(self.writes.get()+1);
+        self.bytes.borrow_mut()[Self::range(address,bytes.len())?].copy_from_slice(bytes);Ok(())
+    }
+}
+mod vm { pub struct Vm<'a> { pub memory:&'a super::Memory } }
+struct VmOwner<'a> { memory:&'a Memory }
+impl VmOwner<'_> {
+    fn key_for_space(&self,_:Space)->Result<(),Errno> { Ok(()) }
+    fn with_space<T>(&self,_:(),call:impl FnOnce(&vm::Vm<'_>)->Result<T,Errno>)->Result<T,Errno> {
+        call(&vm::Vm{memory:self.memory})
+    }
+}
+struct StoppedSpace<'a,'b> { copy:&'a CopyProgress,space:Space,view:&'a vm::Vm<'b> }
+impl StoppedSpace<'_,'_> {
+    fn classify(&self,error:PosixError)->PosixError {
+        self.copy.error(if error==PosixError::Again {Errno::Busy}else{Errno::Fault})
+    }
+}
+impl UserMemory for StoppedSpace<'_,'_> {
+    fn read(&self,address:u64,bytes:&mut [u8])->Result<(),PosixError> {
+        self.view.memory.read(address,bytes).map_err(|e|self.classify(e))
+    }
+    fn writable(&self,address:u64,count:usize)->Result<(),PosixError> {
+        self.view.memory.writable(address,count).map_err(|e|self.classify(e))
+    }
+    fn write(&self,address:u64,bytes:&[u8])->Result<(),PosixError> {
+        self.writable(address,bytes.len())?;
+        self.copy.writing.set(true);
+        self.view.memory.write(address,bytes).map_err(|e|self.classify(e))
+    }
+}
+
+// ACTUAL_TYPES
+
+struct ContextRuntime<'a> {
+    ipc_input:Option<Input>,poll:Option<Pending<'a>>,wait:Option<Wait>,wait_sigmask:Option<SignalMask>,
+    wake_result:Option<i64>,retained:bool,exit_pending:bool,signals:Signals,altstack:AltStack,
+    signal_stopped:bool,signal_resume:bool,pipe_operation:Option<Operation>,
+    robust_list:u64,clear_tid:u64,
+}
+impl ContextRuntime<'_> {
+    fn new()->Self { Self{ipc_input:None,poll:None,wait:None,wait_sigmask:None,wake_result:None,
+        retained:false,exit_pending:false,signals:Signals::new(),altstack:AltStack::DISABLED,
+        signal_stopped:false,signal_resume:false,pipe_operation:None,robust_list:0,clear_tid:0} }
+}
+struct ProcessRuntime<'a> { descriptors:Option<Descriptors<'a>>,actions:Actions }
+struct Runtime<'a> { current:usize,contexts:[ContextRuntime<'a>;2],processes:[ProcessRuntime<'a>;1],
+    pipes:Pipes,exec_in_progress:Option<usize>,parent_exited:bool }
+struct Group<'a> { runtime:Runtime<'a>,vm:VmOwner<'a> }
+impl<'a> Group<'a> {
+    fn new(objects:&'a OpenDescriptions,memory:&'a Memory)->Self {
+        Self{runtime:Runtime{current:0,contexts:std::array::from_fn(|_|ContextRuntime::new()),
+            processes:[ProcessRuntime{descriptors:Some(Descriptors::empty(objects,1)),actions:Actions::new()}],
+            pipes:Pipes::new(),exec_in_progress:None,parent_exited:false},vm:VmOwner{memory}}
+    }
+    fn runtime_ipc_caller(&self)->Option<Caller> { Some(1+self.runtime.current as u64) }
+    fn runtime_session_id(&self)->u64 { 2 }
+    fn runtime_authenticate(&self,root:u64)->bool { root==19 }
+    fn runtime_ipc_reject(&mut self)->RunState { RunState::Exited }
+    fn runtime_table(&self)->usize { 0 }
+    // Both actual descriptor users are threads of this one shared process.
+    fn runtime_signal_target(&self,_:usize)->usize { 0 }
+    fn runtime_current_space(&self)->Space { Space }
+    fn runtime_space_for(&self,_:usize)->Space { Space }
+    fn runtime_sandbox(&self)->Sandbox { Sandbox{role:1,subject:Identity{generation:1}} }
+    fn runtime_role(&self)->u8 { 1 }
+    fn runtime_user_write(&mut self,_:Space,address:u64,bytes:&[u8])->Result<(),RuntimeError> {
+        self.vm.memory.write(address,bytes).map_err(Into::into)
+    }
+    fn runtime_finish_exit(&mut self,_:&mut user::Context,_:u64)->RunState { RunState::Exited }
+    fn runtime_read_u64(&self,_:Space,address:u64)->Result<u64,RuntimeError> {
+        let mut bytes=[0u8;8];self.vm.memory.read(address,&mut bytes)?;Ok(u64::from_le_bytes(bytes))
+    }
+    fn runtime_owner_died(&self,_:usize,_:Space,_:u64)->bool { panic!("unused robust-list seam") }
+    fn runtime_exit_store(&self,_:Space,_:u64,_:u32,_:u64)->Result<bool,()> { panic!("unused clear-tid seam") }
+    // ACTUAL_METHODS
+}
+
+fn wait(g:&mut Group<'_>,nr:u64,mask:u64)->user::Context {
+    let memory=g.vm.memory;
+    let fds=g.runtime.processes[0].descriptors.as_mut().unwrap();
+    let mut regs=[0u64;31];
+    regs[8]=20;
+    let ep=fds.local_ipc(&mut g.runtime.pipes,memory,&regs).unwrap();
+    let mut context=user::Context::new();context.regs[8]=nr;
+    if nr==22 {context.regs[0]=ep as u64;context.regs[1]=128;context.regs[2]=1;context.regs[3]=u64::MAX;
+        context.regs[4]=64;context.regs[5]=8;}
+    else {context.regs[0]=128;context.regs[1]=0;context.regs[2]=0;context.regs[3]=64;context.regs[4]=8;}
+    memory.put(64,&mask.to_le_bytes());context
+}
+const USR:u32=10;
+const BIT:u64=1<<(USR-1);
+fn queue(g:&mut Group<'_>,index:usize) {
+    let action=signal::Action{handler:0x2000,restorer:0x2400,flags:signal::SA_RESTORER,mask:0};
+    g.runtime.processes[0].actions.set_action(USR,action).unwrap();
+    g.runtime.contexts[index].signals.raise(&g.runtime.processes[0].actions,USR,
+        signal::Info{code:0,sender_pid:1,address:0},false).unwrap();
+}
+fn clean(g:&mut Group<'_>,objects:&OpenDescriptions) {
+    g.runtime.processes[0].descriptors.as_mut().unwrap().close_all(&mut g.runtime.pipes).unwrap();
+    assert_eq!(objects.snapshot().references,0);
+    assert_eq!(objects.snapshot().watches,0);
+    assert_eq!(g.runtime.pipes.free(),g.runtime.pipes.capacity());
+}
+
+#[test] fn newly_unblocked_signal_interrupts_and_frame_restores_original_mask() {
+    for nr in [22,73] {
+        let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+        let mut context=wait(&mut g,nr,0);g.runtime.contexts[0].signals.set_mask(BIT);queue(&mut g,0);
+        assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+        assert_eq!(context.regs[0] as i64,-4);
+        assert_eq!(g.runtime.contexts[0].signals.mask(),0);
+        assert!(g.runtime.contexts[0].wait_sigmask.is_some());
+        assert_eq!(g.runtime_deliver_signal(&mut context),Some(RunState::Runnable));
+        assert_eq!(context.pc,0x2000);
+        let mut bytes=[0u8;signal::FRAME_BYTES];memory.read(context.sp,&mut bytes).unwrap();
+        let (saved,mask)=signal::decode_frame(&bytes).unwrap();
+        assert_eq!(saved.regs[0] as i64,-4);assert_eq!(mask,BIT);
+        assert!(g.runtime.contexts[0].wait_sigmask.is_none());
+        g.runtime.contexts[0].signals.set_mask(mask);assert_eq!(g.runtime.contexts[0].signals.mask(),BIT);
+        clean(&mut g,&objects);
+    }
+}
+
+#[test] fn temporary_mask_blocks_only_the_wait_and_timeout_restores_it() {
+    for nr in [22,73] {
+        let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+        NOW.set(100);let mut context=wait(&mut g,nr,BIT);
+        if nr==22 {context.regs[3]=1;}else{memory.put(96,&[0u8;16]);memory.put(104,&1_000_000u64.to_le_bytes());context.regs[2]=96;}
+        queue(&mut g,0);
+        assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+        assert_eq!(g.runtime.contexts[0].signals.mask(),BIT);
+        assert!(!g.runtime.contexts[0].signals.ready());
+        assert!(!g.runtime_poll_ready_for(0,0));
+        NOW.set(1_000_100);assert!(g.runtime_poll_ready_for(0,0));
+        assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+        assert_eq!(context.regs[0],0);assert_eq!(g.runtime.contexts[0].signals.mask(),0);
+        assert!(g.runtime.contexts[0].wait_sigmask.is_none());
+        assert_eq!(g.runtime_deliver_signal(&mut context),Some(RunState::Runnable));
+        clean(&mut g,&objects);
+    }
+}
+
+#[test] fn copied_mask_is_frozen_across_busy_output_and_shared_close() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=wait(&mut g,22,BIT);let ep=context.regs[0] as i32;
+    memory.busy_output.set(true);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(g.runtime.contexts[0].signals.mask(),BIT);
+    assert!(g.runtime.contexts[0].ipc_input.is_some());
+    memory.put(64,&0u64.to_le_bytes());memory.busy_output.set(false);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+    assert_eq!(g.runtime.contexts[0].signals.mask(),BIT);
+    g.runtime.current=1;
+    g.runtime.processes[0].descriptors.as_mut().unwrap().close(&mut g.runtime.pipes,ep).unwrap();
+    let pair=g.runtime.processes[0].descriptors.as_mut().unwrap().pipe2(&mut g.runtime.pipes,O_NONBLOCK).unwrap();
+    assert_eq!(pair[0],ep);g.runtime.current=0;
+    // The accepted wait holds its original epoll OFD even though the sole
+    // integer name now denotes a pipe. Cancellation is a separate event.
+    assert!(!g.runtime_poll_ready_for(0,0));
+    assert_eq!(objects.snapshot().inflight_references,1);
+    assert!(g.runtime_cancel_wait(0,-4));
+    context.regs[0]=g.runtime.contexts[0].wake_result.take().unwrap() as u64;
+    assert_eq!(g.runtime_deliver_signal(&mut context),None);
+    assert_eq!(context.regs[0] as i64,-4);assert_eq!(g.runtime.contexts[0].signals.mask(),0);
+    let row=&g.runtime.contexts[0];assert!(row.poll.is_none()&&row.wait.is_none()&&row.ipc_input.is_none()&&row.wait_sigmask.is_none());
+    clean(&mut g,&objects);
+}
+
+#[test] fn mask_copy_rejection_has_no_mask_or_wait_side_effect() {
+    for nr in [22,73] {for (size,pointer,expected) in [(7,64,-22i64),(8,20000,-14)] {
+        let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+        let mut context=wait(&mut g,nr,0);let index=if nr==22{4}else{3};
+        context.regs[index]=pointer;context.regs[index+1]=size;g.runtime.contexts[0].signals.set_mask(BIT);
+        assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+        assert_eq!(context.regs[0] as i64,expected);assert_eq!(g.runtime.contexts[0].signals.mask(),BIT);
+        let row=&g.runtime.contexts[0];assert!(row.wait_sigmask.is_none()&&row.wait.is_none()&&row.ipc_input.is_none());
+        clean(&mut g,&objects);
+    }}
+}
+
+#[test] fn repeated_signal_cancellation_keeps_one_eintr_and_original_mask() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let calls=EPOLL_REPORT[2].load(Ordering::Acquire);
+    let terminals=EPOLL_REPORT[6].load(Ordering::Acquire);
+    let interruptions=EPOLL_REPORT[7].load(Ordering::Acquire);
+    let mut context=wait(&mut g,22,0);g.runtime.contexts[0].signals.set_mask(BIT);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+    queue(&mut g,0);assert!(g.runtime_cancel_wait(0,-4));assert!(!g.runtime_cancel_wait(0,-9));
+    assert_eq!(EPOLL_REPORT[0].load(Ordering::Acquire),0x43595845504f4c31);
+    assert_eq!(EPOLL_REPORT[2].load(Ordering::Acquire),calls+1);
+    assert_eq!(EPOLL_REPORT[6].load(Ordering::Acquire),terminals+1);
+    assert_eq!(EPOLL_REPORT[7].load(Ordering::Acquire),interruptions+1);
+    assert_eq!(g.runtime.contexts[0].wake_result,Some(-4));
+    assert_eq!(g.runtime.contexts[0].signals.mask(),0);
+    context.regs[0]=g.runtime.contexts[0].wake_result.take().unwrap() as u64;
+    memory.busy_output.set(true);assert_eq!(g.runtime_deliver_signal(&mut context),Some(RunState::Blocked));
+    assert!(g.runtime.contexts[0].wait_sigmask.is_some());assert_eq!(g.runtime.contexts[0].signals.mask(),0);
+    memory.busy_output.set(false);assert_eq!(g.runtime_deliver_signal(&mut context),Some(RunState::Runnable));
+    let mut frame=[0u8;signal::FRAME_BYTES];memory.read(context.sp,&mut frame).unwrap();
+    assert_eq!(signal::decode_frame(&frame).unwrap().1,BIT);
+    clean(&mut g,&objects);
+}
+
+#[test] fn consumed_signal_restores_mask_before_return_without_a_handler() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=wait(&mut g,22,0);g.runtime.contexts[0].signals.set_mask(BIT);queue(&mut g,0);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0] as i64,-4);
+    // A disposition change/earlier delivery may remove the pending candidate.
+    g.runtime.contexts[0].signals.consume(USR).unwrap();
+    assert_eq!(g.runtime_deliver_signal(&mut context),None);
+    assert_eq!(g.runtime.contexts[0].signals.mask(),BIT);assert!(g.runtime.contexts[0].wait_sigmask.is_none());
+    clean(&mut g,&objects);
+}
+
+#[test] fn null_mask_retains_existing_wait_and_shared_close_semantics() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=wait(&mut g,22,0);context.regs[4]=0;context.regs[5]=999;
+    let ep=context.regs[0] as i32;context.regs[3]=1;NOW.set(100);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+    g.runtime.processes[0].descriptors.as_mut().unwrap().close(&mut g.runtime.pipes,ep).unwrap();
+    assert!(!g.runtime_poll_ready_for(0,0));NOW.set(1_000_100);
+    assert!(g.runtime_poll_ready_for(0,0));
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0],0);assert!(g.runtime.contexts[0].wait_sigmask.is_none());
+    clean(&mut g,&objects);
+}
+
+#[test] fn delivered_event_keeps_its_result_and_restores_the_mask_before_signals() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=wait(&mut g,22,0);let ep=context.regs[0];
+    let fds=g.runtime.processes[0].descriptors.as_mut().unwrap();
+    let [read,write]=fds.pipe2(&mut g.runtime.pipes,O_NONBLOCK).unwrap();
+    let mut event=[0u8;16];event[..4].copy_from_slice(&1u32.to_le_bytes());
+    event[8..].copy_from_slice(&0xfedc_ba98_7654_3210u64.to_le_bytes());memory.put(32,&event);
+    let mut ctl=[0u64;31];ctl[8]=21;ctl[..4].copy_from_slice(&[ep,1,read as u64,32]);
+    fds.local_ipc(&mut g.runtime.pipes,&memory,&ctl).unwrap();
+    fds.write(&mut g.runtime.pipes,write,b"x",1).unwrap();
+    g.runtime.contexts[0].signals.set_mask(BIT);queue(&mut g,0);
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0],1);assert_eq!(memory.word(136),0xfedc_ba98_7654_3210);
+    assert_eq!(g.runtime.contexts[0].signals.mask(),BIT);
+    assert!(g.runtime.contexts[0].wait_sigmask.is_none());
+    assert_eq!(g.runtime_deliver_signal(&mut context),None);
+    assert_eq!(g.runtime.contexts[0].signals.pending(),BIT);
+    clean(&mut g,&objects);
+}
+
+#[test] fn busy_mask_copy_has_no_effect_and_unblockable_signals_stay_deliverable() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=wait(&mut g,22,u64::MAX);let original=context.regs;
+    g.runtime.contexts[0].signals.set_mask(BIT);memory.busy_read.set(Some(64));
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs,original);assert_eq!(g.runtime.contexts[0].signals.mask(),BIT);
+    assert!(g.runtime.contexts[0].wait_sigmask.is_none());
+    memory.busy_read.set(None);
+    g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,9,
+        signal::Info{code:0,sender_pid:1,address:0},false).unwrap();
+    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
+    assert_eq!(context.regs[0] as i64,-4);
+    assert_eq!(g.runtime.contexts[0].signals.mask() & ((1<<8)|(1<<18)),0);
+    assert_eq!(g.runtime_deliver_signal(&mut context),Some(RunState::Exited));
+    assert_eq!(g.runtime.contexts[1].signals.mask(),0);
+    assert!(g.runtime.contexts[1].wait_sigmask.is_none());
+    clean(&mut g,&objects);
+}
+
+#[test] fn actual_thread_exit_discards_active_and_interrupted_mask_custody() {
+    for interrupted in [false,true] {
+        let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+        let mut context=wait(&mut g,22,0);g.runtime.contexts[0].signals.set_mask(BIT);
+        assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
+        if interrupted {queue(&mut g,0);assert!(g.runtime_cancel_wait(0,-4));}
+        assert!(g.runtime.contexts[0].wait_sigmask.is_some());
+        // Actual thread cleanup owns the original operation reference; the
+        // supervisor must not discard a parked enrollment ahead of it.
+        let terminals=EPOLL_REPORT[6].load(Ordering::Acquire);
+        for _ in 0..2 {
+            assert!(g.runtime_thread_exit(0));
+            let row=&g.runtime.contexts[0];
+            assert!(row.wait_sigmask.is_none()&&row.wait.is_none()&&row.wake_result.is_none());
+            assert_eq!(row.signals.mask(),0);assert_eq!(row.signals.pending(),0);
+        }
+        assert_eq!(EPOLL_REPORT[6].load(Ordering::Acquire),terminals);
+        clean(&mut g,&objects);
+    }
+}

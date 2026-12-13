@@ -32,7 +32,7 @@ use cyxia_kernel_core::{
         desired_plan_v0199::{DesiredBank, PublishedAction},
         plan_wire_v2::{
             PLAN_HEADER_BYTES, POLICY_ENVELOPE_BYTES, PlanHeaderV2, PolicyActionV2,
-            encode_single_action,
+            encode_single_action_validated,
         },
         policy_lock_v0199::root::LOCK_COPY_BYTES,
         registered_gate_v3::{
@@ -1030,7 +1030,7 @@ fn register_prepared(
     }
     let context = sample.context(setup, now);
     let mut wire = [0; PLAN_BYTES];
-    encode_single_action(
+    let encoded = encode_single_action_validated(
         PlanHeaderV2 {
             plan_seq: key.plan_seq,
             base_plan_version: context.base_plan_version,
@@ -1060,7 +1060,7 @@ fn register_prepared(
         &mut wire,
     )?;
     let frozen = FrozenNativePlan {
-        bytes: &wire,
+        bytes: encoded.bytes(),
         sidecars: core::slice::from_ref(decision),
         rules: &setup.rules,
         actions: &[local],
@@ -1071,7 +1071,13 @@ fn register_prepared(
         decision_endpoint_cap: owners.controller.cap,
         publisher_cap: owners.publisher.cap,
     };
-    bridge.register_rule_only(native_caller(caller, args[0]), args, decision, &frozen)?;
+    bridge.register_encoded_rule_only(
+        native_caller(caller, args[0]),
+        args,
+        decision,
+        &frozen,
+        &encoded,
+    )?;
     state.plan = Some(Plan {
         wire,
         decision: *decision,

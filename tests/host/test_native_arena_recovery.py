@@ -19,6 +19,9 @@ def scheduler_source():
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)
+    scheduler = scheduler.replace("mod observation;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs")
+        + '"] mod observation;', 1)
     return "\n".join((
         "extern crate self as cyxia_contracts; extern crate self as cyxia_prototype;",
         '#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',
@@ -169,9 +172,10 @@ class NativeArenaRecoveryTests(unittest.TestCase):
 
     def test_actual_failed_dispatch_routes_to_paid_recovery(self):
         business = (ROOT / "kernel/src/arch/aarch64/production/signed_business.rs").read_text()
-        tail = business[business.index("task_services::parallel::observe(dispatch.thread"):]
+        parallel = block(business, "if task_services::parallel::owns(dispatch.thread) {")
+        tail = parallel[parallel.index("task_services::parallel::observe("):]
         failure = block(tail, "if settled.is_err() {")
-        settlement = block(business[business.index("let (settled, cost, finished) = settle_scheduler"):], "|scheduler| {")
+        settlement = block(parallel[parallel.index("let (settled, cost, finished) = settle_scheduler"):], "|scheduler| {")
         self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
                          .replace("// ACTUAL_FAILED_SETTLEMENT", failure)
                          .replace("// ACTUAL_SETTLEMENT_CLOSURE", settlement))
@@ -195,8 +199,9 @@ class NativeArenaRecoveryTests(unittest.TestCase):
 
     def test_negative_controls_reject_missing_proofs_and_early_completion(self):
         actual = recovery_source()
-        paid_order = ("let used = budget.settle(grant, start, 0)?;\n"
-                      "        if result == Ok(true) { signed_business::arena_recovery_complete(); }")
+        settlement = block(actual, "let used = match budget.settle(") + ";"
+        completion = "if result == Ok(true) { signed_business::arena_recovery_complete(); }"
+        paid_order = settlement + "\n        " + completion
         variants = (
             ("missing-active-grant-proof", actual.replace(
                 "scheduler.active(GROUP_CPU).is_none() && scheduler.active(GROUP_CPU + 1).is_none()", "true"),
@@ -206,8 +211,7 @@ class NativeArenaRecoveryTests(unittest.TestCase):
             ("missing-exact-root-proof", actual.replace("&& group.runtime_root_retired(thread(GROUP_CPU, epoch))", ""),
              "root_proof_and_successful_recovery_settlement_both_precede_worker_release"),
             ("worker-release-before-settlement", actual.replace(paid_order,
-                "if result == Ok(true) { signed_business::arena_recovery_complete(); }\n"
-                "        let used = budget.settle(grant, start, 0)?;"),
+                completion + "\n        " + settlement),
              "root_proof_and_successful_recovery_settlement_both_precede_worker_release"),
         )
         for name, mutated, case in variants:

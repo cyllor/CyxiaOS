@@ -83,7 +83,7 @@ impl Vm<'_> {
             || self.states.iter().any(|(_, _, state)| {
                 state.retirement_pin
                     || state.cleanup_stage != 0
-                    || state.mapping.is_some_and(|m| m.shared || m.execute)
+                    || state.mapping().is_some_and(|m| m.shared || m.execute)
             })
         {
             return Err(Errno::Unsupported);
@@ -121,7 +121,7 @@ impl Vm<'_> {
             return Ok(None);
         };
         bytes.fill(0);
-        let mut frame = page.state.mapping.map(|m| m.frame);
+        let mut frame = page.state.mapping().map(|m| m.frame);
         if frame.is_none()
             && page.state.reserved_committed
             && let Some(pending) = page.state.reserved
@@ -165,8 +165,8 @@ impl Vm<'_> {
             .ok_or(SvcError::Conflict)?;
         // A completed earlier turn is recognized without another Mapping ref,
         // data allocation, byte copy or cursor advancement side effect.
-        if let Some(installed) = state.mapping {
-            return if source.mapping.is_some_and(|old| {
+        if let Some(installed) = state.mapping() {
+            return if source.mapping().is_some_and(|old| {
                 installed.write == old.write
                     && installed.present == old.present
                     && !installed.execute
@@ -207,7 +207,7 @@ impl Vm<'_> {
             if !copied? {
                 return Err(SvcError::Conflict);
             }
-            if let Some(source) = source.mapping {
+            if let Some(source) = source.mapping() {
                 let mapping = Mapping {
                     frame,
                     owned: false,
@@ -227,7 +227,7 @@ impl Vm<'_> {
                         }
                     })
                 })?;
-                state.mapping = Some(mapping);
+                state.set_mapping(Some(mapping));
                 state.reserved = None;
                 state.reserved_committed = false;
             }

@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "scope": "HOST tool validation; no new Guest execution",
+  "source_base": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+  "source_status": "working tree before final integration commit",
+  "source_files": {
+    "tools/verify_v0303_realtime_default.py": "735330d6055e7dcdf073bf19072ec2297a36427ddecf458ae731d5a9fa1b5771",
+    "tests/host/test_v0303_realtime_default.py": "5b7baa3b9c03deaa68cd7b4a7a4c92500c21edad630507175703f34ba4fdda53"
+  },
+  "command": "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_v0303_realtime_default",
+  "result": "PASS",
+  "tests": 15,
+  "optional_probe_scenarios": [
+    "complete",
+    "missing symbol",
+    "wrong backing layout",
+    "partial read",
+    "QMP timeout",
+    "original allowance exhausted"
+  ],
+  "invalid_allowances": [
+    "None",
+    "infinity",
+    "NaN",
+    "expired"
+  ],
+  "original_guest_timeout_changed": false,
+  "original_verdict_changed": false,
+  "shared_stop_allowance_seconds": 5,
+  "active_memory_reads_added": 0,
+  "controller_probe_bytes": 64,
+  "publisher_probe_bytes": 64,
+  "log_sha256": "fed5a6e6bdbbc4d3093cb875335122277300c0d0f2169f594d9115bdc7cf7dd2",
+  "historical_layout_check": {
+    "source": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+    "backing_pa": 1079775232,
+    "backing_bytes": 786432,
+    "role_bytes": 98304,
+    "probe_offset": 61440,
+    "role_2_pa": 1080033280,
+    "role_8_pa": 1080131584,
+    "runtime_probe_bytes_available": false
+  }
+}

@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "kind": "late_concurrent_ci_integration",
+  "source_commit": "fc1dd4c7edc172a20711ce3d23bf9a2d0d8ad38b",
+  "source_tree": "4c7bbe032aed487853a23e1ac23efaf7b311dd94",
+  "parent": "8418030d3de7c96d46d469dfeaf58149eb2f40ec",
+  "tests": 18,
+  "result": "PASS",
+  "original_receipt_sha256": "48783e5936b48241d222866a9b0cba39f657aada7eaf6acb428023b2bf2dafdc",
+  "original_receipt": {
+    "schema": "cyxia.delivery-followup-integration.v1",
+    "reviewed_at_utc": "2026-12-13T21:44:31.560458+00:00",
+    "status": "PASS",
+    "source": {
+      "actual_tested_commit": "fc1dd4c7edc172a20711ce3d23bf9a2d0d8ad38b",
+      "actual_tested_tree": "4c7bbe032aed487853a23e1ac23efaf7b311dd94",
+      "parent": "8418030d3de7c96d46d469dfeaf58149eb2f40ec",
+      "relative_to_841_changed_paths": [
+        "tests/host/test_native_build_parallel_ci.py",
+        "tools/v0303_native_build_shard.sh"
+      ],
+      "changed_file_count": 2,
+      "source_file_fingerprints": [
+        {
+          "path": "tests/host/test_native_build_parallel_ci.py",
+          "sha256": "08422d901744a2c45eb836db1b3b216e2899f4db2c7481e36a7042c91af36746",
+          "matches_execution_commit": true,
+          "unchanged_from_parent": false
+        },
+        {
+          "path": "tools/v0303_native_build_shard.sh",
+          "sha256": "e22617eab69ed07a7d193ed26c02dd94510c0fb042b868e43d949c242be04f4b",
+          "matches_execution_commit": true,
+          "unchanged_from_parent": false
+        },
+        {
+          "path": "tools/v0303_native_artifacts.py",
+          "sha256": "d1accb86f8351ea6e61fbadc4ab58962acfa46b5af9aeecc8bc5cc2daa0dd28f",
+          "matches_execution_commit": true,
+          "unchanged_from_parent": true
+        }
+      ],
+      "shared_worktree_status_at_review_end": [
+        "A  docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/README.md",
+        "A  docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/ci-manifest.json",
+        "A  docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/ci-records.zip",
+        "A  docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/manifest.json",
+        "A  docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/records.zip",
+        "A  docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/validation-report.json",
+        "A  docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/workflow-snapshot.json",
+        "M  docs/implementation/refactoring-r1-map.json",
+        "A  docs/implementation/v0303-refactoring-r1-continuation-20261214.md",
+        "M  tests/host/test_native_owner_arena_fixture.py",
+        "M  tools/native_owner_arena_fixture.py"
+      ],
+      "identity_limit": "The focused script, test module and sealing implementation were byte-checked against fc1dd4c7. Concurrent staged arena/docs changes were not included in this test claim."
+    },
+    "change_review": {
+      "shell_behavior": "Create payload/v0302-native only for non-x86 shards. The x86 route creates and owns only payload/v0302-x86 through os_x86.py.",
+      "reason": "The former unconditional empty v0302-native directory was outside the x86 payload ownership. Preventing its creation satisfies the existing strict directory inventory.",
+      "new_regression": "test_x86_shell_route_seals_only_its_assigned_payload runs the real shard shell with an offline x86 compiler endpoint. It verifies both x86 cases PASS, absence of payload/v0302-native, unchanged os_x86 build arguments, and validate_shard acceptance.",
+      "seal_relaxed": false,
+      "seal_evidence": {
+        "implementation_unchanged_from_841": true,
+        "sha256": "d1accb86f8351ea6e61fbadc4ab58962acfa46b5af9aeecc8bc5cc2daa0dd28f",
+        "strict_directory_equality_retained": true,
+        "exact_file_set_size_hash_check_retained": true,
+        "producer_source_tree_run_attempt_binding_retained": true,
+        "failed_status_rejection_retained": true,
+        "unregistered_empty_directory_negative_test_retained_and_executed": true
+      }
+    },
+    "test_execution": {
+      "command": "source /workspace/scratch/2e02cafbd1e0/validation/env.sh\nPYTHONPATH=tools:. python -B -m unittest tests.host.test_native_build_parallel_ci",
+      "cwd": "/workspace/scratch/2e02cafbd1e0/CyxiaOS",
+      "module": "tests.host.test_native_build_parallel_ci",
+      "python_executable": "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python",
+      "python_version": "3.12.16",
+      "env_script_sha256": "510f67015cf4b2e27316a1ac951aae3e253359319a3aa3630b141b10e08f8490",
+      "extra_fixture_overrides": null,
+      "exit_code": 0,
+      "tests": 18,
+      "seconds": 1.793,
+      "result": "OK",
+      "log": {
+        "path": "/workspace/scratch/2e02cafbd1e0/validation/delivery-fc1-integration.log",
+        "bytes": 117,
+        "sha256": "a0c36004a89db6939362ab62848d170f71984ed21303a4b4b38cf2461b10fd48"
+      },
+      "scope": "Offline host orchestration and evidence regression tests; no actual x86 kernel build or QEMU execution."
+    },
+    "prior_validation": {
+      "record": "/workspace/scratch/2e02cafbd1e0/validation/ci-2f4/integration-8418030-review.json",
+      "record_sha256": "590018336638982b87f72cec60a83aa6e76abe4f1abeb56670eeb1fb4d4ec84e",
+      "actual_tested_commit": "8418030d3de7c96d46d469dfeaf58149eb2f40ec",
+      "actual_tested_tree": "64cdfe02133bbe4058ca137455c250eb59227912",
+      "tests": 41,
+      "result": "OK",
+      "not_rerun_at_fc1": true,
+      "attribution": "The earlier 41-test run remains attributed to 8418030d. Only the 18-test native build parallel module was executed at fc1dd4c7."
+    },
+    "delivery_constraints": {
+      "frozen_zip_modified": false,
+      "frozen_zip_repacked": false,
+      "code_edited": false,
+      "remote_workflow_run": false,
+      "commit_or_push_performed": false,
+      "new_artifacts": [
+        "/workspace/scratch/2e02cafbd1e0/validation/delivery-fc1-integration.json",
+        "/workspace/scratch/2e02cafbd1e0/validation/delivery-fc1-integration.log"
+      ]
+    },
+    "commands_and_reads": [
+      "git rev-parse HEAD HEAD^{tree} HEAD^",
+      "git diff --name-status 8418030d3de7c96d46d469dfeaf58149eb2f40ec HEAD",
+      "git diff 8418030d3de7c96d46d469dfeaf58149eb2f40ec HEAD -- tools/v0303_native_build_shard.sh tests/host/test_native_build_parallel_ci.py",
+      "Read complete_payload, seal and validate_shard in tools/v0303_native_artifacts.py",
+      "Run the single requested unittest module after source validation/env.sh",
+      "Compare reviewed working bytes with git show fc1dd4c7:<path>, and compare sealing implementation with 8418030d:<path>"
+    ],
+    "limitations": [
+      "No remote CI or native guest result is implied by these 18 passing host tests.",
+      "This follow-up record is separate from the frozen delivery ZIP and does not replace or relabel its earlier evidence."
+    ]
+  },
+  "raw_log": {
+    "sha256": "a0c36004a89db6939362ab62848d170f71984ed21303a4b4b38cf2461b10fd48",
+    "bytes": 117,
+    "text": "..................\n----------------------------------------------------------------------\nRan 18 tests in 1.793s\n\nOK\n"
+  },
+  "earlier_41_test_source": "8418030d3de7c96d46d469dfeaf58149eb2f40ec",
+  "frozen_archives_unchanged": true,
+  "new_native_run": false
+}

@@ -1,0 +1,19 @@
+{
+  "command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--offline",
+    "-p",
+    "cyxia-kernel",
+    "--target",
+    "x86_64-unknown-none",
+    "--no-default-features",
+    "--features",
+    "os-runtime,v0302-candidate"
+  ],
+  "returncode": 101,
+  "elapsed_seconds": 10.726,
+  "source_head": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "log_sha256": "b01b39886280b7ea9934f97999fcab741d9f40de84865fbae69b693a0c6840a0"
+}

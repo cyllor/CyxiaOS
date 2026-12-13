@@ -20,6 +20,7 @@ import sys
 import tempfile
 
 import linux_process_native_ci as build_ci
+import native_application_observation
 import native_owner_provider_fixture as provider_input
 import native_owner_runtime_fixture as runtime_input
 import v0303_linux_process_fixture as process_fixture
@@ -31,8 +32,14 @@ ROOT = Path(__file__).resolve().parents[1]
 DRIVER = Path(__file__).resolve()
 FEATURE = "v0303-native-owner-trial"
 TARGET = build_ci.TARGET
+APPLICATION_REPORTS = {
+    "application-observation": ("V0303_NATIVE_APPLICATION_OBSERVATION",
+                                native_application_observation.APPLICATION_BYTES),
+    "application-cpu-observation": ("V0303_NATIVE_APPLICATION_CPU_OBSERVATION",
+                                    native_application_observation.CPU_BYTES),
+}
 LEGACY_CASES = ("jit", "jit-tombstone", "runtime-fork", "runtime-fork-vm", "runtime-thread", "runtime-continuation", "runtime-parallel", "provider", "provider-dynamic")
-CASES = (*LEGACY_CASES, "runtime-arena")
+CASES = (*LEGACY_CASES, "runtime-arena", "runtime-epoll")
 JIT_CASES = ("jit", "jit-tombstone")
 FORK_CASES = ("runtime-fork", "runtime-fork-vm")
 PROVIDER_CASES = ("provider", "provider-dynamic")
@@ -43,6 +50,7 @@ TASK_VM_PAGES = {
     "jit": 4, "jit-tombstone": 10,
     "runtime-fork": 4, "runtime-fork-vm": 5,
     "runtime-arena": 56,
+    "runtime-epoll": 56,
     "runtime-thread": 4, "runtime-continuation": 4, "runtime-parallel": 4,
     "provider": 4, "provider-dynamic": 4,
 }
@@ -76,6 +84,19 @@ CHILD_FAILURE_FIELDS = (
     "settled", "raw_d01_error", "continued", "entered", "started_ns", "dispatch_window",
     "context_source", "reserved_0", "reserved_1", "reserved_2", "sequence_end",
 )
+FORK_RETIREMENT_MAGIC = 0x4359584652544F31
+FORK_RETIREMENT_FIELDS = (
+    "state", "magic", "version", "origin", "cpu", "actor", "generation",
+    "expected_epoch", "observed_epoch", "at_ns", "raw_error", "dispatch_present",
+    "sequence", "reserved_ns", "actual_ns", "started_ns", "finished_ns", "window",
+    "context_present", "pc", "esr", "x8", "x19", "context_kind",
+)
+FORK_RETIREMENT_ORIGINS = {
+    1: "after_take_epoch", 2: "loop_epoch", 3: "after_permit_epoch",
+    4: "dispatch_rejected", 5: "settlement_failed", 6: "unstarted_cancel_failed",
+    7: "base_faulted", 8: "base_exited", 9: "retire_fallback",
+    10: "parallel_settlement_failed",
+}
 JIT_SVCS = (29, 29, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 93)
 JIT_TOMBSTONE_SVCS = (29, 29, 29, 222, 29, 29, 29, 29, 226, 222, 215, 29, 29, 93)
 PARALLEL_SVCS = (29, 29, 220, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 98, 93, 93)
@@ -85,7 +106,26 @@ PARALLEL_FIELDS = ("magic", "version", "entered_cpu_mask", "max_contexts", "over
                    "reserved_0", "reserved_1", "reserved_2", "reserved_3")
 FORK_SVCS = (29, 29, 59, 59, 25, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
 FORK_VM_SVCS = (29, 29, 59, 59, 25, 222, 226, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
-THREAD_SVCS = (59, 25, 220, 98, 98, 98, 132, 134, 221, 25, 25, 25, 64, 134, 132,
+THREAD_SIGNAL_ROUND_SVCS = (135, 130, 136, 135, 135, 136)
+# Entire finite handler graph, including every comparison, conditional edge,
+# clobber and RET. Only linker-resolved address pairs and branches to the
+# independently checked failure block are normalized below. A syscall list
+# alone cannot prove that those calls/assertions are reachable.
+THREAD_HANDLER_WORDS = tuple(int(word, 16) for word in """
+d2800149 eb09001f 54000001 00000000 00000000 910003e9
+00000000 00000000 eb0a013f 540000e3 00000000 00000000
+eb0a013f 54000062 d280002b 14000002 aa1f03eb f94016aa
+eb0a017f 54000001 aa1f03e0 910102a1 d2801088 d4000001
+d2800009 eb09001f 54000001 b9404aa9 b9402aaa 6b0a013f
+54000001 f94022a9 00000000 00000000 eb0a013f 54000001
+f9402aa9 f140093f 54000001 aa1f03e0 aa1f03e1 910042a2
+d2800103 d28010e8 d4000001 d2800009 eb09001f 54000001
+f9400aa9 f94006aa d281400b aa0b014a eb0a013f 54000001
+f94002a9 91000529 f90002a9 d29bd5ba 4f05e4a0 d65f03c0
+""".split())
+THREAD_SVCS = (59, 25, 220, 98, 98, 98, 132, 134, 178,
+               *THREAD_SIGNAL_ROUND_SVCS, 134, *THREAD_SIGNAL_ROUND_SVCS, 135,
+               221, 25, 25, 25, 64, 134, 132,
                29, 94, 178, 172, 98, 124, 98, 98, 93)
 CONTINUATION_SVCS = (59, 220, 63, 63, 98, 130, 220, 130, 98, 130, 94, 178, 172,
                      124, 57, 59, 64, 93, 93)
@@ -108,6 +148,58 @@ SECTIONS {
   /DISCARD/ : { *(.dynamic .dynsym .dynstr .hash .gnu.hash .comment) }
 }
 """
+
+
+def decode_fork_retirement_observation(raw):
+    """Immutable first terminal trigger; not current custody or completion.
+
+    The dispatch CPU charge and wall timestamps precede this observation.
+    They do not measure diagnostic overhead. Missing or unfinished samples
+    cannot reconstruct an earlier failure, and never change a trial verdict.
+    """
+    require(len(raw) == 192, "unexpected static fork retirement observation extent")
+    values = struct.unpack("<24Q", raw)
+    result = {"recorded": False, "authoritative": False, "formal_verdict": False,
+              "static_bytes": 192, "selection": "FIRST_STATIC_FORK_RETIREMENT_TRIGGER",
+              "current_custody": "UNKNOWN", "completion": "UNKNOWN",
+              "later_events": "NOT_RECORDED", "diagnostic_cost_measured": False}
+    if not any(values):
+        return result
+    row = dict(zip(FORK_RETIREMENT_FIELDS, values, strict=True))
+    require(row["state"] == 2, "unpublished static fork retirement observation")
+    require(row["magic"] == FORK_RETIREMENT_MAGIC and row["version"] == 1,
+            "unrecognized static fork retirement observation header")
+    require(row["origin"] in FORK_RETIREMENT_ORIGINS,
+            "unknown static fork retirement origin")
+    require(row["cpu"] == 3 or (row["cpu"] == 2 and row["origin"] == 10),
+            "unexpected static fork retirement observer CPU")
+    require(row["expected_epoch"] != 0 and row["generation"] == row["expected_epoch"],
+            "inconsistent static fork retirement identity")
+    require(row["dispatch_present"] in (0, 1) and row["context_present"] in (0, 1),
+            "unknown static fork retirement validity")
+    absent = (1 << 64) - 1
+    optional = lambda value: None if value == absent else value
+    result.update(recorded=True, raw_fields=row, published_sample_complete=True,
+                  origin=FORK_RETIREMENT_ORIGINS[row["origin"]],
+                  identity={name: row[name] for name in ("cpu", "actor", "generation")},
+                  expected_epoch=row["expected_epoch"], observed_epoch=row["observed_epoch"],
+                  at_ns=row["at_ns"], raw_d01_error=optional(row["raw_error"]),
+                  dispatch_recorded=bool(row["dispatch_present"]),
+                  context_recorded=bool(row["context_present"]))
+    if row["dispatch_present"]:
+        actual, finished = optional(row["actual_ns"]), optional(row["finished_ns"])
+        result["dispatch"] = {
+            "sequence": row["sequence"], "window": row["window"],
+            "reserved_ns": row["reserved_ns"], "observed_dispatch_actual_ns": actual,
+            "observed_dispatch_started_ns": row["started_ns"],
+            "observed_dispatch_finished_ns": finished,
+            "observed_elapsed_wall_ns": None if finished is None else finished - row["started_ns"],
+            "excess_cpu_ns": None if actual is None else max(0, actual - row["reserved_ns"]),
+        }
+    if row["context_present"]:
+        result["context"] = {name: row[name] for name in ("pc", "esr", "x8", "x19", "context_kind")}
+        result["context"]["source"] = "OUTER_WORKER_OWNED_TASK"
+    return result
 
 
 def decode_child_failure_diagnostic(raw):
@@ -203,7 +295,8 @@ def decode_admission_diagnostic(raw):
     no-native-error domain also covers an admission attempt that obtained no
     reservation, without inventing the scheduler's internal deferral reason.
     A later success intentionally does not erase this last-failure slot.
-    Custody bits describe retained control state, never physical retirement.
+    Custody bits describe the legacy runtime control fields only, never
+    the local Arena Construction or physical retirement.
     """
     require(len(raw) == 72, "unexpected native runtime admission diagnostic extent")
     values = struct.unpack("<9Q", raw)
@@ -230,6 +323,13 @@ def decode_admission_diagnostic(raw):
     result["custody"] = {name: bool(row["custody_mask"] & bit) for name, bit in (
         ("pending", 1), ("admission", 2), ("receipt", 4), ("private_child", 8), ("released", 16))}
     result["unknown_custody_bits"] = row["custody_mask"] & ~31
+    # The publisher reads the runtime control fields, not the local txn.
+    # Neither a zero mask nor a later progress sample settles its custody.
+    result["custody_scope"] = "LEGACY_RUNTIME_CONTROL_FIELDS_ONLY"
+    result["arena_construction_custody"] = "UNKNOWN"
+    if row["stage"] == 0x200:
+        # This stage covers both ledger acquisition and prepare_step.
+        result["root_prepare_error_origin"] = "UNKNOWN"
     return result
 
 
@@ -308,8 +408,10 @@ class NativeWorkload:
     input_kind = "ISOLATED_NATIVE_OWNER_EXECUTOR_TEST_INPUT"
     run_kind = "NATIVE_QEMU_PROTECTED_OWNER_EXECUTOR"
     judge_file = DRIVER
-    extra_sources = (DRIVER, ROOT / "tools/native_owner_runtime_fixture.py")
-    optional_observation_reports = frozenset(("runtime-admission-diagnostic", "runtime-wait-diagnostic"))
+    extra_sources = (DRIVER, ROOT / "tools/native_owner_runtime_fixture.py",
+                     ROOT / "tools/native_application_observation.py")
+    optional_observation_reports = frozenset(("runtime-admission-diagnostic", "runtime-wait-diagnostic",
+                                            *APPLICATION_REPORTS))
 
     def __init__(self, case, *, target_sdk=None, cxx_sources=None):
         require(case in LEGACY_CASES, "unsupported native owner trial case")
@@ -342,6 +444,13 @@ class NativeWorkload:
             self.svcs = FORK_VM_SVCS
             self.base_syscalls, self.base_request, self.minimum_faults = 3, 2, 3
             self.extra_reports["parallel"] = ("V0303_NATIVE_PARALLEL_REPORT", 96)
+            self.extra_reports["fork-retirement-observation"] = (
+                "V0303_NATIVE_FORK_RETIREMENT_OBSERVATION", 192)
+            self.optional_observation_reports = self.optional_observation_reports | {"fork-retirement-observation"}
+            # Failure-only, after QMP stop and under the runner's existing
+            # shared diagnostic allowance. These stopped CPU registers are
+            # observations; they cannot satisfy any workload/retirement oracle.
+            self.failure_register_cpus = (1, 2, 3)
         if case == "runtime-continuation":
             self.extra_reports["continuation"] = ("V0303_NATIVE_RUNTIME_CONTINUATION_REPORT", 64)
             self.svcs, self.phases = CONTINUATION_SVCS, 15
@@ -369,6 +478,7 @@ class NativeWorkload:
         self.extra_reports["runtime-admission-diagnostic"] = (
             "V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC", 72)
         self.extra_reports["runtime-wait-diagnostic"] = ("V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC", 256)
+        self.extra_reports.update(APPLICATION_REPORTS)
 
     def preparation_arguments(self):
         if self.case not in PROVIDER_CASES:
@@ -439,8 +549,18 @@ class NativeWorkload:
             elif self.case == "runtime-thread":
                 result.update(expected_launches=0, expected_clones=1, expected_execs=1,
                               futex_waits_minimum=1, futex_woken_minimum=1, clear_tid_stores=1,
+                              ordinary_signal_deliveries=2,
+                              signal_return_path="REAL_HANDLER_AND_RT_SIGRETURN",
+                              signal_masks_after_return=[1 << 13, 1 << 14],
+                              signal_stack_modes=["regular", "alternate"],
+                              signal_exact_sp_restored=True,
+                              signal_wait_mask_eintr_covered=False,
+                              signal_copy_busy_injected=False,
                               checks=["actual TPIDR_EL0", "shared thread pages", "real futex waiter/wake",
-                                      "clear_child_tid", "CLOEXEC/OFD retention", "exec data/TLS/signal reset"])
+                                      "clear_child_tid", "CLOEXEC/OFD retention", "exec data/TLS/signal reset",
+                                      "two blocked self-signals stay pending until the explicit unblock",
+                                      "real handler and rt_sigreturn preserve integer and FPSIMD registers",
+                                      "regular/alternate stacks and distinct signal masks restore exactly"])
             else:
                 result.update(expected_launches=0, expected_clones=2, expected_execs=0,
                               pipe_bytes_read=1, pipe_bytes_written=1, clear_tid_stores=2,
@@ -483,6 +603,83 @@ class NativeWorkload:
                 "native fixture success symbol is absent or outside executable bytes")
         offset = load["offset"] + start["va"] - load["va"]
         result = self.instruction_contract(raw[offset:offset + start["size"]])
+        if self.case == "runtime-thread":
+            failure = symbol(raw, "signal_failure", [load])
+            failure_offset = load["offset"] + failure["va"] - load["va"]
+            require(failure["size"] == 16 and failure["va"] + 16 <= load["va"] + load["size"]
+                    and raw[failure_offset:failure_offset + 16] == struct.pack(
+                        "<4I", 0xaa1303e0, 0xd2800bc8, 0xd4000001, 0x17fffffd),
+                    "signal failure target must exit with the original failure phase")
+            def branch_target(word, pc, bits, shift):
+                displacement = (word >> shift) & ((1 << bits) - 1)
+                if displacement & (1 << (bits - 1)):
+                    displacement -= 1 << bits
+                return pc + displacement * 4
+            # Both ordinary delivery rounds compare the exact pre-signal SP.
+            main_words = struct.unpack("<" + "I" * (start["size"] // 4),
+                                       raw[offset:offset + start["size"]])
+            saved_sp = sum(main_words[i:i + 2] == (0x910003e9, 0xf9001b69)
+                           for i in range(len(main_words) - 1))
+            checked_sp = 0
+            for i in range(len(main_words) - 3):
+                if main_words[i:i + 3] == (0x910003e9, 0xf9401b6a, 0xeb0a013f):
+                    word = main_words[i + 3]
+                    require(word & 0xff00001f == 0x54000001 and
+                            branch_target(word, start["va"] + (i + 3) * 4, 19, 5) == failure["va"],
+                            "signal SP assertion must branch to the real failure target")
+                    checked_sp += 1
+            require((saved_sp, checked_sp) == (2, 2), "both signal rounds must save and compare exact SP")
+            helpers = {}
+            for name, expected in (("handler", (132, 135)), ("restorer", (139,))):
+                item = symbol(raw, name, [load])
+                require(item["size"] > 0 and item["size"] % 4 == 0
+                        and item["va"] >= start["va"] + start["size"]
+                        and item["va"] + item["size"] <= load["va"] + load["size"],
+                        "signal helper exceeds the bound executable bytes")
+                helper_offset = load["offset"] + item["va"] - load["va"]
+                code = raw[helper_offset:helper_offset + item["size"]]
+                words = struct.unpack("<" + "I" * (len(code) // 4), code)
+                if name == "handler":
+                    require(len(words) == len(THREAD_HANDLER_WORDS), "signal handler graph extent differs")
+                    normalized = list(words)
+                    for at, register, target in ((3, 21, "signal_state"), (6, 10, "thread_stack"),
+                                                 (10, 10, "thread_stack_top"), (32, 10, "thread_stack")):
+                        adrp, add = words[at:at + 2]
+                        require(adrp & 0x9f00001f == 0x90000000 | register
+                                and add & 0xffc003ff == 0x91000000 | register << 5 | register,
+                                "signal handler address construction differs")
+                        delta = ((adrp >> 5) & 0x7ffff) << 2 | (adrp >> 29) & 3
+                        if delta & (1 << 20): delta -= 1 << 21
+                        address = ((item["va"] + at * 4) & ~4095) + delta * 4096 + ((add >> 10) & 4095)
+                        require(address == symbol(raw, target, parsed["segments"])["va"],
+                                "signal helper address targets a different object")
+                        normalized[at:at + 2] = [0, 0]
+                    for at in (2, 19, 26, 30, 35, 38, 47, 53):
+                        word = words[at]
+                        require(word & 0xff00001f == 0x54000001 and
+                                branch_target(word, item["va"] + at * 4, 19, 5) == failure["va"],
+                                "signal handler assertion lost its real failure edge")
+                        normalized[at] = 0x54000001
+                    require(tuple(normalized) == THREAD_HANDLER_WORDS,
+                            "signal handler reachable assertion/clobber graph differs")
+                else:
+                    require(words[:2] == (0xd2801168, 0xd4000001) and len(words) == 3
+                            and words[2] & 0xfc000000 == 0x14000000
+                            and branch_target(words[2], item["va"] + 8, 26, 0) == failure["va"],
+                            "signal restorer must call nr139 or reach the real failure block")
+                calls = []
+                for index, word in enumerate(words):
+                    if word == 0xd4000001:
+                        require(index > 0 and words[index - 1] & 0xffe0001f == 0xd2800008,
+                                "signal helper SVC must follow MOVZ x8")
+                        calls.append((words[index - 1] >> 5) & 0xffff)
+                require(tuple(calls) == expected, "signal helper syscall sequence differs")
+                require(words[-1] == (0xd65f03c0 if name == "handler" else 0x14000001),
+                        "signal helper return/failure edge differs")
+                helpers[name] = {"svc_numbers": calls, "code_sha256": sha256(code).hexdigest(),
+                    "terminal_instruction": "RET_TO_RESTORER" if name == "handler" else "BRANCH_TO_FAILURE",
+                    "graph": "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"}
+            result["signal_helpers"] = helpers
         result["file_bytes"] = len(raw)
         return result
 
@@ -676,12 +873,29 @@ class NativeWorkload:
         except ValueError as error:
             wait = {"authoritative": False, "decode_error": str(error)}
         result["runtime_wait"] = wait
+        for name, decoder in (("application-observation", native_application_observation.decode_application),
+                              ("application-cpu-observation", native_application_observation.decode_cpu)):
+            try:
+                sample = decoder(captures.get(name, b""))
+            except ValueError as error:
+                result[name] = {"authoritative": False, "decode_error": str(error)}
+            else:
+                result[name] = {"authoritative": False, "observation": sample}
         if "child-failure-diagnostic" in self.extra_reports:
             try:
                 child_failure = decode_child_failure_diagnostic(captures.get("child-failure-diagnostic", b""))
             except ValueError as error:
                 child_failure = {"authoritative": False, "decode_error": str(error)}
             result["child_failure"] = child_failure
+        if "fork-retirement-observation" in self.extra_reports:
+            try:
+                fork_retirement = decode_fork_retirement_observation(
+                    captures.get("fork-retirement-observation", b""))
+            except ValueError as error:
+                fork_retirement = {"authoritative": False, "formal_verdict": False,
+                                   "recorded": None, "current_custody": "UNKNOWN",
+                                   "completion": "UNKNOWN", "decode_error": str(error)}
+            result["fork_retirement_first_trigger"] = fork_retirement
         if self.case == "runtime-parallel":
             # A nonzero protected exit precedes verify_extra(). Retain the
             # counters already captured by QMP even on that rejection path.
@@ -756,6 +970,9 @@ def workload_for(case, **options):
     if case == "runtime-arena":
         from native_owner_arena_fixture import ArenaWorkload
         return ArenaWorkload(**options)
+    if case == "runtime-epoll":
+        from native_owner_epoll_fixture import EpollWorkload
+        return EpollWorkload(**options)
     return NativeWorkload(case, **options)
 
 

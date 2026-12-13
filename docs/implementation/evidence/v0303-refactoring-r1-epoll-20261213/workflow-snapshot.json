@@ -1,0 +1,98 @@
+{
+  "source_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+  "source_tree": "bfa1099fd12165e76297d033f14815ba13f39b07",
+  "observed_date": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "workflow_runs": [
+    {
+      "id": 49084830398,
+      "name": "Native dynamic SDK",
+      "status": "completed",
+      "conclusion": "skipped",
+      "run_number": 61,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830398/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830398/logs",
+      "workflow_id": 450607204
+    },
+    {
+      "id": 49084830366,
+      "name": "V0.30.3 design and skills preparation",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 73,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830366/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830366/logs",
+      "workflow_id": 442819042
+    },
+    {
+      "id": 49084830432,
+      "name": "Chromium target SDK and runtime closure",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 82,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830432/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830432/logs",
+      "workflow_id": 447766093
+    },
+    {
+      "id": 49084830411,
+      "name": "V0.30.3 opt-in LAC security host checks",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 26,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830411/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830411/logs",
+      "workflow_id": 451566781
+    },
+    {
+      "id": 49084830417,
+      "name": "Chromium port foundation",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 227,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830417/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830417/logs",
+      "workflow_id": 444821735
+    },
+    {
+      "id": 49084830389,
+      "name": "V0.30.2 development checks",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 330,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830389/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830389/logs",
+      "workflow_id": 440007809
+    },
+    {
+      "id": 49084830348,
+      "name": "Linux process native trial",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 102,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830348/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830348/logs",
+      "workflow_id": 447628312
+    },
+    {
+      "id": 49084830435,
+      "name": "Native owner executors",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 106,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830435/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830435/logs",
+      "workflow_id": 447829551
+    },
+    {
+      "id": 49084830480,
+      "name": "V0.30.3 default realtime integration and isolated trial",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 31,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830480/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49084830480/logs",
+      "workflow_id": 451267064
+    }
+  ]
+}

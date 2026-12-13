@@ -1,0 +1,56 @@
+{
+  "status": "FAIL",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "tools/verify_v0303_realtime_default.py",
+    "run",
+    "--qemu",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+    "--qemu-source",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source",
+    "--cargo",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+    "--rustc",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+    "--output",
+    "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native",
+    "--case",
+    "all"
+  ],
+  "cwd": "/workspace/scratch/c52dad881bbf/baseline-refactor",
+  "source_head": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "started_at": "2026-12-13T05:10:46.684563+00:00",
+  "selected_environment": {
+    "RUSTUP_TOOLCHAIN": "1.95.0",
+    "RUSTUP_HOME": "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup",
+    "CARGO_HOME": "/workspace/scratch/e6d5d3d36ad5/rt-tools/cargo",
+    "LD_LIBRARY_PATH": "/workspace/scratch/e6d5d3d36ad5/rt-tools/libfdt/usr/lib/x86_64-linux-gnu"
+  },
+  "runs_per_case": 1,
+  "returncode": 1,
+  "elapsed_seconds": 115.309,
+  "finished_at": "2026-12-13T05:12:41.994473+00:00",
+  "source_head_end": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "source_status_end": "",
+  "log_sha256": "b6b70f6993c7cd69d798382987846236aadf868642d0ebc16e241ee5ebcf47a2",
+  "native_result_sha256": "b6b70f6993c7cd69d798382987846236aadf868642d0ebc16e241ee5ebcf47a2",
+  "guest_execution": true,
+  "error": "a preregistered native case failed",
+  "cases": {
+    "periodic-on": {
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported failure"
+    },
+    "periodic-off": {
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported failure"
+    },
+    "budget-off": {
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported failure"
+    }
+  }
+}

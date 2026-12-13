@@ -124,6 +124,9 @@ fn report(_:usize,_:u64){event("report");}
 fn count(_:usize,_:u64){}
 struct Group{runtime:Runtime,owner:Space,registration:Identity,vm:Pool,linux:Linux}
 impl Group{
+    // Diagnostic projection is exercised with its real implementation by
+    // test_application_observation; it has no lifecycle authority here.
+    fn publish_application_retirement(&self,_stage:u64){}
     fn runtime_arena(&self)->bool{true}
     fn runtime_cancel_construction(&mut self)->Result<bool,RuntimeError>{
         if CANCEL_BUSY.get(){return Err(RuntimeError::Retained);}Ok(true)}

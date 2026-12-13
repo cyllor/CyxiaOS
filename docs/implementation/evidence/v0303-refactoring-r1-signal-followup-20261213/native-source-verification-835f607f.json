@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "commit": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+  "tree": "dd78cab37153580ccf447ccd4181436496215085",
+  "input_paths": 3506,
+  "input_bytes": 50813250,
+  "exact_path_set": true,
+  "all_recorded_sha256_match_actual_git_blobs": true,
+  "source_manifest_sha256": "7844ab3a3fc54f3229241994cd24cb74b07e8b6e2ae1d35434f51dc82e58de5b",
+  "guest_execution_performed_by_this_check": false,
+  "runtime_identity_policy": "This only binds recorded input bytes to the stated tree; it does not relabel an execution source or qualify a run."
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "name": "baseline-and-phase1-evidence.tar.xz",
+    "sha256": "0c1414c36b2c73ef6737c24d458bc2b9d8ef10c84bed5d949adf044fb1de8e98",
+    "members_verified": 437,
+    "manifest_members": 1,
+    "status": "PASS",
+    "bytes_uncompressed": 2187621882
+  },
+  {
+    "name": "fd159-cebb-ci-selected-evidence.tar.xz",
+    "sha256": "17ae704afd1429a630d44a6885ea3bda7c486c20f144ce04e38c9a0b35c42bf4",
+    "members_verified": 942,
+    "manifest_members": 1,
+    "status": "PASS",
+    "bytes_uncompressed": 85987287
+  }
+]
