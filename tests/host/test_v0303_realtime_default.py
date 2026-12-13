@@ -98,9 +98,99 @@ class RealtimeDefaultTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     capture_failure_observations(qmp, kernel, output)
                 self.assertEqual(qmp.reads, 2)
-                qmp.running, qmp.deadline = False, None
-                with self.assertRaises(ValueError):
-                    capture_failure_observations(qmp, kernel, output)
+                qmp.running = False
+                for invalid in (None, float("inf"), float("nan"), time.monotonic() - 1):
+                    qmp.deadline = invalid
+                    with self.subTest(deadline=invalid), self.assertRaises(ValueError):
+                        capture_failure_observations(qmp, kernel, output)
+                self.assertEqual(qmp.reads, 2)
+
+    def test_failure_role_probes_are_bounded_optional_and_share_original_allowance(self):
+        from hashlib import sha256
+        from verify_v020_role_recovery import PROBE_OFFSET, ROLE_BYTES, ROLES
+
+        backing_pa = 0x50000000
+        wanted = {role: backing_pa + ROLES.index(role) * ROLE_BYTES + PROBE_OFFSET
+                  for role in (2, 8)}
+
+        class FakeQmp:
+            def __init__(self, fault):
+                self.deadline = time.monotonic() + 5
+                self.initial_deadline = self.deadline
+                self.fault = fault
+                self.commands = []
+
+            def execute(self, command, args=None):
+                self.commands.append((command, args))
+                if command == "query-status":
+                    return {"running": False}
+                if args["val"] in wanted.values():
+                    self.assert_role_read(args)
+                    role = next(role for role, pa in wanted.items() if pa == args["val"])
+                    if self.fault == "timeout" and role == 2:
+                        raise TimeoutError("original diagnostic QMP timeout")
+                    data = struct.pack("<8Q", 0x43595853434F4E00 | role,
+                                       1, 2, 3, 4, (1 << 64) - 7, 6, 7)
+                    if self.fault == "partial" and role == 2:
+                        data = data[:24]
+                    if self.fault == "exhausted" and role == 2:
+                        self.deadline = time.monotonic() - 1
+                else:
+                    data = bytes(args["size"])
+                Path(args["filename"]).write_bytes(data)
+                return {}
+
+            def assert_role_read(self, args):
+                if args["size"] != 64:
+                    raise AssertionError("must read only the existing eight-word probe prefix")
+
+        for fault in (None, "missing", "layout", "partial", "timeout", "exhausted"):
+            with self.subTest(fault=fault), TemporaryDirectory() as temporary:
+                output = Path(temporary)
+                kernel = output / "kernel.elf"
+                kernel.write_bytes(b"synthetic-symbol-layout-seam")
+                qmp = FakeQmp(fault)
+
+                def location(raw, name, loads):
+                    if name != "V020_SIGNED_ROLE_BACKING":
+                        return {"pa": 4096, "size": 64}
+                    if fault == "missing":
+                        raise ValueError("missing symbol V020_SIGNED_ROLE_BACKING")
+                    return {"pa": backing_pa, "size": len(ROLES) * ROLE_BYTES
+                            + (4096 if fault == "layout" else 0)}
+
+                with patch("tools.verify_v0303_realtime_default.decode_elf", return_value={"segments": []}), \
+                     patch("tools.verify_v0303_realtime_default.symbol", side_effect=location):
+                    result = capture_failure_observations(qmp, kernel, output)
+                self.assertFalse(result["authoritative"])
+                self.assertNotIn("status", result)
+                self.assertEqual(qmp.commands[0], ("query-status", None))
+                self.assertTrue(all(command == "pmemsave" for command, _ in qmp.commands[1:]))
+                reads = [args for _, args in qmp.commands[1:] if args["val"] in wanted.values()]
+                expected = 0 if fault in ("missing", "layout") else 1 if fault == "exhausted" else 2
+                self.assertEqual(len(reads), expected)
+                if fault == "exhausted":
+                    self.assertLess(qmp.deadline, qmp.initial_deadline)
+                    self.assertIn("V020_SIGNED_ROLE_PROBE_8", result["errors"])
+                else:
+                    self.assertEqual(qmp.deadline, qmp.initial_deadline)
+                if fault in ("missing", "layout"):
+                    self.assertIn("V020_SIGNED_ROLE_BACKING", result["errors"])
+                    continue
+                for role in (2, 8):
+                    name = f"V020_SIGNED_ROLE_PROBE_{role}"
+                    if (fault == "timeout" and role == 2) or (fault == "exhausted" and role == 8):
+                        self.assertNotIn(name, result["reports"])
+                        self.assertIn(name, result["errors"])
+                        continue
+                    report = result["reports"][name]
+                    data = (output / report["file"]).read_bytes()
+                    self.assertEqual(report["location"], {"pa": wanted[role], "size": 64})
+                    self.assertEqual(report["sha256"], sha256(data).hexdigest())
+                    self.assertFalse(report["authoritative"])
+                    partial = fault == "partial" and role == 2
+                    self.assertEqual(report["complete"], not partial)
+                    self.assertEqual(name in result["errors"], partial)
 
     def test_native_emulator_uses_production_qualification_without_selftest_fallback(self):
         from tools import linux_process_native_ci as production

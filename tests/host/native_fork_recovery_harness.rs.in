@@ -1,0 +1,455 @@
+// Actual coordinator dependencies with explicitly limited native backends.
+#![allow(dead_code, unused_imports)]
+// ACTUAL_SCHEDULER
+mod native {
+use core::ptr::addr_of_mut;
+use core::mem::MaybeUninit;
+use std::cell::Cell;
+use std::sync::{Mutex, Condvar};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::time::Duration;
+use crate::domains::{ObjectKey, Error as SchedulerError,
+    tasks::{Scheduler, ThreadSpec, CpuLayout, RunState, Dispatch}};
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum Error{Invalid,Busy,Stale,NotReady,Exhausted,Denied,Clock}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SvcError{Unauthorized,Busy,Stale,Unknown,Invalid}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum Plane{Business,Control}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Identity{id:u64,generation:u64}
+#[path="ACTUAL_GATE_PATH"] mod dispatch;
+use dispatch::{Gate,Token};
+const GROUP_CPU:usize=2;
+const BUSINESS_FAULT:u32=1;
+const BUSINESS_THREAD_ID_BASE:u64=256;
+static GATES:[Gate;4]=[const{Gate::new()};4];
+static PUBLISHED:AtomicU64=AtomicU64::new(7);
+static mut SCHEDULER:Scheduler=Scheduler::new();
+static mut GROUP:MaybeUninit<Group>=MaybeUninit::uninit();
+static ROOT_CLEARED:AtomicBool=AtomicBool::new(false);
+static CONTEXT_CLEARED:AtomicBool=AtomicBool::new(false);
+static REGISTRATION_ALLOWED:AtomicBool=AtomicBool::new(true);
+static REGISTRATION_COUNT:AtomicU64=AtomicU64::new(0);
+static POLLS:AtomicU64=AtomicU64::new(0);
+static POLL_OBSERVER:Mutex<Option<std::sync::mpsc::Sender<&'static str>>>=Mutex::new(None);
+static SHUTDOWN_CALLS:AtomicU64=AtomicU64::new(0);
+static NORMAL_CALLS:AtomicU64=AtomicU64::new(0);
+static TERMINAL_CALLS:AtomicU64=AtomicU64::new(0);
+static SETTLEMENTS:AtomicU64=AtomicU64::new(0);
+static RESERVE_CPU_ADVANCE:AtomicU64=AtomicU64::new(0);
+static RESERVE_WALL_ADVANCE:AtomicU64=AtomicU64::new(0);
+static LATCH_PAUSE:Pause=Pause::new();
+static NORMAL_PAUSE:Pause=Pause::new();
+static POLL_PAUSE:Pause=Pause::new();
+thread_local!{
+    static CPU:Cell<usize>=const{Cell::new(0)};
+    static NOW:Cell<u64>=const{Cell::new(3_000_001)};
+    static CPU_TICKS:Cell<u64>=const{Cell::new(0)};
+    static PAID:Cell<bool>=const{Cell::new(false)};
+    static ACTIVE_OWNER:Cell<bool>=const{Cell::new(false)};
+}
+
+// Deterministic interleaving at explicit backend/architecture seams only.
+// No assertion relies on an arbitrary sleep or iteration count.
+struct Pause{state:Mutex<(bool,bool,bool)>,changed:Condvar}
+impl Pause{
+    const fn new()->Self{Self{state:Mutex::new((false,false,false)),changed:Condvar::new()}}
+    fn arm(&self){*self.state.lock().unwrap()=(true,false,false);}
+    fn point(&self){
+        let mut state=self.state.lock().unwrap();
+        if !state.0{return;}
+        state.1=true;self.changed.notify_all();
+        let (state,result)=self.changed.wait_timeout_while(state,Duration::from_secs(5),|s|!s.2).unwrap();
+        assert!(!result.timed_out()||state.2,"host interleaving seam timed out");
+    }
+    fn entered(&self){
+        let state=self.state.lock().unwrap();
+        let (state,result)=self.changed.wait_timeout_while(state,Duration::from_secs(5),|s|!s.1).unwrap();
+        assert!(!result.timed_out()||state.1,"host interleaving was not reached");
+    }
+    fn release(&self){let mut state=self.state.lock().unwrap();state.2=true;self.changed.notify_all();}
+}
+fn now_ns()->u64{NOW.get()}
+fn epoch()->u64{PUBLISHED.load(Ordering::Acquire)}
+fn key(id:u64)->ObjectKey{ObjectKey{id,generation:epoch()}}
+fn layout()->CpuLayout{CpuLayout{business_mask:14,healthy_mask:15,generation:epoch()}}
+fn fatal(_:u32)->!{panic!("native invariant failure")}
+fn poll_later(){
+    POLLS.fetch_add(1,Ordering::AcqRel);
+    if let Some(sender)=POLL_OBSERVER.lock().unwrap().as_ref(){let _=sender.send("poll");}
+    POLL_PAUSE.point();std::thread::yield_now();
+}
+fn signal_scheduler_event(){} // architecture wake hint, never credit or stop proof
+// ACTUAL_THREAD
+// ACTUAL_SCHEDULER_LOCK
+fn with_scheduler<T>(f:impl FnOnce(&mut Scheduler)->T)->T{try_scheduler(f).expect("test owns scheduler")}
+mod cpu{pub fn registered_slot()->Option<usize>{Some(super::CPU.get())}}
+mod timer{pub fn cpu_ticks()->u64{super::CPU_TICKS.get()}pub fn cpu_ns(ticks:u64)->u64{ticks}}
+mod owner_context{
+    use super::*;
+    pub struct Activation;
+    impl Drop for Activation{fn drop(&mut self){assert!(ACTIVE_OWNER.replace(false));}}
+    pub fn registration(owner:Identity)->Result<Identity,SvcError>{
+        REGISTRATION_COUNT.fetch_add(1,Ordering::AcqRel);
+        if !REGISTRATION_ALLOWED.load(Ordering::Acquire)||owner!=(Identity{id:258,generation:epoch()}){
+            return Err(SvcError::Unauthorized);
+        }
+        Ok(owner)
+    }
+    pub fn activate(_:Identity)->Result<Activation,SvcError>{
+        if ACTIVE_OWNER.replace(true){return Err(SvcError::Busy);}Ok(Activation)
+    }
+}
+
+// Deliberate Group backend seam: no native VM or TLB proof is claimed.
+// Calls, bounded phase progress and exact Scheduler identity remain observable.
+struct Group{remaining:usize,effects_retired:bool,normal_retired:bool}
+impl Group{
+    fn runtime_fork_shutdown_step(&mut self)->Result<bool,SvcError>{
+        assert!(PAID.get(),"shutdown must spend the current Recovery grant");
+        assert!(ACTIVE_OWNER.get(),"registered parent must be active");
+        SHUTDOWN_CALLS.fetch_add(1,Ordering::AcqRel);
+        if self.remaining!=0{self.remaining-=1;return Ok(false);}
+        with_scheduler(|scheduler|{
+            assert!(scheduler.active(2).is_none()&&scheduler.active(3).is_none());
+            for object in [key(288),key(258)]{
+                if scheduler.thread_affinity(object).is_ok(){scheduler.remove(object).unwrap();}
+            }
+        });
+        self.effects_retired=true;Ok(true)
+    }
+    fn runtime_fork_effects_retired(&self)->bool{self.effects_retired}
+    fn runtime_select(&mut self,index:usize,slot:usize){assert_eq!((index,slot),(0,0));}
+    fn retire(&mut self){
+        assert!(ACTIVE_OWNER.get());NORMAL_CALLS.fetch_add(1,Ordering::AcqRel);
+        NORMAL_PAUSE.point();with_scheduler(|scheduler|scheduler.remove(key(288))).unwrap();
+        self.normal_retired=true;
+    }
+    fn runtime_fork_publish_retirement(&mut self){
+        assert!(self.effects_retired&&task_services::parallel::retirement_settled(epoch()));
+        assert!(SETTLEMENTS.load(Ordering::Acquire)>0);
+    }
+    fn finish_linux_retirement(&mut self){
+        assert!(self.effects_retired||self.normal_retired);
+        assert!(ROOT_CLEARED.load(Ordering::Acquire)&&CONTEXT_CLEARED.load(Ordering::Acquire));
+        assert_eq!(with_scheduler(|s|s.thread_affinity(key(258))),Err(SchedulerError::Stale));
+        TERMINAL_CALLS.fetch_add(1,Ordering::AcqRel);task_services::linux_process::normal_zero();
+    }
+    fn release_foreground(&mut self){panic!("parallel worker must not hold a permanent Group reference")}
+}
+mod task_services{
+use super::*;
+pub(super) use super::Group;
+#[path="ACTUAL_CUSTODY_PATH"] mod group_custody;
+// ACTUAL_PREPARED
+pub fn publish_fixture_epoch(value:u64){GROUP_READY.store(value,Ordering::Release);}
+pub mod linux_process{
+    use super::super::*;
+    mod protected_report{
+        use super::*;
+        static REPORT:[AtomicU64;12]=[const{AtomicU64::new(u64::MAX)};12];
+        // ACTUAL_REPORT_ERROR
+        pub(super) fn outcome()->u64{REPORT[8].load(Ordering::Acquire)}
+        pub(super) fn normal_zero(){let _=REPORT[8].compare_exchange(u64::MAX,0,Ordering::AcqRel,Ordering::Acquire);}
+    }
+    pub fn retain_arena_exit_error(code:u8){LATCH_PAUSE.point();protected_report::retain_arena_exit_error(code);}
+    pub fn outcome()->u64{protected_report::outcome()}
+    pub fn normal_zero(){protected_report::normal_zero()}
+}
+pub mod parallel{
+    use super::*;
+    use super::group_custody::Custody;
+    static CUSTODY:Custody=Custody::new();
+    static REPORT:[AtomicU64;12]=[const{AtomicU64::new(0)};12];
+    mod fork_retirement{
+        // ACTUAL_FORK_RETIREMENT
+    }
+    pub(in super::super) use fork_retirement::{complete_retirement,recover_retirement,recovery_pending,
+        request_retirement,retirement_requested,retirement_settled,retirement_settlement_failed};
+    // ACTUAL_PARALLEL
+    // FORK_SUPPLY_PARALLEL
+    pub fn loan(index:usize)->impl Drop{CUSTODY.try_context(index).unwrap()}
+    pub fn can_loan(index:usize)->bool{CUSTODY.try_context(index).is_some()}
+    pub fn metadata()->impl Drop{CUSTODY.try_metadata().unwrap()}
+    pub fn closed()->bool{CUSTODY.closed()}
+    pub fn outstanding()->u64{CUSTODY.outstanding()}
+    pub fn group<T>(f:impl FnOnce(&mut Group)->T)->T{access(f).unwrap()}
+    pub fn charged_bytes()->usize{fork_retirement::METADATA_BYTES}
+}
+}
+// ACTUAL_REMOVE_WORKER
+// ACTUAL_BUSINESS_RECOVERY
+mod signed_business{
+    pub(super) use super::{arena_recovery_pending,arena_recovery_step,arena_recovery_complete,
+        fork_recovery_settlement_failed};
+}
+
+// CPU0 ledger/clock seam checks the real resident function's class, limits,
+// checkpoints and same-grant settlement before terminal publication.
+// ACTUAL_RECOVERY_CONSTANTS
+#[derive(Clone,Copy)]struct Grant{serial:u64,deadline:u64}
+impl Grant{fn deadline_ns(self)->u64{self.deadline}}
+struct Sample{wall:u64,cpu_tick:u64}
+#[derive(Debug,Eq,PartialEq)]enum Fault{Operation(Error),Settlement}
+impl From<Error> for Fault{fn from(error:Error)->Self{Self::Operation(error)}}
+struct Ledger{exhausted:bool,issued:u64}
+impl Ledger{
+    fn reserve_kernel_with_wall(&mut self,cpu:usize,class:Class,cpu_ns:u64,wall_ns:u64,at:u64)->Result<Grant,Error>{
+        assert_eq!((cpu,class,cpu_ns,wall_ns),(0,Class::Recovery,8_000_000,50_000_000));
+        if self.exhausted{return Err(Error::Exhausted);}
+        assert!(!PAID.replace(true));self.issued+=1;
+        CPU_TICKS.set(CPU_TICKS.get()+RESERVE_CPU_ADVANCE.load(Ordering::Acquire));
+        NOW.set(NOW.get()+RESERVE_WALL_ADVANCE.load(Ordering::Acquire));
+        Ok(Grant{serial:self.issued,deadline:at+wall_ns})
+    }
+}
+struct Budget{ledger:Ledger,settlements:u64,fail_settle:bool}
+impl Budget{
+    fn sample_gap(&mut self)->Result<Sample,Fault>{assert!(!PAID.get());Ok(Sample{wall:now_ns(),cpu_tick:CPU_TICKS.get()})}
+    fn settle(&mut self,grant:Grant,_:Sample,_:u64)->Result<u64,Fault>{
+        assert_eq!(grant.serial,self.ledger.issued);assert!(PAID.replace(false));self.settlements+=1;
+        assert!(!task_services::parallel::retirement_settled(epoch()),"SETTLED published before debit");
+        if self.fail_settle{Err(Fault::Settlement)}else{SETTLEMENTS.fetch_add(1,Ordering::AcqRel);Ok(1)}
+    }
+}
+mod media_staging{pub struct SignedResidentBoot;}
+const ROLE_COUNT:usize=2;
+#[derive(Clone,Copy)]struct NativeRole{actor:Identity}
+struct NativeRoleManifest{members:[NativeRole;ROLE_COUNT]}
+#[derive(Clone,Copy)]enum RoleRecovery{Live,Pending,Staged(NativeRole,u64),Isolated}
+impl RoleRecovery{fn pending(self)->bool{matches!(self,Self::Pending|Self::Staged(..))}}
+struct Task{recovery:RoleRecovery}struct Services;
+fn next_boundary(now:u64)->Result<u64,Error>{Ok((now/100_000_000+1)*100_000_000)}
+fn report_recovery(_: &'static str,_:u64,_:u64,_:u64){}
+fn role_asid(index:usize)->u8{index as u8+1}
+fn retire_stopped_role(_:usize,_:NativeRole)->Result<(),Error>{Ok(())}
+fn recover_role_step(_:usize,_:&mut Task,_:&mut media_staging::SignedResidentBoot,_:&mut NativeRoleManifest,
+    _: &mut Services,checkpoint:&mut dyn FnMut()->Result<(),SvcError>)->Result<RoleRecovery,SvcError>{
+    checkpoint()?;assert!(PAID.get());Ok(RoleRecovery::Isolated)
+}
+// ACTUAL_RESIDENT_RECOVERY
+
+fn setup_with_epoch(generation:u64,open_gates:bool){
+    PUBLISHED.store(generation,Ordering::Release);task_services::publish_fixture_epoch(generation);
+    unsafe{addr_of_mut!(GROUP).write(MaybeUninit::new(Group{remaining:0,effects_retired:false,normal_retired:false}));}
+    with_scheduler(|scheduler|{
+        scheduler.register_group(key(900)).unwrap();
+        for (id,cpu) in [(258,2),(288,3)]{
+            scheduler.admit(ThreadSpec{key:key(id),group:key(900),cpu,allowed_mask:1<<cpu,
+                minimum_ns:0,budget_ns:20_000_000},layout(),1).unwrap();
+        }
+    });
+    if open_gates{for gate in &GATES[2..=3]{gate.open(token()).unwrap();}}
+}
+fn setup(){setup_with_epoch(7,true);}
+fn token()->Token{Token{generation:epoch(),plane:Plane::Business}}
+fn request(){task_services::parallel::request_retirement(epoch());}
+fn calls()->u64{SHUTDOWN_CALLS.load(Ordering::Acquire)}
+fn active(cpu:usize)->Option<Dispatch>{with_scheduler(|s|s.active(cpu))}
+fn start(cpu:usize)->Dispatch{with_scheduler(|s|s.dispatch(cpu,layout(),now_ns(),2_000_000).unwrap().unwrap())}
+fn manual_step(deadline:u64)->Result<bool,SvcError>{
+    assert!(!PAID.replace(true));let result=arena_recovery_step(deadline,&mut||Ok(()));assert!(PAID.replace(false));result
+}
+fn fixture_budget()->Budget{Budget{ledger:Ledger{exhausted:false,issued:0},settlements:0,fail_settle:false}}
+fn tasks()->[Task;ROLE_COUNT]{std::array::from_fn(|_|Task{recovery:RoleRecovery::Live})}
+fn role_turn(budget:&mut Budget,tasks:&mut [Task;ROLE_COUNT],cursor:&mut usize)->Result<(),Fault>{
+    let mut manifest=NativeRoleManifest{members:std::array::from_fn(|i|NativeRole{actor:Identity{id:i as u64+1,generation:epoch()}})};
+    recover_one_role(&mut media_staging::SignedResidentBoot,&mut manifest,tasks,budget,&mut Services,cursor)
+}
+fn paid_turn(budget:&mut Budget)->Result<(),Fault>{let mut cursor=ROLE_COUNT;role_turn(budget,&mut tasks(),&mut cursor)}
+fn no_terminal(){
+    assert!(!task_services::parallel::retirement_settled(epoch()));
+    assert!(!task_services::parallel::root_retirement_complete(key(258)));
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);
+}
+fn finish_outer_owner(){
+    // Physical root/Context return is a seam. Duplicate removal uses the
+    // actual outer-worker rule and actual Scheduler, never a Stale success.
+    ROOT_CLEARED.store(true,Ordering::Release);CONTEXT_CLEARED.store(true,Ordering::Release);
+    assert_eq!(remove_retiring_worker(2,key(258)),Some(Ok(())));
+    task_services::parallel::retirement_complete(epoch());
+}
+
+#[cfg(test)]mod tests{
+use super::*;
+#[test]fn normal_owner_completes_before_late_request_without_reopening_cleanup(){
+    setup();CPU.set(2);task_services::parallel::retire(epoch());finish_outer_owner();
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(task_services::linux_process::outcome(),0);
+    request();assert!(!arena_recovery_pending());assert!(!task_services::parallel::retirement_requested(epoch()));
+    assert_eq!(task_services::linux_process::outcome(),0);assert_eq!(NORMAL_CALLS.load(Ordering::Acquire),1);
+    CPU.set(0);paid_turn(&mut fixture_budget()).unwrap();assert_eq!(calls(),0);
+}
+#[test]fn request_during_normal_owner_drain_keeps_the_original_owner(){
+    setup();NORMAL_PAUSE.arm();
+    let owner=std::thread::spawn(||{CPU.set(2);task_services::parallel::retire(epoch());finish_outer_owner();});
+    NORMAL_PAUSE.entered();request();assert!(!arena_recovery_pending());
+    assert_eq!(manual_step(40_000_000),Ok(false));assert_eq!(calls(),0);
+    assert!(task_services::parallel::closed());assert_eq!(task_services::linux_process::outcome(),125);
+    NORMAL_PAUSE.release();owner.join().unwrap();
+    assert_eq!(NORMAL_CALLS.load(Ordering::Acquire),1);assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);
+    assert_eq!(task_services::linux_process::outcome(),125);assert!(!arena_recovery_pending());
+}
+#[test]fn owner_completion_waits_for_the_racing_failure_latch(){
+    setup();CPU.set(2);task_services::parallel::retire(epoch());
+    LATCH_PAUSE.arm();POLL_PAUSE.arm();
+    let requester=std::thread::spawn(||{CPU.set(3);request();});LATCH_PAUSE.entered();
+    let owner=std::thread::spawn(||{CPU.set(2);finish_outer_owner();});POLL_PAUSE.entered();
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);assert!(!arena_recovery_pending());
+    assert_eq!(task_services::linux_process::outcome(),u64::MAX);
+    LATCH_PAUSE.release();requester.join().unwrap();POLL_PAUSE.release();owner.join().unwrap();
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(task_services::linux_process::outcome(),125);
+    assert_eq!(calls(),0);
+}
+#[test]fn request_before_normal_owner_transfers_only_after_paid_settlement(){
+    setup();request();POLL_PAUSE.arm();
+    let owner=std::thread::spawn(||{CPU.set(2);task_services::parallel::retire(epoch());finish_outer_owner();});
+    POLL_PAUSE.entered();no_terminal();assert_eq!(NORMAL_CALLS.load(Ordering::Acquire),0);
+    let mut budget=fixture_budget();paid_turn(&mut budget).unwrap();
+    assert_eq!(budget.settlements,1);assert!(task_services::parallel::retirement_settled(epoch()));
+    POLL_PAUSE.release();owner.join().unwrap();
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(NORMAL_CALLS.load(Ordering::Acquire),0);
+    assert_eq!(task_services::linux_process::outcome(),125);
+}
+#[test]fn full_u64_epoch_is_authenticated_without_state_tag_truncation(){
+    // Gate tokens retain their separate existing MAX_GENERATION. This checks
+    // lifecycle identity without claiming that a Gate token accepts MAX.
+    setup_with_epoch(u64::MAX,false);request();
+    assert!(task_services::parallel::retirement_requested(u64::MAX));
+    assert!(!task_services::parallel::retirement_requested(u64::MAX>>3));
+    assert_eq!(task_services::parallel::charged_bytes(),core::mem::size_of::<AtomicU64>());
+    PAID.set(true);let result=task_services::parallel::recover_retirement(u64::MAX,40_000_000,&mut||Ok(true));PAID.set(false);
+    assert_eq!(result,Ok(true));no_terminal();task_services::parallel::complete_retirement(u64::MAX);
+    assert!(task_services::parallel::retirement_settled(u64::MAX));
+    assert!(!task_services::parallel::retirement_settled(u64::MAX>>3));
+}
+#[test]fn wrong_epoch_cpu_or_registry_cannot_spend_recovery(){
+    setup();request();let count=REGISTRATION_COUNT.load(Ordering::Acquire);
+    assert_eq!(task_services::parallel::recover_retirement(8,40_000_000,&mut||Ok(true)),Err(SvcError::Unauthorized));
+    CPU.set(3);assert_eq!(manual_step(40_000_000),Err(SvcError::Unauthorized));
+    assert_eq!(REGISTRATION_COUNT.load(Ordering::Acquire),count);assert!(GATES[2].view().enabled);
+    CPU.set(0);REGISTRATION_ALLOWED.store(false,Ordering::Release);
+    assert_eq!(manual_step(40_000_000),Err(SvcError::Unauthorized));assert_eq!(calls(),0);no_terminal();
+}
+#[test]fn request_and_gate_close_retain_original_dispatch_loan_and_permit(){
+    setup();let dispatch=start(2);let permit=GATES[2].try_enter(token()).unwrap();
+    let loan=task_services::parallel::loan(0);let spent=with_scheduler(|s|s.cpu_spent_ns(2));
+    request();assert_eq!(active(2),Some(dispatch));assert_eq!(with_scheduler(|s|s.cpu_spent_ns(2)),spent);
+    assert_eq!(task_services::parallel::outstanding(),1);assert!(!task_services::parallel::can_loan(1));
+    assert_eq!(manual_step(40_000_000),Ok(false));assert_eq!(calls(),0);
+    assert!(GATES[2].view().running);assert!(!GATES[2].view().enabled);
+    assert!(matches!(GATES[3].try_enter(token()),Err(Error::NotReady)));
+    assert_eq!(active(2),Some(dispatch));assert_eq!(with_scheduler(|s|s.cpu_spent_ns(2)),spent);no_terminal();
+    with_scheduler(|s|s.settle_dispatch(dispatch,1_000,RunState::Blocked,3_001_001,true)).unwrap();
+    drop(permit);drop(loan);paid_turn(&mut fixture_budget()).unwrap();assert_eq!(calls(),1);
+}
+#[test]fn budget_refusal_retires_active_but_preserves_quarantine_through_drain(){
+    setup();let dispatch=start(3);let actual=2_508_827;
+    assert_eq!(with_scheduler(|s|s.settle_dispatch(dispatch,actual,RunState::Runnable,6_000_001,true)),Err(SchedulerError::Budget));
+    assert_eq!(active(3),None);assert_eq!(with_scheduler(|s|s.quarantine_mask()),8);
+    request();paid_turn(&mut fixture_budget()).unwrap();
+    assert_eq!(calls(),1);assert_eq!(with_scheduler(|s|s.cpu_spent_ns(3)),Ok(actual));
+    assert_eq!(with_scheduler(|s|s.quarantine_mask()),8);
+    assert_eq!(with_scheduler(|s|s.dispatch(3,layout(),6_000_002,2_000_000)),Err(SchedulerError::NotReady));
+    assert!(task_services::parallel::retirement_settled(epoch()));
+}
+#[test]fn range_refusal_retains_active_and_blocks_drain(){
+    setup();let dispatch=start(3);
+    assert_eq!(with_scheduler(|s|s.settle_dispatch(dispatch,1_000,RunState::Runnable,dispatch.started_ns-1,true)),Err(SchedulerError::Range));
+    let charge=with_scheduler(|s|s.cpu_spent_ns(3));request();
+    let mut budget=fixture_budget();paid_turn(&mut budget).unwrap();
+    assert_eq!(active(3),Some(dispatch));assert_eq!(with_scheduler(|s|s.cpu_spent_ns(3)),charge);
+    assert_eq!(calls(),0);assert_eq!(budget.settlements,1);no_terminal();
+}
+#[test]fn live_gate_permit_blocks_drain_after_loan_and_dispatch_return(){
+    setup();let permit=GATES[3].try_enter(token()).unwrap();request();
+    assert_eq!(manual_step(40_000_000),Ok(false));assert_eq!(calls(),0);no_terminal();
+    drop(permit);paid_turn(&mut fixture_budget()).unwrap();assert_eq!(calls(),1);
+}
+#[test]fn closed_gate_and_settled_dispatch_cannot_discard_a_context_loan(){
+    setup();let loan=task_services::parallel::loan(1);request();
+    assert_eq!(manual_step(40_000_000),Ok(false));assert!(GATES[2].quiescent()&&GATES[3].quiescent());
+    assert_eq!(task_services::parallel::outstanding(),2);assert_eq!(calls(),0);no_terminal();
+    drop(loan);paid_turn(&mut fixture_budget()).unwrap();assert_eq!(calls(),1);
+}
+#[test]fn metadata_and_scheduler_contention_retain_pending_without_work(){
+    setup();let metadata=task_services::parallel::metadata();request();
+    assert_eq!(manual_step(40_000_000),Err(SvcError::Busy));assert_eq!(calls(),0);no_terminal();drop(metadata);
+    assert!(try_claim_scheduler());assert_eq!(manual_step(40_000_000),Ok(false));release_scheduler();
+    assert_eq!(calls(),0);assert_eq!(POLLS.load(Ordering::Acquire),0,"CPU0 recovery must not wait for either guard");
+    no_terminal();paid_turn(&mut fixture_budget()).unwrap();assert_eq!(calls(),1);
+}
+#[test]fn deadline_and_checkpoint_refusal_leave_original_resources_owned(){
+    setup();request();assert_eq!(manual_step(now_ns()),Err(SvcError::Busy));assert_eq!(calls(),0);
+    assert_eq!(arena_recovery_step(40_000_000,&mut||Err(SvcError::Busy)),Err(SvcError::Busy));
+    let mut checkpoints=0;
+    assert_eq!(arena_recovery_step(40_000_000,&mut||{checkpoints+=1;if checkpoints==2{Err(SvcError::Busy)}else{Ok(())}}),Err(SvcError::Busy));
+    assert_eq!(calls(),0);assert_eq!(with_scheduler(|s|s.thread_count()),2);no_terminal();
+}
+#[test]fn drained_is_not_terminal_before_its_successful_settlement(){
+    setup();request();assert_eq!(manual_step(40_000_000),Ok(true));
+    assert!(task_services::parallel::group(|g|g.effects_retired));no_terminal();assert!(arena_recovery_pending());
+    // DRAINED must not become a fresh grant's successful work.
+    assert_eq!(manual_step(40_000_000),Ok(false));assert_eq!(calls(),1);no_terminal();
+    SETTLEMENTS.fetch_add(1,Ordering::AcqRel);arena_recovery_complete();
+    assert!(task_services::parallel::root_retirement_complete(key(258)));
+    assert!(!task_services::parallel::root_retirement_complete(key(288)));
+    assert!(!task_services::parallel::root_retirement_complete(ObjectKey{id:258,generation:8}));
+    task_services::parallel::group(|g|g.effects_retired=false);
+    assert!(!task_services::parallel::root_retirement_complete(key(258)));
+}
+#[test]fn actual_resident_cpu_margin_and_wall_deadline_refuse_before_shutdown(){
+    setup();request();let mut budget=fixture_budget();
+    RESERVE_CPU_ADVANCE.store(RECOVERY_NS-STARTUP_OPERATION_MARGIN_NS,Ordering::Release);
+    paid_turn(&mut budget).unwrap();assert_eq!(calls(),0);assert!(GATES[2].view().enabled);no_terminal();
+    RESERVE_CPU_ADVANCE.store(0,Ordering::Release);
+    RESERVE_WALL_ADVANCE.store(MAX_WALL_NS,Ordering::Release);
+    paid_turn(&mut budget).unwrap();assert_eq!(calls(),0);assert!(GATES[2].view().enabled);no_terminal();
+    assert_eq!((budget.ledger.issued,budget.settlements),(2,2));
+    assert_eq!(with_scheduler(|s|s.thread_count()),2);
+}
+#[test]fn settled_outer_worker_waits_for_contended_metadata_without_duplicate_removal(){
+    setup();request();paid_turn(&mut fixture_budget()).unwrap();
+    assert!(task_services::parallel::retirement_settled(epoch()));
+    assert_eq!(with_scheduler(|s|s.thread_affinity(key(258))),Err(SchedulerError::Stale));
+    let metadata=task_services::parallel::metadata();POLL_PAUSE.arm();
+    let (sender,receiver)=std::sync::mpsc::channel();
+    *POLL_OBSERVER.lock().unwrap()=Some(sender.clone());
+    let owner=std::thread::spawn(move||{
+        CPU.set(2);let outcome=std::panic::catch_unwind(finish_outer_owner);
+        sender.send(if outcome.is_ok(){"done"}else{"failed"}).unwrap();outcome
+    });
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).unwrap(),"poll",
+        "a settled physical proof must wait for metadata, never fall back to duplicate remove");
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);
+    drop(metadata);POLL_PAUSE.release();owner.join().unwrap().unwrap();
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);
+    assert_eq!(with_scheduler(|s|s.thread_count()),0);
+}
+#[test]fn failed_settlement_cannot_be_laundered_by_a_fresh_grant(){
+    setup();request();let mut budget=fixture_budget();budget.fail_settle=true;
+    assert_eq!(paid_turn(&mut budget),Err(Fault::Settlement));assert_eq!(calls(),1);no_terminal();
+    assert!(arena_recovery_pending());budget.fail_settle=false;paid_turn(&mut budget).unwrap();
+    assert_eq!(budget.ledger.issued,2);assert_eq!(budget.settlements,2);assert_eq!(calls(),1);no_terminal();
+    assert!(std::panic::catch_unwind(arena_recovery_complete).is_err(),"an old failed drain was washed into SETTLED");
+    no_terminal();
+}
+#[test]fn failed_partial_step_settlement_fences_later_cleanup(){
+    setup();task_services::parallel::group(|g|g.remaining=2);request();
+    let mut budget=fixture_budget();budget.fail_settle=true;
+    assert_eq!(paid_turn(&mut budget),Err(Fault::Settlement));assert_eq!(calls(),1);
+    budget.fail_settle=false;paid_turn(&mut budget).unwrap();assert_eq!(calls(),1);
+    assert_eq!(with_scheduler(|s|s.thread_count()),2);no_terminal();
+}
+#[test]fn recovery_respects_original_budget_rotation_and_no_new_business_credit(){
+    setup();task_services::parallel::group(|g|g.remaining=2);request();
+    let mut budget=fixture_budget();budget.ledger.exhausted=true;
+    let mut tasks=tasks();let mut cursor=ROLE_COUNT;
+    role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert_eq!(calls(),0);assert_eq!(budget.ledger.issued,0);
+    budget.ledger.exhausted=false;NOW.set(60_000_000);
+    role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert_eq!(calls(),0);assert_eq!(budget.ledger.issued,0);
+    NOW.set(3_000_001);tasks[0].recovery=RoleRecovery::Pending;tasks[1].recovery=RoleRecovery::Pending;
+    role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert_eq!(calls(),1);assert_eq!(cursor,0);
+    role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert!(matches!(tasks[0].recovery,RoleRecovery::Isolated));
+    role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert!(matches!(tasks[1].recovery,RoleRecovery::Isolated));
+    assert_eq!(calls(),1);assert_eq!(budget.settlements,3);assert_eq!(with_scheduler(|s|s.cpu_spent_ns(2)),Ok(0));
+    assert!(matches!(GATES[2].try_enter(token()),Err(Error::NotReady)));no_terminal();
+}
+}
+}

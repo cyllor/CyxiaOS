@@ -64,6 +64,8 @@ jobs:
             tests.host.test_native_wait_signal_mask tests.host.test_application_observation \
             tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
             tests.host.test_native_thread_signal_fixture \
+            tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \
+            tests.host.test_native_fork_drain tests.host.test_stopped_worker_registers \
             tests.host.test_native_dynamic_file_owner \
             test_pair_probe_payload test_cosmic_patch_serialization test_cosmic_interaction_deadline \
             2>&1 | tee artifacts/v0302-host/python.log

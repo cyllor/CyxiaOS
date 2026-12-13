@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import v0303_linux_process_fixture as fixture
 import file_worker_observation
+import native_owner_native_ci
 from tests.host import test_linux_process_fixture as baseline
 
 
@@ -131,7 +132,8 @@ class StoppedWorkerRegisterRunTests(unittest.TestCase):
                     response=REGISTERS, register_error=None, raw_delay=0.0,
                     query_delay=0.0, register_delay=0.0,
                     include_failure_only=False, fail_optional=None,
-                    malformed_optional=None, fail_mandatory=False):
+                    malformed_optional=None, fail_mandatory=False,
+                    failure_register_cpus=(3,), timeout=1):
         parsed, symbols = baseline.TerminalDiagnosticTests.layout()
         base = parsed["segments"][0]
         for name, offset, size in ((fixture.REPORT_SYMBOL, 0x100, 96),
@@ -176,7 +178,7 @@ class StoppedWorkerRegisterRunTests(unittest.TestCase):
                 elif command == "human-monitor-command":
                     if arguments["command-line"] == "info registers":
                         self_test.assertFalse(self.running)
-                        self_test.assertEqual(arguments["cpu-index"], 3)
+                        self_test.assertIn(arguments["cpu-index"], failure_register_cpus)
                         delay(register_delay)
                         if register_error is not None:
                             raise register_error
@@ -240,7 +242,7 @@ class StoppedWorkerRegisterRunTests(unittest.TestCase):
                 source=source, judge_file=Path(fixture.__file__), extra_reports=extra_reports,
                 optional_observation_reports=frozenset(file_worker_observation.REPORTS) if include_failure_only else frozenset(),
                 failure_only_observation_reports=frozenset(file_worker_observation.REPORTS) if include_failure_only else frozenset(),
-                failure_register_cpus=(3,),
+                failure_register_cpus=failure_register_cpus,
                 contract=lambda raw, parsed: {"synthetic": True}, validate_inputs=lambda *a: None,
                 observations=file_worker_observation.observations if include_failure_only else lambda raw: {},
                 verify_extra=verify_extra, verify_report=fixture.verify_report)
@@ -263,11 +265,63 @@ class StoppedWorkerRegisterRunTests(unittest.TestCase):
             stack.enter_context(patch("v020_production_qemu.shutdown", side_effect=shutdown))
             stack.enter_context(patch.object(fixture.time, "monotonic", side_effect=lambda: now[0]))
             stack.enter_context(patch.object(fixture.time, "sleep", side_effect=lambda d: now.__setitem__(0, now[0] + d)))
-            result = fixture.run(binary, kernel, input_dir, output, timeout=1, workload=workload)
+            result = fixture.run(binary, kernel, input_dir, output, timeout=timeout, workload=workload)
             files = {p.name: p.read_bytes() for p in output.glob("failure-cpu-*-registers.txt")}
             self.last_snapshot_files = {p.name: p.read_bytes() for p in output.glob("native-*.bin")}
         self.assertIsNone(qmp.deadline)
         return result, files, calls, now[0]
+
+    def test_fork_vm_registers_only_sample_failure_with_original_deadline(self):
+        workload = native_owner_native_ci.NativeWorkload("runtime-fork-vm")
+        self.assertEqual(getattr(workload, "failure_register_cpus", ()), (1, 2, 3))
+        self.assertEqual(len(native_owner_native_ci.CASES), 11)
+        for case in native_owner_native_ci.LEGACY_CASES:
+            if case != "runtime-fork-vm":
+                self.assertEqual(getattr(native_owner_native_ci.NativeWorkload(case),
+                                         "failure_register_cpus", ()), ())
+        cpus = workload.failure_register_cpus
+        result, files, calls, _ = self.run_fixture(failure_register_cpus=cpus, timeout=60)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["error"], "protected Linux process did not retire before the capture deadline")
+        self.assertEqual(result["timeout_seconds"], 60)
+        self.assertEqual(result["failure_worker_register_capture_errors"], {})
+        register_calls = [call for call in calls if call[0] == "human-monitor-command"
+                          and call[1]["command-line"] == "info registers"]
+        self.assertEqual([call[1]["cpu-index"] for call in register_calls], list(cpus))
+        self.assertEqual(set(files), {f"failure-cpu-{cpu}-registers.txt" for cpu in cpus})
+        self.assertTrue(all(not call[4] for call in register_calls))
+        names = [call[0] for call in calls]
+        self.assertEqual(names.count("stop"), 1)
+        self.assertNotIn("cont", names)
+        self.assertGreater(names.index("query-status"),
+                           max(i for i, name in enumerate(names) if name == "pmemsave"))
+        stop_time = next(call[3] for call in calls if call[0] == "stop")
+        self.assertLess(stop_time, 60.051)
+        deadlines = {call[2] for call in calls if call[0] in ("pmemsave", "query-status")
+                     or call in register_calls}
+        self.assertEqual(deadlines, {stop_time + 5.0})
+
+    def test_fork_vm_diagnostic_failures_never_change_original_verdict(self):
+        cpus = native_owner_native_ci.NativeWorkload("runtime-fork-vm").failure_register_cpus
+        for options in ({"passed": True}, {"fail_stop": True}, {"status": {"running": True}},
+                        {"response": "unrecognized register format"},
+                        {"raw_delay": 1.0}, {"register_delay": 2.0}):
+            with self.subTest(options=options):
+                result, files, calls, elapsed = self.run_fixture(
+                    failure_register_cpus=cpus, timeout=60, **options)
+                self.assertEqual(result["timeout_seconds"], 60)
+                self.assertEqual(result["status"], "PASS" if options.get("passed") else "FAIL")
+                self.assertNotIn("cont", [call[0] for call in calls])
+                if options.get("passed") or options.get("fail_stop"):
+                    self.assertEqual(files, {})
+                    self.assertNotIn("query-status", [call[0] for call in calls])
+                if not options.get("passed"):
+                    self.assertEqual(result["error"], "protected Linux process did not retire before the capture deadline")
+                    stop_time = next(call[3] for call in calls if call[0] == "stop")
+                    self.assertLessEqual(elapsed, stop_time + 5.0)
+                if "register_delay" in options:
+                    self.assertEqual(set(files), {"failure-cpu-1-registers.txt", "failure-cpu-2-registers.txt"})
+                    self.assertTrue(result["failure_worker_register_capture_errors"])
 
     def test_failed_runner_samples_cpu3_after_existing_raw_capture(self):
         result, files, calls, _ = self.run_fixture()

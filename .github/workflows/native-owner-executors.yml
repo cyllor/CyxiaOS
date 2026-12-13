@@ -53,6 +53,8 @@ on:
       - 'tests/host/test_native_thread_signal_fixture.py'
       - 'tests/host/native_epoll_phase10.py'
       - 'tests/host/test_native_fork_error_observation.py'
+      - 'tests/host/*native*fork*'
+      - 'tests/host/test_stopped_worker_registers.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_parallel_fault_linux_custody.py'
@@ -124,6 +126,8 @@ on:
       - 'tests/host/test_native_thread_signal_fixture.py'
       - 'tests/host/native_epoll_phase10.py'
       - 'tests/host/test_native_fork_error_observation.py'
+      - 'tests/host/*native*fork*'
+      - 'tests/host/test_stopped_worker_registers.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_parallel_fault_linux_custody.py'
@@ -241,6 +245,8 @@ jobs:
               tests.host.test_native_wait_signal_mask tests.host.test_application_observation \
               tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
               tests.host.test_native_thread_signal_fixture \
+              tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \
+              tests.host.test_native_fork_drain tests.host.test_stopped_worker_registers \
               tests.host.test_native_dynamic_file_owner \
               tests.host.test_native_fork_error_observation tests.host.test_sparse_vm_cost tests.host.test_native_vm_fault_cost \
               tests.host.test_signed_startup_wait tests.host.test_scratch_block_metered \

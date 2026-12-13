@@ -371,6 +371,10 @@ class NativeWorkload:
             self.svcs = FORK_VM_SVCS
             self.base_syscalls, self.base_request, self.minimum_faults = 3, 2, 3
             self.extra_reports["parallel"] = ("V0303_NATIVE_PARALLEL_REPORT", 96)
+            # Failure-only, after QMP stop and under the runner's existing
+            # shared diagnostic allowance. These stopped CPU registers are
+            # observations; they cannot satisfy any workload/retirement oracle.
+            self.failure_register_cpus = (1, 2, 3)
         if case == "runtime-continuation":
             self.extra_reports["continuation"] = ("V0303_NATIVE_RUNTIME_CONTINUATION_REPORT", 64)
             self.svcs, self.phases = CONTINUATION_SVCS, 15

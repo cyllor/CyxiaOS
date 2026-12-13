@@ -199,8 +199,9 @@ class NativeArenaRecoveryTests(unittest.TestCase):
 
     def test_negative_controls_reject_missing_proofs_and_early_completion(self):
         actual = recovery_source()
-        paid_order = ("let used = budget.settle(grant, start, 0)?;\n"
-                      "        if result == Ok(true) { signed_business::arena_recovery_complete(); }")
+        settlement = block(actual, "let used = match budget.settle(") + ";"
+        completion = "if result == Ok(true) { signed_business::arena_recovery_complete(); }"
+        paid_order = settlement + "\n        " + completion
         variants = (
             ("missing-active-grant-proof", actual.replace(
                 "scheduler.active(GROUP_CPU).is_none() && scheduler.active(GROUP_CPU + 1).is_none()", "true"),
@@ -210,8 +211,7 @@ class NativeArenaRecoveryTests(unittest.TestCase):
             ("missing-exact-root-proof", actual.replace("&& group.runtime_root_retired(thread(GROUP_CPU, epoch))", ""),
              "root_proof_and_successful_recovery_settlement_both_precede_worker_release"),
             ("worker-release-before-settlement", actual.replace(paid_order,
-                "if result == Ok(true) { signed_business::arena_recovery_complete(); }\n"
-                "        let used = budget.settle(grant, start, 0)?;"),
+                completion + "\n        " + settlement),
              "root_proof_and_successful_recovery_settlement_both_precede_worker_release"),
         )
         for name, mutated, case in variants:

@@ -29,7 +29,9 @@ def actual_parts():
             'pub(in super::super) enum Phase {','pub(in super::super) struct ProcessRecord {',
             'impl ProcessRecord {','pub(in super::super) struct ContextRecord {','impl ContextRecord {'))))
     proof=block(arena,'pub(in super::super) fn runtime_root_retired(')
-    wrapper=block(parallel,'pub(in super::super) fn root_retirement_complete(')
+    # Keep the real arena cfg: static fork has an earlier same-name wrapper.
+    wrapper=block(parallel,'#[cfg(feature = "v0303-group-arena-trial")]\n'
+        'pub(in super::super) fn root_retirement_complete(')
     remove=block(business,'fn remove_retiring_worker(')
     return [text.replace('pub(in super::super)','pub').replace('pub(super)','pub')
             for text in (records,proof,wrapper,remove)]
