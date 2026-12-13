@@ -14,7 +14,7 @@ env:
   CARGO_TERM_COLOR: never
 jobs:
   root-headroom:
-    if: github.event.pull_request.number == 313 && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event.pull_request.number == 313 || github.head_ref == 'work/v0303-unified-prs-20261214') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

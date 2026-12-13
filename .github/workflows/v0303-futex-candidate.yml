@@ -47,7 +47,7 @@ jobs:
           print('Exact named Futex component tests:', len(expected))
           PY
       - name: Reproduce pre-fix behavior with identical inline test module (R301 only)
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 308
+        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 308 || github.head_ref == 'work/v0303-unified-prs-20261214')
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
