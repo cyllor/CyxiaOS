@@ -1,3 +1,9 @@
+Readable bundle verification output
+
+Formatting only: trailing whitespace and the final blank line were removed.
+Original bytes are preserved in source-bundle-verify.raw.txt.xz.
+Original SHA-256: b08b96eb7a78a42ad050b75f2969c3a09866282985b3084a6cb30c24aaf57bda
+
 Validated source bundle verification
 
 Base commit: e4606cf9758e390bee75c2a78a3f30e01fba813f
@@ -11,7 +17,7 @@ exit_code=0
 The bundle contains this ref:
 4058232eac5fa1ec9660ffa50003a39c6cf2fde1 HEAD
 The bundle requires this ref:
-e4606cf9758e390bee75c2a78a3f30e01fba813f 
+e4606cf9758e390bee75c2a78a3f30e01fba813f
 The bundle uses this hash algorithm: sha1
 /workspace/scratch/2d452d904f50/validation/assembled-evidence/validated-source.bundle is okay
 
@@ -22,6 +28,3 @@ exit_code=0
 
 $ git merge-base --is-ancestor e4606cf9758e390bee75c2a78a3f30e01fba813f 4058232eac5fa1ec9660ffa50003a39c6cf2fde1
 exit_code=0
-
-
-

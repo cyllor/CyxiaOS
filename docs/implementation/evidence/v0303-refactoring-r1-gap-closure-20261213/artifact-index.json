@@ -11,10 +11,22 @@
       "git_blob_sha1": "47fe152d7ac1976ecd692a65aea0ca15867c8482"
     },
     {
+      "path": "delivery-format-correction.json",
+      "bytes": 1047,
+      "sha256": "376adc3f9876d0db8ea0d2527c41274463d0acf999b0ba9f5af5c83ec4f69b78",
+      "git_blob_sha1": "a6136ee6db5b709001a9ae99d18523acab4a72a6"
+    },
+    {
       "path": "delivery-review.json",
       "bytes": 6601,
       "sha256": "c2d119ea0f13d353e733b55f3bfef107ababbde42f728f754b38dd62eb1a3b69",
       "git_blob_sha1": "2f065730a649342feaa82aa54b8a332354c781ce"
+    },
+    {
+      "path": "development-host-5257.log.xz",
+      "bytes": 11452,
+      "sha256": "a105b0b6306df6ed5f84b59f7700d88229c9a596434006a9914165bcec965c71",
+      "git_blob_sha1": "0f62472e78449c88a5c130c123cede52fa67f863"
     },
     {
       "path": "driver-source-rebinding.json",
@@ -119,10 +131,16 @@
       "git_blob_sha1": "59438a2be0df86a9e20ddacae701d092d9ec28df"
     },
     {
+      "path": "source-bundle-verify.raw.txt.xz",
+      "bytes": 492,
+      "sha256": "055cd7491793cbd42abcbd74be85987b7e598e6027bc3ee151123a7a83e38f15",
+      "git_blob_sha1": "b49493e3c870a1db4873e8c936b769ac4b29c631"
+    },
+    {
       "path": "source-bundle-verify.txt",
-      "bytes": 1037,
-      "sha256": "b08b96eb7a78a42ad050b75f2969c3a09866282985b3084a6cb30c24aaf57bda",
-      "git_blob_sha1": "7337380398acfdae9a6970489d03fe51bbd6a16e"
+      "bytes": 1295,
+      "sha256": "74b482b7ac5a0041d39bd45fbb7ed58207bdf3776b96c785a999475248cb48e1",
+      "git_blob_sha1": "d40c49a74edce20155e195b90b84894f0d860c86"
     },
     {
       "path": "validated-source.bundle",
