@@ -1,0 +1,102 @@
+name: V303 F12 root version custody
+on:
+  pull_request:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - 'crates/kernel-core/src/v0301_candidate/page_transfer.rs'
+      - 'crates/kernel-core/Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/v0303-f12-root-headroom.yml'
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+jobs:
+  root-headroom:
+    if: github.event.pull_request.number == 313 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bind source and locked toolchain
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          out=artifacts/f12-root-headroom
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
+          git rev-parse HEAD HEAD^{tree} > "$out/source.txt"
+          file=crates/kernel-core/src/v0301_candidate/page_transfer.rs
+          test "$(git rev-parse "$BASE_SHA:$file")" = e8e0b37b857409d3db89e4a6b68288ba8c105c8d
+          test "$(git rev-parse "HEAD:$file")" = 9411b25788f766d84949885fe49dde862b2cbac1
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target x86_64-unknown-linux-gnu
+          rustc -vV > "$out/rustc.txt"
+          cargo fetch --locked
+          git worktree add --detach "$RUNNER_TEMP/f12-red" "$BASE_SHA"
+          git -C "$RUNNER_TEMP/f12-red" rev-parse HEAD HEAD^{tree} > "$out/base-source.txt"
+      - name: Exact baseline RED and GREEN component execution
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/f12-root-headroom"
+          file=crates/kernel-core/src/v0301_candidate/page_transfer.rs
+          run_tests() {
+            cargo test --locked --offline --target x86_64-unknown-linux-gnu -p cyxia-kernel-core --features v0301-candidate --lib v0301_candidate::page_transfer::root_version_tests:: -- --test-threads=1
+          }
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/f12-green-target"
+          run_tests 2>&1 | tee "$out/green.log"
+          cd "$RUNNER_TEMP/f12-red"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/f12-red-target"
+          run_tests 2>&1 | tee "$out/baseline.log"
+          python3 - "$GITHUB_WORKSPACE/$file" "$file" "$out" <<'PY'
+          import hashlib, sys
+          from pathlib import Path
+          candidate, original, out = map(Path, sys.argv[1:])
+          before, after = original.read_bytes(), candidate.read_bytes()
+          marker = b'#[cfg(test)]\nmod root_version_tests {'
+          assert before.count(marker) == after.count(marker) == 1
+          prefix, _ = before.split(marker)
+          _, tests = after.split(marker)
+          original.write_bytes(prefix + marker + tests)
+          assert original.read_bytes().split(marker)[0] == prefix
+          (out / 'test-module.sha256').write_text(hashlib.sha256(marker + tests).hexdigest() + '\n')
+          PY
+          git add "$file"
+          git write-tree > "$out/red-fixture-tree.txt"
+          git diff --cached --binary > "$out/red-fixture.diff"
+          set +e
+          run_tests > "$out/red.log" 2>&1
+          rc=$?
+          set -e
+          echo "$rc" > "$out/red.exit"
+          cat "$out/red.log"
+          python3 - "$out" "$rc" <<'PY'
+          import re, sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          original = {'root_version_group_saturation_precedes_mutation', 'root_version_shard_saturation_precedes_mutation', 'root_version_exhaustion_keeps_unknown_and_local_progress_separate'}
+          target = 'root_headroom_mixed_receipts_and_optional_changes'
+          def check(name, expected, failed):
+              s = (out / name).read_text()
+              rows = re.findall(r'^test v0301_candidate::page_transfer::root_version_tests::(\w+) \.\.\. (ok|FAILED|ignored)$', s, re.M)
+              assert len(rows) == len(expected) and {n for n,_ in rows} == expected, (name, rows)
+              assert {n for n,v in rows if v == 'FAILED'} == failed, (name, rows)
+              assert all(v in ('ok','FAILED') for _,v in rows)
+              return s
+          check('baseline.log', original, set())
+          check('green.log', original | {target}, set())
+          red = check('red.log', original | {target}, {target})
+          assert int(sys.argv[2]) == 101 and 'assertion `left == right` failed' in red and 'Some(Exhausted)' in red
+          print('Exact root version tests: baseline 3; RED 1 expected failure; GREEN 4')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: f12-root-headroom-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/f12-root-headroom/
+          retention-days: 7

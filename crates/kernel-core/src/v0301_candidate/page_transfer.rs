@@ -294,7 +294,7 @@ impl<const R: usize> Custody<R> {
         if owner != Owner::Root {
             ledger.check_delegated(self.table)?;
         }
-        let generation_next = next(self.generation)?;
+        let generation_next = self.next_optional_generation(1)?;
         let pool_bytes = self
             .pool_bytes
             .checked_add(core::mem::size_of::<FreePool<N>>())
@@ -358,7 +358,9 @@ impl<const R: usize> Custody<R> {
         }
         // Root hard-quota changes invalidate all snapshots. Check exhaustion
         // before mutating the sole root, then publish the version on success.
-        let version = next(self.generation).map_err(|_| QuotaError::Exhausted)?;
+        let version = self
+            .next_optional_generation(1)
+            .map_err(|_| QuotaError::Exhausted)?;
         self.quotas.bind_group(GroupDelegation {
             group,
             generation,
@@ -382,7 +384,9 @@ impl<const R: usize> Custody<R> {
         self.check_pool(id).map_err(|_| QuotaError::Stale)?;
         // The delegation changes root group allowances and registered slots.
         // No root mutation may occur if its next semantic version is exhausted.
-        let version = next(self.generation).map_err(|_| QuotaError::Exhausted)?;
+        let version = self
+            .next_optional_generation(1)
+            .map_err(|_| QuotaError::Exhausted)?;
         let quotas = self.quotas.register(
             self.boot,
             self.table,
@@ -414,6 +418,26 @@ impl<const R: usize> Custody<R> {
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    // Retained receipts are the sole authority for future root-version demand.
+    // Pending can still become UNKNOWN, land, and ACK; UNKNOWN needs landing
+    // and ACK; terminal needs ACK. Count under the existing root gate.
+    fn next_optional_generation(&self, additional: u64) -> Result<u64, Error> {
+        let mut demand = 0u64;
+        for receipt in self.records.iter().flatten() {
+            let remaining = match receipt.state {
+                State::Pending => 3,
+                State::Unknown => 2,
+                State::Imported | State::Cancelled => 1,
+            };
+            demand = demand.checked_add(remaining).ok_or(Error::Exhausted)?;
+        }
+        let required = demand.checked_add(additional).ok_or(Error::Exhausted)?;
+        if u64::MAX - self.generation < required {
+            return Err(Error::Exhausted);
+        }
+        next(self.generation)
     }
 
     pub fn owner(&self, id: u32) -> Result<Owner, Error> {
@@ -495,7 +519,9 @@ impl<const R: usize> Custody<R> {
             return Err(Error::Conflict);
         }
         self.check_batch(ledger, batch, source.identity.owner)?;
-        let generation = next(self.generation)?;
+        // New EXPORT consumes one version and commits up to three more.
+        // Existing receipt replay above needs no new version reservation.
+        let generation = self.next_optional_generation(4)?;
         let sequence = next(source.sequence)?;
         let record = Receipt {
             id,
@@ -725,6 +751,102 @@ mod root_version_tests {
     }
 
     #[test]
+    fn root_headroom_mixed_receipts_and_optional_changes() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let l = ledger(&mut rows);
+        let mut book = Custody::<5>::new(1).unwrap();
+        let first = (90 * 1024 * 1024 / PAGE) as u32;
+        let mut root = book
+            .register::<8>(
+                &l,
+                Owner::Root,
+                1,
+                &[first, first + 1, first + 2, first + 3],
+            )
+            .unwrap();
+        let mut cpu = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+        book.bind_group_quota(0, 1, 1, 1).unwrap();
+        let grant = GroupDelegation {
+            group: 0,
+            generation: 1,
+            pages: 1,
+            credits: 1,
+        };
+        // Fixture sets a budget, not a pre-existing invalid obligation.
+        book.generation = u64::MAX - 14;
+        let b = root.tail(1).unwrap();
+        book.export(&l, 1, &mut root, cpu.identity(), b).unwrap();
+        book.import(&l, 1, &mut cpu).unwrap();
+        let b = root.tail(1).unwrap();
+        book.export(&l, 2, &mut root, cpu.identity(), b).unwrap();
+        book.cancel(&l, 2, &mut root).unwrap();
+        let b = root.tail(1).unwrap();
+        book.export(&l, 3, &mut root, cpu.identity(), b).unwrap();
+        book.mark_unknown(3).unwrap();
+        let b = root.tail(1).unwrap();
+        let pending = book.export(&l, 4, &mut root, cpu.identity(), b).unwrap();
+        let root_before = (root.free(), root.owned(), root.sequence());
+        let cpu_before = (cpu.free(), cpu.owned(), cpu.sequence());
+        let generation = u64::MAX - 7;
+        assert_eq!(book.generation(), generation);
+        // 1 Imported + 1 Cancelled + 1 UNKNOWN + 1 Pending needs 7.
+        assert_eq!(
+            book.register::<8>(&l, Owner::Cpu2, 1, &[]).err(),
+            Some(Error::Exhausted)
+        );
+        assert_eq!(
+            book.bind_group_quota(1, 1, 1, 1),
+            Err(QuotaError::Exhausted)
+        );
+        assert_eq!(
+            book.register_shard_quotas(&cpu, 1, &[grant]).err(),
+            Some(QuotaError::Exhausted)
+        );
+        let new_batch = root.tail(1).unwrap();
+        assert_eq!(
+            book.export(&l, 5, &mut root, cpu.identity(), new_batch),
+            Err(Error::Exhausted)
+        );
+        assert_eq!(book.query(5), Err(Error::Stale));
+        assert_eq!(
+            book.export(&l, 4, &mut root, cpu.identity(), b),
+            Ok(pending)
+        );
+        assert_eq!(
+            book.export(&l, 4, &mut root, cpu.identity(), new_batch),
+            Err(Error::Conflict)
+        );
+        book.mark_unknown(3).unwrap();
+        assert_eq!(
+            book.reconcile_cancel(&l, 3, &mut root, || Err(Error::Busy)),
+            Err(Error::Busy)
+        );
+        assert_eq!(book.query(3).unwrap().state(), State::Unknown);
+        assert_eq!(book.generation(), generation);
+        assert_eq!((root.free(), root.owned(), root.sequence()), root_before);
+        assert_eq!((cpu.free(), cpu.owned(), cpu.sequence()), cpu_before);
+
+        // Direct import skips mark_unknown and frees one optional version.
+        let imported = book.import(&l, 4, &mut cpu).unwrap();
+        assert_eq!(book.import(&l, 4, &mut cpu), Ok(imported));
+        assert_eq!(book.generation(), u64::MAX - 6);
+        book.bind_group_quota(1, 1, 1, 1).unwrap();
+        book.ack(1).unwrap();
+        assert_eq!(book.ack(1), Err(Error::Stale));
+        book.ack(2).unwrap();
+        let cancelled = book.reconcile_cancel(&l, 3, &mut root, || Ok(())).unwrap();
+        assert_eq!(
+            book.reconcile_cancel(&l, 3, &mut root, || panic!()),
+            Ok(cancelled)
+        );
+        book.ack(3).unwrap();
+        book.ack(4).unwrap();
+        assert_eq!(book.generation(), u64::MAX);
+        assert_eq!((root.free(), cpu.free()), (2, 2));
+        assert!(book.records.iter().all(Option::is_none));
+    }
+
+    #[test]
     fn root_version_exhaustion_keeps_unknown_and_local_progress_separate() {
         let mut rows = vec![FrameMeta::ZERO; COUNT];
         let mut l = ledger(&mut rows);
@@ -738,10 +860,11 @@ mod root_version_tests {
         book.export(&l, 1, &mut root, cpu.identity(), batch)
             .unwrap();
         book.import(&l, 1, &mut cpu).unwrap();
-        // Fixture-only jump to the final root versions.
-        book.generation = u64::MAX - 2;
         let last = root.tail(1).unwrap();
         book.export(&l, 2, &mut root, cpu.identity(), last).unwrap();
+        // Inject an inconsistent legacy/test-only state after legal admission.
+        // New admission cannot create this insufficient-headroom state.
+        book.generation = u64::MAX - 1;
         book.mark_unknown(2).unwrap();
         assert_eq!(book.generation(), u64::MAX);
         let seq = root.sequence();
