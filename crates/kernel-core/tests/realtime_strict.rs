@@ -1,5 +1,5 @@
 //! R1.2 §7.2. Synthetic protected owner inputs, not target timing evidence.
-#![cfg(feature = "v0303-realtime-trial")]
+#![cfg(feature = "v0303-realtime")]
 use core::num::{NonZeroU16, NonZeroU64 as Nz};
 use cyxia_contracts::{Generation, TaskId, TimeNs};
 use cyxia_kernel_core::{

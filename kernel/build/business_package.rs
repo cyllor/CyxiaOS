@@ -1,9 +1,13 @@
 use super::startup_catalog::load;
 use std::{env, fs, path::Path};
 
+#[path = "business_realtime.rs"]
+mod realtime;
+
 const MAX_ELF_BYTES: usize = 128 * 1024;
 
 pub(super) fn build(default_catalog: bool) {
+    let has_realtime = realtime::discover(default_catalog);
     let linux_process = env::var_os("CARGO_FEATURE_V0303_LINUX_PROCESS_TRIAL").is_some();
     let native_owner = env::var_os("CARGO_FEATURE_V0303_NATIVE_OWNER_TRIAL").is_some();
     let dynamic_runtime = env::var_os("CARGO_FEATURE_V0303_DYNAMIC_RUNTIME_TRIAL").is_some();
@@ -131,7 +135,7 @@ pub(super) fn build(default_catalog: bool) {
         "Linux process trial requires a signed native VM grant"
     );
     match (package.try_exists(), signature.try_exists()) {
-        (Ok(false), Ok(false)) if !has_grants && owner_inputs == 0 => return,
+        (Ok(false), Ok(false)) if !has_grants && owner_inputs == 0 && !has_realtime => return,
         (Ok(true), Ok(true)) => (),
         _ => panic!("business-package.elf and business-package.sig must be supplied together"),
     }
@@ -144,6 +148,9 @@ pub(super) fn build(default_catalog: bool) {
         fs::write(out.join(name), load(input, name, min, max)).expect(name);
     }
     println!("cargo:rustc-cfg=cyxia_business_package");
+    if has_realtime {
+        realtime::stage(input, &out);
+    }
     if linux_process {
         for (name, min, max) in linux_inputs {
             fs::write(out.join(name), load(input, name, min, max)).expect(name);

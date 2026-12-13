@@ -1,0 +1,71 @@
+{
+  "kind": "DIAGNOSTIC_ONLY_NO_PASS_VERDICT",
+  "status": "DIAGNOSTIC_ONLY",
+  "guest_execution": true,
+  "command": [
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+    "-machine",
+    "virt-10.2,gic-version=2,secure=off,virtualization=off",
+    "-cpu",
+    "cortex-a53",
+    "-smp",
+    "4",
+    "-m",
+    "256M",
+    "-accel",
+    "tcg,thread=multi",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-nic",
+    "none",
+    "-global",
+    "virtio-mmio.force-legacy=false",
+    "-object",
+    "rng-random,id=rng0,filename=/dev/urandom",
+    "-device",
+    "virtio-rng-device,rng=rng0",
+    "-drive",
+    "file=/workspace/scratch/e6d5d3d36ad5/rt-tools/default-rt-startup-diagnostic-01/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+    "-device",
+    "virtio-blk-device,drive=scratch",
+    "-chardev",
+    "ringbuf,id=cyxlog,size=1048576",
+    "-serial",
+    "chardev:cyxlog",
+    "-qmp",
+    "stdio",
+    "-kernel",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/default-rt-native-20261213-02/periodic-off/kernel.elf",
+    "-no-reboot",
+    "-L",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/pc-bios"
+  ],
+  "kernel_sha256": "6fd021c410cc9e37212e36bfb88be7b97729fbb8f7192b41acee672fd17facb8",
+  "observations": {
+    "V020_SIGNED_CPU_BUDGET_TRACE": {
+      "bytes": 266240,
+      "sha256": "ed47f4caa89e004c137d480fb946c8fb000ff09456534270ade36698d644d0f0",
+      "complete": true
+    },
+    "V020_SIGNED_STARTUP_WAIT_TRACE": {
+      "bytes": 424,
+      "sha256": "38091dd892e56106ca8987ae33235f5ce669c9e7a36f57e57a9c88945dbf6fcc",
+      "complete": true
+    }
+  },
+  "stop_reason": "VALIDATED_GUEST_FAILURE",
+  "qmp_status": {
+    "status": "paused",
+    "running": false
+  },
+  "qemu_exit": 0,
+  "source_unchanged": true,
+  "transport": {
+    "frames": 28,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "kind": "DIAGNOSTIC_ONLY_NO_PASS_VERDICT",
+  "status": "DIAGNOSTIC_ONLY",
+  "guest_execution": true,
+  "command": [
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+    "-machine",
+    "virt-10.2,gic-version=2,secure=off,virtualization=off",
+    "-cpu",
+    "cortex-a53",
+    "-smp",
+    "4",
+    "-m",
+    "256M",
+    "-accel",
+    "tcg,thread=multi",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-nic",
+    "none",
+    "-global",
+    "virtio-mmio.force-legacy=false",
+    "-object",
+    "rng-random,id=rng0,filename=/dev/urandom",
+    "-device",
+    "virtio-rng-device,rng=rng0",
+    "-drive",
+    "file=/tmp/cyxia-rt-startup-tmpfs-01/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+    "-device",
+    "virtio-blk-device,drive=scratch",
+    "-chardev",
+    "ringbuf,id=cyxlog,size=1048576",
+    "-serial",
+    "chardev:cyxlog",
+    "-qmp",
+    "stdio",
+    "-kernel",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/default-rt-native-20261213-02/periodic-off/kernel.elf",
+    "-no-reboot",
+    "-L",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/pc-bios"
+  ],
+  "kernel_sha256": "6fd021c410cc9e37212e36bfb88be7b97729fbb8f7192b41acee672fd17facb8",
+  "observations": {
+    "V020_SIGNED_CPU_BUDGET_TRACE": {
+      "bytes": 266240,
+      "sha256": "fd1977d98aacb1e38c3f14e77d29abd69424565e34a3448f3eb75642e6f94afa",
+      "complete": true
+    },
+    "V020_SIGNED_STARTUP_WAIT_TRACE": {
+      "bytes": 424,
+      "sha256": "e0a493c7937594ab44fa650027b08fcd5e55290c0580d7855693f15da46806b9",
+      "complete": true
+    }
+  },
+  "stop_reason": "VALIDATED_GUEST_FAILURE",
+  "qmp_status": {
+    "status": "paused",
+    "running": false
+  },
+  "qemu_exit": 0,
+  "source_unchanged": true,
+  "transport": {
+    "frames": 38,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  },
+  "host_backing": {
+    "path": "/tmp/cyxia-rt-startup-tmpfs-01/disposable.raw",
+    "filesystem": "tmpfs",
+    "initial_sha256": "4fde734d80ff9e993b530422efe533881833fb3312a4a054a4a17f6ad812bde8",
+    "cache": "none",
+    "physical_durability_qualification": false,
+    "final_sha256": "4622fd61813a6b8f6ca1592fa86d5d0906705a989f65e802a00cf6dcf9689c56"
+  }
+}

@@ -12,7 +12,7 @@
     "cyxia-contracts": {
       "path": "crates/contracts",
       "license": "NOASSERTION",
-      "inputs_sha256": "605f59b0bc59b61e030998a7d0a953877b295590ff97ef029433fc554d6a0d91"
+      "inputs_sha256": "ffcc4857d8915e03fa1c63ea318b7b0ba398327cf94465d79b9ded211ce5bafd"
     }
   },
   "linux_compat": {

@@ -1,0 +1,39 @@
+{
+  "kind": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION",
+  "cases": [
+    "periodic-on",
+    "periodic-off",
+    "budget-off"
+  ],
+  "runs_per_case": 1,
+  "qemu_profile": "PRODUCTION_PMU_CNTPCT",
+  "profiles": {
+    "periodic-on": {
+      "workload": "periodic",
+      "control_plane": "on"
+    },
+    "periodic-off": {
+      "workload": "periodic",
+      "control_plane": "off"
+    },
+    "budget-off": {
+      "workload": "budget",
+      "control_plane": "off"
+    }
+  },
+  "timeout_seconds": 90,
+  "period_ns": 500000000,
+  "deadline_ns": 400000000,
+  "budget_ns": 30000000,
+  "exit_margin_ns": 100000,
+  "minimum_completed_jobs": 3,
+  "phase_ns": 0,
+  "priority": 10,
+  "selector": 2,
+  "terms": {
+    "periodic": 1000000,
+    "budget": 4294967296
+  },
+  "hardware_qualification": false,
+  "formal_verdict": false
+}

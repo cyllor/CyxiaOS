@@ -83,6 +83,10 @@ mod fence_observation;
 
 const fn kernel_metadata_charge() -> usize {
     let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
+    #[cfg(cyxia_business_package)]
+    let bytes = bytes + core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>();
+    #[cfg(cyxia_business_realtime)]
+    let bytes = bytes + signed_business::REALTIME_TRACE_BYTES;
     #[cfg(cyxia_startup_catalog)]
     let bytes = bytes + budget_trace::WAIT_TRACE_BYTES;
     #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
@@ -3205,6 +3209,12 @@ fn queue_activity(
             // while a recovery transaction emits an event every window.
             #[cfg(cyxia_startup_catalog)]
             queue_recovery_report(pending)?;
+            // Trace output shares the existing bounded, CPU-accounted
+            // console path. Task CPUs never write the framed UART directly.
+            #[cfg(cyxia_business_realtime)]
+            if pending.pending() == 0 {
+                signed_business::queue_realtime_trace(pending)?;
+            }
         }
     }
     Ok(())

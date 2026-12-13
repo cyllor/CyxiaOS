@@ -1,0 +1,2 @@
+b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd  tools/qemu/cyxia-per-vcpu-pmu.patch
+9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa  tools/qemu/cyxia-mttcg-cntpct.patch

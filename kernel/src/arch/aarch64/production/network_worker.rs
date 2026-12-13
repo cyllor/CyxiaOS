@@ -166,7 +166,7 @@ pub(super) fn advance(dispatch: Dispatch, started: u64) -> RunState {
     let remaining = dispatch
         .reserved_ns
         .saturating_sub(timer::cpu_elapsed_ns(started))
-        .min(end.saturating_sub(now))
+        .min(end.min(dispatch.stop_at_ns).saturating_sub(now))
         .saturating_sub(EXIT_MARGIN_NS);
     if remaining == 0 {
         return RunState::Runnable;

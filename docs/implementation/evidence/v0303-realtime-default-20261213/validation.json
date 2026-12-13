@@ -1,0 +1,331 @@
+{
+  "schema_version": 1,
+  "status": "HOST_PASS_NATIVE_BLOCKED_PRE_RT",
+  "scope": "Default signed production RT_SOFT integration; no native PASS or hardware qualification",
+  "base_commit": "3d2f35b40d1e32f5396dcdae1a8c90c47ce70108",
+  "host_verifier": {
+    "tests_passed": 11,
+    "tests_failed": 0,
+    "command": "python3 -m unittest tests.host.test_v0303_realtime_default -v",
+    "log": "host-verifier-tests.log"
+  },
+  "native_sessions": [
+    {
+      "id": "01-periodic-on",
+      "kind": "REGISTERED_ACCEPTANCE_CASE",
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported failure",
+      "rt_admission_observed": false,
+      "kernel_sha256": "e5e4489e771f2f33d5b66552d0729cfc496c71fbd1b4e3c00b6e87262da5f482",
+      "qemu_sha256": "87f4ea4a4f6783275a5a1dd38ff99e8c991c387a1ee38175ff7408f073cf0262",
+      "uart_sha256": "4d8bc415e135843ac930c008194eebb5cc3f47a61778cf8a6b5fb766993e2efd",
+      "transport": {
+        "frames": 20,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "evidence": "attempts/01-isolated-rt-pmu-only/periodic-on"
+    },
+    {
+      "id": "01-periodic-off",
+      "kind": "REGISTERED_ACCEPTANCE_CASE",
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported failure",
+      "rt_admission_observed": false,
+      "kernel_sha256": "6fd021c410cc9e37212e36bfb88be7b97729fbb8f7192b41acee672fd17facb8",
+      "qemu_sha256": "87f4ea4a4f6783275a5a1dd38ff99e8c991c387a1ee38175ff7408f073cf0262",
+      "uart_sha256": "cf77071b6d8c7d5a9f4267214a181eb06dd370d21bf10a092208b768e8f254f5",
+      "transport": {
+        "frames": 12,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "evidence": "attempts/01-isolated-rt-pmu-only/periodic-off"
+    },
+    {
+      "id": "01-budget-off",
+      "kind": "REGISTERED_ACCEPTANCE_CASE",
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported failure",
+      "rt_admission_observed": false,
+      "kernel_sha256": "f02e61c9c3df4a4cf29b47e0e89c5bab6d03df54647739a12b9c4b4735c986b1",
+      "qemu_sha256": "87f4ea4a4f6783275a5a1dd38ff99e8c991c387a1ee38175ff7408f073cf0262",
+      "uart_sha256": "6d196fccb6d97c8d043b3066af81bca4627348cbd2d2ab5da3251e6866a9b5bc",
+      "transport": {
+        "frames": 12,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "evidence": "attempts/01-isolated-rt-pmu-only/budget-off"
+    },
+    {
+      "id": "02-periodic-on",
+      "kind": "REGISTERED_ACCEPTANCE_CASE",
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported failure",
+      "rt_admission_observed": false,
+      "kernel_sha256": "e5e4489e771f2f33d5b66552d0729cfc496c71fbd1b4e3c00b6e87262da5f482",
+      "qemu_sha256": "52dc6839868ef14f7caba125d1024ad6824ddb5daea4744b3a2cfea3850fc97c",
+      "uart_sha256": "3d11fa261ead84118dacd522d8d654b08dc1df3b6779fd972c0ca6d9b3f132fa",
+      "transport": {
+        "frames": 24,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "evidence": "attempts/02-production-pmu-cntpct/periodic-on"
+    },
+    {
+      "id": "02-periodic-off",
+      "kind": "REGISTERED_ACCEPTANCE_CASE",
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported failure",
+      "rt_admission_observed": false,
+      "kernel_sha256": "6fd021c410cc9e37212e36bfb88be7b97729fbb8f7192b41acee672fd17facb8",
+      "qemu_sha256": "52dc6839868ef14f7caba125d1024ad6824ddb5daea4744b3a2cfea3850fc97c",
+      "uart_sha256": "c343738098e03de21bf325cfcb369cb91fedf9824ab6c35656abb314fdd91d01",
+      "transport": {
+        "frames": 36,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "evidence": "attempts/02-production-pmu-cntpct/periodic-off"
+    },
+    {
+      "id": "02-budget-off",
+      "kind": "REGISTERED_ACCEPTANCE_CASE",
+      "status": "FAIL",
+      "guest_execution": true,
+      "error": "guest reported failure",
+      "rt_admission_observed": false,
+      "kernel_sha256": "f02e61c9c3df4a4cf29b47e0e89c5bab6d03df54647739a12b9c4b4735c986b1",
+      "qemu_sha256": "52dc6839868ef14f7caba125d1024ad6824ddb5daea4744b3a2cfea3850fc97c",
+      "uart_sha256": "87ab07934bc41d027d9b89c895ed5504ab5dbae4dfd7a1db8de620592c26cfe0",
+      "transport": {
+        "frames": 19,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "evidence": "attempts/02-production-pmu-cntpct/budget-off"
+    },
+    {
+      "id": "diagnostic-ext4",
+      "kind": "DIAGNOSTIC_ONLY_NO_PASS_VERDICT",
+      "status": "DIAGNOSTIC_ONLY",
+      "guest_execution": true,
+      "stop_reason": "VALIDATED_GUEST_FAILURE",
+      "rt_admission_observed": false,
+      "kernel_sha256": "6fd021c410cc9e37212e36bfb88be7b97729fbb8f7192b41acee672fd17facb8",
+      "qmp_status": {
+        "status": "paused",
+        "running": false
+      },
+      "transport": {
+        "frames": 28,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "observations": {
+        "V020_SIGNED_CPU_BUDGET_TRACE": {
+          "bytes": 266240,
+          "sha256": "ed47f4caa89e004c137d480fb946c8fb000ff09456534270ade36698d644d0f0",
+          "complete": true
+        },
+        "V020_SIGNED_STARTUP_WAIT_TRACE": {
+          "bytes": 424,
+          "sha256": "38091dd892e56106ca8987ae33235f5ce669c9e7a36f57e57a9c88945dbf6fcc",
+          "complete": true
+        }
+      },
+      "source_unchanged": true,
+      "host_backing": null,
+      "evidence": "diagnostics/ext4"
+    },
+    {
+      "id": "diagnostic-tmpfs",
+      "kind": "DIAGNOSTIC_ONLY_NO_PASS_VERDICT",
+      "status": "DIAGNOSTIC_ONLY",
+      "guest_execution": true,
+      "stop_reason": "VALIDATED_GUEST_FAILURE",
+      "rt_admission_observed": false,
+      "kernel_sha256": "6fd021c410cc9e37212e36bfb88be7b97729fbb8f7192b41acee672fd17facb8",
+      "qmp_status": {
+        "status": "paused",
+        "running": false
+      },
+      "transport": {
+        "frames": 38,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "observations": {
+        "V020_SIGNED_CPU_BUDGET_TRACE": {
+          "bytes": 266240,
+          "sha256": "fd1977d98aacb1e38c3f14e77d29abd69424565e34a3448f3eb75642e6f94afa",
+          "complete": true
+        },
+        "V020_SIGNED_STARTUP_WAIT_TRACE": {
+          "bytes": 424,
+          "sha256": "e0a493c7937594ab44fa650027b08fcd5e55290c0580d7855693f15da46806b9",
+          "complete": true
+        }
+      },
+      "source_unchanged": true,
+      "host_backing": {
+        "path": "/tmp/cyxia-rt-startup-tmpfs-01/disposable.raw",
+        "filesystem": "tmpfs",
+        "initial_sha256": "4fde734d80ff9e993b530422efe533881833fb3312a4a054a4a17f6ad812bde8",
+        "cache": "none",
+        "physical_durability_qualification": false,
+        "final_sha256": "4622fd61813a6b8f6ca1592fa86d5d0906705a989f65e802a00cf6dcf9689c56"
+      },
+      "evidence": "diagnostics/tmpfs"
+    },
+    {
+      "id": "diagnostic-baseline",
+      "kind": "DIAGNOSTIC_ONLY_NO_PASS_VERDICT",
+      "status": "DIAGNOSTIC_ONLY",
+      "guest_execution": true,
+      "rt_verdict": "NOT_ASSESSED",
+      "stop_reason": "VALIDATED_GUEST_FAILURE",
+      "guest_observation_seconds": 11.263104996998663,
+      "source_commit": "3d2f35b40d1e32f5396dcdae1a8c90c47ce70108",
+      "source_tree": "cad378d757139277faa731e5b01f965ec038487d",
+      "source_clean": true,
+      "source_unchanged": true,
+      "kernel_unchanged": true,
+      "initial_seed_unchanged": true,
+      "qemu_unchanged": true,
+      "rt_admission_observed": false,
+      "business_progress_observed": false,
+      "kernel_sha256": "79b408cf2e2d01a18cd180263eb1adfec706aa3f84d0f3d77e8e4d1bf7898f28",
+      "qemu_sha256": "52dc6839868ef14f7caba125d1024ad6824ddb5daea4744b3a2cfea3850fc97c",
+      "initial_seed_sha256": "4fde734d80ff9e993b530422efe533881833fb3312a4a054a4a17f6ad812bde8",
+      "uart_sha256": "a58369782bbbce11e23bc3924c511510055a3f81f21f0c774410ad54e922cb6a",
+      "qmp_status": {
+        "status": "paused",
+        "running": false
+      },
+      "qemu_exit": 0,
+      "transport": {
+        "frames": 29,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "observations": {
+        "V020_SIGNED_CPU_BUDGET_TRACE": {
+          "bytes": 266240,
+          "sha256": "fcb1edc851c42cfd2dd8a30d6d77965f2cb06e42ca1927aff18fce982fe532c1",
+          "complete": true
+        },
+        "V020_SIGNED_STARTUP_WAIT_TRACE": {
+          "bytes": 424,
+          "sha256": "e7d96431ee3f99fa1d0cdd9d1ca33996a7465a32ef83bc4f451d490eed368a79",
+          "complete": true
+        }
+      },
+      "finding": "Existing Coordination window-crossing guard fenced signed roles before business execution on the clean old baseline; CPU delta 172286 ns and crossed=true. This is not a new RT acceptance result or a claim that all observed failures have one root cause.",
+      "evidence": "diagnostics/baseline"
+    }
+  ],
+  "native_session_count": 9,
+  "registered_acceptance_sessions": 6,
+  "diagnostic_sessions": 3,
+  "native_pass_count": 0,
+  "all_guest_sessions_finished": true,
+  "rt_admission_observed_in_any_session": false,
+  "fixed_contract": {
+    "period_ns": 500000000,
+    "deadline_ns": 400000000,
+    "budget_ns": 30000000,
+    "phase_ns": 0,
+    "priority": 10,
+    "selector": 2,
+    "minimum_completed_jobs": 3,
+    "budget_stop_min_ns": 29900000,
+    "budget_stop_max_ns": 30000000,
+    "guest_timeout_seconds": 90
+  },
+  "facts": [
+    "Both three-case plans retained their original FAIL results and raw transport.",
+    "Attempt 01 used the isolated RT selftest PMU-only QEMU; attempt 02 used the existing production PMU+CNTPCT QEMU qualification.",
+    "For all three cases, attempt 01 and 02 kernel ELF, initial signed catalog, control packages and genesis hashes were identical.",
+    "Every local failure preceded RT_ADMIT; failures were reported by existing startup/media/recovery/coordination guards.",
+    "The tmpfs-only diagnostic retained the same kernel, initial disk bytes and cache=none flags and also failed before RT admission.",
+    "Unsealed budget prefixes and WAIT records are diagnostics only, not acceptance or proof of root cause.",
+    "A single clean-baseline startup at commit 3d2f35b40d1e32f5396dcdae1a8c90c47ce70108 reproduced signed_roles_fenced and COORD_OVERRUN before BUSINESS_PROGRESS using the same production QEMU and initial seed, with RT sidecar removed and baseline lifecycle roster re-signed. All 30 source-input differences from attempt 02 are recorded."
+  ],
+  "limitations": [
+    "These local runs do not verify EL0 periodic completion, CPU-budget stopping, or GENERAL coexistence of the new path.",
+    "The clean-baseline diagnostic reproduced the existing startup fence, but the exact root cause and its equivalence across failures remain unproven; independent production CI is still required.",
+    "The two QEMU binaries are exact CI artifact imports, not locally rebuilt binaries.",
+    "No physical-storage durability or hard-real-time hardware qualification is claimed."
+  ],
+  "omitted_reproducible_heavy_files": [
+    "target directories",
+    "kernel ELF files",
+    "QEMU binaries",
+    "512 MiB disk images"
+  ],
+  "file_integrity_manifest": "content-index.json",
+  "original_uncompressed_digests": "original-content.json",
+  "host_build_and_regression_logs": {
+    "final-host-cargo.log": {
+      "path": "host/final-host-cargo.log.gz",
+      "original_bytes": 358737,
+      "original_sha256": "9687d53c6b135f26dfeb2102345c23c16d9d8dece7c3601f120bc90beb8c3c30",
+      "suites": 179,
+      "passed": 2201,
+      "failed": 0,
+      "ignored": 1
+    },
+    "final-host-python.log": {
+      "path": "host/final-host-python.log.gz",
+      "original_bytes": 16001,
+      "original_sha256": "0daba9de639d479b96cc84bb103eb8180ce1653a5ebc68895d24c4ebd46d7806",
+      "reported_counts": [
+        "42"
+      ],
+      "outer_python_suite_ok": true,
+      "interpretation": "Expected negative inner Rust runs are retained; the outer 42-test Python suite reports OK, followed by additional positive standalone Rust harness results.",
+      "result": "PASS",
+      "summary": "Ran 42 tests in 16.278s\n\nOK"
+    },
+    "source-binding-tests.log": {
+      "path": "host/source-binding-tests.log.gz",
+      "original_bytes": 152,
+      "original_sha256": "d5dd949a866cbff3aeaa1326754f4caf3971f9ec3172d1cfd5ec168bbd0c5b2d",
+      "reported_counts": [
+        "53"
+      ],
+      "outer_python_suite_ok": true,
+      "result": "PASS",
+      "summary": "Ran 53 tests in 1.128s\n\nOK"
+    },
+    "final-arm-default-build.log": {
+      "path": "host/final-arm-default-build.log.gz",
+      "original_bytes": 7783,
+      "original_sha256": "15e99e35d5ad94b680e126a40ab298e6ab319c427ebae12762f6d27881cc0d76",
+      "release_build_finished": true
+    },
+    "final-x86-platform-build.log": {
+      "path": "host/final-x86-platform-build.log.gz",
+      "original_bytes": 328,
+      "original_sha256": "aa6938df386ab238db97fc989174b0fd7251597e92636753d30430b63f82655f",
+      "release_build_finished": true
+    }
+  }
+}

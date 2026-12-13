@@ -1,0 +1,82 @@
+{
+  "rt_verdict": "NOT_ASSESSED",
+  "kind": "DIAGNOSTIC_ONLY_NO_PASS_VERDICT",
+  "status": "DIAGNOSTIC_ONLY",
+  "guest_execution": true,
+  "command": [
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+    "-machine",
+    "virt-10.2,gic-version=2,secure=off,virtualization=off",
+    "-cpu",
+    "cortex-a53",
+    "-smp",
+    "4",
+    "-m",
+    "256M",
+    "-accel",
+    "tcg,thread=multi",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-nic",
+    "none",
+    "-global",
+    "virtio-mmio.force-legacy=false",
+    "-object",
+    "rng-random,id=rng0,filename=/dev/urandom",
+    "-device",
+    "virtio-rng-device,rng=rng0",
+    "-drive",
+    "file=/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-default-startup-20261213-01/capture/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+    "-device",
+    "virtio-blk-device,drive=scratch",
+    "-chardev",
+    "ringbuf,id=cyxlog,size=1048576",
+    "-serial",
+    "chardev:cyxlog",
+    "-qmp",
+    "stdio",
+    "-kernel",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-default-startup-20261213-01/kernel.elf",
+    "-no-reboot",
+    "-L",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/pc-bios"
+  ],
+  "kernel_sha256": "79b408cf2e2d01a18cd180263eb1adfec706aa3f84d0f3d77e8e4d1bf7898f28",
+  "observations": {
+    "V020_SIGNED_CPU_BUDGET_TRACE": {
+      "bytes": 266240,
+      "sha256": "fcb1edc851c42cfd2dd8a30d6d77965f2cb06e42ca1927aff18fce982fe532c1",
+      "complete": true
+    },
+    "V020_SIGNED_STARTUP_WAIT_TRACE": {
+      "bytes": 424,
+      "sha256": "e7d96431ee3f99fa1d0cdd9d1ca33996a7465a32ef83bc4f451d490eed368a79",
+      "complete": true
+    }
+  },
+  "stop_reason": "VALIDATED_GUEST_FAILURE",
+  "guest_observation_seconds": 11.263104996998663,
+  "qmp_status": {
+    "status": "paused",
+    "running": false
+  },
+  "qemu_exit": 0,
+  "source_unchanged": true,
+  "kernel_unchanged": true,
+  "initial_seed_unchanged": true,
+  "qemu_unchanged": true,
+  "serial_sha256": "a58369782bbbce11e23bc3924c511510055a3f81f21f0c774410ad54e922cb6a",
+  "failure_lines": [
+    "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+  ],
+  "business_progress_seen": false,
+  "rt_admission_seen": false,
+  "transport": {
+    "frames": 29,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  }
+}

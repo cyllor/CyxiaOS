@@ -1,0 +1,16 @@
+test_budget_stop_cannot_be_early_wrong_reason_or_resume (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_budget_stop_cannot_be_early_wrong_reason_or_resume) ... ok
+test_build_profile_rejects_selftest_and_unsigned_production (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_build_profile_rejects_selftest_and_unsigned_production) ... ok
+test_default_on_requires_real_attachment_and_a_decision (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_default_on_requires_real_attachment_and_a_decision) ... ok
+test_exact_periodic_and_exhaustion_contracts (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_exact_periodic_and_exhaustion_contracts) ... ok
+test_failure_observations_require_stopped_vm_and_do_not_renew_deadline (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_failure_observations_require_stopped_vm_and_do_not_renew_deadline) ... ok
+test_initial_zero_progress_is_not_execution_evidence (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_initial_zero_progress_is_not_execution_evidence) ... ok
+test_native_emulator_uses_production_qualification_without_selftest_fallback (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_native_emulator_uses_production_qualification_without_selftest_fallback) ... ok
+test_order_and_transport_loss_are_fail_closed (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_order_and_transport_loss_are_fail_closed) ... ok
+test_per_cpu_trace_interleaving_does_not_change_job_order (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_per_cpu_trace_interleaving_does_not_change_job_order) ... ok
+test_probe_is_real_work_not_a_guest_pass_string (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_probe_is_real_work_not_a_guest_pass_string) ... ok
+test_reject_changed_identity_policy_clock_and_accounting (tests.host.test_v0303_realtime_default.RealtimeDefaultTests.test_reject_changed_identity_policy_clock_and_accounting) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.006s
+
+OK

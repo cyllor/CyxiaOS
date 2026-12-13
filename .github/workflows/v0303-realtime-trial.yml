@@ -1,4 +1,4 @@
-name: V0.30.3 R1.2 realtime trial (opt-in evidence)
+name: V0.30.3 realtime default integration and isolated trials
 on:
   pull_request:
     branches: ['work/v0303-unified-integration']
@@ -18,11 +18,33 @@ on:
       - 'tools/verify_v0303_realtime_strict.py'
       - 'tools/verify_qemu_attestation.py'
       - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
+      - 'tools/qemu/cyxia-mttcg-cntpct.patch'
+      - 'tools/linux_process_native_ci.py'
       - 'tests/host/test_v0303_realtime.py'
       - 'tests/host/test_v0303_realtime_strict.py'
       - 'Cargo.lock'
       - 'crates/kernel-core/Cargo.toml'
       - 'kernel/Cargo.toml'
+      - 'crates/contracts/src/realtime.rs'
+      - 'crates/contracts/src/lib.rs'
+      - 'crates/prototype/src/domains/tasks/scheduler.rs'
+      - 'crates/prototype/src/domains/tasks/scheduler/**'
+      - 'crates/prototype/tests/realtime_scheduler.rs'
+      - 'crates/kernel-core/src/security/realtime.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199/realtime_tests.rs'
+      - 'kernel/build/business_package.rs'
+      - 'kernel/build/business_realtime.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
+      - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/startup_catalog.rs'
+      - 'kernel/src/arch/aarch64/production/network_worker.rs'
+      - 'tools/v0303_realtime_catalog.py'
+      - 'tools/verify_v0303_realtime_default.py'
+      - 'tests/host/test_realtime_catalog_inputs.py'
+      - 'tests/host/test_realtime_worker_settlement.py'
+      - 'tests/host/test_v0303_realtime_default.py'
       - 'crates/kernel-core/src/v0302/time.rs'
       - 'crates/kernel-core/src/v0302/topology.rs'
       - 'crates/arch-aarch64/src/timer.rs'
@@ -46,11 +68,33 @@ on:
       - 'tools/verify_v0303_realtime_strict.py'
       - 'tools/verify_qemu_attestation.py'
       - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
+      - 'tools/qemu/cyxia-mttcg-cntpct.patch'
+      - 'tools/linux_process_native_ci.py'
       - 'tests/host/test_v0303_realtime.py'
       - 'tests/host/test_v0303_realtime_strict.py'
       - 'Cargo.lock'
       - 'crates/kernel-core/Cargo.toml'
       - 'kernel/Cargo.toml'
+      - 'crates/contracts/src/realtime.rs'
+      - 'crates/contracts/src/lib.rs'
+      - 'crates/prototype/src/domains/tasks/scheduler.rs'
+      - 'crates/prototype/src/domains/tasks/scheduler/**'
+      - 'crates/prototype/tests/realtime_scheduler.rs'
+      - 'crates/kernel-core/src/security/realtime.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199/realtime_tests.rs'
+      - 'kernel/build/business_package.rs'
+      - 'kernel/build/business_realtime.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
+      - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/startup_catalog.rs'
+      - 'kernel/src/arch/aarch64/production/network_worker.rs'
+      - 'tools/v0303_realtime_catalog.py'
+      - 'tools/verify_v0303_realtime_default.py'
+      - 'tests/host/test_realtime_catalog_inputs.py'
+      - 'tests/host/test_realtime_worker_settlement.py'
+      - 'tests/host/test_v0303_realtime_default.py'
       - 'crates/kernel-core/src/v0302/time.rs'
       - 'crates/kernel-core/src/v0302/topology.rs'
       - 'crates/arch-aarch64/src/timer.rs'
@@ -209,6 +253,49 @@ jobs:
           sha256sum -c "$out/elf.sha256"
           sha256sum -c artifacts/realtime-trial/tools/qemu.sha256
           test "$failed" = 0
+      - name: Verify the default signed-task RT path with control ON, OFF and a budget fault
+        id: normal-default
+        if: ${{ !cancelled() && steps.qemu.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/realtime-default-host
+          # The normal signed-media path uses the established production
+          # MTTCG counter patch as well as PMU. Keep the preceding isolated
+          # trial's original tool and evidence separate.
+          q="$RUNNER_TEMP/rt-qemu"
+          git -C "$q" apply --check "$GITHUB_WORKSPACE/tools/qemu/cyxia-mttcg-cntpct.patch"
+          git -C "$q" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-mttcg-cntpct.patch"
+          git -C "$q" diff --check
+          git -C "$q" diff --binary > artifacts/realtime-default-host/qemu-applied.patch
+          ninja -C "$q/build" qemu-system-aarch64 \
+            2>&1 | tee artifacts/realtime-default-host/qemu-build.log
+          sha256sum "$q/build/qemu-system-aarch64" > artifacts/realtime-default-host/qemu.sha256
+          cargo test --locked --offline -p cyxia-kernel-core -p cyxia-prototype -p cyxia-contracts \
+            2>&1 | tee artifacts/realtime-default-host/rust.log
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_realtime_catalog_inputs \
+            tests.host.test_realtime_worker_settlement \
+            tests.host.test_v0303_realtime_default \
+            tests.host.test_signed_worker_dispatch \
+            tests.host.test_signed_scheduler_settlement \
+            tests.host.test_native_arena_recovery \
+            tests.host.test_signed_startup_packages \
+            2>&1 | tee artifacts/realtime-default-host/host.log
+          python3 -B tools/verify_v0303_realtime_default.py run \
+            --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
+            --qemu-source "$RUNNER_TEMP/rt-qemu" \
+            --output "$RUNNER_TEMP/rt-default-evidence" \
+            > artifacts/realtime-default-host/native-run.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.normal-default.outcome != 'skipped'
+        with:
+          name: v0303-rt-default-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            artifacts/realtime-default-host
+            ${{ runner.temp }}/rt-default-evidence
+            !${{ runner.temp }}/rt-default-evidence/**/target/**
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && steps.qemu.outcome == 'success'
         with:

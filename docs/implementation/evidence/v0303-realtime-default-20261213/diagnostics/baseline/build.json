@@ -1,0 +1,89 @@
+{
+  "kind": "BASELINE_STARTUP_COMPARISON_DIAGNOSTIC_ONLY",
+  "status": "BUILT_NOT_RUN",
+  "guest_execution": false,
+  "command": [
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/cargo/bin/cargo",
+    "build",
+    "--locked",
+    "--offline",
+    "--release",
+    "--target",
+    "aarch64-unknown-none-softfloat",
+    "-p",
+    "cyxia-kernel",
+    "--message-format=json-render-diagnostics"
+  ],
+  "records": [
+    {
+      "stage": "unsigned",
+      "exit_code": 0,
+      "elapsed_seconds": 17.028399030999935,
+      "executable": "/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-default-startup-20261213-01/target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+      "package_id": "path+file:///workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/kernel#cyxia-kernel@0.1.0",
+      "features": [
+        "default",
+        "legacy-desktop",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production"
+      ],
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_control_plane_disabled",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "message": "/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-default-startup-20261213-01/target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-8e2fdfbc2b1855b6/out/startup-catalog/lifecycle-packages-to-sign.bin",
+      "message_sha256": "47ac9be133ae8868367c509614972295729fe8d18510cf2b5942e1c099002c6f",
+      "elf_sha256": "7f43c07cc785a8e628c65e356383d6d07e30e8804e307e18e3a6bbc09576fca3"
+    },
+    {
+      "stage": "signed",
+      "exit_code": 0,
+      "elapsed_seconds": 19.094947171999593,
+      "executable": "/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-default-startup-20261213-01/target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+      "package_id": "path+file:///workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/kernel#cyxia-kernel@0.1.0",
+      "features": [
+        "default",
+        "legacy-desktop",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production"
+      ],
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "message": "/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-default-startup-20261213-01/target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-8e2fdfbc2b1855b6/out/startup-catalog/lifecycle-packages-to-sign.bin",
+      "message_sha256": "47ac9be133ae8868367c509614972295729fe8d18510cf2b5942e1c099002c6f",
+      "elf_sha256": "79b408cf2e2d01a18cd180263eb1adfec706aa3f84d0f3d77e8e4d1bf7898f28"
+    }
+  ],
+  "kernel_sha256": "79b408cf2e2d01a18cd180263eb1adfec706aa3f84d0f3d77e8e4d1bf7898f28",
+  "initial_seed_sha256": "4fde734d80ff9e993b530422efe533881833fb3312a4a054a4a17f6ad812bde8",
+  "catalog_diff": {
+    "business-realtime.bin": {
+      "before": "81de10c00350e3c77a6fd03e361c5e7a06acfe0d39f2391f89e981e95871ac27",
+      "after": null
+    },
+    "lifecycle-packages.sig": {
+      "before": "0b6d5e52ba7835a91f6f86d9b4563ce0dd2e8fa7a46b82971491668392984775",
+      "after": "d257a5538480c010a3f719dc4a622a67475cc3789e0f9986a5c27f46ad1e62d0"
+    },
+    "business-realtime.sig": {
+      "before": "39f0ad3d5095d2f17e9b0aefdeccb8c71681488b906ef6d937ba90f091675519",
+      "after": null
+    }
+  },
+  "lifecycle_signature_sha256": "d257a5538480c010a3f719dc4a622a67475cc3789e0f9986a5c27f46ad1e62d0",
+  "source_unchanged": true,
+  "test_signing_key": "PUBLIC_RFC8032_VECTOR_1",
+  "rt_verdict": "NOT_ASSESSED",
+  "hardware_qualification": false
+}

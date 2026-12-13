@@ -227,10 +227,15 @@ impl<const N: usize> Task<N> {
             return Err(Error::Busy);
         }
         let cadence = self.contract.cadence;
-        let delta = t.checked_sub(cadence.anchor_ns).ok_or(Error::NotDue)?;
-        let age = delta % cadence.period_ns.get();
-        let nominal = t - age;
-        let index = delta / cadence.period_ns.get();
+        let release = cyxia_contracts::realtime::nominal_release(
+            cadence.anchor_ns,
+            cadence.period_ns.get(),
+            t,
+        )
+        .map_err(|_| Error::NotDue)?;
+        let nominal = release.nominal_ns;
+        let age = t - nominal;
+        let index = release.index;
         let previous = self.grant.job().map_or(0, |k| k.sequence.get());
         if age > self.contract.jitter_ns || index < previous {
             return Err(Error::NotDue);

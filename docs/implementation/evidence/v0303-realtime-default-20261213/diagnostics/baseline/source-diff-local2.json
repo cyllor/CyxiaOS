@@ -1,0 +1,126 @@
+{
+  "scope": "compiler inputs snapshotted by local2 producer; docs outside that set excluded",
+  "baseline_commit": "3d2f35b40d1e32f5396dcdae1a8c90c47ce70108",
+  "differences": {
+    "crates/contracts/src/lib.rs": {
+      "baseline": "52a389f71634dd3b492c3a36b062fbec76ee5c4d5a2b461f2c2f99e1f33bedbf",
+      "local2": "871e5807b555886b8297cee694caade380d0c1702a2f31df547fb36e6d7b78f2"
+    },
+    "crates/contracts/src/realtime.rs": {
+      "baseline": null,
+      "local2": "ff1b60d60df89ee2334bfe040caa0a4219ca55b878913b886a7665d1ddc75ed0"
+    },
+    "crates/kernel-core/Cargo.toml": {
+      "baseline": "596377f34c2da59498f7f7988fe6517c5e2bd9f56d00f0fb9cc02e48f5455ebb",
+      "local2": "e7773ebc655fe1cd7ce0f311b3fb7e8900a935f3b8d212b301a345a34690ec5e"
+    },
+    "crates/kernel-core/src/security/mod.rs": {
+      "baseline": "2bf034428ae61d1a94779b82953386deea39616185e560447643dda7351362a8",
+      "local2": "1f835e83e261834b2cc6315710c12685efa30261d26a6c972b451f85f39cc860"
+    },
+    "crates/kernel-core/src/security/realtime.rs": {
+      "baseline": null,
+      "local2": "a8817cd1bcbe9526fc13ecacb854b40ec52314c38f14e45fc3fa36731f07f4b3"
+    },
+    "crates/kernel-core/src/security/startup_catalog_v0199.rs": {
+      "baseline": "3aa3a5e8e73ab016f781af44f338af2b9d650518b50debd034968ac6d0701800",
+      "local2": "6b604019d732bfe402cbae3cc81527533d3cf22adb43da916bd3d8eeb8bc8abc"
+    },
+    "crates/kernel-core/src/security/startup_catalog_v0199/realtime_tests.rs": {
+      "baseline": null,
+      "local2": "ba8a596bfe0ddeabc2669b3f1188d9ea7c112b2cd4ac098760aeaf01b22bc269"
+    },
+    "crates/kernel-core/src/v0302/budget.rs": {
+      "baseline": "3eb07e88a204a1fa9580867dd45821b0486e04ba6fb2b548e570ebe5996c15b1",
+      "local2": "671a70f8d39368590e0a0bd740da074a2a5b6329328c896e113f99a6ea63102d"
+    },
+    "crates/kernel-core/src/v0302/scheduling.rs": {
+      "baseline": "e412cbe22b2ae39e847cb30ec5c57e4653a77b355c222617d23335ae4eeaaefb",
+      "local2": "36b85f0afec050df9e936a12f023aaadf236544598c147fb674558048d392e4a"
+    },
+    "crates/kernel-core/src/v0302/scheduling/realtime.rs": {
+      "baseline": "c42b14165e082b8eb94f056834ba5111ee8ff7a884252a7e48ec9e4042f2d142",
+      "local2": "c3c3398b141aff3c302d2f3de8bfe893dc0378717cc69472aea8167e61c1595a"
+    },
+    "crates/kernel-core/tests/realtime.rs": {
+      "baseline": "1f8d5940a8d1b0d1868455394ad52d3daa22b11fb42da57807383e7aec8362f9",
+      "local2": "c21bb0f09a938bf53aeb406f180df86392607b70fc96aa1f84240685bb4c2bd2"
+    },
+    "crates/kernel-core/tests/realtime_strict.rs": {
+      "baseline": "448c353dd8381e4166c8da1ce1e6ebfbe22e12cd171594c898bbc29f987b1354",
+      "local2": "f6cde4fe3ed3145bc5d558ecf09f7ac76db807c532b01ee49ecb9540c979d8aa"
+    },
+    "crates/prototype/src/domains/tasks/scheduler.rs": {
+      "baseline": "388f227e600f8b8bf8b0e8127f926da5b0f9de8542e5f33f46c60642c77a4d2a",
+      "local2": "71ad4dedefe540267361cf1c566f0e49c350a6b787b0129521424b6600d32835"
+    },
+    "crates/prototype/src/domains/tasks/scheduler/realtime.rs": {
+      "baseline": null,
+      "local2": "c6339815367bc98faa37c99a4d4bf746ca46b42462118f22c223b47dad89b634"
+    },
+    "crates/prototype/tests/realtime_scheduler.rs": {
+      "baseline": null,
+      "local2": "cc7ea195593c1d09d814aa9b574c56ca6e72ebf6cb2b4ade1cfa5b5efabecae6"
+    },
+    "kernel/Cargo.toml": {
+      "baseline": "0e517e24f8950875d712408cb0b2ddf03ecccdd7fb060fdd76d6237623a8da58",
+      "local2": "0140572affd762145cf70492a02f6c57b3708c76a6ad30d03c9a5eccd3b1c652"
+    },
+    "kernel/build/business_package.rs": {
+      "baseline": "18b89a05e5394d4a8a3cd84373c014b343b649ae2115c8d0364d5f7cb58c13f4",
+      "local2": "cb77fa53bdc61f1c656a2df1c4a071b34ec39cf6609c4af2b41f006ff79afb3b"
+    },
+    "kernel/build/business_realtime.rs": {
+      "baseline": null,
+      "local2": "8c91c4ed4b214fe9b77d62b188015bf6f3806938e592dc67bacd7eaecadd6144"
+    },
+    "kernel/build/cdcf-policy.json": {
+      "baseline": "7d2a2c1ea07cbfb2ebfa715a437675d2c382fa7efeb3a36a12ac554483b869d3",
+      "local2": "459173ed234c8814b5b981d07e16d44c1ae346fe967427c1b2b5bd7bd6ff9ab2"
+    },
+    "kernel/src/arch/aarch64/production/network_worker.rs": {
+      "baseline": "23aa8ab4e7e1edd8a7b7def2a18656662af4d942c42e96f8dc2822af7757e1ed",
+      "local2": "bd8145a21e9afa69f179ec26ae78fdab0cb2c9ee49082149d0fa14d0dc179d22"
+    },
+    "kernel/src/arch/aarch64/production/signed_business.rs": {
+      "baseline": "919138158aa0214515cc2159c4ca0b2df31c1b69ad1c2aa715b255bb37ab40a6",
+      "local2": "3e055d88c794b0c9251fa5f56bd6f5e4c3775df6b21d7ac8a75f8aeeceb5538d"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/realtime.rs": {
+      "baseline": null,
+      "local2": "dcae799b60e7c38f38eb605858299330f9185564e9bad4189fd0950a43d0fcc6"
+    },
+    "kernel/src/arch/aarch64/production/signed_resident.rs": {
+      "baseline": "b79618a99623f1d592181824047c96e602bc63ce0cfce19a31f99beb3764386b",
+      "local2": "6d0e9077095eeb9f946c0c10e3090b746ebb91596a0f34beeca8f99dae1415bb"
+    },
+    "kernel/src/arch/aarch64/production/startup_catalog.rs": {
+      "baseline": "ba11944219b127d4e480e3d0f2bb3a043b3cc8a0e726fa9d09be069c954a2c90",
+      "local2": "e9907ea1bd004b53b57e8c9eabcc3140a6153233d3222bf6116d74439dfe6be5"
+    },
+    "ports/chromium/profile_binding_candidates.json": {
+      "baseline": "6dcb95e05a991ad96cbfbb18913f2ee8ea2abd99ed8c6ff9fdd3e1802039b036",
+      "local2": "a47d79ad1f009a8e8bacc8c0ec80fb0d23214bf9ef79fb88e05a4fed2c8a8d3a"
+    },
+    "ports/chromium/sandbox_profiles.json": {
+      "baseline": "aaa1a3d6306e10b41c0196ab3ecea8a10159ffe516e4f5b50eb4be4a6c358a62",
+      "local2": "6db27ed71e19ede97e71c4527060aa6fc93f0dbd58129914a5af63cb1749e0b1"
+    },
+    "ports/chromium/upstream.lock.json": {
+      "baseline": "a91bd45c3b3510ae206a28593a3046ba0948f0364a789a27f3686e95b5dce715",
+      "local2": "36bcac644ddd636f34da749203c68e90308ff2734bd0f71d1035914c9f39e3bf"
+    },
+    "tools/chromium_va_layout.py": {
+      "baseline": "ac915accfb25d1ed034f4d4a605feea6135c4bfafba602e5215f1f4fe794a277",
+      "local2": "5a18b377fb2072077e089e39156498b3102318090168bdc7b9e0fc8a8150c760"
+    },
+    "tools/v0303_realtime_catalog.py": {
+      "baseline": null,
+      "local2": "c112c75fd259e0a41b54ec0e594145db7c63e87650d45345d1a74ad29efbb5fd"
+    },
+    "tools/verify_v0303_realtime_default.py": {
+      "baseline": null,
+      "local2": "0f90fb12fb906cda002cef90ea2f13879c33f221069991025eb345636fe3d419"
+    }
+  }
+}

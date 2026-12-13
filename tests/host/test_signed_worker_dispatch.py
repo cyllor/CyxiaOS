@@ -24,6 +24,9 @@ def source(historical=False):
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     types = (ROOT / "crates/prototype/src/domains/types.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    scheduler = scheduler.replace("mod realtime;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
+        + '"] mod realtime;', 1)
     window = declaration((ROOT / "crates/contracts/src/resource.rs").read_text(),
                          "CPU_ACCOUNTING_WINDOW_NS")
     support = "\n".join(declaration(tasks, name) for name in
@@ -35,6 +38,7 @@ def source(historical=False):
                               "Some(Err(_))")
     code = ("#![allow(dead_code,unreachable_code,unused_imports)]\n"
             "extern crate self as cyxia_contracts;extern crate self as cyxia_prototype;\n" + window
+            + '\n#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;\n'
             + "\nmod domains {\n" + types
             + "\npub mod tasks {use super::{Error,ObjectKey,PolicyStamp};\n" + support
             + "\nmod scheduler {\n" + scheduler + "\n}\npub use scheduler::*;\n}\n}\n")

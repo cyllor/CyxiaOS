@@ -1,0 +1,79 @@
+{
+  "status": "FAIL",
+  "case": "budget",
+  "guest_execution": true,
+  "control_plane_contract": "off",
+  "command": [
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+    "-machine",
+    "virt-10.2,gic-version=2,secure=off,virtualization=off",
+    "-cpu",
+    "cortex-a53",
+    "-smp",
+    "4",
+    "-m",
+    "256M",
+    "-accel",
+    "tcg,thread=multi",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-nic",
+    "none",
+    "-global",
+    "virtio-mmio.force-legacy=false",
+    "-object",
+    "rng-random,id=rng0,filename=/dev/urandom",
+    "-device",
+    "virtio-rng-device,rng=rng0",
+    "-drive",
+    "file=/workspace/scratch/e6d5d3d36ad5/rt-tools/default-rt-native-20261213-02/budget-off/capture/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+    "-device",
+    "virtio-blk-device,drive=scratch",
+    "-chardev",
+    "ringbuf,id=cyxlog,size=1048576",
+    "-serial",
+    "chardev:cyxlog",
+    "-qmp",
+    "stdio",
+    "-kernel",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/default-rt-native-20261213-02/budget-off/kernel.elf",
+    "-no-reboot",
+    "-L",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/pc-bios"
+  ],
+  "timeout_seconds": 90,
+  "kernel_sha256": "f02e61c9c3df4a4cf29b47e0e89c5bab6d03df54647739a12b9c4b4735c986b1",
+  "qemu_sha256": "52dc6839868ef14f7caba125d1024ad6824ddb5daea4744b3a2cfea3850fc97c",
+  "probe_locations": {
+    "1": {
+      "pa": 1079070656,
+      "size": 64
+    },
+    "2": {
+      "pa": 1079189440,
+      "size": 64
+    },
+    "3": {
+      "pa": 1079308224,
+      "size": 64
+    }
+  },
+  "hardware_qualification": false,
+  "formal_verdict": false,
+  "error": "guest reported failure",
+  "qemu_exit": 0,
+  "transport": {
+    "frames": 19,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  },
+  "serial_sha256": "87ab07934bc41d027d9b89c895ed5504ab5dbae4dfd7a1db8de620592c26cfe0",
+  "probe_sha256": {
+    "1": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+    "2": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+    "3": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+  }
+}

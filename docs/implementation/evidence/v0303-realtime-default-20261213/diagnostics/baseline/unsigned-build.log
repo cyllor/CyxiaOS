@@ -1,0 +1,84 @@
+   Compiling version_check v0.9.5
+   Compiling cyxia-contracts v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/contracts)
+   Compiling typenum v1.20.1
+   Compiling semver v1.0.28
+   Compiling cfg-if v1.0.5
+   Compiling cpufeatures v0.2.17
+   Compiling subtle v2.6.1
+   Compiling signature v2.2.0
+   Compiling cyxia-control-model v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/control-model)
+   Compiling zeroize v1.9.2
+   Compiling cyxia-kernel v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/kernel)
+   Compiling ed25519 v2.2.3
+   Compiling cyxia-arch-aarch64 v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/arch-aarch64)
+   Compiling cyxia-ai-fs v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/ai-fs)
+   Compiling cyxia-platform-virt v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/platform-virt)
+   Compiling cyxia-driver-pl011 v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/driver-pl011)
+   Compiling rustc_version v0.4.1
+   Compiling cyxia-arch v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/arch)
+   Compiling cyxia-driver-gicv2 v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/driver-gicv2)
+   Compiling cyxia-driver-virtio v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/driver-virtio)
+   Compiling generic-array v0.14.7
+   Compiling cyxia-posix v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/posix)
+   Compiling curve25519-dalek v4.1.3
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling cyxia-prototype v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/prototype)
+   Compiling ed25519-dalek v2.2.0
+   Compiling cyxia-kernel-core v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/kernel-core)
+   Compiling cyxia-ai-runtime v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/ai-runtime)
+   Compiling cyxia-shell v0.1.0 (/workspace/scratch/e6d5d3d36ad5/rt-tools/baseline-source/crates/shell)
+warning: function `high_leaf` is never used
+   --> kernel/src/composition/../arch/aarch64/production/role_loader.rs:156:15
+    |
+156 | pub(super) fn high_leaf(pa: u64) -> *mut u64 {
+    |               ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `root_asid` is never read
+    --> kernel/src/composition/../arch/aarch64/production/signed_business.rs:1492:5
+     |
+1490 | struct Stopped {
+     |        ------- field in this struct
+1491 |     event: signed_exec_trap::Return,
+1492 |     root_asid: u64,
+     |     ^^^^^^^^^
+
+warning: function `enter` is never used
+    --> kernel/src/composition/../arch/aarch64/production/signed_business.rs:1495:4
+     |
+1495 | fn enter(
+     |    ^^^^^
+
+warning: method `with_entry` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/fixed_tables.rs:330:19
+    |
+225 | impl Root {
+    | --------- method in this implementation
+...
+330 |     pub(super) fn with_entry<R>(
+    |                   ^^^^^^^^^^
+
+warning: function `mmio_devices` is never used
+   --> kernel/src/composition/../platform/virt/virtio_platform.rs:582:15
+    |
+582 | pub(crate) fn mmio_devices(
+    |               ^^^^^^^^^^^^
+
+warning: function `descriptors` is never used
+  --> kernel/src/arch/aarch64/table_window.rs:41:4
+   |
+41 | fn descriptors(physical: u64, index: usize) -> Result<(u64, u64), Error> {
+   |    ^^^^^^^^^^^
+
+warning: function `with_entry` is never used
+   --> kernel/src/arch/aarch64/table_window.rs:174:22
+    |
+174 | pub(crate) unsafe fn with_entry<R>(
+    |                      ^^^^^^^^^^
+
+warning: `cyxia-kernel` (bin "cyxia-kernel") generated 7 warnings
+    Finished `release` profile [optimized] target(s) in 16.93s

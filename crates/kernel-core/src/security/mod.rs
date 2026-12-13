@@ -37,6 +37,7 @@ pub mod inheritance_matrix;
 pub mod memory;
 pub mod network;
 pub mod process;
+pub mod realtime;
 #[cfg(feature = "v0302-candidate")]
 pub mod process_templates;
 pub mod syscall;

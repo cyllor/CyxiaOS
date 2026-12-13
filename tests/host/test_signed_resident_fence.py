@@ -14,6 +14,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_chromium_native_vm import ROOT, block, declaration
+from tests.host.test_native_arena_recovery import scheduler_source
 
 RESIDENT = ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs"
 OBSERVER = RESIDENT.with_suffix("") / "fence_observation.rs"
@@ -43,6 +44,7 @@ def source(historical=False):
         block(console, "impl<const N: usize> OutputQueue<N> {"),
     ))
     return (HARNESS.replace("// ACTUAL_TYPES", types).replace("// ACTUAL_REASONS", reasons)
+            .replace("// ACTUAL_SCHEDULER", scheduler_source())
             .replace("// ACTUAL_ENTRIES", entries)
             .replace("// ACTUAL_METADATA", block(resident, "const fn kernel_metadata_charge("))
             .replace("// ACTUAL_OBSERVER", OBSERVER.read_text()))
@@ -90,6 +92,7 @@ class SignedResidentFenceTests(unittest.TestCase):
 
 HARNESS = r'''
 #![allow(dead_code,unused_imports)]
+// ACTUAL_SCHEDULER
 use core::sync::atomic::{AtomicU64,Ordering};
 use std::cell::RefCell;
 // ACTUAL_TYPES
@@ -165,6 +168,7 @@ fn invoke(operation:impl FnOnce())->Handoff{
 }
 #[test]fn metadata_charges_all_and_only_enabled_observer_storage(){
  let mut expected=core::mem::size_of::<DenialCounters>()+IRQ_TIMING_BYTES+budget_trace::WAIT_TRACE_BYTES
+  +core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
   +core::mem::size_of::<[DecisionTotals;2]>()+core::mem::size_of::<[[u64;5];3]>()+core::mem::size_of::<AtomicU64>();
  #[cfg(feature="v0303-dynamic-runtime-trial")]{
   assert_eq!(fence_observation::METADATA_BYTES,80);assert_eq!(fence_observation::METADATA_BYTES,fence_observation::actual_static_bytes());
