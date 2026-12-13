@@ -1,5 +1,6 @@
 // Supplement inside the actual fork coordinator harness's native module.
 use core::ptr::addr_of;
+use self::PUBLISHED as EPOCH;
 static RETIRED:AtomicU64=AtomicU64::new(0);
 static PARKED:AtomicBool=AtomicBool::new(false);
 static BASE_ROOT_CLEARED:AtomicBool=AtomicBool::new(false);
@@ -8,7 +9,10 @@ static CHILD_ROOT_LIVE:AtomicBool=AtomicBool::new(true);
 static CHILD_FD_LIVE:AtomicBool=AtomicBool::new(true);
 static CHILD_TERMINAL:AtomicBool=AtomicBool::new(false);
 struct Backing;
-mod user{pub struct Context;impl Context{pub fn empty()->Self{Self}}}
+mod user{
+    #[derive(Default)]pub struct Context{pub pc:u64,pub esr:u64,pub regs:[u64;31],pub kind:u64}
+    impl Context{pub fn empty()->Self{Self::default()}}
+}
 mod fixed_tables{
     use super::*;
     #[derive(Clone,Copy)]pub struct Root;

@@ -1514,6 +1514,36 @@ fn invalidate_local_user_asid(asid: u16) {
     }
 }
 
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+#[allow(clippy::too_many_arguments)]
+fn observe_fork_retirement(
+    slot: usize,
+    origin: task_services::parallel::fork_observation::Origin,
+    error: Option<cyxia_prototype::domains::Error>,
+    expected_epoch: u64,
+    observed_epoch: u64,
+    at_ns: u64,
+    dispatch: Option<cyxia_prototype::domains::tasks::Dispatch>,
+    actual_ns: Option<u64>,
+    context: Option<&user::Context>,
+) {
+    use task_services::parallel::fork_observation::{self, Turn};
+    let task = dispatch.map_or_else(|| thread(slot, expected_epoch), |grant| grant.thread);
+    let turn = dispatch.map(|grant| Turn {
+        sequence: grant.sequence,
+        reserved_ns: grant.reserved_ns,
+        actual_ns,
+        started_ns: grant.started_ns,
+        finished_ns: actual_ns.map(|_| at_ns),
+        window: grant.window,
+    });
+    // The outer worker Context belongs only to its own fixed task. A
+    // parallel child has already returned its Context to the Group owner.
+    let context = context.filter(|_| task == thread(slot, expected_epoch));
+    fork_observation::record(slot, origin, error.map(|error| error as u64),
+        expected_epoch, observed_epoch, at_ns, task, turn, context);
+}
+
 fn remove_retiring_worker(
     slot: usize,
     task: ObjectKey,
@@ -1536,6 +1566,10 @@ fn retire(
     context: &mut user::Context,
     #[cfg(cyxia_business_task_services)] group: &mut Option<&mut task_services::Group>,
 ) -> ! {
+    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+    observe_fork_retirement(slot,
+        task_services::parallel::fork_observation::Origin::RetireFallback, None,
+        task.generation, EPOCH.load(Ordering::Acquire), now_ns(), None, None, Some(context));
     // Capture entry before FILE/root/scheduler cleanup. Earlier classified
     // termination records win; this fallback cannot turn retirement into PASS.
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -1821,6 +1855,10 @@ pub(crate) fn worker(slot: usize) -> ! {
     };
     let observed_epoch = EPOCH.load(Ordering::Acquire);
     if observed_epoch != epoch {
+        #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+        observe_fork_retirement(slot,
+            task_services::parallel::fork_observation::Origin::AfterTakeEpoch, None,
+            epoch, observed_epoch, now_ns(), None, None, Some(context));
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         worker_observation::record(
             slot,
@@ -1871,6 +1909,10 @@ pub(crate) fn worker(slot: usize) -> ! {
         }
         let observed_epoch = EPOCH.load(Ordering::Acquire);
         if observed_epoch != epoch {
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            observe_fork_retirement(slot,
+                task_services::parallel::fork_observation::Origin::LoopEpoch, None,
+                epoch, observed_epoch, now_ns(), None, None, Some(context));
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             worker_observation::record(
                 slot,
@@ -1953,6 +1995,10 @@ pub(crate) fn worker(slot: usize) -> ! {
         let observed_epoch = EPOCH.load(Ordering::Acquire);
         if observed_epoch != epoch {
             drop(permit);
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            observe_fork_retirement(slot,
+                task_services::parallel::fork_observation::Origin::AfterPermitEpoch, None,
+                epoch, observed_epoch, now_ns(), None, None, Some(context));
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             worker_observation::record(
                 slot,
@@ -1997,7 +2043,7 @@ pub(crate) fn worker(slot: usize) -> ! {
         let dispatched = try_scheduler(|scheduler| {
             let mut operation_now_ns = now_ns();
             let mut rejected_sequence = 0;
-            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            #[cfg(any(feature = "v0303-dynamic-runtime-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"))))]
             let mut rejected_dispatch = None;
             let result = (|| {
                 let dispatch = scheduler.dispatch_with_window_headroom(
@@ -2057,7 +2103,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                     && too_short(grant)
                 {
                     rejected_sequence = grant.sequence;
-                    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                    #[cfg(any(feature = "v0303-dynamic-runtime-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"))))]
                     {
                         rejected_dispatch = Some(grant);
                     }
@@ -2075,6 +2121,20 @@ pub(crate) fn worker(slot: usize) -> ! {
                 }
                 Ok(dispatch)
             })();
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            if let Err(error) = result
+                && error != cyxia_prototype::domains::Error::Busy
+            {
+                use task_services::parallel::fork_observation::Origin;
+                let origin = if rejected_sequence == 0 {
+                    Origin::DispatchRejected
+                } else {
+                    Origin::UnstartedCancelFailed
+                };
+                observe_fork_retirement(slot, origin, Some(error), epoch,
+                    EPOCH.load(Ordering::Acquire), operation_now_ns, rejected_dispatch,
+                    None, Some(context));
+            }
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             if let Err(error) = result
                 && error != cyxia_prototype::domains::Error::Busy
@@ -2207,6 +2267,11 @@ pub(crate) fn worker(slot: usize) -> ! {
                 );
                 #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
                 if settled.is_err() {
+                    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+                    observe_fork_retirement(slot,
+                        task_services::parallel::fork_observation::Origin::ParallelSettlementFailed,
+                        settled.err(), epoch, EPOCH.load(Ordering::Acquire), finished,
+                        Some(dispatch), Some(cost), Some(context));
                     // A peer may remove this last Context as soon as the
                     // scheduler unlocks. Latch failure and close custody
                     // first; this handoff performs scalar atomics only.
@@ -2514,6 +2579,13 @@ pub(crate) fn worker(slot: usize) -> ! {
                     periodic_sleep: periodic_sleep.filter(|wake| Some(*wake) == sleeping_until),
                 },
             );
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            if let Err(error) = settled {
+                observe_fork_retirement(slot,
+                    task_services::parallel::fork_observation::Origin::SettlementFailed,
+                    Some(error), epoch, EPOCH.load(Ordering::Acquire), finished_ns,
+                    Some(dispatch), Some(cost), Some(context));
+            }
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             if let Err(error) = settled {
                 worker_observation::record(
@@ -2612,6 +2684,14 @@ pub(crate) fn worker(slot: usize) -> ! {
                     .unwrap_or_else(|| fatal(BUSINESS_FAULT))
                     .retire_child(child_exit);
                 continue;
+            }
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            {
+                use task_services::parallel::fork_observation::Origin;
+                observe_fork_retirement(slot,
+                    if failed { Origin::BaseFaulted } else { Origin::BaseExited }, None,
+                    epoch, EPOCH.load(Ordering::Acquire), _finished_ns,
+                    Some(dispatch), Some(_cost), Some(context));
             }
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             if file_worker_observation::observes(slot) {

@@ -84,6 +84,19 @@ CHILD_FAILURE_FIELDS = (
     "settled", "raw_d01_error", "continued", "entered", "started_ns", "dispatch_window",
     "context_source", "reserved_0", "reserved_1", "reserved_2", "sequence_end",
 )
+FORK_RETIREMENT_MAGIC = 0x4359584652544F31
+FORK_RETIREMENT_FIELDS = (
+    "state", "magic", "version", "origin", "cpu", "actor", "generation",
+    "expected_epoch", "observed_epoch", "at_ns", "raw_error", "dispatch_present",
+    "sequence", "reserved_ns", "actual_ns", "started_ns", "finished_ns", "window",
+    "context_present", "pc", "esr", "x8", "x19", "context_kind",
+)
+FORK_RETIREMENT_ORIGINS = {
+    1: "after_take_epoch", 2: "loop_epoch", 3: "after_permit_epoch",
+    4: "dispatch_rejected", 5: "settlement_failed", 6: "unstarted_cancel_failed",
+    7: "base_faulted", 8: "base_exited", 9: "retire_fallback",
+    10: "parallel_settlement_failed",
+}
 JIT_SVCS = (29, 29, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 93)
 JIT_TOMBSTONE_SVCS = (29, 29, 29, 222, 29, 29, 29, 29, 226, 222, 215, 29, 29, 93)
 PARALLEL_SVCS = (29, 29, 220, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 98, 93, 93)
@@ -135,6 +148,58 @@ SECTIONS {
   /DISCARD/ : { *(.dynamic .dynsym .dynstr .hash .gnu.hash .comment) }
 }
 """
+
+
+def decode_fork_retirement_observation(raw):
+    """Immutable first terminal trigger; not current custody or completion.
+
+    The dispatch CPU charge and wall timestamps precede this observation.
+    They do not measure diagnostic overhead. Missing or unfinished samples
+    cannot reconstruct an earlier failure, and never change a trial verdict.
+    """
+    require(len(raw) == 192, "unexpected static fork retirement observation extent")
+    values = struct.unpack("<24Q", raw)
+    result = {"recorded": False, "authoritative": False, "formal_verdict": False,
+              "static_bytes": 192, "selection": "FIRST_STATIC_FORK_RETIREMENT_TRIGGER",
+              "current_custody": "UNKNOWN", "completion": "UNKNOWN",
+              "later_events": "NOT_RECORDED", "diagnostic_cost_measured": False}
+    if not any(values):
+        return result
+    row = dict(zip(FORK_RETIREMENT_FIELDS, values, strict=True))
+    require(row["state"] == 2, "unpublished static fork retirement observation")
+    require(row["magic"] == FORK_RETIREMENT_MAGIC and row["version"] == 1,
+            "unrecognized static fork retirement observation header")
+    require(row["origin"] in FORK_RETIREMENT_ORIGINS,
+            "unknown static fork retirement origin")
+    require(row["cpu"] == 3 or (row["cpu"] == 2 and row["origin"] == 10),
+            "unexpected static fork retirement observer CPU")
+    require(row["expected_epoch"] != 0 and row["generation"] == row["expected_epoch"],
+            "inconsistent static fork retirement identity")
+    require(row["dispatch_present"] in (0, 1) and row["context_present"] in (0, 1),
+            "unknown static fork retirement validity")
+    absent = (1 << 64) - 1
+    optional = lambda value: None if value == absent else value
+    result.update(recorded=True, raw_fields=row, published_sample_complete=True,
+                  origin=FORK_RETIREMENT_ORIGINS[row["origin"]],
+                  identity={name: row[name] for name in ("cpu", "actor", "generation")},
+                  expected_epoch=row["expected_epoch"], observed_epoch=row["observed_epoch"],
+                  at_ns=row["at_ns"], raw_d01_error=optional(row["raw_error"]),
+                  dispatch_recorded=bool(row["dispatch_present"]),
+                  context_recorded=bool(row["context_present"]))
+    if row["dispatch_present"]:
+        actual, finished = optional(row["actual_ns"]), optional(row["finished_ns"])
+        result["dispatch"] = {
+            "sequence": row["sequence"], "window": row["window"],
+            "reserved_ns": row["reserved_ns"], "observed_dispatch_actual_ns": actual,
+            "observed_dispatch_started_ns": row["started_ns"],
+            "observed_dispatch_finished_ns": finished,
+            "observed_elapsed_wall_ns": None if finished is None else finished - row["started_ns"],
+            "excess_cpu_ns": None if actual is None else max(0, actual - row["reserved_ns"]),
+        }
+    if row["context_present"]:
+        result["context"] = {name: row[name] for name in ("pc", "esr", "x8", "x19", "context_kind")}
+        result["context"]["source"] = "OUTER_WORKER_OWNED_TASK"
+    return result
 
 
 def decode_child_failure_diagnostic(raw):
@@ -379,6 +444,9 @@ class NativeWorkload:
             self.svcs = FORK_VM_SVCS
             self.base_syscalls, self.base_request, self.minimum_faults = 3, 2, 3
             self.extra_reports["parallel"] = ("V0303_NATIVE_PARALLEL_REPORT", 96)
+            self.extra_reports["fork-retirement-observation"] = (
+                "V0303_NATIVE_FORK_RETIREMENT_OBSERVATION", 192)
+            self.optional_observation_reports = self.optional_observation_reports | {"fork-retirement-observation"}
             # Failure-only, after QMP stop and under the runner's existing
             # shared diagnostic allowance. These stopped CPU registers are
             # observations; they cannot satisfy any workload/retirement oracle.
@@ -819,6 +887,15 @@ class NativeWorkload:
             except ValueError as error:
                 child_failure = {"authoritative": False, "decode_error": str(error)}
             result["child_failure"] = child_failure
+        if "fork-retirement-observation" in self.extra_reports:
+            try:
+                fork_retirement = decode_fork_retirement_observation(
+                    captures.get("fork-retirement-observation", b""))
+            except ValueError as error:
+                fork_retirement = {"authoritative": False, "formal_verdict": False,
+                                   "recorded": None, "current_custody": "UNKNOWN",
+                                   "completion": "UNKNOWN", "decode_error": str(error)}
+            result["fork_retirement_first_trigger"] = fork_retirement
         if self.case == "runtime-parallel":
             # A nonzero protected exit precedes verify_extra(). Retain the
             # counters already captured by QMP even on that rejection path.

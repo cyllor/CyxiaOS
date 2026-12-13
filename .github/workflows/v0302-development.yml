@@ -66,6 +66,7 @@ jobs:
             tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
             tests.host.test_native_thread_signal_fixture \
             tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \
+            tests.host.test_native_fork_observation \
             tests.host.test_native_fork_drain tests.host.test_stopped_worker_registers \
             tests.host.test_native_dynamic_file_owner \
             test_pair_probe_payload test_cosmic_patch_serialization test_cosmic_interaction_deadline \
@@ -200,8 +201,7 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --no-self-update \
             --target aarch64-unknown-none-softfloat --target aarch64-unknown-none --target x86_64-unknown-none
           if ! command -v clang >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends clang
+            bash tools/native_owner_qemu_deps.sh compiler
           fi
           cargo fetch --locked
           cargo fetch --locked --manifest-path user/local-echo/Cargo.toml
@@ -344,9 +344,7 @@ jobs:
           printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/v0302-registers/run.txt
           test "$(sed -n '1p' artifacts/v0302-native/source.txt)" = "$GITHUB_SHA"
           (cd artifacts/v0302-native; sha256sum -c register-build.sha256)
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config \
-            libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          bash tools/native_owner_qemu_deps.sh build-network
           qsrc="$RUNNER_TEMP/qemu-source"
           git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
           test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
@@ -740,8 +738,7 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --no-self-update \
             --target aarch64-unknown-none-softfloat --target aarch64-unknown-none
           if ! command -v clang >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends clang
+            bash tools/native_owner_qemu_deps.sh compiler
           fi
           cargo fetch --locked
       - name: Build the netconfig guest and check the opt-in kernel
@@ -783,9 +780,8 @@ jobs:
       - name: Build exact QEMU 10.2.2 when the cache is unavailable
         if: steps.feature.outputs.present == 'true' && steps.qemu-restore.outcome != 'success'
         run: |
-          set -o pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang make pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev ninja-build python3-venv
+          set -euo pipefail
+          bash tools/native_owner_qemu_deps.sh build-network
           git clone --depth=1 --branch v10.2.2 --single-branch https://github.com/qemu/qemu.git "$RUNNER_TEMP/qemu-source"
           test "$(git -C "$RUNNER_TEMP/qemu-source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
           mkdir "$RUNNER_TEMP/qemu-build"

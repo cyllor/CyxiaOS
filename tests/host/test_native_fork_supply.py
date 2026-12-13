@@ -22,9 +22,12 @@ TEMPLATE = Path(__file__).with_name("native_fork_supply_harness.rs.in")
 def source():
     business = BUSINESS.read_text()
     parallel = (BUSINESS.with_suffix("") / "task_services/parallel.rs").read_text()
+    observation = (BUSINESS.with_suffix("") / "task_services/parallel/fork_observation.rs").read_text()
     code = recovery_source().replace("// FORK_SUPPLY_PARALLEL",
-        block(parallel, "pub(in super::super) fn clear_parent_root("))
-    extra = TEMPLATE.read_text().replace("// ACTUAL_RETIREMENT", block(business, "fn retire("))
+        block(parallel, "pub(in super::super) fn clear_parent_root(")
+        + "\npub(in super::super) mod fork_observation {\n" + observation + "\n}")
+    extra = TEMPLATE.read_text().replace("// ACTUAL_RETIREMENT",
+        block(business, "fn observe_fork_retirement(") + "\n" + block(business, "fn retire("))
     before, closing = code.rsplit("\n}", 1)
     return before + "\n" + extra + "\n}" + closing
 

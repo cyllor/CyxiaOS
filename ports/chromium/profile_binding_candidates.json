@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "2e73fe76cf7876c7797388ec359e8b08bb3ce004c65f56f1e68de6ee9355ef7b",
+          "sha256": "c18cecde07ed59ce16bda87fe2fe9725786862aace4d1bc8d3590749f6edd6d7",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "2e73fe76cf7876c7797388ec359e8b08bb3ce004c65f56f1e68de6ee9355ef7b",
+          "sha256": "c18cecde07ed59ce16bda87fe2fe9725786862aace4d1bc8d3590749f6edd6d7",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "2e73fe76cf7876c7797388ec359e8b08bb3ce004c65f56f1e68de6ee9355ef7b",
+          "sha256": "c18cecde07ed59ce16bda87fe2fe9725786862aace4d1bc8d3590749f6edd6d7",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "267ef4ff692329e663ed405148f662e039c6a99c2f253159d40bf6c4010506b3",
+          "sha256": "160e3a549a1af0551aad93e63fb88e8e730861addd5db9bd5207cdc92b2d3d49",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "267ef4ff692329e663ed405148f662e039c6a99c2f253159d40bf6c4010506b3",
+          "sha256": "160e3a549a1af0551aad93e63fb88e8e730861addd5db9bd5207cdc92b2d3d49",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "267ef4ff692329e663ed405148f662e039c6a99c2f253159d40bf6c4010506b3",
+          "sha256": "160e3a549a1af0551aad93e63fb88e8e730861addd5db9bd5207cdc92b2d3d49",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "2e73fe76cf7876c7797388ec359e8b08bb3ce004c65f56f1e68de6ee9355ef7b",
+          "sha256": "c18cecde07ed59ce16bda87fe2fe9725786862aace4d1bc8d3590749f6edd6d7",
           "locator": "v8.small_va"
         },
         {
@@ -399,7 +399,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "267ef4ff692329e663ed405148f662e039c6a99c2f253159d40bf6c4010506b3",
+          "sha256": "160e3a549a1af0551aad93e63fb88e8e730861addd5db9bd5207cdc92b2d3d49",
           "locator": "current_backend"
         },
         {
@@ -467,7 +467,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "267ef4ff692329e663ed405148f662e039c6a99c2f253159d40bf6c4010506b3",
+          "sha256": "160e3a549a1af0551aad93e63fb88e8e730861addd5db9bd5207cdc92b2d3d49",
           "locator": "current_backend"
         },
         {
@@ -598,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "2e73fe76cf7876c7797388ec359e8b08bb3ce004c65f56f1e68de6ee9355ef7b",
+          "sha256": "c18cecde07ed59ce16bda87fe2fe9725786862aace4d1bc8d3590749f6edd6d7",
           "locator": "dependencies"
         },
         {
@@ -625,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "267ef4ff692329e663ed405148f662e039c6a99c2f253159d40bf6c4010506b3",
+          "sha256": "160e3a549a1af0551aad93e63fb88e8e730861addd5db9bd5207cdc92b2d3d49",
           "locator": "reference_backend"
         },
         {
@@ -657,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "267ef4ff692329e663ed405148f662e039c6a99c2f253159d40bf6c4010506b3",
+          "sha256": "160e3a549a1af0551aad93e63fb88e8e730861addd5db9bd5207cdc92b2d3d49",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "2e73fe76cf7876c7797388ec359e8b08bb3ce004c65f56f1e68de6ee9355ef7b",
+          "sha256": "c18cecde07ed59ce16bda87fe2fe9725786862aace4d1bc8d3590749f6edd6d7",
           "locator": "v8.small_va"
         }
       ]
@@ -740,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "2e73fe76cf7876c7797388ec359e8b08bb3ce004c65f56f1e68de6ee9355ef7b",
+          "sha256": "c18cecde07ed59ce16bda87fe2fe9725786862aace4d1bc8d3590749f6edd6d7",
           "locator": "v8"
         },
         {
@@ -890,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "2e73fe76cf7876c7797388ec359e8b08bb3ce004c65f56f1e68de6ee9355ef7b",
+          "sha256": "c18cecde07ed59ce16bda87fe2fe9725786862aace4d1bc8d3590749f6edd6d7",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "267ef4ff692329e663ed405148f662e039c6a99c2f253159d40bf6c4010506b3",
+          "sha256": "160e3a549a1af0551aad93e63fb88e8e730861addd5db9bd5207cdc92b2d3d49",
           "locator": "reference_backend.notes"
         },
         {
@@ -3890,6 +3890,71 @@
         }
       },
       "added_source_paths": []
+    },
+    {
+      "date": "2026-12-14",
+      "worktree_base_commit": "34b53a8c45cbf1342cdce33e2f531a7aad7eafd4",
+      "reason": "2026-12-14 R1 FILE verification replay follow-up: bind the 34b53a8c implementation that preflights every matching saved ACK before advancing any verification slot, so a later replay conflict cannot partially advance an earlier reused slot. Existing FILE authority, custody, signed capacities, metadata limits, candidate values, runtime claims and formal gates remain unchanged. This source record does not transfer historical runtime PASS results to the new bytes.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_lease.rs": {
+          "previous_sha256": "0881ee9c5f57ec24081e7a6e13de6141fa5f1eb8c2268a4db55e5dc81a1f83be",
+          "sha256": "365c5ab119e96be1112ab06990a14f706e4f48c04192aab63b9d5a3dc775a0c9"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "267ef4ff692329e663ed405148f662e039c6a99c2f253159d40bf6c4010506b3",
+          "sha256": "1cee414c2e2b8bfe12550af70e1b010691add6e1f262cd5cb3f8cf176e0af035"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "2e73fe76cf7876c7797388ec359e8b08bb3ce004c65f56f1e68de6ee9355ef7b",
+          "sha256": "0616f2ae11bb33a2a2729f02c275dede70766cb013c437bab5325783e9cc5ef0"
+        }
+      },
+      "added_source_paths": [],
+      "reconciliation": {
+        "date": "2026-12-14",
+        "remote_commit": "44eeacd65b82121fba72c784d5990476ff804094",
+        "source_configuration_sha256": {
+          "ports/chromium/sandbox_profiles.json": "5a9863d0e94b5c40a7ab0cfc7518ebafd2d812dade5689c2c4148ffb90dc1529",
+          "ports/chromium/upstream.lock.json": "9742d951fb02bf89aeb155acf2e12c334c029bc95901dc7a73c86f55277e55f8"
+        },
+        "note": "Concurrent remote refresh changes only the same execution_lease.rs digest and its explanation plus the lock reference. Keep the original changed_sources above as the exact local snapshot exercised by the earlier 86 host tests; their PASS is not reassigned to this reconciled configuration. Subsequent rebinding starts from the remote bytes identified here."
+      }
+    },
+    {
+      "date": "2026-12-14",
+      "worktree_base_commit": "44eeacd65b82121fba72c784d5990476ff804094",
+      "reason": "2026-12-14 R1 static fork retirement observation: bind the cfg-limited worker terminal hooks, exact parallel metadata accounting and the new immutable first-captured trigger producer. The 192-byte preallocated observation performs only bounded scalar atomics, is not an execution or completion authority, and cannot replace the original workload/retirement oracles. Observed dispatch charges exclude diagnostic overhead, which remains unmeasured. Candidate values, signed capacities, budgets, thresholds and formal gates are unchanged; earlier target results retain their original source identities.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "e93b058a14e03007a1b073ad1ee4c8a7aeb9d5ca566542e4bd4b23b9d0be9088",
+          "sha256": "52aab918dd1b4470230b1dd992289069599ac9c9b8d95da78263b9c4686af5be"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+          "previous_sha256": "3ad6decb08741d12076fcf41bd3a3b797ae2069a19f05f77b8450dae1a9e0c69",
+          "sha256": "8aa9698778cb365a2733933c9868682fb7bccb738c122faf85d4cfdb7e7702b2"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_observation.rs": {
+          "previous_sha256": null,
+          "sha256": "604b00de3fe2205f688b63a120f723eefd764b0161f363bf0a38c2ab27de5695"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "5a9863d0e94b5c40a7ab0cfc7518ebafd2d812dade5689c2c4148ffb90dc1529",
+          "sha256": "160e3a549a1af0551aad93e63fb88e8e730861addd5db9bd5207cdc92b2d3d49"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "9742d951fb02bf89aeb155acf2e12c334c029bc95901dc7a73c86f55277e55f8",
+          "sha256": "c18cecde07ed59ce16bda87fe2fe9725786862aace4d1bc8d3590749f6edd6d7"
+        },
+        "tools/chromium_va_layout.py": {
+          "previous_sha256": "491c260d330fd8452a7d5ea33a3cbbc6b079d9d27aaebcd8c4ed39e3a654f425",
+          "sha256": "3f3fdfdfde3a3e1c6ad610e389a2ca9a3e0bac16e3017b2ec6dcf0246b264785"
+        }
+      },
+      "added_source_paths": [
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_observation.rs"
+      ],
+      "prior_local_rebinding_retained": 66,
+      "remote_configuration_reconciliation": "Entry 66 preserves the earlier local test snapshot and records the concurrent 44eeacd configuration separately; this entry starts from those remote profile/lock bytes."
     }
   ]
 }

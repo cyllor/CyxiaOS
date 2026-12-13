@@ -67,6 +67,7 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_observation.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/child_failure.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs",

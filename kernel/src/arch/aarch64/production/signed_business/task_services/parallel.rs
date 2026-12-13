@@ -18,6 +18,9 @@ pub(in super::super) use arena::{
 #[path = "parallel/fork_retirement.rs"]
 mod fork_retirement;
 #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+#[path = "parallel/fork_observation.rs"]
+pub(in super::super) mod fork_observation;
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
 pub(in super::super) use fork_retirement::{
     complete_retirement, recover_retirement, recovery_pending, request_retirement,
     retirement_requested, retirement_settled, retirement_settlement_failed,
@@ -45,7 +48,8 @@ const ARENA_METADATA_BYTES: usize = arena::METADATA_BYTES;
 const ARENA_METADATA_BYTES: usize = 0;
 
 #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
-const FORK_RETIREMENT_BYTES: usize = fork_retirement::METADATA_BYTES;
+const FORK_RETIREMENT_BYTES: usize = fork_retirement::METADATA_BYTES
+    + fork_observation::METADATA_BYTES;
 #[cfg(not(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
 const FORK_RETIREMENT_BYTES: usize = 0;
 
