@@ -27,15 +27,14 @@ impl Process<'_> {
                     4,
                 ))
             } else if cookie < 2 + cyxia_ai_fs::NODES {
-                // Paths below are owned values; emit the record in this branch.
-                if let Some(entry) = fs.directory_entry(path, cookie - 2)
+                if let Some(entry) = fs.directory_record(path, cookie - 2)
                     && !assets.iter().any(|(name, _)| *name == entry.path.as_str())
                     && !emit(
                         out,
                         &mut written,
                         cookie + 1,
                         entry.path.name(),
-                        fs.identity(entry.path)?,
+                        entry.identity?,
                         match entry.kind {
                             Kind::Directory => 4,
                             Kind::File => 8,

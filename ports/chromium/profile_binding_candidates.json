@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "8db1e10eebd1ece0d4171e7900fa59996257bfc13f6ad5b64a9b941943fadf81",
+          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "8db1e10eebd1ece0d4171e7900fa59996257bfc13f6ad5b64a9b941943fadf81",
+          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "8db1e10eebd1ece0d4171e7900fa59996257bfc13f6ad5b64a9b941943fadf81",
+          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "38e09051176ec4438a54cbedd579d4c8b5156ecf52034f206232ee80e395df1f",
+          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "38e09051176ec4438a54cbedd579d4c8b5156ecf52034f206232ee80e395df1f",
+          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "38e09051176ec4438a54cbedd579d4c8b5156ecf52034f206232ee80e395df1f",
+          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "8db1e10eebd1ece0d4171e7900fa59996257bfc13f6ad5b64a9b941943fadf81",
+          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
           "locator": "v8.small_va"
         },
         {
@@ -399,7 +399,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "38e09051176ec4438a54cbedd579d4c8b5156ecf52034f206232ee80e395df1f",
+          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
           "locator": "current_backend"
         },
         {
@@ -467,7 +467,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "38e09051176ec4438a54cbedd579d4c8b5156ecf52034f206232ee80e395df1f",
+          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
           "locator": "current_backend"
         },
         {
@@ -598,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "8db1e10eebd1ece0d4171e7900fa59996257bfc13f6ad5b64a9b941943fadf81",
+          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
           "locator": "dependencies"
         },
         {
@@ -625,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "38e09051176ec4438a54cbedd579d4c8b5156ecf52034f206232ee80e395df1f",
+          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
           "locator": "reference_backend"
         },
         {
@@ -657,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "38e09051176ec4438a54cbedd579d4c8b5156ecf52034f206232ee80e395df1f",
+          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "8db1e10eebd1ece0d4171e7900fa59996257bfc13f6ad5b64a9b941943fadf81",
+          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
           "locator": "v8.small_va"
         }
       ]
@@ -740,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "8db1e10eebd1ece0d4171e7900fa59996257bfc13f6ad5b64a9b941943fadf81",
+          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
           "locator": "v8"
         },
         {
@@ -890,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "8db1e10eebd1ece0d4171e7900fa59996257bfc13f6ad5b64a9b941943fadf81",
+          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "38e09051176ec4438a54cbedd579d4c8b5156ecf52034f206232ee80e395df1f",
+          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
           "locator": "reference_backend.notes"
         },
         {
@@ -3202,6 +3202,86 @@
         "ports/chromium/upstream.lock.json": {
           "previous_sha256": "5dfae0a0ec3769ae1842fe586859116f110bc908bc43ec19ff8e79c840d81ea9",
           "sha256": "8db1e10eebd1ece0d4171e7900fa59996257bfc13f6ad5b64a9b941943fadf81"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-13",
+      "worktree_base_commit": "3ec0b468734c52a8f3b93be48130c4d9c2f649af",
+      "reason": "Refresh RAMFS directory and inotify owner source bindings after removing repeated scans. Profile dimensions, capacity limits and runtime gates remain unchanged.",
+      "changed_sources": {
+        "crates/ai-fs/src/lib.rs": {
+          "previous_sha256": "7e8e53f148ccbf8228c5988c09b11f2ad38268ffc95971dae04b9c51991121e5",
+          "sha256": "f470ec5a0a18cc614472162b1becc03e84b78d184a393024916d8831e2d93d8e"
+        },
+        "crates/posix/src/inotify.rs": {
+          "previous_sha256": "ff040ca62d5e91ea0ff079120610fada70aed0ee95b77f3e46ba6cd0583f1ba4",
+          "sha256": "6f1a2523d562256749a916b42f1067eeb7357406a70e45826afe9a7a443225a8"
+        },
+        "crates/posix/src/open_description.rs": {
+          "previous_sha256": "98ea194c1ecd35388faea50f519b5c395b4ceb8b501c45d4db107f31e98b1641",
+          "sha256": "1ae606ab9e3c21e338bc64604fcd1686d10f02a5d288a88accbb666600e2ba8e"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "9fe132b7125678163ae3812504a637e5cf7e2d713ad0a18dabe5ae2cd04cacd6",
+          "sha256": "05639bd486067d40cee918f1ab6033a72c53579ba97de629e84fd6244a8ee883"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "518a8a74b8cc28db24803308281d50aa2699022c6247cfdfd735d084366050c1",
+          "sha256": "0102743db5474d4b5c3d9944576e1fa5051aa300f0910ac9b945f0c64dd7daf4"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-13",
+      "worktree_base_commit": "b47c917dcc8f8830f10bd877dec7657926238224",
+      "reason": "Reuse each legacy parallel child preparation and stop guard for its context transfer. CPU grants, acceptance checks and profile limits remain unchanged.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+          "previous_sha256": "1d649111751b0a1920de318257fe3019e8cbb9d87261a39956c7c8f3175b42dd",
+          "sha256": "2d4c3d6ef2dd6d660d620b1f16af4e47cce24eab9f11392b771eadff961affef"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "05639bd486067d40cee918f1ab6033a72c53579ba97de629e84fd6244a8ee883",
+          "sha256": "a26acf3cf486a1f975b7d0c1ec23bc9d3d78d6459531397968b155c9e4c56106"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "0102743db5474d4b5c3d9944576e1fa5051aa300f0910ac9b945f0c64dd7daf4",
+          "sha256": "23e6002d026d826fda95c850cd8efd3dd96e9065e77d280970f2df723c893cb5"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-13",
+      "worktree_base_commit": "6d6c2a170ec05cb14a3f646aedd8214549989708",
+      "reason": "Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements.",
+      "changed_sources": {
+        "crates/ai-fs/src/lib.rs": {
+          "previous_sha256": "7e8e53f148ccbf8228c5988c09b11f2ad38268ffc95971dae04b9c51991121e5",
+          "sha256": "f470ec5a0a18cc614472162b1becc03e84b78d184a393024916d8831e2d93d8e"
+        },
+        "crates/posix/src/inotify.rs": {
+          "previous_sha256": "ff040ca62d5e91ea0ff079120610fada70aed0ee95b77f3e46ba6cd0583f1ba4",
+          "sha256": "6f1a2523d562256749a916b42f1067eeb7357406a70e45826afe9a7a443225a8"
+        },
+        "crates/posix/src/open_description.rs": {
+          "previous_sha256": "710e1428febb93e59ce8a4b2a4f5e8b4cffe5946ff193f46b1cc477bf2d406e4",
+          "sha256": "56804382853f8c583baae0bd1c4e3abe31d6a0d371af22665860b1a0e0bcad8f"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+          "previous_sha256": "1d649111751b0a1920de318257fe3019e8cbb9d87261a39956c7c8f3175b42dd",
+          "sha256": "2d4c3d6ef2dd6d660d620b1f16af4e47cce24eab9f11392b771eadff961affef"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "38e09051176ec4438a54cbedd579d4c8b5156ecf52034f206232ee80e395df1f",
+          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "8db1e10eebd1ece0d4171e7900fa59996257bfc13f6ad5b64a9b941943fadf81",
+          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9"
         }
       },
       "added_source_paths": []

@@ -141,6 +141,10 @@ struct Node {
     last: u64,
 }
 impl Node {
+    fn identity(&self) -> Result<u64, Error> {
+        self.serial.checked_add(1).ok_or(Error::Exhausted)
+    }
+
     const EMPTY: Self = Self {
         path: Path::ROOT,
         parent: 1,
@@ -188,6 +192,15 @@ pub struct Entry {
     pub uid: u32,
     pub gid: u32,
 }
+
+/// A linked child at one directory cookie. The caller can skip a name
+/// shadowed by a boot asset before requiring a representable inode number.
+pub struct DirectoryRecord<'a> {
+    pub path: &'a Path,
+    pub kind: Kind,
+    pub identity: Result<u64, Error>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Status {
     pub nodes: usize,
@@ -295,10 +308,12 @@ impl FileSystem {
                 gid: self.root_gid,
             });
         }
-        let i = self.find(p)?;
+        Ok(self.node_entry(self.find(p)?))
+    }
+    fn node_entry(&self, i: usize) -> Entry {
         let n = &self.nodes[i];
-        Ok(Entry {
-            path: p,
+        Entry {
+            path: n.path,
             kind: n.kind,
             len: n.len,
             reads: n.reads,
@@ -306,23 +321,14 @@ impl FileSystem {
             mode: n.mode,
             uid: n.uid,
             gid: n.gid,
-        })
+        }
     }
     pub fn entries(&self) -> impl Iterator<Item = Entry> + '_ {
         self.nodes
             .iter()
             .enumerate()
             .filter(|(_, n)| n.used && n.linked)
-            .map(|(i, n)| Entry {
-                path: n.path,
-                kind: n.kind,
-                len: n.len,
-                reads: n.reads,
-                cached: self.cache.iter().any(|c| c.id == Some(i)),
-                mode: n.mode,
-                uid: n.uid,
-                gid: n.gid,
-            })
+            .map(|(i, _)| self.node_entry(i))
     }
     pub fn status(&self) -> Status {
         Status {
@@ -816,13 +822,23 @@ impl FileSystem {
             serial: self.nodes[i].serial,
         }))
     }
+    fn directory_node(&self, directory: Path, index: usize) -> Option<&Node> {
+        let node = self.nodes.get(index)?;
+        (node.used && node.linked && node.path.parent() == directory).then_some(node)
+    }
     /// Stable slot cookies for directory iteration, including deleted holes.
     pub fn directory_entry(&self, directory: Path, index: usize) -> Option<Entry> {
-        let node = self.nodes.get(index)?;
-        if !node.used || !node.linked || node.path.parent() != directory {
-            return None;
-        }
-        self.stat(node.path).ok()
+        self.directory_node(directory, index)?;
+        Some(self.node_entry(index))
+    }
+    /// Read just the dirent fields from this slot without a second name lookup.
+    pub fn directory_record(&self, directory: Path, index: usize) -> Option<DirectoryRecord<'_>> {
+        let node = self.directory_node(directory, index)?;
+        Some(DirectoryRecord {
+            path: &node.path,
+            kind: node.kind,
+            identity: node.identity(),
+        })
     }
     fn inode_index(&self, h: Inode) -> Result<usize, Error> {
         let n = self.nodes.get(h.index).ok_or(Error::Stale)?;
@@ -853,10 +869,7 @@ impl FileSystem {
         if path == Path::ROOT {
             return Ok(1);
         }
-        self.nodes[self.find(path)?]
-            .serial
-            .checked_add(1)
-            .ok_or(Error::Exhausted)
+        self.nodes[self.find(path)?].identity()
     }
     pub fn read_at(&mut self, h: Inode, offset: usize, out: &mut [u8]) -> Result<usize, Error> {
         let i = self.inode_index(h)?;

@@ -175,12 +175,8 @@ pub(in super::super) fn drive(
             deadline_ns,
         );
     }
-    let Some(mut context) =
-        access(|group| core::mem::replace(&mut group.child_context, user::Context::empty()))
-    else {
-        return Turn::pending();
-    };
-    let turn = drive_context(
+    let mut context = user::Context::empty();
+    drive_context(
         index,
         slot,
         key.generation,
@@ -189,12 +185,7 @@ pub(in super::super) fn drive(
         exec,
         deadline,
         deadline_ns,
-    );
-    finish(|group| {
-        group.child_context = core::mem::replace(&mut context, user::Context::empty());
-        group.runtime_select(0, 0);
-    });
-    turn
+    )
 }
 
 #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -208,10 +199,17 @@ fn drive_context(
     deadline: u64,
     deadline_ns: u64,
 ) -> Turn {
+    // Keep the child's loan until its Context is back in Group. The caller
+    // provides an empty local slot for the child and the real slot for CPU2.
+    fn restore_child(group: &mut Group, context: &mut user::Context) {
+        core::mem::swap(&mut group.child_context, context);
+        group.runtime_select(0, 0);
+    }
+
     let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let prepared = {
         let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        access(|group| {
+        let prepare = |group: &mut Group, context: &mut user::Context| {
             group.runtime_select(index, core::ptr::from_ref(context) as usize);
             if CUSTODY.closed() {
                 return Preparation::Complete(Turn::pending());
@@ -307,6 +305,18 @@ fn drive_context(
                 registration,
                 tracked,
             }
+        };
+        access(|group| {
+            // A missed borrow must leave the slot intact. A continuation that
+            // stays in EL1 needs no second wait within this paid dispatch.
+            if index != 0 {
+                core::mem::swap(&mut group.child_context, context);
+            }
+            let result = prepare(group, context);
+            if index != 0 && matches!(result, Preparation::Complete(_)) {
+                restore_child(group, context);
+            }
+            result
         })
     };
     let Some(prepared) = prepared else {
@@ -354,19 +364,21 @@ fn drive_context(
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             REPORT[5].fetch_or(1u64 << slot, Ordering::Release);
         }
-        if CUSTODY.closed() {
-            return Turn {
-                entered: true,
-                ..Turn::pending()
-            };
-        }
+        let closed = CUSTODY.closed();
+        let stopped_turn = Turn { entered: true, ..Turn::pending() };
         if index != 0 {
-            return group.runtime_complete_child(
-                context,
-                stopped.event,
-                stopped.root_asid,
-                deadline_ns,
-            );
+            let turn = if closed {
+                stopped_turn
+            } else {
+                group.runtime_complete_child(context, stopped.event, stopped.root_asid, deadline_ns)
+            };
+            // Publish under the same guard as stop capture, even if the
+            // parent closed while EL0 was running. No second finish() poll.
+            restore_child(group, context);
+            return turn;
+        }
+        if closed {
+            return stopped_turn;
         }
         group.authenticate_linux_stop(stopped.root_asid);
         let code = context.regs[0] as i32;
