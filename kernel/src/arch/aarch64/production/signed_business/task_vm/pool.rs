@@ -209,8 +209,13 @@ impl ReceiptView<'_> {
                 _ => None,
             })
     }
+    // Capacity is shared by all spaces. Staging a backing before first
+    // entry instead requires this exact space to have no accepted work.
     pub(super) fn allocated(&self) -> usize {
         self.rows.iter().flatten().count()
+    }
+    pub(super) fn has_local_receipts(&self) -> bool {
+        self.rows.iter().flatten().any(|(key, _)| *key == self.key)
     }
     pub(super) fn prepare(&mut self, id: u64, operation: Operation) -> Result<(), Errno> {
         if let Some((_, state)) = self
@@ -398,8 +403,11 @@ impl RootDataCharge {
 
 impl VmPool {
     pub(super) const fn implementation_profile() -> DeploymentProfile {
-        if cfg!(feature = "v0303-browser-runtime-trial") {
-            DeploymentProfile::browser_process_trial_v4(cfg!(feature = "v0303-group-arena-trial"))
+        if cfg!(all(
+            feature = "v0303-browser-runtime-trial",
+            feature = "v0303-group-arena-trial"
+        )) {
+            DeploymentProfile::browser_process_trial_v4(true)
         } else {
             CAPACITY_PROFILE
         }
@@ -834,6 +842,44 @@ impl VmPool {
         }
         Ok(usage)
     }
+    /// Diagnostic sample while the single signed root is stopped at EL1.
+    /// Count present private sparse mappings, excluding reservations and
+    /// shared aliases. Only writable, non-executable pages in the fixture's
+    /// V8 probe interval contribute to the second counter.
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    pub(in super::super) fn browser_resident_sample(&self) -> Option<(u64, u64)> {
+        let base = self.header(self.root).ok()?.state.base;
+        let mut present = 0;
+        let mut probe = 0;
+        const START: u64 = 128 << 30;
+        for (region, page, state) in self.pages.iter() {
+            let Some(mapping) = state.mapping.filter(|m| m.present && !m.shared) else {
+                continue;
+            };
+            if region / REGION_SLOTS != self.root.slot() {
+                continue;
+            }
+            let row = self.regions.rows.get(region % REGION_SLOTS)?;
+            if row.owner != Some(self.root) {
+                return None;
+            }
+            let address = base.checked_add(
+                row.region?
+                    .start()
+                    .checked_add(page)?
+                    .checked_mul(PAGE as u64)?,
+            )?;
+            present += 1;
+            if mapping.write
+                && !mapping.execute
+                && (START..START + 2048 * PAGE as u64).contains(&address)
+            {
+                probe += 1;
+            }
+        }
+        Some((present, probe))
+    }
+
     pub(in super::super) fn usage(&self) -> Result<VmUsage, Errno> {
         let mut usage = self.stored_usage(None)?;
         usage.page_table_pages = u64::from(self.table_budget.group_pages());

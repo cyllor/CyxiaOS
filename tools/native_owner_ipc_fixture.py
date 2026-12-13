@@ -1,4 +1,4 @@
-"""PUBLIC three-process AF_UNIX and pipe-rights test for the native IPC trial.
+"""PUBLIC three-process AF_UNIX pipe and shared-page rights test for the native IPC trial.
 
 The group manifest, launcher, exact three-root retirement and pipe-use checks
 come from the arena fixture. No legacy fixture or acceptance gate is extended.
@@ -20,10 +20,12 @@ import v0303_linux_process_fixture as process_fixture
 DRIVER = Path(__file__).resolve()
 FIELDS = ("magic", "version", "pairs", "sendmsg", "recvmsg", "ppoll",
           "rights_queued", "rights_consumed", "sender_roles", "receiver_roles",
-          "renderer_pair_denials")
-EXPECTED = (0x4359584950433031, 1, 1, 2, 2, 2, 1, 1, 5, 5, 1)
-CALLS = (29, 29, 59, 199, 211, 57, 29, 57, 63, 73, 212, 260, 94,
-         29, 172, 173, 29, 260, 93, 29, 29, 173, 25, 199, 73, 212, 25, 211, 64, 93)
+          "renderer_pair_denials", "renderer_shared_imports", "shared_mapping_roles",
+          "shared_policy_denials", "shared_badfd_denials", "shared_mapping_admissions")
+EXPECTED = (0x4359584950433031, 2, 1, 2, 2, 2, 2, 2, 5, 5, 1, 1, 5, 2, 3, 2)
+CALLS = (29, 29, 222, 59, 199, 211, 57, 57, 29, 57, 63, 215, 73, 212, 260, 94,
+         29, 172, 173, 222, 212, 29, 260, 93,
+         29, 29, 173, 25, 199, 222, 73, 212, 25, 25, 222, 222, 222, 57, 222, 215, 211, 64, 93)
 
 
 STOP_FIELDS = ("magic", "version", "origin", "cpu", "actor_id", "epoch", "sequence",
@@ -57,7 +59,7 @@ class IpcWorkload(ArenaWorkload):
     def __init__(self):
         super().__init__()
         self.case = "runtime-ipc"
-        self.phases = 19
+        self.phases = 28
         self.feature = "v0303-native-ipc-trial"
         self.source = ROOT / "tools/fixtures/v0303-native-ipc.S"
         self.extra_sources = (*self.extra_sources, DRIVER)
@@ -83,7 +85,7 @@ class IpcWorkload(ArenaWorkload):
                 calls.append((words[index - 1] >> 5) & 0xFFFF)
         require(tuple(calls) == CALLS, "IPC compiled syscall graph changed")
         phases = [(word >> 5) & 0xFFFF for word in words if word & 0xFFE0001F == 0xD2800013]
-        require(phases == list(range(1, 20)), "IPC assertion phases changed")
+        require(phases == list(range(1, self.phases + 1)), "IPC assertion phases changed")
         return {
             "case": self.case,
             "compiled_success_svc_numbers": calls,
@@ -93,7 +95,11 @@ class IpcWorkload(ArenaWorkload):
             "independent_address_spaces": 3,
             "derivation": ["browser:exec:zygote", "zygote:fork:renderer"],
             "checks": ["AF_UNIX stream inherited through the launch whitelist",
-                       "SCM_RIGHTS sent before closing the sender pipe FD",
+                       "SCM_RIGHTS carries pipe and page in one message, both sender FDs closed",
+                       "zygote denied page mapping and ticket consumption",
+                       "renderer denied ambient, pipe-backed, executable and post-close page mappings",
+                       "renderer checks Browser data then writes through the mapping after FD close",
+                       "browser reads renderer data through its original mapping, both unmap",
                        "renderer socketpair denied", "POLLIN in both directions",
                        "renderer verified MSG_CMSG_CLOEXEC and used the received pipe FD",
                        "reply delivered to browser over the reverse stream"],
@@ -105,7 +111,7 @@ class IpcWorkload(ArenaWorkload):
         result = super().verify_extra(captures, protected)
         raw = captures["ipc"]
         require(len(raw) == len(FIELDS) * 8, "incomplete IPC report")
-        values = struct.unpack("<11Q", raw)
+        values = struct.unpack("<16Q", raw)
         require(values == EXPECTED, "native endpoint, rights or signed role evidence differs")
         result["ipc"] = {"status": "PASS", **dict(zip(FIELDS, values, strict=True))}
         return result

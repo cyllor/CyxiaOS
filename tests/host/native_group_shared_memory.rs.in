@@ -31,7 +31,7 @@ mod group_shared {
     // is simulated. There are no VM receipts or user regions at staging.
     struct Receipts(usize);
     impl Receipts {
-        fn allocated(&self) -> usize { self.0 }
+        fn has_local_receipts(&self) -> bool { self.0 != 0 }
     }
     struct Header {
         retiring: bool,
@@ -93,11 +93,14 @@ mod group_shared {
             assert_eq!(self.acquire(Protection::Read), Err(linux_vm::Error::Access));
         }
         fn unmap(&mut self, lease: MappingLease, frame: Frame) {
+            self.unmap_object(lease, frame, OBJECT);
+        }
+        fn unmap_object(&mut self, lease: MappingLease, frame: Frame, object: Identity) {
             with_business_ledger(|l| l.release_ref(frame.handle, Reference::Mapping, |pa| {
                 assert_eq!(pa, frame.address);
                 Ok(())
             })).unwrap();
-            assert_eq!(self.header.backings.release(lease), Ok(OBJECT));
+            assert_eq!(self.header.backings.release(lease), Ok(object));
         }
         fn retire(&mut self) -> Result<(), SvcError> {
             with_business_ledger(|l| self.header.backings.retire_object(l, OBJECT))
@@ -135,6 +138,48 @@ mod group_shared {
             assert_eq!(template.check_mapping(owner, BASE, BASE + LENGTH, true, false),
                 Err(SvcError::Unauthorized));
         }
+    }
+
+    #[test]
+    fn ipc_source_requires_live_unsealed_canonical_frame() {
+        let _memory = Memory::new();
+        let before = inventory();
+        let mut root = stage(Role::Browser);
+        let mut child = stage(Role::Renderer);
+        let mut browser = Vm::new(&mut root);
+        let mut renderer = Vm::new(&mut child);
+        let source = browser.header.owner_binding;
+        let object = Identity { id: OBJECT.id, generation: source.subject().generation };
+        browser.import_trial_shared(FD, object, 1, true).unwrap();
+        assert!(browser.export_ipc_page(FD, object, source.subject()).is_err());
+        let rw = Protection::ReadWrite;
+        let b = browser.acquire(rw).unwrap();
+        let page = browser.page(b, rw).unwrap();
+        let first = allocate(source);
+        with_business_ledger(|l| browser.header.backings.install_shared_frame(
+            l, page, first, source.frames())).unwrap();
+        let mapped = browser.alias(b, rw);
+        assert!(browser.export_ipc_page(FD, OBJECT, source.subject()).is_err());
+        assert!(browser.export_ipc_page(FD, object, renderer.subject()).is_err());
+        assert!(browser.export_ipc_page(FD+1, object, source.subject()).is_err());
+        let grant = browser.export_ipc_page(FD, object, source.subject()).unwrap();
+        renderer.import_ipc_page(FD, grant).unwrap();
+        assert!(renderer.export_ipc_page(FD, object, renderer.subject()).is_err());
+        let r = renderer.acquire(rw).unwrap();
+        let alias = renderer.alias(r, rw);
+        assert_eq!(alias.handle, mapped.handle);
+        set_word(alias.address, 0, 0x5819);
+        assert_eq!(word(mapped.address, 0), 0x5819);
+        assert_eq!(inventory().allocated, before.allocated + 1);
+        renderer.unmap_object(r, alias, object);
+        renderer.header.backings.close(renderer.subject(), FD).unwrap();
+        with_business_ledger(|l| renderer.header.backings.retire_object(l, object)).unwrap();
+        browser.unmap_object(b, mapped, object);
+        browser.header.backings.seal_write(object).unwrap();
+        assert!(browser.export_ipc_page(FD, object, source.subject()).is_err());
+        browser.header.backings.close(browser.subject(), FD).unwrap();
+        with_business_ledger(|l| browser.header.backings.retire_object(l, object)).unwrap();
+        assert_eq!(inventory().allocated, before.allocated);
     }
 
     #[test]

@@ -653,7 +653,7 @@ impl Vm<'_> {
             || self.header.execution.seen_mask() != 0
             || self.header.execution.running_mask() != 0
             || self.header.execution.frozen_request().is_some()
-            || self.receipts.allocated() != 0
+            || self.receipts.has_local_receipts()
             || self.regions.iter().any(Option::is_some)
             || self.header.mapping_authority == 0
         {
@@ -756,5 +756,104 @@ impl Vm<'_> {
             writable,
         )?;
         self.header.backings.import_shared(fd, binding)
+    }
+}
+
+/// Only the group constructor can move this short-lived source observation
+/// directly to a still-unpublished VM. It holds no mapping or Share by itself.
+/// import_existing_shared checks the canonical owner and generation again.
+#[cfg(feature = "v0303-native-ipc-trial")]
+pub(in super::super) struct IpcPage {
+    object: Identity,
+    owner: OwnerBinding,
+    frame: Handle,
+}
+
+#[cfg(feature = "v0303-native-ipc-trial")]
+impl Vm<'_> {
+    pub(in super::super) fn export_ipc_page(
+        &mut self,
+        fd: u32,
+        object: Identity,
+        issuer: Identity,
+    ) -> Result<IpcPage, SvcError> {
+        if self.subject() != issuer
+            || object.generation != issuer.generation
+            || self.header.retiring
+            || self.header.pending_unmap.is_some()
+            || self.header.pending_protect.is_some()
+            || self.header.execution.running_mask() != 0
+            || self.header.execution.frozen_request().is_some()
+        {
+            return Err(SvcError::Unauthorized);
+        }
+        let owner = self.header.owner_binding;
+        let authority = self.header.mapping_authority;
+        let backings = &mut self.header.backings;
+        let index = backings.index(object).map_err(native)?;
+        let source = backings.sources[index].as_ref().ok_or(SvcError::Stale)?;
+        let expected =
+            ObjectBinding::shared_memory(object, issuer, issuer, authority, PAGE as u64, true)
+                .map_err(native)?;
+        if source.retiring
+            || source.fd != Some(fd)
+            || source.binding != expected
+            || source.physical_owner != Some(owner.frames())
+        {
+            return Err(SvcError::Unauthorized);
+        }
+        let Content::Shared(frames) = &source.content else {
+            return Err(SvcError::Unauthorized);
+        };
+        let held = frames[0].ok_or(SvcError::Stale)?;
+        if !held.share_held
+            || !held.reclaim_on_release
+            || held.frame.handle.owner() != owner.frames()
+        {
+            return Err(SvcError::Stale);
+        }
+        // The immutable source record alone cannot establish that a formerly
+        // writable object is still unsealed and its authority still live.
+        let lease = backings
+            .acquire(
+                issuer,
+                fd,
+                0,
+                PAGE as u64,
+                Protection::ReadWrite,
+                true,
+                authority,
+            )
+            .map_err(native)?;
+        if backings.release(lease).map_err(native)? != object {
+            return Err(SvcError::Conflict);
+        }
+        Ok(IpcPage {
+            object,
+            owner,
+            frame: held.frame.handle,
+        })
+    }
+
+    pub(in super::super) fn import_ipc_page(
+        &mut self,
+        fd: u32,
+        grant: IpcPage,
+    ) -> Result<(), SvcError> {
+        if grant.owner.subject() == self.subject()
+            || grant.object.generation != self.subject().generation
+        {
+            return Err(SvcError::Unauthorized);
+        }
+        let binding = ObjectBinding::shared_memory(
+            grant.object,
+            grant.owner.subject(),
+            self.subject(),
+            self.header.mapping_authority,
+            PAGE as u64,
+            true,
+        )
+        .map_err(native)?;
+        self.import_existing_shared(fd, binding, grant.owner, &[grant.frame])
     }
 }

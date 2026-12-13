@@ -247,6 +247,81 @@ CASES = r'''
         }
 
         #[test]
+        fn runtime_va_compact_rows_grow_without_consuming_metadata_headroom() {
+            let mut v = browser_vm(0);
+            assert_eq!(SPARSE_PAGE_SLOTS, 2304);
+            assert!(PAGE_STATE_BYTES <= 245_760, "do not borrow the global metadata margin");
+            #[cfg(feature = "v0303-segmented-runtime-trial")]
+            assert!(PAGE_STATE_BYTES <= 88 * 2304, "keep joint group metadata in bounds");
+            assert_eq!(v.capacity.vm_limits().committed_pages, 2304 + MAX_PAGES as u64);
+            let base = 128 * G;
+            let page = PAGE as u64;
+            let original = v.usage().unwrap();
+            let mut limits = v.budget.limits();
+            limits.committed_pages = original.committed_pages + 2304;
+            v.budget = VmBudget::new(SPACE.actor, limits).unwrap();
+            let reservation = complete(v.linux_vm(SPACE, 123, 1, v8_call()));
+            let protect = linux_vm::Call::Mprotect {
+                address: base, length: 2305 * page, protection: Protection::ReadWrite,
+            };
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, protect)), 0);
+            for n in 0..2304 {
+                finish_anonymous_fault(&mut v, base + n * page, true);
+            }
+            assert_eq!(v.states.free_capacity(), 0);
+            assert_eq!(v.usage().unwrap().committed_pages, limits.committed_pages);
+            let over = current_fault(&v, base + 2304 * page, true);
+            assert!(!v.fault(SPACE, &over));
+            EFFECTS.with(|e| assert_eq!(e.borrow().commits.len(), 2304));
+            LEDGER.with(|l| assert!(l.borrow().capacity > l.borrow().next));
+            assert_eq!(v.states.insert(0, 2304, PageState::default()), Err(SvcError::Capacity));
+            let release = linux_vm::Call::Munmap { address: reservation, length: 256 * G };
+            // Every additional 8-page BBM batch has a separate paid turn.
+            // Count an offset change only after the previous batch drains.
+            let mut batches = 1;
+            let mut complete = false;
+            let bound = 2304 + 2304 / MAX_PAGES - 1 + v.tables.paths.len() + 2;
+            for _ in 0..bound {
+                let before = v.states.len();
+                let paths = v.tables.paths.len();
+                let previous = v.pending_unmap;
+                let result = v.linux_vm(SPACE, 123, 3, release).unwrap();
+                if result == linux::Outcome::Complete(0) {
+                    complete = true;
+                    break;
+                }
+                assert_eq!(result, linux::Outcome::Pending);
+                let pending = v.pending_unmap.unwrap();
+                assert_eq!(pending.receipt.id, 3);
+                if let Some(old) = previous {
+                    let rotated = u64::from(old.offsets != pending.offsets);
+                    assert_eq!(pending.fence, old.fence + rotated);
+                }
+                assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+                assert_eq!(v.active_pages(), 67_108_864);
+                if let Some(old) = previous.filter(|old| old.offsets != pending.offsets) {
+                    assert_eq!(v.states.len(), before);
+                    assert_eq!(paths, v.tables.paths.len());
+                    assert!(old.offsets.iter().flatten().all(|i| v.states.get(old.receipt.region, *i).is_none()));
+                    assert_eq!(pending.offsets.iter().flatten().count(), MAX_PAGES);
+                    assert!(pending.offsets.iter().flatten().all(|i| v.states.get(pending.receipt.region, *i).is_some()));
+                    batches += 1;
+                } else {
+                    let pruned = pending.data_retired && previous.is_some_and(|old| !old.data_retired);
+                    assert!(matches!((before - v.states.len(), paths - v.tables.paths.len(), pruned),
+                        (1, 0, false) | (0, 1, false) | (0, 0, true)));
+                }
+            }
+            assert!(complete);
+            assert_eq!(batches, 2304 / MAX_PAGES);
+            assert_eq!(v.usage().unwrap(), original);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 2304));
+            assert_eq!(v.states.free_capacity(), 2304);
+            println!("browser_trial_sparse_slots={SPARSE_PAGE_SLOTS} row_bytes={} total={PAGE_STATE_BYTES}",
+                core::mem::size_of::<Option<PageEntry<PageState>>>());
+        }
+
+        #[test]
         fn runtime_va_no_partial_stop_on_insufficient_batch_keys() {
             let mut v = browser_vm(2);
             v.observe_enter(2, 7).unwrap();
@@ -265,11 +340,15 @@ def process_source():
     # No production bodies or outcomes are substituted.
     actual = source()
     for old, new, count in (
+        # One spare simulated frame ensures the first denial comes from the
+        # VM budget/rows. Put the enlarged test byte store on the heap.
+        ("const SEAM_FRAMES: usize = 64;", "const SEAM_FRAMES: usize = SPARSE_PAGE_SLOTS + MAX_PAGES + 1;", 1),
+        ("RefCell<Box<[[u8; PAGE]; SEAM_FRAMES]>> = RefCell::new(Box::new([[0; PAGE]; SEAM_FRAMES]))",
+         "RefCell<Box<[[u8; PAGE]]>> = RefCell::new(vec![[0; PAGE]; SEAM_FRAMES].into_boxed_slice())", 1),
         ("use crate::security::memory::browser_layout::{BrowserLayout, Purpose};",
          "use crate::security::memory::browser_layout::{BrowserLayout, Purpose, ProcessLayout, ProcessClass, V8_RESERVATION_BYTES};", 1),
         ("base: 64 << 30,", "base: 32 << 30,", 2),
         ("placement::AnonymousRegion::new(geometry, 64 << 30)", "placement::AnonymousRegion::new(geometry, 32 << 30)", 1),
-        ("let profile = CAPACITY_PROFILE;", "let profile = DeploymentProfile::browser_process_trial_v4(false);", 1),
         ("                jit: jit::State::new(),", "                browser_class: ProcessClass::V8Host,\n                jit: jit::State::new(),", 1),
     ):
         if actual.count(old) != count:
@@ -280,13 +359,21 @@ def process_source():
 
 
 class BrowserRuntimeVmTests(unittest.TestCase):
+    def test_compact_segmented_resident_rows(self):
+        result = execute(process_source(), "segmented-runtime-vm", ("runtime_va_",),
+                         ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
+                          "v0303-browser-capacity-trial", "v0303-browser-runtime-trial",
+                          "v0303-segmented-runtime-trial"), (JIT, Path(__file__)))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("6 passed", result.stdout)
+
     def test_native_aperture_and_jit(self):
         result = execute(process_source(), "browser-runtime-vm", ("runtime_va_",),
                          ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
                           "v0303-browser-capacity-trial", "v0303-browser-runtime-trial"),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("5 passed", result.stdout)
+        self.assertIn("6 passed", result.stdout)
 
 
 if __name__ == "__main__":

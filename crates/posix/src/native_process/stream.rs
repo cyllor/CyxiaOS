@@ -4,7 +4,7 @@
 //! one pipe pool and all member tables, including checked copy-out.
 //!
 //! Each direction can carry one undecoded rights record, attached to an
-//! actual payload byte. Only pipe OFDs can be sent. Socket OFDs cross the
+//! actual payload byte. Pipes and the signed VM page may be sent. Sockets cross the
 //! signed launch whitelist, never SCM_RIGHTS (no cyclic reference graph).
 use super::{Descriptors, Pipes};
 use crate::ancillary::{Received, Ticket};
@@ -12,8 +12,18 @@ use crate::pipe::{CAPACITY, PIPES};
 use crate::resource_limits::{Limit, NOFILE};
 use crate::{Errno, O_CLOEXEC, O_NONBLOCK, Released};
 
+/// Protected weak identity. Only the FD table and tickets hold OFD refs.
+/// The canonical group VM owns the backing, independently of OFD lifetimes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct GroupPage {
+    issuer: u32,
+    pub(super) epoch: u64,
+    ofd: u64,
+}
+
 #[derive(Clone, Copy)]
 struct Control {
+    page: Option<GroupPage>,
     ticket: Ticket,
     before: usize,
     payload: usize,
@@ -64,6 +74,68 @@ impl Streams {
 }
 
 impl Descriptors<'_> {
+    /// Trusted loader only. One page per signed group, in the same FD table
+    /// as all stream and pipe names. No untrusted memfd_create entry exists.
+    pub fn install_group_page(&mut self, fd: usize, epoch: u64) -> Result<(), Errno> {
+        if self.page.is_some() || epoch == 0 || self.process.owner == 0 {
+            return Err(Errno::Access);
+        }
+        if fd >= self.process.fd_limit() || self.process.fds[fd].is_some() {
+            return Err(Errno::Badf);
+        }
+        let first = self.process.install_memfd(epoch, O_CLOEXEC)? as usize;
+        self.process.fds.swap(first, fd);
+        self.process.cloexec.swap(first, fd);
+        let ofd = self.identity(fd as i32)?;
+        self.page = Some(GroupPage {
+            issuer: self.process.owner,
+            epoch,
+            ofd,
+        });
+        Ok(())
+    }
+
+    /// Only for the constructor of the authorized receiving role. An
+    /// inherited endpoint carrying this exact ticket is necessary. The
+    /// child has no access until recvmsg actually installs the description.
+    pub fn authorize_page_receiver(&mut self, issuer: u32, epoch: u64) -> Result<bool, Errno> {
+        if self.page.is_some() || issuer == self.process.owner || epoch == 0 || issuer == 0 {
+            return Err(Errno::Access);
+        }
+        let mut grant = None;
+        for (fd, slot) in self.process.fds.iter().enumerate() {
+            if slot.is_none() || !self.is_socket(fd as i32)? {
+                continue;
+            }
+            let (owner, endpoint) = self.endpoint(fd as i32)?;
+            if let Some(page) = endpoint.control.and_then(|c| c.page) {
+                if owner != issuer
+                    || page.issuer != issuer
+                    || page.epoch != epoch
+                    || grant.is_some_and(|old| old != page)
+                {
+                    return Err(Errno::Access);
+                }
+                grant = Some(page);
+            }
+        }
+        self.page = grant;
+        Ok(grant.is_some())
+    }
+
+    /// Always revalidate the local name, including on dup or integer reuse.
+    pub fn shared_page(&self, fd: i32) -> Result<(u32, u64), Errno> {
+        let page = self.page.ok_or(Errno::Badf)?;
+        if self.identity(fd)? != page.ofd
+            || self.process.memfd(fd)? != Some(page.epoch)
+            || self.process.backend_owner(fd)? != page.issuer
+            || self.flags(fd)? & 3 != crate::O_RDWR
+        {
+            return Err(Errno::Badf);
+        }
+        Ok((page.issuer, page.epoch))
+    }
+
     /// Apply the signed role ceiling to every allocation, including dup,
     /// SCM_RIGHTS and subsequent exec. Inherited limits may only shrink.
     pub fn restrict_fds(&mut self, limit: usize) -> Result<(), Errno> {
@@ -154,6 +226,23 @@ impl Descriptors<'_> {
         ))
     }
 
+    /// A carrying process may forward an endpoint but may never consume
+    /// the protected record. A prefix before that record remains readable.
+    /// Check before walking the caller's iov, and again at commit.
+    pub(super) fn authorize_receive(&self, fd: i32) -> Result<(), Errno> {
+        let (_, endpoint) = self.endpoint(fd)?;
+        if let Some(control) = endpoint.control {
+            if control.before == 0
+                && control
+                    .page
+                    .is_some_and(|p| self.page != Some(p) || self.process.owner == p.issuer)
+            {
+                return Err(Errno::Access);
+            }
+        }
+        Ok(())
+    }
+
     pub fn poll(&self, pipes: &Pipes, fd: i32) -> Result<u16, Errno> {
         if let Some(handle) = self.process.pipe(fd)? {
             return pipes.poll(self.process.backend_owner(fd)?, handle);
@@ -179,9 +268,18 @@ impl Descriptors<'_> {
         if bytes.is_empty() || bytes.len() > CAPACITY {
             return Err(Errno::Inval);
         }
+        let mut page = None;
         for fd in fds {
             if self.process.pipe(*fd)?.is_none() {
-                return Err(Errno::Access);
+                if page.is_some()
+                    || self.process.owner != owner
+                    || !self
+                        .shared_page(*fd)
+                        .is_ok_and(|(issuer, _)| issuer == owner)
+                {
+                    return Err(Errno::Access);
+                }
+                page = self.page;
             }
         }
         if pipes.poll(owner, endpoint.write)? & 0x8 != 0 {
@@ -199,6 +297,7 @@ impl Descriptors<'_> {
         match pipes.write(owner, endpoint.write, bytes) {
             Ok(written) => {
                 incoming.control = Some(Control {
+                    page,
                     ticket,
                     before,
                     payload: written,
@@ -209,7 +308,7 @@ impl Descriptors<'_> {
                 let discarded = self
                     .process
                     .receive_native_rights(ticket, 0, false, |_, _| Ok(()))?;
-                finish_discard(pipes, discarded)?;
+                finish_discard(pipes, discarded, page)?;
                 Err(err)
             }
         }
@@ -239,6 +338,11 @@ impl Descriptors<'_> {
         let n = pipes.peek(owner, endpoint.read, &mut scratch[..window])?;
         match incoming.control {
             Some(c) if c.before == 0 && n != 0 => {
+                if c.page
+                    .is_some_and(|p| self.page != Some(p) || self.process.owner == p.issuer)
+                {
+                    return Err(Errno::Access);
+                }
                 let received = self.process.receive_native_rights(
                     c.ticket,
                     limit,
@@ -246,7 +350,7 @@ impl Descriptors<'_> {
                     |fds, truncated| publish(&scratch[..n], fds, truncated),
                 )?;
                 incoming.control = None;
-                finish_discard(pipes, received)?;
+                finish_discard(pipes, received, c.page)?;
             }
             _ => {
                 publish(&scratch[..n], &[], false)?;
@@ -271,7 +375,7 @@ impl Descriptors<'_> {
             let discarded =
                 self.process
                     .receive_native_rights(control.ticket, 0, false, |_, _| Ok(()))?;
-            finish_discard(pipes, discarded)?;
+            finish_discard(pipes, discarded, control.page)?;
         }
         pipes.close(owner, endpoint.read)?;
         pipes.close(owner, endpoint.write)?;
@@ -280,12 +384,17 @@ impl Descriptors<'_> {
     }
 }
 
-fn finish_discard(pipes: &mut Pipes, received: Received) -> Result<(), Errno> {
+fn finish_discard(
+    pipes: &mut Pipes,
+    received: Received,
+    page: Option<GroupPage>,
+) -> Result<(), Errno> {
     for release in received.released.into_iter().flatten() {
-        let Released::Pipe { owner, handle } = release else {
-            return Err(Errno::Io);
-        };
-        pipes.close(owner, handle)?;
+        match release {
+            Released::Pipe { owner, handle } => pipes.close(owner, handle)?,
+            Released::Memfd { handle } if page.is_some_and(|p| p.epoch == handle) => (),
+            _ => return Err(Errno::Io),
+        }
     }
     Ok(())
 }

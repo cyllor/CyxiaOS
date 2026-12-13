@@ -230,3 +230,39 @@ fn ppoll_read_write_ready_masks_and_ctrunc() {
     descriptors.close_all(&mut pipes).unwrap();
     assert_eq!(objects.snapshot().references, 0);
 }
+
+#[test]
+fn receiving_a_protected_page_checks_role_before_user_memory() {
+    let objects = OpenDescriptions::new();
+    let mut pipes = Pipes::new();
+    let mut owner = Descriptors::empty(&objects, 1);
+    let [a, b] = owner.socketpair(&mut pipes, O_NONBLOCK).unwrap();
+    owner.install_group_page(4, 99).unwrap();
+    let mapping = cyxia_posix::native_process::Mapping {
+        source: b,
+        destination: b,
+        description: owner.identity(b).unwrap(),
+    };
+    let mut carrier = owner.prepare_child(2, &[mapping], false).unwrap();
+    owner.sendmsg(&mut pipes, a, b"x", &[4]).unwrap();
+    let before = objects.snapshot();
+    let mem = Memory::new();
+    // A malformed iov in the unauthorized intermediate process must not
+    // be read, even though the incoming message is present and readable.
+    assert_eq!(
+        carrier.local_ipc(&mut pipes, &mem, &regs(212, &[b as u64, 0, 0x40000000])),
+        Err(Errno::Access)
+    );
+    assert_eq!(before, objects.snapshot());
+    let mut renderer = carrier.prepare_child(3, &[mapping], true).unwrap();
+    renderer.authorize_page_receiver(1, 99).unwrap();
+    assert_eq!(
+        renderer.local_ipc(&mut pipes, &mem, &regs(212, &[b as u64, 0, 0x40000000])),
+        Err(Errno::Fault)
+    );
+    assert_eq!(renderer.queued_rights(), 1);
+    renderer.close_all(&mut pipes).unwrap();
+    carrier.close_all(&mut pipes).unwrap();
+    owner.close_all(&mut pipes).unwrap();
+    assert_eq!(objects.snapshot().references, 0);
+}

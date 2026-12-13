@@ -192,7 +192,7 @@ impl Group {
     ) -> Result<bool, (bool, i64)> {
         if !self.runtime_is_installed() { return Err((false,-13)); }
         #[cfg(feature = "v0303-browser-runtime-trial")]
-        if self.grant.dynamic.as_ref().is_none_or(|bundle| bundle.version() != 2)
+        if self.grant.dynamic.as_ref().is_none_or(|bundle| !bundle.is_active_browser_trial())
             || !self.runtime_memory_owner() || self.runtime_role() > 2
             || !matches!(message[2], 1 | 2 | 4..=10)
         {

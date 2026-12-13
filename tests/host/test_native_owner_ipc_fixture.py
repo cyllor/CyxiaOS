@@ -15,12 +15,17 @@ class IpcFixtureTests(unittest.TestCase):
         self.work = ipc.IpcWorkload()
         self.root = self.work.verify_report(arena.protected())
         self.capture = {"arena": arena.capture(), "runtime": arena.runtime(),
-                        "ipc": struct.pack("<11Q", *ipc.EXPECTED)}
+                        "ipc": struct.pack("<16Q", *ipc.EXPECTED)}
 
     def test_every_kernel_counter_required_alongside_three_retired_roots(self):
         result = self.work.verify_extra(self.capture, self.root)
         self.assertEqual(result["ipc"]["renderer_pair_denials"], 1)
-        for field in range(11):
+        self.assertEqual(result["ipc"]["rights_consumed"], 2)
+        self.assertEqual(result["ipc"]["renderer_shared_imports"], 1)
+        self.assertEqual(result["ipc"]["shared_mapping_roles"], 5)
+        self.assertEqual(result["ipc"]["shared_badfd_denials"], 3)
+        self.assertEqual(result["ipc"]["shared_policy_denials"], 2)
+        for field in range(16):
             data = bytearray(self.capture["ipc"])
             data[field * 8] ^= 1
             with self.subTest(field=ipc.FIELDS[field]), self.assertRaises(ValueError):
@@ -32,7 +37,7 @@ class IpcFixtureTests(unittest.TestCase):
                 self.work.verify_extra({**self.capture, **invalid}, self.root)
 
     def test_exact_user_call_graph_and_phases_are_required(self):
-        code = b"".join(struct.pack("<I", 0xD2800013 | n << 5) for n in range(1, 20))
+        code = b"".join(struct.pack("<I", 0xD2800013 | n << 5) for n in range(1, 29))
         for nr in ipc.CALLS:
             code += struct.pack("<II", 0xD2800008 | nr << 5, 0xD4000001)
         self.assertFalse(self.work.instruction_contract(code)["normal_chromium_capacity"])

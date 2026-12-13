@@ -36,6 +36,49 @@ class BrowserBundle(unittest.TestCase):
                 if i:
                     self.assertLessEqual(table[i-1]["base"] + table[i-1]["span"] + 65536, row["base"])
 
+    def test_v3_requires_real_present_pages_before_and_after_jit(self):
+        words = [0x4359585245533031, 1, 2104, 2048, 2048]
+        pack = lambda values: struct.pack("<5Q", *values)
+        self.assertEqual(fixture.check_resident(pack(words), 2048)["sampled_private_pages"], 2104)
+        for index, value in ((0, 0), (1, 2), (2, 2048), (2, 2305), (3, 2047), (4, 0)):
+            bad = words.copy()
+            bad[index] = value
+            with self.assertRaises(ValueError):
+                fixture.check_resident(pack(bad), 2048)
+        with self.assertRaises(ValueError):
+            fixture.check_resident(pack(words)[:-1], 2048)
+        with self.assertRaises(ValueError):
+            fixture.check_resident(pack(words), 32)
+
+    def test_v3_signs_real_cross_file_bytes_and_preserves_v2_limits(self):
+        values = objects(4)
+        size = fixture.sdk.MAX_CONTAINER_BYTES
+        loader, raw = values[1]
+        values[1] = (loader, raw + b"L" * (fixture.PAGE + 3))
+        label = bytes([7]) * 32
+        manifest, data, rows = fixture.assemble(values, label, segmented=True)
+        self.assertEqual(manifest[:8], b"CYXDSDK3")
+        self.assertEqual(struct.unpack_from("<I", manifest, 8)[0], 3)
+        self.assertEqual(struct.unpack_from("<I", manifest, 72)[0], 2304)
+        self.assertEqual(manifest[32:64], sha256(data).digest())
+        self.assertEqual(fixture.part_count(data), 2)
+        self.assertEqual(rows[1]["offset"], size - fixture.PAGE)
+        self.assertGreater(rows[1]["bytes"], fixture.PAGE)
+        end = rows[1]["offset"] + rows[1]["bytes"]
+        self.assertEqual(data[size - fixture.PAGE:end], values[1][1])
+        self.assertEqual(manifest[336:368], sha256(values[1][1]).digest())
+        name, library = values[-1]
+        values[-1] = name, library + bytes(size)
+        self.assertGreater(len(values[-1][1]), size)
+        with self.assertRaises(ValueError):
+            fixture.assemble(values, label)
+        with self.assertRaises(ValueError):
+            fixture.assemble(values, label, segmented=True, pages=2305)
+        _, data, rows = fixture.assemble(values, label, segmented=True)
+        self.assertEqual(fixture.part_count(data), 3)
+        start = rows[-1]["offset"]
+        self.assertEqual(data[start:start + len(values[-1][1])], values[-1][1])
+
     def test_reject_unsupported_envelopes_missing_dependencies_and_overlaps(self):
         original = objects(4)
         for bad in [objects(2), objects(7), original[:-1], original + [original[-1]],

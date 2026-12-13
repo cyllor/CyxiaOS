@@ -349,7 +349,7 @@ impl Vm<'_> {
             let (frame, replacing) = if let Some(mapping) = state.mapping {
                 (mapping.frame, true)
             } else if let Some(frame) = state.reserved {
-                (frame, false)
+                (frame_for(ledger, frame.handle.into()), false)
             } else {
                 let frames = self.tables.prepare_range(
                     ledger,
@@ -359,7 +359,7 @@ impl Vm<'_> {
                     1,
                     || admit_vm(subject, Some(deadline_ns)),
                 )?;
-                state.reserved = Some(frames[0].ok_or(SvcError::Conflict)?);
+                state.reserved = Some(frames[0].ok_or(SvcError::Conflict)?.into());
                 // Separate potentially expensive quota/table reservation from
                 // copy/cache publication. The next turn retains this frame.
                 return Ok(false);

@@ -179,6 +179,9 @@ impl Descriptors<'_> {
                 {
                     return Err(Errno::Opnotsupp);
                 }
+                if !send {
+                    self.authorize_receive(fd)?;
+                }
                 let message = Message::decode(memory, regs, send)?;
                 let mut data = [0u8; WINDOW];
                 let window = &mut data[..message.size];

@@ -426,3 +426,23 @@ fn scoped_pages_bound_physical_windows_and_do_not_escape_region_namespace() {
         Err(Error::Capacity)
     );
 }
+
+#[cfg(feature = "v0303-browser-runtime-trial")]
+#[test]
+fn compact_keys_refuse_out_of_range_without_aliasing_other_spaces() {
+    let mut states = SparsePages::<u64, 3>::new();
+    let end = 1_u64 << 32;
+    states.insert(0, 0, 11).unwrap();
+    states.insert(1, end - 1, 12).unwrap();
+    assert_eq!(
+        states.can_insert_range(0, end..end + 1),
+        Err(Error::Capacity)
+    );
+    assert_eq!(states.insert(0, end, 99), Err(Error::Capacity));
+    assert_eq!(states.upsert(end as usize, 0, 99), Err(Error::Capacity));
+    assert!(states.remove(end as usize, 0).is_none());
+    assert!(states.get(0, end).is_none());
+    assert_eq!(states.get(0, 0), Some(&11));
+    assert_eq!(states.get(1, end - 1), Some(&12));
+    assert_eq!(states.len(), 2);
+}

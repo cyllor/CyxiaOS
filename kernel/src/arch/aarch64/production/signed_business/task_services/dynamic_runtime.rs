@@ -32,6 +32,15 @@ const MAGIC: u64 = 0x4359_5844_5344_4b31;
 #[used]
 #[unsafe(export_name = "V0303_DYNAMIC_SDK_REPORT")]
 static REPORT: [AtomicU64; 96] = [const { AtomicU64::new(0) }; 96];
+#[cfg(feature = "v0303-segmented-runtime-trial")]
+#[used]
+#[unsafe(export_name = "V0303_BROWSER_RESIDENT_REPORT")]
+static RESIDENT: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+#[cfg(feature = "v0303-segmented-runtime-trial")]
+const RESIDENT_BYTES: usize = core::mem::size_of_val(&RESIDENT);
+#[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+const RESIDENT_BYTES: usize = 0;
+
 fn observe(index: usize, value: u64) {
     REPORT[index].store(value, Ordering::Release);
 }
@@ -208,6 +217,7 @@ static mut STATE: State = State::empty();
 static PREPARED: AtomicBool = AtomicBool::new(false);
 pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>()
     + core::mem::size_of_val(&REPORT)
+    + RESIDENT_BYTES
     + 272
     + 2 * core::mem::size_of::<AtomicU64>();
 pub(super) fn prepare(
@@ -1208,7 +1218,19 @@ impl Group {
         if self.dynamic.stage != 7 {
             return Some(self.dynamic_fail(context, -13));
         }
-        // Only V2 can address the authenticated native VM/JIT endpoint.
+        #[cfg(feature = "v0303-segmented-runtime-trial")]
+        if (nr == 29 || nr == 215)
+            && let Some((present, probe)) = self.vm.browser_resident_sample()
+        {
+            RESIDENT[2].fetch_max(present, Ordering::Relaxed);
+            RESIDENT[3].fetch_max(probe, Ordering::Relaxed);
+            if nr == 215 && regs[0] == 64 << 30 && regs[1] == 256 << 30 {
+                RESIDENT[4].store(probe, Ordering::Relaxed);
+            }
+            RESIDENT[1].store(1, Ordering::Relaxed);
+            RESIDENT[0].store(0x4359_5852_4553_3031, Ordering::Release);
+        }
+        // Only the active browser trial can address the native VM/JIT endpoint.
         // Carry the actual trapped root through both authentication layers.
         #[cfg(feature = "v0303-browser-runtime-trial")]
         if let Some(state) = self.native_owner_call(context, _captured_root, _deadline) {

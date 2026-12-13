@@ -600,6 +600,19 @@ impl Group {
                         registration,request:txn.request,digest:txn.digest,sandbox,released:false,reaped:false});
                     Ok(())
                 }).map_err(|_|RuntimeError::Retained)??;
+                // An existing constructor owns every resource on failure,
+                // including the installed but still-unpublished root and any
+                // partial imported Share. Never retry Install after moving it.
+                #[cfg(feature="v0303-native-ipc-trial")]
+                if txn.role == 2 && txn.fork {
+                    if let Err(error) = self.runtime_stage_ipc_page(
+                        txn.request, txn.process, txn.destination, txn.prepared.as_ref().unwrap(),
+                    ) {
+                        txn.failure=match error {RuntimeError::Rejected(code)=>code,_=>-11};
+                        txn.phase=ConstructionPhase::Abort;
+                        return Err(RuntimeError::Retained);
+                    }
+                }
                 txn.phase=ConstructionPhase::Memory;Err(RuntimeError::Retained)
             },
             ConstructionPhase::Memory=>{
@@ -914,6 +927,10 @@ impl Group {
         if !self.runtime_authenticate(space.root()|u64::from(space.asid)<<48){
             context.regs[0]=125;context.regs[8]=93;return Some(self.runtime_arena_finish_exit(context,deadline));
         }
+        #[cfg(feature="v0303-native-ipc-trial")]
+        if self.runtime.contexts[key.slot()].ipc_input.is_some() {
+            return Some(self.runtime_ipc_call(context,space.root()|u64::from(space.asid)<<48));
+        }
         if let Some(state)=self.runtime_linux_resume(context,deadline){return Some(state);}
         if let Some(state)=self.resume_native_owner(context,deadline){return Some(state);}
         if let Some(state)=self.runtime_resume_wait(context,deadline){return Some(state);}
@@ -957,6 +974,8 @@ impl Group {
         // Retain the stopped Context before checking the remaining dispatch.
         // An expired syscall turn must wake this same exit, never reenter EL0.
         self.runtime.contexts[key.slot()].exit_pending=true;
+        #[cfg(feature="v0303-native-ipc-trial")]
+        { self.runtime.contexts[key.slot()].ipc_input=None; }
         if expired(){return RunState::Blocked;}
         if self.runtime.processes[slot].record.phase()==Phase::Live{
             if !self.runtime_thread_exit(key.slot()){

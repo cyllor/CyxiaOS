@@ -63,6 +63,21 @@
     ldrh w9,[x20,#166]
     tbz w9,#0,.Lfailed
 .endm
+.macro shared_map fd, prot
+    mov x0,xzr
+    mov x1,#4096
+    mov x2,#\prot
+    mov x3,#1
+    mov x4,#\fd
+    mov x5,xzr
+    call 222
+.endm
+.macro shared_unmap
+    mov x0,x25
+    mov x1,#4096
+    call 215
+    expect 0
+.endm
 .macro socket_pair
     mov x0,#1
     mov x1,#0x801
@@ -102,6 +117,16 @@ _start:
     phase 2
     str xzr,[x24,#176]
     owner 2
+    // First write must create a real, charged, canonical shared page.
+    phase 3
+    shared_map 4,3
+    tbnz x0,#63,.Lfailed
+    mov x25,x0
+    ldr x9,[x25]
+    cbnz x9,.Lfailed
+    mov x9,#0x731b
+    stlr x9,[x25]
+    phase 4
     mov x0,x20
     mov x1,xzr
     call 59
@@ -119,16 +144,21 @@ _start:
     b.ne .Lfailed
     message_window 2
     with_right
-    mov x10,#20
+    mov x10,#24
     str x10,[x9]
     mov w10,#1
     stp w10,w10,[x9,#8]
     str w10,[x9,#16]
+    mov w10,#4
+    str w10,[x9,#20]
     mov w10,#0x42
     strb w10,[x20,#112]
     call 211
     expect 1
-    // Close the only FD for the sent pipe end before either launch.
+    // Close both original descriptions before either child exists.
+    mov x0,#4
+    call 57
+    expect 0
     mov x0,#1
     call 57
     expect 0
@@ -148,14 +178,14 @@ _start:
     str w9,[x24,#268]
     mov w9,#90
     strh w9,[x24,#288]
-    phase 3
+    phase 5
     owner 3
     ldr x22,[x24,#168]
     cbz x22,.Lfailed
     mov x0,#3
     call 57
     expect 0
-    phase 4
+    phase 6
     mov x0,xzr
     add x1,x20,#16
     mov x2,#1
@@ -164,6 +194,13 @@ _start:
     ldrb w9,[x20,#16]
     cmp w9,#0x5a
     b.ne .Lfailed
+    // Renderer wrote through its mapping after closing its own page FD.
+    phase 7
+    ldar x9,[x25]
+    mov x10,#0x52ab
+    cmp x9,x10
+    b.ne .Lfailed
+    shared_unmap
     readable 2
     message_window 2
     str xzr,[x1,#32]
@@ -173,7 +210,7 @@ _start:
     ldrb w9,[x20,#112]
     cmp w9,#0x53
     b.ne .Lfailed
-    phase 5
+    phase 8
     mov x0,x22
     add x1,x20,#20
     mov x2,xzr
@@ -187,7 +224,7 @@ _start:
     call 94
     b .Lfailed
 .Lzygote:
-    phase 6
+    phase 9
     mov x9,#1
     str x9,[x24,#176]
     owner 2
@@ -195,7 +232,16 @@ _start:
     mov x26,x0
     call 173
     cbz x0,.Lfailed
-    phase 7
+    // A whitelisted socket authorizes forwarding, not page reception.
+    phase 10
+    shared_map 4,3
+    expect -13
+    message_window 3
+    with_right
+    mov x2,#0x40000000
+    call 212
+    expect -13
+    phase 11
     mov x9,#1
     str x9,[x24,#176]
     str x9,[x24,#184]
@@ -215,7 +261,7 @@ _start:
     owner 3
     ldr x22,[x24,#168]
     cbz x22,.Lrenderer
-    phase 8
+    phase 12
     mov x0,x22
     add x1,x20,#20
     mov x2,xzr
@@ -229,7 +275,7 @@ _start:
     call 93
     b .Lfailed
 .Lrenderer:
-    phase 9
+    phase 13
     str xzr,[x24,#120]
     owner 1
     mov x9,#2
@@ -247,43 +293,76 @@ _start:
     // Renderer has no socket creation permission and no inherited pipe FD.
     socket_pair
     expect -38
-    phase 10
+    // The pre-staged VM Share grants no ambient FD access.
+    phase 14
+    shared_map 4,3
+    expect -9
+    phase 15
     readable 3
     message_window 3
     with_right
     mov x2,#0x40000000
     call 212
     expect 1
-    phase 11
+    phase 16
     ldrb w9,[x20,#112]
     cmp w9,#0x42
     b.ne .Lfailed
-    phase 12
+    phase 17
     ldr x9,[x20,#72]
     cmp x9,#24
     b.ne .Lfailed
-    phase 13
+    phase 18
     ldr w9,[x20,#80]
     cbnz w9,.Lfailed
-    phase 14
+    phase 19
     ldr x9,[x20,#128]
-    cmp x9,#20
+    cmp x9,#24
     b.ne .Lfailed
-    phase 15
+    phase 20
     ldp w9,w10,[x20,#136]
     cmp w9,#1
     b.ne .Lfailed
     cmp w10,#1
     b.ne .Lfailed
-    phase 16
-    ldr w9,[x20,#144]
+    phase 21
+    ldp w9,w10,[x20,#144]
     cbnz w9,.Lfailed
-    phase 17
+    cmp w10,#1
+    b.ne .Lfailed
+    phase 22
     mov x0,xzr
     mov x1,#1
     call 25
     expect 1
-    phase 18
+    phase 23
+    mov x0,#1
+    mov x1,#1
+    call 25
+    expect 1
+    shared_map 0,3
+    expect -9
+    shared_map 1,5
+    expect -13
+    phase 24
+    shared_map 1,3
+    tbnz x0,#63,.Lfailed
+    mov x25,x0
+    ldar x9,[x25]
+    mov x10,#0x731b
+    cmp x9,x10
+    b.ne .Lfailed
+    phase 25
+    mov x0,#1
+    call 57
+    expect 0
+    shared_map 1,3
+    expect -9
+    phase 26
+    mov x9,#0x52ab
+    stlr x9,[x25]
+    shared_unmap
+    phase 27
     // Reply on the inherited stream, then prove liveness of the received FD.
     message_window 3
     str xzr,[x1,#32]
@@ -292,7 +371,7 @@ _start:
     strb w9,[x20,#112]
     call 211
     expect 1
-    phase 19
+    phase 28
     mov x0,xzr
     adrp x1,byte
     add x1,x1,:lo12:byte

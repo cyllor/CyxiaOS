@@ -292,3 +292,93 @@ fn group_policy_requires_current_catalog_key_config_and_exact_image() {
         );
     });
 }
+
+#[cfg(feature = "v0303-segmented-runtime-trial")]
+#[test]
+fn signed_segments_cannot_transfer_a_single_owners_loader_to_a_group() {
+    with_catalog(|catalog, policy, signer| {
+        let elf = image();
+        let package = package(catalog, policy, signer, &elf);
+        let mut single = manifest(&elf);
+        single[24..32].fill(0);
+        for offset in [32, 34, 80] {
+            single[offset..offset + 2].copy_from_slice(&1u16.to_le_bytes());
+        }
+        let one = catalog
+            .qualify_native_owner_runtime(
+                policy,
+                package,
+                &elf,
+                &single,
+                &signature(policy, signer, package, &single),
+            )
+            .unwrap();
+        let wire = group_manifest(&elf);
+        let three = catalog
+            .qualify_native_group_runtime(
+                policy,
+                package,
+                &elf,
+                &wire,
+                &group_signature(policy, signer, package, &wire),
+            )
+            .unwrap();
+        assert_eq!(one.package_digest(), three.package_digest());
+        assert_eq!(one.config_digest(), three.config_digest());
+        // Both signatures and all resource requests are valid independently.
+        // Only the set of authorized roots and roles changes at qualification.
+        let mut raw = [0u8; 608];
+        raw[..8].copy_from_slice(b"CYXDSDK3");
+        for (at, value) in [
+            (8, 3u32),
+            (12, 608),
+            (16, 1),
+            (24, (8 << 20) + 4096),
+            (64, 3),
+            (68, 4096),
+            (72, 16),
+            (76, 16),
+            (80, 256),
+            (84, 256),
+        ] {
+            raw[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        raw[32..64].fill(7);
+        raw[88..120].copy_from_slice(&package.digest());
+        let paths: [&[u8]; 3] = [
+            b"/app/probe",
+            b"/lib/ld-linux-aarch64.so.1",
+            b"/lib/aarch64-linux-gnu/libc.so.6",
+        ];
+        for (i, path) in paths.iter().enumerate() {
+            let record = &mut raw[128 + i * 160..][..160];
+            record[0] = (i + 1) as u8;
+            record[1] = path.len() as u8;
+            let base = (336u64 << 30) + i as u64 * 4096;
+            let offset = [0u64, 4096, 8 << 20][i];
+            for (at, value) in [(8, offset), (16, 256), (24, base), (32, base), (40, 4096)] {
+                record[at..at + 8].copy_from_slice(&value.to_le_bytes());
+            }
+            record[48..80].fill(i as u8 + 1);
+            record[80..80 + path.len()].copy_from_slice(path);
+        }
+        let sig = signer
+            .sign(
+                &[
+                    b"CYXIA-DYNAMIC-SDK-BUNDLE-V3\0" as &[u8],
+                    &policy.digest(),
+                    &raw,
+                ]
+                .concat(),
+            )
+            .to_bytes();
+        let proof = catalog
+            .qualify_dynamic_runtime(policy, one, &raw, &sig)
+            .unwrap();
+        assert_eq!(proof.objects()[2].file_offset(), 8 << 20);
+        assert!(matches!(
+            catalog.qualify_dynamic_runtime(policy, three, &raw, &sig),
+            Err(Error::Invalid)
+        ));
+    });
+}

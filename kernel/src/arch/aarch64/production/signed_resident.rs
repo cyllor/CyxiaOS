@@ -3242,6 +3242,35 @@ fn next_boundary(now_ns: u64) -> Result<u64, Error> {
         .ok_or(Error::Clock)
 }
 
+/// Yield a slow, already drained READ to the device between two paid
+/// checkpoints. CPU0 is the sole foreground owner, outside EL0 and with
+/// its timer disabled. The caller retains the same Recovery grant, PMU
+/// origin, queue tokens and absolute deadlines across this optional hint.
+#[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+pub(in super::super) fn pause_scratch_read(started_ns: u64, quiescent_boot: bool) {
+    if cpu::slot() != 0 {
+        return;
+    }
+    let Ok(start) = Sample::now() else {
+        return;
+    };
+    // Reserve the usual checkpoint guard. Limit backoff to the first
+    // window's worth of time from before submission, well short of the
+    // block driver's own 250 ms timeout. Neither clock can renew a request.
+    let Some(deadline) = start.wall.checked_add(STARTUP_OPERATION_MARGIN_NS / 8) else {
+        return;
+    };
+    if start.wall < started_ns || deadline - started_ns > WINDOW_NS {
+        return;
+    }
+    // This is a paid operation, not an idle Coordination gap. Reuse the
+    // timer and SGI handoff, without publishing a synthetic gap receipt.
+    let mut probe = budget_trace::WaitProbe::new(
+        deadline, start, super::IRQS[0].load(Ordering::Relaxed),
+    );
+    let _ = wait_until(deadline, quiescent_boot, &mut probe);
+}
+
 fn wait_until(
     deadline_ns: u64,
     quiescent_boot: bool,

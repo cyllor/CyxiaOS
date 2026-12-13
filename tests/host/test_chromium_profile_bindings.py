@@ -292,6 +292,19 @@ class NegativeFixtureTests(unittest.TestCase):
                     ref["sha256"] = tool.sha256_file(target)
         self.fixture.expect_error("metadata_bytes mismatch")
 
+    def test_resident_trial_cannot_become_the_default(self):
+        target = self.fixture.root / tool.TASK_VM
+        original = target.read_text(encoding="utf-8")
+        changed = original.replace("DeploymentProfile::bounded_trial_v1()",
+                                   "DeploymentProfile::browser_resident_trial_v5()")
+        self.assertNotEqual(original, changed)
+        target.write_text(changed, encoding="utf-8")
+        for entry in self.fixture.doc["bindings"].values():
+            for ref in entry["evidence_refs"]:
+                if ref["path"] == tool.TASK_VM:
+                    ref["sha256"] = tool.sha256_file(target)
+        self.fixture.expect_error("CAPACITY_PROFILE default selector")
+
     def test_arena_default_selector_cannot_inherit_old_capacity(self):
         target = self.fixture.root / tool.TASK_VM
         original = target.read_text(encoding="utf-8")

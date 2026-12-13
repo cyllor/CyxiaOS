@@ -127,12 +127,16 @@ pub(in super::super::super) fn bind_runtime_client(
     }
     // SAFETY: CPU0 still owns boot preparation; neither task has run yet.
     let state = unsafe { (*addr_of_mut!(STATE)).assume_init_mut() };
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    let container_bytes = state.layout.bytes();
+    #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+    let container_bytes = state.view.committed.size;
     if state.epoch != epoch
         || state.client.is_some()
         || state.grant.directory
         || state.grant.writable
         || stack.actor.generation != epoch
-        || state.view.committed.size != bundle.container_bytes()
+        || container_bytes != bundle.container_bytes()
         || state.view.dirty()
         || !state.execution.is_empty()
         || LIVE_VIEW.load(Ordering::Relaxed) & UNIFIED == 0
@@ -621,6 +625,11 @@ pub(super) fn drive(state: &mut ReadState) {
                     .filter(|job| job.request_id == id)
                     .ok_or(E_STALE)?;
                 let offset = word(&job.frame, REQUEST_HEADER);
+                #[cfg(feature = "v0303-segmented-runtime-trial")]
+                let offset = state
+                    .layout
+                    .logical(state.view.committed.inode, offset)
+                    .ok_or(E_STALE)?;
                 let len = u32::from_le_bytes(
                     job.frame[REQUEST_HEADER + 8..IO_PREFIX].try_into().unwrap(),
                 ) as usize;
@@ -825,14 +834,42 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
             {
                 return Err(E_FORMAT);
             }
-            drive_read(
-                state,
-                binding,
-                identity.offset() + offset,
-                len,
-                &mut mail.read_id,
-            )
-            .map(|read| read.map(|data| Reply::Read(data, len)))
+            let start = identity.offset().checked_add(offset).ok_or(E_FORMAT)?;
+            #[cfg(feature = "v0303-segmented-runtime-trial")]
+            {
+                // Unlike aligned page/verification cursors a pread can straddle
+                // two inodes. ACK each piece before exposing the single reply.
+                if mail.copied >= len || len > READ_BYTES {
+                    return Err(E_FORMAT);
+                }
+                let at = start.checked_add(mail.copied as u64).ok_or(E_FORMAT)?;
+                let (_, _, count) = state.layout.locate(at, len - mail.copied).ok_or(E_FORMAT)?;
+                if count != len {
+                    if CANCEL.load(Ordering::Acquire) && mail.read_id.is_none() {
+                        return Err(E_CONFLICT);
+                    }
+                    let Some(data) = drive_read(state, binding, at, count, &mut mail.read_id)?
+                    else {
+                        return Ok(None);
+                    };
+                    if CANCEL.load(Ordering::Acquire) {
+                        return Err(E_CONFLICT);
+                    }
+                    // SAFETY: CPU3 exclusively owns the staging array until
+                    // QUEUED ends. CPU2 receives only completed Reply::Read.
+                    let staging = unsafe { &mut *addr_of_mut!(PAGE_STAGING) };
+                    staging[mail.copied..mail.copied + count].copy_from_slice(&data[..count]);
+                    mail.copied += count;
+                    if mail.copied < len {
+                        return Ok(None);
+                    }
+                    let mut bytes = [0; READ_BYTES];
+                    bytes[..len].copy_from_slice(&staging[..len]);
+                    return Ok(Some(Reply::Read(bytes, len)));
+                }
+            }
+            drive_read(state, binding, start, len, &mut mail.read_id)
+                .map(|read| read.map(|data| Reply::Read(data, len)))
         }
         Command::Page(reference, offset, len) => {
             let identity = state
@@ -934,6 +971,8 @@ fn drive_read(
     {
         return Err(E_FORMAT);
     }
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    let offset = state.select_part(binding, offset, len)?;
     if let Some(id) = *read_id {
         let job = state
             .job
