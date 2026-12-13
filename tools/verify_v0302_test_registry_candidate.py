@@ -138,6 +138,19 @@ def verify(root, raw):
     return expected
 
 
+def check_summary(verified):
+    """Describe a design consistency check without implying runtime execution."""
+    return {
+        "scope": "design_registry_consistency",
+        "status": "PASS",
+        "cases": len(verified["cases"]),
+        "formal_acceptance": {
+            key: verified[key] for key in ("G0", "G1", "runtime_status")
+        },
+        "runtime_execution": "NOT_ASSESSED",
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Verify the checked-in registry candidate")
@@ -146,8 +159,7 @@ def main():
     try:
         if args.check:
             verified = verify(root, (root / CANDIDATE).read_bytes())
-            print(json.dumps({"cases": len(verified["cases"]), "G1": verified["G1"],
-                              "runtime_status": verified["runtime_status"]}))
+            print(json.dumps(check_summary(verified)))
         else:
             print(json.dumps(build_registry(root), ensure_ascii=False, indent=2))
     except (ValueError, OSError, KeyError, TypeError) as error:
