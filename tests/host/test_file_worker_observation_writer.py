@@ -71,7 +71,7 @@ mod file_owner {
     exit_route = block(business, "if next == RunState::Exited {")
     retirement = block(business, "fn retire(")
     fallback = retirement[retirement.index("    // Capture entry"):
-                          retirement.index('    #[cfg(feature = "v0303-group-arena-trial")]')]
+                          retirement.rindex('    #[cfg(', 0, retirement.index('    if slot == GROUP_CPU + 1 {'))]
     epochs = {}
     for name in ("AfterTakeEpoch", "LoopEpoch", "AfterPermitEpoch"):
         at = business.index("file_worker_observation::Origin::" + name)
