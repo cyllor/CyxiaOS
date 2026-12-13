@@ -172,7 +172,7 @@ impl Mapping {
 // Neither the VA width nor the physical backing of another board is assumed.
 #[cfg(any(
     feature = "v0303-dynamic-runtime-trial",
-    feature = "v0303-native-ipc-trial"
+    feature = "v0303-group-arena-trial"
 ))]
 const _: () = assert!(cyxia_platform_virt::USER_RAM_END <= 1 << 32 && PAGE == 4096);
 
@@ -252,12 +252,12 @@ mod pending {
     use super::*;
     #[cfg(not(any(
         feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-native-ipc-trial"
+        feature = "v0303-group-arena-trial"
     )))]
     pub(super) type PendingFrame = Frame;
     #[cfg(any(
         feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-native-ipc-trial"
+        feature = "v0303-group-arena-trial"
     ))]
     #[derive(Clone, Copy)]
     pub(super) struct PendingFrame {
@@ -265,7 +265,7 @@ mod pending {
     }
     #[cfg(any(
         feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-native-ipc-trial"
+        feature = "v0303-group-arena-trial"
     ))]
     impl From<Frame> for PendingFrame {
         fn from(frame: Frame) -> Self {
@@ -297,7 +297,7 @@ use pending::{PendingFrame, PendingFrames};
 
 #[cfg(any(
     feature = "v0303-dynamic-runtime-trial",
-    feature = "v0303-native-ipc-trial"
+    feature = "v0303-group-arena-trial"
 ))]
 mod compact {
     use super::*;
@@ -350,23 +350,23 @@ mod compact {
 struct PageState {
     #[cfg(any(
         feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-native-ipc-trial"
+        feature = "v0303-group-arena-trial"
     ))]
     reserved: Option<PendingFrame>,
     #[cfg(not(any(
         feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-native-ipc-trial"
+        feature = "v0303-group-arena-trial"
     )))]
     reserved: Option<Frame>,
     reserved_committed: bool,
     #[cfg(any(
         feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-native-ipc-trial"
+        feature = "v0303-group-arena-trial"
     ))]
     mapping: Option<compact::StoredMapping>,
     #[cfg(not(any(
         feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-native-ipc-trial"
+        feature = "v0303-group-arena-trial"
     )))]
     mapping: Option<Mapping>,
     retirement_pin: bool,
@@ -391,7 +391,7 @@ const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 48
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 72);
 #[cfg(any(
     feature = "v0303-dynamic-runtime-trial",
-    feature = "v0303-native-ipc-trial"
+    feature = "v0303-group-arena-trial"
 ))]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
 type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;

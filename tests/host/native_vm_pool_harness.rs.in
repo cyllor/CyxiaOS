@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 // Accounting and continuation test only. Hardware authorization, physical
 // frame installation and target-owned completion are explicit seams below.
+extern crate self as cyxia_kernel_core;
+mod frame_meta_v0199 { pub use crate::StoredHandle; }
 mod control_plane {
     // ACTUAL_IDENTITY
     pub mod rpc {
@@ -20,7 +22,7 @@ mod security {
 use control_plane::{Identity, rpc::Error as Errno};
 use security::Error as SvcError;
 use security::memory::table_budget::{Charge, SlotLimit, TableBudget};
-use security::memory::virtual_ranges::{SparsePages, ScopedSparsePages, SparsePageScope, VirtualReservation};
+use security::memory::virtual_ranges::{PageEntry, SparsePages, ScopedSparsePages, SparsePageScope, VirtualReservation};
 use security::memory::vm_budget::{Limits as VmLimits, Usage as VmUsage, VmBudget};
 use security::memory::vm_capacity::{BoundVmCapacity, DeploymentProfile, HardwareCapabilities, ImplementationLimits};
 use core::ops::{Index, IndexMut};
@@ -41,8 +43,6 @@ const PAGE_SIZE: u64 = PAGE as u64;
 // ACTUAL_OWNER_BINDING
 // ACTUAL_PAGE_RECORDS
 // ACTUAL_KEY
-type Region = VirtualReservation<MAX_PAGES>;
-type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 // ACTUAL_REGIONS
 // ACTUAL_MEMORY_RECEIPTS
 mod jit {
@@ -239,7 +239,7 @@ mod native_pool_tests {
     }
     fn mapped(id: u32, slot: usize) -> PageState {
         PageState { mapping: Some(Mapping { frame: frame(id, slot), owned: false,
-            shared: false, write: true, execute: false, present: true }), ..PageState::default() }
+            shared: false, write: true, execute: false, present: true }.into()), ..PageState::default() }
     }
     fn region(pool: &mut VmPool, key: AddressSpaceKey, row: usize, pages: u64) {
         pool.regions.rows[row] = RegionRow { owner: Some(key), region: Some(Region::new(0, pages).unwrap()),
@@ -259,6 +259,34 @@ mod native_pool_tests {
         let region = Region::new(0, (256 << 30) / PAGE as u64).unwrap();
         // ACTUAL_GRANT_LIMITS
         Ok(limits)
+    }
+
+    #[test]
+    #[cfg(feature = "v0303-group-arena-trial")]
+    fn compact_rows_preserve_distinct_reservations_and_every_mapping_bit() {
+        let mut pending = PendingFrames::empty();
+        let mut reserved = frame(9, 1);
+        reserved.handle.generation = u64::MAX;
+        reserved.handle.owner.generation = 1 << 56;
+        let mut source = frame(13, 2);
+        source.handle.generation = 1 << 48;
+        source.handle.owner.generation = u64::MAX;
+        pending.check(1).unwrap();
+        let mut state = PageState { reserved: Some(pending.hold(reserved)), ..PageState::default() };
+        for bits in 0..32 {
+            let original = Mapping { frame: source, owned: bits & 1 != 0, shared: bits & 2 != 0,
+                write: bits & 4 != 0, execute: bits & 8 != 0, present: bits & 16 != 0 };
+            state.mapping = Some(compact::StoredMapping::from(original));
+            let restored = state.mapping().unwrap();
+            assert_eq!(restored.frame.handle, source.handle);
+            assert_eq!(restored.frame.address, source.address);
+            assert_eq!((restored.owned, restored.shared, restored.write, restored.execute, restored.present),
+                (original.owned, original.shared, original.write, original.execute, original.present));
+            assert_eq!(pending.handle(state.reserved.unwrap()), Ok(reserved.handle));
+        }
+        pending.clear(&mut state.reserved);
+        assert!(state.reserved.is_none());
+        assert_eq!(state.mapping().unwrap().frame.handle, source.handle);
     }
 
     #[test]
@@ -412,7 +440,7 @@ mod native_pool_tests {
         assert!(pool.budget.check(GROUP, before).is_ok());
         let extra = VmUsage { committed_pages: 1, ..VmUsage::ZERO };
         assert_eq!(pool.budget.preflight(GROUP, before, extra), Err(SvcError::Capacity));
-        pool.pages.insert(REGION_SLOTS + 1, 0, PageState { reserved: Some(frame(9, 1)), ..PageState::default() }).unwrap();
+        pool.pages.insert(REGION_SLOTS + 1, 0, PageState { reserved: Some(frame(9, 1).into()), ..PageState::default() }).unwrap();
         assert_eq!(pool.usage().unwrap(), before);
         *pool.pages.get_mut(REGION_SLOTS + 1, 0).unwrap() = mapped(9, 1);
         assert_eq!(pool.usage().unwrap(), before);
@@ -475,7 +503,7 @@ mod native_pool_tests {
         assert_eq!(before.committed_pages, 5);
         let extra = VmUsage { committed_pages: 1, ..VmUsage::ZERO };
         let next = pool.budget.preflight(GROUP, before, extra).unwrap();
-        pool.pages.insert(REGION_SLOTS + 1, 1, PageState { reserved: Some(frame(9, 1)), ..PageState::default() }).unwrap();
+        pool.pages.insert(REGION_SLOTS + 1, 1, PageState { reserved: Some(frame(9, 1).into()), ..PageState::default() }).unwrap();
         assert_eq!(pool.usage().unwrap(), next);
         assert_eq!(pool.budget.preflight(GROUP, next, extra), Err(SvcError::Capacity));
         *pool.pages.get_mut(REGION_SLOTS + 1, 1).unwrap() = mapped(9, 1);
