@@ -92,8 +92,8 @@
       },
       {
         "path": "crates/driver-gicv2/src/lib.rs",
-        "sha256": "741e45e673b944f3ebb6e03557f87a9f7e648339a7e11353bf407f3861e10764",
-        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged."
+        "sha256": "c5cc453c9aaf576a142af1586c0d5d4ded8896e53f7d1c813857fff3cbd631cf",
+        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged. 2026-12-13: Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements. Previous digest 741e45e673b944f3ebb6e03557f87a9f7e648339a7e11353bf407f3861e10764."
       },
       {
         "path": "crates/kernel-core/Cargo.toml",
@@ -340,8 +340,8 @@
       },
       {
         "path": "crates/prototype/src/domains/tasks/scheduler.rs",
-        "sha256": "388f227e600f8b8bf8b0e8127f926da5b0f9de8542e5f33f46c60642c77a4d2a",
-        "drift_reason": "2026-12-12: first explicit dependency binding for optional 128-byte worker retirement observations and pure scheduler diagnostic getters. Parent module hashes do not bind child bytes. No authority, budget, acceptance or browser qualification change. Checkpoint intact capacity snapshots, avoid unused ACK digests, and isolate extended startup diagnosis from the unchanged standard native deadline 2026-12-12 CyxDiag. Bind CPU1 and CPU3 first-stop records, bounded scheduler scans, immutable FILE lookahead and page-sized mapping requests. Preserve each 256-byte READ, budget limits, profile values and browser gate states. Previous digest 787fe62b37dc1b4ecbbbd127e78be73f08e6715026fe6230847de2e4d6ec0411. 2026-12-12 CyxDiag. Bound active dispatch scans by the greatest CPU index ever used, including delegated work. Share the settlement gate acquisition and timestamp FILE wake transitions under the gate. In the dynamic trial keep IRQs masked and request a private timer wake after 64 contended WFE retries. No changes to profile values, scheduling budgets, or Chromium gate states. Previous digest 04e6578962e3af9f8250a149698e9e7864c2c3ca5a1e27cd381f3e25672f970e."
+        "sha256": "e6c6263590583fb24925614142b3fd3612a4595fc7c3249a16c9fb9b07c27cd2",
+        "drift_reason": "2026-12-12: first explicit dependency binding for optional 128-byte worker retirement observations and pure scheduler diagnostic getters. Parent module hashes do not bind child bytes. No authority, budget, acceptance or browser qualification change. Checkpoint intact capacity snapshots, avoid unused ACK digests, and isolate extended startup diagnosis from the unchanged standard native deadline 2026-12-12 CyxDiag. Bind CPU1 and CPU3 first-stop records, bounded scheduler scans, immutable FILE lookahead and page-sized mapping requests. Preserve each 256-byte READ, budget limits, profile values and browser gate states. Previous digest 787fe62b37dc1b4ecbbbd127e78be73f08e6715026fe6230847de2e4d6ec0411. 2026-12-12 CyxDiag. Bound active dispatch scans by the greatest CPU index ever used, including delegated work. Share the settlement gate acquisition and timestamp FILE wake transitions under the gate. In the dynamic trial keep IRQs masked and request a private timer wake after 64 contended WFE retries. No changes to profile values, scheduling budgets, or Chromium gate states. Previous digest 04e6578962e3af9f8250a149698e9e7864c2c3ca5a1e27cd381f3e25672f970e. 2026-12-13: Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements. Previous digest 388f227e600f8b8bf8b0e8127f926da5b0f9de8542e5f33f46c60642c77a4d2a."
       },
       {
         "path": "kernel/Cargo.toml",
@@ -600,8 +600,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
-        "sha256": "d5b9bfe241af43aedd9df37f28351499eaea9113debd230d9941579e813677b8",
-        "drift_reason": "2026-12-12 Bind the opt-in V3 segmented FILE trial, CPU0 read polling changes, sparse resident metadata and signed group shared-page delivery. Browser admission and the reference layout remain unchanged. Previous digest 1e2fb8cda83f07116355153fcc1279f0b21c0bd52f3c51b5a0abafd9fbc94074. 2026-12-13 Bind the browser image implementation and the measured runtime paths to the merged source. No Chromium execution or approval claimed. Previous digest 5fb55d84f8b92e7569781f776aa434dd9c6a1a7a2f3ad46d9060e1faab12db49."
+        "sha256": "0729de93133d058b24d24a46c217629b63672c4002393628d4ef4e3e41f52230",
+        "drift_reason": "2026-12-12 Bind the opt-in V3 segmented FILE trial, CPU0 read polling changes, sparse resident metadata and signed group shared-page delivery. Browser admission and the reference layout remain unchanged. Previous digest 1e2fb8cda83f07116355153fcc1279f0b21c0bd52f3c51b5a0abafd9fbc94074. 2026-12-13 Bind the browser image implementation and the measured runtime paths to the merged source. No Chromium execution or approval claimed. Previous digest 5fb55d84f8b92e7569781f776aa434dd9c6a1a7a2f3ad46d9060e1faab12db49. 2026-12-13: Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements. Previous digest d5b9bfe241af43aedd9df37f28351499eaea9113debd230d9941579e813677b8."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/ipc.rs",
