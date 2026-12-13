@@ -234,7 +234,7 @@ fn oneshot_commits_only_after_copyout_and_mod_rearms_the_subscription() {
     let ep = create(&mut fds, &mut pipes, &memory, 0);
     ctl(&mut fds, &mut pipes, &memory, ep, 1, r, IN | ONESHOT, 11).unwrap();
     fds.write(&mut pipes, w, b"x", 1).unwrap();
-    let wait = Epoll::capture(&fds, &memory, &regs(22, &[ep as u64, 128, 1, 0]), 0).unwrap();
+    let mut wait = Epoll::capture(&fds, &memory, &regs(22, &[ep as u64, 128, 1, 0]), 0).unwrap();
     for _ in 0..3 {
         assert_eq!(wait.ready(&fds, &pipes, 0), Ok(true));
         assert_eq!(fds.poll(&pipes, ep), Ok(1));
@@ -247,6 +247,7 @@ fn oneshot_commits_only_after_copyout_and_mod_rearms_the_subscription() {
     assert_eq!(wait.ready(&fds, &pipes, 0), Ok(true));
     memory.fail_write.set(false);
     assert_eq!(wait.publish(&mut fds, &pipes, &memory, 0), Ok(Some(1)));
+    wait.finish(&fds).unwrap();
     assert_eq!(memory.received(128), (IN, 11));
     assert_eq!(wait_now(&mut fds, &mut pipes, &memory, ep, 1), Ok(0));
     assert_eq!(objects.snapshot().watches, 1);
@@ -269,18 +270,19 @@ fn oneshot_commits_only_after_copyout_and_mod_rearms_the_subscription() {
 }
 
 #[test]
-fn closed_epfd_is_badf_before_a_reused_descriptor_type_is_interpreted() {
+fn closed_epfd_keeps_the_accepted_wait_separate_from_the_reused_descriptor() {
     for replacement_is_epoll in [false, true] {
         let objects = OpenDescriptions::new();
         let mut fds = Descriptors::empty(&objects, 1);
         let mut pipes = Pipes::new();
         let memory = Memory::new();
         let ep = create(&mut fds, &mut pipes, &memory, 0);
-        let wait =
+        let mut wait =
             Epoll::capture(&fds, &memory, &regs(22, &[ep as u64, 128, 1, u64::MAX]), 1).unwrap();
         let old = fds.identity(ep).unwrap();
         fds.close(&mut pipes, ep).unwrap();
-        assert_eq!(wait.ready(&fds, &pipes, 2), Err(Errno::Badf));
+        assert_eq!(wait.ready(&fds, &pipes, 2), Ok(false));
+        assert_eq!(objects.snapshot().inflight_references,1);
         let fresh = if replacement_is_epoll {
             create(&mut fds, &mut pipes, &memory, 0)
         } else {
@@ -288,8 +290,12 @@ fn closed_epfd_is_badf_before_a_reused_descriptor_type_is_interpreted() {
         };
         assert_eq!(fresh, ep);
         assert_ne!(fds.identity(fresh).unwrap(), old);
-        assert_eq!(wait.ready(&fds, &pipes, 3), Err(Errno::Badf));
-        assert_eq!(wait.publish(&mut fds, &pipes, &memory, 3), Err(Errno::Badf));
+        assert_eq!(wait.ready(&fds, &pipes, 3), Ok(false));
+        assert_eq!(wait.publish(&mut fds, &pipes, &memory, 3), Ok(None));
+        wait.finish(&fds).unwrap();
+        wait.finish(&fds).unwrap();
+        assert_eq!(wait.ready(&fds, &pipes, 4), Err(Errno::Badf));
+        assert_eq!(objects.snapshot().inflight_references,0);
         clean(&mut fds, &mut pipes, &objects);
     }
 }
@@ -303,7 +309,7 @@ fn absolute_deadline_and_readiness_race_do_not_restart_a_wait() {
     let [r, w] = fds.pipe2(&mut pipes, O_NONBLOCK).unwrap();
     let ep = create(&mut fds, &mut pipes, &memory, 0);
     ctl(&mut fds, &mut pipes, &memory, ep, 1, r, IN, 44).unwrap();
-    let wait = Epoll::capture(
+    let mut wait = Epoll::capture(
         &fds,
         &memory,
         &regs(22, &[ep as u64, 128, 1, 5]),
@@ -319,14 +325,16 @@ fn absolute_deadline_and_readiness_race_do_not_restart_a_wait() {
         wait.publish(&mut fds, &pipes, &memory, 15_000_000),
         Ok(Some(0))
     );
+    wait.finish(&fds).unwrap();
     for negative in [u64::from(u32::MAX), u64::MAX] {
-        let wait =
+        let mut wait =
             Epoll::capture(&fds, &memory, &regs(22, &[ep as u64, 128, 1, negative]), 1).unwrap();
         assert_eq!(wait.ready(&fds, &pipes, u64::MAX), Ok(false));
         // Event arrives after capture, before a scheduler enrollment attempt.
         fds.write(&mut pipes, w, b"x", 1).unwrap();
         assert_eq!(wait.ready(&fds, &pipes, 2), Ok(true));
         assert_eq!(wait.publish(&mut fds, &pipes, &memory, 2), Ok(Some(1)));
+        wait.finish(&fds).unwrap();
         fds.read(&mut pipes, r, &mut [0; 1]).unwrap();
     }
     assert!(matches!(
@@ -403,7 +411,7 @@ fn inherited_interests_keep_original_backends_and_exec_closes_only_cloexec() {
     let ep = create(&mut parent, &mut pipes, &memory, 0);
     let cloexec = create(&mut parent, &mut pipes, &memory, O_CLOEXEC);
     ctl(&mut parent, &mut pipes, &memory, ep, 1, r, IN | EDGE, 55).unwrap();
-    let old_wait = Epoll::capture(
+    let mut old_wait = Epoll::capture(
         &parent,
         &memory,
         &regs(22, &[ep as u64, 128, 1, u64::MAX]),
@@ -435,6 +443,7 @@ fn inherited_interests_keep_original_backends_and_exec_closes_only_cloexec() {
     parent.write(&mut pipes, w, b"y", 1).unwrap();
     assert_eq!(wait_now(&mut exec, &mut pipes, &memory, ep, 1), Ok(1));
     exec.close_all(&mut pipes).unwrap();
+    old_wait.finish(&parent).unwrap();
     clean(&mut parent, &mut pipes, &objects);
 }
 

@@ -166,11 +166,14 @@ impl Descriptors<'_> {
                 .map(i64::from),
             21 => self.epoll_ctl_from_user(memory, regs),
             22 => {
-                let pending = super::epoll::Epoll::capture(self, memory, regs, 0)?;
-                if !pending.immediate() {
-                    return Err(Errno::Opnotsupp);
-                }
-                pending.publish(self, pipes, memory, 0)?.ok_or(Errno::Io)
+                let mut pending = super::epoll::Epoll::capture(self, memory, regs, 0)?;
+                let result = if !pending.immediate() {
+                    Err(Errno::Opnotsupp)
+                } else {
+                    pending.publish(self, pipes, memory, 0).and_then(|value| value.ok_or(Errno::Io))
+                };
+                pending.finish(self)?;
+                result
             }
             199 => self.socketpair_to_user(pipes, memory, regs),
             73 => self.ppoll_now(pipes, memory, regs),

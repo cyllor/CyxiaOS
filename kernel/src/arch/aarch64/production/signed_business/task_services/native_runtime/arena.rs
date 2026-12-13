@@ -976,11 +976,8 @@ impl Group {
         // Retain the stopped Context before checking the remaining dispatch.
         // An expired syscall turn must wake this same exit, never reenter EL0.
         self.runtime.contexts[key.slot()].exit_pending=true;
-        #[cfg(feature="v0303-native-ipc-trial")]
-        {
-            self.runtime.contexts[key.slot()].ipc_input=None;
-            self.runtime.contexts[key.slot()].poll=None;
-        }
+        // Accepted IPC/epoll operation references remain in this context
+        // until runtime_thread_exit runs in the actual paid cleanup turn.
         if expired(){return RunState::Blocked;}
         if self.runtime.processes[slot].record.phase()==Phase::Live{
             if !self.runtime_thread_exit(key.slot()){

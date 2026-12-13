@@ -1,0 +1,227 @@
+{
+  "status": "PASS",
+  "report": {
+    "status": "PASS",
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 4,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 1,
+    "faults": 0,
+    "pending_resumes": 0,
+    "exit_code": 0,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 1
+  },
+  "native_reports": {
+    "runtime": {
+      "status": "PASS",
+      "magic": 4853007184110179377,
+      "version": 1,
+      "state": 4,
+      "launches": 0,
+      "clones": 1,
+      "execs": 1,
+      "child_entries": 5,
+      "futex_waits": 1,
+      "futex_woken": 1,
+      "bytes_read": 0,
+      "bytes_written": 0,
+      "retired_children": 1,
+      "live_ofd_refs": 0,
+      "pending_waits": 0,
+      "clear_tid_stores": 1,
+      "identity_rejects": 0
+    }
+  },
+  "native_observations": {
+    "runtime_admission_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+    },
+    "runtime_wait": {
+      "recorded": true,
+      "authoritative": false,
+      "static_bytes": 256,
+      "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+      "atomic_snapshot": false,
+      "raw_fields": {
+        "magic": 4853007205249143857,
+        "version": 1,
+        "sequence_begin": 2,
+        "valid_mask": 1,
+        "stage": 6,
+        "wait_serial": 0,
+        "terminal_actor": 288,
+        "terminal_generation": 1,
+        "terminal_code": 0,
+        "terminal_at_ns": 39105221568,
+        "wait_actor": 0,
+        "wait_generation": 0,
+        "expected_child": 0,
+        "expected_child_generation": 0,
+        "requested_pid": 0,
+        "status_pointer": 0,
+        "options": 0,
+        "immediate_kind": 0,
+        "immediate_value": 0,
+        "probe_stage": 0,
+        "probe_kind": 0,
+        "probe_errno": 0,
+        "wake_value": 0,
+        "delivered_value": 0,
+        "delivered_actor": 0,
+        "delivered_generation": 0,
+        "delivered_status_pointer": 0,
+        "copies_completed": 0,
+        "copy_retry_errno": 0,
+        "copy_retained": 0,
+        "copy_permanent_errno": 0,
+        "sequence_end": 2
+      },
+      "validity": {
+        "terminal": true,
+        "request": false,
+        "immediate": false,
+        "probe": false,
+        "wake": false,
+        "delivered": false
+      },
+      "unknown_valid_bits": 0,
+      "sequence_markers_match": true,
+      "stage_name": "child_terminal",
+      "terminal_matches_wait_child": null,
+      "delivery_matches_wait_request": null,
+      "child_terminal": {
+        "actor": 288,
+        "generation": 1,
+        "code": 0,
+        "at_ns": 39105221568
+      }
+    },
+    "application-observation": {
+      "authoritative": false,
+      "observation": {
+        "schema": 1,
+        "first": {
+          "sequence": 2,
+          "coverage": "PARTIAL",
+          "scope": "native Group owner subset",
+          "stage": "RETIREMENT_IN_PROGRESS",
+          "boot_epoch": 1,
+          "group": {
+            "id": 8192,
+            "generation": 1
+          },
+          "time": {
+            "domain": "native_monotonic",
+            "start_ns": 39140995328,
+            "end_ns": 39142241200,
+            "ordered": true
+          },
+          "process_tree_known": false,
+          "processes": [],
+          "retained_processes": null,
+          "closing_processes": null,
+          "context_capacity": 2,
+          "pending_wait_records": 0,
+          "pipe_operations": 0,
+          "retained_contexts": 0,
+          "exiting_contexts": 0,
+          "preparation_flags": 0,
+          "fd_entries": 1,
+          "prepared_fd_entries": 0,
+          "ofd": {
+            "live": 1,
+            "references": 1,
+            "non_message_references": 1,
+            "staged_references": 0,
+            "inflight_references": 0,
+            "staged_messages": 0,
+            "inflight_messages": 0,
+            "epolls": 0,
+            "watches": 0
+          },
+          "vm_usage": {
+            "virtual_pages": 0,
+            "committed_pages": 1,
+            "page_table_pages": 10,
+            "metadata_bytes": 39040
+          },
+          "unknown_request_count": null,
+          "physical_resident_pages": null,
+          "separate_cow_commitments": null,
+          "cross_domain_backing_sponsorship": null,
+          "poll_continuations": 0,
+          "ipc_input_preparations": 0,
+          "undelivered_wakes": 0,
+          "retirement_proof": false
+        },
+        "latest": {
+          "sequence": 4,
+          "coverage": "PARTIAL",
+          "scope": "native Group owner subset",
+          "stage": "RUNTIME_AND_VM_RETIREMENT_COMPLETED",
+          "boot_epoch": 1,
+          "group": {
+            "id": 8192,
+            "generation": 1
+          },
+          "time": {
+            "domain": "native_monotonic",
+            "start_ns": 39147341168,
+            "end_ns": 39147368864,
+            "ordered": true
+          },
+          "process_tree_known": false,
+          "processes": [],
+          "retained_processes": null,
+          "closing_processes": null,
+          "context_capacity": 2,
+          "pending_wait_records": 0,
+          "pipe_operations": 0,
+          "retained_contexts": 0,
+          "exiting_contexts": 0,
+          "preparation_flags": 0,
+          "fd_entries": 0,
+          "prepared_fd_entries": 0,
+          "ofd": {
+            "live": 0,
+            "references": 0,
+            "non_message_references": 0,
+            "staged_references": 0,
+            "inflight_references": 0,
+            "staged_messages": 0,
+            "inflight_messages": 0,
+            "epolls": 0,
+            "watches": 0
+          },
+          "vm_usage": {
+            "virtual_pages": 0,
+            "committed_pages": 0,
+            "page_table_pages": 10,
+            "metadata_bytes": 39040
+          },
+          "unknown_request_count": null,
+          "physical_resident_pages": null,
+          "separate_cow_commitments": null,
+          "cross_domain_backing_sponsorship": null,
+          "poll_continuations": 0,
+          "ipc_input_preparations": 0,
+          "undelivered_wakes": 0,
+          "retirement_proof": false
+        },
+        "formal_verdict": false,
+        "whole_work_package_complete": false
+      }
+    },
+    "application-cpu-observation": {
+      "authoritative": false,
+      "observation": null
+    }
+  }
+}

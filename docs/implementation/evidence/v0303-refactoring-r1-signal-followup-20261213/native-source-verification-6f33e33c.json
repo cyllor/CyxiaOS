@@ -1,0 +1,54 @@
+{
+  "actual_local_source": "6f33e33c2d0f10765d61c898df103ed6a8115888",
+  "source_tree": "1771ec05a1ff62a3a748475e4e2db249de904957",
+  "method": "SHA-256 of every captured source against exact git cat-file blobs",
+  "source_inputs_equal_across_cases": true,
+  "matched_source_files": 3498,
+  "mismatches": [],
+  "cases": [
+    {
+      "case": "runtime-epoll",
+      "source_commit": "6f33e33c2d0f10765d61c898df103ed6a8115888",
+      "status": "FAIL",
+      "guest_execution": true,
+      "guest_deadline_seconds": "60",
+      "kernel_sha256": "674d20bc5a4da6bec65cc4f99ac2f038ad28805aca6af2fe6a6b237efc7dbf06",
+      "run_sha256": "08ce123c1f541bb2b812c20018ab3a6014a0f0a1abee6a22a8261db9a78ac198",
+      "source_manifest_sha256": "fec77f58cee6287ceb5bbb1857ed48b106a60fc6bfa8f7a588177986035231b3",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "transport": {
+        "frames": 37,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "input_source_validation": "PASS"
+    },
+    {
+      "case": "runtime-thread",
+      "source_commit": "6f33e33c2d0f10765d61c898df103ed6a8115888",
+      "status": "FAIL",
+      "guest_execution": true,
+      "guest_deadline_seconds": "60",
+      "kernel_sha256": "af58fe6c38a2973d50b6dd95fc124918cbe34778c8884210a96070e59fe00a09",
+      "run_sha256": "45f87bf70b40c9310e440fc7181d91365af57afbb98a58b01745a3686bcdbd2f",
+      "source_manifest_sha256": "fec77f58cee6287ceb5bbb1857ed48b106a60fc6bfa8f7a588177986035231b3",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "transport": {
+        "frames": 23,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "input_source_validation": "PASS"
+    }
+  ]
+}

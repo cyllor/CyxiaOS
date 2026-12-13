@@ -47,6 +47,8 @@ on:
       - 'tests/host/*native*owner*'
       - 'tests/host/test_native_wait_resolution.py'
       - 'tests/host/test_native_wait_signal_mask.py'
+      - 'tests/host/test_native_epoll_close.py'
+      - 'tests/host/native_epoll_close_harness.rs.in'
       - 'tests/host/test_native_wait_sigreturn.py'
       - 'tests/host/native_wait_sigreturn_harness.rs.in'
       - 'tests/host/test_native_boot_poll_gate.py'
@@ -120,6 +122,8 @@ on:
       - 'tests/host/*native*owner*'
       - 'tests/host/test_native_wait_resolution.py'
       - 'tests/host/test_native_wait_signal_mask.py'
+      - 'tests/host/test_native_epoll_close.py'
+      - 'tests/host/native_epoll_close_harness.rs.in'
       - 'tests/host/test_native_wait_sigreturn.py'
       - 'tests/host/native_wait_sigreturn_harness.rs.in'
       - 'tests/host/test_native_boot_poll_gate.py'
@@ -243,6 +247,7 @@ jobs:
               tests.host.test_native_owner_ipc_copy tests.host.test_native_owner_epoll_fixture \
               tests.host.test_native_wait_resolution \
               tests.host.test_native_wait_signal_mask tests.host.test_application_observation \
+              tests.host.test_native_epoll_close \
               tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
               tests.host.test_native_thread_signal_fixture \
               tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \

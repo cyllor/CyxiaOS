@@ -1,0 +1,785 @@
+{
+  "schema_version": 1,
+  "kind": "FIXED_FORK_SUPPLY_IMPLEMENTATION_AND_NATIVE_EVIDENCE",
+  "execution_source": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+  "execution_tree": "dd78cab37153580ccf447ccd4181436496215085",
+  "concurrent_integration_source": "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e",
+  "guest_executed_by_packager": false,
+  "tests_executed_by_packager": false,
+  "original_inputs_modified": false,
+  "original_raw_disks_recreated": false,
+  "selected_directories": [
+    "fork-supply-fix",
+    "integration-harness-fix",
+    "final-host",
+    "rt-stopped-observations",
+    "native-fork-supply",
+    "native-fork-supply-review",
+    "concurrent-integration-host"
+  ],
+  "selected_individual_files": [
+    "native-fork-supply-registration.json",
+    "native-fork-supply-launch.json",
+    "native-fork-supply-launch.log",
+    "native-source-verification-835f607f.json",
+    "verify_native_source_snapshot.py",
+    "code-equivalence-835f607f.json",
+    "code-equivalence-8c49a061.json",
+    "fork-source-rebinding.json",
+    "rebind_fork_sources.py",
+    "source-835f607f-bundle.json",
+    "source-8c49a061-bundle.json",
+    "concurrent-integration.json",
+    "concurrent-observation-2ccf043e.json",
+    "fork-metadata-ir-archive.json"
+  ],
+  "exclusion_components": [
+    "__pycache__",
+    "frozen-source"
+  ],
+  "separately_delivered_artifacts": [
+    {
+      "receipt": "fork-metadata-ir-archive.json",
+      "file": "fork-metadata-original.ll.xz",
+      "bytes": 7253372,
+      "sha256": "03c8c52586e4692674e4f68390b3d25d036c32209d615c8c114a87e0934243b1",
+      "git_blob": "ef42b0c3a9bc383faeb4e496893a9e903579f3e7",
+      "payload_included_in_tar": false
+    },
+    {
+      "receipt": "source-835f607f-bundle.json",
+      "file": "source-835f607f.bundle",
+      "bytes": 115513,
+      "sha256": "799ca073f7fc194cf851cd9e89ddf88bb1056a2487c8edeae216ccb8008a473d",
+      "git_blob": "a0af5ea009c85876f53f1f96dd7e1e62bc36d57a",
+      "payload_included_in_tar": false
+    },
+    {
+      "receipt": "source-8c49a061-bundle.json",
+      "file": "source-8c49a061.bundle",
+      "bytes": 119004,
+      "sha256": "eff0470b22b3f9aa1929bf48f28824490f9684580a2c48295740b23327a76611",
+      "git_blob": "fa594213e12407df2717449253f868a6a6dd78fb",
+      "payload_included_in_tar": false
+    }
+  ],
+  "selection_note": "Only the fixed allowlisted directories/files are included. Draft documentation and other machine reports are outside this selection. Full IR and source bundles are delivered separately; their receipts are included.",
+  "tar_metadata": "Regular-file contents preserved; tar mode=0644 uid/gid/mtime=0. No file extraction or disk reconstruction.",
+  "members": [
+    {
+      "path": "code-equivalence-835f607f.json",
+      "bytes": 805,
+      "sha256": "7e407faf16f40cdc35d3b577a7a36912a01ebe90f26ad963c4ec0f602fdc5a8b"
+    },
+    {
+      "path": "code-equivalence-8c49a061.json",
+      "bytes": 814,
+      "sha256": "45f1dfd9c4d005d42d1ce26a41f58a1ef9b011c3d0f5098fce51d44286988fc7"
+    },
+    {
+      "path": "concurrent-integration-host/host.log",
+      "bytes": 1064,
+      "sha256": "5749ecc81912b698168c15b7e64af4f7fb8fdb56312070ac0990d4180e537ca1"
+    },
+    {
+      "path": "concurrent-integration-host/result.json",
+      "bytes": 374,
+      "sha256": "1d3f99095b5723fbe33943c1465e6d3608840df71ae62e37313aa77cc279bd62"
+    },
+    {
+      "path": "concurrent-integration.json",
+      "bytes": 807,
+      "sha256": "5d44c76d7e72362449a44870c308b53884fe5d4698598677def6005f4d164016"
+    },
+    {
+      "path": "concurrent-observation-2ccf043e.json",
+      "bytes": 14260,
+      "sha256": "b41ba2654c29c501300115781bcb0fd56d26f0d9f1e2d97f3711f0b6ee5e2020"
+    },
+    {
+      "path": "final-host/host.log",
+      "bytes": 212678,
+      "sha256": "96398275bb721245c921e808f7230e00055cc308a6cee240b2fc8e9ffc2f638e"
+    },
+    {
+      "path": "final-host/result.json",
+      "bytes": 9170,
+      "sha256": "aaa613337b8bfb9f03c448596555fe7e86772c9cd836f20a376b83133ccc30f2"
+    },
+    {
+      "path": "final-host/rustfmt.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fork-metadata-ir-archive.json",
+      "bytes": 705,
+      "sha256": "72c89bf54bb36d8ce0bcb0005f7680aedc49df45f45e1d14b98d13f1e988dbf8"
+    },
+    {
+      "path": "fork-source-rebinding.json",
+      "bytes": 2809,
+      "sha256": "cbc7c7bea163a555d3ffc5a58b98be07cb449b519417e41d7b85af164bc636cf"
+    },
+    {
+      "path": "fork-supply-fix/check-arena.log",
+      "bytes": 22459,
+      "sha256": "71f96e16daddf371c2968cebcd9d257010ba9f9e245927ff51c0715c78803342"
+    },
+    {
+      "path": "fork-supply-fix/check-dynamic.log",
+      "bytes": 29345,
+      "sha256": "4e83aeca6d87de02703f61210218c1dc567b5ff5c46c2529beccea115da3478d"
+    },
+    {
+      "path": "fork-supply-fix/check-fork-dynamic.log",
+      "bytes": 25324,
+      "sha256": "95d1ecb0c3e5733b206f56d6aae1c6515c8eecc5ab1fe8690db4f6b616481ddc"
+    },
+    {
+      "path": "fork-supply-fix/check-initial.log",
+      "bytes": 3056,
+      "sha256": "f8169197c80a44da44e55c5149c51e97960c262532411fc70c58d447b82035fb"
+    },
+    {
+      "path": "fork-supply-fix/check-native-thread.log",
+      "bytes": 26394,
+      "sha256": "26c0b8c40bc76bc4910a3a16330546e72edcacf240e3976157fe0df793557fbb"
+    },
+    {
+      "path": "fork-supply-fix/check-parallel-thread.log",
+      "bytes": 26399,
+      "sha256": "2e1b15fb10d00ba8452ebc0c8f5f8885b91b775c4ef7e1a6e3a035899d048496"
+    },
+    {
+      "path": "fork-supply-fix/check-static-fork.log",
+      "bytes": 22327,
+      "sha256": "792f8e2f9bfbe2a6eefbb73d300c881c0c23dc56922894f5b455cfc0efe0a083"
+    },
+    {
+      "path": "fork-supply-fix/check-static-formatted.log",
+      "bytes": 22327,
+      "sha256": "8d1f9a3c8ca5608b660a05ccc1a98777e99aff91fdab854932bb00896decdd9a"
+    },
+    {
+      "path": "fork-supply-fix/check-static.log",
+      "bytes": 22327,
+      "sha256": "7b158d5a40dd25f0b0f5e7d2ad4515fdfcca98003d13312ceff2e8b20f86d26f"
+    },
+    {
+      "path": "fork-supply-fix/commit-message.txt",
+      "bytes": 810,
+      "sha256": "00f481ca1de171090dbe5673f39d413fdfecf8d88a4b81d4f73f008cd1f6c8e0"
+    },
+    {
+      "path": "fork-supply-fix/compile-matrix.json",
+      "bytes": 3588,
+      "sha256": "af9eed0571d0b78e580952b05a576eaa0ed66c75d4e62b0f191cd7c3f83a28ff"
+    },
+    {
+      "path": "fork-supply-fix/drain-initial.log",
+      "bytes": 1489,
+      "sha256": "b1a8f7ce16d484be274dab59fd4a114d1ba917f9ddea71b4fd66c5709b4a0405"
+    },
+    {
+      "path": "fork-supply-fix/green-formatted.log",
+      "bytes": 42165,
+      "sha256": "62cb00c9e12ed5fe7e3bbd59a1d4dbe7db9f689ad7af4585f7f5326865dbe156"
+    },
+    {
+      "path": "fork-supply-fix/green-preformat.log",
+      "bytes": 42165,
+      "sha256": "48064b11e411300a3462fd8053d9ccfac09859896b3cb344536c70bc95a731b9"
+    },
+    {
+      "path": "fork-supply-fix/green.json",
+      "bytes": 6600,
+      "sha256": "570ed7c57c3581744f714e31aafd0953944592226c66273b7d449ff78a36662c"
+    },
+    {
+      "path": "fork-supply-fix/green.log",
+      "bytes": 42165,
+      "sha256": "48064b11e411300a3462fd8053d9ccfac09859896b3cb344536c70bc95a731b9"
+    },
+    {
+      "path": "fork-supply-fix/host-fork-coordinator.json",
+      "bytes": 6666,
+      "sha256": "c82bbac933aae09c8067db859b2aa483a50f94b7994603489feeda442ea57ba7"
+    },
+    {
+      "path": "fork-supply-fix/host-fork-coordinator.log",
+      "bytes": 8226,
+      "sha256": "998efc604d0c894fd990515c39a591c5adc749206de59d950dace4632ed97688"
+    },
+    {
+      "path": "fork-supply-fix/implementation-contract.md",
+      "bytes": 12871,
+      "sha256": "f49b10aa4b7ad92fd92b82d1b0e13a3b47e809b5d4f51b2b332be77cdbc4db1e"
+    },
+    {
+      "path": "fork-supply-fix/independent-review.md",
+      "bytes": 28072,
+      "sha256": "28f3816b531557c63dbaa9aaa8f514c04600cb4a3c5594f78a8c179144101b02"
+    },
+    {
+      "path": "fork-supply-fix/metadata-build.log",
+      "bytes": 24270,
+      "sha256": "2c31544e45be4816351216bdc4a1ea2b57e540de105ff3a94e352212729cff9a"
+    },
+    {
+      "path": "fork-supply-fix/metadata-proof.json",
+      "bytes": 2202,
+      "sha256": "590d198074d7b2744786a536817cb43bd2a7c03c1c2cc3c7015292292a9fd777"
+    },
+    {
+      "path": "fork-supply-fix/production-review-snapshot.json",
+      "bytes": 1305,
+      "sha256": "527a571958b3b6e5da53f683ea316257ae3ad0b6300f4bab8e513bb725cf4a4d"
+    },
+    {
+      "path": "fork-supply-fix/red.json",
+      "bytes": 548,
+      "sha256": "63e7407f00e830c54afad7a7649815875b8d3de59ba23c07b89f175cf2202c22"
+    },
+    {
+      "path": "fork-supply-fix/red.log",
+      "bytes": 4850,
+      "sha256": "8a6eea0acf07bad0965c5437c133b0ba309463e279de82487f839318757b6fc6"
+    },
+    {
+      "path": "fork-supply-fix/register-green.json",
+      "bytes": 307,
+      "sha256": "7e15a8b235329e078f8883b1742208a376fb960777823bf5c3275b68fd4021f1"
+    },
+    {
+      "path": "fork-supply-fix/register-green.log",
+      "bytes": 23263,
+      "sha256": "820b7c3e883af3e653e31ebcbf1cacb2ce07d0ebda0b1f60bc589bf7575302ce"
+    },
+    {
+      "path": "fork-supply-fix/register-red.json",
+      "bytes": 357,
+      "sha256": "380e2dbee10d4e4015473dec33d7fdaa084ddae19cb31c878dd990fbec9fba6f"
+    },
+    {
+      "path": "fork-supply-fix/register-red.log",
+      "bytes": 1118,
+      "sha256": "31e383a55b46e116d982f97ab90c3c7453fbcd82098a5c2956793543b6d1d579"
+    },
+    {
+      "path": "fork-supply-fix/review-summary.md",
+      "bytes": 5947,
+      "sha256": "ecf18e131f6a333fe8683228d30e7b43d281b9611809c7b297f98beb69f446a9"
+    },
+    {
+      "path": "fork-supply-fix/validation-history.json",
+      "bytes": 2000,
+      "sha256": "fb7c95fb71bceaae6df209d0c5641186f7f429f851ef506b0abf31a2202122c6"
+    },
+    {
+      "path": "integration-harness-fix/arena/commit.json",
+      "bytes": 876,
+      "sha256": "7ab98e96eff197c9e35486e0f25610c5bd55f424f3a9214712d2c864f939a997"
+    },
+    {
+      "path": "integration-harness-fix/arena/green.json",
+      "bytes": 805,
+      "sha256": "77e26903d92d116aa5fff4d485c973767d8241d5f8362b04b81aef595db542b4"
+    },
+    {
+      "path": "integration-harness-fix/arena/green.log",
+      "bytes": 257,
+      "sha256": "da638ca828b884979e27800740186bc2df04a944261751a23656ba3886c8f877"
+    },
+    {
+      "path": "integration-harness-fix/arena/red.json",
+      "bytes": 540,
+      "sha256": "75d87478bb8a293a3e53bd58a88f3eb2a3d3e45b870cf1658f51d9170578e6e1"
+    },
+    {
+      "path": "integration-harness-fix/arena/red.log",
+      "bytes": 5786,
+      "sha256": "094416ffed30b9c3435fbf457e4de15823875ed0b5f3e79e5243fa458409dd3f"
+    },
+    {
+      "path": "integration-harness-fix/arena/review.md",
+      "bytes": 1553,
+      "sha256": "01987ca100d92335ac38d312686755c073b1ef7d778d513b24790ce978a20070"
+    },
+    {
+      "path": "integration-harness-fix/arena/test_native_arena_retired.after.py",
+      "bytes": 13539,
+      "sha256": "962cf127062212bda360a67672992f7b7b32b2b5ad2daab3ed27c1f9deb662de"
+    },
+    {
+      "path": "integration-harness-fix/arena/test_native_arena_retired.before.py",
+      "bytes": 13406,
+      "sha256": "cd9dac64912d69ae5be1f0a72e8e4a1e5df92bb9c747585cc232aaf2bfcba9b2"
+    },
+    {
+      "path": "integration-harness-fix/combined/host.log",
+      "bytes": 39375,
+      "sha256": "3a84ff64f540953b8441a8b9948db4ad49e07b7b0c069e541a061c813dce2e07"
+    },
+    {
+      "path": "integration-harness-fix/combined/result.json",
+      "bytes": 984,
+      "sha256": "2dc82b89ee339492102621639b9c8d6c8b9edc1f0e7c02872c16a66901a7e25d"
+    },
+    {
+      "path": "integration-harness-fix/source-order/attempt1-pattern-mismatch.log",
+      "bytes": 11562,
+      "sha256": "25890153f5201571a7f731a5ccdfc1f4c8518e893cf3273befa325aa548bf2d7"
+    },
+    {
+      "path": "integration-harness-fix/source-order/green.log",
+      "bytes": 10845,
+      "sha256": "cf8bbcbfee7999380cf9d582c6e66b6bf7d0ea2308474f6917a5c3a1ee2882a0"
+    },
+    {
+      "path": "native-fork-supply/fixture/bootstrap-public.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/business-package.sig",
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "d23c5947ef81e012fc5de92088e9f78b11ee0447ed9fd8b3fd26b4e25997adc5"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/business-task-services.sig",
+      "bytes": 64,
+      "sha256": "05648687753ec491fcd926403f25bce8a661f010b7a823c574df1374a39587ed"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/file-volume.bin",
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/file-volume.sig",
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/key-generation.txt",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/key-manifest.bin",
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/lifecycle-packages.sig",
+      "bytes": 64,
+      "sha256": "033e441bb6a4031967005422fb2838be3a2fcb8195e4933b858552eee450f3d1"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/linux-process-to-sign.bin",
+      "bytes": 98,
+      "sha256": "4db1380f4a464cedcec6f5a74e1620f8e809c6eab2848bf4706e9afcce0b220c"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/linux-process.elf",
+      "bytes": 12992,
+      "sha256": "0061ec475f831de86761f9aa85ad8813dfbbe2ee68417aba45a6e92a1bf5bbcb"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/linux-process.sig",
+      "bytes": 64,
+      "sha256": "bb0b254ffb7ee67b10179b4515916dacbc86c7a63edcbe8c61a0fd37a9a8af21"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/native-owner-runtime.bin",
+      "bytes": 128,
+      "sha256": "ec5a014184cd4f4eff14474c2b776ab73e5695c11beddf99d7b9bcb3ba8f970c"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/native-owner-runtime.sig",
+      "bytes": 64,
+      "sha256": "057697f2dc7f3eceffa3a75deb9c579bb8c932ded49f1e353a5d337347fc51f9"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/offline-config.bin",
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/offline-ed25519-pubkey.bin",
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/rule-profile.bin",
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    {
+      "path": "native-fork-supply/fixture/catalog/security-profile.bin",
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    {
+      "path": "native-fork-supply/fixture/lifecycle.json",
+      "bytes": 482,
+      "sha256": "25a5b9095911893d6ff37dd1262bee3bf4d0d35d2601c7a334363dfdc94f5a0c"
+    },
+    {
+      "path": "native-fork-supply/fixture/native/business-package-to-sign.bin",
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    {
+      "path": "native-fork-supply/fixture/native/business-package.elf",
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    {
+      "path": "native-fork-supply/fixture/native/business-task-services-to-sign.bin",
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    {
+      "path": "native-fork-supply/fixture/native/business-task-services.bin",
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "native-fork-supply/fixture/prepare.json",
+      "bytes": 11656,
+      "sha256": "8136818d164e10c819210010afd20d728a8be36c9c074ff0a184c9a3b130e921"
+    },
+    {
+      "path": "native-fork-supply/fixture/seed.raw",
+      "bytes": 536870912,
+      "sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876"
+    },
+    {
+      "path": "native-fork-supply/guest/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "native-fork-supply/guest/disposable.raw",
+      "bytes": 536870912,
+      "sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876"
+    },
+    {
+      "path": "native-fork-supply/guest/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "ff38ea14023ca19e434b760b58a83136c62b66ae2e3ad8d3c6744dfb74c436ec"
+    },
+    {
+      "path": "native-fork-supply/guest/failure-cpu-1-registers.txt",
+      "bytes": 764,
+      "sha256": "099a897cbc2551615ca634e9881a3e3ac4c6d57d4258cbb4107bf525fb2998d6"
+    },
+    {
+      "path": "native-fork-supply/guest/failure-cpu-2-registers.txt",
+      "bytes": 764,
+      "sha256": "cd0c0e2524a8681078bfd1e4a92f09c18fffbc51df6cd6cce1fb65849934c8b7"
+    },
+    {
+      "path": "native-fork-supply/guest/failure-cpu-3-registers.txt",
+      "bytes": 764,
+      "sha256": "de78e8ff377cefc2d3c85ad2d1d5b5cf7e6c0a3603cb361ac49023b34d98c6db"
+    },
+    {
+      "path": "native-fork-supply/guest/failure-cpu0-budget-trace.bin",
+      "bytes": 266240,
+      "sha256": "7320a02f252d5670ecd37d4810940bb9ad25194432e6709580c144cfb375d75c"
+    },
+    {
+      "path": "native-fork-supply/guest/failure-irq-timing.bin",
+      "bytes": 1536,
+      "sha256": "38c5930c1ffcb73b312b2697c20b25ce4d9f1e0fca5bd6e316862c46f96c7fae"
+    },
+    {
+      "path": "native-fork-supply/guest/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "4dc415f327d9c6d03a65c1a2e98dee7be9d99514948287d1b628602f69350b45"
+    },
+    {
+      "path": "native-fork-supply/guest/native-application-cpu-observation.bin",
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    {
+      "path": "native-fork-supply/guest/native-application-observation.bin",
+      "bytes": 1280,
+      "sha256": "bfe492baf731a0dbf6e1e050f5bc3fe8c1b049383194dcdf82f023bfa409f462"
+    },
+    {
+      "path": "native-fork-supply/guest/native-child-failure-diagnostic.bin",
+      "bytes": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1"
+    },
+    {
+      "path": "native-fork-supply/guest/native-parallel.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "native-fork-supply/guest/native-runtime-admission-diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "native-fork-supply/guest/native-runtime-wait-diagnostic.bin",
+      "bytes": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1"
+    },
+    {
+      "path": "native-fork-supply/guest/native-runtime.bin",
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    {
+      "path": "native-fork-supply/guest/qemu-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "native-fork-supply/guest/qmp.jsonl",
+      "bytes": 25515,
+      "sha256": "601ce73c49812c57e7c997b05021ac069c964b355e10c77a70631a55f03d6c9e"
+    },
+    {
+      "path": "native-fork-supply/guest/report.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "native-fork-supply/guest/run.json",
+      "bytes": 20553,
+      "sha256": "44c9ca8feae5443b67ff5ee9d02f3d4ea7dca62fefffbc682adc6e74bf8ed8b9"
+    },
+    {
+      "path": "native-fork-supply/guest/serial.bin",
+      "bytes": 2644,
+      "sha256": "3dd1939e4cc949be78fbbe851b007f718276d869b654bb682066bc8bcadaba5f"
+    },
+    {
+      "path": "native-fork-supply/guest/serial.txt",
+      "bytes": 1645,
+      "sha256": "fe49bc12dc4ab8e1ec8e8f9c04cc31b35d3ebeb070f053d570b67d44a5f9980e"
+    },
+    {
+      "path": "native-fork-supply/guest/terminal-cpu-0.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "native-fork-supply/guest/terminal-cpu-1.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "native-fork-supply/guest/terminal-cpu-2.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "native-fork-supply/guest/terminal-cpu-3.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    {
+      "path": "native-fork-supply/guest/terminal-stop.bin",
+      "bytes": 4096,
+      "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+    },
+    {
+      "path": "native-fork-supply/guest/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "native-fork-supply/guest.jsonl",
+      "bytes": 20553,
+      "sha256": "44c9ca8feae5443b67ff5ee9d02f3d4ea7dca62fefffbc682adc6e74bf8ed8b9"
+    },
+    {
+      "path": "native-fork-supply/guest.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "native-fork-supply/kernel.elf",
+      "bytes": 2812112,
+      "sha256": "f46df83b6693200b617cb6ce92295c4e13793a85bf45929159ae2759a65252ab"
+    },
+    {
+      "path": "native-fork-supply/lifecycle-message.bin",
+      "bytes": 593,
+      "sha256": "a81988b3588183aeef43da0ceb402dffd2767d2657668cf83c4c451080944ab1"
+    },
+    {
+      "path": "native-fork-supply/prepare.jsonl",
+      "bytes": 11656,
+      "sha256": "8136818d164e10c819210010afd20d728a8be36c9c074ff0a184c9a3b130e921"
+    },
+    {
+      "path": "native-fork-supply/prepare.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "native-fork-supply/qemu-applied.patch",
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    {
+      "path": "native-fork-supply/qemu-source.json",
+      "bytes": 1072,
+      "sha256": "f018768a8c695ab2602a8577f4e9f94be8f3862ef3c2af9ba0a1cc019a4e9290"
+    },
+    {
+      "path": "native-fork-supply/sign-lifecycle.jsonl",
+      "bytes": 482,
+      "sha256": "25a5b9095911893d6ff37dd1262bee3bf4d0d35d2601c7a334363dfdc94f5a0c"
+    },
+    {
+      "path": "native-fork-supply/sign-lifecycle.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "native-fork-supply/signed-build.jsonl",
+      "bytes": 34056,
+      "sha256": "92b63af389a66da62a04bccc54fcd2b9bb2b0452c45e2c697d2c1cf05b9997e6"
+    },
+    {
+      "path": "native-fork-supply/signed-build.log",
+      "bytes": 22308,
+      "sha256": "168029d0b2d9fb6cf84dd87a6b05abc8fc6717e4655eba565a954f63b23e42c1"
+    },
+    {
+      "path": "native-fork-supply/source-inputs.json",
+      "bytes": 405697,
+      "sha256": "7844ab3a3fc54f3229241994cd24cb74b07e8b6e2ae1d35434f51dc82e58de5b"
+    },
+    {
+      "path": "native-fork-supply/summary.json",
+      "bytes": 16615,
+      "sha256": "1f60d07719ea22b2abfe2e10f0054fb72e1b69bf7ffe3bb048a2711ae0534fe0"
+    },
+    {
+      "path": "native-fork-supply/unsigned-build.jsonl",
+      "bytes": 34054,
+      "sha256": "c172767fc0108ec1ca6087ff8193512f99f023a8badf5784d14c43fcf92814c8"
+    },
+    {
+      "path": "native-fork-supply/unsigned-build.log",
+      "bytes": 24178,
+      "sha256": "97f4c9739c75b0a37875c9e0be95938f78f8dbfde7a82083ef6a048c6834835c"
+    },
+    {
+      "path": "native-fork-supply-launch.json",
+      "bytes": 1051,
+      "sha256": "d30732ef305cfd4a6adc9ed2ea1f57d64ecc5fec41af54a86065ff4546f5af69"
+    },
+    {
+      "path": "native-fork-supply-launch.log",
+      "bytes": 16615,
+      "sha256": "1f60d07719ea22b2abfe2e10f0054fb72e1b69bf7ffe3bb048a2711ae0534fe0"
+    },
+    {
+      "path": "native-fork-supply-registration.json",
+      "bytes": 457,
+      "sha256": "b6280f4f55bec90a06bac31194068a00ca865aa6f5e6b309b14969743312a1fa"
+    },
+    {
+      "path": "native-fork-supply-review/budget-prefix-diagnostic.json",
+      "bytes": 68365,
+      "sha256": "b3c155bc638704c1fae28e530244c1e24752b349b9ae75c54c30fdf39446faa5"
+    },
+    {
+      "path": "native-fork-supply-review/manifest.json",
+      "bytes": 1348,
+      "sha256": "c3bffb2b9fdb5a5109591a9737d27b47c1dd94274c521320f6aedc86c0e248b4"
+    },
+    {
+      "path": "native-fork-supply-review/metadata-comparison.json",
+      "bytes": 2283,
+      "sha256": "2c75d2730f3e1e92db369811be06765afac0ee15226b6b42ae4114d29e7e2ac8"
+    },
+    {
+      "path": "native-fork-supply-review/qmp-order.json",
+      "bytes": 18368,
+      "sha256": "e6f2df02025eb3589d49bde884cb8b456e85721d24d7604361700b07641cfc82"
+    },
+    {
+      "path": "native-fork-supply-review/reproduce.py",
+      "bytes": 24719,
+      "sha256": "3869c0c1a86c8c661e1274f7da881d9134e318e551e2c3142d5e1d3657baf6de"
+    },
+    {
+      "path": "native-fork-supply-review/review.json",
+      "bytes": 40365,
+      "sha256": "c4619178e05036d65012a08c59aef0cd1af68258ffff6d0f30dbf6a50caa5a5f"
+    },
+    {
+      "path": "native-fork-supply-review/review.md",
+      "bytes": 7464,
+      "sha256": "e8d8053c52d3c7f4beabc40a3cedfb6768f5f01545ad038f66c7af3f7fb6fc97"
+    },
+    {
+      "path": "native-fork-supply-review/stopped-worker-pc.txt",
+      "bytes": 2508,
+      "sha256": "79b993289a5b0e23e73aa7dfef7c741251e51b96c546adff74e47e5df6df3ddc"
+    },
+    {
+      "path": "native-fork-supply-review/wait-diagnostic.json",
+      "bytes": 2251,
+      "sha256": "5ea08b29d8129fbfa9f58bb6df0d3d9eeca6e5942af27c8c78a4433808a7a29a"
+    },
+    {
+      "path": "native-source-verification-835f607f.json",
+      "bytes": 581,
+      "sha256": "1a59b16a3808d35c8f1e0bbbc85ba40b7194177d46103b335cfef31492b1b618"
+    },
+    {
+      "path": "rebind_fork_sources.py",
+      "bytes": 4962,
+      "sha256": "03b819112d7271e40d30bbb081e04a301f5238f999fcae5a81d175aca5320aae"
+    },
+    {
+      "path": "rt-stopped-observations/host.log",
+      "bytes": 2898,
+      "sha256": "fed5a6e6bdbbc4d3093cb875335122277300c0d0f2169f594d9115bdc7cf7dd2"
+    },
+    {
+      "path": "rt-stopped-observations/review.json",
+      "bytes": 1480,
+      "sha256": "60abe48bf51fcd1fe29885222c2e192e7d722154b188c69367715ab155a523b9"
+    },
+    {
+      "path": "source-835f607f-bundle.json",
+      "bytes": 562,
+      "sha256": "abc3cb04ead6a1f1b674ade3f3b60b2569bf8b9468d233e07f364bb0e014deed"
+    },
+    {
+      "path": "source-8c49a061-bundle.json",
+      "bytes": 564,
+      "sha256": "775191de08aa7d22869316003458a27edbabcae5340351c9b8ffb456731d555e"
+    },
+    {
+      "path": "verify_native_source_snapshot.py",
+      "bytes": 2962,
+      "sha256": "2563d3df72a485893630cd8474183a0a88ad5d7711b5055d7bdbc4398eaa8fe6"
+    }
+  ]
+}

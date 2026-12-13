@@ -1,0 +1,39 @@
+{
+  "source_commit": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+  "source_tree": "dd78cab37153580ccf447ccd4181436496215085",
+  "scope": "Read-only decode of retained final native run. No Guest/build/test execution.",
+  "files": {
+    "budget-prefix-diagnostic.json": {
+      "bytes": 68365,
+      "sha256": "b3c155bc638704c1fae28e530244c1e24752b349b9ae75c54c30fdf39446faa5"
+    },
+    "metadata-comparison.json": {
+      "bytes": 2283,
+      "sha256": "2c75d2730f3e1e92db369811be06765afac0ee15226b6b42ae4114d29e7e2ac8"
+    },
+    "qmp-order.json": {
+      "bytes": 18368,
+      "sha256": "e6f2df02025eb3589d49bde884cb8b456e85721d24d7604361700b07641cfc82"
+    },
+    "reproduce.py": {
+      "bytes": 24719,
+      "sha256": "3869c0c1a86c8c661e1274f7da881d9134e318e551e2c3142d5e1d3657baf6de"
+    },
+    "review.json": {
+      "bytes": 40365,
+      "sha256": "c4619178e05036d65012a08c59aef0cd1af68258ffff6d0f30dbf6a50caa5a5f"
+    },
+    "review.md": {
+      "bytes": 7464,
+      "sha256": "e8d8053c52d3c7f4beabc40a3cedfb6768f5f01545ad038f66c7af3f7fb6fc97"
+    },
+    "stopped-worker-pc.txt": {
+      "bytes": 2508,
+      "sha256": "79b993289a5b0e23e73aa7dfef7c741251e51b96c546adff74e47e5df6df3ddc"
+    },
+    "wait-diagnostic.json": {
+      "bytes": 2251,
+      "sha256": "5ea08b29d8129fbfa9f58bb6df0d3d9eeca6e5942af27c8c78a4433808a7a29a"
+    }
+  }
+}

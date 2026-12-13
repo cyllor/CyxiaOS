@@ -23,9 +23,13 @@ mod fixture {
     mod user { pub struct Context { pub regs:[u64;31], pub pc:u64 } }
     // PROGRESS
     enum Wait { Poll }
+    // Synthetic transport/copy tests own no accepted epoll reference. Actual
+    // Epoll/Pool lifetime and close/reuse run in test_native_epoll_close.
+    struct PollToken;
+    impl PollToken { fn retains_epoll(&self,_:Option<u64>)->bool { false } }
     struct Signals { ready: bool }
     impl Signals { fn ready(&self)->bool { self.ready } }
-    struct Slot { ipc_input: Option<Input>, retained:bool, wait:Option<Wait>, poll:Option<u8>, signals:Signals }
+    struct Slot { ipc_input: Option<Input>, retained:bool, wait:Option<Wait>, poll:Option<PollToken>, signals:Signals }
     struct Runtime { current: usize, contexts: [Slot;1] }
     struct Group { runtime: Runtime, key:u64, session:u64, stream:Option<u64>, target:Option<u64>, calls:u64, mode:u8 }
     // No mask is passed in these copy-boundary cases. The separate real-POSIX
@@ -36,6 +40,9 @@ mod fixture {
     impl Group {
         fn runtime_epoll_threaded(&self)->bool{false}
         fn runtime_finish_wait_mask(&mut self,_:usize,_:i64){}
+        fn runtime_finish_ipc_wait(&mut self,index:usize)->bool{
+            self.runtime.contexts[index].poll=None;true
+        }
         fn runtime_ipc_caller(&self)->Option<u64>{Some(self.key)}
         fn runtime_ipc_stream(&self,_:&[u64;31])->Option<u64>{self.stream}
         fn runtime_ipc_target(&self,_:&[u64;31])->Option<u64>{self.target}
@@ -48,7 +55,7 @@ mod fixture {
             self.calls+=1;
             match self.mode {
                 0 => return Ok(Some(1)),
-                6 => {self.runtime.contexts[0].poll=Some(2);return Ok(None);},
+                6 => {self.runtime.contexts[0].poll=Some(PollToken);return Ok(None);},
                 1 => assert_eq!(copy.error(Errno::Busy),PosixError::Again),
                 2 => (), // Genuine nonblocking transport EAGAIN
                 3 => {copy.writing.set(true); copy.error(Errno::Again);}
@@ -128,12 +135,12 @@ mod fixture {
             assert_eq!(group.calls,1);
         }
     }
-    #[test] fn a_closed_epfd_retires_the_original_wait_snapshot(){
+    #[test] fn a_closed_epfd_rejects_an_unaccepted_copy_preparation(){
         for replacement in [None,Some(99)] {
-            let (mut group,mut ctx)=start(6);
+            let (mut group,mut ctx)=start(1);
             ctx.regs[8]=22;
-            assert_eq!(group.runtime_ipc_call(&mut ctx,19),RunState::Blocked);
-            assert!(group.runtime.contexts[0].poll.is_some());
+            assert_eq!(group.runtime_ipc_call(&mut ctx,19),RunState::Runnable);
+            assert!(group.runtime.contexts[0].poll.is_none());
             group.stream=replacement;
             assert_eq!(group.runtime_ipc_call(&mut ctx,19),RunState::Runnable);
             assert_eq!(ctx.regs[0] as i64,-9);

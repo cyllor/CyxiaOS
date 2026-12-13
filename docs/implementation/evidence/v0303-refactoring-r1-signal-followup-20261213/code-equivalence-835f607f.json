@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "CONTENT_EQUIVALENT_CODE_OBJECT_PREPARED",
+  "actual_local_code_commit": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+  "remote_equivalent_code_commit": "e356781c33d023c2848c6cb1dcd79284b3de19c9",
+  "local_tree": "dd78cab37153580ccf447ccd4181436496215085",
+  "remote_tree": "dd78cab37153580ccf447ccd4181436496215085",
+  "complete_tree_equal": true,
+  "remote_parent": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+  "branch": "work/v0303-refactor-r1-20261213",
+  "force": false,
+  "branch_update_deferred_until_evidence_delivery": true,
+  "execution_identity_policy": "Local HOST/Guest records retain their actual local execution source. A complete-tree equivalence does not relabel that execution as the remote object. This receipt is not a branch-update or CI result."
+}

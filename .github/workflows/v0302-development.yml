@@ -62,6 +62,7 @@ jobs:
             tests.host.test_active_scheduler_publication tests.host.test_native_dynamic_output \
             tests.host.test_native_dynamic_sdk_ci \
             tests.host.test_native_wait_signal_mask tests.host.test_application_observation \
+            tests.host.test_native_epoll_close \
             tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
             tests.host.test_native_thread_signal_fixture \
             tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \

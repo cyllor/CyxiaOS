@@ -1,0 +1,11 @@
+{
+  "old_source": "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e",
+  "old_top_level_fields_preserved": 39,
+  "only_old_section_changed": "reader_contract navigation fields",
+  "all_other_old_parsed_values_equal": true,
+  "old_work_packages_and_formal_mapping_equal": true,
+  "design_sha256": "0cdf8d00dba4a591f91b5cd0ee9a4934e8a724948fe0de6f3bb52c69c8d35b45",
+  "new_map_sha256": "3a16ff21456bc74c2a2cd3a5e56acd51780d9c0c3f8939f628cc607dc21743cb",
+  "new_section": "r1_signal_followup_20261213",
+  "pointers_resolve": true
+}

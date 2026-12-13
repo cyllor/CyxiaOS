@@ -1,0 +1,53 @@
+{
+  "status": "PASS",
+  "kind": "CEBB_EPOLL_REVIEW_EVIDENCE_INDEX",
+  "archived_commit": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+  "fixed_verifier_commit": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+  "tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+  "epoll": {
+    "status": "PASS",
+    "magic": 4853007128191781937,
+    "version": 1,
+    "calls": 24,
+    "thread_parked_mask": 0,
+    "thread_terminal_mask": 0,
+    "arena_parked_mask": 1,
+    "terminals": 24,
+    "eintr": 1
+  },
+  "standard_timeout_seconds": 60,
+  "review_executed_guest": false,
+  "seed_bytes_independently_verified": false,
+  "proof_scope": "Pre-pending self SIGUSR1 delivered by temporary epoll mask, one EINTR, actual handler and rt_sigreturn, original context and mask restored, original three-root retirement/IPC oracle retained.",
+  "signal_after_parking_covered": false,
+  "files": {
+    "README.md": {
+      "bytes": 6642,
+      "sha256": "b5ff66f22208a8072321d88a5f11f4e93191be2bd461a8ef2eade047e743176f"
+    },
+    "capture-review.json": {
+      "bytes": 4194,
+      "sha256": "33f4ab61cca30e6fe38a291c2a98bc7c9f0c91de275b2d795b701636df1bd1d5"
+    },
+    "freeze_inputs.py": {
+      "bytes": 5001,
+      "sha256": "55e8eb77852c442dfbb3b94aba31f24ec7b6d09fdae1e54a6707389210240166"
+    },
+    "original-verify-report.json": {
+      "bytes": 15003,
+      "sha256": "d87cc1c0d897b849d707f256976668c9e2fa350499a94a59775520bb086707dd"
+    },
+    "recheck.py": {
+      "bytes": 18292,
+      "sha256": "cbd7f30bb1cb1bfd3d4c1d5f842af7cafa6331ed762f6b2f764d66de87c7a5b7"
+    },
+    "review.json": {
+      "bytes": 27574,
+      "sha256": "c0a1da60835721aea3b622946d8408b1fb63437428c96bdc494cd13385b78bfb"
+    },
+    "source-archive-review.json": {
+      "bytes": 803457,
+      "sha256": "4e3c8f8980537d7703b640576c8015c74b2d9dced3e84c5c8f0a16e68a862c4c"
+    }
+  }
+}

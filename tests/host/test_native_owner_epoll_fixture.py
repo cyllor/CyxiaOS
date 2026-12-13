@@ -215,6 +215,37 @@ class EpollWaitSignalFixtureTests(unittest.TestCase):
         self.assertEqual(self.contract["wait_signal"]["scratch_bytes"], 272)
         self.assertTrue(self.contract["wait_signal"]["ordinary_stack"])
 
+    def test_ppoll_has_an_independent_signal_frame_restore_graph(self):
+        self.assertIn("ppoll_wait_signal", self.contract,
+                      "ppoll has no native pending-signal/handler/sigreturn assertion chain")
+        signal = self.contract["ppoll_wait_signal"]
+        self.assertEqual(signal["syscall"], 73)
+        self.assertEqual(signal["signal"], 12)
+        self.assertEqual(signal["poll_fd"], 2)
+        self.assertEqual(signal["wait_timeout_ns"], 1048576)
+        self.assertEqual(signal["original_mask"], 10240)
+        self.assertEqual(signal["temporary_mask"], 4)
+        self.assertEqual(signal["handler_mask"], 2564)
+        self.assertTrue(signal["exact_sp_and_integer_fpsimd_restoration"])
+        self.assertEqual(signal["ambient_mask_after_cleanup"], 0)
+        self.assertEqual(signal["restored_register_assertions"],
+                         ["SP", "x26", "v0.d[0]", "v0.d[1]"])
+        self.assertFalse(signal["signal_after_parking_covered"])
+        self.assertFalse(signal["copy_busy_injected"])
+        graphs = signal["graphs"]
+        self.assertEqual(graphs["ppoll_wait_signal"]["svc_numbers"],
+                         [135, 134, 135, 178, 130, 136, 73, 135, 136, 134, 135])
+        self.assertEqual(graphs["ppoll_signal_handler"]["svc_numbers"], [135])
+        self.assertEqual(graphs["ppoll_signal_restorer"]["svc_numbers"], [139])
+        oracle = self.contract["ppoll_signal_oracle"]
+        self.assertEqual((oracle["calls"], oracle["eintr"], oracle["handler_deliveries"]),
+                         (1, 1, 1))
+        self.assertFalse(oracle["independent_protected_kernel_counter"])
+        self.assertEqual(oracle["count_semantics"], "FINITE_GUEST_PATH_EXPECTATIONS")
+        self.assertEqual(self.contract["epoll_retirement_oracle"]["calls"], 24)
+        self.assertEqual(self.contract["epoll_retirement_oracle"]["eintr"], 1)
+        self.assertEqual(ipc.EXPECTED[ipc.FIELDS.index("ppoll")], 4)
+
     def graph(self, name):
         load = self.parsed["segments"][0]
         item = symbol(self.raw, name, [load])
@@ -247,6 +278,74 @@ class EpollWaitSignalFixtureTests(unittest.TestCase):
             for index in range(len(words)):
                 mutations.append((f"{name}_word_{index}_nop", offset + index * 4, 0xd503201f))
         self.reject_mutations("instruction-negative-controls", mutations)
+
+    def test_each_ppoll_signal_instruction_is_required(self):
+        mutations = []
+        for name in ("ppoll_wait_signal", "ppoll_signal_handler", "ppoll_signal_restorer"):
+            _, offset, words = self.graph(name)
+            for index in range(len(words)):
+                mutations.append((f"{name}_word_{index}_nop", offset + index * 4, 0xd503201f))
+        self.reject_mutations("ppoll-instruction-negative-controls", mutations)
+
+    def test_ppoll_success_skips_and_incorrect_signal_arguments_are_rejected(self):
+        load = self.parsed["segments"][0]
+        immediate = symbol(self.raw, "epoll_immediate_mask", [load])["va"]
+        signal, offset, words = self.graph("ppoll_wait_signal")
+        handler, handler_offset, handler_words = self.graph("ppoll_signal_handler")
+        restorer, restorer_offset, _ = self.graph("ppoll_signal_restorer")
+        old_signal, old_offset, old_words = self.graph("epoll_wait_signal")
+
+        def jump(pc, target):
+            return 0x14000000 | (((target - pc) // 4) & 0x3ffffff)
+
+        mutations = [
+            ("ppoll_entry_skips_chain", offset, jump(signal["va"], immediate)),
+            ("epoll_cleanup_skips_ppoll", old_offset + (len(old_words) - 1) * 4,
+             jump(old_signal["va"] + old_signal["size"] - 4, immediate)),
+            ("ppoll_handler_skips_checks", handler_offset,
+             jump(handler["va"], handler["va"] + handler["size"] - 4)),
+            ("ppoll_restorer_skips_nr139", restorer_offset, jump(restorer["va"], immediate)),
+            ("ppoll_uses_epoll_sigusr1", offset + 21 * 4, 0xd2800140),
+            ("ppoll_zero_temporary_mask", offset + 59 * 4, 0xaa1f03e9),
+            ("ppoll_targets_already_readable_socket", offset + 62 * 4, 0x52800069),
+            ("ppoll_zero_timeout_wins_before_signal", offset + 71 * 4, 0xf900045f),
+            ("ppoll_uses_nr22", offset + 74 * 4, 0xd28002c8),
+            ("ppoll_accepts_eagain_as_eintr", offset + 76 * 4, 0xb1002c1f),
+            ("ppoll_handler_returns_to_wrong_register",
+             handler_offset + (len(handler_words) - 1) * 4, 0xd65f0120),
+        ]
+        for name, item, location, graph in (
+                ("ppoll", signal, offset, words),
+                ("ppoll_handler", handler, handler_offset, handler_words)):
+            for index, word in enumerate(graph):
+                if word & 0xff000010 == 0x54000000 or word & 0x7e000000 == 0x34000000:
+                    changed = (word & ~(0x7ffff << 5)) | (
+                        ((immediate - item["va"] - index * 4) // 4 & 0x7ffff) << 5)
+                    mutations.append((f"{name}_assertion_{index}_targets_success",
+                                      location + index * 4, changed))
+        for name, location, graph, index in (
+                ("ppoll_handler_address", offset, words, 11),
+                ("ppoll_restorer_address", offset, words, 17),
+                ("ppoll_storage_address", handler_offset, handler_words, 3)):
+            mutations.append((name + "_plus_four", location + index * 4,
+                              graph[index] + (4 << 10)))
+        self.reject_mutations("ppoll-control-flow-negative-controls", mutations)
+
+    def test_ppoll_signal_does_not_relax_the_original_protected_counters(self):
+        protected = self.workload.verify_report(arena.protected())
+        captures = {"arena": arena.capture(), "runtime": arena.runtime(),
+                    "ipc": struct.pack(f"<{len(ipc.FIELDS)}Q", *ipc.EXPECTED),
+                    "epoll": struct.pack("<8Q", 0x43595845504f4c31, 1, 24, 0, 0, 1, 24, 1)}
+        verified = self.workload.verify_extra(captures, protected)
+        self.assertEqual(verified["ipc"]["ppoll"], 4)
+        self.assertEqual(verified["ipc"]["expired_polls"], 1)
+        self.assertEqual(verified["epoll"]["eintr"], 1)
+        for field in ("ppoll", "expired_polls"):
+            changed = list(ipc.EXPECTED)
+            changed[ipc.FIELDS.index(field)] += 1
+            with self.subTest(counter=field), self.assertRaises(ValueError):
+                self.workload.verify_extra({**captures,
+                    "ipc": struct.pack(f"<{len(ipc.FIELDS)}Q", *changed)}, protected)
 
     def test_success_skips_wrong_addresses_and_retargeted_assertions_are_rejected(self):
         load = self.parsed["segments"][0]

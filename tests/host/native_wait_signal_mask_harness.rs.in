@@ -112,19 +112,19 @@ impl UserMemory for StoppedSpace<'_,'_> {
 
 // ACTUAL_TYPES
 
-struct ContextRuntime {
-    ipc_input:Option<Input>,poll:Option<Pending>,wait:Option<Wait>,wait_sigmask:Option<SignalMask>,
+struct ContextRuntime<'a> {
+    ipc_input:Option<Input>,poll:Option<Pending<'a>>,wait:Option<Wait>,wait_sigmask:Option<SignalMask>,
     wake_result:Option<i64>,retained:bool,exit_pending:bool,signals:Signals,altstack:AltStack,
     signal_stopped:bool,signal_resume:bool,pipe_operation:Option<Operation>,
     robust_list:u64,clear_tid:u64,
 }
-impl ContextRuntime {
+impl ContextRuntime<'_> {
     fn new()->Self { Self{ipc_input:None,poll:None,wait:None,wait_sigmask:None,wake_result:None,
         retained:false,exit_pending:false,signals:Signals::new(),altstack:AltStack::DISABLED,
         signal_stopped:false,signal_resume:false,pipe_operation:None,robust_list:0,clear_tid:0} }
 }
 struct ProcessRuntime<'a> { descriptors:Option<Descriptors<'a>>,actions:Actions }
-struct Runtime<'a> { current:usize,contexts:[ContextRuntime;2],processes:[ProcessRuntime<'a>;1],
+struct Runtime<'a> { current:usize,contexts:[ContextRuntime<'a>;2],processes:[ProcessRuntime<'a>;1],
     pipes:Pipes,exec_in_progress:Option<usize>,parent_exited:bool }
 struct Group<'a> { runtime:Runtime<'a>,vm:VmOwner<'a> }
 impl<'a> Group<'a> {
@@ -138,6 +138,8 @@ impl<'a> Group<'a> {
     fn runtime_authenticate(&self,root:u64)->bool { root==19 }
     fn runtime_ipc_reject(&mut self)->RunState { RunState::Exited }
     fn runtime_table(&self)->usize { 0 }
+    // Both actual descriptor users are threads of this one shared process.
+    fn runtime_signal_target(&self,_:usize)->usize { 0 }
     fn runtime_current_space(&self)->Space { Space }
     fn runtime_space_for(&self,_:usize)->Space { Space }
     fn runtime_sandbox(&self)->Sandbox { Sandbox{role:1,subject:Identity{generation:1}} }
@@ -233,9 +235,14 @@ fn clean(g:&mut Group<'_>,objects:&OpenDescriptions) {
     g.runtime.processes[0].descriptors.as_mut().unwrap().close(&mut g.runtime.pipes,ep).unwrap();
     let pair=g.runtime.processes[0].descriptors.as_mut().unwrap().pipe2(&mut g.runtime.pipes,O_NONBLOCK).unwrap();
     assert_eq!(pair[0],ep);g.runtime.current=0;
-    assert!(g.runtime_poll_ready_for(0,0));
-    assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
-    assert_eq!(context.regs[0] as i64,-9);assert_eq!(g.runtime.contexts[0].signals.mask(),0);
+    // The accepted wait holds its original epoll OFD even though the sole
+    // integer name now denotes a pipe. Cancellation is a separate event.
+    assert!(!g.runtime_poll_ready_for(0,0));
+    assert_eq!(objects.snapshot().inflight_references,1);
+    assert!(g.runtime_cancel_wait(0,-4));
+    context.regs[0]=g.runtime.contexts[0].wake_result.take().unwrap() as u64;
+    assert_eq!(g.runtime_deliver_signal(&mut context),None);
+    assert_eq!(context.regs[0] as i64,-4);assert_eq!(g.runtime.contexts[0].signals.mask(),0);
     let row=&g.runtime.contexts[0];assert!(row.poll.is_none()&&row.wait.is_none()&&row.ipc_input.is_none()&&row.wait_sigmask.is_none());
     clean(&mut g,&objects);
 }
@@ -290,12 +297,13 @@ fn clean(g:&mut Group<'_>,objects:&OpenDescriptions) {
 #[test] fn null_mask_retains_existing_wait_and_shared_close_semantics() {
     let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
     let mut context=wait(&mut g,22,0);context.regs[4]=0;context.regs[5]=999;
-    let ep=context.regs[0] as i32;
+    let ep=context.regs[0] as i32;context.regs[3]=1;NOW.set(100);
     assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
     g.runtime.processes[0].descriptors.as_mut().unwrap().close(&mut g.runtime.pipes,ep).unwrap();
+    assert!(!g.runtime_poll_ready_for(0,0));NOW.set(1_000_100);
     assert!(g.runtime_poll_ready_for(0,0));
     assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Runnable);
-    assert_eq!(context.regs[0] as i64,-9);assert!(g.runtime.contexts[0].wait_sigmask.is_none());
+    assert_eq!(context.regs[0],0);assert!(g.runtime.contexts[0].wait_sigmask.is_none());
     clean(&mut g,&objects);
 }
 
@@ -345,9 +353,8 @@ fn clean(g:&mut Group<'_>,objects:&OpenDescriptions) {
         assert_eq!(g.runtime_ipc_call(&mut context,19),RunState::Blocked);
         if interrupted {queue(&mut g,0);assert!(g.runtime_cancel_wait(0,-4));}
         assert!(g.runtime.contexts[0].wait_sigmask.is_some());
-        // The arena supervisor already discards the original IPC enrollment
-        // before invoking actual thread exit. No new syscall is replayed.
-        g.runtime.contexts[0].ipc_input=None;g.runtime.contexts[0].poll=None;
+        // Actual thread cleanup owns the original operation reference; the
+        // supervisor must not discard a parked enrollment ahead of it.
         let terminals=EPOLL_REPORT[6].load(Ordering::Acquire);
         for _ in 0..2 {
             assert!(g.runtime_thread_exit(0));

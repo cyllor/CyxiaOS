@@ -110,6 +110,11 @@ struct Group{
  objects:&'static OpenDescriptions,work_result:Option<i64>,memory:[u8;128],write_busy:bool,writes:usize,thread_calls:Cell<usize>,wake_calls:usize,
 }
 impl Group{
+ // This exit-budget fixture uses an opaque poll token and has no epoll OFD
+ // reference. Real pending-operation release runs in test_native_epoll_close.
+ fn runtime_finish_ipc_wait(&mut self,index:usize)->bool{
+  self.runtime.contexts[index].poll=None;true
+ }
  // Authority, memory and scheduler producer seams: production authorization
  // is unchanged by the candidate. Actual cleanup/continuation bodies follow.
  fn runtime_space_for(&self,index:usize)->Space{self.thread_calls.set(self.thread_calls.get()+1);

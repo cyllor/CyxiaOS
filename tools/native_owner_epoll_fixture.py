@@ -18,6 +18,7 @@ EPOLL_FIELDS = ("magic", "version", "calls", "thread_parked_mask",
                 "thread_terminal_mask", "arena_parked_mask", "terminals", "eintr")
 EPOLL_MAGIC = 0x43595845504F4C31
 WAIT_SIGNAL_CALLS = (135, 134, 135, 178, 130, 136, 22, 135, 136, 22, 134, 135)
+PPOLL_SIGNAL_CALLS = (135, 134, 135, 178, 130, 136, 73, 135, 136, 134, 135)
 # The entire finite graphs are bound below, not only their syscall lists.
 # Linker-resolved ADRP/ADD targets and failure branches are normalized only
 # after validating the actual target. Other instruction bits remain exact.
@@ -54,6 +55,32 @@ b5000009 91000529 f9002369 d29bd5ba 4f05e4a0 d65f03c0
 """,
     "epoll_signal_restorer": "d2801168 d4000001 14000000",
     "epoll_failure": "aa0003e9 aa1303e0 b3607d33 d2800bc8 d4000001 14000000",
+    "ppoll_wait_signal": """
+aa1f03e0 aa1f03e1 91040282 d2800103 d28010e8 d4000001 b5000000 f9408289
+b5000009 91008281 00000000 00000000 f9000029 d2800089 f2a08009 f9000429
+00000000 00000000 f9000829 d2804009 f9000c29 d2800180 aa1f03e2 d2800103
+d28010c8 d4000001 b5000000 d2850009 f9006289 d2800040 91030281 aa1f03e2
+d2800103 d28010e8 d4000001 b5000000 d2801648 d4000001 d2800181 d2801048
+d4000001 b5000000 f9402289 b5000009 91012280 d2800101 d2801108 d4000001
+b5000000 f9402689 f120013f 54000001 910003e9 f9002e89 d2896e5a d2911329
+9e670120 d28cceea 4e181d40 d2800089 f9006a89 91028280 52800049 b9000009
+52800029 b9000409 d2800021 9102c282 f900005f d2800029 d36cad29 f9000449
+91034283 d2800104 d2800928 d4000001 b100101f 54000001 f9402289 f100053f
+54000001 79414e89 35000009 910003e9 f9402e8a eb0a013f 54000001 d2896e49
+eb09035f 54000001 4e083c09 d291132a eb0a013f 54000001 4e183c09 d28cceea
+eb0a013f 54000001 aa1f03e0 aa1f03e1 91042282 d2800103 d28010e8 d4000001
+b5000000 f9408689 d285000a eb0a013f 54000001 91012280 d2800101 d2801108
+d4000001 b5000000 f9402689 b5000009 f9402289 f100053f 54000001 a9027e9f
+a9037e9f d2800180 91008281 aa1f03e2 d2800103 d28010c8 d4000001 b5000000
+d2800040 91040281 aa1f03e2 d2800103 d28010e8 d4000001 b5000000 a9047e9f
+a9057e9f a90a7e9f a90b7e9f a90c7e9f f9006a9f a9107e9f
+""",
+    "ppoll_signal_handler": """
+f100301f 54000001 00000000 00000000 aa1f03e0 aa1f03e1 91014362 d2800103
+d28010e8 d4000001 b5000000 f9402b69 d281408a eb0a013f 54000001 f9402369
+b5000009 91000529 f9002369 d297ddfa 4f02e740 d65f03c0
+""",
+    "ppoll_signal_restorer": "d2801168 d4000001 14000000",
 }
 SIGNAL_GRAPHS = {name: tuple(int(word, 16) for word in words.split())
                  for name, words in SIGNAL_GRAPHS.items()}
@@ -61,6 +88,9 @@ SIGNAL_ADDRESSES = {
     "epoll_wait_signal": ((10, 9, "epoll_signal_handler"),
                           (16, 9, "epoll_signal_restorer")),
     "epoll_signal_handler": ((2, 27, "storage"),),
+    "ppoll_wait_signal": ((10, 9, "ppoll_signal_handler"),
+                          (16, 9, "ppoll_signal_restorer")),
+    "ppoll_signal_handler": ((2, 27, "storage"),),
 }
 # Frozen static branch graph: deterministic epoll checks execute before any
 # child exists, then one further epoll wait consumes the Renderer response.
@@ -72,6 +102,7 @@ SETUP_CALLS = (
     63, 64, 22, 22,                        # drain/refill creates another edge
     21, 22, 22, 21, 22, 22,                # ONESHOT and MOD rearm
     57, 20, 22, *WAIT_SIGNAL_CALLS,         # empty epfd reuse and real EINTR
+    *PPOLL_SIGNAL_CALLS,                   # independent nr73 frame restoration
     21, 22,                               # ADD and invalid maxevents
     135, 22, 22, 135, 22, 21,              # bad-size/valid mask, restore, MOD rearm
     22, 22, 22,                           # failed copyout preserves ONESHOT
@@ -170,6 +201,8 @@ class EpollWorkload(IpcWorkload):
         immediate = symbol(raw, "epoll_immediate_mask", [load])
         prefix, signal = items["epoll_phase10_prefix"], items["epoll_wait_signal"]
         handler, restorer = items["epoll_signal_handler"], items["epoll_signal_restorer"]
+        ppoll = items["ppoll_wait_signal"]
+        ppoll_handler, ppoll_restorer = items["ppoll_signal_handler"], items["ppoll_signal_restorer"]
         main_offset = load["offset"] + start["va"] - load["va"]
         main = struct.unpack("<" + "I" * (start["size"] // 4),
                              raw[main_offset:main_offset + start["size"]])
@@ -178,7 +211,8 @@ class EpollWorkload(IpcWorkload):
         require(len(phase10) == len(phase11) == 1
                 and prefix["va"] == start["va"] + phase10[0] * 4
                 and prefix["va"] + prefix["size"] == signal["va"]
-                and signal["va"] + signal["size"] == immediate["va"]
+                and signal["va"] + signal["size"] == ppoll["va"]
+                and ppoll["va"] + ppoll["size"] == immediate["va"]
                 and immediate["size"] > 0 and immediate["size"] % 4 == 0
                 and immediate["va"] + immediate["size"] == start["va"] + phase11[0] * 4,
                 "epoll signal graph is not the fallthrough phase-10 path")
@@ -190,7 +224,9 @@ class EpollWorkload(IpcWorkload):
                 "epoll phase-10 entry is not the original zero-result fallthrough")
         require(failure["va"] + failure["size"] == handler["va"]
                 and handler["va"] + handler["size"] == restorer["va"]
-                and restorer["va"] + restorer["size"] == load["va"] + load["size"],
+                and restorer["va"] + restorer["size"] == ppoll_handler["va"]
+                and ppoll_handler["va"] + ppoll_handler["size"] == ppoll_restorer["va"]
+                and ppoll_restorer["va"] + ppoll_restorer["size"] == load["va"] + load["size"],
                 "epoll signal helper extents are not bound after the success graph")
         result["wait_signal"] = {
             "signal": 10, "handler_deliveries": 1, "wait_timeout_ms": 1,
@@ -200,7 +236,29 @@ class EpollWorkload(IpcWorkload):
             "exact_sp_and_integer_fpsimd_restoration": True,
             "ambient_mask_after_cleanup": 0, "scratch_bytes": 272,
             "ordinary_stack": True, "signal_after_parking_covered": False,
-            "copy_busy_injected": False, "graphs": graphs,
+            "copy_busy_injected": False,
+            "graphs": {name: graph for name, graph in graphs.items() if name.startswith("epoll_")},
+        }
+        result["ppoll_wait_signal"] = {
+            "syscall": 73, "signal": 12, "poll_fd": 2, "handler_deliveries": 1,
+            "wait_timeout_ns": 1048576,
+            "original_mask": 10240, "temporary_mask": 4, "handler_mask": 2564,
+            "entry": "PRE_PENDING_SELF_SIGNAL_BEFORE_FIRST_ENROLLMENT",
+            "return_path": "REAL_HANDLER_AND_RT_SIGRETURN",
+            "exact_sp_and_integer_fpsimd_restoration": True,
+            "restored_register_assertions": ["SP", "x26", "v0.d[0]", "v0.d[1]"],
+            "ambient_mask_after_cleanup": 0, "scratch_bytes": 272,
+            "ordinary_stack": True, "signal_after_parking_covered": False,
+            "copy_busy_injected": False,
+            "graphs": {name: graph for name, graph in graphs.items() if name.startswith("ppoll_")},
+        }
+        result["ppoll_signal_oracle"] = {
+            "calls": 1, "eintr": 1, "handler_deliveries": 1,
+            "count_semantics": "FINITE_GUEST_PATH_EXPECTATIONS",
+            "source": "EXACT_GUEST_ASSERTIONS_AND_ORIGINAL_SUCCESS_RETIREMENT",
+            "independent_protected_kernel_counter": False,
+            "ipc_completed_poll_counter_unchanged": 4,
+            "interpretation": "IPC_REPORT counts completed poll outputs; EINTR is checked by the guest",
         }
         result["immediate_mask_subrange"] = {
             "begin_word": (immediate["va"] - start["va"]) // 4,
@@ -263,6 +321,8 @@ class EpollWorkload(IpcWorkload):
                 "independent rt_sigprocmask queries compare original and restored masks",
                 "pre-pending SIGUSR1 becomes deliverable only through the non-NULL temporary mask",
                 "one EINTR reaches a real handler and rt_sigreturn restores the original context",
+                "independent nr73 SIGUSR2 EINTR restores mask, exact SP and both FPSIMD halves",
+                "ppoll temporary POLLIN/timespec storage is cleared before the original IPC graph",
                 "signal cleanup restores the ambient mask, disposition and original scratch",
                 "failed output validation does not consume ONESHOT",
                 "DEL removes the subscription before retargeting",
@@ -273,7 +333,7 @@ class EpollWorkload(IpcWorkload):
             "not_covered": [
                 "concurrent epfd close during an enrolled shared-table wait",
                 "signal arriving after the epoll wait has parked",
-                "ppoll guest signal-frame restoration", "target signal-copy busy injection",
+                "signal arriving after ppoll has parked", "target signal-copy busy injection",
                 "network sockets", "nested epoll",
                 "full dynamic CLI or Chromium execution",
             ],

@@ -492,7 +492,7 @@ struct ContextRuntime {
     #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
     ipc_input: Option<ipc::Input>,
     #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
-    poll: Option<ipc::Pending>,
+    poll: Option<ipc::Pending<'static>>,
     #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
     wait_sigmask: Option<ipc::SignalMask>,
     wake_result: Option<i64>,
@@ -1758,7 +1758,7 @@ impl Group {
         {return false;}
         #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
         if matches!(self.runtime.contexts[index].wait, Some(Wait::Poll)) {
-            self.runtime_cancel_ipc_wait(index, result);
+            if !self.runtime_cancel_ipc_wait(index, result) { return false; }
         }
         if let Some(operation)=self.runtime.contexts[index].pipe_operation.as_mut(){
             // Only a not-yet-effective backend wait is interruptible. A read
@@ -2201,6 +2201,11 @@ impl Group {
 
     fn runtime_thread_exit(&mut self,index:usize)->bool {
         let space=self.runtime_space_for(index);
+        #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+        {
+            if !self.runtime_finish_ipc_wait(index) { return false; }
+            self.runtime.contexts[index].ipc_input=None;
+        }
         if let Some(operation)=self.runtime.contexts[index].pipe_operation.as_mut(){
             if operation.lease.finish(&mut self.runtime.pipes).is_err(){return false;}
         }
@@ -2233,11 +2238,6 @@ impl Group {
             }
         }
         self.runtime.contexts[index].clear_tid=0;
-        #[cfg(feature="v0303-dynamic-channel-trial")]
-        {
-            self.runtime.contexts[index].ipc_input=None;
-            self.runtime.contexts[index].poll=None;
-        }
         self.runtime.contexts[index].wait=None;
         self.runtime.contexts[index].wake_result=None;
         #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]

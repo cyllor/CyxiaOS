@@ -23,7 +23,7 @@ IPC = RUNTIME.with_suffix("") / "ipc.rs"
 def source():
     ipc, runtime = IPC.read_text(), RUNTIME.read_text()
     items = "\n".join(block(ipc, name, True) for name in (
-        "pub(super) enum Pending {", "impl Pending {", "pub(super) struct Input {",
+        "pub(super) enum Pending<'a> {", "impl<'a> Pending<'a> {", "pub(super) struct Input {",
         "struct CopyProgress {", "impl CopyProgress {"))
     if "pub(super) struct SignalMask {" in ipc:
         items += "\n" + block(ipc, "pub(super) struct SignalMask {", True)
@@ -37,7 +37,8 @@ def source():
         "fn runtime_local_ipc("))
     for name in ("pub(super) fn runtime_finish_wait_mask(", "pub(super) fn runtime_restore_wait_mask(",
                  "pub(super) fn runtime_signal_frame_mask(", "pub(super) fn runtime_signal_mask_delivered(",
-                 "pub(super) fn runtime_epoll_threaded(", "pub(super) fn runtime_cancel_ipc_wait("):
+                 "pub(super) fn runtime_epoll_threaded(", "pub(super) fn runtime_finish_ipc_wait(",
+                 "pub(super) fn runtime_cancel_ipc_wait("):
         if name in ipc:
             methods += "\n" + block(ipc, name)
     methods += "\n" + "\n".join(block(runtime, name) for name in (

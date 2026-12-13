@@ -601,7 +601,7 @@ impl Process<'_> {
         self.sample_epoll(self.epoll_index(epfd)?, Some(clock), sample)
     }
 
-    fn sample_epoll(
+    pub(crate) fn sample_epoll(
         &self,
         root: usize,
         mut clock: Option<impl FnOnce() -> u64>,
@@ -687,6 +687,22 @@ impl Process<'_> {
             return Err(Errno::Inval);
         }
         let index = self.epoll_index(epfd)?;
+        self.collect_epoll_with(index, readiness, out, publish)
+    }
+
+    /// Internal owner entry for a previously retained epoll operation. Its
+    /// caller validates the exact live OFD before resolving this instance;
+    /// the public descriptor path continues to resolve the current FD.
+    pub(crate) fn collect_epoll_with(
+        &mut self,
+        index: usize,
+        readiness: &[u32; OPEN_MAX],
+        out: &mut [Event],
+        publish: impl FnOnce(&[Event]) -> Result<(), Errno>,
+    ) -> Result<usize, Errno> {
+        if out.is_empty() {
+            return Err(Errno::Inval);
+        }
         let mut table = self.objects.inner.borrow_mut();
         // Observe every watch before applying maxevents, retaining candidates
         // beyond the returned prefix. No loss and no allocation under pressure.
@@ -737,6 +753,14 @@ impl Process<'_> {
     /// cursor, or disarming ONESHOT. Used by poll(2) on an epoll descriptor.
     pub fn epoll_readable(&self, epfd: i32, readiness: &[u32; OPEN_MAX]) -> Result<bool, Errno> {
         let index = self.epoll_index(epfd)?;
+        self.epoll_instance_readable(index, readiness)
+    }
+
+    pub(crate) fn epoll_instance_readable(
+        &self,
+        index: usize,
+        readiness: &[u32; OPEN_MAX],
+    ) -> Result<bool, Errno> {
         let mut table = self.objects.inner.borrow_mut();
         let mut readiness = *readiness;
         let wakes = (table.observe_epoll(index, &mut readiness) as usize) << index;

@@ -39,8 +39,9 @@
 // x20 scratch offsets: 0 pipe pair, 8 socket pair, 16 proof byte/status,
 // 32 msghdr, 96 iovec, 112 payload, 128 control, 160 pollfd, 176 timeout,
 // 208 temporary signal mask, 256/264 original/restored signal masks.
-// Phase 10 alone borrows 32..95 for action/counter/pending/mask/saved-SP,
-// and 192 for its blocked mask. It clears every borrowed byte before IPC.
+// Phase 10 borrows 32..95 for each independent action/counter/pending/mask/SP,
+// and 192 for its blocked mask. Its ppoll chain also borrows the existing
+// pollfd/timespec slots. Each chain clears its borrowed bytes before IPC.
 .macro message_window fd
     add x1,x20,#32
     add x9,x20,#96
@@ -395,6 +396,144 @@ epoll_wait_signal:
     str xzr,[x20,#208]
     stp xzr,xzr,[x20,#256]
 .size epoll_wait_signal,.-epoll_wait_signal
+.type ppoll_wait_signal,%function
+ppoll_wait_signal:
+    // A distinct SIGUSR2 proves the nr73 path rather than reusing the epoll
+    // result. Before child creation, socket 2 has no incoming data. An
+    // unconsumed finite ppoll must return one EINTR through its real frame.
+    mov x0,xzr
+    mov x1,xzr
+    add x2,x20,#256
+    mov x3,#8
+    call 135
+    expect 0
+    ldr x9,[x20,#256]
+    cbnz x9,.Lfailed
+    add x1,x20,#32
+    adrp x9,ppoll_signal_handler
+    add x9,x9,:lo12:ppoll_signal_handler
+    str x9,[x1]
+    mov x9,#4
+    movk x9,#0x400,lsl #16 // RESTORER | SIGINFO; ordinary stack, no restart.
+    str x9,[x1,#8]
+    adrp x9,ppoll_signal_restorer
+    add x9,x9,:lo12:ppoll_signal_restorer
+    str x9,[x1,#16]
+    mov x9,#512           // SIGUSR1 is masked only inside this handler.
+    str x9,[x1,#24]
+    mov x0,#12
+    mov x2,xzr
+    mov x3,#8
+    call 134
+    expect 0
+    mov x9,#10240         // Original: SIGUSR2 | SIGALRM.
+    str x9,[x20,#192]
+    mov x0,#2
+    add x1,x20,#192
+    mov x2,xzr
+    mov x3,#8
+    call 135
+    expect 0
+    call 178
+    mov x1,#12
+    call 130
+    expect 0
+    ldr x9,[x20,#64]
+    cbnz x9,.Lfailed
+    add x0,x20,#72
+    mov x1,#8
+    call 136
+    expect 0
+    ldr x9,[x20,#72]
+    cmp x9,#2048
+    b.ne .Lfailed
+    mov x9,sp
+    str x9,[x20,#88]
+    mov x26,#0x4b72
+    mov x9,#0x8899
+    fmov d0,x9
+    mov x10,#0x6677
+    mov v0.d[1],x10
+    mov x9,#4             // Temporary: SIGQUIT; SIGUSR2 becomes ready.
+    str x9,[x20,#208]
+    add x0,x20,#160
+    mov w9,#2
+    str w9,[x0]
+    mov w9,#1
+    str w9,[x0,#4]        // POLLIN; initial revents is zero.
+    mov x1,#1
+    add x2,x20,#176
+    str xzr,[x2]
+    mov x9,#1
+    lsl x9,x9,#20
+    str x9,[x2,#8]        // Finite 1,048,576 ns, same existing ppoll scale.
+    add x3,x20,#208
+    mov x4,#8
+    call 73
+    expect -4
+    ldr x9,[x20,#64]
+    cmp x9,#1
+    b.ne .Lfailed
+    ldrh w9,[x20,#166]
+    cbnz w9,.Lfailed
+    mov x9,sp
+    ldr x10,[x20,#88]
+    cmp x9,x10
+    b.ne .Lfailed
+    mov x9,#0x4b72
+    cmp x26,x9
+    b.ne .Lfailed
+    umov x9,v0.d[0]
+    mov x10,#0x8899
+    cmp x9,x10
+    b.ne .Lfailed
+    umov x9,v0.d[1]
+    mov x10,#0x6677
+    cmp x9,x10
+    b.ne .Lfailed
+    mov x0,xzr
+    mov x1,xzr
+    add x2,x20,#264
+    mov x3,#8
+    call 135
+    expect 0
+    ldr x9,[x20,#264]
+    mov x10,#10240
+    cmp x9,x10
+    b.ne .Lfailed
+    add x0,x20,#72
+    mov x1,#8
+    call 136
+    expect 0
+    ldr x9,[x20,#72]
+    cbnz x9,.Lfailed
+    ldr x9,[x20,#64]
+    cmp x9,#1
+    b.ne .Lfailed
+    // Existing IPC counters count completed poll outputs, not EINTR. Keep
+    // their original four completions and all epoll 24/24/1 assertions.
+    stp xzr,xzr,[x20,#32]
+    stp xzr,xzr,[x20,#48]
+    mov x0,#12
+    add x1,x20,#32
+    mov x2,xzr
+    mov x3,#8
+    call 134
+    expect 0
+    mov x0,#2
+    add x1,x20,#256
+    mov x2,xzr
+    mov x3,#8
+    call 135
+    expect 0
+    stp xzr,xzr,[x20,#64]
+    stp xzr,xzr,[x20,#80]
+    stp xzr,xzr,[x20,#160]
+    stp xzr,xzr,[x20,#176]
+    stp xzr,xzr,[x20,#192]
+    str xzr,[x20,#208]
+    stp xzr,xzr,[x20,#256]
+.size ppoll_wait_signal,.-ppoll_wait_signal
 .type epoll_immediate_mask,%function
 epoll_immediate_mask:
     ep_ctl 1,3,0x40000001,0x105
@@ -789,6 +928,34 @@ epoll_signal_restorer:
     call 139
     b .Lfailed
 .size epoll_signal_restorer,.-epoll_signal_restorer
+.type ppoll_signal_handler,%function
+ppoll_signal_handler:
+    expect 12
+    adrp x27,storage
+    add x27,x27,:lo12:storage
+    mov x0,xzr
+    mov x1,xzr
+    add x2,x27,#80
+    mov x3,#8
+    call 135
+    expect 0
+    ldr x9,[x27,#80]
+    mov x10,#2564         // SIGQUIT | SIGUSR2 | SIGUSR1, not original.
+    cmp x9,x10
+    b.ne .Lfailed
+    ldr x9,[x27,#64]
+    cbnz x9,.Lfailed
+    add x9,x9,#1
+    str x9,[x27,#64]
+    mov x26,#0xbeef
+    movi v0.16b,#0x5a
+    ret
+.size ppoll_signal_handler,.-ppoll_signal_handler
+.type ppoll_signal_restorer,%function
+ppoll_signal_restorer:
+    call 139
+    b .Lfailed
+.size ppoll_signal_restorer,.-ppoll_signal_restorer
 .data
 .p2align 12
 message:.zero 4096

@@ -100,6 +100,12 @@ impl Group{
     // This pipe harness passes no temporary mask; actual mask handling and
     // signal-frame restoration run in test_native_wait_signal_mask.
     fn runtime_finish_wait_mask(&mut self,_:usize,_:i64){}
+    // This pipe-only fixture represents poll state by a token and owns no
+    // epoll operation reference. Actual retained-OFD cleanup and failures run
+    // against the production helper in test_native_epoll_close.
+    fn runtime_finish_ipc_wait(&mut self,index:usize)->bool{
+        self.runtime.contexts[index].poll=None;true
+    }
     fn runtime_epoll_threaded(&self)->bool{false}
     fn runtime_current_actor(&self)->Identity{Identity{id:0x102,generation:7}}
     fn runtime_current_space(&self)->Space{Space}

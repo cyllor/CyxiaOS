@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "CONCURRENT_CHANGE_PRESERVING_CODE_OBJECT_PREPARED",
+  "local_integrated_code_commit": "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e",
+  "remote_equivalent_code_commit": "577f74707498bf22c452e6cce6fbc9c0e705fb4f",
+  "complete_tree": "7ff42a185659a903fdd83d76b7b465fc82671865",
+  "complete_tree_equal": true,
+  "remote_parents": [
+    "2ccf043e98676a2836a4e61047a98272c153238b",
+    "e356781c33d023c2848c6cb1dcd79284b3de19c9"
+  ],
+  "branch": "work/v0303-refactor-r1-20261213",
+  "force": false,
+  "branch_update_deferred_until_evidence_delivery": true,
+  "execution_identity_policy": "The 835f607f HOST and Guest runs retain that source. The 8c49a061 integration adds exactly the concurrent remote two-file observation decoder change; its focused HOST run is separately recorded."
+}

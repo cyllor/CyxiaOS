@@ -1,10 +1,12 @@
 //! Native epoll delegates subscriptions to the existing OFD owner. A blocked
-//! call retains only its output contract, absolute deadline and original OFD
-//! identity; it neither owns a second interest list nor pins a reused FD.
+//! call retains its output contract, absolute deadline and one operation
+//! reference to the original OFD. Closing/reusing the FD cannot retarget that
+//! operation. It owns no second interest list or descriptor-table entry.
 
 use super::{Descriptors, Pipes, ipc::UserMemory};
 use crate::epoll::{Backend, Event, Source};
-use crate::{Errno, ImageAbi, OPEN_MAX, OpenDescriptions, linux_abi};
+use crate::open_description::Handle;
+use crate::{Errno, ImageAbi, OPEN_MAX, Object, OpenDescriptions, linux_abi};
 
 pub const MAX_EVENTS: usize = 16;
 const EVENT_BYTES: usize = linux_abi::epoll_bytes(ImageAbi::Aarch64);
@@ -13,18 +15,21 @@ const _: () = assert!(EVENT_BYTES == 16 && DATA_OFFSET == 8);
 
 /// A single epoll_pwait enrollment. The process owner and OFD generation are
 /// checked on every probe and publication; the subscription outlives a reply.
-pub struct Epoll {
+/// The continuation must call `finish` before releasing this non-copyable
+/// record, including cancellation and task exit. Dropping is not completion.
+#[must_use = "registered epoll operations must be explicitly finished"]
+pub struct Epoll<'a> {
     owner: u32,
-    fd: i32,
-    description: u64,
+    objects: &'a OpenDescriptions,
+    handle: Option<Handle>,
     address: u64,
     maximum: usize,
     deadline: Option<u64>,
 }
 
-impl Epoll {
+impl<'a> Epoll<'a> {
     pub fn capture(
-        descriptors: &Descriptors<'_>,
+        descriptors: &Descriptors<'a>,
         memory: &impl UserMemory,
         regs: &[u64; 31],
         now: u64,
@@ -34,7 +39,8 @@ impl Epoll {
             return Err(Errno::Opnotsupp);
         }
         let fd = i32::try_from(regs[0]).map_err(|_| Errno::Badf)?;
-        let description = descriptors.process.epoll_identity(fd)?;
+        descriptors.process.epoll_identity(fd)?;
+        let handle = descriptors.process.description(fd)?;
         if !(1..=MAX_EVENTS.min(OPEN_MAX) as u64).contains(&regs[2]) {
             return Err(Errno::Inval);
         }
@@ -54,28 +60,60 @@ impl Epoll {
                     .ok_or(Errno::Inval)?,
             )
         };
+        // The original OFD table owns this reference and its resource count.
+        // Failed preflight has no reference side effect; an accepted wait
+        // keeps this one reference through all later copies and scheduling.
+        descriptors.process.objects.retain_operation(handle)?;
         Ok(Self {
             owner: descriptors.process.owner,
-            fd,
-            description,
+            objects: descriptors.process.objects,
+            handle: Some(handle),
             address: regs[1],
             maximum,
             deadline,
         })
     }
 
-    fn check(&self, descriptors: &Descriptors<'_>) -> Result<(), Errno> {
-        if descriptors.process.owner != self.owner {
+    fn check(&self, descriptors: &Descriptors<'_>) -> Result<usize, Errno> {
+        if descriptors.process.owner != self.owner
+            || !core::ptr::eq(descriptors.process.objects, self.objects)
+        {
             return Err(Errno::Access);
         }
-        // Resolve the original OFD identity before checking its type. A closed
-        // epfd reused as a pipe still terminates the old operation with EBADF,
-        // rather than redirecting it or returning the new object's EINVAL.
-        if descriptors.identity(self.fd)? != self.description {
-            return Err(Errno::Badf);
+        let handle = self.handle.ok_or(Errno::Badf)?;
+        let table = descriptors.process.objects.inner.borrow();
+        let entry = table.entry(handle)?;
+        if entry.inflight == 0 { return Err(Errno::Badf); }
+        match entry.value.ok_or(Errno::Badf)?.object {
+            Object::Epoll(index) => Ok(index),
+            _ => Err(Errno::Badf),
         }
-        descriptors.process.epoll_identity(self.fd)?;
+    }
+
+    /// Captured identity, not a fresh lookup of the caller's integer FD.
+    pub fn identity(&self) -> Option<u64> {
+        self.handle.map(Handle::identity)
+    }
+
+    /// Release exactly this operation reference. Epoll final release owns
+    /// only the original subscription metadata, with no external backend
+    /// stop obligation. Failed validation leaves the reference in custody.
+    pub fn finish(&mut self, descriptors: &Descriptors<'_>) -> Result<(), Errno> {
+        if self.handle.is_none() { return Ok(()); }
+        self.check(descriptors)?;
+        let handle = self.handle.unwrap();
+        let released = descriptors.process.objects.release_operation_without_filesystem(handle)?;
+        self.handle = None;
+        if released.is_some() { return Err(Errno::Io); }
         Ok(())
+    }
+
+    fn sample(&self, descriptors: &Descriptors<'_>, pipes: &Pipes) -> Result<(usize, [u32; OPEN_MAX]), Errno> {
+        let index = self.check(descriptors)?;
+        let readiness = descriptors.process.sample_epoll(index, None::<fn() -> u64>, |source| {
+            source_state(descriptors.process.objects, pipes, source).map(|(ready, _)| ready)
+        })?;
+        Ok((index, readiness))
     }
 
     /// Scheduler observation consumes no event and performs no user copy.
@@ -85,8 +123,8 @@ impl Epoll {
         pipes: &Pipes,
         now: u64,
     ) -> Result<bool, Errno> {
-        self.check(descriptors)?;
-        Ok(descriptors.epoll_readable(pipes, self.fd)?
+        let (index, readiness) = self.sample(descriptors, pipes)?;
+        Ok(descriptors.process.epoll_instance_readable(index, &readiness)?
             || self.deadline.is_some_and(|deadline| now >= deadline))
     }
 
@@ -97,9 +135,8 @@ impl Epoll {
         memory: &impl UserMemory,
         now: u64,
     ) -> Result<Option<i64>, Errno> {
-        self.check(descriptors)?;
-        let readiness = descriptors.sample_epoll(pipes, self.fd)?;
-        if !descriptors.process.epoll_readable(self.fd, &readiness)?
+        let (index, readiness) = self.sample(descriptors, pipes)?;
+        if !descriptors.process.epoll_instance_readable(index, &readiness)?
             && !self.deadline.is_some_and(|deadline| now >= deadline)
         {
             return Ok(None);
@@ -110,7 +147,7 @@ impl Epoll {
         let mut events = [Event::default(); MAX_EVENTS];
         descriptors
             .process
-            .epoll_collect_with(self.fd, &readiness, &mut events[..self.maximum], |events| {
+            .collect_epoll_with(index, &readiness, &mut events[..self.maximum], |events| {
                 if events.is_empty() {
                     return Ok(());
                 }
