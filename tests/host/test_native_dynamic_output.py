@@ -187,6 +187,74 @@ fn retained(nr:u64,fail_at:u64,expected:&[u8]) {
         assert_eq!(&g.dynamic.stdout[..3],b"abc");
     }
 }
+#[test] fn writev_second_iov_or_payload_failure_returns_committed_prefix(){
+    for (at,error) in [(48,-11),(144,-11),(48,-14),(144,-14)] {
+        for retry in [false,true] {
+            let mut g=Group::new(at,1);
+            let mut c=call(66,1);
+            if retry {
+                g.fail_at=32;
+                assert_eq!(g.dynamic_syscall(&mut c,0,10),Some(RunState::Blocked));
+                g.fail_at=at;
+                g.failures=1;
+            }
+            g.error=error;
+            let result=if retry {g.dynamic_resume(&mut c,20)} else {g.dynamic_syscall(&mut c,0,10)};
+            assert_eq!(result,Some(RunState::Runnable));
+            assert_eq!(c.regs[0],3,"already published prefix must not be replayed");
+            assert_eq!(REPORT[30].load(Ordering::Acquire),3);
+            assert_eq!(g.failures,0);
+            assert!(g.dynamic.pending.is_none());
+            assert_eq!(g.dynamic_resume(&mut c,30),None);
+            assert_eq!(g.dynamic.stdout_bytes,3);
+            assert_eq!(&g.dynamic.stdout[..3],b"abc");
+            // Retry only the suffix, exactly as a caller seeing the short count would.
+            let mut rest=call(66,1);
+            (rest.regs[1],rest.regs[2])=(48,1);
+            assert_eq!(g.dynamic_syscall(&mut rest,0,40),Some(RunState::Runnable));
+            assert_eq!(rest.regs[0],2);
+            assert_eq!(&g.dynamic.stdout[..g.dynamic.stdout_bytes],b"abcde");
+        }
+    }
+}
+#[test] fn writev_overflow_keeps_the_prefix_and_reports_full_stream(){
+    let mut g=Group::new(0,0);
+    let mut fill=call(64,2);
+    fill.regs[2]=253;
+    assert_eq!(g.dynamic_syscall(&mut fill,0,10),Some(RunState::Runnable));
+    assert_eq!(fill.regs[0],253);
+    let mut c=call(66,2);
+    assert_eq!(g.dynamic_syscall(&mut c,0,20),Some(RunState::Runnable));
+    assert_eq!(c.regs[0],3);
+    assert_eq!(REPORT[13].load(Ordering::Acquire),256);
+    assert_eq!(REPORT[20].load(Ordering::Acquire),1);
+    assert_eq!(REPORT[95].load(Ordering::Acquire).to_le_bytes(),*b"\0\0\0\0\0abc");
+    let mut full=call(64,2);
+    assert_eq!(g.dynamic_syscall(&mut full,0,30),Some(RunState::Runnable));
+    assert_eq!(full.regs[0] as i64,-28);
+    assert!(g.dynamic.pending.is_none());
+}
+#[test] fn every_append_preserves_prefix_and_zero_padding_across_word_boundaries(){
+    for start in 0..OUTPUT {
+        for len in 1..=OUTPUT-start {
+            let mut g=Group::new(0,0);
+            let mut expected=[0;OUTPUT];
+            for (offset,count,byte) in [(0,start,0xab),(start,len,0xcd)] {
+                g.memory[128..128+count].fill(byte);
+                let mut c=call(64,1);
+                c.regs[2]=count as u64;
+                assert_eq!(g.dynamic_syscall(&mut c,0,10),Some(RunState::Runnable));
+                assert_eq!(c.regs[0],count as u64);
+                expected[offset..offset+count].fill(byte);
+            }
+            assert_eq!(REPORT[12].load(Ordering::Acquire),(start+len) as u64);
+            for (index,word) in expected.chunks_exact(8).enumerate() {
+                assert_eq!(REPORT[32+index].load(Ordering::Acquire).to_le_bytes(),word);
+            }
+            assert_eq!(REPORT[13].load(Ordering::Acquire),0);
+        }
+    }
+}
 #[test] fn permanent_copy_fault_is_a_syscall_result(){
     for nr in [64,66] {
         for retry in [false,true] {

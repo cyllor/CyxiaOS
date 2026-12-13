@@ -7,15 +7,12 @@ No upstream build script, gclient hook, compiler, or target program is executed.
 """
 from __future__ import annotations
 import argparse
-import base64
-import concurrent.futures
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-from urllib.request import Request, build_opener
 
 if __package__:
     from . import chromium_port as port
@@ -146,42 +143,15 @@ def source_rows(contract, adapters):
 
 
 def fetch(contract, adapters, output, *, origin='gitiles'):
-    require(origin in ('gitiles', 'github-mirror'), 'Unknown source origin')
+    fetcher = port.SourceFetcher(origin, 'CyxiaOS-runtime-source/1')
     rows = source_rows(contract, adapters)
     output, stage = port.new_stage(output)
-
-    def download(item):
-        key, row = item
-        if origin == 'gitiles':
-            url = ('https://chromium.googlesource.com/' + port.REPOSITORIES[row['repository']]
-                   + '/+/' + row['commit'] + '/' + row['path'] + '?format=TEXT')
-            limit = 4 * ((row['bytes'] + 2) // 3) + 4096
-            host = 'chromium.googlesource.com'
-        else:
-            url = ('https://raw.githubusercontent.com/' + port.GITHUB_MIRRORS[row['repository']]
-                   + '/' + row['commit'] + '/' + row['path'])
-            limit, host = row['bytes'], 'raw.githubusercontent.com'
-        client = build_opener(port.FixedHTTPSRedirects(host))
-        with client.open(Request(url, headers={'User-Agent': 'CyxiaOS-runtime-source/1'}), timeout=30) as res:
-            content = res.read(limit + 1)
-        require(len(content) <= limit, 'Source response exceeds bound')
-        if origin == 'gitiles':
-            try:
-                content = base64.b64decode(b''.join(content.split()), validate=True)
-            except ValueError as error:
-                raise RuntimeError('Invalid Gitiles source encoding') from error
-        port.validate_bytes(row, content, git_blob=True)
-        return key, content
-
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
-            for key, content in workers.map(download, rows.items()):
-                dest = stage / 'source' / key
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(content)
+        fetcher.fetch_into(rows, stage / 'source')
         report = {**port.base_report(contract, 'RUNTIME_SOURCE_FETCHED_NOT_BUILT'),
                   'file_count': len(rows), 'network': True, 'source_origin': origin,
                   'source_root': str(output / 'source'), 'adapters': identities(adapters)}
+        fetcher.remaining()
         return port.publish(stage, output, report)
     finally:
         if stage.exists():

@@ -19,7 +19,7 @@ class BuildIdentityTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.target = self.root / "target"
         self.kernel = self.target / ci.TARGET / "release/cyxia-kernel"
         self.kernel.parent.mkdir(parents=True)

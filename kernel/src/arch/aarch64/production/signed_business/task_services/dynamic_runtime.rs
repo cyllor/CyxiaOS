@@ -518,17 +518,18 @@ impl Group {
                 self.runtime_copy_in(regs[1].checked_add(i * 16).ok_or(-14)?, &mut iov)
                     .map_err(posix)?;
                 let address = u64::from_le_bytes(iov[..8].try_into().unwrap());
-                let length = u64::from_le_bytes(iov[8..].try_into().unwrap()).min(256 - done);
+                let length =
+                    u64::from_le_bytes(iov[8..].try_into().unwrap()).min(OUTPUT as u64 - done);
                 self.dynamic_write(regs[0], address, length)
             })();
             match part {
                 Ok(count) => done += count as u64,
                 // A prior vector has already published this prefix. Report
                 // a short write so a retry can never duplicate those bytes.
-                Err(-11) if done != 0 => break,
+                Err(_) if done != 0 => break,
                 Err(error) => return Err(error),
             }
-            if done == 256 {
+            if done == OUTPUT as u64 {
                 break;
             }
         }
@@ -1048,11 +1049,11 @@ impl Group {
         if fd != 1 && fd != 2 {
             return Err(-9);
         }
-        let length = usize::try_from(length.min(256)).map_err(|_| -22)?;
+        let length = usize::try_from(length.min(OUTPUT as u64)).map_err(|_| -22)?;
         if length == 0 {
             return Ok(0);
         }
-        let mut bytes = [0u8; 256];
+        let mut bytes = [0u8; OUTPUT];
         self.runtime_copy_in(address, &mut bytes[..length])
             .map_err(posix)?;
         let (output, used, report) = if fd == 1 {
@@ -1064,9 +1065,13 @@ impl Group {
             observe(20, 1);
             return Err(-28);
         }
+        // Output is append-only. Republish the partial first word, then
+        // release the new length only after every changed word is visible.
+        let first_word = *used / 8;
         output[*used..*used + length].copy_from_slice(&bytes[..length]);
         *used += length;
-        for (index, word) in output.chunks_exact(8).enumerate() {
+        for index in first_word..used.div_ceil(8) {
+            let word = &output[index * 8..index * 8 + 8];
             observe(report + index, u64::from_le_bytes(word.try_into().unwrap()));
         }
         observe(if fd == 1 { 12 } else { 13 }, *used as u64);
