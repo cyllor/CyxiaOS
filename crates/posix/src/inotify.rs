@@ -1,6 +1,7 @@
 //! Linux filesystem notifications, owned by shared open descriptions.
 //! Watches hold stable inode identities without pinning files. Committed VFS
 //! observations feed independent queues; a missed observation is never silence.
+use crate::open_description::Handle;
 use crate::{Description, Errno, O_CLOEXEC, O_NONBLOCK, Object, OpenDescriptions, Process};
 use cyxia_ai_fs::{
     FileSystem, Kind,
@@ -60,7 +61,9 @@ struct Watch {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Instance {
-    pub(crate) used: bool,
+    // All FD aliases share this OFD. Final release resets the whole instance
+    // before its slot can be reused by a new generation.
+    description: Option<Handle>,
     pub(crate) owner: u32,
     watches: [Option<Watch>; WATCHES],
     queue: Queue,
@@ -72,13 +75,17 @@ pub(crate) struct Instance {
 
 impl Instance {
     pub(crate) const EMPTY: Self = Self {
-        used: false,
+        description: None,
         owner: 0,
         watches: [None; WATCHES],
         queue: Queue::EMPTY,
         cursor: 0,
         last_wd: 0,
     };
+
+    pub(crate) fn used(&self) -> bool {
+        self.description.is_some()
+    }
 
     pub(crate) fn watch_count(&self) -> usize {
         self.watches.iter().flatten().count()
@@ -168,45 +175,30 @@ impl OpenDescriptions {
         let mut updates = [None; GLOBAL_INSTANCES];
         {
             let mut table = self.inner.borrow_mut();
-            let mut changed = [false; GLOBAL_INSTANCES];
-            for (index, instance) in table
-                .inotifies
-                .iter_mut()
-                .enumerate()
-                .filter(|(_, i)| i.used)
-            {
+            for (update, instance) in updates.iter_mut().zip(&mut table.inotifies) {
+                let Some(handle) = instance.description else {
+                    continue;
+                };
                 let lost = fs.changes_lost(instance.cursor);
                 if instance.cursor == fs.change_sequence() && !lost {
                     continue;
                 }
-                if lost {
-                    changed[index] |= instance.queue.overflow();
-                }
+                let mut changed = lost && instance.queue.overflow();
                 for record in fs.changes_after(instance.cursor) {
-                    changed[index] |= instance.observe(record);
+                    changed |= instance.observe(record);
                 }
                 if lost {
                     // A lost DELETE_SELF must not retain a dead watch forever.
                     // Open, unlinked inodes remain alive until their last pin.
                     for slot in 0..WATCHES {
                         if instance.watches[slot].is_some_and(|w| !fs.identity_alive(w.inode)) {
-                            changed[index] |= instance.remove(slot);
+                            changed |= instance.remove(slot);
                         }
                     }
                 }
                 instance.cursor = fs.change_sequence();
-            }
-            for (slot, entry) in table.entries.iter().enumerate() {
-                if let Some(Description {
-                    object: Object::Inotify(index),
-                    ..
-                }) = entry.value
-                    && changed[index]
-                {
-                    updates[index] = Some(crate::open_description::Handle {
-                        slot,
-                        generation: entry.generation,
-                    });
+                if changed {
+                    *update = Some(handle);
                 }
             }
         }
@@ -222,7 +214,7 @@ impl OpenDescriptions {
         table
             .inotifies
             .get(index)
-            .is_some_and(|i| i.used && i.readable())
+            .is_some_and(|i| i.used() && i.readable())
     }
 }
 
@@ -254,7 +246,7 @@ impl Process<'_> {
             if table
                 .inotifies
                 .iter()
-                .filter(|i| i.used && i.owner == self.owner)
+                .filter(|i| i.used() && i.owner == self.owner)
                 .count()
                 >= limits.inotify_per_owner
             {
@@ -264,7 +256,7 @@ impl Process<'_> {
                 .inotifies
                 .iter()
                 .take(limits.inotify_instances)
-                .position(|i| !i.used)
+                .position(|i| !i.used())
                 .ok_or(Errno::Mfile)?
         };
         self.objects.create(
@@ -277,7 +269,7 @@ impl Process<'_> {
             },
         )?;
         self.objects.inner.borrow_mut().inotifies[index] = Instance {
-            used: true,
+            description: Some(description),
             owner: self.owner,
             cursor: fs.change_sequence(),
             ..Instance::EMPTY

@@ -561,6 +561,67 @@ fn ready(p: &mut Process<'_>, fd: i32) -> Vec<epoll::Event> {
 }
 
 #[test]
+fn notifications_follow_the_live_description_across_alias_close_and_slot_reuse() {
+    let mut fs = FileSystem::new();
+    let objects = OpenDescriptions::new();
+    let mut p = Process::new(&objects, 1).unwrap();
+    let ep = p.epoll_create(0).unwrap();
+    let old = p.inotify_init(&fs, O_NONBLOCK).unwrap();
+    let alias = p.dup(old).unwrap();
+    let other = p.inotify_init(&fs, O_NONBLOCK).unwrap();
+    p.inotify_add_watch(&fs, old, "/", CREATE).unwrap();
+    p.inotify_add_watch(&fs, other, "/", DELETE).unwrap();
+    let watch = |p: &mut Process, fd, data| {
+        p.epoll_ctl(
+            ep,
+            1,
+            fd,
+            epoll::Event {
+                events: epoll::IN | epoll::EDGE,
+                data,
+            },
+        )
+        .unwrap();
+    };
+    watch(&mut p, old, 1);
+    watch(&mut p, other, 2);
+    p.close(&mut fs, old).unwrap();
+    fs.write(path("/file"), b"x", false).unwrap();
+    objects.observe_filesystem(&fs);
+    assert_eq!(
+        ready(&mut p, ep),
+        std::vec![epoll::Event {
+            events: epoll::IN,
+            data: 1
+        }]
+    );
+    p.close(&mut fs, alias).unwrap();
+
+    let replacement = p.inotify_init(&fs, O_NONBLOCK).unwrap();
+    p.inotify_add_watch(&fs, replacement, "/", CREATE).unwrap();
+    watch(&mut p, replacement, 3);
+    fs.remove(path("/file"), false).unwrap();
+    objects.observe_filesystem(&fs);
+    assert_eq!(
+        ready(&mut p, ep),
+        std::vec![epoll::Event {
+            events: epoll::IN,
+            data: 2
+        }]
+    );
+    fs.write(path("/file"), b"y", false).unwrap();
+    objects.observe_filesystem(&fs);
+    assert_eq!(
+        ready(&mut p, ep),
+        std::vec![epoll::Event {
+            events: epoll::IN,
+            data: 3
+        }]
+    );
+    p.close_all(&mut fs).unwrap();
+}
+
+#[test]
 fn queued_records_wake_nested_edges_and_draining_or_reuse_does_not_create_false_edges() {
     let mut fs = FileSystem::new();
     let objects = OpenDescriptions::new();
