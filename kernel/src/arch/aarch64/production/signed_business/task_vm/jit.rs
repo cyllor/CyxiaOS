@@ -859,7 +859,7 @@ impl Vm<'_> {
                             }
                             Ok(())
                         }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                        self.states.get_mut(change.slot, change.offset).unwrap().mapping = Some(mapping.into());
+                        self.states.get_mut(change.slot, change.offset).unwrap().set_mapping(Some(mapping));
                         Ok(())
                     })
                 }))?;

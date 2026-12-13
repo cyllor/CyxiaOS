@@ -10,10 +10,7 @@ pub use socket::{DiscardedMessage, Reclaimed, TicketBatch};
 pub const MAX_RIGHTS: usize = 8;
 pub const MESSAGES: usize = 16;
 pub const REFERENCES: usize = 64;
-const EMPTY_HANDLE: Handle = Handle {
-    slot: 0,
-    generation: 0,
-};
+const EMPTY_HANDLE: Handle = Handle::EMPTY;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticket {
     slot: usize,
@@ -127,7 +124,7 @@ impl OpenDescriptions {
         }
         let mut t = self.inner.borrow_mut();
         for h in &slot.handles[..slot.count] {
-            let entry = &mut t.entries[h.slot];
+            let entry = &mut t.entries[h.slot()];
             entry.staged -= 1;
             entry.inflight += 1;
         }
@@ -170,7 +167,7 @@ impl Process<'_> {
             return Err(Errno::Access);
         }
         if matches!(e.canvas, Canvas::None) {
-            table.entries[h.slot].canvas = Canvas::Bound { channel, display };
+            table.entries[h.slot()].canvas = Canvas::Bound { channel, display };
         }
         Ok(())
     }
@@ -196,7 +193,7 @@ impl Process<'_> {
     pub fn commit_canvas(&self, fd: i32, target: u64) -> Result<(), Errno> {
         self.canvas_channel(fd, target)?;
         let h = self.description(fd)?;
-        self.objects.inner.borrow_mut().entries[h.slot].canvas = Canvas::Delivered;
+        self.objects.inner.borrow_mut().entries[h.slot()].canvas = Canvas::Delivered;
         Ok(())
     }
     /// Verify live roots on both sides of a browser socketpair. The caller
@@ -475,8 +472,8 @@ impl Process<'_> {
             .ok_or(Errno::Nobufs)?;
         let generation = t.rights[index].generation + 1;
         for h in &handles[..descriptors.len()] {
-            t.entries[h.slot].references += 1;
-            t.entries[h.slot].staged += 1;
+            t.entries[h.slot()].references += 1;
+            t.entries[h.slot()].staged += 1;
         }
         t.rights[index] = Slot {
             generation,
@@ -580,7 +577,7 @@ impl Process<'_> {
         for (i, h) in slot.handles[..slot.count].iter().enumerate() {
             if i < count {
                 let fd = self.free_fd()?;
-                self.objects.inner.borrow_mut().entries[h.slot].inflight -= 1;
+                self.objects.inner.borrow_mut().entries[h.slot()].inflight -= 1;
                 self.fds[fd] = Some(*h);
                 self.cloexec[fd] = cloexec;
                 out.fds[i] = fd as i32;

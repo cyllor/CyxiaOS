@@ -1,0 +1,18 @@
+{
+  "source_commit": "4a0181d357bcfc4a981154d165e2cf6f5afa7366",
+  "workflow_run": 49073139618,
+  "artifact": 16658853362,
+  "elf_sha256": "0c6d891b9e1a781915343e014d821c1e47496f5de28aabb47b607886b0312827",
+  "symbol": "V0303_KERNEL_METADATA_REPORT",
+  "location": {
+    "va": 18446743799911327376,
+    "pa": 1079682704,
+    "size": 32
+  },
+  "values": [
+    4853007162367295793,
+    1,
+    562411,
+    524288
+  ]
+}

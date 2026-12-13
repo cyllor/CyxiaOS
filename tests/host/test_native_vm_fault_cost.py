@@ -93,12 +93,13 @@ CASES = r"""
             let (saved, fresh) = pool.with_space(key, |view| {
                 assert_eq!(view.states.len(), 1);
                 let state = *view.states.get(0, 0).unwrap();
-                assert!(state.mapping.is_none() && !state.reserved_committed);
+                assert!(state.mapping().is_none() && !state.reserved_committed);
                 assert_eq!(view.usage().unwrap().committed_pages, 3);
                 assert_eq!(view.tables.leaf(SPACE, context.far), Ok(0));
                 let (retained, count) = view.retained_table_pages();
                 assert_eq!(&retained[..count], &[(context.far - view.header.base) / PAGE as u64]);
-                Ok((view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), current_fault(view, context.far, true)))
+                Ok((view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(),
+                    current_fault(view, context.far, true)))
             }).unwrap();
             assert_eq!(context.esr & 0x3f, 5);
             assert_eq!(fresh.esr & 0x3f, 7);
@@ -132,9 +133,10 @@ CASES = r"""
             assert_eq!(pool.with_space(key, |view| Ok(view.fault(SPACE, &first))), Ok(true));
             let (fresh, handle) = pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
-                assert!(state.mapping.is_none() && !state.reserved_committed,
+                assert!(state.mapping().is_none() && !state.reserved_committed,
                     "first turn must retain an unpublished reservation");
-                Ok((current_fault(view, first.far, true), view.header.pending_frames.handle(state.reserved.unwrap()).unwrap()))
+                Ok((current_fault(view, first.far, true),
+                    view.header.pending_frames.handle(state.reserved.unwrap()).unwrap()))
             }).unwrap();
             (key, fresh, handle)
         }
@@ -147,7 +149,7 @@ CASES = r"""
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
                 assert_eq!(view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), saved);
-                assert!(state.mapping.is_none() && !state.reserved_committed);
+                assert!(state.mapping().is_none() && !state.reserved_committed);
                 assert_eq!(view.tables.leaf(SPACE, fresh.far), Ok(0));
                 assert_eq!(view.usage().unwrap().committed_pages, 3);
                 Ok(())
@@ -205,7 +207,7 @@ CASES = r"""
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
                 assert_eq!(view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), saved);
-                assert!(state.mapping.is_none() && !state.reserved_committed);
+                assert!(state.mapping().is_none() && !state.reserved_committed);
                 Ok(())
             }).unwrap();
             EFFECTS.with(|e| { assert_eq!(e.borrow().commits, [saved]); assert_eq!(e.borrow().publications, 0); });
@@ -219,7 +221,7 @@ CASES = r"""
             pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
                 assert_eq!(view.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), saved);
-                assert!(state.mapping.is_none() && state.reserved_committed);
+                assert!(state.mapping().is_none() && state.reserved_committed);
                 assert_eq!(view.tables.leaf(SPACE, fresh.far), Ok(0));
                 Ok(())
             }).unwrap();
@@ -475,7 +477,7 @@ class NativeVmFaultCostTests(unittest.TestCase):
                              ("v0303-native-owner-trial", "v0303-native-fork-vm-trial", "v0303-group-arena-trial", "v0303-browser-capacity-trial"),
                              extra_inputs=(Path(__file__), POOL, FORK))
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("assertion failed: state.mapping.is_none() && !state.reserved_committed", result.stdout + result.stderr)
+            self.assertIn("assertion failed: state.mapping().is_none() && !state.reserved_committed", result.stdout + result.stderr)
 
     def test_negative_control_leaf_make_cannot_bypass_closed_gate(self):
         with tempfile.TemporaryDirectory(prefix="cyx-pool-fault-make-") as temporary:
@@ -494,6 +496,9 @@ class NativeVmFaultCostTests(unittest.TestCase):
                              extra_inputs=(Path(__file__), POOL, FORK))
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("pool_fault_cost_gate_close_at_commit_cannot_publish_the_leaf", result.stdout)
+            self.assertIn("assertion `left == right` failed", result.stdout + result.stderr)
+            self.assertIn("left: Ok(true)", result.stdout + result.stderr)
+            self.assertIn("right: Ok(false)", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

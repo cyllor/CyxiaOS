@@ -36,6 +36,9 @@ pub(super) use pool::{AddressSpaceKey, RootDataCharge, VmPool};
 
 #[path = "task_vm/backing.rs"]
 mod backing;
+#[path = "task_vm/mapping_storage.rs"]
+mod mapping_storage;
+use mapping_storage::StoredMapping;
 #[cfg(feature = "v0303-native-fork-vm-trial")]
 #[path = "task_vm/fork.rs"]
 mod fork;
@@ -171,7 +174,7 @@ impl Mapping {
 // Compact rows only store user frames from this board's ledger.
 // Neither the VA width nor the physical backing of another board is assumed.
 #[cfg(any(
-    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-image-trial",
     feature = "v0303-group-arena-trial"
 ))]
 const _: () = assert!(cyxia_platform_virt::USER_RAM_END <= 1 << 32 && PAGE == 4096);
@@ -250,23 +253,18 @@ mod pending {
 )))]
 mod pending {
     use super::*;
-    #[cfg(not(any(
-        feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-group-arena-trial"
-    )))]
+    #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
     pub(super) type PendingFrame = Frame;
-    #[cfg(any(
-        feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-group-arena-trial"
-    ))]
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     #[derive(Clone, Copy)]
     pub(super) struct PendingFrame {
+        // The SDK/browser/thread/channel profiles need the same compact
+        // full identity as segmented images and the multi-process arena. The
+        // representation keeps both generations and the exact ledger/owner;
+        // it does not reduce sparse capacity or borrow another root's slot.
         pub(super) handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
     }
-    #[cfg(any(
-        feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-group-arena-trial"
-    ))]
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     impl From<Frame> for PendingFrame {
         fn from(frame: Frame) -> Self {
             Self {
@@ -296,7 +294,7 @@ mod pending {
 use pending::{PendingFrame, PendingFrames};
 
 #[cfg(any(
-    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-image-trial",
     feature = "v0303-group-arena-trial"
 ))]
 mod compact {
@@ -306,6 +304,9 @@ mod compact {
     // Only the in-memory sparse rows use this form. Keep both full generation
     // counters, the table, owner and frame index. The five independent bits
     // use otherwise zero PA alignment bits, never a hardware PTE or wire field.
+    // The V4 row also carries a u16 pending slot. Keep two-byte alignment
+    // throughout the value. Both fields are copied by value, never borrowed.
+    #[cfg_attr(feature = "v0303-browser-image-trial", repr(C, packed(2)))]
     #[derive(Clone, Copy)]
     pub(super) struct StoredMapping {
         handle: StoredHandle,
@@ -348,51 +349,35 @@ mod compact {
 
 #[derive(Clone, Copy, Default)]
 struct PageState {
-    #[cfg(any(
-        feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-group-arena-trial"
-    ))]
+    // A pending reservation needs its complete ledger identity, not a cached
+    // physical address. Resolve the address from that same ledger at use;
+    // fork copies retain the self-contained handle, never another root's slot.
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     reserved: Option<PendingFrame>,
-    #[cfg(not(any(
-        feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-group-arena-trial"
-    )))]
+    #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
     reserved: Option<Frame>,
     reserved_committed: bool,
-    #[cfg(any(
-        feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-group-arena-trial"
-    ))]
-    mapping: Option<compact::StoredMapping>,
-    #[cfg(not(any(
-        feature = "v0303-dynamic-runtime-trial",
-        feature = "v0303-group-arena-trial"
-    )))]
-    mapping: Option<Mapping>,
+    mapping_record: Option<StoredMapping>,
     retirement_pin: bool,
     // Completed cleanup phases survive Busy from external Share/Pin/DMA or
     // quarantine zeroing. A continuation never decrements a reference twice.
     cleanup_stage: u8,
 }
 
-impl PageState {
-    fn mapping(&self) -> Option<Mapping> {
-        self.mapping.map(Mapping::from)
-    }
-}
-
 #[cfg(all(
     feature = "v0303-browser-image-trial",
     not(feature = "v0303-native-fork-vm-trial")
 ))]
-const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 48);
+const _: () = {
+    assert!(REGION_SLOTS <= u16::MAX as usize);
+    assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 44);
+};
 
 #[cfg(feature = "v0303-browser-runtime-trial")]
-const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 72);
-#[cfg(any(
-    feature = "v0303-dynamic-runtime-trial",
-    feature = "v0303-group-arena-trial"
-))]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
+#[cfg(all(feature = "v0303-dynamic-runtime-trial", not(feature = "v0303-browser-runtime-trial")))]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
+#[cfg(all(feature = "v0303-group-arena-trial", not(feature = "v0303-segmented-runtime-trial")))]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
 type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 const PAGE_STATE_BYTES: u64 = core::mem::size_of::<PageStates>() as u64;
@@ -1692,7 +1677,7 @@ impl Vm<'_> {
                                 PageState {
                                     reserved: Some(self.header.pending_frames.hold(frame)),
                                     reserved_committed: false,
-                                    mapping: None,
+                                    mapping_record: None,
                                     retirement_pin: false,
                                     cleanup_stage: 0,
                                 },
@@ -1753,7 +1738,7 @@ impl Vm<'_> {
             || range.clone().any(|i| {
                 self.states
                     .get(index, i)
-                    .is_some_and(|s| s.mapping.is_some())
+                    .is_some_and(|s| s.mapping().is_some())
             })
         {
             return Err(Errno::Conflict);
@@ -1802,7 +1787,7 @@ impl Vm<'_> {
                 let mut state = self.states.get(index, i).copied().unwrap_or_default();
                 // An eager anonymous commitment is independent of this owned
                 // mapping. Retain both obligations until native unmap completes.
-                state.mapping = Some(mapping.into());
+                state.set_mapping(Some(mapping));
                 self.states
                     .upsert(index, i, state)
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -2373,7 +2358,7 @@ impl Vm<'_> {
         let mut pages = [0; TABLE_PATH_SLOTS];
         let mut count = 0;
         for (slot, offset, state) in self.states.iter() {
-            if state.reserved.is_some() || state.mapping.is_some() {
+            if state.reserved.is_some() || state.mapping().is_some() {
                 let region = self.regions[slot]
                     .as_ref()
                     .unwrap_or_else(|| fatal(BUSINESS_FAULT));
@@ -2743,7 +2728,7 @@ impl Vm<'_> {
         {
             return false;
         }
-        if previous.is_some_and(|state| state.mapping.is_some())
+        if previous.is_some_and(|state| state.mapping().is_some())
             || self.tables.leaf(space, address) != Ok(0)
         {
             return false;
@@ -2854,12 +2839,12 @@ impl Vm<'_> {
                     })
                 })
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            state.mapping = Some(mapping.into());
+            state.set_mapping(Some(mapping));
             self.header.pending_frames.clear(&mut state.reserved);
             state.reserved_committed = false;
             Ok(())
         });
-        if state.reserved.is_none() && state.mapping.is_none() {
+        if state.reserved.is_none() && state.mapping().is_none() {
             self.states.remove(slot, offset);
         }
         // Busy leaves the original instruction or owner request to retry.

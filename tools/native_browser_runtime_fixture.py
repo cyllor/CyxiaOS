@@ -59,8 +59,9 @@ def check_resident(raw, expected, *, browser_image=False):
 
 
 def compile_objects(clang, linker, loader, *, resident_pages=1, browser_image=False, large_elf=False,
-                    threaded=False, channels=False, browser_profile=False):
+                    threaded=False, channels=False, epoll=False, browser_profile=False):
     require(not large_elf or browser_image, "large ELF requires V4")
+    require(not epoll or channels and threaded, "epoll requires the dynamic channel worker")
     sdk.inspect_component(loader, sdk.COMPONENTS[1])
     with tempfile.TemporaryDirectory(prefix="cyx-multi-lib-") as scratch:
         root = Path(scratch)
@@ -77,6 +78,8 @@ def compile_objects(clang, linker, loader, *, resident_pages=1, browser_image=Fa
             main.append("-DCYX_DYNAMIC_THREAD")
         if channels:
             main.append("-DCYX_DYNAMIC_CHANNEL")
+        if epoll:
+            main.append("-DCYX_DYNAMIC_EPOLL")
         if browser_image:
             main.append("-DCYX_BROWSER_IMAGE")
             if large_elf:
@@ -140,6 +143,7 @@ class BrowserWorkload(sdk.DynamicWorkload):
     segmented = False
     threaded = False
     channels = False
+    epoll = False
     owner_profile = sdk.OWNER_PROFILE
     browser_image = False
     browser_profile = False
@@ -167,14 +171,15 @@ class BrowserWorkload(sdk.DynamicWorkload):
                     **({"large_elf": self.large_elf} if self.browser_image else {}),
                     **({"threads": 2, "shared_root": True} if self.threaded else {}),
                     **({"local_channels": True} if self.channels else {}),
+                    **({"thread_epoll": True, "shared_file_ofd": True} if self.epoll else {}),
                     libraries=self.paths[2:], expected_stdout_hex=STDOUT.hex(), expected_exit_code=0,
                     browser_execution=False, vm_probe="V8_RESERVE_AND_JIT_REWRITE_RETIRE")
 
     def compile(self, clang, linker, output):
         self.objects = compile_objects(clang, linker, self.inputs["loader"].read_bytes(),
                                        resident_pages=self.resident_pages, browser_image=self.browser_image,
-                                       large_elf=self.large_elf, threaded=self.threaded, channels=self.channels,
-                                       browser_profile=self.browser_profile)
+                                       large_elf=self.large_elf, threaded=self.threaded,
+                                       channels=self.channels, epoll=self.epoll, browser_profile=self.browser_profile)
         return super().compile(clang, linker, output)
 
     def task_grant(self):
@@ -309,6 +314,41 @@ class ChannelWorkload(ThreadWorkload):
         return result
 
 
+class EpollWorkload(ChannelWorkload):
+    """Real ld.so, two DSOs and a CLONE_FILES worker using native epoll/OFDs.
+
+    Parking is separately observed. A ready event is never relabelled as a
+    blocked wait just because its syscall supplied a nonzero timeout.
+    """
+    case = "dynamic-epoll"
+    epoll = True
+    input_kind = "ISOLATED_NATIVE_DYNAMIC_EPOLL_INPUT"
+    run_kind = "NATIVE_QEMU_DYNAMIC_EPOLL"
+
+    def __init__(self, inputs):
+        super().__init__(inputs)
+        self.extra_reports["epoll"] = ("V0303_NATIVE_EPOLL_REPORT", 64)
+
+    def verify_extra(self, captures, protected):
+        result = super().verify_extra(captures, protected)
+        raw = captures.get("epoll")
+        require(type(raw) is bytes and len(raw) == 64, "missing protected epoll observation")
+        fields = ("magic", "version", "wait_calls", "thread_parked_mask",
+                  "thread_terminal_mask", "arena_parked_mask", "terminal_count", "eintr_count")
+        row = dict(zip(fields, struct.unpack("<8Q", raw), strict=True))
+        require(row["magic"] == 0x43595845504F4C31 and row["version"] == 1
+                and row["wait_calls"] == row["terminal_count"] == 4
+                and row["thread_terminal_mask"] == 2
+                and row["thread_parked_mask"] in (0, 2)
+                and row["arena_parked_mask"] == row["eintr_count"] == 0,
+                "dynamic worker epoll did not complete four exact, bounded waits")
+        result["epoll"] = {"status": "PASS", **row,
+                           "worker_parked": bool(row["thread_parked_mask"] & 2),
+                           "scope": "actual Thread caller, ONESHOT rearm, 64-bit data and shared FILE OFD",
+                           "production_acceptance": False}
+        return result
+
+
 class SegmentedWorkload(BrowserWorkload):
     feature = "v0303-segmented-runtime-trial"
     segmented = True
@@ -416,11 +456,12 @@ def main():
         mode = command.add_mutually_exclusive_group()
         mode.add_argument("--threaded", action="store_true")
         mode.add_argument("--channels", action="store_true")
+        mode.add_argument("--epoll", action="store_true")
         command.add_argument("--large-elf", action="store_true")
         command.add_argument("--resident-pages", type=int, choices=IMAGE_RESIDENT_COUNTS)
     args = parser.parse_args()
-    if (args.threaded or args.channels) and args.segmented:
-        parser.error("--threaded or --channels selects the V2 two-context fixture")
+    if (args.threaded or args.channels or args.epoll) and args.segmented:
+        parser.error("--threaded, --channels or --epoll selects the V2 two-context fixture")
     if args.large_elf and not args.browser_image:
         parser.error("--large-elf requires --browser-image")
     if args.browser_profile and not args.browser_image:
@@ -431,6 +472,8 @@ def main():
         parser.error("--resident-pages requires --segmented")
 
     def workload(inputs):
+        if args.epoll:
+            return EpollWorkload(inputs)
         if args.channels:
             return ChannelWorkload(inputs)
         if args.threaded:

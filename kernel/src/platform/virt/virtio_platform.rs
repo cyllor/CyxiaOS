@@ -211,7 +211,7 @@ pub(crate) mod block_budget_observation {
             let poll = if phase == Work::Poll as u64 * 2 {
                 get(POLL_ORDINAL).saturating_add(1)
             } else {
-                if phase / 2 != Work::Drain as u64 {
+                if phase / 2 != Work::Drain as u64 && phase != Work::Begin as u64 * 2 {
                     put(DRIVER_STAGE, 0);
                 }
                 0
@@ -259,7 +259,9 @@ pub(crate) mod block_budget_observation {
             // Platform::diagnostic_stage permits scalar copying only. No
             // clock, scheduling, owner borrow or device access occurs here.
             if writable()
-                && (get(PHASE) == Work::Poll as u64 * 2 || get(PHASE) == Work::Drain as u64 * 2)
+                && (get(PHASE) == Work::Poll as u64 * 2
+                    || get(PHASE) == Work::Drain as u64 * 2
+                    || (get(PHASE) == Work::Begin as u64 * 2 && (36..=40).contains(&stage)))
             {
                 let sequence = begin_update();
                 put(DRIVER_STAGE, stage);

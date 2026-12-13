@@ -300,7 +300,7 @@ class NativeAdmissionStateTests(unittest.TestCase):
                         dependencies.add(path.parent / "deps")
         self.assertEqual(set(libraries), {"cyxia_kernel_core", "cyxia_prototype"})
         raw = RUNTIME.read_text()
-        methods = "\n".join(block(raw, item) for item in ("fn runtime_admission_diagnostic(", "fn runtime_admit(", "fn runtime_drain_creation("))
+        methods = "\n".join(block(raw, item) for item in ("fn runtime_admission_diagnostic(", "fn runtime_admit(", "fn runtime_drain_creation_step(", "fn runtime_drain_creation("))
         source = HARNESS.replace("// ACTUAL_METHODS", methods).replace("// ACTUAL_ADMISSION", block(raw, "struct Admission {", True))
         source = source.replace("// ACTUAL_DIAGNOSTIC", raw[raw.index("const ADMISSION_DIAGNOSTIC_MAGIC:"):raw.index("\nfn report(")])
         with tempfile.TemporaryDirectory(prefix="cyx-native-admission-state-") as directory:

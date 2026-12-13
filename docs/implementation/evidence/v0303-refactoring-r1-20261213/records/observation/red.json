@@ -1,0 +1,9 @@
+{
+  "baseline": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "source_sha256": "891d9d6b7188eb438a62f8ef61e26f34fd258c655cce7411b323024a504e2b5e",
+  "generated_harness_sha256": "cde002d2f44af0b2ee5fc4e4097a0bcae69dae94d4e3b5ee4c767e3dab994383",
+  "returncode": 101,
+  "expectation": "retained records must make progress under continuous trace overflow",
+  "result": "RED_CONFIRMED",
+  "log_sha256": "3967f3e0fb2c4e6016c019ff555f11a1d2f76da2041739dd08b3f049bd3c0d2d"
+}

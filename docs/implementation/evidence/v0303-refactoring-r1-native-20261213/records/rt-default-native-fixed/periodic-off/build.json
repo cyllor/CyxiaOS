@@ -1,0 +1,65 @@
+{
+  "command": [
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+    "build",
+    "--locked",
+    "--offline",
+    "--release",
+    "--target",
+    "aarch64-unknown-none-softfloat",
+    "-p",
+    "cyxia-kernel",
+    "--message-format=json-render-diagnostics"
+  ],
+  "unsigned": {
+    "executable": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+    "message": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-06ae212b06558f2f/out/startup-catalog/lifecycle-packages-to-sign.bin",
+    "package_id": "path+file:///workspace/scratch/c52dad881bbf/CyxiaOS/kernel#cyxia-kernel@0.1.0",
+    "features": [
+      "default",
+      "legacy-desktop",
+      "selftest",
+      "smp-selftest",
+      "v0199-local-native",
+      "v020-production",
+      "v0303-realtime"
+    ],
+    "cfgs": [
+      "cyxia_business_package",
+      "cyxia_business_realtime",
+      "cyxia_control_plane_disabled",
+      "cyxia_signed_resident",
+      "cyxia_startup_catalog"
+    ],
+    "elf_sha256": "0c77f03bbf7ce270dd53f7d79bc641b83efb21f1dd1c1c10a7fdfe9c24e738c5",
+    "message_sha256": "958e2634a58fbb4ab65c1d0bc2f73f9de63351cf3a2d9d173b58de925a88effc"
+  },
+  "signed": {
+    "executable": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+    "message": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-06ae212b06558f2f/out/startup-catalog/lifecycle-packages-to-sign.bin",
+    "package_id": "path+file:///workspace/scratch/c52dad881bbf/CyxiaOS/kernel#cyxia-kernel@0.1.0",
+    "features": [
+      "default",
+      "legacy-desktop",
+      "selftest",
+      "smp-selftest",
+      "v0199-local-native",
+      "v020-production",
+      "v0303-realtime"
+    ],
+    "cfgs": [
+      "cyxia_business_package",
+      "cyxia_business_realtime",
+      "cyxia_control_plane_disabled",
+      "cyxia_lifecycle_package_signature",
+      "cyxia_signed_resident",
+      "cyxia_startup_catalog"
+    ],
+    "elf_sha256": "a1c15ee295b7b270c6d63601ca8ffa306fab4d1640d0a1940bf4e23ca29a45d2",
+    "message_sha256": "958e2634a58fbb4ab65c1d0bc2f73f9de63351cf3a2d9d173b58de925a88effc"
+  },
+  "kernel_sha256": "a1c15ee295b7b270c6d63601ca8ffa306fab4d1640d0a1940bf4e23ca29a45d2",
+  "lifecycle_signature_sha256": "3af053f378ef541be06c1f270ddb066247eea2282d516ba45a741c03027dfac6",
+  "control_plane_environment": "off",
+  "role_grant_sha256": null
+}

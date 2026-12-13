@@ -3,7 +3,99 @@
 //! an ordinary FD only after the checked user copy. No dynamic SDK FD, file
 //! grant or process identifier is interpreted as local IPC authority.
 use super::*;
+use cyxia_posix::native_process::epoll::Epoll;
 use cyxia_posix::native_process::ipc::{Poll, UserMemory};
+
+// One continuation slot owns either kind of wait. Long-lived subscriptions
+// remain with the original OFD owner after an individual wait is delivered.
+pub(super) enum Pending<'a> {
+    Poll(Poll),
+    Epoll(Epoll<'a>),
+}
+
+impl<'a> Pending<'a> {
+    fn retains_epoll(&self, identity: Option<u64>) -> bool {
+        matches!(self, Self::Epoll(wait) if identity.is_some() && wait.identity() == identity)
+    }
+
+    fn finish(&mut self, descriptors: Option<&Descriptors<'_>>) -> Result<(), PosixError> {
+        match self {
+            Self::Poll(_) => Ok(()),
+            Self::Epoll(wait) => wait.finish(descriptors.ok_or(PosixError::Badf)?),
+        }
+    }
+
+    fn capture(
+        descriptors: &Descriptors<'a>,
+        memory: &impl UserMemory,
+        regs: &[u64; 31],
+        now: u64,
+    ) -> Result<Self, PosixError> {
+        match regs[8] {
+            73 => Poll::capture(descriptors, memory, regs, now).map(Self::Poll),
+            22 => Epoll::capture(descriptors, memory, regs, now).map(Self::Epoll),
+            _ => Err(PosixError::Nosys),
+        }
+    }
+
+    fn ready(
+        &self,
+        descriptors: &Descriptors<'_>,
+        pipes: &Pipes,
+        now: u64,
+    ) -> Result<bool, PosixError> {
+        match self {
+            Self::Poll(wait) => wait.ready(descriptors, pipes, now),
+            Self::Epoll(wait) => wait.ready(descriptors, pipes, now),
+        }
+    }
+
+    fn publish(
+        &self,
+        descriptors: &mut Descriptors<'_>,
+        pipes: &Pipes,
+        memory: &impl UserMemory,
+        now: u64,
+    ) -> Result<Option<i64>, PosixError> {
+        match self {
+            Self::Poll(wait) => wait.publish(descriptors, pipes, memory, now),
+            Self::Epoll(wait) => wait.publish(descriptors, pipes, memory, now),
+        }
+    }
+}
+
+/// The original mask belongs to this context's existing wait. On EINTR it
+/// stays here until signal-frame publication saves it; restoring it earlier
+/// could hide the very signal that the temporary mask made deliverable.
+pub(super) struct SignalMask {
+    original: u64,
+    interrupted: bool,
+}
+
+impl SignalMask {
+    fn capture(
+        memory: &impl UserMemory,
+        regs: &[u64; 31],
+        signals: &mut Signals,
+    ) -> Result<Option<Self>, PosixError> {
+        let slot = match regs[8] {
+            22 => 4,
+            73 => 3,
+            _ => return Ok(None),
+        };
+        if regs[slot] == 0 {
+            return Ok(None);
+        }
+        if regs[slot + 1] != 8 {
+            return Err(PosixError::Inval);
+        }
+        let mut bytes = [0u8; 8];
+        memory.read(regs[slot], &mut bytes)?;
+        let original = signals.mask();
+        signals.set_mask(u64::from_le_bytes(bytes));
+        Ok(Some(Self { original, interrupted: false }))
+    }
+}
 
 // The guest judge reads these counters only after physical retirement.
 // Rights consumed include truncation, so the guest must also prove it used
@@ -18,8 +110,37 @@ pub(super) const PAGE_SLOT: u32 = 4;
 #[used]
 #[unsafe(export_name = "V0303_NATIVE_IPC_FIRST_STOP")]
 static FIRST_STOP: [AtomicU64; 20] = [const { AtomicU64::new(0) }; 20];
+// Observation only: version, first authenticated nr22 calls, parked Thread
+// context mask, terminal Thread mask, parked Arena mask, terminal count, EINTR.
+// A retry is not another syscall; all cleanup balances remain with the owner.
+#[used]
+#[unsafe(export_name = "V0303_NATIVE_EPOLL_REPORT")]
+static EPOLL_REPORT: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 pub(super) const REPORT_BYTES: usize =
-    core::mem::size_of_val(&IPC_REPORT) + core::mem::size_of_val(&FIRST_STOP);
+    core::mem::size_of_val(&IPC_REPORT) + core::mem::size_of_val(&FIRST_STOP)
+        + core::mem::size_of_val(&EPOLL_REPORT);
+
+fn epoll_begin(nr: u64) {
+    if nr != 22 { return; }
+    EPOLL_REPORT[2].fetch_add(1, Ordering::Relaxed);
+    EPOLL_REPORT[1].store(1, Ordering::Relaxed);
+    EPOLL_REPORT[0].store(0x4359_5845_504f_4c31, Ordering::Release);
+}
+
+fn epoll_park(nr: u64, index: usize, threaded: bool) {
+    if nr == 22 && index < u64::BITS as usize {
+        EPOLL_REPORT[if threaded { 3 } else { 5 }].fetch_or(1 << index, Ordering::Release);
+    }
+}
+
+fn epoll_terminal(nr: u64, index: usize, threaded: bool, result: i64) {
+    if nr != 22 { return; }
+    if threaded && index < u64::BITS as usize {
+        EPOLL_REPORT[4].fetch_or(1 << index, Ordering::Release);
+    }
+    EPOLL_REPORT[6].fetch_add(1, Ordering::Release);
+    if result == -4 { EPOLL_REPORT[7].fetch_add(1, Ordering::Release); }
+}
 
 #[cfg(feature = "v0303-native-ipc-trial")]
 fn first_stop(fields: [u64; 19]) {
@@ -131,6 +252,7 @@ enum Caller {
 pub(super) struct Input {
     key: Caller,
     stream: Option<u64>,
+    target: Option<u64>,
     session: u64,
     root: u64,
     pc: u64,
@@ -193,6 +315,69 @@ impl UserMemory for StoppedSpace<'_, '_> {
 }
 
 impl Group {
+    pub(super) fn runtime_epoll_threaded(&self) -> bool {
+        #[cfg(feature = "v0303-dynamic-channel-trial")]
+        if self.runtime_channel_enabled() { return true; }
+        false
+    }
+
+    pub(super) fn runtime_finish_wait_mask(&mut self, index: usize, result: i64) {
+        let row = &mut self.runtime.contexts[index];
+        if result == -4 {
+            if let Some(mask) = row.wait_sigmask.as_mut() { mask.interrupted = true; }
+        } else if let Some(mask) = row.wait_sigmask.take() {
+            row.signals.set_mask(mask.original);
+        }
+    }
+
+    pub(super) fn runtime_restore_wait_mask(&mut self, index: usize) {
+        let row = &mut self.runtime.contexts[index];
+        if row.wait_sigmask.as_ref().is_some_and(|mask| mask.interrupted) {
+            let mask = row.wait_sigmask.take().unwrap();
+            row.signals.set_mask(mask.original);
+        }
+    }
+
+    pub(super) fn runtime_signal_frame_mask(&self, index: usize) -> u64 {
+        let row = &self.runtime.contexts[index];
+        row.wait_sigmask.as_ref().filter(|mask| mask.interrupted)
+            .map_or_else(|| row.signals.mask(), |mask| mask.original)
+    }
+
+    pub(super) fn runtime_signal_mask_delivered(&mut self, index: usize) {
+        let row = &mut self.runtime.contexts[index];
+        if row.wait_sigmask.as_ref().is_some_and(|mask| mask.interrupted) {
+            // The successfully written signal frame now owns restoration.
+            row.wait_sigmask = None;
+        }
+    }
+
+    /// Close the accepted operation under its original process table before
+    /// discarding its continuation. A missing owner or inconsistent reference
+    /// is retained, never converted into a successful wait/cancel/exit.
+    pub(super) fn runtime_finish_ipc_wait(&mut self, index: usize) -> bool {
+        if self.runtime.contexts[index].poll.is_some() {
+            let table = self.runtime_signal_target(index);
+            let descriptors = self.runtime.processes[table].descriptors.as_ref();
+            if self.runtime.contexts[index].poll.as_mut().unwrap().finish(descriptors).is_err() {
+                self.runtime.contexts[index].retained = true;
+                return false;
+            }
+            self.runtime.contexts[index].poll = None;
+        }
+        true
+    }
+
+    pub(super) fn runtime_cancel_ipc_wait(&mut self, index: usize, result: i64) -> bool {
+        if !self.runtime_finish_ipc_wait(index) { return false; }
+        if let Some(input) = self.runtime.contexts[index].ipc_input {
+            epoll_terminal(input.nr, index, self.runtime_epoll_threaded(), result);
+        }
+        self.runtime.contexts[index].ipc_input = None;
+        self.runtime_finish_wait_mask(index, result);
+        true
+    }
+
     #[cfg(feature = "v0303-dynamic-channel-trial")]
     pub(in super::super) fn runtime_channel_enabled(&self) -> bool {
         let owner = self.runtime_profile();
@@ -249,10 +434,22 @@ impl Group {
     }
 
     fn runtime_ipc_stream(&self, regs: &[u64; 31]) -> Option<u64> {
-        if !matches!(regs[8], 63 | 64 | 211 | 212) {
+        if !matches!(regs[8], 21 | 22 | 63 | 64 | 211 | 212) {
             return None;
         }
         let fd = i32::try_from(regs[0]).ok()?;
+        self.runtime.processes[self.runtime_table()]
+            .descriptors
+            .as_ref()?
+            .identity(fd)
+            .ok()
+    }
+
+    fn runtime_ipc_target(&self, regs: &[u64; 31]) -> Option<u64> {
+        if regs[8] != 21 {
+            return None;
+        }
+        let fd = i32::try_from(regs[2]).ok()?;
         self.runtime.processes[self.runtime_table()]
             .descriptors
             .as_ref()?
@@ -279,9 +476,10 @@ impl Group {
             return self.runtime_ipc_reject();
         };
         let index = self.runtime.current;
-        let input = Input {
+        let mut input = Input {
             key,
             stream: self.runtime_ipc_stream(&context.regs),
+            target: self.runtime_ipc_target(&context.regs),
             session: self.runtime_session_id(),
             root,
             pc: context.pc,
@@ -291,43 +489,83 @@ impl Group {
         if !self.runtime_authenticate(root) {
             return self.runtime_ipc_reject();
         }
-        if let Some(previous) = self.runtime.contexts[index].ipc_input.take() {
+        let threaded = self.runtime_epoll_threaded();
+        if self.runtime.contexts[index].ipc_input.is_none() { epoll_begin(input.nr); }
+        if let Some(previous) = self.runtime.contexts[index].ipc_input {
             if (Input {
                 stream: input.stream,
+                target: input.target,
                 ..previous
             }) != input
             {
                 return self.runtime_ipc_reject();
             }
-            // A sibling may close or reuse a name while a checked copy
-            // yields. Never direct the pending call to a replacement OFD.
-            if previous.stream != input.stream {
+            // Once enrolled, epoll owns an operation reference, so close or
+            // FD reuse cannot cancel or retarget it. Unaccepted preparations
+            // and ordinary descriptor operations still recheck current names.
+            let retained_epoll = input.nr == 22 && self.runtime.contexts[index].poll.as_ref()
+                .is_some_and(|wait| wait.retains_epoll(previous.stream));
+            if previous.stream != input.stream && !retained_epoll || previous.target != input.target {
+                if !self.runtime_finish_ipc_wait(index) { return RunState::Blocked; }
+                self.runtime.contexts[index].wait = None;
+                self.runtime.contexts[index].ipc_input = None;
+                self.runtime_finish_wait_mask(index, -9);
+                epoll_terminal(input.nr, index, threaded, -9);
                 context.regs[0] = (-9i64) as u64;
                 return RunState::Runnable;
             }
+            if retained_epoll { input.stream = previous.stream; }
+            self.runtime.contexts[index].ipc_input = None;
         }
         if matches!(self.runtime.contexts[index].wait, Some(Wait::Poll)) {
             self.runtime.contexts[index].wait = None;
         }
         let copy = CopyProgress::default();
-        match self.runtime_local_ipc(&context.regs, &copy) {
+        let result = self.runtime_local_ipc(&context.regs, &copy);
+        // A signal can precede the first enrollment, so cancellation of an
+        // already parked wait alone is insufficient. Preserve committed
+        // output and backend debt; only an unconsumed wait returns EINTR.
+        if matches!(input.nr, 22 | 73)
+            && self.runtime.contexts[index].signals.ready()
+            && (matches!(result, Ok(None))
+                || matches!(result, Err(RuntimeError::Rejected(-11))) && copy.can_resume())
+        {
+            if !self.runtime_finish_ipc_wait(index) {
+                self.runtime.contexts[index].ipc_input = Some(input);
+                return RunState::Blocked;
+            }
+            self.runtime.contexts[index].wait = None;
+            self.runtime_finish_wait_mask(index, -4);
+            epoll_terminal(input.nr, index, threaded, -4);
+            context.regs[0] = (-4i64) as u64;
+            return RunState::Runnable;
+        }
+        let value = match result {
             Err(RuntimeError::Rejected(-11)) if copy.can_resume() => {
                 self.runtime.contexts[index].ipc_input = Some(input);
                 return RunState::Runnable;
             }
             Err(RuntimeError::Retained) => {
+                self.runtime.contexts[index].ipc_input = Some(input);
                 self.runtime.contexts[index].retained = true;
                 return RunState::Blocked;
             }
-            Err(RuntimeError::Rejected(e)) => context.regs[0] = e as u64,
-            Ok(Some(n)) => context.regs[0] = n as u64,
+            Err(RuntimeError::Rejected(e)) => e,
+            Ok(Some(n)) => n,
             Ok(None) => {
                 self.runtime.contexts[index].ipc_input = Some(input);
                 self.runtime.contexts[index].wait = Some(Wait::Poll);
+                epoll_park(input.nr, index, threaded);
                 return RunState::Blocked;
             }
+        };
+        if !self.runtime_finish_ipc_wait(index) {
+            self.runtime.contexts[index].ipc_input = Some(input);
+            return RunState::Blocked;
         }
-        self.runtime.contexts[index].poll = None;
+        context.regs[0] = value as u64;
+        self.runtime_finish_wait_mask(index, value);
+        epoll_terminal(input.nr, index, threaded, value);
         RunState::Runnable
     }
 
@@ -381,20 +619,34 @@ impl Group {
             .ok_or(RuntimeError::Retained)?;
         let pipes = &mut self.runtime.pipes;
         let before = descriptors.queued_rights();
-        let poll = &mut self.runtime.contexts[self.runtime.current].poll;
+        let row = &mut self.runtime.contexts[self.runtime.current];
+        let poll = &mut row.poll;
+        let wait_sigmask = &mut row.wait_sigmask;
+        let signals = &mut row.signals;
         let mut admitted = false;
         let result = self
             .vm
             .with_space(key, |view| {
                 admitted = true;
                 let memory = StoppedSpace { space, view, copy };
-                if regs[8] != 73 {
+                if !matches!(regs[8], 22 | 73) {
                     return Ok(descriptors.local_ipc(pipes, &memory, regs).map(Some));
                 }
+                if wait_sigmask.is_none() {
+                    match SignalMask::capture(&memory, regs, signals) {
+                        Ok(mask) => *wait_sigmask = mask,
+                        Err(error) => return Ok(Err(error)),
+                    }
+                }
+                // The owner installed the checked mask under the same Group
+                // gate as enrollment. The POSIX object adapter has no signal
+                // authority; only its already-supported no-mask input is used.
+                let mut wait_regs = *regs;
+                wait_regs[if regs[8] == 22 { 4 } else { 3 }] = 0;
                 let now = now_ns();
                 let pending = match poll {
                     Some(snapshot) => snapshot,
-                    None => match Poll::capture(descriptors, &memory, regs, now) {
+                    None => match Pending::capture(descriptors, &memory, &wait_regs, now) {
                         Ok(snapshot) => poll.insert(snapshot),
                         Err(error) => return Ok(Err(error)),
                     },

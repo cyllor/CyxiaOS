@@ -1,0 +1,8 @@
+{
+  "local_source_commit": "9cad3a52620e0f2009a37e86f6ff48d7c6b3ae55",
+  "published_source_commit": "05db4694788436ab56d9318719d267328f036312",
+  "identical_tree": "72f28c159c961f7cd32d9c60e03c933e953530cb",
+  "same_parent": true,
+  "publication": "GitHub connector; local HTTPS push had no credentials",
+  "source_files_changed_during_adoption": false
+}

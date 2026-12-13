@@ -1,0 +1,17 @@
+{
+  "command": [
+    "python",
+    "tools/os_x86.py",
+    "build",
+    "--feature",
+    "v0302-candidate",
+    "--cc",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/native-capacity-followup/clang/bin/clang",
+    "--output",
+    "/workspace/scratch/c52dad881bbf/validation/x86-runtime"
+  ],
+  "returncode": 1,
+  "elapsed_seconds": 0.418,
+  "source_head": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "log_sha256": "41bbd6ffc6ecdb0d57319e3b1f84c5c4cf5cd3dce6c870d3ebd8ab29ccb4bdb7"
+}

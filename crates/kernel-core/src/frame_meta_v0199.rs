@@ -178,11 +178,13 @@ impl Handle {
         self.generation
     }
 }
-/// In-memory identity for dynamic and IPC trial pages. Keeping generations as
+/// In-memory form for a pending native page. Keeping the two generations as
 /// byte arrays avoids alignment holes. The nonzero table number leaves one
 /// unused representation for Option. All five identity fields round-trip.
 #[cfg(any(
     feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-segmented-runtime-trial",
     feature = "v0303-group-arena-trial"
 ))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -196,6 +198,8 @@ pub struct StoredHandle {
 
 #[cfg(any(
     feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-segmented-runtime-trial",
     feature = "v0303-group-arena-trial"
 ))]
 impl From<Handle> for StoredHandle {
@@ -213,6 +217,8 @@ impl From<Handle> for StoredHandle {
 
 #[cfg(any(
     feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-segmented-runtime-trial",
     feature = "v0303-group-arena-trial"
 ))]
 impl From<StoredHandle> for Handle {
@@ -1715,6 +1721,8 @@ mod tests {
 
     #[cfg(any(
         feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-segmented-runtime-trial",
         feature = "v0303-group-arena-trial"
     ))]
     #[test]

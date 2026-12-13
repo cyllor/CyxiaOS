@@ -1,0 +1,31 @@
+{
+  "kind": "REVIEWED_DRIVER_SOURCE_REBINDING",
+  "package": "cyxia-driver-virtio",
+  "previous_sha256": "c7e0b718e2de23ace4f7a0d473bb8de35ea6e8c21a4ab78ffa42274c71a2a10a",
+  "sha256": "f11a7add53cafe2356ca2489ea3464ef202b35f18fd4377c4fe9866c62e972b5",
+  "authority_capabilities_budgets_and_checker_unchanged": true,
+  "observed_source_inputs": {
+    "manifest_sha256": "3f9a35f06b3cb6f504d2975c6591951a8d7c8a5a70a364848ccf69d3da87131c",
+    "sources": {
+      "crates/driver-virtio/src/block/batched.rs": "c071fe7da62e21cf1b23e071cefeb10332fa34dafb5135483e6555a5d2d1a2f8",
+      "crates/driver-virtio/src/block.rs": "485b9911e1394c28133c1e019aa3decac06b8b15b55af403256ded50a72ac3a9",
+      "crates/driver-virtio/src/cdi.rs": "c1b263698dc8dd2ffd54c4a665941486c44b5118771f040ea8ab063860a16dfe",
+      "crates/driver-virtio/src/dma.rs": "8437bc300bfe6aa6ae02dee69b3ddaf3909d23fd61f8a6f84e1b77b8687a9fe3",
+      "crates/driver-virtio/src/gpu.rs": "5489f68ebb32b1fb4fd170a011b2413b4117d4b856e01207f05bf58e50f0c784",
+      "crates/driver-virtio/src/input_buffer.rs": "dc6f14b40217aba8c67d9650a8a824b62b984393e8e07570e00dd87e64f43548",
+      "crates/driver-virtio/src/lib.rs": "1b54afa999acd819c79d741cf512e236786b7fa73251ce7b626d557ce8dea449",
+      "crates/driver-virtio/src/linux_ring.rs": "ec6b1aa4b5c1fa95d310af4daca7130f2764e197be4628ead1509fcc475094c9",
+      "crates/driver-virtio/src/net/batched.rs": "4664f88253d825d8c9f7f9afb571708b99791f5696a3d5970f9d08b1085f2cfa",
+      "crates/driver-virtio/src/net.rs": "008b9e0d2f1e6885e68fc5603fe7af7999a6a8e5071110e6740b0d32f918ce07",
+      "crates/driver-virtio/src/queue.rs": "ef082b649e3e03bbd231867f53e956083752a68951c9d0cbbbcad1dce9c0ec58",
+      "crates/driver-virtio/src/reset.rs": "05501bcbe5fef9ed11e25ceb289f8c9ccabb55df200ab62ec493fb236b4b9ff9",
+      "crates/driver-virtio/src/rng/batched.rs": "28525574e0387a95d3438cc036d575ef6b089f0d451896f6a24db0c858016cb7",
+      "crates/driver-virtio/src/rng/port.rs": "285154520c33b725648c1c4bc2c64e149035e5f5e297a29435ff671258084171",
+      "crates/driver-virtio/src/rng.rs": "60419688eea67b85d65e39c5a6b5b590c030e1344882a2ff189b61b074407dcd",
+      "crates/driver-virtio/src/snapshot.rs": "d5ed58fef6ce6e89a893193200b56796f994d0bacf1ec8e4b4b556e4f09d9162",
+      "crates/driver-virtio/src/transport.rs": "ba96f0414fc0ce9068db062087e0579cd4fe6180f13f39d4a2e9639cd480daba"
+    }
+  },
+  "source_manifest_verified": true,
+  "policy_sha256": "17f6ddea434cea563b5af1cb9f7e8ac64b1cbeed288813cb1acb0b38c5e3fd56"
+}

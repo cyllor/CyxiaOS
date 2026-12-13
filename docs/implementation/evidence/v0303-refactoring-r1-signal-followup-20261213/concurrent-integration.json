@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "remote_commit": "2ccf043e98676a2836a4e61047a98272c153238b",
+  "previous_remote_head": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+  "files": [
+    {
+      "path": "tools/native_application_observation.py",
+      "git_blob": "b412e6656f37fba4c67964da77fcd5bb8bbdcf2f",
+      "encoding": "utf-8",
+      "sha256": "23eb184202a4e4eda5b8986220d712834dae011103def295c300f54d5f7011f6"
+    },
+    {
+      "path": "tests/host/test_application_observation.py",
+      "git_blob": "196c49a8b56529efc198a6dd1b8b14ef7381172f",
+      "encoding": "utf-8",
+      "sha256": "d2bd54a91f31ddf0027f8b08c874ff2beffbe1d910ed334209361ee1de3637cf"
+    }
+  ],
+  "local_integrated_commit": "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e",
+  "local_integrated_tree": "7ff42a185659a903fdd83d76b7b465fc82671865"
+}

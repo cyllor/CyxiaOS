@@ -41,7 +41,7 @@ fn write(index: usize, value: u64) {
 /// An executor failure belongs to the whole arena even when every process
 /// already accepted exit(0). Preserve those process codes, but never replace
 /// a nonzero protected-report outcome with a concurrent normal close.
-#[cfg(feature = "v0303-group-arena-trial")]
+#[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
 pub(super) fn retain_arena_exit_error(code: u8) {
     // new_kind's MAX means no accepted exit yet. A normal close may publish
     // zero once; a racing failure may replace only that zero. Two CASes suffice
@@ -312,9 +312,9 @@ impl Process {
         self.registration.retire();
         let code=*self.exit_code.get_or_insert(125);
         if self.report_owner {
-            #[cfg(feature = "v0303-group-arena-trial")]
+            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
             retain_arena_exit_error(code);
-            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
             write(8, u64::from(code));
             write(2, 3);
         }

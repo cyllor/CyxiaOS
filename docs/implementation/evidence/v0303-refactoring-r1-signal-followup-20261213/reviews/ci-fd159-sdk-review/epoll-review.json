@@ -1,0 +1,613 @@
+{
+  "status": "PASS",
+  "kind": "OFFLINE_ORIGINAL_CATALOG_AND_RAW_REPORT_REPLAY",
+  "case": "dynamic-epoll",
+  "source_root": "/workspace/scratch/4f7e794cfa2e/validation/ci-fd159-frozen-source",
+  "archived_ci_commit": "fd159b9da24c4b2e7c2bd1c27a6493f66461ff88",
+  "archived_ci_tree": "1771ec05a1ff62a3a748475e4e2db249de904957",
+  "local_verifier_commit": "6f33e33c2d0f10765d61c898df103ed6a8115888",
+  "actual_kernel": {
+    "bytes": 3221840,
+    "sha256": "2a9b6e76c982b1d31a74b6fc6869d11c165021f0dea52f99832791ce523780ae"
+  },
+  "actual_qemu": {
+    "bytes": 116718904,
+    "sha256": "87b8648e89996933c296a8c8887bdc8759c6e05f00964bf7d81db4fe2e7229b6"
+  },
+  "judge_file": "/workspace/scratch/4f7e794cfa2e/validation/ci-fd159-frozen-source/tools/native_browser_runtime_fixture.py",
+  "judge_sha256": "08ada6db5fd5becd6efc82d3a2c8b36fbd05cd5b1348b1d3ddf6d9cd8b070d78",
+  "catalog_outputs_matched": 25,
+  "old_validate_inputs_passed": true,
+  "actual_bootstrap_contract_passed": true,
+  "config_bootstrap_and_signed_grants_bound_to_kernel": true,
+  "base_catalog_signatures_and_asset_hashes_passed": true,
+  "lifecycle_signature_verified": true,
+  "signed_rebuild_bindings_passed": true,
+  "raw_oracle_equals_archived_recheck": true,
+  "old_check_run_passed": true,
+  "standard_timeout_seconds": 120,
+  "diagnostic_only": false,
+  "extended_timeout_substitution": false,
+  "archived_guest_execution": true,
+  "review_executed_guest": false,
+  "full_verify_capture_rerun": false,
+  "seed_raw_available": false,
+  "seed_raw_rebuilt": false,
+  "seed_receipt_consistent_between_prepare_and_run": true,
+  "seed_raw_sha256_from_ci_receipt_only": "4164df46d22ff7f47575999d0cb724266bc2c243b2d2eb1945f251d04c4cd5a9",
+  "ci_recheck_capture_command": {
+    "label": "recheck-capture",
+    "argv": [
+      "/usr/bin/python3",
+      "-B",
+      "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_browser_runtime_fixture.py",
+      "verify-capture",
+      "--kernel",
+      "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/kernel.elf",
+      "--fixture",
+      "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/fixture",
+      "--capture",
+      "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/guest",
+      "--epoll"
+    ],
+    "timeout_seconds": 60,
+    "status": "COMPLETED",
+    "returncode": 0
+  },
+  "task_service_supply": {
+    "schema_version": 1,
+    "case": "dynamic-epoll",
+    "owned_pages": 1,
+    "vm_pages": 2048,
+    "committed_page_limit": 2049,
+    "grant_bytes": 32,
+    "grant_sha256": "3780fd558e3198488a203a575be380134ec69d27d6604117620412478fe76240",
+    "signature_sha256": "a20cf696115513dba8b5262865a70d2be5e81e2aa0c3730a69b69035fc3ced90",
+    "signed_message_sha256": "e06234c88dae7f8aefa450bef7d10a27cde63f01331c32407946e4101fdcae04"
+  },
+  "file_owner_budget_ns": 12000000,
+  "raw_reports": {
+    "diagnostic.bin": {
+      "bytes": 72,
+      "sha256": "5d760cc7418a76723b7b0d5352658e14fa0dd9d7e23b5f9345c6c7888045d0b5"
+    },
+    "native-application-cpu-observation.bin": {
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    "native-application-observation.bin": {
+      "bytes": 1280,
+      "sha256": "a6101cbf66ef10686590d9fc6c2df48c0a17c23eacf257f0c8938417c0deebe4"
+    },
+    "native-dynamic-file-custody.bin": {
+      "bytes": 128,
+      "sha256": "5315a41aaa4c3b23557216561a31c9dc1226b1dc3d3b15969f80df811005af71"
+    },
+    "native-dynamic-sdk.bin": {
+      "bytes": 768,
+      "sha256": "1cf6704e096bb1cf628121e02d09456e437ec009fd205ab56f6c8f0cbd9c8e29"
+    },
+    "native-dynamic-worker-observation.bin": {
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    "native-epoll.bin": {
+      "bytes": 64,
+      "sha256": "5b1fd347607ad421cb8d6d0d73e61458d94d4b5de57df95c4a14eaa944d3bb71"
+    },
+    "native-ipc.bin": {
+      "bytes": 144,
+      "sha256": "21fd1f55faa3255ca9f18f07878a309be96266c4988dc66d11bd3493f880e349"
+    },
+    "native-jit-diagnostic.bin": {
+      "bytes": 72,
+      "sha256": "4eb8aceef264ca04ec7dfdf816243ca006a6b77ddcb01a4363e81c86517c0982"
+    },
+    "native-jit.bin": {
+      "bytes": 128,
+      "sha256": "0d0979f73866415371000f2802c0514373ef98065885df4d325a2c4c869b86ef"
+    },
+    "native-resident-fence-observation.bin": {
+      "bytes": 80,
+      "sha256": "5b6fb58e61fa475939767d68a446f97f1bff02c0e5935a3ea8bb51e6515783d8"
+    },
+    "native-runtime.bin": {
+      "bytes": 128,
+      "sha256": "52d4831eb9b62fad561a655334019b6949c565b63ea65540bb7c59257823bec4"
+    },
+    "native-unmap-preflight-observation.bin": {
+      "bytes": 320,
+      "sha256": "69ebeaf113fdd481d190bb4e48729f3cfaafe2c105644eba4713b88f5a4994ec"
+    },
+    "report-latest.bin": {
+      "bytes": 96,
+      "sha256": "39560853d22207e0d194c9c8d6eadaebb1a951d6c008f1fdb4a7168c5fc640ac"
+    },
+    "report.bin": {
+      "bytes": 96,
+      "sha256": "39560853d22207e0d194c9c8d6eadaebb1a951d6c008f1fdb4a7168c5fc640ac"
+    },
+    "serial.bin": {
+      "bytes": 11254,
+      "sha256": "60dbf4b0c5d9ae42c4be949dcae53f81cd050db2e9501566e59483cebb273768"
+    },
+    "unmap-diagnostic.bin": {
+      "bytes": 320,
+      "sha256": "35b6ff0afbfb6784b90d644cc2a7e95b395dc88610a7b2ba8a07f4c140485ba2"
+    }
+  },
+  "protected_report": {
+    "status": "PASS",
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 4,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 12,
+    "faults": 8,
+    "pending_resumes": 25,
+    "exit_code": 0,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 23
+  },
+  "native_reports": {
+    "jit": [
+      4853007149549498673,
+      1,
+      2,
+      2,
+      1,
+      1,
+      2,
+      4,
+      4,
+      4,
+      2,
+      0,
+      10,
+      0,
+      0,
+      1
+    ],
+    "dynamic-sdk": {
+      "status": "PASS",
+      "observation": {
+        "magic": 4853007123946425137,
+        "version": 1,
+        "phase": 4,
+        "first_pc": 360777495168,
+        "loader_entry": 360777495168,
+        "app_entry": 360777257736,
+        "bundle_generation": 1,
+        "verified_mask": 15,
+        "file_read_mask": 15,
+        "mapped_mask": 15,
+        "read_calls": 757,
+        "map_calls": 54,
+        "stdout_len": 19,
+        "stderr_len": 0,
+        "exit_code": 0,
+        "live_fds": 0,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 0,
+        "stdout_overflow": 0,
+        "failure_stage": 0,
+        "errno": 0,
+        "last_syscall": 93,
+        "stdout_hex": "63797869612d6c69627261726965733a34320a",
+        "stderr_hex": "",
+        "last_args": [
+          0,
+          360777260063,
+          19,
+          0,
+          8,
+          0
+        ],
+        "last_result": 19
+      },
+      "production_acceptance": false,
+      "browser_execution": "NOT_RUN"
+    },
+    "runtime": [
+      4853007184110179377,
+      1,
+      4,
+      0,
+      1,
+      0,
+      25,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      2,
+      0
+    ],
+    "ipc": [
+      4853007145370857521,
+      3,
+      1,
+      2,
+      2,
+      3,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1
+    ],
+    "epoll": {
+      "status": "PASS",
+      "magic": 4853007128191781937,
+      "version": 1,
+      "wait_calls": 4,
+      "thread_parked_mask": 2,
+      "thread_terminal_mask": 2,
+      "arena_parked_mask": 0,
+      "terminal_count": 4,
+      "eintr_count": 0,
+      "worker_parked": true,
+      "scope": "actual Thread caller, ONESHOT rearm, 64-bit data and shared FILE OFD",
+      "production_acceptance": false
+    }
+  },
+  "native_observations": {
+    "dynamic-sdk": {
+      "authoritative": false,
+      "observation": {
+        "magic": 4853007123946425137,
+        "version": 1,
+        "phase": 4,
+        "first_pc": 360777495168,
+        "loader_entry": 360777495168,
+        "app_entry": 360777257736,
+        "bundle_generation": 1,
+        "verified_mask": 15,
+        "file_read_mask": 15,
+        "mapped_mask": 15,
+        "read_calls": 757,
+        "map_calls": 54,
+        "stdout_len": 19,
+        "stderr_len": 0,
+        "exit_code": 0,
+        "live_fds": 0,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 0,
+        "stdout_overflow": 0,
+        "failure_stage": 0,
+        "errno": 0,
+        "last_syscall": 93,
+        "stdout_hex": "63797869612d6c69627261726965733a34320a",
+        "stderr_hex": "",
+        "last_args": [
+          0,
+          360777260063,
+          19,
+          0,
+          8,
+          0
+        ],
+        "last_result": 19
+      }
+    },
+    "dynamic-file-custody": {
+      "authoritative": false,
+      "recorded": true,
+      "snapshot_may_straddle_turns": true,
+      "magic": 4853007132369110321,
+      "phase": 2,
+      "command": 5,
+      "pins": 0,
+      "mappings": 0,
+      "verified_bytes": 0,
+      "read_id": 0,
+      "fetching": 0,
+      "job_id": 0,
+      "terminal_present": 0,
+      "work_credit": 0,
+      "last_error": 0,
+      "issued": 1586,
+      "admitted": 1586,
+      "completed": 1586,
+      "client_acks": 1586,
+      "phase_name": "ready",
+      "command_name": "close"
+    },
+    "dynamic-worker-observation": {
+      "authoritative": false,
+      "recorded": false,
+      "state": 0,
+      "magic": 0,
+      "version": 0,
+      "origin": 0,
+      "raw_error": 0,
+      "expected_epoch": 0,
+      "observed_epoch": 0,
+      "operation_now_ns": 0,
+      "retiring_thread_id": 0,
+      "retiring_thread_generation": 0,
+      "failed_dispatch_sequence": 0,
+      "scheduler_active_mask": 0,
+      "scheduler_last_now_ns": 0,
+      "scheduler_quarantine_mask": 0,
+      "scheduler_recovery_generation_floor": 0,
+      "layout_healthy_mask": 0,
+      "state_name": "empty",
+      "origin_name": null,
+      "raw_error_name": null,
+      "scheduler_fields_observed": false
+    },
+    "resident-fence-observation": {
+      "authoritative": false,
+      "recorded": false,
+      "publication_complete": false,
+      "state": 0,
+      "state_name": "empty",
+      "origin_name": null,
+      "kind_name": null
+    },
+    "unmap-preflight-observation": {
+      "state": 2,
+      "magic": 4853007196860994097,
+      "version": 1,
+      "request_id": 22,
+      "owner_id": 258,
+      "owner_generation": 1,
+      "frame_owner_slot": 8192,
+      "frame_owner_generation": 1,
+      "root_pa": 1082068992,
+      "asid": 178,
+      "asid_generation": 1,
+      "executing_cpu": 2,
+      "executing_cpu_generation": 1,
+      "context_matches_owner": 1,
+      "cap": 4294968341,
+      "offset": 0,
+      "length": 274877906944,
+      "linux_address": 68719476736,
+      "linux_length": 274877906944,
+      "deadline_ns": 49206078043,
+      "entry_wall_ns": 49204625040,
+      "start_cpu_ticks": 199013621,
+      "before_validate_ns": 16148,
+      "after_validate_ns": 103637,
+      "before_begin_ns": 106868,
+      "after_begin_ns": 312345,
+      "exit_ns": 333176,
+      "return_wall_ns": 49206692896,
+      "result_errno": -13,
+      "custody_before_mask": 0,
+      "custody_after_mask": 69,
+      "last_phase": 5,
+      "returned": 1,
+      "clock_uncertain": 0,
+      "observed_turns": 2,
+      "selected_turn": 2,
+      "before_begin_wall_ns": 49204820848,
+      "after_begin_wall_ns": 49206494800,
+      "uncertain_returns": 0,
+      "published_returns": 2,
+      "custody_before": {
+        "pending_unmap": false,
+        "pending_protect": false,
+        "execution_frozen": false,
+        "execution_stopping": false,
+        "retiring": false,
+        "pending_vm_stop": false,
+        "same_request_unmap": false,
+        "same_request_protect": false,
+        "same_request_vm_stop": false
+      },
+      "custody_after": {
+        "pending_unmap": true,
+        "pending_protect": false,
+        "execution_frozen": true,
+        "execution_stopping": false,
+        "retiring": false,
+        "pending_vm_stop": false,
+        "same_request_unmap": true,
+        "same_request_protect": false,
+        "same_request_vm_stop": false
+      },
+      "authoritative": false,
+      "recorded": true,
+      "publication_complete": true,
+      "turn_complete": true,
+      "timing_usable": true,
+      "state_name": "returned",
+      "phase_name": "after_begin",
+      "result_namespace": "control_rpc_v1::Error",
+      "result_name": "Again",
+      "phase_durations_ns": {
+        "validate_ns": 87489,
+        "begin_batch_ns": 205477
+      },
+      "unfinished_or_unpublished_turns": 0,
+      "selection": "slowest_valid_published_return_of_first_request",
+      "static_bytes": 320,
+      "interpretation": "OBSERVATION_ONLY_NOT_A_SETTLEMENT_OR_ACCEPTANCE_VERDICT"
+    },
+    "file-worker-observation": {
+      "authoritative": false,
+      "capture_status": "NOT_REQUESTED_ON_SUCCESS_PATH"
+    },
+    "business-retired": {
+      "authoritative": false,
+      "capture_status": "NOT_REQUESTED_ON_SUCCESS_PATH"
+    },
+    "file-owner-evidence": {
+      "authoritative": false,
+      "capture_status": "NOT_REQUESTED_ON_SUCCESS_PATH"
+    },
+    "file-read-custody": {
+      "authoritative": false,
+      "capture_status": "NOT_REQUESTED_ON_SUCCESS_PATH"
+    },
+    "file-owner-budget": {
+      "authoritative": false,
+      "capture_status": "NOT_REQUESTED_ON_SUCCESS_PATH"
+    },
+    "file-owner-windows": {
+      "authoritative": false,
+      "capture_status": "NOT_REQUESTED_ON_SUCCESS_PATH"
+    },
+    "cpu1-worker-observation": {
+      "authoritative": false,
+      "capture_status": "NOT_REQUESTED_ON_SUCCESS_PATH"
+    },
+    "application-observation": {
+      "authoritative": false,
+      "observation": {
+        "schema": 1,
+        "first": {
+          "sequence": 2,
+          "coverage": "PARTIAL",
+          "scope": "native Group owner subset",
+          "stage": "RETIREMENT_IN_PROGRESS",
+          "boot_epoch": 1,
+          "group": {
+            "id": 8192,
+            "generation": 1
+          },
+          "time": {
+            "domain": "native_monotonic",
+            "start_ns": 49357128608,
+            "end_ns": 49358455584,
+            "ordered": true
+          },
+          "process_tree_known": false,
+          "processes": [],
+          "retained_processes": null,
+          "closing_processes": null,
+          "context_capacity": 2,
+          "pending_wait_records": 0,
+          "pipe_operations": 0,
+          "retained_contexts": 0,
+          "exiting_contexts": 0,
+          "preparation_flags": 0,
+          "fd_entries": 0,
+          "prepared_fd_entries": 0,
+          "ofd": {
+            "live": 0,
+            "references": 0,
+            "non_message_references": 0,
+            "staged_references": 0,
+            "inflight_references": 0,
+            "staged_messages": 0,
+            "inflight_messages": 0,
+            "epolls": 0,
+            "watches": 0
+          },
+          "vm_usage": {
+            "virtual_pages": 0,
+            "committed_pages": 0,
+            "page_table_pages": 10,
+            "metadata_bytes": 273024
+          },
+          "unknown_request_count": null,
+          "physical_resident_pages": null,
+          "separate_cow_commitments": null,
+          "cross_domain_backing_sponsorship": null,
+          "poll_continuations": 0,
+          "ipc_input_preparations": 0,
+          "undelivered_wakes": 0,
+          "retirement_proof": false
+        },
+        "latest": {
+          "sequence": 4,
+          "coverage": "PARTIAL",
+          "scope": "native Group owner subset",
+          "stage": "RUNTIME_AND_VM_RETIREMENT_COMPLETED",
+          "boot_epoch": 1,
+          "group": {
+            "id": 8192,
+            "generation": 1
+          },
+          "time": {
+            "domain": "native_monotonic",
+            "start_ns": 49359653984,
+            "end_ns": 49359686560,
+            "ordered": true
+          },
+          "process_tree_known": false,
+          "processes": [],
+          "retained_processes": null,
+          "closing_processes": null,
+          "context_capacity": 2,
+          "pending_wait_records": 0,
+          "pipe_operations": 0,
+          "retained_contexts": 0,
+          "exiting_contexts": 0,
+          "preparation_flags": 0,
+          "fd_entries": 0,
+          "prepared_fd_entries": 0,
+          "ofd": {
+            "live": 0,
+            "references": 0,
+            "non_message_references": 0,
+            "staged_references": 0,
+            "inflight_references": 0,
+            "staged_messages": 0,
+            "inflight_messages": 0,
+            "epolls": 0,
+            "watches": 0
+          },
+          "vm_usage": {
+            "virtual_pages": 0,
+            "committed_pages": 0,
+            "page_table_pages": 10,
+            "metadata_bytes": 273024
+          },
+          "unknown_request_count": null,
+          "physical_resident_pages": null,
+          "separate_cow_commitments": null,
+          "cross_domain_backing_sponsorship": null,
+          "poll_continuations": 0,
+          "ipc_input_preparations": 0,
+          "undelivered_wakes": 0,
+          "retirement_proof": false
+        },
+        "formal_verdict": false,
+        "whole_work_package_complete": false
+      }
+    },
+    "application-cpu-observation": {
+      "authoritative": false,
+      "observation": null
+    }
+  },
+  "uart": {
+    "frames": 145,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0,
+    "qmp_reconstructed_bytes_match": true,
+    "decoded_text_matches": true,
+    "serial_sha256": "60dbf4b0c5d9ae42c4be949dcae53f81cd050db2e9501566e59483cebb273768",
+    "no_guest_failure_marker": true
+  },
+  "production_acceptance": false,
+  "browser_execution": "NOT_RUN",
+  "formal_gate_status_changed": false,
+  "limits": [
+    "Original seed.raw is absent. This review did not rerun full verify-capture or verify seed bytes.",
+    "The CI archive records successful full recheck-capture; this is retained as archived evidence.",
+    "No new guest execution, performance qualification, complete browser, or whole R1 package closure."
+  ]
+}

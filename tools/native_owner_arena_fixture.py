@@ -11,7 +11,7 @@ import native_owner_runtime_fixture as runtime_input
 import v0303_linux_process_fixture as process_fixture
 from elf64 import require, symbol
 from verify_ed25519 import signature as verify_signature
-from native_owner_native_ci import NativeWorkload, DRIVER, ROOT, RUNTIME_FIELDS, RUNTIME_MAGIC
+from native_owner_native_ci import APPLICATION_REPORTS, NativeWorkload, DRIVER, ROOT, RUNTIME_FIELDS, RUNTIME_MAGIC
 
 FEATURE='v0303-group-arena-trial'
 LABEL=b'CYX/STARTUP-NATIVE-GROUP-TRIAL/v1'
@@ -36,6 +36,9 @@ def decode_progress(raw):
     Context and constructor samples have distinct times. The last nonempty
     stopped Context is retained while Linux/endpoint continuations own it;
     user registers are diagnostic inputs, never trusted role declarations.
+    The constructor's failure slot starts as a fallback before Root. Only
+    Abort uses it as a pending error after rollback; no sample proves that
+    cleanup finished or an endpoint response delivered that errno.
     """
     require(len(raw)==PROGRESS_BYTES,'unexpected arena progress diagnostic extent')
     values=struct.unpack('<73Q',raw)
@@ -51,6 +54,12 @@ def decode_progress(raw):
         row=dict(zip(PROGRESS_CONSTRUCTION_FIELDS,values[8:24],strict=True))
         if row['failure']>=1<<63:row['failure']-=1<<64
         row['phase_name']={0:'root',1:'install',2:'memory',3:'admit',4:'ready',5:'abort'}.get(row['phase'],'unknown')
+        # Preserve the raw slot even while a Root/Install continuation owns
+        # its reservation and lease. It is not that turn's result or errno.
+        row['failure_role']=('PENDING_ABORT_RETURN' if row['phase']==5
+            else 'INACTIVE_FALLBACK' if row['phase']<5 else 'UNKNOWN')
+        row['pending_abort_errno']=row['failure'] if row['phase']==5 else None
+        row['returned_errno']='UNKNOWN'
         row['custody']={name:bool(row['flags']&(1<<bit)) for bit,name in enumerate(
             ('reservation','lease','prepared','registration','charge','pending_d02','admission','receipt','fork'))}
         row['unknown_flags']=row['flags']&~511
@@ -120,13 +129,14 @@ class ArenaWorkload(NativeWorkload):
     def __init__(self,*,target_sdk=None,cxx_sources=None):
         self.case='runtime-arena';self.feature=FEATURE;self.source=SOURCE
         self.target_sdk,self.cxx_sources=target_sdk,cxx_sources
-        self.extra_sources=(DRIVER,ROOT/'tools/native_owner_runtime_fixture.py',Path(__file__).resolve(),
+        self.extra_sources=(*NativeWorkload.extra_sources,Path(__file__).resolve(),
             ROOT/'crates/kernel-core/src/security/startup_catalog_v0199/native_owner/group_policy.rs')
         self.extra_reports={'arena':('V0303_NATIVE_ARENA_REPORT',128),
             'runtime':('V0303_NATIVE_RUNTIME_REPORT',128),
             'arena-progress-diagnostic':('V0303_NATIVE_ARENA_PROGRESS_DIAGNOSTIC',PROGRESS_BYTES),
             'runtime-admission-diagnostic':('V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC',72),
-            'runtime-wait-diagnostic':('V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC',256)}
+            'runtime-wait-diagnostic':('V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC',256),
+            **APPLICATION_REPORTS}
         self.profile={};self.phases=11
     def observations(self,captures):
         result=super().observations(captures)

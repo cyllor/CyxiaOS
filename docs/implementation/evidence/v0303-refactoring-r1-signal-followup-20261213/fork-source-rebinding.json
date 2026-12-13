@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "status": "REBIND_ONLY",
+  "base_commit": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+  "source_paths": 143,
+  "historical_rebindings_preserved": 62,
+  "rebindings_after": 63,
+  "candidate_values_and_formal_states_preserved": true,
+  "changes": {
+    "kernel/src/arch/aarch64/production/signed_business.rs": {
+      "previous_sha256": "35c943b855b0104be86de05d5d4672a19e9a9576f244f1f02cd7dde3609cb730",
+      "sha256": "e93b058a14e03007a1b073ad1ee4c8a7aeb9d5ca566542e4bd4b23b9d0be9088"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": {
+      "previous_sha256": "8e628b106f6f634dcd2112e0c7f9ccfd1a7dd73764576748a02a8b2ff241f474",
+      "sha256": "b4444904f658ccac61d46f687dd6b76a2b45df5364485fe667c074accf982611"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": {
+      "previous_sha256": "cc39a2d0338daa74722cbbd9a9cce9050e1c0b8d28ba8a6bd19a55c5c19d1572",
+      "sha256": "629df2ffe6c6421d3ac18b9f53c3733499440575fca28b632345354cc3c48c33"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+      "previous_sha256": "75308bfcc6a47cfc8306125fb74577b047708f5fd97e992026fc84adb9618bd6",
+      "sha256": "014c15bf22de5d751ea0e0ad146b766201d28aa9220d46dd23bc7e4a14381a87"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+      "previous_sha256": "1e64598839af044c9d988b497e45f5ac6233fbda1d16cf14f8b060afe797358d",
+      "sha256": "3ad6decb08741d12076fcf41bd3a3b797ae2069a19f05f77b8450dae1a9e0c69"
+    },
+    "kernel/src/arch/aarch64/production/signed_resident.rs": {
+      "previous_sha256": "5c717e7fed3d23a9d876e04031465cdfc8d3e65eec434fbe6746b055e84b0909",
+      "sha256": "13a13fab414f05599531748adc4f3c52e23b451e28696595530b62b689c57818"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/fork_retirement.rs": {
+      "previous_sha256": null,
+      "sha256": "760191bdc033ae7d3633de2400dc968c712cbcdc84a97a1b7046914fed957631"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_retirement.rs": {
+      "previous_sha256": null,
+      "sha256": "d7fc15c6dd38e0ff29995d86a0ca9c02a638ec3130fa3a17d32268924764c7e2"
+    },
+    "ports/chromium/sandbox_profiles.json": {
+      "previous_sha256": "006335d6d9f2e4e9d69783b7fe6b299a690ac2bee309e93b2ed6ef41d424f377",
+      "sha256": "9514734429ed8e712b2a457f1719ac01c868b0b886f59090e88422051b0af0de"
+    },
+    "ports/chromium/upstream.lock.json": {
+      "previous_sha256": "baddc4205ff5312b9333864b54c4e58fc866ec558c29b9ee38aaa3ddcfbb3ba9",
+      "sha256": "def5ff4e20ebb48aa59ffde477fe162356d009a52ab23c619eb848573f80793a"
+    }
+  },
+  "whole_work_package_complete": false
+}

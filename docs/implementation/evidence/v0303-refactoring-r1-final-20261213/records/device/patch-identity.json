@@ -1,0 +1,13 @@
+{
+  "baseline": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+  "patch_sha256": "30ca2e82a749d2ced51b3ca0f8d1fdb5d217025e0143381eccf2ecef727c4bd0",
+  "files": {
+    "crates/driver-virtio/src/lib.rs": "950bd5eda801484595279bc6276199787d039edf0ca4fc8e5af0f89121c4b0b3",
+    "crates/driver-virtio/src/transport.rs": "02a5e6539b38a03c019a5ff7b802c992fb2e5e1b708f3de54ad1824ba1a0c750",
+    "crates/driver-virtio/src/transport/reset_tests.rs": "2744ac050a5a70c0830f1fd901888566a6c476a96bcc7a82426bdf9ec57b16cf",
+    "crates/driver-virtio/src/block.rs": "485b9911e1394c28133c1e019aa3decac06b8b15b55af403256ded50a72ac3a9",
+    "crates/driver-virtio/src/block/batched.rs": "aeb95e569970e39e76a822640306be8b3df7257c55599504dcb20afce2c02d8f",
+    "crates/driver-virtio/src/net.rs": "008b9e0d2f1e6885e68fc5603fe7af7999a6a8e5071110e6740b0d32f918ce07"
+  },
+  "stat": " crates/driver-virtio/src/block.rs                 |    9 -\n crates/driver-virtio/src/block/batched.rs         |    9 -\n crates/driver-virtio/src/lib.rs                   |    5 \n crates/driver-virtio/src/net.rs                   |   10 -\n crates/driver-virtio/src/transport.rs             |   28 ++\n crates/driver-virtio/src/transport/reset_tests.rs |  257 +++++++++++++++++++++\n 6 files changed, 288 insertions(+), 30 deletions(-)\n"
+}

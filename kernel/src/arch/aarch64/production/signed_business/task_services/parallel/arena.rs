@@ -209,6 +209,7 @@ pub(in super::super::super) fn observe(object: ObjectKey, reserved: u64, cost: u
         }
         group.runtime_clear_selection();
     });
+    application_observation::sample_retirement_cpu(object.generation);
 }
 
 pub(in super::super::super) fn retire_child(object: ObjectKey, code: i32) {

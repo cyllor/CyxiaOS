@@ -1,0 +1,43 @@
+{
+  "status": "FAIL",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "tools/os_x86.py",
+    "build",
+    "--feature",
+    "v0302-candidate",
+    "--cc",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/native-capacity-followup/clang/bin/clang",
+    "--output",
+    "/workspace/scratch/c52dad881bbf/validation/x86-final-official-artifacts"
+  ],
+  "product_source_freeze": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+  "source_head": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+  "source_status_start": "?? docs/implementation/evidence/v0303-refactoring-r1-20261213/\n?? docs/implementation/evidence/v0303-refactoring-r1-native-20261213/\n?? docs/implementation/refactoring-r1-map.json\n?? docs/implementation/v0303-refactoring-r1.md",
+  "started_at": "2026-12-13T05:28:53.298796+00:00",
+  "output": "/workspace/scratch/c52dad881bbf/validation/x86-final-official-artifacts",
+  "cache_base": "/workspace/scratch/c52dad881bbf/targets/x86-official-cache",
+  "selected_environment": {
+    "CARGO_HOME": "/workspace/scratch/e6d5d3d36ad5/rt-tools/cargo",
+    "RUSTUP_HOME": "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup",
+    "RUSTUP_TOOLCHAIN": "1.95.0-x86_64-unknown-linux-gnu",
+    "CYXIA_CONTROL_PLANE": "on"
+  },
+  "rejected_ambient_controls_present": {
+    "RUSTC": false,
+    "RUSTC_WRAPPER": false,
+    "RUSTC_WORKSPACE_WRAPPER": false,
+    "RUSTFLAGS": false,
+    "CARGO_ENCODED_RUSTFLAGS": false,
+    "CARGO_TARGET_X86_64_UNKNOWN_NONE_RUSTFLAGS": false,
+    "CARGO_TARGET_X86_64_UNKNOWN_NONE_LINKER": false
+  },
+  "compiled_input_changes_since_freeze_start": [],
+  "returncode": 1,
+  "elapsed_seconds": 15.882,
+  "finished_at": "2026-12-13T05:29:09.183175+00:00",
+  "source_head_end": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+  "source_status_end": "?? docs/implementation/evidence/v0303-refactoring-r1-20261213/\n?? docs/implementation/evidence/v0303-refactoring-r1-native-20261213/\n?? docs/implementation/refactoring-r1-map.json\n?? docs/implementation/v0303-refactoring-r1.md",
+  "compiled_input_changes_since_freeze_end": [],
+  "log_sha256": "453cff240d51efa4deadc8ab2f6412ced49a8b28f5a150b31c53446cf0b7073f"
+}

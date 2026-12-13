@@ -15,6 +15,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_chromium_native_vm import ROOT, block
+from native_runtime_file_support import library, link_args
 
 BUSINESS = ROOT / "kernel/src/arch/aarch64/production/signed_business"
 
@@ -32,6 +33,7 @@ def source(mutant=None):
         "pub(super) fn dynamic_pending(",
         "pub(super) fn dynamic_wake_ready(",
         "pub(super) fn dynamic_resume(",
+        "fn dynamic_report_balances(",
     ]
     if "pub(super) fn dynamic_thread_exit_complete(" in dynamic:
         dynamic_methods.append("pub(super) fn dynamic_thread_exit_complete(")
@@ -41,6 +43,9 @@ def source(mutant=None):
         "fn runtime_exit_store(", "fn runtime_owner_died(",
         "pub(super) fn runtime_resume_wait(",
     ))
+    child_prefix = block(runtime, "fn runtime_drive_child_context(")
+    child_prefix = child_prefix[:child_prefix.index("        if shared &&")] + "(RunState::Runnable,0,false)}"
+    methods += "\n" + child_prefix
     methods += "\n" + block(services, "pub(super) fn resume_linux(")
     if mutant == "inline":
         old = "self.dynamic.exit_started = Some(code);\n            return Ok(false);"
@@ -87,7 +92,7 @@ def execute(mutant=None, selected=()):
         code, binary = directory / "exit.rs", directory / "exit"
         code.write_text(source(mutant))
         command = [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test", str(code),
-                   "--cfg", "cyxia_business_task_services", "-o", str(binary)]
+                   "--cfg", "cyxia_business_task_services", "-o", str(binary), *link_args(library())]
         for feature in ("v0303-native-owner-trial", "v0303-linux-process-trial",
                         "v0303-browser-capacity-trial", "v0303-dynamic-runtime-trial", "v0303-dynamic-channel-trial"):
             command += ["--cfg", f'feature="{feature}"']

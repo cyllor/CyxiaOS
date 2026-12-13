@@ -1,8 +1,6 @@
 #![allow(dead_code)]
 // Accounting and continuation test only. Hardware authorization, physical
 // frame installation and target-owned completion are explicit seams below.
-extern crate self as cyxia_kernel_core;
-mod frame_meta_v0199 { pub use crate::StoredHandle; }
 mod control_plane {
     // ACTUAL_IDENTITY
     pub mod rpc {
@@ -37,11 +35,17 @@ const METADATA_BYTES: usize = 4096;
 const VM_METADATA_LIMIT_BYTES: u64 = CAPACITY_PROFILE.vm.metadata_bytes;
 // ACTUAL_GRANTS
 // ACTUAL_FRAME_RECORDS
+extern crate self as cyxia_kernel_core;
+pub mod frame_meta_v0199 {
+    #[cfg(any(feature = "v0303-browser-runtime-trial", feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial"))]
+    pub use super::StoredHandle;
+}
 type FrameOwner = Owner;
 type Error = SvcError;
 const PAGE_SIZE: u64 = PAGE as u64;
 // ACTUAL_OWNER_BINDING
 // ACTUAL_PAGE_RECORDS
+// ACTUAL_PENDING_FRAMES
 // ACTUAL_KEY
 // ACTUAL_REGIONS
 // ACTUAL_MEMORY_RECEIPTS
@@ -238,8 +242,10 @@ mod native_pool_tests {
                 owner: Owner { slot: slot as u32, generation: 7 } } }
     }
     fn mapped(id: u32, slot: usize) -> PageState {
-        PageState { mapping: Some(Mapping { frame: frame(id, slot), owned: false,
-            shared: false, write: true, execute: false, present: true }.into()), ..PageState::default() }
+        let mut state=PageState::default();
+        state.set_mapping(Some(Mapping { frame: frame(id, slot), owned: false,
+            shared: false, write: true, execute: false, present: true }));
+        state
     }
     fn region(pool: &mut VmPool, key: AddressSpaceKey, row: usize, pages: u64) {
         pool.regions.rows[row] = RegionRow { owner: Some(key), region: Some(Region::new(0, pages).unwrap()),
@@ -261,6 +267,26 @@ mod native_pool_tests {
         Ok(limits)
     }
 
+    #[cfg(feature = "v0303-group-arena-trial")]
+    #[test]
+    fn arena_pending_rows_fit_without_truncating_identity() {
+        assert_eq!(SPARSE_PAGE_SLOTS, 2048);
+        assert_eq!(core::mem::size_of::<Option<PendingFrame>>(), 28);
+        assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 96);
+        assert!(core::mem::size_of::<PageStates>() <= 196608);
+
+        // These are the production pending wrapper and lossless handle
+        // conversions. Ledger acceptance is covered by the FrameMeta tests.
+        let handle = Handle { index: 42, table: u32::MAX, generation: u64::MAX,
+            owner: Owner { slot: u32::MAX - 1, generation: 1 << 63 } };
+        let mut pending = PendingFrames::empty();
+        pending.check(1).unwrap();
+        let mut held = Some(pending.hold(Frame { handle, address: 0x4000_0000 }));
+        assert_eq!(pending.handle(held.unwrap()).unwrap(), handle);
+        pending.clear(&mut held);
+        assert!(held.is_none());
+    }
+
     #[test]
     #[cfg(feature = "v0303-group-arena-trial")]
     fn compact_rows_preserve_distinct_reservations_and_every_mapping_bit() {
@@ -276,7 +302,7 @@ mod native_pool_tests {
         for bits in 0..32 {
             let original = Mapping { frame: source, owned: bits & 1 != 0, shared: bits & 2 != 0,
                 write: bits & 4 != 0, execute: bits & 8 != 0, present: bits & 16 != 0 };
-            state.mapping = Some(compact::StoredMapping::from(original));
+            state.set_mapping(Some(original));
             let restored = state.mapping().unwrap();
             assert_eq!(restored.frame.handle, source.handle);
             assert_eq!(restored.frame.address, source.address);

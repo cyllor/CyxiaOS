@@ -218,6 +218,27 @@ mod production { pub mod owner { pub mod client {
             assert_eq!(leases.identity(&exec,binding()).unwrap().digest(),object(&data,4096).digest);
         }
     }
+    // Negative control for the lease component only: a conflicting replay is
+    // not a valid newly admitted READ. The parent request high-water invariant
+    // and cross-ledger retirement are separate proof obligations.
+    #[test] fn conflicting_replay_keeps_earlier_reused_slot_unchanged() {
+        let mut leases=Leases::new();let data=[0x5a;512];
+        let filler=leases.acquire(binding(),object(b"filler",0)).unwrap();
+        let old=leases.acquire(binding(),object(&data,4096)).unwrap();
+        leases.observe_ack(binding(),1,4096,&data[..256]).unwrap();
+        assert_eq!(leases.cursor(&old,binding()).unwrap().verified,256);
+        leases.cancel(&filler,binding(),false).unwrap();
+        let fresh=leases.acquire(binding(),object(&data,4096)).unwrap();
+        assert_eq!(leases.cursor(&fresh,binding()).unwrap().verified,0);
+        assert!(matches!(leases.observe_ack(binding(),1,4096,&[0x6b;256]),Err(LeaseError::Conflict)));
+        assert_eq!(leases.cursor(&old,binding()).unwrap().verified,256);
+        assert_eq!(leases.cursor(&fresh,binding()).unwrap().verified,0,
+            "rejected replay advanced a different verification slot");
+        leases.observe_ack(binding(),1,4096,&data[..256]).unwrap();
+        for key in [&fresh,&old] { assert_eq!(leases.cursor(key,binding()).unwrap().verified,256); }
+        leases.observe_ack(binding(),2,4352,&data[256..]).unwrap();
+        for key in [&fresh,&old] { assert!(leases.finish(key,binding()).is_ok()); }
+    }
     #[test] fn duplicate_and_new_verifier_share_the_same_ack_digest() {
         let mut leases=Leases::new();let data=[0x7c;512];
         let first=leases.acquire(binding(),object(&data,4096)).unwrap();

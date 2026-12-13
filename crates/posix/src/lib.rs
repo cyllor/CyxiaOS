@@ -134,7 +134,10 @@ pub const OPEN_MAX: usize = limits::PROFILE.fds_per_process;
 #[derive(Clone, Copy)]
 enum Object {
     File(Inode),
-    Directory { inode: Option<Inode>, path: Path },
+    Directory {
+        inode: Option<Inode>,
+        path: Path,
+    },
     Null,
     Output,
     Socket(u64),
@@ -142,11 +145,18 @@ enum Object {
     Pipe(u64),
     Pty(u64),
     Memfd(u64),
-    Event { counter: u64, semaphore: bool },
+    Event {
+        counter: u64,
+        semaphore: bool,
+    },
     Timer(timerfd::Timer),
     Epoll(usize),
     Inotify(usize),
     ReadOnly(u64, &'static [u8], u16),
+    // An immutable FILE-runtime view. The native FILE owner retains the
+    // execution token; this variant owns only the shared FD/OFD metadata.
+    #[cfg(feature = "native-owner-trial")]
+    Runtime(native_process::runtime_file::RuntimeObject),
 }
 #[derive(Clone, Copy)]
 struct Description {
@@ -306,6 +316,8 @@ impl<'a> Process<'a> {
                 gid: 0,
             },
             Object::Memfd(_) => return Err(Errno::Nosys),
+            #[cfg(feature = "native-owner-trial")]
+            Object::Runtime(_) => return Err(Errno::Opnotsupp),
             Object::Socket(inode) | Object::InetSocket(inode) => FileInfo {
                 inode,
                 size: 0,
@@ -521,6 +533,8 @@ impl<'a> Process<'a> {
             | Object::Timer(_)
             | Object::Epoll(_)
             | Object::Inotify(_) => Some(handle.identity()),
+            #[cfg(feature = "native-owner-trial")]
+            Object::Runtime(_) => None,
         }
     }
     pub fn backend_owner(&self, fd: i32) -> Result<u32, Errno> {
@@ -1122,6 +1136,8 @@ impl<'a> Process<'a> {
                 out[..n].copy_from_slice(&bytes[offset..offset + n]);
                 n
             }
+            #[cfg(feature = "native-owner-trial")]
+            Object::Runtime(_) => return Err(Errno::Opnotsupp),
         };
         self.objects.update(
             slot,
@@ -1209,6 +1225,8 @@ impl<'a> Process<'a> {
                 return Ok(8);
             }
             Object::ReadOnly(_, _, _) => return Err(Errno::Access),
+            #[cfg(feature = "native-owner-trial")]
+            Object::Runtime(_) => return Err(Errno::Opnotsupp),
         };
         if n > data.len() {
             return Err(Errno::Io);

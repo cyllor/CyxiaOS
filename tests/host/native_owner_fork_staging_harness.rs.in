@@ -7,10 +7,16 @@ const BUSINESS_FAULT: u32 = 1;
 static CONSTRUCTIONS: AtomicUsize = AtomicUsize::new(0);
 static WRITABLE_FROM: AtomicUsize = AtomicUsize::new(0);
 static REGISTRATION_ALLOWED: AtomicBool = AtomicBool::new(true);
+static EXECUTOR_RETIRING: AtomicBool = AtomicBool::new(false);
 fn count(index: usize, value: u64) { assert_eq!((index, value), (3, 1)); CONSTRUCTIONS.fetch_add(1, Ordering::Relaxed); }
 fn fatal(_: u32) -> ! { panic!("unexpected native failure") }
 fn is_live_epoch(_: u64) -> bool { true }
 mod recovery { pub fn audit_degraded() -> bool { false } }
+mod parallel {
+    pub fn retirement_requested(_: u64) -> bool {
+        super::EXECUTOR_RETIRING.load(super::Ordering::Acquire)
+    }
+}
 // ACTUAL_CONSTANTS
 mod user {
     // ACTUAL_USER_CONTEXT
@@ -231,6 +237,7 @@ fn context() -> user::Context {
     c.regs[1] = 0x9abc; c.simd[31] = [0xdef0, 0x1357]; c
 }
 fn setup() -> Group {
+    EXECUTOR_RETIRING.store(false, Ordering::Release);
     CONSTRUCTIONS.store(0, Ordering::Relaxed); WRITABLE_FROM.store(IMAGE_BYTES / PAGE - 1, Ordering::Relaxed);
     REGISTRATION_ALLOWED.store(true, Ordering::Relaxed);
     let layout = Layout { image: 0x100000, stack_top: 0x300000 };
@@ -250,6 +257,25 @@ fn setup() -> Group {
             validations: std::cell::Cell::new(0), stop_ready: true, copy_calls: 0, table_budget: () },
         pending: None, receipt: None, admit: false, admissions: 0, writes: RefCell::new(vec![]), fail_write: None, exec_mode: false,
     }
+}
+
+#[cfg(feature = "v0303-native-fork-vm-trial")]
+#[test]
+fn executor_retirement_keeps_the_existing_private_construction_without_new_work() {
+    let mut g = setup();
+    EXECUTOR_RETIRING.store(true, Ordering::Release);
+    assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+    assert!(g.runtime.launch.is_none()); assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 0);
+    EXECUTOR_RETIRING.store(false, Ordering::Release);
+    stage(&mut g);
+    let original = g.runtime.launch.unwrap();
+    let before = g.writes.borrow().clone();
+    EXECUTOR_RETIRING.store(true, Ordering::Release);
+    assert_eq!(launch(&mut g), Err(RuntimeError::Retained));
+    let saved = g.runtime.launch.unwrap();
+    assert_eq!((saved.request, saved.digest, saved.page), (original.request, original.digest, original.page));
+    assert!(g.runtime.processes[1].descriptors.is_some()); assert_eq!(g.runtime.pipes.closes, 0);
+    assert_eq!(g.admissions, 0); assert_eq!(g.writes.borrow().as_slice(), before.as_slice());
 }
 fn launch(g: &mut Group) -> Result<u64, RuntimeError> { g.runtime_launch(2, true, 9, &[b"/bin/child"], &[], &context()) }
 fn stage(g: &mut Group) {

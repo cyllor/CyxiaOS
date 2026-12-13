@@ -1,0 +1,48 @@
+{
+  "proof_class": "LINKED_IMAGE_STATIC_METADATA",
+  "runtime_validation": "NOT_RUN",
+  "elf_sha256": "7c0060d50e97d3ce25c13e748633b9fb095ee8eca14af1eaf4e6cab5e18dd0ff",
+  "reports": {
+    "V0303_KERNEL_METADATA_REPORT": {
+      "location": {
+        "va": 18446743799909937264,
+        "pa": 1078292592,
+        "size": 32
+      },
+      "values": [
+        4853007162367295793,
+        1,
+        515643,
+        524288
+      ]
+    },
+    "V0303_VM_CAPACITY_REPORT": {
+      "location": {
+        "va": 18446743799909937296,
+        "pa": 1078292624,
+        "size": 104
+      },
+      "values": [
+        4853007201155105104,
+        3,
+        8,
+        2048,
+        64,
+        128,
+        32,
+        114968,
+        196608,
+        1728,
+        458752,
+        113,
+        288
+      ]
+    }
+  },
+  "headroom_bytes": 8645,
+  "baseline_charge_bytes": 513259,
+  "delta_vs_arena_baseline_bytes": 2384,
+  "source_commit": "4c22814007ab9e51ce6d933752aace84b6df85d5",
+  "source_tree": "bfa1099fd12165e76297d033f14815ba13f39b07",
+  "comparison_scope": "Historical arena baseline uses a different feature profile; the delta is not attributed solely to epoll."
+}

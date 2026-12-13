@@ -1,0 +1,12 @@
+{
+  "file": "source-8c49a061.bundle",
+  "bytes": 119004,
+  "sha256": "eff0470b22b3f9aa1929bf48f28824490f9684580a2c48295740b23327a76611",
+  "git_blob": "fa594213e12407df2717449253f868a6a6dd78fb",
+  "heads": [
+    "8c49a0613b09cb9ed1642c7c567e1b5f0a16e03e HEAD",
+    "c233b76652ab7f2a6184d4c3af243d549aac6e97 refs/heads/work/v0303-r1-fork-supply-20261213"
+  ],
+  "prerequisite": "f64c51cec2dfbce824d2d4843d3f8af7867900ae",
+  "purpose": "Original local source history through final concurrent-change integration. Does not replace the earlier 835 execution bundle."
+}

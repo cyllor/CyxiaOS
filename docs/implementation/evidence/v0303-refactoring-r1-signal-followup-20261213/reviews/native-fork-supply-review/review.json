@@ -1,0 +1,1458 @@
+{
+  "schema_version": 1,
+  "reviewer_scope": "READ_ONLY_EXISTING_FIXED_GUEST_EVIDENCE",
+  "reviewer_started_guest": false,
+  "reviewer_built_or_tested": false,
+  "input_files_modified": false,
+  "source_commit": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+  "source_tree": "dd78cab37153580ccf447ccd4181436496215085",
+  "source_manifest_items": 3506,
+  "selected_fixed_git_blob_checks": {
+    "kernel/src/arch/aarch64/production/signed_business.rs": {
+      "sha256": "e93b058a14e03007a1b073ad1ee4c8a7aeb9d5ca566542e4bd4b23b9d0be9088",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": false
+    },
+    "kernel/src/arch/aarch64/production/signed_resident.rs": {
+      "sha256": "13a13fab414f05599531748adc4f3c52e23b451e28696595530b62b689c57818",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": false
+    },
+    "kernel/src/arch/aarch64/production/signed_budget_trace.rs": {
+      "sha256": "e1374dc255825686f4d6114b2421220fb4aa9e38c22d6c30e8960e9acc8b92d8",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": true
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_retirement.rs": {
+      "sha256": "d7fc15c6dd38e0ff29995d86a0ca9c02a638ec3130fa3a17d32268924764c7e2",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": false
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/fork_retirement.rs": {
+      "sha256": "760191bdc033ae7d3633de2400dc968c712cbcdc84a97a1b7046914fed957631",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": false
+    },
+    "crates/kernel-core/src/control_plane/role_budget_v0199.rs": {
+      "sha256": "6fd65a1b443766504171491de7d78d9b800e4f041e9e7e70b1f27bfb395c3b37",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": true
+    },
+    "crates/arch-aarch64/src/timer.rs": {
+      "sha256": "a25c5099f2337150e2a65ea099489a5a49eba21204c28a9b13405b2444a3f9ad",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": true
+    },
+    "tools/v0303_linux_process_fixture.py": {
+      "sha256": "c0fb2659c537c09010106d3a9752ccba69dc7a5932944044c5d84d65e73d0e4f",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": true
+    },
+    "tools/native_owner_native_ci.py": {
+      "sha256": "38f85dc10a99773e1c5cb24c5c390e34509a38c6e8f8d851e9fcc0a8f43d2c50",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": false
+    },
+    "tools/transport.py": {
+      "sha256": "4f17133307b73751e0f0f2c26009b68813327998fff9ee70d2397117f2dde9ba",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": true
+    },
+    "tools/fixtures/v0303-native-runtime-fork-vm.S": {
+      "sha256": "ccb02b9ed81d3817d6e2a92b320c8dd93610307bc29cdeb89d5039aae6c5162b",
+      "matches_recorded_manifest": true,
+      "matches_fixed_git_blob": true,
+      "unchanged_from_cebb": true
+    }
+  },
+  "input_artifacts": {
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply-launch.json": {
+      "bytes": 1051,
+      "sha256": "d30732ef305cfd4a6adc9ed2ea1f57d64ecc5fec41af54a86065ff4546f5af69"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/summary.json": {
+      "bytes": 16615,
+      "sha256": "1f60d07719ea22b2abfe2e10f0054fb72e1b69bf7ffe3bb048a2711ae0534fe0"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/source-inputs.json": {
+      "bytes": 405697,
+      "sha256": "7844ab3a3fc54f3229241994cd24cb74b07e8b6e2ae1d35434f51dc82e58de5b"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/kernel.elf": {
+      "bytes": 2812112,
+      "sha256": "f46df83b6693200b617cb6ce92295c4e13793a85bf45929159ae2759a65252ab"
+    },
+    "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/summary.json": {
+      "bytes": 18136,
+      "sha256": "926d59955e7b1405d63720bb323bce0a4eacbcdb7521c6bb3828884a4082df46"
+    },
+    "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/kernel.elf": {
+      "bytes": 2788368,
+      "sha256": "8581cc117746399d9d8850df8f21c294f3b938b1c9afe19b916afb4c147a94fc"
+    },
+    "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/run.json": {
+      "bytes": 21472,
+      "sha256": "c74e8f700a5605b74b3274cad277cc30db996a8976c5b244518943ffa4bc8e2f"
+    },
+    "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/guest/serial.txt": {
+      "bytes": 4138,
+      "sha256": "bcb51c71337ba2ef1cf19cefb995cf3b492f862ea35fc7e45e1964311d9d7337"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/run.json": {
+      "bytes": 20553,
+      "sha256": "44c9ca8feae5443b67ff5ee9d02f3d4ea7dca62fefffbc682adc6e74bf8ed8b9"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/serial.bin": {
+      "bytes": 2644,
+      "sha256": "3dd1939e4cc949be78fbbe851b007f718276d869b654bb682066bc8bcadaba5f"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/serial.txt": {
+      "bytes": 1645,
+      "sha256": "fe49bc12dc4ab8e1ec8e8f9c04cc31b35d3ebeb070f053d570b67d44a5f9980e"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/qmp.jsonl": {
+      "bytes": 25515,
+      "sha256": "601ce73c49812c57e7c997b05021ac069c964b355e10c77a70631a55f03d6c9e"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/report.bin": {
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/diagnostic.bin": {
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-runtime.bin": {
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-parallel.bin": {
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-cpu0-budget-trace.bin": {
+      "bytes": 266240,
+      "sha256": "7320a02f252d5670ecd37d4810940bb9ad25194432e6709580c144cfb375d75c"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-startup-wait-trace.bin": {
+      "bytes": 424,
+      "sha256": "4dc415f327d9c6d03a65c1a2e98dee7be9d99514948287d1b628602f69350b45"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-irq-timing.bin": {
+      "bytes": 1536,
+      "sha256": "38c5930c1ffcb73b312b2697c20b25ce4d9f1e0fca5bd6e316862c46f96c7fae"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-block-budget-observation.bin": {
+      "bytes": 256,
+      "sha256": "ff38ea14023ca19e434b760b58a83136c62b66ae2e3ad8d3c6744dfb74c436ec"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-cpu-1-registers.txt": {
+      "bytes": 764,
+      "sha256": "099a897cbc2551615ca634e9881a3e3ac4c6d57d4258cbb4107bf525fb2998d6"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-cpu-2-registers.txt": {
+      "bytes": 764,
+      "sha256": "cd0c0e2524a8681078bfd1e4a92f09c18fffbc51df6cd6cce1fb65849934c8b7"
+    },
+    "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-cpu-3-registers.txt": {
+      "bytes": 764,
+      "sha256": "de78e8ff377cefc2d3c85ad2d1d5b5cf7e6c0a3603cb361ac49023b34d98c6db"
+    }
+  },
+  "actual_run_status": "FAIL",
+  "expected_acceptance_unchanged": true,
+  "original_timeout_seconds": 60,
+  "launch_total_elapsed_seconds": 75.964,
+  "launch_elapsed_includes_prepare_and_build": true,
+  "workload_contract_equals_cebb": true,
+  "linux_package_sha256": "0061ec475f831de86761f9aa85ad8813dfbbe2ee68417aba45a6e92a1bf5bbcb",
+  "judge_sha256": "38f85dc10a99773e1c5cb24c5c390e34509a38c6e8f8d851e9fcc0a8f43d2c50",
+  "runtime_control_plane_state": "UNVERIFIED",
+  "build_control_plane_disabled": true,
+  "qemu_sha256": "89362d36593e8bc4034f13daf548f99086c03a4fe1767a5fad2bb6d6ef9994eb",
+  "uart": {
+    "frames": 37,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0,
+    "reconstruction_matches_text": true,
+    "last_payloads": [
+      "V020_SIGNED_RESIDENT_COORD_OVERRUN a=1588344 b=3007651488 c=1",
+      "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+    ],
+    "control_plane_milestone_present": false,
+    "metadata_runtime_charge_present": false
+  },
+  "qmp_order": {
+    "transcript_records": 177,
+    "before_stop_command_counts": {
+      "qmp_capabilities": 1,
+      "ringbuf-read": 60
+    },
+    "stop_id": 62,
+    "stop_ack_record_zero_based": 125,
+    "first_pmemsave_id": 63,
+    "all_pmemsave_after_stop_ack": true,
+    "pmemsave_count": 19,
+    "query_status_id": 82,
+    "query_status_reply": {
+      "status": "paused",
+      "running": false
+    },
+    "register_read_ids": [
+      83,
+      84,
+      85
+    ],
+    "register_cpu_indices": [
+      1,
+      2,
+      3
+    ],
+    "cont_commands": 0,
+    "reconstructed_uart_matches_serial_bin": true,
+    "shared_post_stop_diagnostic_allowance_seconds_from_source": 5.0,
+    "per_command_wall_durations_available": false,
+    "command_sequence": [
+      {
+        "record": 1,
+        "execute": "qmp_capabilities",
+        "id": 1
+      },
+      {
+        "record": 3,
+        "execute": "ringbuf-read",
+        "id": 2,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 5,
+        "execute": "ringbuf-read",
+        "id": 3,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 7,
+        "execute": "ringbuf-read",
+        "id": 4,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 9,
+        "execute": "ringbuf-read",
+        "id": 5,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 11,
+        "execute": "ringbuf-read",
+        "id": 6,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 13,
+        "execute": "ringbuf-read",
+        "id": 7,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 15,
+        "execute": "ringbuf-read",
+        "id": 8,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 17,
+        "execute": "ringbuf-read",
+        "id": 9,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 19,
+        "execute": "ringbuf-read",
+        "id": 10,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 21,
+        "execute": "ringbuf-read",
+        "id": 11,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 23,
+        "execute": "ringbuf-read",
+        "id": 12,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 25,
+        "execute": "ringbuf-read",
+        "id": 13,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 27,
+        "execute": "ringbuf-read",
+        "id": 14,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 29,
+        "execute": "ringbuf-read",
+        "id": 15,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 31,
+        "execute": "ringbuf-read",
+        "id": 16,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 33,
+        "execute": "ringbuf-read",
+        "id": 17,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 35,
+        "execute": "ringbuf-read",
+        "id": 18,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 37,
+        "execute": "ringbuf-read",
+        "id": 19,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 39,
+        "execute": "ringbuf-read",
+        "id": 20,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 41,
+        "execute": "ringbuf-read",
+        "id": 21,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 43,
+        "execute": "ringbuf-read",
+        "id": 22,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 45,
+        "execute": "ringbuf-read",
+        "id": 23,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 47,
+        "execute": "ringbuf-read",
+        "id": 24,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 49,
+        "execute": "ringbuf-read",
+        "id": 25,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 51,
+        "execute": "ringbuf-read",
+        "id": 26,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 53,
+        "execute": "ringbuf-read",
+        "id": 27,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 55,
+        "execute": "ringbuf-read",
+        "id": 28,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 57,
+        "execute": "ringbuf-read",
+        "id": 29,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 59,
+        "execute": "ringbuf-read",
+        "id": 30,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 61,
+        "execute": "ringbuf-read",
+        "id": 31,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 63,
+        "execute": "ringbuf-read",
+        "id": 32,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 65,
+        "execute": "ringbuf-read",
+        "id": 33,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 67,
+        "execute": "ringbuf-read",
+        "id": 34,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 69,
+        "execute": "ringbuf-read",
+        "id": 35,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 71,
+        "execute": "ringbuf-read",
+        "id": 36,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 73,
+        "execute": "ringbuf-read",
+        "id": 37,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 75,
+        "execute": "ringbuf-read",
+        "id": 38,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 77,
+        "execute": "ringbuf-read",
+        "id": 39,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 79,
+        "execute": "ringbuf-read",
+        "id": 40,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 81,
+        "execute": "ringbuf-read",
+        "id": 41,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 83,
+        "execute": "ringbuf-read",
+        "id": 42,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 85,
+        "execute": "ringbuf-read",
+        "id": 43,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 87,
+        "execute": "ringbuf-read",
+        "id": 44,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 89,
+        "execute": "ringbuf-read",
+        "id": 45,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 91,
+        "execute": "ringbuf-read",
+        "id": 46,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 93,
+        "execute": "ringbuf-read",
+        "id": 47,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 95,
+        "execute": "ringbuf-read",
+        "id": 48,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 97,
+        "execute": "ringbuf-read",
+        "id": 49,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 99,
+        "execute": "ringbuf-read",
+        "id": 50,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 101,
+        "execute": "ringbuf-read",
+        "id": 51,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 103,
+        "execute": "ringbuf-read",
+        "id": 52,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 105,
+        "execute": "ringbuf-read",
+        "id": 53,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 107,
+        "execute": "ringbuf-read",
+        "id": 54,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 109,
+        "execute": "ringbuf-read",
+        "id": 55,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 111,
+        "execute": "ringbuf-read",
+        "id": 56,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 113,
+        "execute": "ringbuf-read",
+        "id": 57,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 115,
+        "execute": "ringbuf-read",
+        "id": 58,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 117,
+        "execute": "ringbuf-read",
+        "id": 59,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 119,
+        "execute": "ringbuf-read",
+        "id": 60,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 121,
+        "execute": "ringbuf-read",
+        "id": 61,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 123,
+        "execute": "stop",
+        "id": 62
+      },
+      {
+        "record": 126,
+        "execute": "pmemsave",
+        "id": 63,
+        "arguments": {
+          "val": 1082933320,
+          "size": 96,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/report.bin"
+        }
+      },
+      {
+        "record": 128,
+        "execute": "pmemsave",
+        "id": 64,
+        "arguments": {
+          "val": 1082933248,
+          "size": 72,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/diagnostic.bin"
+        }
+      },
+      {
+        "record": 130,
+        "execute": "pmemsave",
+        "id": 65,
+        "arguments": {
+          "val": 1082936216,
+          "size": 128,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-runtime.bin"
+        }
+      },
+      {
+        "record": 132,
+        "execute": "pmemsave",
+        "id": 66,
+        "arguments": {
+          "val": 1082935984,
+          "size": 96,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-parallel.bin"
+        }
+      },
+      {
+        "record": 134,
+        "execute": "pmemsave",
+        "id": 67,
+        "arguments": {
+          "val": 1082935528,
+          "size": 256,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-child-failure-diagnostic.bin"
+        }
+      },
+      {
+        "record": 136,
+        "execute": "pmemsave",
+        "id": 68,
+        "arguments": {
+          "val": 1082936080,
+          "size": 72,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-runtime-admission-diagnostic.bin"
+        }
+      },
+      {
+        "record": 138,
+        "execute": "pmemsave",
+        "id": 69,
+        "arguments": {
+          "val": 1082936344,
+          "size": 256,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-runtime-wait-diagnostic.bin"
+        }
+      },
+      {
+        "record": 140,
+        "execute": "pmemsave",
+        "id": 70,
+        "arguments": {
+          "val": 1082934248,
+          "size": 1280,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-application-observation.bin"
+        }
+      },
+      {
+        "record": 142,
+        "execute": "pmemsave",
+        "id": 71,
+        "arguments": {
+          "val": 1082934056,
+          "size": 192,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/native-application-cpu-observation.bin"
+        }
+      },
+      {
+        "record": 144,
+        "execute": "pmemsave",
+        "id": 72,
+        "arguments": {
+          "val": 1082933416,
+          "size": 320,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/unmap-diagnostic.bin"
+        }
+      },
+      {
+        "record": 146,
+        "execute": "pmemsave",
+        "id": 73,
+        "arguments": {
+          "val": 1084326288,
+          "size": 56,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/terminal-cpu-0.bin"
+        }
+      },
+      {
+        "record": 148,
+        "execute": "pmemsave",
+        "id": 74,
+        "arguments": {
+          "val": 1084330384,
+          "size": 56,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/terminal-cpu-1.bin"
+        }
+      },
+      {
+        "record": 150,
+        "execute": "pmemsave",
+        "id": 75,
+        "arguments": {
+          "val": 1084334480,
+          "size": 56,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/terminal-cpu-2.bin"
+        }
+      },
+      {
+        "record": 152,
+        "execute": "pmemsave",
+        "id": 76,
+        "arguments": {
+          "val": 1084338576,
+          "size": 56,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/terminal-cpu-3.bin"
+        }
+      },
+      {
+        "record": 154,
+        "execute": "pmemsave",
+        "id": 77,
+        "arguments": {
+          "val": 1081765888,
+          "size": 4096,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/terminal-stop.bin"
+        }
+      },
+      {
+        "record": 156,
+        "execute": "pmemsave",
+        "id": 78,
+        "arguments": {
+          "val": 1081778176,
+          "size": 266240,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-cpu0-budget-trace.bin"
+        }
+      },
+      {
+        "record": 158,
+        "execute": "pmemsave",
+        "id": 79,
+        "arguments": {
+          "val": 1084316008,
+          "size": 424,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-startup-wait-trace.bin"
+        }
+      },
+      {
+        "record": 160,
+        "execute": "pmemsave",
+        "id": 80,
+        "arguments": {
+          "val": 1084320704,
+          "size": 1536,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-irq-timing.bin"
+        }
+      },
+      {
+        "record": 162,
+        "execute": "pmemsave",
+        "id": 81,
+        "arguments": {
+          "val": 1084315112,
+          "size": 256,
+          "filename": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/guest/failure-block-budget-observation.bin"
+        }
+      },
+      {
+        "record": 164,
+        "execute": "query-status",
+        "id": 82
+      },
+      {
+        "record": 166,
+        "execute": "human-monitor-command",
+        "id": 83,
+        "arguments": {
+          "command-line": "info registers",
+          "cpu-index": 1
+        }
+      },
+      {
+        "record": 168,
+        "execute": "human-monitor-command",
+        "id": 84,
+        "arguments": {
+          "command-line": "info registers",
+          "cpu-index": 2
+        }
+      },
+      {
+        "record": 170,
+        "execute": "human-monitor-command",
+        "id": 85,
+        "arguments": {
+          "command-line": "info registers",
+          "cpu-index": 3
+        }
+      },
+      {
+        "record": 172,
+        "execute": "ringbuf-read",
+        "id": 86,
+        "arguments": {
+          "device": "cyxlog",
+          "size": 1048576,
+          "format": "base64"
+        }
+      },
+      {
+        "record": 174,
+        "execute": "quit",
+        "id": 87
+      }
+    ]
+  },
+  "cause": {
+    "classification": "STARTUP_COORDINATION_CONSERVATIVE_ENDPOINT_BOUND",
+    "final_uart_fault": "V020_SIGNED_RESIDENT_COORD_OVERRUN",
+    "terminal": "SECURE_DEGRADED signed_roles_fenced",
+    "coordination": {
+      "limit_ns": 2000000,
+      "window_ns": 100000000,
+      "previous_window": 29,
+      "later_window": 30,
+      "prior_kernel_coordination_debit_ns": 1945410,
+      "final_gap_cpu_ns": 1588344,
+      "previous_window_conservative_upper_ns": 3533754,
+      "later_window_conservative_upper_ns": 1588344,
+      "previous_upper_excess_ns": 1533754,
+      "preceding_debit_rows": [
+        {
+          "index_zero_based": 143,
+          "words": [
+            2912108032,
+            128603274,
+            0,
+            0,
+            0,
+            2912106608,
+            0,
+            0
+          ],
+          "start_wall_ns": 2809832608,
+          "end_wall_ns": 2912108032,
+          "cpu_delta_ns": 1503780,
+          "quota_ns": 0,
+          "deadline_ns": 0,
+          "scope": 0,
+          "actor": 0,
+          "generation": 0,
+          "start_window": 28,
+          "end_window": 29
+        },
+        {
+          "index_zero_based": 144,
+          "words": [
+            2912454240,
+            128947917,
+            0,
+            0,
+            0,
+            2912448736,
+            0,
+            0
+          ],
+          "start_wall_ns": 2912108032,
+          "end_wall_ns": 2912454240,
+          "cpu_delta_ns": 344643,
+          "quota_ns": 0,
+          "deadline_ns": 0,
+          "scope": 0,
+          "actor": 0,
+          "generation": 0,
+          "start_window": 29,
+          "end_window": 29
+        },
+        {
+          "index_zero_based": 146,
+          "words": [
+            2919502960,
+            135391483,
+            0,
+            0,
+            0,
+            2919420032,
+            0,
+            0
+          ],
+          "start_wall_ns": 2919334096,
+          "end_wall_ns": 2919502960,
+          "cpu_delta_ns": 90095,
+          "quota_ns": 0,
+          "deadline_ns": 0,
+          "scope": 0,
+          "actor": 0,
+          "generation": 0,
+          "start_window": 29,
+          "end_window": 29
+        },
+        {
+          "index_zero_based": 147,
+          "words": [
+            2919514080,
+            135398375,
+            0,
+            0,
+            0,
+            2919505376,
+            0,
+            0
+          ],
+          "start_wall_ns": 2919502960,
+          "end_wall_ns": 2919514080,
+          "cpu_delta_ns": 6892,
+          "quota_ns": 0,
+          "deadline_ns": 0,
+          "scope": 0,
+          "actor": 0,
+          "generation": 0,
+          "start_window": 29,
+          "end_window": 29
+        }
+      ],
+      "final_row": {
+        "index_zero_based": 148,
+        "words": [
+          3007651488,
+          136986719,
+          0,
+          0,
+          0,
+          3007648688,
+          0,
+          0
+        ],
+        "start_wall_ns": 2919514080,
+        "end_wall_ns": 3007651488,
+        "cpu_delta_ns": 1588344,
+        "quota_ns": 0,
+        "deadline_ns": 0,
+        "scope": 0,
+        "actor": 0,
+        "generation": 0,
+        "start_window": 29,
+        "end_window": 30
+      },
+      "interpretation": "The actual interval is debited once to the later window; both endpoint windows receive conservative upper checks. This is not a measured within-window CPU split."
+    },
+    "path": [
+      "Budget::reserve_recovery",
+      "Budget::idle_until",
+      "wait_until",
+      "Budget::sample_gap",
+      "Cpu0BudgetLedger::account_coordination_gap",
+      "fence"
+    ],
+    "path_is_source_explanation_not_recovered_cpu0_stack": true,
+    "detailed_cost_root_cause_proven": false,
+    "narrowest_evidence": "The final quiescent startup wait returned and its real CPU delta caused the original early-window conservative 2ms check to fail."
+  },
+  "startup_wait": {
+    "authoritative": false,
+    "version": 2,
+    "sequence": 60,
+    "records": 30,
+    "maximum_record_ordinal": 30,
+    "deadline_ns": 3000000000,
+    "fault": true,
+    "cpu_delta_ns": 1588344,
+    "latest_equals_maximum": true,
+    "phases": [
+      {
+        "name": "accounted_start",
+        "wall_ns": 2919514080,
+        "cpu_ns": 135398375,
+        "irqs": 0
+      },
+      {
+        "name": "after_timer_arm",
+        "wall_ns": 2920083392,
+        "cpu_ns": 135879271,
+        "irqs": 0
+      },
+      {
+        "name": "after_quiescent_wfi",
+        "wall_ns": 3006484912,
+        "cpu_ns": 136671452,
+        "irqs": 0
+      },
+      {
+        "name": "after_quiescent_timer_deassert",
+        "wall_ns": 3006982624,
+        "cpu_ns": 136927725,
+        "irqs": 0
+      },
+      {
+        "name": "after_irq_unmask_and_remask",
+        "wall_ns": 3007504192,
+        "cpu_ns": 136979341,
+        "irqs": 0
+      },
+      {
+        "name": "after_final_timer_disable",
+        "wall_ns": 3007643408,
+        "cpu_ns": 136982293,
+        "irqs": 0
+      },
+      {
+        "name": "accounted_end",
+        "wall_ns": 3007651488,
+        "cpu_ns": 136986719,
+        "irqs": 0
+      }
+    ],
+    "intervals": [
+      {
+        "start": "accounted_start",
+        "end": "after_timer_arm",
+        "wall_ns": 569312,
+        "cpu_ns": 480896,
+        "irq_delta": 0
+      },
+      {
+        "start": "after_timer_arm",
+        "end": "after_quiescent_wfi",
+        "wall_ns": 86401520,
+        "cpu_ns": 792181,
+        "irq_delta": 0
+      },
+      {
+        "start": "after_quiescent_wfi",
+        "end": "after_quiescent_timer_deassert",
+        "wall_ns": 497712,
+        "cpu_ns": 256273,
+        "irq_delta": 0
+      },
+      {
+        "start": "after_quiescent_timer_deassert",
+        "end": "after_irq_unmask_and_remask",
+        "wall_ns": 521568,
+        "cpu_ns": 51616,
+        "irq_delta": 0
+      },
+      {
+        "start": "after_irq_unmask_and_remask",
+        "end": "after_final_timer_disable",
+        "wall_ns": 139216,
+        "cpu_ns": 2952,
+        "irq_delta": 0
+      },
+      {
+        "start": "after_final_timer_disable",
+        "end": "accounted_end",
+        "wall_ns": 8080,
+        "cpu_ns": 4426,
+        "irq_delta": 0
+      }
+    ],
+    "interpretation": "Bracket observations include instrumentation/endpoint instructions; they are not exclusive WFI, MMIO, QMP, host, or timer-handler costs."
+  },
+  "business_reports": {
+    "report.bin": {
+      "bytes": 96,
+      "all_zero": true
+    },
+    "diagnostic.bin": {
+      "bytes": 72,
+      "all_zero": true
+    },
+    "native-runtime.bin": {
+      "bytes": 128,
+      "all_zero": true
+    },
+    "native-parallel.bin": {
+      "bytes": 96,
+      "all_zero": true
+    },
+    "native-runtime-admission-diagnostic.bin": {
+      "bytes": 72,
+      "all_zero": true
+    },
+    "native-runtime-wait-diagnostic.bin": {
+      "bytes": 256,
+      "all_zero": true
+    },
+    "native-child-failure-diagnostic.bin": {
+      "bytes": 256,
+      "all_zero": true
+    }
+  },
+  "stopped_worker_pcs": [
+    {
+      "cpu": 1,
+      "pc": "0xffffffc0404d2bd8",
+      "authoritative": false,
+      "symbol": "signed_business::worker",
+      "symbol_offset": "0x1e4",
+      "instruction": "b 0xffffffc0404d2bd4",
+      "target_instruction": "wfi",
+      "source_path": "initial EPOCH=CLOSED / PUBLISHED=0 -> park"
+    },
+    {
+      "cpu": 2,
+      "pc": "0xffffffc0404d2bd8",
+      "authoritative": false,
+      "symbol": "signed_business::worker",
+      "symbol_offset": "0x1e4",
+      "instruction": "b 0xffffffc0404d2bd4",
+      "target_instruction": "wfi",
+      "source_path": "initial EPOCH=CLOSED / PUBLISHED=0 -> park"
+    },
+    {
+      "cpu": 3,
+      "pc": "0xffffffc0404d2bd8",
+      "authoritative": false,
+      "symbol": "signed_business::worker",
+      "symbol_offset": "0x1e4",
+      "instruction": "b 0xffffffc0404d2bd4",
+      "target_instruction": "wfi",
+      "source_path": "initial EPOCH=CLOSED / PUBLISHED=0 -> park"
+    }
+  ],
+  "metadata": {
+    "new": {
+      "path": "/workspace/scratch/4f7e794cfa2e/validation/native-fork-supply/kernel.elf",
+      "sha256": "f46df83b6693200b617cb6ce92295c4e13793a85bf45929159ae2759a65252ab",
+      "bytes": 2812112,
+      "target": "AArch64 ELF64 LE ET_EXEC",
+      "entry": "0x40200000",
+      "source_commit": "835f607f095ee310e4e6429176bea29e46b4f3f9",
+      "source_tree": "dd78cab37153580ccf447ccd4181436496215085",
+      "signed_build_hash_matches": true,
+      "symbol": "V0303_KERNEL_METADATA_REPORT",
+      "symbol_index": 3030,
+      "binding": 1,
+      "symbol_type": 1,
+      "visibility": 0,
+      "size": 32,
+      "section_index": 4,
+      "section": ".rodata",
+      "section_va": "0xffffffc04059d000",
+      "section_file_offset": "0x17d000",
+      "section_bytes": 694828,
+      "va": "0xffffffc04059d648",
+      "file_offset": "0x17d648",
+      "raw_hex": "314154454d5859430100000000000000a2e20700000000000000080000000000",
+      "magic": "0x4359584d45544131",
+      "version": 1,
+      "actual_bytes": 516770,
+      "limit_bytes": 524288,
+      "headroom_bytes": 7518
+    },
+    "old": {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/cebb-fork-vm/trial/kernel.elf",
+      "sha256": "8581cc117746399d9d8850df8f21c294f3b938b1c9afe19b916afb4c147a94fc",
+      "bytes": 2788368,
+      "target": "AArch64 ELF64 LE ET_EXEC",
+      "entry": "0x40200000",
+      "source_commit": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+      "source_tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+      "signed_build_hash_matches": true,
+      "symbol": "V0303_KERNEL_METADATA_REPORT",
+      "symbol_index": 2996,
+      "binding": 1,
+      "symbol_type": 1,
+      "visibility": 0,
+      "size": 32,
+      "section_index": 4,
+      "section": ".rodata",
+      "section_va": "0xffffffc040598000",
+      "section_file_offset": "0x178000",
+      "section_bytes": 694828,
+      "va": "0xffffffc0405985f0",
+      "file_offset": "0x1785f0",
+      "raw_hex": "314154454d58594301000000000000006ae20700000000000000080000000000",
+      "magic": "0x4359584d45544131",
+      "version": 1,
+      "actual_bytes": 516714,
+      "limit_bytes": 524288,
+      "headroom_bytes": 7574
+    },
+    "actual_delta_bytes": 56,
+    "limit_delta_bytes": 0,
+    "new_runtime_metadata_gate_executed": false,
+    "note": "Directly decoded from final signed ELF. New UART never reached the metadata charge milestone."
+  },
+  "fork_supply_guest_path_covered": false,
+  "previous_cebb_timeout_explained": false,
+  "limitations": [
+    "CPU0 trace is an unsealed diagnostic prefix; no formal budget acceptance is manufactured.",
+    "Endpoint conservative upper is not an exact within-window PMU distribution.",
+    "The final wait bracket does not isolate an instruction, device, host, QMP, or timer root cause.",
+    "No original business oracle, child admission, retirement drain, or runtime metadata gate was reached.",
+    "Post-stop registers cannot retrospectively identify the CPU0 cost cause.",
+    "Earlier recoverable media/FrameMeta budget observations are not relabeled as a fork failure.",
+    "The final signed ELF proves compiled metadata and source identity, not guest acceptance."
+  ]
+}

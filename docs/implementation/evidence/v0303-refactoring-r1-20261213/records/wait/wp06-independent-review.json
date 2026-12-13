@@ -1,0 +1,40 @@
+{
+  "tests": [
+    {
+      "command": [
+        "/workspace/scratch/c52dad881bbf/targets/resource-view/debug/deps/group_observation-cfc9699fcc509649",
+        "--nocapture"
+      ],
+      "cwd": "/workspace/scratch/c52dad881bbf/CyxiaOS",
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "python",
+        "-m",
+        "unittest",
+        "tests.host.test_v0303_realtime_default",
+        "-v"
+      ],
+      "cwd": "/workspace/scratch/c52dad881bbf/CyxiaOS",
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "python",
+        "-m",
+        "unittest",
+        "test_verify_v0301_d01_startup",
+        "-v"
+      ],
+      "cwd": "/workspace/scratch/c52dad881bbf/CyxiaOS/tools",
+      "exit_code": 0
+    }
+  ],
+  "source_sha256": {
+    "crates/prototype/src/domains/tasks/scheduler.rs": "0cd5586007044e2cbeb2a9c8ef8c17d78a199018ba4491cf13cf2cb922d00607",
+    "kernel/src/arch/aarch64/production/signed_d01.rs": "0d749c9b3c9b4106e55def8635b0416fe96c34d288371e585e256238148e7ec1",
+    "crates/prototype/tests/group_observation.rs": "99fb82a0fa50ebb22749c165143232b027616dfb24f19f5026f49a50cb9d4fb4"
+  },
+  "review_scope": "read-only production diff and call-site review; group_observation binary was built by plan_review from frozen files; executed independently; no native execution proof"
+}

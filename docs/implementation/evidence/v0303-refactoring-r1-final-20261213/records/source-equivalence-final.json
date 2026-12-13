@@ -1,0 +1,12 @@
+{
+  "local_source_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+  "remote_source_commit": "fa72062b96cbd2916b5a9f53f03d233d56f48d1f",
+  "identical_tree": "f3593b8d84e556e990bbcb57bfa455badff2520b",
+  "preceding_host_source_commit": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+  "preceding_remote_source_commit": "c1a7c188f911011e68eb837dc19e997bdbe0e918",
+  "preceding_identical_tree": "0c6ac27cc7cb6394b805e1d953eb7ee2c5999070",
+  "delta_after_host_suite": [
+    "kernel/build/cdcf-policy.json"
+  ],
+  "note": "The sole delta after the final host suites synchronizes the reviewed driver source digest; native builds run after this binding."
+}

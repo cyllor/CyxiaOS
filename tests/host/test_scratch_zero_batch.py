@@ -65,6 +65,12 @@ impl ScratchBlock {
   // Ambiguous publication keeps its driver-owned token even when begin fails.
   if self.fail_begin==self.requests.len() {Err(DriverError::Response)} else {Ok(token)}
  }
+ fn begin_with_checkpoint<E>(&mut self,op:Operation,input:&[u8;TRANSFER_BYTES],sync:bool,isolated:bool,p:&Board,
+     checkpoint:&mut (impl FnMut()->Result<(),E>+?Sized))->Result<Token,PollError<E>> {
+  for _ in 0..4 {checkpoint().map_err(PollError::Checkpoint)?;}
+  let token=self.begin(op,input,sync,isolated,p).map_err(PollError::Driver)?;
+  checkpoint().map_err(PollError::Checkpoint)?;Ok(token)
+ }
  fn drain_with_checkpoint<E>(&mut self,_:&Board,checkpoint:&mut (impl FnMut()->Result<(),E>+?Sized))
      ->Result<(),PollError<E>> {
   for _ in 0..3 {checkpoint().map_err(PollError::Checkpoint)?;}
@@ -190,14 +196,14 @@ fn scan_meter(refuse:usize)->Result<(),SecurityError> {
  assert_eq!(d.waits,vec![2]);assert!(d.acks.is_empty());assert!(d.pending.iter().all(|b|*b));
 }
 #[test] fn refused_grant_before_or_after_idle_probe_keeps_all_submitted_reads() {
- // Eight begin, four drain, and two checks per empty poll in this seam.
- for refuse in [17,18] {
+ // Eight outer begin plus forty inner begin, four drain, two per empty poll.
+ for refuse in [57,58] {
   let mut d=ScratchBlock{empty_polls:vec![1,2],..ScratchBlock::default()};
   let mut count=0;let mut calls=0;
   let got=check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||{
    calls+=1;if calls==refuse {Err(SecurityError::Budget)}else{Ok(())}});
   assert_eq!(got,Err(SecurityError::Budget));
-  assert_eq!((d.polls,d.waits.len(),d.stops),(2,refuse-17,0));
+  assert_eq!((d.polls,d.waits.len(),d.stops),(2,refuse-57,0));
   assert!(d.fenced&&d.retained);assert!(d.pending.iter().all(|b|*b));assert!(d.acks.is_empty());
  }
 }
@@ -233,6 +239,22 @@ fn scan_meter(refuse:usize)->Result<(),SecurityError> {
   assert!(d.fenced&&d.retained);assert_eq!(d.stops,0);assert!(d.acks.len()<8);
   assert_eq!(d.pending.iter().filter(|v|**v).count()+d.acks.len(),d.requests.len());
   assert_eq!(count,d.acks.len() as u64/2);
+ }
+}
+#[test] fn zero_batch_inner_begin_refusal_keeps_each_original_prepared_request() {
+ for part in 0..8 {
+  for gate in 1..=5 {
+   let mut d=ScratchBlock::default();let mut count=0;let mut calls=0;
+   let refused_at=part*6+1+gate;
+   let result=check_zero_blocks_metered(&mut d,64,4,&mut count,&mut ||{
+    calls+=1;if calls==refused_at {Err(SecurityError::Budget)}else{Ok(())}});
+   assert_eq!(result,Err(SecurityError::Budget));assert_eq!(calls,refused_at);
+   let accepted=part+usize::from(gate==5);
+   assert_eq!(d.requests.len(),accepted);assert_eq!(d.pending.iter().filter(|v|**v).count(),accepted);
+   assert!(d.requests.iter().copied().eq((0..accepted).map(|i|Operation::Read(64+i as u64*4))));
+   assert_eq!((d.drains,d.polls,d.acks.len(),count,d.stops),(0,0,0,0,0));
+   assert!(d.fenced&&d.retained);
+  }
  }
 }
 #[test] fn io_and_ambiguous_begin_errors_preserve_partial_custody() {

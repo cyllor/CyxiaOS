@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Restrict both build and runtime packages to signed Ubuntu repositories.
+# Restrict CI compiler, QEMU build and runtime packages to signed Ubuntu repositories.
 set -euo pipefail
-case "$1" in
+case "${1:-}" in
   build) packages=(make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev python3-venv openssl) ;;
   runtime) packages=(libglib2.0-0t64 libpixman-1-0 libfdt1 openssl) ;;
+  compiler) packages=(clang) ;;
+  build-network) packages=(clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv) ;;
   *) exit 2 ;;
 esac
 missing=()

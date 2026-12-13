@@ -1,0 +1,931 @@
+{
+  "schema": "cyxia-refactoring-host-evidence-v1",
+  "recorded_on": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "status": "HOST_EVIDENCE_SNAPSHOT",
+  "scope": "First R1 host evidence batch; no native-QEMU results and no all-work-packages acceptance claim.",
+  "source": {
+    "baseline": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+    "local_test_commit": "9cad3a52620e0f2009a37e86f6ff48d7c6b3ae55",
+    "published_source_commit": "05db4694788436ab56d9318719d267328f036312",
+    "identical_tree": "72f28c159c961f7cd32d9c60e03c933e953530cb",
+    "commit_object_checks": [
+      {
+        "commit": "9cad3a52620e0f2009a37e86f6ff48d7c6b3ae55",
+        "tree": "72f28c159c961f7cd32d9c60e03c933e953530cb",
+        "parents": [
+          "ed4bbb006c95f94fa69b3582e4372518fbc3383f"
+        ]
+      },
+      {
+        "commit": "05db4694788436ab56d9318719d267328f036312",
+        "tree": "72f28c159c961f7cd32d9c60e03c933e953530cb",
+        "parents": [
+          "ed4bbb006c95f94fa69b3582e4372518fbc3383f"
+        ]
+      }
+    ],
+    "equivalence_record": "records/source-equivalence.json",
+    "historical_head_policy": "Original precommit metadata may name the baseline HEAD while changes were uncommitted; it is preserved verbatim. Partial file hash checks do not establish an entire tested tree.",
+    "later_changes_policy": "Evidence remains bound to this historical source. Subsequent explicit observation-module path correction and its reruns require separate source/result binding."
+  },
+  "count_policy": {
+    "single_final_workspace_run": "3491 passed, 0 failed, 1 ignored across 266 Rust summaries; includes WP06.",
+    "aggregate_distinct_cases": null,
+    "formal_requirement_pass_total": null,
+    "rule": "Do not add suites, wrappers, feature selections, independent reruns, or historical negative controls into one case total."
+  },
+  "native_execution": {
+    "status": "NOT_INCLUDED",
+    "final_head_qualification": "NOT_ASSESSED",
+    "note": "Host extraction rewrites observation module paths. These host passes did not validate actual AArch64 production module assembly; later module-path build correction is outside this historical bundle."
+  },
+  "runs": [
+    {
+      "id": "workspace-host-compact",
+      "kind": "HOST_RUST_TESTS",
+      "status": "PASS",
+      "source_binding": "exact_local_commit_with_published_tree_equivalence",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "--features",
+        "cyxia-kernel-core/v0301-candidate,cyxia-kernel-core/v0302-candidate,cyxia-net-transport/tls"
+      ],
+      "recorded_source_head": "9cad3a52620e0f2009a37e86f6ff48d7c6b3ae55",
+      "returncode": 0,
+      "counts": {
+        "summary_count": 266,
+        "passed": 3491,
+        "failed": 0,
+        "ignored": 1,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      "ignored_test": {
+        "name": "export_native_power_cases",
+        "reason": "writes disposable cold-start inputs to an explicitly supplied directory"
+      },
+      "includes_wp06_group_observation": true,
+      "evidence": [
+        "records/workspace-host-compact.json",
+        "records/workspace-host-compact.log.gz"
+      ],
+      "limit": "Counts are test executions in this single Cargo invocation, not formal requirement cases or a deduplicated total across this bundle."
+    },
+    {
+      "id": "fd-reference-red",
+      "kind": "EXPECTED_BASELINE_RED",
+      "status": "RED_CONFIRMED",
+      "returncode": 101,
+      "counts": {
+        "passed": 0,
+        "failed": 1
+      },
+      "evidence": [
+        "records/fd/result.json",
+        "records/fd/red-spawn-references.log.gz"
+      ],
+      "limit": "The deliberately failing baseline regression is not a failure of the final compact host run."
+    },
+    {
+      "id": "fd-default-green",
+      "kind": "HOST_RUST_TESTS",
+      "status": "PASS",
+      "returncode": 0,
+      "counts": {
+        "summary_count": 30,
+        "passed": 552,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      "evidence": [
+        "records/fd/result.json",
+        "records/fd/green-posix-default.log.gz"
+      ],
+      "source_binding": "precommit_record_with_two_file_hashes_matching_published_source"
+    },
+    {
+      "id": "fd-native-ipc-green",
+      "kind": "HOST_RUST_TESTS",
+      "status": "PASS",
+      "returncode": 0,
+      "counts": {
+        "summary_count": 30,
+        "passed": 572,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      "evidence": [
+        "records/fd/result.json",
+        "records/fd/green-posix-native-ipc.log.gz"
+      ],
+      "source_binding": "precommit_record_with_two_file_hashes_matching_published_source",
+      "limit": "Overlaps the default POSIX suite and workspace run; do not sum these as distinct cases."
+    },
+    {
+      "id": "wait-baseline",
+      "kind": "HOST_EXTRACTED_PRODUCTION_HARNESS",
+      "status": "PASS",
+      "returncode": 0,
+      "counts": {
+        "python_wrapper_tests": 6
+      },
+      "evidence": [
+        "records/wait/result.json",
+        "records/wait/baseline.log.gz"
+      ]
+    },
+    {
+      "id": "wait-terminal-red",
+      "kind": "EXPECTED_BASELINE_RED",
+      "status": "RED_CONFIRMED",
+      "returncode": 1,
+      "counts": {
+        "python_wrapper_failures": 2,
+        "distinct_failed_contract_cases": 3
+      },
+      "evidence": [
+        "records/wait/result.json",
+        "records/wait/red-terminal-publication.log.gz"
+      ],
+      "limit": "Feature selections repeat failures; three distinct contracts are not added to a formal test registry."
+    },
+    {
+      "id": "wait-focused-green",
+      "kind": "HOST_EXTRACTED_PRODUCTION_HARNESS",
+      "status": "PASS",
+      "returncode": 0,
+      "counts": {
+        "python_wrapper_tests": 16,
+        "new_futex_interleaving_cases_within_wrappers": 4
+      },
+      "evidence": [
+        "records/wait/result.json",
+        "records/wait/green-focused.log.gz"
+      ],
+      "source_binding": "precommit_record_with_eight_file_hashes_matching_published_source",
+      "limit": "Wrappers and feature profiles overlap. FutexKey seam covers root identity matching and terminal custody; this is not actual FrameMeta/backing-reuse or native QEMU proof."
+    },
+    {
+      "id": "observation-overflow-red",
+      "kind": "EXPECTED_BASELINE_RED",
+      "status": "RED_CONFIRMED",
+      "returncode": 101,
+      "counts": {
+        "passed": 0,
+        "failed": 1
+      },
+      "evidence": [
+        "records/observation/red.json",
+        "records/observation/red.log.gz"
+      ]
+    },
+    {
+      "id": "observation-host-green",
+      "kind": "HOST_EXTRACTED_PRODUCTION_HARNESS_AND_VERIFIER_REPLAY",
+      "status": "PASS",
+      "returncode": 0,
+      "counts": {
+        "python_wrapper_tests": 20
+      },
+      "evidence": [
+        "records/observation-host.json",
+        "records/observation-host.log.gz"
+      ],
+      "limit": "Includes expected historical negative controls; their RED text is not a current failure. Does not exercise AArch64 production module resolution."
+    },
+    {
+      "id": "wp01-independent-review",
+      "kind": "INDEPENDENT_HOST_REEXECUTION",
+      "status": "PASS",
+      "returncode": 0,
+      "counts": {
+        "python_wrapper_tests": 2,
+        "production_adapter_cases_within_wrappers": 4,
+        "queue_module_cases_within_wrappers": 3
+      },
+      "evidence": [
+        "records/wait/wp01-independent-review-tests.log.gz"
+      ],
+      "limit": "Static SPSC/sink/call-site review and extracted host harness; no AArch64 weak-memory execution or real production module-resolution proof."
+    },
+    {
+      "id": "wp06-resource-view",
+      "kind": "HOST_RUST_TESTS",
+      "status": "PASS",
+      "returncode": 0,
+      "counts": {
+        "summary_count": 3,
+        "passed": 145,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      "evidence": [
+        "records/resource-view.json",
+        "records/resource-view.log.gz"
+      ],
+      "limit": "Includes the five group_observation cases and overlaps the final workspace run."
+    },
+    {
+      "id": "wp06-resource-view-focused",
+      "kind": "HOST_RUST_TESTS",
+      "status": "PASS",
+      "returncode": 0,
+      "counts": {
+        "summary_count": 1,
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      "evidence": [
+        "records/resource-view-focused.json",
+        "records/resource-view-focused.log.gz"
+      ],
+      "limit": "Repeats the same five cases; no additional distinct-case credit."
+    },
+    {
+      "id": "wp06-independent-review",
+      "kind": "INDEPENDENT_HOST_REEXECUTION_AND_VERIFIER_REPLAY",
+      "status": "PASS",
+      "counts": {
+        "group_observation_rust_tests": 5,
+        "realtime_default_python_tests": 14,
+        "d01_verifier_python_tests": 20
+      },
+      "source_binding": "three_recorded_file_hashes_match_published_source",
+      "evidence": [
+        "records/wait/wp06-independent-review.json",
+        "records/wait/wp06-independent-review.log.gz"
+      ],
+      "limit": "Group binary reused the frozen plan_review build and was independently executed; this is not an independent rebuild or a native D01 execution."
+    },
+    {
+      "id": "x86-official",
+      "kind": "OFFICIAL_TARGET_BUILD_AND_MANIFEST_VALIDATION",
+      "status": "BUILT_NOT_RUN",
+      "build_returncode": 0,
+      "manifest_validation_returncode": 0,
+      "recorded_source_head": "9cad3a52620e0f2009a37e86f6ff48d7c6b3ae55",
+      "target": "x86_64-unknown-none",
+      "requested_features": [
+        "os-runtime",
+        "v0302-candidate"
+      ],
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "tools/os_x86.py",
+        "build",
+        "--feature",
+        "v0302-candidate",
+        "--cc",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/native-capacity-followup/clang/bin/clang",
+        "--output",
+        "/workspace/scratch/c52dad881bbf/validation/x86-official-artifacts"
+      ],
+      "evidence": [
+        "records/x86-official.json",
+        "records/x86-official.log.gz",
+        "records/x86-official-artifacts/build-manifest.json.gz",
+        "records/x86-official-artifacts/build.log.gz"
+      ],
+      "limit": "Original runner status PASS means build/helper validation only. The authoritative build manifest says BUILT_NOT_RUN. No boot/runtime or hardware claim; binaries and caches are not copied."
+    },
+    {
+      "id": "precommit-formatting",
+      "kind": "PRECOMMIT_FORMAT_CHECK",
+      "status": "CHECK_PASSED",
+      "returncode": 0,
+      "recorded_source_head": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+      "evidence": [
+        "records/formatting.json",
+        "records/formatting.log.gz"
+      ],
+      "limit": "Historical precommit check, not a new check of a later source head."
+    },
+    {
+      "id": "precommit-aarch64-build",
+      "kind": "PRECOMMIT_TARGET_COMPILATION",
+      "status": "BUILT_NOT_RUN",
+      "returncode": 0,
+      "recorded_source_head": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+      "evidence": [
+        "records/aarch64.json",
+        "records/aarch64.log.gz"
+      ],
+      "limit": "Compilation of this recorded feature configuration only; not signed default RT production build, QEMU execution, or qualification of a later source head."
+    }
+  ],
+  "historical_environment_attempts": [
+    {
+      "id": "workspace-host-initial",
+      "status": "BLOCKED_ENVIRONMENT",
+      "reason": "20 GiB workspace exhausted while writing debug/incremental artifacts; raw log includes No space left on device.",
+      "evidence": [
+        "records/workspace-host.json",
+        "records/workspace-host.log.gz"
+      ],
+      "superseded_by": "workspace-host-compact",
+      "capture_limit": "Disk exhaustion interrupted artifact/log writes; the log tail may be incomplete. The bundle preserves every byte present in the source log and does not invent an exit record."
+    },
+    {
+      "id": "x86-direct-missing-compiler",
+      "status": "BLOCKED_INVOCATION",
+      "returncode": 101,
+      "reason": "Direct Cargo attempt could not execute the OS user compiler.",
+      "evidence": [
+        "records/x86_64.json",
+        "records/x86_64.log.gz"
+      ],
+      "superseded_by": "x86-official"
+    },
+    {
+      "id": "x86-direct-relocation",
+      "status": "BLOCKED_INVOCATION",
+      "returncode": 101,
+      "reason": "Direct Cargo follow-up reached the linker but R_X86_64_32S relocations exceeded the configured range.",
+      "evidence": [
+        "records/x86_64-compiler.json",
+        "records/x86_64-compiler.log.gz"
+      ],
+      "superseded_by": "x86-official"
+    },
+    {
+      "id": "x86-ambient-override",
+      "status": "BLOCKED_INVOCATION",
+      "returncode": 1,
+      "reason": "Official build helper rejected inherited compiler/flag overrides before building.",
+      "evidence": [
+        "records/x86-runtime-build.json",
+        "records/x86-runtime-build.log.gz"
+      ],
+      "superseded_by": "x86-official"
+    }
+  ],
+  "integrity": {
+    "compression": "gzip level 9, mtime 0; decompression must reproduce exact original bytes.",
+    "original_metadata_log_hash_checks": [
+      {
+        "metadata": "records/observation/red.json",
+        "log": "records/observation/red.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/observation-host.json",
+        "log": "records/observation-host.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/resource-view.json",
+        "log": "records/resource-view.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/resource-view-focused.json",
+        "log": "records/resource-view-focused.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/workspace-host-compact.json",
+        "log": "records/workspace-host-compact.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/x86-official.json",
+        "log": "records/x86-official.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/x86_64.json",
+        "log": "records/x86_64.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/x86_64-compiler.json",
+        "log": "records/x86_64-compiler.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/x86-runtime-build.json",
+        "log": "records/x86-runtime-build.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/formatting.json",
+        "log": "records/formatting.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/aarch64.json",
+        "log": "records/aarch64.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/fd/result.json",
+        "log": "records/fd/red-spawn-references.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/fd/result.json",
+        "log": "records/fd/green-posix-default.log.gz",
+        "matches": true
+      },
+      {
+        "metadata": "records/fd/result.json",
+        "log": "records/fd/green-posix-native-ipc.log.gz",
+        "matches": true
+      }
+    ],
+    "x86_manifest_recorded_hash_matches": true,
+    "published_partial_source_hash_checks": [
+      {
+        "metadata": "records/fd/result.json",
+        "source_path": "crates/posix/src/open_description.rs",
+        "recorded_sha256": "4bb1b9db58b65e49f7202b00f8f4a5e2fd13c59c2331cbc6b7689c87ee7ac65a",
+        "published_source_sha256": "4bb1b9db58b65e49f7202b00f8f4a5e2fd13c59c2331cbc6b7689c87ee7ac65a",
+        "matches": true
+      },
+      {
+        "metadata": "records/fd/result.json",
+        "source_path": "crates/posix/src/spawn.rs",
+        "recorded_sha256": "87ff2306a39e38c0d4c8561bf07c8d9b8a27e8a2829d24d5e2abcdf42a625e27",
+        "published_source_sha256": "87ff2306a39e38c0d4c8561bf07c8d9b8a27e8a2829d24d5e2abcdf42a625e27",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/result.json",
+        "source_path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+        "recorded_sha256": "1f8050ec6792aa54a43f04b0562b959da4e00a042039ad816b6de1cef2bee8b3",
+        "published_source_sha256": "1f8050ec6792aa54a43f04b0562b959da4e00a042039ad816b6de1cef2bee8b3",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/result.json",
+        "source_path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
+        "recorded_sha256": "dc3e21f506060d471b2d8533ad9071110d976f802ea71d498de8c91885292a55",
+        "published_source_sha256": "dc3e21f506060d471b2d8533ad9071110d976f802ea71d498de8c91885292a55",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/result.json",
+        "source_path": "tests/host/native_arena_lifecycle_harness.rs.in",
+        "recorded_sha256": "a3eb9b272c1ababfea69688ea51545195811869139547cf71d542ebf96c9a8a8",
+        "published_source_sha256": "a3eb9b272c1ababfea69688ea51545195811869139547cf71d542ebf96c9a8a8",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/result.json",
+        "source_path": "tests/host/native_owner_wake_harness.rs.in",
+        "recorded_sha256": "b85dd03c3e109b8b4baaebcd4d168325bc73e62cec2929951641e0cb51b7b65f",
+        "published_source_sha256": "b85dd03c3e109b8b4baaebcd4d168325bc73e62cec2929951641e0cb51b7b65f",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/result.json",
+        "source_path": "tests/host/test_native_arena_lifecycle.py",
+        "recorded_sha256": "19bd3d2e68c59bf73e1e8fdd357ee62981954e79d201ffb53a44ca8ddaff5b04",
+        "published_source_sha256": "19bd3d2e68c59bf73e1e8fdd357ee62981954e79d201ffb53a44ca8ddaff5b04",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/result.json",
+        "source_path": "tests/host/test_native_owner_pipe_continuation.py",
+        "recorded_sha256": "dc829735602695c1e6c067b70641bd571de442dcb1ddbaba27b3bc950244caae",
+        "published_source_sha256": "dc829735602695c1e6c067b70641bd571de442dcb1ddbaba27b3bc950244caae",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/result.json",
+        "source_path": "tests/host/test_native_owner_runtime_lifecycle.py",
+        "recorded_sha256": "4fe62a84b6a8acb5f8a1f2fbeb2e59bfa351cc0ae438cf2aa933d0fa8ead62b7",
+        "published_source_sha256": "4fe62a84b6a8acb5f8a1f2fbeb2e59bfa351cc0ae438cf2aa933d0fa8ead62b7",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/result.json",
+        "source_path": "tests/host/test_native_wait_resolution.py",
+        "recorded_sha256": "acb167154e4e488df4c6187651c205825593b0df111cfbbeb1344c733173eb2c",
+        "published_source_sha256": "acb167154e4e488df4c6187651c205825593b0df111cfbbeb1344c733173eb2c",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/wp06-independent-review.json",
+        "source_path": "crates/prototype/src/domains/tasks/scheduler.rs",
+        "recorded_sha256": "0cd5586007044e2cbeb2a9c8ef8c17d78a199018ba4491cf13cf2cb922d00607",
+        "published_source_sha256": "0cd5586007044e2cbeb2a9c8ef8c17d78a199018ba4491cf13cf2cb922d00607",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/wp06-independent-review.json",
+        "source_path": "kernel/src/arch/aarch64/production/signed_d01.rs",
+        "recorded_sha256": "0d749c9b3c9b4106e55def8635b0416fe96c34d288371e585e256238148e7ec1",
+        "published_source_sha256": "0d749c9b3c9b4106e55def8635b0416fe96c34d288371e585e256238148e7ec1",
+        "matches": true
+      },
+      {
+        "metadata": "records/wait/wp06-independent-review.json",
+        "source_path": "crates/prototype/tests/group_observation.rs",
+        "recorded_sha256": "99fb82a0fa50ebb22749c165143232b027616dfb24f19f5026f49a50cb9d4fb4",
+        "published_source_sha256": "99fb82a0fa50ebb22749c165143232b027616dfb24f19f5026f49a50cb9d4fb4",
+        "matches": true
+      }
+    ],
+    "checksums_file": "SHA256SUMS",
+    "verifier": "verify_host_evidence.py"
+  },
+  "artifacts": {
+    "source-equivalence.json": {
+      "path": "records/source-equivalence.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/source-equivalence.json",
+      "encoding": "identity",
+      "original_bytes": 355,
+      "original_sha256": "97687fea819a3de023c8fdfe0e27192cd1001207992d07899038ad9f12ae61aa",
+      "stored_bytes": 355,
+      "stored_sha256": "97687fea819a3de023c8fdfe0e27192cd1001207992d07899038ad9f12ae61aa"
+    },
+    "run.py": {
+      "path": "records/run.py",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/run.py",
+      "encoding": "identity",
+      "original_bytes": 1289,
+      "original_sha256": "3b869f90e65cf7e4c8958888d7921d5a7f4cc3b3896201b904478bba7d53fed6",
+      "stored_bytes": 1289,
+      "stored_sha256": "3b869f90e65cf7e4c8958888d7921d5a7f4cc3b3896201b904478bba7d53fed6"
+    },
+    "fd/result.json": {
+      "path": "records/fd/result.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/fd/result.json",
+      "encoding": "identity",
+      "original_bytes": 2071,
+      "original_sha256": "e4668d2fcce7f4e51e18872d73c132a75f800ce6e813332007c5eabeb688a403",
+      "stored_bytes": 2071,
+      "stored_sha256": "e4668d2fcce7f4e51e18872d73c132a75f800ce6e813332007c5eabeb688a403"
+    },
+    "fd/red-spawn-references.log": {
+      "path": "records/fd/red-spawn-references.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/fd/red-spawn-references.log",
+      "encoding": "gzip",
+      "original_bytes": 1703,
+      "original_sha256": "c015464fe903af1e2fab8d905c5118bbc45010d06e9ded5c28d626bd44b711fb",
+      "stored_bytes": 730,
+      "stored_sha256": "cebcb060d6938a6239b059af821e1c9be4d9b8b91c982b1838e21655b9e9e1ed",
+      "gzip_mtime": 0
+    },
+    "fd/green-posix-default.log": {
+      "path": "records/fd/green-posix-default.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/fd/green-posix-default.log",
+      "encoding": "gzip",
+      "original_bytes": 53744,
+      "original_sha256": "aec1bd3a2981fa6bd7096217a8d4a0f503c81e29b85dd829951dfa40829047e4",
+      "stored_bytes": 14548,
+      "stored_sha256": "6389ae06c7183ff00d556dd7bd6e8045a80bf7021dce499c4968fc96b8c6a552",
+      "gzip_mtime": 0
+    },
+    "fd/green-posix-native-ipc.log": {
+      "path": "records/fd/green-posix-native-ipc.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/fd/green-posix-native-ipc.log",
+      "encoding": "gzip",
+      "original_bytes": 55239,
+      "original_sha256": "63c7de22dd9bb394996773e2e874aaa336686adb897ae76ab10024c9419649f0",
+      "stored_bytes": 15024,
+      "stored_sha256": "7289c15f5a337ba90a3a2a9a75b5b76dcbe40eaf576ed633344767dd13641165",
+      "gzip_mtime": 0
+    },
+    "wait/result.json": {
+      "path": "records/wait/result.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/wait/result.json",
+      "encoding": "identity",
+      "original_bytes": 2402,
+      "original_sha256": "8383e93622e7f22efba09ce5eb6e63f06c35987c820df45da6dfc282e3725638",
+      "stored_bytes": 2402,
+      "stored_sha256": "8383e93622e7f22efba09ce5eb6e63f06c35987c820df45da6dfc282e3725638"
+    },
+    "wait/baseline.log": {
+      "path": "records/wait/baseline.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/wait/baseline.log",
+      "encoding": "gzip",
+      "original_bytes": 2644,
+      "original_sha256": "3bf5938a6360af043b807117b0c7c4f2ebb5781a55474497292ad374904b5441",
+      "stored_bytes": 846,
+      "stored_sha256": "99bf39d80cc28fd6836274b7f068d0ce0a6c9f1ea7f9d39fb1ca77824008f955",
+      "gzip_mtime": 0
+    },
+    "wait/red-terminal-publication.log": {
+      "path": "records/wait/red-terminal-publication.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/wait/red-terminal-publication.log",
+      "encoding": "gzip",
+      "original_bytes": 5535,
+      "original_sha256": "28ec64553edccf7b09ee6afcd99a13f323e76825010bdec6e8fdca96c63712a7",
+      "stored_bytes": 1123,
+      "stored_sha256": "2f0178565a7889a5d98efb7ed748356b85d62f129a3057717c5e945e0cdfbc33",
+      "gzip_mtime": 0
+    },
+    "wait/green-focused.log": {
+      "path": "records/wait/green-focused.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/wait/green-focused.log",
+      "encoding": "gzip",
+      "original_bytes": 6210,
+      "original_sha256": "a65c8275e99871cee99db92a46f151c0987c4721b06d697444eef1c883c92367",
+      "stored_bytes": 1791,
+      "stored_sha256": "39a0d9677cb9bed85e05ff98247159ed36691ed5a880b826f36a18d58804d0b5",
+      "gzip_mtime": 0
+    },
+    "wait/wp01-independent-review-tests.log": {
+      "path": "records/wait/wp01-independent-review-tests.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/wait/wp01-independent-review-tests.log",
+      "encoding": "gzip",
+      "original_bytes": 437,
+      "original_sha256": "12c1fac6f26bf33a64958c4851ca8018f263dac12ce99fdc285d7c939ca20f2a",
+      "stored_bytes": 178,
+      "stored_sha256": "33e77205e71cac5b2cc196be06a1032f2b6bfd06a3e7ee4e15a7923bc615d1f2",
+      "gzip_mtime": 0
+    },
+    "wait/wp06-independent-review.json": {
+      "path": "records/wait/wp06-independent-review.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/wait/wp06-independent-review.json",
+      "encoding": "identity",
+      "original_bytes": 1313,
+      "original_sha256": "c7d93e86845afabbd90906e7e38a4fc6daefab9ac57b13c242fd6944094e22d7",
+      "stored_bytes": 1313,
+      "stored_sha256": "c7d93e86845afabbd90906e7e38a4fc6daefab9ac57b13c242fd6944094e22d7"
+    },
+    "wait/wp06-independent-review.log": {
+      "path": "records/wait/wp06-independent-review.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/wait/wp06-independent-review.log",
+      "encoding": "gzip",
+      "original_bytes": 7364,
+      "original_sha256": "5c789101998140b687a4f8bb985bd92fcc1040e4d19b6a67184bffa7338a8bb5",
+      "stored_bytes": 1633,
+      "stored_sha256": "71b41da26198684f2368f477697498f2769ae1d91700f73314f6d8845a946381",
+      "gzip_mtime": 0
+    },
+    "observation/red.json": {
+      "path": "records/observation/red.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/observation/red.json",
+      "encoding": "identity",
+      "original_bytes": 468,
+      "original_sha256": "9f5ebb93b48ea47bf2caa6843b5cf0906d1e98062040984d75b7302eea6bdd4e",
+      "stored_bytes": 468,
+      "stored_sha256": "9f5ebb93b48ea47bf2caa6843b5cf0906d1e98062040984d75b7302eea6bdd4e"
+    },
+    "observation/red.log": {
+      "path": "records/observation/red.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/observation/red.log",
+      "encoding": "gzip",
+      "original_bytes": 552,
+      "original_sha256": "3967f3e0fb2c4e6016c019ff555f11a1d2f76da2041739dd08b3f049bd3c0d2d",
+      "stored_bytes": 316,
+      "stored_sha256": "3b32f2c385c0255413b6864d99a8533bd22b2ef09cc2b858e84d42a5e57887ec",
+      "gzip_mtime": 0
+    },
+    "observation-host.json": {
+      "path": "records/observation-host.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/observation-host.json",
+      "encoding": "identity",
+      "original_bytes": 449,
+      "original_sha256": "6b9eb290699885d99c52c00bd171ddca0f691eec2d0322161afb6c556dfce7b1",
+      "stored_bytes": 449,
+      "stored_sha256": "6b9eb290699885d99c52c00bd171ddca0f691eec2d0322161afb6c556dfce7b1"
+    },
+    "observation-host.log": {
+      "path": "records/observation-host.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/observation-host.log",
+      "encoding": "gzip",
+      "original_bytes": 6433,
+      "original_sha256": "78fb8e4068f3e4f28dd49e0586af84712d82a628bc6d0a04e03ab73c9bef4644",
+      "stored_bytes": 1612,
+      "stored_sha256": "b92ab9d1dc21f59a1bcbb15cea5346c72424440f6f9f54b0192767eaf19bb21a",
+      "gzip_mtime": 0
+    },
+    "resource-view.json": {
+      "path": "records/resource-view.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/resource-view.json",
+      "encoding": "identity",
+      "original_bytes": 375,
+      "original_sha256": "03c4f2eda601b398151fd31eeb43a7f939ce46135b9e0d02cebf32a50a7796ac",
+      "stored_bytes": 375,
+      "stored_sha256": "03c4f2eda601b398151fd31eeb43a7f939ce46135b9e0d02cebf32a50a7796ac"
+    },
+    "resource-view.log": {
+      "path": "records/resource-view.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/resource-view.log",
+      "encoding": "gzip",
+      "original_bytes": 13649,
+      "original_sha256": "0012f9fd83989f04e89cf05d33961ffc94d3396f95794ce6b4801459442bec0a",
+      "stored_bytes": 4344,
+      "stored_sha256": "6df024619740f97d4454fe7dfe6df424858ffb71005424497c76e8b88ea0d99e",
+      "gzip_mtime": 0
+    },
+    "resource-view-focused.json": {
+      "path": "records/resource-view-focused.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/resource-view-focused.json",
+      "encoding": "identity",
+      "original_bytes": 328,
+      "original_sha256": "1c04f4aeb49dce21ae13cb9bfa593472302fd21d707217a605e52ef0b32ee918",
+      "stored_bytes": 328,
+      "stored_sha256": "1c04f4aeb49dce21ae13cb9bfa593472302fd21d707217a605e52ef0b32ee918"
+    },
+    "resource-view-focused.log": {
+      "path": "records/resource-view-focused.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/resource-view-focused.log",
+      "encoding": "gzip",
+      "original_bytes": 779,
+      "original_sha256": "ab409f77e826d5f1dceb7e642551347fc0d6409ac0a68b645f919d68df07ceb9",
+      "stored_bytes": 424,
+      "stored_sha256": "7b88b84dc14029adc13c16966206fa1464a4a20a8645620a730dadf1ed563af4",
+      "gzip_mtime": 0
+    },
+    "workspace-host-compact.json": {
+      "path": "records/workspace-host-compact.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/workspace-host-compact.json",
+      "encoding": "identity",
+      "original_bytes": 390,
+      "original_sha256": "eeba8cbf756c911945884056e831de9482dc6a8ba7a4bf6c7827ec5d3832a8cf",
+      "stored_bytes": 390,
+      "stored_sha256": "eeba8cbf756c911945884056e831de9482dc6a8ba7a4bf6c7827ec5d3832a8cf"
+    },
+    "workspace-host-compact.log": {
+      "path": "records/workspace-host-compact.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/workspace-host-compact.log",
+      "encoding": "gzip",
+      "original_bytes": 497276,
+      "original_sha256": "ca793947ff5b517845e7af2db8ed4840a2e1d525358cb4395e433cf3b4614e49",
+      "stored_bytes": 92247,
+      "stored_sha256": "eaf7a4d18b1655a7078304717723f92ee1850a92a431742fe2e6d3e7bf291fa4",
+      "gzip_mtime": 0
+    },
+    "x86-official.json": {
+      "path": "records/x86-official.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-official.json",
+      "encoding": "identity",
+      "original_bytes": 3423,
+      "original_sha256": "a80e9f18eaaedfc08ac0dc50daf976e620d3694a9ffe355748300f07acb3f51a",
+      "stored_bytes": 3423,
+      "stored_sha256": "a80e9f18eaaedfc08ac0dc50daf976e620d3694a9ffe355748300f07acb3f51a"
+    },
+    "x86-official.log": {
+      "path": "records/x86-official.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-official.log",
+      "encoding": "gzip",
+      "original_bytes": 47079,
+      "original_sha256": "a783c8aa8d1871f4971e4281cf0f7189e04372aebf5a23711614de8ad27e8cb6",
+      "stored_bytes": 5591,
+      "stored_sha256": "4c356ad090cccc9675ede350f4bcc250b0f688d039d8105149fa974da7850eff",
+      "gzip_mtime": 0
+    },
+    "x86-official-artifacts/build-manifest.json": {
+      "path": "records/x86-official-artifacts/build-manifest.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-official-artifacts/build-manifest.json",
+      "encoding": "gzip",
+      "original_bytes": 250351,
+      "original_sha256": "182738d30febd5d3ed95f7c283467837e466eef93227f28a59bb09d5985f6cb4",
+      "stored_bytes": 93726,
+      "stored_sha256": "ddb58751801789768c041816be156ffbce63552a6c03107179687e310e7d5c6e",
+      "gzip_mtime": 0
+    },
+    "x86-official-artifacts/build.log": {
+      "path": "records/x86-official-artifacts/build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-official-artifacts/build.log",
+      "encoding": "gzip",
+      "original_bytes": 45581,
+      "original_sha256": "36ab4f3f946c56fe0930ffa08b0aa6a6ab698b8b6895e30f0e31e75a0ea4efcf",
+      "stored_bytes": 5005,
+      "stored_sha256": "b089e6d36140095f672681c734a24035bf3db5baf37a90a4e5b86b71d14124dd",
+      "gzip_mtime": 0
+    },
+    "workspace-host.json": {
+      "path": "records/workspace-host.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/workspace-host.json",
+      "encoding": "identity",
+      "original_bytes": 176,
+      "original_sha256": "3ae6b0befbca5a648686e9d5281686b602b24012350e89e9d45cb62a36a8771f",
+      "stored_bytes": 176,
+      "stored_sha256": "3ae6b0befbca5a648686e9d5281686b602b24012350e89e9d45cb62a36a8771f"
+    },
+    "workspace-host.log": {
+      "path": "records/workspace-host.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/workspace-host.log",
+      "encoding": "gzip",
+      "original_bytes": 20480,
+      "original_sha256": "353eb867f15adc6dbb643e185e2dc7bc2fad77a91b20ab4374466bc819579f89",
+      "stored_bytes": 4207,
+      "stored_sha256": "a378c6ddde66d00440074546a325a0141c2be019e58be3c08f93ad767590a957",
+      "gzip_mtime": 0
+    },
+    "x86_64.json": {
+      "path": "records/x86_64.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86_64.json",
+      "encoding": "identity",
+      "original_bytes": 429,
+      "original_sha256": "709571883e92b1a37e561439c3247335197b22abd4cdc84b1e468c321fb8e565",
+      "stored_bytes": 429,
+      "stored_sha256": "709571883e92b1a37e561439c3247335197b22abd4cdc84b1e468c321fb8e565"
+    },
+    "x86_64.log": {
+      "path": "records/x86_64.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86_64.log",
+      "encoding": "gzip",
+      "original_bytes": 3190,
+      "original_sha256": "f79817e973f9c57d4166df30e39c4b9485ee4f1e32265a6f251cc622276a341b",
+      "stored_bytes": 1117,
+      "stored_sha256": "ef90438b6986ee79e097187d4b4f336cd4f1cc0424b992e6330bea1881f56eca",
+      "gzip_mtime": 0
+    },
+    "x86_64-compiler.json": {
+      "path": "records/x86_64-compiler.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86_64-compiler.json",
+      "encoding": "identity",
+      "original_bytes": 430,
+      "original_sha256": "94597b1766bb153956b9228c589687953df407b347d488579f52c54f34ce903f",
+      "stored_bytes": 430,
+      "stored_sha256": "94597b1766bb153956b9228c589687953df407b347d488579f52c54f34ce903f"
+    },
+    "x86_64-compiler.log": {
+      "path": "records/x86_64-compiler.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86_64-compiler.log",
+      "encoding": "gzip",
+      "original_bytes": 24817,
+      "original_sha256": "b01b39886280b7ea9934f97999fcab741d9f40de84865fbae69b693a0c6840a0",
+      "stored_bytes": 4160,
+      "stored_sha256": "a35bca5e7383c0ce6a678a89959e3f0f5aeb4105e04e77d75ac8afcea6a423a1",
+      "gzip_mtime": 0
+    },
+    "x86-runtime-build.json": {
+      "path": "records/x86-runtime-build.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-runtime-build.json",
+      "encoding": "identity",
+      "original_bytes": 483,
+      "original_sha256": "eda39bd14e8cd4db2f58f0d69543b71a8b394954ddd036d3ed74db81980f0845",
+      "stored_bytes": 483,
+      "stored_sha256": "eda39bd14e8cd4db2f58f0d69543b71a8b394954ddd036d3ed74db81980f0845"
+    },
+    "x86-runtime-build.log": {
+      "path": "records/x86-runtime-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/x86-runtime-build.log",
+      "encoding": "gzip",
+      "original_bytes": 1198,
+      "original_sha256": "41bbd6ffc6ecdb0d57319e3b1f84c5c4cf5cd3dce6c870d3ebd8ab29ccb4bdb7",
+      "stored_bytes": 410,
+      "stored_sha256": "bbabde50de87afcb05f27cf7f5a4ab206442850faa4e8ebd96a78ae891a630bf",
+      "gzip_mtime": 0
+    },
+    "formatting.json": {
+      "path": "records/formatting.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/formatting.json",
+      "encoding": "identity",
+      "original_bytes": 277,
+      "original_sha256": "740f98623b4d190a2e7351377e9133355711b4461ce91c231c153a7847fb7a91",
+      "stored_bytes": 277,
+      "stored_sha256": "740f98623b4d190a2e7351377e9133355711b4461ce91c231c153a7847fb7a91"
+    },
+    "formatting.log": {
+      "path": "records/formatting.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/formatting.log",
+      "encoding": "gzip",
+      "original_bytes": 437,
+      "original_sha256": "537541b9927fc2ed6f36431943422a8edd0b110ca09d08e49980143e6f0a5532",
+      "stored_bytes": 298,
+      "stored_sha256": "9446d6e518c0cdbba1bfd328e263580d63792c29dfc9fe2c54cccc5308c868b5",
+      "gzip_mtime": 0
+    },
+    "aarch64.json": {
+      "path": "records/aarch64.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/aarch64.json",
+      "encoding": "identity",
+      "original_bytes": 399,
+      "original_sha256": "3fc90d61168805177f72b8677ab4af396d8d30bd4a1413e20d69c397524b251b",
+      "stored_bytes": 399,
+      "stored_sha256": "3fc90d61168805177f72b8677ab4af396d8d30bd4a1413e20d69c397524b251b"
+    },
+    "aarch64.log": {
+      "path": "records/aarch64.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/aarch64.log",
+      "encoding": "gzip",
+      "original_bytes": 9090,
+      "original_sha256": "1b2f46796f0b39cee405e24ea3162794e1c6aa089d03899fdba95256a161eea9",
+      "stored_bytes": 1983,
+      "stored_sha256": "a6455430420085599bb718fe43caf01191263afafac2f384b3bd459a20ecf8ca",
+      "gzip_mtime": 0
+    }
+  },
+  "omitted_by_scope": [
+    "targets/ and compiler caches",
+    "ELF and boot binaries (hashes retained in original manifest)",
+    "native-QEMU output and later source-head reruns"
+  ],
+  "limitations": [
+    "Host evidence does not close formal RF-T/LAC/Browser cases or all WP00-WP10 exits.",
+    "No real-device qualification, AArch64 weak-memory proof, full application workflow, or complete FrameMeta backing-reuse proof is claimed.",
+    "Existing metadata, expected baseline failures, warning output and historical environment errors are preserved without rewriting."
+  ]
+}

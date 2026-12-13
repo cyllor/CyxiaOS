@@ -227,7 +227,7 @@ impl Vm<'_> {
                         }
                     })
                 })?;
-                state.mapping = Some(mapping.into());
+                state.set_mapping(Some(mapping));
                 state.reserved = None;
                 state.reserved_committed = false;
             }

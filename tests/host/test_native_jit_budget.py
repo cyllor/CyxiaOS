@@ -286,7 +286,7 @@ TESTS = r'''
             let first_make = timeline.iter().position(|step| *step == "publish").unwrap();
             assert_eq!(timeline[..first_make].iter().filter(|step| **step == "dc-cvau").count(), 8);
             assert!(v.states.iter().all(|(_, _, state)| {
-                let map = state.mapping.unwrap(); map.present && map.execute && !map.write
+                let map = state.mapping().unwrap(); map.present && map.execute && !map.write
             }));
             assert!(v.jit_allows_entry(SPACE.actor));
             assert!(jit::review_receipted(&v, request));
@@ -365,7 +365,7 @@ TESTS = r'''
             budget_phase(&mut v, request, 6);
             assert_eq!(CLEAN_CALLS.with(|c| c.get()), 8);
             assert_eq!(v.jit(SPACE, 2_000_000, request), Ok(jit::Outcome::Pending));
-            assert_eq!(v.states.iter().filter(|(_, _, state)| state.mapping.unwrap().execute).count(), 1);
+            assert_eq!(v.states.iter().filter(|(_, _, state)| state.mapping().unwrap().execute).count(), 1);
             let snapshot = jit::budget_snapshot(&v).unwrap();
             EFFECTS.with(|e| {
                 let mut e = e.borrow_mut();
@@ -386,9 +386,9 @@ TESTS = r'''
             }
             assert_eq!(jit::review_phase(&v), 0);
             assert!(v.jit_request_retained(request.request_id));
-            assert_eq!(v.states.iter().filter(|(_, _, state)| state.mapping.unwrap().execute).count(), 1,
+            assert_eq!(v.states.iter().filter(|(_, _, state)| state.mapping().unwrap().execute).count(), 1,
                 "the already-made RX leaf remains accounted for until VM retirement");
-            assert_eq!(v.states.iter().filter(|(_, _, state)| !state.mapping.unwrap().present).count(), 7);
+            assert_eq!(v.states.iter().filter(|(_, _, state)| !state.mapping().unwrap().present).count(), 7);
             budget_retire(&mut v, request);
         }
 

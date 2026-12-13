@@ -1,0 +1,16 @@
+{
+  "local_source_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
+  "remote_source_commit": "42f6f601d5aa8cad64e58256440ad5c68398df36",
+  "identical_tree": "02a431e63b071ddb121ec818c34a876828e984f5",
+  "prior_native_source_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+  "delta_from_native_source": [
+    "crates/driver-virtio/src/transport.rs",
+    "crates/driver-virtio/src/transport/reset_tests.rs",
+    "kernel/build/cdcf-policy.json"
+  ],
+  "transport_production_prefix_unchanged": true,
+  "production_prefix_sha256": "6be01135053c77a6c41f396702437254c124e26659c00fe6dea0e6406bf39917",
+  "test_layout": "Same eight cfg(test) cases moved inside transport.rs; exact compiler-input validator unchanged",
+  "driver_reviewed_digest": "c7e0b718e2de23ace4f7a0d473bb8de35ea6e8c21a4ab78ffa42274c71a2a10a",
+  "native_runs_on_delivery_head": "NOT_RUN; earlier failed runs remain bound to their own snapshots"
+}

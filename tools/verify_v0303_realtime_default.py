@@ -15,6 +15,7 @@ import argparse
 import base64
 from hashlib import sha256
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -571,12 +572,13 @@ def probe_locations(kernel):
 
 
 def capture_failure_observations(qmp, kernel, output):
-    """Two existing observations, inside the failed VM's shared stop allowance.
+    """Existing observations, inside the failed VM's shared stop allowance.
 
     An unsealed budget prefix is retained verbatim. Neither its contents nor
     missing optional observations may produce or repair a workload verdict.
     """
-    require(qmp.deadline is not None and time.monotonic() < qmp.deadline,
+    require(qmp.deadline is not None and math.isfinite(qmp.deadline)
+            and time.monotonic() < qmp.deadline,
             "failure observations require the existing finite QMP allowance")
     require(qmp.execute("query-status").get("running") is False,
             "failure observations require an already stopped VM")
@@ -597,6 +599,37 @@ def capture_failure_observations(qmp, kernel, output):
                 "bytes": len(data), "sha256": sha256(data).hexdigest(),
                 "complete": len(data) == location["size"]}
             require(len(data) == location["size"], "partial stopped startup observation")
+        except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+            result["errors"][name] = str(error)
+    # Reuse the signed role layout already checked by the resident/D01 tools.
+    # Read only the existing eight-word Controller/Publisher probe prefixes.
+    # They are diagnostic user-written bytes, not authenticated progress,
+    # sealed budget records, or evidence that can repair the original verdict.
+    from verify_v020_role_recovery import PROBE_OFFSET, ROLE_BYTES, ROLES
+    name = "V020_SIGNED_ROLE_BACKING"
+    try:
+        backing = symbol(raw, name, loads)
+        require(backing["size"] == len(ROLES) * ROLE_BYTES
+                and 0 <= PROBE_OFFSET <= ROLE_BYTES - 64,
+                "signed role observation layout changed")
+        locations = {role: {"pa": backing["pa"] + ROLES.index(role) * ROLE_BYTES + PROBE_OFFSET,
+                            "size": 64} for role in (2, 8)}
+    except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+        result["errors"][name] = str(error)
+        return result
+    for role, location in locations.items():
+        name = f"V020_SIGNED_ROLE_PROBE_{role}"
+        try:
+            require(time.monotonic() < qmp.deadline,
+                    "original stopped observation allowance exhausted")
+            path = output / (name + ".bin")
+            qmp.execute("pmemsave", {"val": location["pa"], "size": location["size"],
+                                    "filename": str(path)})
+            data = path.read_bytes()
+            result["reports"][name] = {"file": path.name, "location": location,
+                "role": role, "bytes": len(data), "sha256": sha256(data).hexdigest(),
+                "complete": len(data) == location["size"], "authoritative": False}
+            require(len(data) == location["size"], "partial stopped role observation")
         except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             result["errors"][name] = str(error)
     return result

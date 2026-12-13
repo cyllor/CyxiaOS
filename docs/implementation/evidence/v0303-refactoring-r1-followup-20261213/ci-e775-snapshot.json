@@ -1,0 +1,1094 @@
+{
+  "source_commit": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+  "source_tree": "5a7d3c6052362b11e52f298d6b6116d74273820a",
+  "integration_base": "0deb5db067f82a639ce289f71502c5a8d73c3d3f",
+  "pr_merge_checkout": "98f2924b0046d9c0ad042dc9a05c9a4cdf8f1051",
+  "pr_merge_tree": "5a7d3c6052362b11e52f298d6b6116d74273820a",
+  "observed_at_utc": "2026-12-13 06:57:23 UTC",
+  "workflows": [
+    {
+      "event": "pull_request",
+      "id": 49078192200,
+      "name": "Chromium target SDK and runtime closure",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192200"
+    },
+    {
+      "event": "pull_request",
+      "id": 49078192162,
+      "name": "Linux process native trial",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192162"
+    },
+    {
+      "event": "pull_request",
+      "id": 49078192167,
+      "name": "Chromium port foundation",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192167"
+    },
+    {
+      "event": "pull_request",
+      "id": 49078192175,
+      "name": "Native owner executors",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175"
+    },
+    {
+      "event": "pull_request",
+      "id": 49078192184,
+      "name": "V0.30.2 development checks",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192184"
+    },
+    {
+      "event": "pull_request",
+      "id": 49078192164,
+      "name": "Native dynamic SDK",
+      "status": "completed",
+      "conclusion": "skipped",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192164"
+    },
+    {
+      "event": "pull_request",
+      "id": 49078192172,
+      "name": "V0.30.3 design and skills preparation",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192172"
+    },
+    {
+      "event": "pull_request",
+      "id": 49078192168,
+      "name": "V0.30.3 opt-in LAC security host checks",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192168"
+    },
+    {
+      "event": "pull_request",
+      "id": 49078192169,
+      "name": "V0.30.3 default realtime integration and isolated trial",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192169"
+    },
+    {
+      "event": "push",
+      "id": 49078187727,
+      "name": "V0.30.3 design and skills preparation",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078187727"
+    },
+    {
+      "event": "push",
+      "id": 49078187725,
+      "name": "Chromium port foundation",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078187725"
+    }
+  ],
+  "checks": [
+    {
+      "id": 150968882619,
+      "name": "Control plane runtime results",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192184/job/150968882619"
+    },
+    {
+      "id": 150968077145,
+      "name": "native-executors (runtime-fork)",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150968077145"
+    },
+    {
+      "id": 150968077116,
+      "name": "native-executors (runtime-thread)",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150968077116"
+    },
+    {
+      "id": 150968077081,
+      "name": "native-executors (provider)",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150968077081"
+    },
+    {
+      "id": 150968077063,
+      "name": "native-executors (runtime-continuation)",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150968077063"
+    },
+    {
+      "id": 150968077062,
+      "name": "native-executors (runtime-parallel)",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150968077062"
+    },
+    {
+      "id": 150968077061,
+      "name": "native-executors (jit-tombstone)",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150968077061"
+    },
+    {
+      "id": 150968077040,
+      "name": "native-executors (provider-dynamic)",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150968077040"
+    },
+    {
+      "id": 150968077033,
+      "name": "native-executors (jit)",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150968077033"
+    },
+    {
+      "id": 150968077018,
+      "name": "native-executors (runtime-fork-vm)",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150968077018"
+    },
+    {
+      "id": 150968077014,
+      "name": "native-executors (runtime-arena)",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150968077014"
+    },
+    {
+      "id": 150967587199,
+      "name": "reference-registers",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192184/job/150967587199"
+    },
+    {
+      "id": 150967001482,
+      "name": "dynamic-sdk",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "skipped",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192164/job/150967001482"
+    },
+    {
+      "id": 150966964953,
+      "name": "native-inputs",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150966964953"
+    },
+    {
+      "id": 150966964952,
+      "name": "target-sdk",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192200/job/150966964952"
+    },
+    {
+      "id": 150966964943,
+      "name": "host",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192184/job/150966964943"
+    },
+    {
+      "id": 150966964876,
+      "name": "app-net-optin",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192184/job/150966964876"
+    },
+    {
+      "id": 150966964873,
+      "name": "native-build",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192167/job/150966964873"
+    },
+    {
+      "id": 150966964746,
+      "name": "native-window",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192167/job/150966964746"
+    },
+    {
+      "id": 150966964716,
+      "name": "linux-process-native",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192162/job/150966964716"
+    },
+    {
+      "id": 150966964710,
+      "name": "documentation-skills-and-auxiliary-models",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192172/job/150966964710"
+    },
+    {
+      "id": 150966964709,
+      "name": "rt-soft-reference",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192169/job/150966964709"
+    },
+    {
+      "id": 150966964667,
+      "name": "host-contracts",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192175/job/150966964667"
+    },
+    {
+      "id": 150966964665,
+      "name": "native-builds",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192184/job/150966964665"
+    },
+    {
+      "id": 150966964654,
+      "name": "lac-security-host",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192168/job/150966964654"
+    },
+    {
+      "id": 150966964532,
+      "name": "source-and-host",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192167/job/150966964532"
+    },
+    {
+      "id": 150966950844,
+      "name": "source-and-host",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078187725/job/150966950844"
+    },
+    {
+      "id": 150966950817,
+      "name": "native-window",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078187725/job/150966950817"
+    },
+    {
+      "id": 150966950725,
+      "name": "native-build",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078187725/job/150966950725"
+    },
+    {
+      "id": 150966950700,
+      "name": "documentation-skills-and-auxiliary-models",
+      "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "status": "completed",
+      "conclusion": "success",
+      "app_id": 15368,
+      "details_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078187727/job/150966950700"
+    }
+  ],
+  "status": "ALL_EXECUTED_CHECKS_SUCCESS",
+  "skipped_contexts": [
+    "dynamic-sdk"
+  ],
+  "formal_gate_status_changed": false,
+  "note": "Check/workflow counts include PR/push duplication; not a count of independent RF/LAC/Browser cases. Source-bound CI snapshot, not future-head evidence.",
+  "evidence_archive": "ci-e775-records.zip",
+  "evidence_archive_sha256": "d2eb825ea9583a4f44a6b983f57a297621cc39ab3feab6a7d72a3fc12c150286",
+  "evidence_manifest": "ci-e775-manifest.json",
+  "native_case_names": [
+    "jit",
+    "jit-tombstone",
+    "runtime-fork",
+    "runtime-fork-vm",
+    "runtime-arena",
+    "runtime-thread",
+    "runtime-continuation",
+    "runtime-parallel",
+    "provider",
+    "provider-dynamic"
+  ],
+  "native_case_status": "10/10 PASS; all six prepare/build/sign/guest/recheck command return codes zero",
+  "rt_summary": {
+    "head": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+    "run_id": 49078192169,
+    "job_id": 150966964709,
+    "job_conclusion": "success",
+    "run_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49078192169",
+    "source": {
+      "workflow_run": 49078192169,
+      "job": 150966964709,
+      "published_head": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "actual_checkout": "98f2924b0046d9c0ad042dc9a05c9a4cdf8f1051",
+      "checkout_status": "",
+      "head_tree": "5a7d3c6052362b11e52f298d6b6116d74273820a",
+      "checkout_tree": "5a7d3c6052362b11e52f298d6b6116d74273820a",
+      "tree_equal": true,
+      "manifest_source_files": 3023,
+      "compared_git_blobs": 2965,
+      "all_source_hashes_match_published_head": true,
+      "mismatches": [],
+      "comparison_basis": "immutable Git blobs; current working tree not substituted",
+      "source_manifest_sha256": "4a31bf0c9100107c6450771f9974d6d8f81b858475cec0ba868d1e3f2474d31d"
+    },
+    "default": {
+      "status": "PASS",
+      "profile": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION",
+      "plan": {
+        "kind": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION",
+        "cases": [
+          "periodic-on",
+          "periodic-off",
+          "budget-off"
+        ],
+        "runs_per_case": 1,
+        "qemu_profile": "PRODUCTION_PMU_CNTPCT",
+        "profiles": {
+          "periodic-on": {
+            "workload": "periodic",
+            "control_plane": "on"
+          },
+          "periodic-off": {
+            "workload": "periodic",
+            "control_plane": "off"
+          },
+          "budget-off": {
+            "workload": "budget",
+            "control_plane": "off"
+          }
+        },
+        "timeout_seconds": 90,
+        "period_ns": 500000000,
+        "deadline_ns": 400000000,
+        "budget_ns": 30000000,
+        "exit_margin_ns": 100000,
+        "native_turn_ns": 4000000,
+        "minimum_periodic_progress_samples": 3,
+        "minimum_completed_jobs": 3,
+        "phase_ns": 0,
+        "priority": 10,
+        "selector": 2,
+        "terms": {
+          "periodic": 1000000,
+          "budget": 4294967296
+        },
+        "hardware_qualification": false,
+        "formal_verdict": false
+      },
+      "qemu": {
+        "upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+        "patches": {
+          "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+          "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa"
+        },
+        "changed_source_sha256": {
+          "accel/tcg/cpu-exec.c": "d49ac54fba75a2ee3fe58792e8bbcd0e4ca8ada5775d5facbccdfcb9bc990b2b",
+          "cpu-common.c": "5a309695dd5c559b93ce7cf13171b3bdfc4b526092b42e49bbbcabeee22fdf13",
+          "include/hw/core/cpu.h": "4696335a01617de2504f2ab09dd10dc8c86ec854fecf244aa24e31469d60ced1",
+          "target/arm/cpregs-pmu.c": "f09a95b22f4b67e0d22bffa2523b3055cabe8d2bf943cfb313e5d4fc16364556",
+          "target/arm/cpregs.h": "a51086547c76fad3a8eb994a0c150fd5f94a9b2ac658d863961400e254bdbae8",
+          "target/arm/helper.c": "5a986c8c37aaa41eb11d66dce3f79dc2423264ac59bc58a1474fd0c6e238ffdb",
+          "target/arm/tcg/op_helper.c": "a10f03c10a05658244cee19ea305aafc3a0ef700d3b27ce26d0785d1967cd8db"
+        },
+        "binary_sha256": "9c76ff74c04f334b7e41ab0204cee1e8e917d4dc8fd579436421aa26574973ab",
+        "qemu_version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n",
+        "tool_profile": "PRODUCTION_PMU_CNTPCT",
+        "qemu_pmu_patch_attested": true,
+        "qemu_cntpct_patch_attested": true
+      },
+      "judge_sha256": "ad65008dd032c6063800d6e14950186fe3cf0bb21ca78a1b6430f51a69266e94",
+      "cases": {
+        "periodic-on": {
+          "status": "PASS",
+          "offline_replay": "PASS",
+          "completed_jobs": 3,
+          "job_cpu_ns": [
+            4112203,
+            4829567,
+            6031547
+          ],
+          "response_ns": [
+            71965248,
+            77016800,
+            83303280
+          ],
+          "max_job_cpu_ns": 6031547,
+          "max_response_ns": 83303280,
+          "stopped_cpu_ns": null,
+          "stop_reason": null,
+          "cancelled_tail_ns": null,
+          "ordinary_progress": [
+            [
+              11,
+              11,
+              11
+            ],
+            [
+              11,
+              11,
+              11
+            ],
+            [
+              18,
+              18,
+              16
+            ]
+          ],
+          "kernel_sha256": "23da6ed95e798cbadb5fe4df15797ad7eea67a7a259dc0db89d85689c2b6662f",
+          "qemu_exit": 0,
+          "transport": {
+            "frames": 88,
+            "lost": 0,
+            "corrupt": 0,
+            "pending_bytes": 0
+          },
+          "formal_verdict": false,
+          "hardware_qualification": false
+        },
+        "periodic-off": {
+          "status": "PASS",
+          "offline_replay": "PASS",
+          "completed_jobs": 3,
+          "job_cpu_ns": [
+            5153361,
+            3105448,
+            3063520
+          ],
+          "response_ns": [
+            75826752,
+            81189712,
+            84316928
+          ],
+          "max_job_cpu_ns": 5153361,
+          "max_response_ns": 84316928,
+          "stopped_cpu_ns": null,
+          "stop_reason": null,
+          "cancelled_tail_ns": null,
+          "ordinary_progress": [
+            [
+              10,
+              10,
+              11
+            ],
+            [
+              10,
+              10,
+              11
+            ],
+            [
+              15,
+              14,
+              16
+            ]
+          ],
+          "kernel_sha256": "2ee43223c2998b6953ac9b4390ffa2924aac515aee9217361b06e09e23d1823f",
+          "qemu_exit": 0,
+          "transport": {
+            "frames": 82,
+            "lost": 0,
+            "corrupt": 0,
+            "pending_bytes": 0
+          },
+          "formal_verdict": false,
+          "hardware_qualification": false
+        },
+        "budget-off": {
+          "status": "PASS",
+          "offline_replay": "PASS",
+          "completed_jobs": 0,
+          "job_cpu_ns": [],
+          "response_ns": [],
+          "max_job_cpu_ns": null,
+          "max_response_ns": null,
+          "stopped_cpu_ns": 26839445,
+          "stop_reason": "StopReserve",
+          "cancelled_tail_ns": 3160555,
+          "ordinary_progress": [
+            [
+              443,
+              26,
+              435
+            ],
+            [
+              772,
+              26,
+              764
+            ],
+            [
+              1101,
+              26,
+              1091
+            ]
+          ],
+          "kernel_sha256": "f7f4dc25e3bf5301663ada5b37f5c7ef8116eb131144419c8986f9858b5e1c43",
+          "qemu_exit": 0,
+          "transport": {
+            "frames": 91,
+            "lost": 0,
+            "corrupt": 0,
+            "pending_bytes": 0
+          },
+          "formal_verdict": false,
+          "hardware_qualification": false
+        }
+      },
+      "controller_resolve_timing": "NOT_RECORDED_IN_SUCCESS_CAPTURE; exact phase and turn timings are emitted only on budget fault, so no numeric speedup claim"
+    },
+    "isolated_cold_off": {
+      "status": "PASS",
+      "counts": {
+        "PASS": 5,
+        "FAIL": 0,
+        "NOT_RUN": 0,
+        "INCOMPLETE": 0,
+        "INVALID_EVIDENCE": 0
+      },
+      "profile": {
+        "design_commit": "9277fc98139ba4196b86e775a112e63625ab9830",
+        "scope": "RT_SOFT closed EL0 selftest",
+        "image": "aarch64-unknown-none-softfloat v0303-realtime-selftest control_plane=off",
+        "grant_1": {
+          "model": "PARALLEL_DAG_V1",
+          "width": 2,
+          "cpu": [
+            0,
+            1,
+            0
+          ],
+          "predecessors": [
+            0,
+            0,
+            3
+          ],
+          "node_q_ns": [
+            100000000,
+            100000000,
+            100000000
+          ]
+        },
+        "grant_2": {
+          "model": "SERIAL_V1",
+          "width": 1,
+          "cpu": [
+            0
+          ],
+          "predecessors": [
+            0
+          ],
+          "node_q_ns": [
+            300000000
+          ]
+        },
+        "period_ns": 500000000,
+        "deadline_ns": 500000000,
+        "jitter_ns": 100000000,
+        "supply_ns": [
+          0,
+          500000000
+        ],
+        "max_leases": 64,
+        "tail_ns": 1000000,
+        "stop_reserve_ns": 64000000,
+        "quantum_ns": 4000000,
+        "counter_hz": 1000000000,
+        "terms": 8000000
+      },
+      "results": [
+        {
+          "run": 1,
+          "exit_code": 0,
+          "formal_verdict": false,
+          "completed": 2,
+          "evidence_kind": "QEMU_NATIVE",
+          "released": 3,
+          "stopped": 1,
+          "response_ns": {
+            "dag": 76469360,
+            "serial": 39470256
+          },
+          "stop_ns": 4163808,
+          "overlap_lower_ns": 4849963
+        },
+        {
+          "run": 2,
+          "exit_code": 0,
+          "formal_verdict": false,
+          "completed": 2,
+          "evidence_kind": "QEMU_NATIVE",
+          "released": 3,
+          "stopped": 1,
+          "response_ns": {
+            "dag": 53972064,
+            "serial": 39923248
+          },
+          "stop_ns": 4258272,
+          "overlap_lower_ns": 4341060
+        },
+        {
+          "run": 3,
+          "exit_code": 0,
+          "formal_verdict": false,
+          "completed": 2,
+          "evidence_kind": "QEMU_NATIVE",
+          "released": 3,
+          "stopped": 1,
+          "response_ns": {
+            "dag": 44561200,
+            "serial": 38602352
+          },
+          "stop_ns": 4210752,
+          "overlap_lower_ns": 5244998
+        },
+        {
+          "run": 4,
+          "exit_code": 0,
+          "formal_verdict": false,
+          "completed": 2,
+          "evidence_kind": "QEMU_NATIVE",
+          "released": 3,
+          "stopped": 1,
+          "response_ns": {
+            "dag": 55776256,
+            "serial": 40355648
+          },
+          "stop_ns": 4210848,
+          "overlap_lower_ns": 4360474
+        },
+        {
+          "run": 5,
+          "exit_code": 0,
+          "formal_verdict": false,
+          "completed": 2,
+          "evidence_kind": "QEMU_NATIVE",
+          "released": 3,
+          "stopped": 1,
+          "response_ns": {
+            "dag": 57182752,
+            "serial": 39574128
+          },
+          "stop_ns": 4194080,
+          "overlap_lower_ns": 3797405
+        }
+      ],
+      "formal_verdict": false,
+      "formal_acceptance_snapshot": {
+        "scope": "Design registry snapshot only; CI runtime summaries do not promote formal acceptance.",
+        "snapshot": {
+          "path": "/home/runner/work/CyxiaOS/CyxiaOS/docs/design/v0.30.2-test-registry-candidate.json",
+          "sha256": "b6407527228a2d748adf85a6604ca38a7cfdc6d91a58640a7c9b81ff45f01a17",
+          "source_commit": "adac91ffe23a9c2ad29f1f61cdf98f2d7fbf65b5",
+          "document_revision": "attachment-r3-cdcf"
+        },
+        "schema": "cyxia-v0302-test-registry-candidate/v1",
+        "status": "DRAFT",
+        "G0": "REVIEW_PENDING",
+        "G1": "NOT_READY",
+        "runtime_status": "NOT_RUN",
+        "case_count": 199
+      },
+      "full_on_off_comparison": {
+        "status": "NOT_ASSESSED",
+        "reason": "Driver benchmarks compare implementations within one configured mode. Paired runtime ATTACHED/DETACHED states, equivalent system workloads and complete ON/OFF performance are not assessed."
+      }
+    },
+    "isolated_strict": {
+      "status": "PASS",
+      "passed_runs": 5,
+      "profile": {
+        "design_commit": "9277fc98139ba4196b86e775a112e63625ab9830",
+        "scope": "SERIAL_V1 fixed CPU trial, no deployment qualification",
+        "image": "aarch64-unknown-none-softfloat v0303-realtime-strict-selftest control_plane=off",
+        "tasks": 10,
+        "period_ns": 1600000000,
+        "deadline_ns": 1300000000,
+        "phase_ns": 14000000,
+        "jitter_ns": 80000000,
+        "leases": 12,
+        "budget_ns": [
+          35000000,
+          35000000,
+          35000000,
+          35000000,
+          35000000,
+          35000000,
+          35000000,
+          35000000,
+          35000000,
+          250000000
+        ],
+        "wcet_ns": [
+          30000000,
+          30000000,
+          30000000,
+          30000000,
+          30000000,
+          30000000,
+          30000000,
+          30000000,
+          30000000,
+          225000000
+        ],
+        "stop_lead_ns": [
+          4000000,
+          4000000,
+          4000000,
+          4000000,
+          4000000,
+          4000000,
+          4000000,
+          4000000,
+          4000000,
+          20000000
+        ],
+        "releases": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          3
+        ],
+        "terms": [
+          120000,
+          130000,
+          140000,
+          150000,
+          160000,
+          170000,
+          180000,
+          190000,
+          200000,
+          22000000
+        ],
+        "negative": "last job of lowest priority task",
+        "stop_wall_ns": 30000000,
+        "tail_per_lease_ns": 1000000,
+        "dispatch_ns": 1000000,
+        "blocking_ns": 5000000,
+        "irq_and_maintenance_each_ns_per_100ms": 1000000,
+        "counter_hz": 1000000000
+      },
+      "results": [
+        {
+          "run": 1,
+          "exit_code": 0,
+          "formal_verdict": false,
+          "completed": 20,
+          "evidence_kind": "QEMU_NATIVE",
+          "hardware_qualified": false,
+          "maximum_response_ns": 49603600,
+          "injected_stop_cpu_ns": 230123152,
+          "injected_tail_exceeded": false
+        },
+        {
+          "run": 2,
+          "exit_code": 0,
+          "formal_verdict": false,
+          "completed": 20,
+          "evidence_kind": "QEMU_NATIVE",
+          "hardware_qualified": false,
+          "maximum_response_ns": 49638624,
+          "injected_stop_cpu_ns": 230166546,
+          "injected_tail_exceeded": false
+        },
+        {
+          "run": 3,
+          "exit_code": 0,
+          "formal_verdict": false,
+          "completed": 20,
+          "evidence_kind": "QEMU_NATIVE",
+          "hardware_qualified": false,
+          "maximum_response_ns": 49939248,
+          "injected_stop_cpu_ns": 230168548,
+          "injected_tail_exceeded": false
+        },
+        {
+          "run": 4,
+          "exit_code": 0,
+          "formal_verdict": false,
+          "completed": 20,
+          "evidence_kind": "QEMU_NATIVE",
+          "hardware_qualified": false,
+          "maximum_response_ns": 49757920,
+          "injected_stop_cpu_ns": 230114368,
+          "injected_tail_exceeded": false
+        },
+        {
+          "run": 5,
+          "exit_code": 0,
+          "formal_verdict": false,
+          "completed": 20,
+          "evidence_kind": "QEMU_NATIVE",
+          "hardware_qualified": false,
+          "maximum_response_ns": 49756544,
+          "injected_stop_cpu_ns": 230120053,
+          "injected_tail_exceeded": false
+        }
+      ],
+      "formal_verdict": false,
+      "hardware_qualified": false
+    },
+    "artifacts": [
+      {
+        "id": 16661636336,
+        "name": "v0303-rt-soft-98f2924b0046d9c0ad042dc9a05c9a4cdf8f1051-1",
+        "size_in_bytes": 41837338,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16661636336",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16661636336/zip",
+        "expired": false,
+        "created_at": "2026-12-13T06:50:42Z",
+        "expires_at": "2026-12-27T06:50:37Z",
+        "updated_at": "2026-12-13T06:50:42Z",
+        "digest": "sha256:15281eb328ddda3e90bdf5f4c3e528a02b44fc2cf952b8ce476f17060130e027",
+        "workflow_run": {
+          "id": 49078192169,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633"
+        }
+      },
+      {
+        "id": 16661351785,
+        "name": "v0303-rt-default-98f2924b0046d9c0ad042dc9a05c9a4cdf8f1051-1",
+        "size_in_bytes": 5576287,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16661351785",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16661351785/zip",
+        "expired": false,
+        "created_at": "2026-12-13T06:56:37Z",
+        "expires_at": "2026-12-27T06:56:23Z",
+        "updated_at": "2026-12-13T06:56:37Z",
+        "digest": "sha256:df64b1b4b6e52a5f07cc59b32e35b42f018f3d72e35bc5e2e29a6e5c8ad5fa1e",
+        "workflow_run": {
+          "id": 49078192169,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633"
+        }
+      },
+      {
+        "id": 16660953284,
+        "name": "v0303-rt-strict-trial-98f2924b0046d9c0ad042dc9a05c9a4cdf8f1051-1",
+        "size_in_bytes": 94760,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16660953284",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16660953284/zip",
+        "expired": false,
+        "created_at": "2026-12-13T06:50:37Z",
+        "expires_at": "2026-12-27T06:50:36Z",
+        "updated_at": "2026-12-13T06:50:37Z",
+        "digest": "sha256:cd460560867aa01182ed4237092fee60a4184d4456f98ae0d666de5c99088f24",
+        "workflow_run": {
+          "id": 49078192169,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "e775fc94d1101cd8fb884d03bd3d465a1ac25633"
+        }
+      }
+    ],
+    "steps": [
+      {
+        "name": "Set up job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 1
+      },
+      {
+        "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 2
+      },
+      {
+        "name": "Run ./.github/actions/cargo-cache",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 3
+      },
+      {
+        "name": "Bind exact source and locked toolchain",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 4
+      },
+      {
+        "name": "Bind inherited R2 and historical R1.2 design sources separately",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 5
+      },
+      {
+        "name": "Run the actual opt-in Rust tests and independent verifier controls",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 6
+      },
+      {
+        "name": "Build the isolated cold-OFF AArch64 image",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 7
+      },
+      {
+        "name": "Build exact PMU-patched QEMU (single patch required by attester)",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 8
+      },
+      {
+        "name": "Five predetermined cold starts, preserve every result",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 9
+      },
+      {
+        "name": "Summarize cold OFF execution and formal acceptance separately",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 10
+      },
+      {
+        "name": "Test strict admission, build the ten-task trial and replay five cold boots",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 11
+      },
+      {
+        "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 12
+      },
+      {
+        "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 13
+      },
+      {
+        "name": "Verify the default signed-task RT path with control ON, OFF and a budget stop",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 14
+      },
+      {
+        "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 15
+      },
+      {
+        "name": "Post Run ./.github/actions/cargo-cache",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 29
+      },
+      {
+        "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 30
+      },
+      {
+        "name": "Complete job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 31
+      }
+    ],
+    "validation_scope": "Each result comes from this head and its own profile. No old-head result was promoted, no CI retry, no budget changes, no kernel build or guest run performed by this review. Default replay consumed the new raw evidence only.",
+    "old_evidence_preserved": "validation/ci-b763/rt and validation/rt-periodic-on-evidence remain separate."
+  },
+  "development_added_coverage": {
+    "native_ipc_abi_passed": 7,
+    "native_stream_passed": 7,
+    "file_python_wrappers_passed": 15,
+    "native_ipc_exit": 0,
+    "segmented_file_exit": 0
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "status": "PASS",
+  "proof_class": "ARCHIVE_BYTE_INTEGRITY_ONLY",
+  "archive": "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01-records/epoll-prewfi-diag-587-01.tar.xz",
+  "archive_sha256": "3c0ba47cb3deeab696d0f62dec81ae0b15cb5dfd58c5d2e017361a2b89f23753",
+  "verified_members": 105,
+  "verified_uncompressed_bytes": 541284619,
+  "all_member_sizes_and_sha256_match": true,
+  "guest_reexecution": false
+}

@@ -500,7 +500,7 @@ TESTS = r'''
             assert!(!v.jit_allows_entry(SPACE.actor));
             assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Munmap { address, length: PAGE as u64 }),
                 Ok(linux::Outcome::Refused(linux_vm::Error::Access)));
-            assert!(v.states.get(0, 0).unwrap().mapping.is_some());
+            assert!(v.states.get(0, 0).unwrap().mapping().is_some());
             let native_reference = v.jit_hold_reference(address).unwrap();
             assert_eq!(v.try_retire(), Err(Errno::Again));
             v.jit_release_reference(native_reference).unwrap();

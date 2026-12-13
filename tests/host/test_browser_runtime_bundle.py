@@ -182,6 +182,23 @@ class BrowserBundle(unittest.TestCase):
         ipc = [0x4359584950433031, 3, 1, 2, 2, 3, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1]
         observed = {**joined, "ipc": struct.pack("<18Q", *ipc)}
         self.assertEqual(channels.verify_extra(observed, protected)["ipc"], ipc)
+        epoll = fixture.EpollWorkload({})
+        epoll.rows = work.rows
+        words = [0x43595845504F4C31, 1, 4, 2, 2, 0, 4, 0]
+        dynamic = {**observed, "epoll": struct.pack("<8Q", *words)}
+        self.assertTrue(epoll.verify_extra(dynamic, protected)["epoll"]["worker_parked"])
+        ready = words.copy()
+        ready[3] = 0
+        self.assertFalse(epoll.verify_extra({**observed, "epoll": struct.pack("<8Q", *ready)},
+                                           protected)["epoll"]["worker_parked"])
+        for index in range(8):
+            bad = words.copy()
+            bad[index] ^= 1
+            with self.subTest(epoll_field=index), self.assertRaises(ValueError):
+                epoll.verify_extra({**observed, "epoll": struct.pack("<8Q", *bad)}, protected)
+        for raw in (None, dynamic["epoll"][:-1]):
+            with self.assertRaises(ValueError):
+                epoll.verify_extra({**observed, "epoll": raw}, protected)
         for index in range(len(ipc)):
             bad = bytearray(observed["ipc"])
             bad[8 * index] ^= 1

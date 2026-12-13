@@ -35,14 +35,7 @@ impl Block {
         if transport.device_id() != 2 {
             return Err(Error::Device);
         }
-        transport.set_status(0);
-        platform.barrier();
-        let start = platform.now_ms();
-        while transport.status() != 0 {
-            if platform.now_ms().wrapping_sub(start) >= 100 {
-                return Err(Error::Timeout);
-            }
-        }
+        transport.reset_for_negotiation(platform)?;
         transport.set_status(3);
         transport.select_device_features(1);
         let modern = transport.device_features() & 1 != 0;

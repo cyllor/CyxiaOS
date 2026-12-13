@@ -827,7 +827,7 @@ impl VmPool {
                     .iter()
                     .filter(|(r, _, s)| {
                         *r / REGION_SLOTS == target.slot()
-                            && (s.reserved.is_some() || s.mapping.is_some())
+                            && (s.reserved.is_some() || s.mapping().is_some())
                     })
                     .count() as u64;
                 let active: u64 = self

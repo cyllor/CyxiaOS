@@ -285,10 +285,15 @@ class NativeDynamicSdkFixtureTests(unittest.TestCase):
                          {"dynamic-file-custody", "dynamic-worker-observation", "resident-fence-observation",
                           "unmap-preflight-observation", "file-worker-observation", "business-retired",
                           "file-owner-evidence", "file-read-custody", "file-owner-budget", "file-owner-windows",
-                          "cpu1-worker-observation"})
+                          "cpu1-worker-observation", "application-observation", "application-cpu-observation"})
         protected = {"status": "PASS", "state": 4}
         required = {"dynamic-sdk": raw_report()}
         expected = workload.verify_extra(required, protected)
+        for name, size in (("application-observation", 1280), ("application-cpu-observation", 192)):
+            for diagnostic in (bytes(size), b"malformed"):
+                captures = {**required, name: diagnostic}
+                self.assertEqual(workload.verify_extra(captures, protected), expected)
+                self.assertFalse(workload.observations(captures)[name]["authoritative"])
         for diagnostic in (file_custody_report(), b"malformed", bytes(128)):
             captures = {**required, "dynamic-file-custody": diagnostic}
             self.assertEqual(workload.verify_extra(captures, protected), expected)

@@ -335,7 +335,7 @@ impl Vm<'_> {
         }
         self.reserve_completion(self.active_pages(), self.completion_runs())?;
         self.preflight_budget(VmUsage {
-            committed_pages: u64::from(previous.reserved.is_none() && previous.mapping.is_none()),
+            committed_pages: u64::from(previous.reserved.is_none() && previous.mapping().is_none()),
             ..VmUsage::ZERO
         })?;
         if self.states.get(slot, offset).is_none() {
@@ -435,12 +435,12 @@ impl Vm<'_> {
                     })
                 }
             })?;
-            state.mapping = Some(mapping.into());
+            state.set_mapping(Some(mapping));
             self.header.pending_frames.clear(&mut state.reserved);
             state.reserved_committed = false;
             Ok(true)
         });
-        if state.reserved.is_none() && state.mapping.is_none() {
+        if state.reserved.is_none() && state.mapping().is_none() {
             self.states.remove(slot, offset);
         }
         let published = managed(result)?;

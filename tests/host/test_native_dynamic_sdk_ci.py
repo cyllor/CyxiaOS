@@ -22,6 +22,36 @@ from tests.host import test_linux_process_native_ci as build_tests
 
 
 class DynamicBuildIdentityTests(unittest.TestCase):
+    def test_channel_requires_its_exact_threaded_profile_and_allows_existing_jit(self):
+        harness = build_tests.BuildIdentityTests(methodName="runTest")
+        harness.setUp()
+        self.addCleanup(harness.doCleanups)
+        rows = deepcopy(harness.rows)
+        rows[1]["features"] += [ci.FEATURE, "v0303-browser-runtime-trial",
+                                "v0303-jit-tombstone-trial", "v0303-dynamic-thread-trial",
+                                "v0303-dynamic-channel-trial"]
+
+        def check(candidate):
+            path = harness.root / "dynamic-channel.jsonl"
+            path.write_text("".join(json.dumps(row) + "\n" for row in candidate))
+            return ci.checked_build(path, harness.target, signed=False,
+                                    feature="v0303-dynamic-channel-trial")
+
+        self.assertIn("v0303-jit-tombstone-trial", check(rows)["features"])
+        for feature in ("v0303-group-parallel-trial", "v0303-group-arena-trial",
+                        "v0303-native-fork-vm-trial", "v0303-segmented-runtime-trial",
+                        "v0303-browser-image-trial"):
+            wrong = deepcopy(rows)
+            wrong[1]["features"].append(feature)
+            with self.subTest(feature=feature), self.assertRaises(ValueError):
+                check(wrong)
+        for feature in (ci.FEATURE, "v0303-browser-runtime-trial", "v0303-dynamic-thread-trial",
+                        "v0303-dynamic-channel-trial", "v0303-jit-tombstone-trial"):
+            wrong = deepcopy(rows)
+            wrong[1]["features"].remove(feature)
+            with self.subTest(missing=feature), self.assertRaises(ValueError):
+                check(wrong)
+
     def test_current_cargo_artifact_and_dynamic_feature_are_both_required(self):
         harness = build_tests.BuildIdentityTests(methodName="runTest")
         harness.setUp()
@@ -43,7 +73,8 @@ class DynamicBuildIdentityTests(unittest.TestCase):
                      (0, "package_id", "unrelated-build-script"),
                      (2, "success", False)]
         mutations += [(1, "features", rows[1]["features"] + [feature])
-                      for feature in ci.COMPETING_FEATURES]
+                      for feature in (*ci.COMPETING_FEATURES, "v0303-dynamic-thread-trial",
+                                      "v0303-dynamic-channel-trial")]
         for row, field, value in mutations:
             wrong = deepcopy(rows)
             wrong[row][field] = value
@@ -109,6 +140,44 @@ class DynamicRunIdentityTests(unittest.TestCase):
     def check(self, workload, prepared, verified, result):
         ci.check_run(result, verified, workload=workload, prepared=prepared,
                      kernel_sha="kernel", qemu_sha="qemu", judge_sha="judge")
+
+    def test_channel_receipt_requires_its_actual_raw_judges_and_case(self):
+        from tests.host import test_browser_runtime_bundle as browser_tests
+        browser = browser_tests.fixture
+        _, prepared, verified, result = self.data()
+        workload = browser.EpollWorkload({})
+        workload.rows = browser.assemble(browser_tests.objects(4), bytes([7]) * 32)[2]
+        app, loader = (r["base"] + r["entry"] for r in workload.rows[:2])
+        row = bytearray(browser.sdk.REPORT_BYTES)
+        struct.pack_into("<13Q", row, 0, browser.sdk.REPORT_MAGIC, 1, 4, loader, loader, app, 1,
+                         15, 15, 15, 100, 8, len(browser.STDOUT))
+        row[256:256 + len(browser.STDOUT)] = browser.STDOUT
+        captures = {
+            "dynamic-sdk": bytes(row),
+            "jit": struct.pack("<16Q", 0x4359584A49543131, 1, 2, 2, 1, 1, 2, 4, 4, 4, 2, 0, 10, 0, 0, 1),
+            "runtime": struct.pack("<16Q", 0x43595852554E5431, 1, 4, 0, 1, 0, 5, 1, 1, 0, 0, 1, 0, 0, 1, 0),
+            "ipc": struct.pack("<18Q", 0x4359584950433031, 3, 1, 2, 2, 3, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1),
+            "epoll": struct.pack("<8Q", 0x43595845504F4C31, 1, 4, 2, 2, 0, 4, 0),
+        }
+        native = workload.verify_extra(captures, verified["report"])
+        verified.update(kind="BROWSER_LIBRARIES_CAPTURE_ORACLE_ONLY", native_reports=native)
+        result.update(kind=workload.run_kind, feature=workload.feature, native_reports=deepcopy(native))
+        self.check(workload, prepared, verified, result)
+        for name in native:
+            bad_verified, bad_result = deepcopy(verified), deepcopy(result)
+            del bad_verified["native_reports"][name]
+            del bad_result["native_reports"][name]
+            with self.subTest(missing=name), self.assertRaises(ValueError):
+                self.check(workload, prepared, bad_verified, bad_result)
+        for change in ({"feature": ci.FEATURE}, {"kind": ci.fixture.DynamicWorkload.run_kind},
+                       {"workload_contract": {}}, {"judge_sha256": "sdk-only-judge"}):
+            bad = deepcopy(result)
+            bad.update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.check(workload, prepared, verified, bad)
+        wrong_oracle = {**verified, "kind": "DYNAMIC_SDK_CAPTURE_ORACLE_ONLY"}
+        with self.assertRaises(ValueError):
+            self.check(workload, prepared, wrong_oracle, result)
 
     def test_foreign_inputs_builds_and_incomplete_execution_cannot_pass(self):
         self.check(*self.data())

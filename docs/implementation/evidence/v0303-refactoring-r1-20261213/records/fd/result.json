@@ -1,0 +1,45 @@
+{
+  "scope": "WP02/WP04 shared descriptor reference preparation; RF-T05 supporting host regression only",
+  "base_commit": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "recorded_at": "2026-12-13T12:51:35.899322+08:00",
+  "files": {
+    "crates/posix/src/open_description.rs": "4bb1b9db58b65e49f7202b00f8f4a5e2fd13c59c2331cbc6b7689c87ee7ac65a",
+    "crates/posix/src/spawn.rs": "87ff2306a39e38c0d4c8561bf07c8d9b8a27e8a2829d24d5e2abcdf42a625e27"
+  },
+  "diff_sha256": "b1bb3e5ae7dffbb6e57148b82a084a5241cdede1a5e1ac79907ccc1b24a617f9",
+  "validation": [
+    {
+      "command": "cargo test --offline --locked -p cyxia-posix --lib spawn::tests::spawn_reference_preflight_counts_only_the_requested_aliases -- --exact",
+      "exit_code": 101,
+      "passed": 0,
+      "failed": 1,
+      "log": "/workspace/scratch/c52dad881bbf/validation/fd/red-spawn-references.log",
+      "sha256": "c015464fe903af1e2fab8d905c5118bbc45010d06e9ded5c28d626bd44b711fb",
+      "evidence_kind": "HOST_RUST_TESTS"
+    },
+    {
+      "command": "cargo test --offline --locked -p cyxia-posix",
+      "exit_code": 0,
+      "passed": 552,
+      "failed": 0,
+      "log": "/workspace/scratch/c52dad881bbf/validation/fd/green-posix-default.log",
+      "sha256": "aec1bd3a2981fa6bd7096217a8d4a0f503c81e29b85dd829951dfa40829047e4",
+      "evidence_kind": "HOST_RUST_TESTS"
+    },
+    {
+      "command": "cargo test --offline --locked -p cyxia-posix --features native-ipc-trial",
+      "exit_code": 0,
+      "passed": 572,
+      "failed": 0,
+      "log": "/workspace/scratch/c52dad881bbf/validation/fd/green-posix-native-ipc.log",
+      "sha256": "63c7de22dd9bb394996773e2e874aaa336686adb897ae76ab10024c9419649f0",
+      "evidence_kind": "HOST_RUST_TESTS"
+    }
+  ],
+  "limits": [
+    "No new public ABI, feature, capacity or authority",
+    "Cross-process CLONE_FILES remains rejected; multithread exec remains unsupported",
+    "Host evidence does not establish native QEMU RF-T05 or full application workflow",
+    "Default and native-ipc suite counts overlap; do not add as distinct case total"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "kind": "PUBLIC_TEST_LIFECYCLE_SIGNATURE",
+  "guest_execution": false,
+  "message": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-06ae212b06558f2f/out/startup-catalog/lifecycle-packages-to-sign.bin",
+  "message_sha256": "11f85a9a626f0a9341244d4d73d8f9c109d7ee7146f7604610dc3f96e199ab90",
+  "signature_sha256": "16b4be690371eb297444493d26c92ce52ebd4e97350535c62b90fd6418b3d1c8",
+  "rebuild_required": true
+}

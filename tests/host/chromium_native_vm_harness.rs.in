@@ -11,7 +11,7 @@ mod control_plane {
 }
 mod frame_meta_v0199 {
     pub use crate::production::Owner;
-    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial"))]
     pub use crate::production::StoredHandle;
 }
 mod security {
@@ -609,6 +609,90 @@ mod production {
     mod tests {
         use super::*;
 
+        #[test]
+        fn mapping_storage_preserves_all_flags_and_full_identity_without_owner_effects() {
+            let before = EFFECTS.with(|e| e.borrow().timeline.clone());
+            for table in [1, u32::MAX] {
+                for generation in [1, (1u64 << 63) + 123, u64::MAX] {
+                    for owner_generation in [1, 1u64 << 63, u64::MAX] {
+                        for address in [0, 0x4000_0000, 1u64 << 63, u64::MAX] {
+                            let handle = Handle { index: 42, table, generation,
+                                owner: Owner { slot: u32::MAX - 1, generation: owner_generation } };
+                            let mut pending = PendingFrames::empty();
+                            let mut held = Some(pending.hold(Frame { handle, address }));
+                            assert_eq!(pending.handle(held.unwrap()).unwrap(), handle);
+                            pending.clear(&mut held);
+                            assert!(held.is_none());
+                            for flags in 0u8..32 {
+                                // Representation preserves even combinations
+                                // which a separate VM admission would refuse.
+                                let mapping = Mapping { frame: Frame { handle, address },
+                                    owned: flags & 1 != 0, shared: flags & 2 != 0,
+                                    write: flags & 4 != 0, execute: flags & 8 != 0,
+                                    present: flags & 16 != 0 };
+                                let mut state = PageState { reserved_committed: true,
+                                    retirement_pin: true, cleanup_stage: 3, ..PageState::default() };
+                                state.set_mapping(Some(mapping));
+                                let copy = state.mapping().unwrap();
+                                assert_eq!(copy.frame.handle, handle);
+                                assert_eq!(copy.frame.address, address);
+                                assert_eq!((copy.owned, copy.shared, copy.write, copy.execute, copy.present),
+                                    (mapping.owned, mapping.shared, mapping.write, mapping.execute, mapping.present));
+                                assert!(state.reserved_committed && state.retirement_pin);
+                                assert_eq!(state.cleanup_stage, 3);
+                                state.set_mapping(None);
+                                assert!(state.mapping().is_none());
+                                assert!(state.reserved_committed && state.retirement_pin);
+                                assert_eq!(state.cleanup_stage, 3);
+                            }
+                        }
+                    }
+                }
+            }
+            EFFECTS.with(|e| assert_eq!(e.borrow().timeline, before));
+        }
+
+        #[test]
+        fn mapping_storage_only_compacts_the_dynamic_page_record() {
+            assert_eq!(core::mem::size_of::<Mapping>(), 48);
+            assert_eq!(core::mem::align_of::<Mapping>(), 8);
+            #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"))]
+            {
+                assert_eq!(core::mem::size_of::<Option<StoredMapping>>(), 40);
+                #[cfg(feature = "v0303-browser-runtime-trial")]
+                assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
+            }
+            #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial")))]
+            {
+                assert_eq!(core::mem::size_of::<Option<StoredMapping>>(),
+                    core::mem::size_of::<Option<Mapping>>());
+                assert_eq!(core::mem::align_of::<StoredMapping>(), core::mem::align_of::<Mapping>());
+                #[cfg(not(feature = "v0303-group-arena-trial"))]
+                assert_eq!(core::mem::size_of::<Option<PageEntry<PageState>>>(), 120);
+            }
+        }
+
+        #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(feature = "v0303-browser-runtime-trial")))]
+        #[test]
+        fn mapping_storage_sdk_keeps_full_page_keys_and_original_capacity() {
+            assert_eq!(SPARSE_PAGE_SLOTS, 2048);
+            assert_eq!(TABLE_PATH_SLOTS, 118);
+            assert_eq!(VM_METADATA_LIMIT_BYTES, 448 * 1024);
+            assert_eq!(core::mem::size_of::<Option<PendingFrame>>(), 28);
+            assert_eq!(core::mem::size_of::<Option<PageEntry<PageState>>>(), 88);
+            assert_eq!(PAGE_STATE_BYTES, 2048 * 88);
+            // The SDK retains its original usize/u64 key domain. Compact
+            // Frame/Mapping storage must not select browser-only u32 keys.
+            let mut rows = SparsePages::<PageState, 1>::new();
+            let region = usize::MAX - 1;
+            let page = u64::MAX - 1;
+            rows.insert(region, page, PageState::default()).unwrap();
+            assert!(rows.get(region, page).is_some());
+            assert!(rows.get(region, u64::from(u32::MAX)).is_none());
+            assert!(rows.remove(region, page).is_some());
+            assert!(rows.is_empty());
+        }
+
         fn vm() -> Vm<'static> { vm_with_geometry(placement::AnonymousGeometry::Legacy2MiB) }
         fn vm_with_geometry(geometry: placement::AnonymousGeometry) -> Vm<'static> {
             EFFECTS.with(|effects| *effects.borrow_mut() = Effects::default());
@@ -856,7 +940,7 @@ mod production {
                     );
                     let state = v.states.get(0, offset as u64).unwrap();
                     assert_eq!(v.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), *handle);
-                    assert!(state.mapping.is_none());
+                    assert!(state.mapping().is_none());
                 }
                 assert!(ledger.retained.is_empty());
             });
@@ -1164,7 +1248,7 @@ mod production {
                 );
                 assert_eq!(v.states.len(), 1);
                 let state = v.states.get(0, 0).unwrap();
-                assert!(state.mapping.is_none());
+                assert!(state.mapping().is_none());
                 let retained = state
                     .reserved
                     .expect("acquired frame was lost before owner retirement");
@@ -1275,7 +1359,7 @@ mod production {
             assert_eq!(v.reserve(SPACE, 123, args), Ok(()));
             assert_eq!(v.used, 1); assert_eq!(v.states.len(), 2);
             EFFECTS.with(|e| assert_eq!(e.borrow().paths, [(262_143, 2, 2, 0), (262_143, 2, 2, 0)]));
-            assert!(v.states.iter().all(|(_, _, s)| s.reserved.is_some() && s.mapping.is_none()));
+            assert!(v.states.iter().all(|(_, _, s)| s.reserved.is_some() && s.mapping().is_none()));
             LEDGER.with(|ledger| assert_eq!(ledger.borrow().reserved.len(), 2));
         }
 
@@ -1341,7 +1425,7 @@ mod production {
             assert!(v.fault(SPACE, &user::Context { esr: (0x24 << 26) | 5, far: lazy[0] }));
             let (pages, count) = v.retained_table_pages(); let mut actual = pages[..count].to_vec(); actual.sort();
             assert_eq!(actual, [512, 513, 262_144]);
-            assert!(v.states.get(0, 0).unwrap().reserved.is_some() && v.states.get(0, 0).unwrap().mapping.is_some());
+            assert!(v.states.get(0, 0).unwrap().reserved.is_some() && v.states.get(0, 0).unwrap().mapping().is_some());
         }
 
         #[test]
@@ -2140,7 +2224,7 @@ mod production {
                 shared: false, write: true, execute: false, present: true };
             let descriptor = mapping.descriptor().unwrap();
             for offset in 0..pages {
-                v.states.insert(0, offset, PageState { mapping: Some(mapping.into()), ..PageState::default() }).unwrap();
+                v.states.insert(0, offset, PageState { mapping_record: Some(mapping.into()), ..PageState::default() }).unwrap();
                 let page = first + offset;
                 v.tables.paths.insert((v.base + page * PAGE as u64) >> 21);
                 unsafe { page_entry(page).write(descriptor); }
@@ -2169,22 +2253,25 @@ mod production {
             let mapping = Mapping { frame: v.owned[0].unwrap(), owned: true,
                 shared: false, write: false, execute: false, present: false };
             for offset in 0..2 {
-                v.states.insert(0, offset, PageState { mapping: Some(mapping.into()), ..PageState::default() }).unwrap();
+                v.states.insert(0, offset, PageState { mapping_record: Some(mapping.into()), ..PageState::default() }).unwrap();
             }
             assert!(v.tables.paths.is_empty());
             LEAVES.with(|leaves| assert!(leaves.borrow().is_empty()));
             assert_eq!(v.validate_leaves(), Ok(()),
                 "an absent subtree reads as zero; a zero responsibility must not require a new table");
-            v.states.get_mut(0, 1).unwrap().mapping = Some(Mapping { present: true, ..mapping }.into());
+            let state = v.states.get_mut(0, 1).unwrap();
+            state.set_mapping(Some(Mapping { present: true, ..state.mapping().unwrap() }));
             assert_eq!(v.validate_leaves(), Err(SvcError::Conflict),
                 "nonzero sparse responsibility must be covered by an actual subtree");
-            v.states.get_mut(0, 0).unwrap().mapping = Some(Mapping { present: true, ..mapping }.into());
+            let state = v.states.get_mut(0, 0).unwrap();
+            state.set_mapping(Some(Mapping { present: true, ..state.mapping().unwrap() }));
             let descriptor = v.states.get(0, 0).unwrap().mapping().unwrap().descriptor().unwrap();
             v.tables.paths.insert((v.base + 511 * PAGE as u64) >> 21);
             unsafe { page_entry(511).write(descriptor); }
             assert_eq!(v.validate_leaves(), Err(SvcError::Conflict),
                 "one valid subtree cannot cover a missing second subtree");
-            v.states.get_mut(0, 1).unwrap().mapping = Some(Mapping { present: false, ..mapping }.into());
+            let state = v.states.get_mut(0, 1).unwrap();
+            state.set_mapping(Some(Mapping { present: false, ..state.mapping().unwrap() }));
             assert_eq!(v.validate_leaves(), Ok(()),
                 "a zero owner in the absent second subtree must keep its prior meaning");
         }
@@ -2197,7 +2284,7 @@ mod production {
             let mapping = Mapping { frame: v.owned[0].unwrap(), owned: true,
                 shared: false, write: false, execute: false, present: false };
             for offset in 0..2 {
-                v.states.insert(0, offset, PageState { mapping: Some(mapping.into()), ..PageState::default() }).unwrap();
+                v.states.insert(0, offset, PageState { mapping_record: Some(mapping.into()), ..PageState::default() }).unwrap();
                 v.tables.paths.insert((v.base + (first + offset) * PAGE as u64) >> 21);
             }
             v.validate_leaves().unwrap();
@@ -2208,7 +2295,7 @@ mod production {
             // Two distinct sparse keys can still describe the same VA if a
             // corrupted region overlaps. Equal zero descriptors cannot hide it.
             v.regions[1] = Some(Region::new(first, 1).unwrap());
-            v.states.insert(1, 0, PageState { mapping: Some(mapping.into()), ..PageState::default() }).unwrap();
+            v.states.insert(1, 0, PageState { mapping_record: Some(mapping.into()), ..PageState::default() }).unwrap();
             assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "duplicate zero-descriptor owner must be refused");
             v.states.remove(1, 0);
             v.regions[1] = None;
@@ -2268,7 +2355,7 @@ mod production {
                 shared: false, write: true, execute: false, present: true };
             let descriptor = mapping.descriptor().unwrap();
             v.regions[0] = Some(Region::new(0, 1).unwrap());
-            v.states.insert(0, 0, PageState { mapping: Some(mapping.into()), ..PageState::default() }).unwrap();
+            v.states.insert(0, 0, PageState { mapping_record: Some(mapping.into()), ..PageState::default() }).unwrap();
             v.tables.paths.insert(original.base() >> 21);
             unsafe { page_entry(0).write(descriptor); }
             assert_eq!(v.validate_leaves(), Ok(()));
