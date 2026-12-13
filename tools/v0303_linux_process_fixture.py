@@ -1252,11 +1252,26 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
             result["guest_execution"] = True
             qmp.execute("qmp_capabilities")
+            report_polling_started = False
             while time.monotonic() < deadline:
                 serial_read()
                 marker = guest_failure_marker(serial, raw_serial)
                 if marker:
                     raise ValueError(failure_snapshot(marker, "before_linux_retirement"))
+                if not report_polling_started:
+                    # This original CRC-checked boot frame is published after
+                    # the signed media handoff and business admission. The
+                    # report cannot establish success before that same frame,
+                    # so avoid active memory-monitor reads during early boot.
+                    # UART failure checks, the total deadline and stopped
+                    # failure capture remain active throughout this gate.
+                    report_polling_started = bool(rows(
+                        serial.decode("utf-8", errors="replace").splitlines(),
+                        "CYXIA_CONTROL_PLANE"))
+                    if not report_polling_started:
+                        require(proc.poll() is None, "QEMU exited before Linux retirement")
+                        time.sleep(0.05)
+                        continue
                 observed = read_active_report(qmp, report_location)
                 (output / "report-latest.bin").write_bytes(observed)
                 if struct.unpack_from("<Q", observed, 16)[0] == 4:

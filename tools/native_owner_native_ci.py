@@ -93,7 +93,26 @@ PARALLEL_FIELDS = ("magic", "version", "entered_cpu_mask", "max_contexts", "over
                    "reserved_0", "reserved_1", "reserved_2", "reserved_3")
 FORK_SVCS = (29, 29, 59, 59, 25, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
 FORK_VM_SVCS = (29, 29, 59, 59, 25, 222, 226, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
-THREAD_SVCS = (59, 25, 220, 98, 98, 98, 132, 134, 221, 25, 25, 25, 64, 134, 132,
+THREAD_SIGNAL_ROUND_SVCS = (135, 130, 136, 135, 135, 136)
+# Entire finite handler graph, including every comparison, conditional edge,
+# clobber and RET. Only linker-resolved address pairs and branches to the
+# independently checked failure block are normalized below. A syscall list
+# alone cannot prove that those calls/assertions are reachable.
+THREAD_HANDLER_WORDS = tuple(int(word, 16) for word in """
+d2800149 eb09001f 54000001 00000000 00000000 910003e9
+00000000 00000000 eb0a013f 540000e3 00000000 00000000
+eb0a013f 54000062 d280002b 14000002 aa1f03eb f94016aa
+eb0a017f 54000001 aa1f03e0 910102a1 d2801088 d4000001
+d2800009 eb09001f 54000001 b9404aa9 b9402aaa 6b0a013f
+54000001 f94022a9 00000000 00000000 eb0a013f 54000001
+f9402aa9 f140093f 54000001 aa1f03e0 aa1f03e1 910042a2
+d2800103 d28010e8 d4000001 d2800009 eb09001f 54000001
+f9400aa9 f94006aa d281400b aa0b014a eb0a013f 54000001
+f94002a9 91000529 f90002a9 d29bd5ba 4f05e4a0 d65f03c0
+""".split())
+THREAD_SVCS = (59, 25, 220, 98, 98, 98, 132, 134, 178,
+               *THREAD_SIGNAL_ROUND_SVCS, 134, *THREAD_SIGNAL_ROUND_SVCS, 135,
+               221, 25, 25, 25, 64, 134, 132,
                29, 94, 178, 172, 98, 124, 98, 98, 93)
 CONTINUATION_SVCS = (59, 220, 63, 63, 98, 130, 220, 130, 98, 130, 94, 178, 172,
                      124, 57, 59, 64, 93, 93)
@@ -450,8 +469,18 @@ class NativeWorkload:
             elif self.case == "runtime-thread":
                 result.update(expected_launches=0, expected_clones=1, expected_execs=1,
                               futex_waits_minimum=1, futex_woken_minimum=1, clear_tid_stores=1,
+                              ordinary_signal_deliveries=2,
+                              signal_return_path="REAL_HANDLER_AND_RT_SIGRETURN",
+                              signal_masks_after_return=[1 << 13, 1 << 14],
+                              signal_stack_modes=["regular", "alternate"],
+                              signal_exact_sp_restored=True,
+                              signal_wait_mask_eintr_covered=False,
+                              signal_copy_busy_injected=False,
                               checks=["actual TPIDR_EL0", "shared thread pages", "real futex waiter/wake",
-                                      "clear_child_tid", "CLOEXEC/OFD retention", "exec data/TLS/signal reset"])
+                                      "clear_child_tid", "CLOEXEC/OFD retention", "exec data/TLS/signal reset",
+                                      "two blocked self-signals stay pending until the explicit unblock",
+                                      "real handler and rt_sigreturn preserve integer and FPSIMD registers",
+                                      "regular/alternate stacks and distinct signal masks restore exactly"])
             else:
                 result.update(expected_launches=0, expected_clones=2, expected_execs=0,
                               pipe_bytes_read=1, pipe_bytes_written=1, clear_tid_stores=2,
@@ -494,6 +523,83 @@ class NativeWorkload:
                 "native fixture success symbol is absent or outside executable bytes")
         offset = load["offset"] + start["va"] - load["va"]
         result = self.instruction_contract(raw[offset:offset + start["size"]])
+        if self.case == "runtime-thread":
+            failure = symbol(raw, "signal_failure", [load])
+            failure_offset = load["offset"] + failure["va"] - load["va"]
+            require(failure["size"] == 16 and failure["va"] + 16 <= load["va"] + load["size"]
+                    and raw[failure_offset:failure_offset + 16] == struct.pack(
+                        "<4I", 0xaa1303e0, 0xd2800bc8, 0xd4000001, 0x17fffffd),
+                    "signal failure target must exit with the original failure phase")
+            def branch_target(word, pc, bits, shift):
+                displacement = (word >> shift) & ((1 << bits) - 1)
+                if displacement & (1 << (bits - 1)):
+                    displacement -= 1 << bits
+                return pc + displacement * 4
+            # Both ordinary delivery rounds compare the exact pre-signal SP.
+            main_words = struct.unpack("<" + "I" * (start["size"] // 4),
+                                       raw[offset:offset + start["size"]])
+            saved_sp = sum(main_words[i:i + 2] == (0x910003e9, 0xf9001b69)
+                           for i in range(len(main_words) - 1))
+            checked_sp = 0
+            for i in range(len(main_words) - 3):
+                if main_words[i:i + 3] == (0x910003e9, 0xf9401b6a, 0xeb0a013f):
+                    word = main_words[i + 3]
+                    require(word & 0xff00001f == 0x54000001 and
+                            branch_target(word, start["va"] + (i + 3) * 4, 19, 5) == failure["va"],
+                            "signal SP assertion must branch to the real failure target")
+                    checked_sp += 1
+            require((saved_sp, checked_sp) == (2, 2), "both signal rounds must save and compare exact SP")
+            helpers = {}
+            for name, expected in (("handler", (132, 135)), ("restorer", (139,))):
+                item = symbol(raw, name, [load])
+                require(item["size"] > 0 and item["size"] % 4 == 0
+                        and item["va"] >= start["va"] + start["size"]
+                        and item["va"] + item["size"] <= load["va"] + load["size"],
+                        "signal helper exceeds the bound executable bytes")
+                helper_offset = load["offset"] + item["va"] - load["va"]
+                code = raw[helper_offset:helper_offset + item["size"]]
+                words = struct.unpack("<" + "I" * (len(code) // 4), code)
+                if name == "handler":
+                    require(len(words) == len(THREAD_HANDLER_WORDS), "signal handler graph extent differs")
+                    normalized = list(words)
+                    for at, register, target in ((3, 21, "signal_state"), (6, 10, "thread_stack"),
+                                                 (10, 10, "thread_stack_top"), (32, 10, "thread_stack")):
+                        adrp, add = words[at:at + 2]
+                        require(adrp & 0x9f00001f == 0x90000000 | register
+                                and add & 0xffc003ff == 0x91000000 | register << 5 | register,
+                                "signal handler address construction differs")
+                        delta = ((adrp >> 5) & 0x7ffff) << 2 | (adrp >> 29) & 3
+                        if delta & (1 << 20): delta -= 1 << 21
+                        address = ((item["va"] + at * 4) & ~4095) + delta * 4096 + ((add >> 10) & 4095)
+                        require(address == symbol(raw, target, parsed["segments"])["va"],
+                                "signal helper address targets a different object")
+                        normalized[at:at + 2] = [0, 0]
+                    for at in (2, 19, 26, 30, 35, 38, 47, 53):
+                        word = words[at]
+                        require(word & 0xff00001f == 0x54000001 and
+                                branch_target(word, item["va"] + at * 4, 19, 5) == failure["va"],
+                                "signal handler assertion lost its real failure edge")
+                        normalized[at] = 0x54000001
+                    require(tuple(normalized) == THREAD_HANDLER_WORDS,
+                            "signal handler reachable assertion/clobber graph differs")
+                else:
+                    require(words[:2] == (0xd2801168, 0xd4000001) and len(words) == 3
+                            and words[2] & 0xfc000000 == 0x14000000
+                            and branch_target(words[2], item["va"] + 8, 26, 0) == failure["va"],
+                            "signal restorer must call nr139 or reach the real failure block")
+                calls = []
+                for index, word in enumerate(words):
+                    if word == 0xd4000001:
+                        require(index > 0 and words[index - 1] & 0xffe0001f == 0xd2800008,
+                                "signal helper SVC must follow MOVZ x8")
+                        calls.append((words[index - 1] >> 5) & 0xffff)
+                require(tuple(calls) == expected, "signal helper syscall sequence differs")
+                require(words[-1] == (0xd65f03c0 if name == "handler" else 0x14000001),
+                        "signal helper return/failure edge differs")
+                helpers[name] = {"svc_numbers": calls, "code_sha256": sha256(code).hexdigest(),
+                    "terminal_instruction": "RET_TO_RESTORER" if name == "handler" else "BRANCH_TO_FAILURE",
+                    "graph": "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"}
+            result["signal_helpers"] = helpers
         result["file_bytes"] = len(raw)
         return result
 

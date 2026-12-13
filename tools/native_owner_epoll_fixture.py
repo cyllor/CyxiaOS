@@ -23,7 +23,9 @@ SETUP_CALLS = (
     21, 22, 22,                            # ET emits once
     63, 64, 22, 22,                        # drain/refill creates another edge
     21, 22, 22, 21, 22, 22,                # ONESHOT and MOD rearm
-    57, 20, 22, 21, 22, 22, 22, 22, 22,   # epfd reuse, invalid args, copyout
+    57, 20, 22, 21, 22,                    # epfd reuse and invalid maxevents
+    135, 22, 22, 135, 22, 21,              # bad-size/valid mask, restore, MOD rearm
+    22, 22, 22,                           # failed copyout preserves ONESHOT
     63, 21, 22, 21, 22, 21,                # drain, DEL and new target
 )
 CALLS = (
@@ -76,7 +78,7 @@ class EpollWorkload(IpcWorkload):
             "derivation": ["browser:exec:zygote", "zygote:fork:renderer"],
             "epoll_event_bytes": 16,
             "bounded_maxevents": 1,
-            "sigmask": "NULL_ONLY_NON_NULL_REJECTED",
+            "sigmask": "TEMPORARY_8_BYTE_MASK_IMMEDIATE_RESTORE",
             "checks": [
                 "epoll_create1 CLOEXEC is a descriptor property",
                 "empty epoll wait reaches its finite deadline",
@@ -85,7 +87,9 @@ class EpollWorkload(IpcWorkload):
                 "ONESHOT stays disabled until MOD rearm",
                 "full-width u64 caller data survives ADD and MOD",
                 "close/reuse of the epoll FD cannot inherit old subscriptions",
-                "invalid maxevents, signal mask and output address reject",
+                "invalid maxevents, signal-mask size and output address reject",
+                "nonzero temporary mask delivers full data and restores the original mask",
+                "independent rt_sigprocmask queries compare original and restored masks",
                 "failed output validation does not consume ONESHOT",
                 "DEL removes the subscription before retargeting",
                 "Browser epoll waits for the Renderer response",
@@ -94,7 +98,8 @@ class EpollWorkload(IpcWorkload):
             ],
             "not_covered": [
                 "concurrent epfd close during an enrolled shared-table wait",
-                "signal-mask installation", "network sockets", "nested epoll",
+                "temporary-mask EINTR handler and sigreturn restoration",
+                "network sockets", "nested epoll",
                 "full dynamic CLI or Chromium execution",
             ],
             "normal_chromium_capacity": False,

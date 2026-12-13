@@ -37,7 +37,8 @@
 .endm
 
 // x20 scratch offsets: 0 pipe pair, 8 socket pair, 16 proof byte/status,
-// 32 msghdr, 96 iovec, 112 payload, 128 control, 160 pollfd, 176 timeout.
+// 32 msghdr, 96 iovec, 112 payload, 128 control, 160 pollfd, 176 timeout,
+// 208 temporary signal mask, 256/264 original/restored signal masks.
 .macro message_window fd
     add x1,x20,#32
     add x9,x20,#96
@@ -271,14 +272,53 @@ _start:
     mov x5,#8
     call 22
     expect -22
+    // Compare two independent queries of this context's original mask.
+    // This fresh process has made no earlier signal-mask changes.
+    mov x0,xzr
+    mov x1,xzr
+    add x2,x20,#256
+    mov x3,#8
+    call 135
+    expect 0
+    ldr x9,[x20,#256]
+    cbnz x9,.Lfailed
+    // SIGUSR1 is a distinct, nonzero temporary mask. Keep it separate from
+    // the original ppoll timespec at 176/184, used again in phase 11.
+    mov x9,#512
+    str x9,[x20,#208]
     mov x0,x21
     add x1,x20,#240
     mov x2,#1
     mov x3,xzr
-    add x4,x20,#176
+    add x4,x20,#208
+    mov x5,#7
+    call 22
+    expect -22
+    // A valid mask is supported by the protected owner. It must publish
+    // this ONESHOT event with its full-width data and then restore the mask.
+    mov x0,x21
+    add x1,x20,#240
+    mov x2,#1
+    mov x3,xzr
+    add x4,x20,#208
     mov x5,#8
     call 22
-    expect -95
+    ep_event 0x105
+    mov x0,xzr
+    mov x1,xzr
+    add x2,x20,#264
+    mov x3,#8
+    call 135
+    expect 0
+    ldr x9,[x20,#256]
+    ldr x10,[x20,#264]
+    cmp x9,x10
+    b.ne .Lfailed
+    ep_wait 0
+    expect 0
+    // Rearm the same original watch so the bad-copyout obligation below
+    // remains independent of the valid masked delivery just consumed.
+    ep_ctl 3,3,0x40000001,0x105
     // Bad output cannot consume ONESHOT. The following valid call still
     // returns the original event once, with its full-width caller data.
     mov x0,x21

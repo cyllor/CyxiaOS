@@ -2131,6 +2131,16 @@ impl Group {
         match result {
             Ok(_) if blocked=>Some(RunState::Blocked),
             Ok(value)=>{context.regs[0]=value as u64;Some(RunState::Runnable)},
+            Err(RuntimeError::Rejected(-11)) if nr==139=>{
+                // A busy frame copy or alternate-stack validation has not
+                // committed any restored state. Keep the original trap for
+                // the existing paid syscall continuation; returning EAGAIN
+                // to the signal restorer or treating it as a bad frame would
+                // lose the interrupted context. The next turn reauthenticates
+                // and revalidates the user frame before the sole commit.
+                self.runtime.contexts[index].wake_result=Some(i64::MIN);
+                Some(RunState::Blocked)
+            },
             Err(RuntimeError::Rejected(_)) if nr==139=>{
                 #[cfg(feature = "v0303-native-fork-vm-trial")]
                 if self.runtime_is_ordinary_arena()||index==1{return Some(self.runtime_queue_child_exit(139));}
