@@ -7830,5 +7830,117 @@
       }
     ],
     "unchanged": "Existing packages and grants, DAG, original validation checkpoints, failures, formal gates and version remain unchanged; no private candidate bytes published. Do not treat this checkpoint as activation."
+  },
+  "r347_host_execution_readback_checkpoint": {
+    "record_kind": "PUBLIC_VALIDATION_READBACK_AND_DEPENDENCIES_ONLY",
+    "state": "CANDIDATE_NO_ACTIVATION",
+    "date": "2026-12-13",
+    "main_task": "6b0b307e819c8191af851dec7a234717",
+    "automation_run": "df5b553d-1284-8329-a084-03f04b3e1052",
+    "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+    "source_head": "0deb5db067f82a639ce289f71502c5a8d73c3d3f",
+    "source_tree": "d4f9bb35b6039da080615396bd79c7406913a19b",
+    "source_ledger_blob": "d988b63c6ba35e0b1ba3675a2607bedf03d10d0d",
+    "validation_results": [
+      {
+        "requests": [
+          "R345-IPC-NATIVE-OPTIN-HOST-01",
+          "R343-FS-PR348-WP04-REFERENCE-SCOPE-01"
+        ],
+        "pr": 349,
+        "merge_sha": "0deb5db067f82a639ce289f71502c5a8d73c3d3f",
+        "head_sha": "68533f1876c9065234e9c25e1a508fded7621192",
+        "checkout_sha": "e29f404369a6c2e45a7a0d5a0fd16fb4fc8678e3",
+        "checkout_tree": "d4f9bb35b6039da080615396bd79c7406913a19b",
+        "run_id": 49074475745,
+        "attempt": 1,
+        "job_id": 150955201794,
+        "step": 6,
+        "host_outer_pass": 29,
+        "host_outer_fail": 0,
+        "host_nested_rust_pass": 20,
+        "ipc_exit": 0,
+        "file_exit": 0,
+        "artifact": {
+          "id": 16659274948,
+          "bytes": 120100,
+          "sha256": "0379e44b576654ec56c8381882c64b85a8da3e466b98cf1ba02b710250de72c4",
+          "zip_members": 21,
+          "crc_ok": true
+        },
+        "historical_failure": {
+          "run_id": 49069112147,
+          "attempt": 1,
+          "job_id": 150938286761,
+          "step": 6,
+          "ipc_pass": 14,
+          "file_pass": 11,
+          "file_error": 4,
+          "reason": "browser_image keyword mismatch; four intended behavior assertions not reached"
+        },
+        "post_merge_run": 49076790090,
+        "post_merge_status": "QUEUED_AT_READBACK",
+        "scope": "HOST_ONLY; no native SCM, D05, R91, or formal closure"
+      }
+    ],
+    "open_failures": [
+      {
+        "pr": 350,
+        "head": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+        "run_id": 49075747185,
+        "attempt": 1,
+        "job": 150959246313,
+        "step": 7,
+        "exit": 1,
+        "scope": "candidate host harness compile failure; three target assertions NOT_RUN",
+        "errors": [
+          "StoredHandle gated by v0303-segmented-runtime-trial",
+          "Frame/PendingFrame mismatch"
+        ],
+        "native_executor_jobs_success": 10,
+        "realtime_run": 49075747142,
+        "realtime_workflow": "SUCCESS",
+        "next": "PR350 owner fix actual extracted harness type/feature binding, preserve negative controls; no duplicate production PR; revalidate exact tree"
+      }
+    ],
+    "unresolved": [
+      {
+        "id": "R252",
+        "next": "PR343 old combination green; rebind latest mainline and independently verify rights terminal windows; legacy grant HOLD"
+      },
+      {
+        "id": "R269",
+        "next": "four actual prior RED retained; confirm exact completed TX reconciliation after fence without reopening submission, shared device retirement and independent recovery supply before production grant"
+      },
+      {
+        "id": "R281",
+        "next": "read-only Cargo drift and shared effect contract HOLD"
+      },
+      {
+        "id": "R301",
+        "next": "PR308 existing candidate; lib.rs and Cargo.toml read-only drift review"
+      },
+      {
+        "id": "R312",
+        "next": "PR313 existing candidate; kernel-core Cargo drift review"
+      },
+      {
+        "id": "R327-HAL",
+        "next": "kernel Cargo drift; #274 permission denial, mapping retirement and TLB NOT_RUN"
+      },
+      {
+        "id": "R327-AI",
+        "next": "kernel-core Cargo drift and lawful full custody; cold OFF obligations retained"
+      },
+      {
+        "id": "#250",
+        "next": "independent recovery supply evidence missing"
+      },
+      {
+        "id": "R341-DMA/R342-GIC/R345-D16",
+        "next": "retain requests; exact complete input and authorized isolated validation required"
+      }
+    ],
+    "unchanged": "All 102 packages and every prior key unchanged; no activation, normative freeze, ABI change, default capability enablement or formal verdict."
   }
 }
