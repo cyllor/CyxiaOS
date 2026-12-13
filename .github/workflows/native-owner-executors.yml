@@ -181,6 +181,9 @@ jobs:
             2>&1 | tee artifacts/native-owner-host/posix.log
           cargo test --locked --offline -p cyxia-posix --features native-owner-trial,native-owner-metadata-v1 \
             2>&1 | tee artifacts/native-owner-host/native-posix-metadata.log
+          cargo test --locked --offline -p cyxia-posix \
+            --features native-ipc-trial,native-owner-metadata-v1 --test native_epoll_abi \
+            2>&1 | tee artifacts/native-owner-host/native-epoll.log
           cargo test --locked --offline -p cyxia-prototype --test native_owner_admission_budget \
             2>&1 | tee artifacts/native-owner-host/admission-budget.log
       - name: Execute actual native methods and strong provider rejection controls
@@ -208,6 +211,7 @@ jobs:
               tests.host.test_native_owner_admission tests.host.test_native_owner_admission_state \
               tests.host.test_native_owner_launch_custody tests.host.test_native_owner_fork_staging \
               tests.host.test_native_owner_fork_budget tests.host.test_native_owner_wait_custody \
+              tests.host.test_native_owner_ipc_copy tests.host.test_native_owner_epoll_fixture \
               tests.host.test_native_wait_resolution \
               tests.host.test_native_fork_error_observation tests.host.test_sparse_vm_cost tests.host.test_native_vm_fault_cost \
               tests.host.test_signed_startup_wait tests.host.test_scratch_block_metered \
@@ -328,7 +332,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-arena, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic]
+        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-arena, runtime-epoll, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic]
     env:
       EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: ubuntu-24.04

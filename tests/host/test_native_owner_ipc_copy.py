@@ -23,12 +23,15 @@ mod fixture {
     mod user { pub struct Context { pub regs:[u64;31], pub pc:u64 } }
     // PROGRESS
     enum Wait { Poll }
-    struct Slot { ipc_input: Option<Input>, retained:bool, wait:Option<Wait>, poll:Option<u8> }
+    struct Signals { ready: bool }
+    impl Signals { fn ready(&self)->bool { self.ready } }
+    struct Slot { ipc_input: Option<Input>, retained:bool, wait:Option<Wait>, poll:Option<u8>, signals:Signals }
     struct Runtime { current: usize, contexts: [Slot;1] }
-    struct Group { runtime: Runtime, key:u64, session:u64, stream:Option<u64>, calls:u64, mode:u8 }
+    struct Group { runtime: Runtime, key:u64, session:u64, stream:Option<u64>, target:Option<u64>, calls:u64, mode:u8 }
     impl Group {
         fn runtime_ipc_caller(&self)->Option<u64>{Some(self.key)}
         fn runtime_ipc_stream(&self,_:&[u64;31])->Option<u64>{self.stream}
+        fn runtime_ipc_target(&self,_:&[u64;31])->Option<u64>{self.target}
         fn runtime_session_id(&self)->u64{self.session}
         fn runtime_authenticate(&self, root:u64)->bool{root!=0}
         fn runtime_ipc_reject(&mut self)->RunState {
@@ -53,8 +56,8 @@ mod fixture {
         let mut ctx=user::Context{regs:[0;31],pc:0x3000};
         ctx.regs[0]=3;
         ctx.regs[8]=212;
-        let slot=Slot{ipc_input:None,retained:false,wait:None,poll:None};
-        (Group{runtime:Runtime{current:0,contexts:[slot]},key:14,session:2,stream:Some(42),calls:0,mode},ctx)
+        let slot=Slot{ipc_input:None,retained:false,wait:None,poll:None,signals:Signals{ready:false}};
+        (Group{runtime:Runtime{current:0,contexts:[slot]},key:14,session:2,stream:Some(42),target:None,calls:0,mode},ctx)
     }
     #[test] fn staged_input_runs_once_per_turn_until_the_copy_completes(){
         let (mut group,mut ctx)=start(1);
@@ -118,6 +121,71 @@ mod fixture {
             assert_eq!(group.calls,1);
         }
     }
+    #[test] fn a_closed_epfd_retires_the_original_wait_snapshot(){
+        for replacement in [None,Some(99)] {
+            let (mut group,mut ctx)=start(6);
+            ctx.regs[8]=22;
+            assert_eq!(group.runtime_ipc_call(&mut ctx,19),RunState::Blocked);
+            assert!(group.runtime.contexts[0].poll.is_some());
+            group.stream=replacement;
+            assert_eq!(group.runtime_ipc_call(&mut ctx,19),RunState::Runnable);
+            assert_eq!(ctx.regs[0] as i64,-9);
+            assert_eq!(group.calls,1);
+            let slot=&group.runtime.contexts[0];
+            assert!(slot.ipc_input.is_none() && slot.poll.is_none() && slot.wait.is_none());
+        }
+    }
+    #[test] fn ctl_copy_retry_cannot_redirect_a_reused_target_fd(){
+        for replacement in [None,Some(101)] {
+            let (mut group,mut ctx)=start(1);
+            ctx.regs[8]=21;
+            group.target=Some(77);
+            assert_eq!(group.runtime_ipc_call(&mut ctx,19),RunState::Runnable);
+            assert!(group.runtime.contexts[0].ipc_input.is_some());
+            group.target=replacement;
+            group.mode=0;
+            assert_eq!(group.runtime_ipc_call(&mut ctx,19),RunState::Runnable);
+            assert_eq!(ctx.regs[0] as i64,-9);
+            assert_eq!(group.calls,1);
+            let slot=&group.runtime.contexts[0];
+            assert!(slot.ipc_input.is_none() && slot.poll.is_none() && slot.wait.is_none());
+        }
+    }
+    #[test] fn pending_signal_wins_before_a_new_empty_wait_enrolls(){
+        for nr in [22,73] {
+            for mode in [1,6] {
+                let (mut group,mut ctx)=start(mode);
+                ctx.regs[8]=nr;
+                group.runtime.contexts[0].signals.ready=true;
+                assert_eq!(group.runtime_ipc_call(&mut ctx,19),RunState::Runnable);
+                assert_eq!(ctx.regs[0] as i64,-4);
+                assert_eq!(group.calls,1);
+                let slot=&group.runtime.contexts[0];
+                assert!(slot.signals.ready());
+                assert!(slot.ipc_input.is_none() && slot.poll.is_none() && slot.wait.is_none());
+            }
+        }
+    }
+    #[test] fn delivery_fault_and_retained_debt_are_not_replaced_by_a_pending_signal(){
+        for nr in [22,73] {
+            for (mode,expected) in [(0,1i64),(3,-11),(5,-14)] {
+                let (mut group,mut ctx)=start(mode);
+                ctx.regs[8]=nr;
+                group.runtime.contexts[0].signals.ready=true;
+                assert_eq!(group.runtime_ipc_call(&mut ctx,19),RunState::Runnable);
+                assert_eq!(ctx.regs[0] as i64,expected);
+                let slot=&group.runtime.contexts[0];
+                assert!(slot.signals.ready());
+                assert!(slot.ipc_input.is_none() && slot.poll.is_none() && slot.wait.is_none());
+            }
+            let (mut group,mut ctx)=start(4);
+            ctx.regs[8]=nr;
+            group.runtime.contexts[0].signals.ready=true;
+            assert_eq!(group.runtime_ipc_call(&mut ctx,19),RunState::Blocked);
+            assert!(group.runtime.contexts[0].retained);
+            assert!(group.runtime.contexts[0].signals.ready());
+        }
+    }
 }
 """
 
@@ -136,4 +204,4 @@ class IpcCopyTests(unittest.TestCase):
             subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                             source, "-o", exe], check=True, timeout=60)
             output = subprocess.check_output([exe], text=True, timeout=30)
-            self.assertIn("5 passed", output)
+            self.assertIn("9 passed", output)

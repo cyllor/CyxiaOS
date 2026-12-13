@@ -5,6 +5,8 @@
 //! The kernel keeps prepared descriptors private until its sandbox and native
 //! scheduler transaction commit. Linux FD integers are lookup inputs only.
 #[cfg(feature = "native-ipc-trial")]
+pub mod epoll;
+#[cfg(feature = "native-ipc-trial")]
 pub mod ipc;
 #[cfg(feature = "native-ipc-trial")]
 mod stream;
@@ -67,7 +69,10 @@ impl PipeLease<'_> {
             return Err(Errno::Badf);
         }
         let (owner, pipe) = self.endpoint()?;
-        pipes.read(owner, pipe, bytes)
+        let result = pipes.read(owner, pipe, bytes);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.objects, pipes);
+        result
     }
 
     pub fn write(&self, pipes: &mut Pipes, bytes: &[u8], requested: usize) -> Result<usize, Errno> {
@@ -75,7 +80,10 @@ impl PipeLease<'_> {
             return Err(Errno::Badf);
         }
         let (owner, pipe) = self.endpoint()?;
-        pipes.write_prefix(owner, pipe, bytes, requested)
+        let result = pipes.write_prefix(owner, pipe, bytes, requested);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.objects, pipes);
+        result
     }
 
     /// OFD release and backend close are distinct obligations. If the latter
@@ -95,6 +103,8 @@ impl PipeLease<'_> {
             pipes.close(owner, handle)?;
             self.release = None;
         }
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.objects, pipes);
         Ok(())
     }
 }
@@ -174,7 +184,10 @@ impl<'a> Descriptors<'a> {
             return Err(Errno::Badf);
         }
         let handle = self.process.pipe(fd)?.ok_or(Errno::Badf)?;
-        pipes.read(self.process.backend_owner(fd)?, handle, bytes)
+        let result = pipes.read(self.process.backend_owner(fd)?, handle, bytes);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.process.objects, pipes);
+        result
     }
 
     pub fn write(
@@ -188,7 +201,10 @@ impl<'a> Descriptors<'a> {
             return Err(Errno::Badf);
         }
         let handle = self.process.pipe(fd)?.ok_or(Errno::Badf)?;
-        pipes.write_prefix(self.process.backend_owner(fd)?, handle, bytes, requested)
+        let result = pipes.write_prefix(self.process.backend_owner(fd)?, handle, bytes, requested);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.process.objects, pipes);
+        result
     }
 
     pub fn ready(&self, pipes: &Pipes, fd: i32, write: bool) -> Result<bool, Errno> {
@@ -201,7 +217,7 @@ impl<'a> Descriptors<'a> {
         match object {
             Object::Pipe(_) => true,
             #[cfg(feature = "native-ipc-trial")]
-            Object::Socket(_) => true,
+            Object::Socket(_) | Object::Epoll(_) => true,
             _ => false,
         }
     }
@@ -219,7 +235,7 @@ impl<'a> Descriptors<'a> {
         let release = self.process.objects.release_without_filesystem(handle)?;
         self.process.fds[fd as usize] = None;
         self.process.cloexec[fd as usize] = false;
-        match release {
+        let result = match release {
             #[cfg(feature = "native-ipc-trial")]
             Some(Released::Socket { owner, handle }) => self.close_stream(pipes, owner, handle),
             // This OFD names a VM-owned group page. The source and borrowed
@@ -231,7 +247,10 @@ impl<'a> Descriptors<'a> {
             Some(Released::Pipe { owner, handle }) => pipes.close(owner, handle),
             None => Ok(()),
             _ => Err(Errno::Io),
-        }
+        };
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.process.objects, pipes);
+        result
     }
 
     pub fn close_all(&mut self, pipes: &mut Pipes) -> Result<(), Errno> {

@@ -1277,13 +1277,13 @@ impl Group {
         // these calls to the existing sandbox and descriptor owner.
         #[cfg(feature = "v0303-dynamic-channel-trial")]
         if self.dynamic.stage == 7 && self.runtime_channel_enabled()
-            && (matches!(nr,73|199|211|212)
+            && (matches!(nr,20|21|22|73|199|211|212)
                 || nr == 59 && !self.runtime_is_child()
                 || matches!(nr,25|57|63|64) && self.runtime_native_name(regs[0]))
         {
             // Socket operations refresh on each paid turn, including a
             // deferred user copy. Other native operations refresh here.
-            if matches!(nr,73|199|211|212) || self.runtime_refresh_file_names() {
+            if matches!(nr,20|21|22|73|199|211|212) || self.runtime_refresh_file_names() {
                 return None;
             }
             context.regs[0]=(-13i64) as u64;

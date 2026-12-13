@@ -160,6 +160,18 @@ impl Descriptors<'_> {
         regs: &[u64; 31],
     ) -> Result<i64, Errno> {
         match regs[8] {
+            20 => self
+                .process
+                .epoll_create(u32::try_from(regs[0]).map_err(|_| Errno::Inval)?)
+                .map(i64::from),
+            21 => self.epoll_ctl_from_user(memory, regs),
+            22 => {
+                let pending = super::epoll::Epoll::capture(self, memory, regs, 0)?;
+                if !pending.immediate() {
+                    return Err(Errno::Opnotsupp);
+                }
+                pending.publish(self, pipes, memory, 0)?.ok_or(Errno::Io)
+            }
             199 => self.socketpair_to_user(pipes, memory, regs),
             73 => self.ppoll_now(pipes, memory, regs),
             63 | 64 | 211 | 212 => {

@@ -924,7 +924,8 @@ class NativeTaskSupplySelectionTests(unittest.TestCase):
         expected = {"jit": 4, "jit-tombstone": 10, "runtime-fork": 4,
                     "runtime-fork-vm": 5, "runtime-thread": 4,
                     "runtime-continuation": 4, "runtime-parallel": 4,
-                    "provider": 4, "provider-dynamic": 4, "runtime-arena": 56}
+                    "provider": 4, "provider-dynamic": 4, "runtime-arena": 56,
+                    "runtime-epoll": 56}
         self.assertEqual(set(expected), set(ci.CASES))
         default = original.native_fixture.TASK_GRANT
         self.assertEqual(struct.unpack("<IIQQHHI", default),

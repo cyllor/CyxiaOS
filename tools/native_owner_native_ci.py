@@ -32,7 +32,7 @@ DRIVER = Path(__file__).resolve()
 FEATURE = "v0303-native-owner-trial"
 TARGET = build_ci.TARGET
 LEGACY_CASES = ("jit", "jit-tombstone", "runtime-fork", "runtime-fork-vm", "runtime-thread", "runtime-continuation", "runtime-parallel", "provider", "provider-dynamic")
-CASES = (*LEGACY_CASES, "runtime-arena")
+CASES = (*LEGACY_CASES, "runtime-arena", "runtime-epoll")
 JIT_CASES = ("jit", "jit-tombstone")
 FORK_CASES = ("runtime-fork", "runtime-fork-vm")
 PROVIDER_CASES = ("provider", "provider-dynamic")
@@ -43,6 +43,7 @@ TASK_VM_PAGES = {
     "jit": 4, "jit-tombstone": 10,
     "runtime-fork": 4, "runtime-fork-vm": 5,
     "runtime-arena": 56,
+    "runtime-epoll": 56,
     "runtime-thread": 4, "runtime-continuation": 4, "runtime-parallel": 4,
     "provider": 4, "provider-dynamic": 4,
 }
@@ -756,6 +757,9 @@ def workload_for(case, **options):
     if case == "runtime-arena":
         from native_owner_arena_fixture import ArenaWorkload
         return ArenaWorkload(**options)
+    if case == "runtime-epoll":
+        from native_owner_epoll_fixture import EpollWorkload
+        return EpollWorkload(**options)
     return NativeWorkload(case, **options)
 
 

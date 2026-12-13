@@ -3,7 +3,55 @@
 //! an ordinary FD only after the checked user copy. No dynamic SDK FD, file
 //! grant or process identifier is interpreted as local IPC authority.
 use super::*;
+use cyxia_posix::native_process::epoll::Epoll;
 use cyxia_posix::native_process::ipc::{Poll, UserMemory};
+
+// One continuation slot owns either kind of wait. Long-lived subscriptions
+// remain with the original OFD owner after an individual wait is delivered.
+pub(super) enum Pending {
+    Poll(Poll),
+    Epoll(Epoll),
+}
+
+impl Pending {
+    fn capture(
+        descriptors: &Descriptors<'_>,
+        memory: &impl UserMemory,
+        regs: &[u64; 31],
+        now: u64,
+    ) -> Result<Self, PosixError> {
+        match regs[8] {
+            73 => Poll::capture(descriptors, memory, regs, now).map(Self::Poll),
+            22 => Epoll::capture(descriptors, memory, regs, now).map(Self::Epoll),
+            _ => Err(PosixError::Nosys),
+        }
+    }
+
+    fn ready(
+        &self,
+        descriptors: &Descriptors<'_>,
+        pipes: &Pipes,
+        now: u64,
+    ) -> Result<bool, PosixError> {
+        match self {
+            Self::Poll(wait) => wait.ready(descriptors, pipes, now),
+            Self::Epoll(wait) => wait.ready(descriptors, pipes, now),
+        }
+    }
+
+    fn publish(
+        &self,
+        descriptors: &mut Descriptors<'_>,
+        pipes: &Pipes,
+        memory: &impl UserMemory,
+        now: u64,
+    ) -> Result<Option<i64>, PosixError> {
+        match self {
+            Self::Poll(wait) => wait.publish(descriptors, pipes, memory, now),
+            Self::Epoll(wait) => wait.publish(descriptors, pipes, memory, now),
+        }
+    }
+}
 
 // The guest judge reads these counters only after physical retirement.
 // Rights consumed include truncation, so the guest must also prove it used
@@ -131,6 +179,7 @@ enum Caller {
 pub(super) struct Input {
     key: Caller,
     stream: Option<u64>,
+    target: Option<u64>,
     session: u64,
     root: u64,
     pc: u64,
@@ -249,10 +298,22 @@ impl Group {
     }
 
     fn runtime_ipc_stream(&self, regs: &[u64; 31]) -> Option<u64> {
-        if !matches!(regs[8], 63 | 64 | 211 | 212) {
+        if !matches!(regs[8], 21 | 22 | 63 | 64 | 211 | 212) {
             return None;
         }
         let fd = i32::try_from(regs[0]).ok()?;
+        self.runtime.processes[self.runtime_table()]
+            .descriptors
+            .as_ref()?
+            .identity(fd)
+            .ok()
+    }
+
+    fn runtime_ipc_target(&self, regs: &[u64; 31]) -> Option<u64> {
+        if regs[8] != 21 {
+            return None;
+        }
+        let fd = i32::try_from(regs[2]).ok()?;
         self.runtime.processes[self.runtime_table()]
             .descriptors
             .as_ref()?
@@ -282,6 +343,7 @@ impl Group {
         let input = Input {
             key,
             stream: self.runtime_ipc_stream(&context.regs),
+            target: self.runtime_ipc_target(&context.regs),
             session: self.runtime_session_id(),
             root,
             pc: context.pc,
@@ -294,6 +356,7 @@ impl Group {
         if let Some(previous) = self.runtime.contexts[index].ipc_input.take() {
             if (Input {
                 stream: input.stream,
+                target: input.target,
                 ..previous
             }) != input
             {
@@ -301,7 +364,9 @@ impl Group {
             }
             // A sibling may close or reuse a name while a checked copy
             // yields. Never direct the pending call to a replacement OFD.
-            if previous.stream != input.stream {
+            if previous.stream != input.stream || previous.target != input.target {
+                self.runtime.contexts[index].wait = None;
+                self.runtime.contexts[index].poll = None;
                 context.regs[0] = (-9i64) as u64;
                 return RunState::Runnable;
             }
@@ -310,7 +375,21 @@ impl Group {
             self.runtime.contexts[index].wait = None;
         }
         let copy = CopyProgress::default();
-        match self.runtime_local_ipc(&context.regs, &copy) {
+        let result = self.runtime_local_ipc(&context.regs, &copy);
+        // A signal can precede the first enrollment, so cancellation of an
+        // already parked wait alone is insufficient. Preserve committed
+        // output and backend debt; only an unconsumed wait returns EINTR.
+        if matches!(input.nr, 22 | 73)
+            && self.runtime.contexts[index].signals.ready()
+            && (matches!(result, Ok(None))
+                || matches!(result, Err(RuntimeError::Rejected(-11))) && copy.can_resume())
+        {
+            self.runtime.contexts[index].poll = None;
+            self.runtime.contexts[index].wait = None;
+            context.regs[0] = (-4i64) as u64;
+            return RunState::Runnable;
+        }
+        match result {
             Err(RuntimeError::Rejected(-11)) if copy.can_resume() => {
                 self.runtime.contexts[index].ipc_input = Some(input);
                 return RunState::Runnable;
@@ -388,13 +467,13 @@ impl Group {
             .with_space(key, |view| {
                 admitted = true;
                 let memory = StoppedSpace { space, view, copy };
-                if regs[8] != 73 {
+                if !matches!(regs[8], 22 | 73) {
                     return Ok(descriptors.local_ipc(pipes, &memory, regs).map(Some));
                 }
                 let now = now_ns();
                 let pending = match poll {
                     Some(snapshot) => snapshot,
-                    None => match Poll::capture(descriptors, &memory, regs, now) {
+                    None => match Pending::capture(descriptors, &memory, regs, now) {
                         Ok(snapshot) => poll.insert(snapshot),
                         Err(error) => return Ok(Err(error)),
                     },

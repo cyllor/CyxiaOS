@@ -325,7 +325,7 @@ impl StaticSandbox {
             #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
             199=>self.role<=1 && self.may_derive,
             #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
-            73|211|212=>self.role<=2,
+            20|21|22|73|211|212=>self.role<=2,
             220|260=>self.may_derive,
             214|215|216|222|226=>self.memory_owner,
             _=>false,
@@ -486,7 +486,7 @@ struct ContextRuntime {
     #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
     ipc_input: Option<ipc::Input>,
     #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
-    poll: Option<cyxia_posix::native_process::ipc::Poll>,
+    poll: Option<ipc::Pending>,
     wake_result: Option<i64>,
     retained: bool,
     exit_pending: bool,
@@ -2084,7 +2084,7 @@ impl Group {
             132|134|135|136|139=>self.runtime_signal_state(context),
             129|130|131=>self.runtime_send_signal(&regs),
             #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
-            73|199|211|212=>return Some(self.runtime_ipc_call(context,captured_root)),
+            20|21|22|73|199|211|212=>return Some(self.runtime_ipc_call(context,captured_root)),
             #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
             63|64 if self.runtime_socket_io(regs[0])=>return Some(self.runtime_ipc_call(context,captured_root)),
             59=>self.runtime_pipe2(regs[0],regs[1]),

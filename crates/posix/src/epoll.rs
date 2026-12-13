@@ -665,6 +665,20 @@ impl Process<'_> {
         readiness: &[u32; OPEN_MAX],
         out: &mut [Event],
     ) -> Result<usize, Errno> {
+        self.epoll_collect_with(epfd, readiness, out, |_| Ok(()))
+    }
+
+    /// Publish the selected prefix before retiring its delivery state. The
+    /// callback may only copy to the stopped caller: it must not reenter the
+    /// descriptor table or mutate watched resources. Failed publication keeps
+    /// ET, ONESHOT and fairness state intact for the next explicit attempt.
+    pub fn epoll_collect_with(
+        &mut self,
+        epfd: i32,
+        readiness: &[u32; OPEN_MAX],
+        out: &mut [Event],
+        publish: impl FnOnce(&[Event]) -> Result<(), Errno>,
+    ) -> Result<usize, Errno> {
         if out.is_empty() {
             return Err(Errno::Inval);
         }
@@ -678,15 +692,13 @@ impl Process<'_> {
         let was_readable = instance.readable();
         let start = instance.cursor;
         let mut count = 0;
+        let mut selected = [0usize; OPEN_MAX];
         for offset in 0..OPEN_MAX {
             let slot = (start + offset) % OPEN_MAX;
-            let Some(watch) = &mut instance.watches[slot] else {
+            let Some(watch) = &instance.watches[slot] else {
                 continue;
             };
             let events = watch.observed;
-            if events == 0 {
-                watch.pending = false;
-            }
             if !watch.deliverable() {
                 continue;
             }
@@ -694,29 +706,32 @@ impl Process<'_> {
                 events,
                 data: watch.data,
             };
-            watch.pending = false;
-            if watch.events & ONESHOT != 0 {
-                watch.armed = false;
-            }
-            instance.refresh_ready(slot);
-            instance.cursor = (slot + 1) % OPEN_MAX;
+            selected[count] = slot;
             count += 1;
             if count == out.len() {
                 break;
             }
         }
+        let result = publish(&out[..count]);
+        if result.is_ok() {
+            for slot in selected[..count].iter().copied() {
+                let watch = instance.watches[slot].as_mut().unwrap();
+                watch.pending = false;
+                if watch.events & ONESHOT != 0 {
+                    watch.armed = false;
+                }
+                instance.refresh_ready(slot);
+                instance.cursor = (slot + 1) % OPEN_MAX;
+            }
+        }
         table.note_epoll_readability(index, was_readable);
         table.propagate_nested(wakes);
-        Ok(count)
+        result.map(|()| count)
     }
 
     /// Refresh readiness without consuming an event, advancing the fairness
     /// cursor, or disarming ONESHOT. Used by poll(2) on an epoll descriptor.
-    pub fn epoll_readable(
-        &mut self,
-        epfd: i32,
-        readiness: &[u32; OPEN_MAX],
-    ) -> Result<bool, Errno> {
+    pub fn epoll_readable(&self, epfd: i32, readiness: &[u32; OPEN_MAX]) -> Result<bool, Errno> {
         let index = self.epoll_index(epfd)?;
         let mut table = self.objects.inner.borrow_mut();
         let mut readiness = *readiness;
