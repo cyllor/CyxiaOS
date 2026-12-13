@@ -5,6 +5,7 @@
 //! may be copied for replies, but only the current exact handle can commit.
 //! This trial admits a static task at boot, not online replacements or ABI input.
 mod contract;
+pub mod strict;
 pub use contract::{Contract, Model, Node, Screen};
 
 use super::{Execution, Owner, TaskPlacement};
