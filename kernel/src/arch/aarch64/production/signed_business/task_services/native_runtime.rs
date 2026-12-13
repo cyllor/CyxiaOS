@@ -1571,9 +1571,7 @@ impl Group {
             if self.runtime_arena()&&self.runtime_checked_context(index).and_then(|r|r.key()).is_none_or(|key|!self.runtime_context_live(key)){continue;}
             if count==maximum {break;}
             let Some(Wait::Futex {key:old,bitset:mask,..})=self.runtime.contexts[index].wait else {continue;};
-            if old==key && mask & bitset!=0 {
-                self.runtime.contexts[index].wait=None;
-                self.runtime.contexts[index].wake_result=Some(0);
+            if old==key && mask & bitset!=0 && self.runtime_publish_wait(index,0) {
                 count+=1;
             }
         }
@@ -1716,6 +1714,14 @@ impl Group {
     }
 
     fn runtime_cancel_wait(&mut self,index:usize,result:i64)->bool {
+        // A resolved wait owns its reply until its original context consumes
+        // it. Repeated cancellation must not replace wake/timeout/error facts.
+        // CopyInput is a retained, not-yet-effective pipe preparation and may
+        // be cancelled even before it has enrolled a backend readiness wait.
+        if self.runtime.contexts[index].wake_result.is_some()
+            || self.runtime.contexts[index].wait.is_none()
+                && self.runtime.contexts[index].pipe_operation.is_none()
+        {return false;}
         #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
         if matches!(self.runtime.contexts[index].wait, Some(Wait::Poll)) {
             self.runtime.contexts[index].poll = None;
@@ -1728,9 +1734,14 @@ impl Group {
             operation.phase=PipePhase::Release(result);
             continuation_count(4);
         }
-        self.runtime.contexts[index].wait=None;
-        self.runtime.contexts[index].wake_result=Some(result);
-        true
+        if self.runtime.contexts[index].wait.is_some(){
+            self.runtime_publish_wait(index,result)
+        }else{
+            // Only the checked pre-effect pipe continuation reaches this arm.
+            // Its release phase still owns the lease and the original result.
+            self.runtime.contexts[index].wake_result=Some(result);
+            true
+        }
     }
 
     fn runtime_pipe2(&mut self, address:u64, flags:u64)->Result<i64,RuntimeError> {
@@ -2178,6 +2189,37 @@ impl Group {
         true
     }
 
+    /// Shared probe for the fixed and arena runtime profiles. Temporary VM
+    /// custody preserves the same enrollment and absolute deadline; remapping
+    /// is judged by the original physical frame generation, not the address.
+    fn runtime_futex_wait_result(&mut self,space:Space,address:u64,key:FutexKey,deadline:Option<u64>)->Option<i64> {
+        match self.runtime_futex_key(space,address,key.root!=0) {
+            Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>None,
+            Ok(current) if current==key=>deadline.filter(|deadline|now_ns()>=*deadline).map(|_|-110),
+            _=>Some(-14),
+        }
+    }
+
+    fn runtime_pipe_wait_result(&self,index:usize)->Option<i64> {
+        match self.runtime.contexts[index].pipe_operation.as_ref().map(|p|p.lease.ready(&self.runtime.pipes)) {
+            Some(Ok(true))=>Some(i64::MIN),Some(Ok(false))=>None,
+            Some(Err(error))=>Some(-(error as i32 as i64)),None=>Some(-9),
+        }
+    }
+
+    /// Resolve the one enrollment stored by this context. Callers hold the
+    /// Group metadata owner and validate the source key before this commit.
+    /// D01 wake may be Busy: retain the committed reply until resume consumes
+    /// it. This publishes neither I/O completion nor an epoll subscription's
+    /// retirement; those remain with their existing object owners.
+    fn runtime_publish_wait(&mut self,index:usize,result:i64)->bool {
+        let row=&mut self.runtime.contexts[index];
+        if row.wait.is_none() || row.wake_result.is_some(){return false;}
+        row.wait=None;
+        row.wake_result=Some(result);
+        true
+    }
+
     /// Poll protected wait records without running an untrusted context.
     /// A futex address remap is detected with the actual frame generation.
     pub(super) fn runtime_wake(&mut self) {
@@ -2188,21 +2230,8 @@ impl Group {
             let Some(wait)=self.runtime.contexts[index].wait else{continue;};
             let space=self.runtime_space_for(index);
             let result=match wait {
-                Wait::Futex{address,key,deadline,..}=>{
-                    match self.runtime_futex_key(space,address,key.root!=0) {
-                        Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>None,
-                        Ok(current) if current==key=>{
-                            if deadline.is_some_and(|deadline|now_ns()>=deadline){Some(-110)}else{None}
-                        },
-                        _=>Some(-14),
-                    }
-                },
-                Wait::Pipe=>{
-                    match self.runtime.contexts[index].pipe_operation.as_ref().map(|p|p.lease.ready(&self.runtime.pipes)){
-                        Some(Ok(true))=>Some(i64::MIN),Some(Ok(false))=>None,
-                        Some(Err(error))=>Some(-(error as i32 as i64)),None=>Some(-9),
-                    }
-                },
+                Wait::Futex{address,key,deadline,..}=>self.runtime_futex_wait_result(space,address,key,deadline),
+                Wait::Pipe=>self.runtime_pipe_wait_result(index),
                 #[cfg(feature="v0303-group-arena-trial")]
                 Wait::ArenaChild{..}=>None,
                 #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
@@ -2229,12 +2258,12 @@ impl Group {
                 }),
             };
             if let Some(result)=result {
-                if matches!(wait,Wait::Child{..}){wait_diagnostic::wake_result(result);}
-                if matches!(wait,Wait::Pipe) && result!=i64::MIN{
-                    self.runtime_cancel_wait(index,result);
+                let resolved=if matches!(wait,Wait::Pipe) && result!=i64::MIN{
+                    self.runtime_cancel_wait(index,result)
                 }else{
-                    self.runtime.contexts[index].wait=None;self.runtime.contexts[index].wake_result=Some(result);
-                }
+                    self.runtime_publish_wait(index,result)
+                };
+                if resolved && matches!(wait,Wait::Child{..}){wait_diagnostic::wake_result(result);}
             }
         }
         for index in 0..2 {

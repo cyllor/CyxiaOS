@@ -298,23 +298,19 @@ impl OpenDescriptions {
     /// or any cumulative alias overflow leaves every old reference unchanged.
     /// Work and scratch space are bounded by OPEN_MAX and CAPACITY respectively.
     pub(crate) fn retain_many(&self, handles: &[Option<Handle>]) -> Result<(), Errno> {
-        if handles.len() > super::OPEN_MAX {
-            return Err(Errno::Inval);
-        }
         let mut table = self.inner.borrow_mut();
-        let mut additions = [0u16; CAPACITY];
-        for handle in handles.iter().flatten() {
-            let entry = table.entry(*handle)?;
-            let count = additions[handle.slot]
-                .checked_add(1)
-                .ok_or(Errno::Overflow)?;
-            entry.references.checked_add(count).ok_or(Errno::Overflow)?;
-            additions[handle.slot] = count;
-        }
+        let additions = table.retention_additions(handles)?;
         for (entry, count) in table.entries.iter_mut().zip(additions) {
             entry.references += count;
         }
         Ok(())
+    }
+
+    /// Read-only counterpart of `retain_many`. A caller may use it before
+    /// admitting a process, but commit must call `retain_many` again: validation
+    /// neither reserves references nor grants permission to publish a table.
+    pub(crate) fn validate_retain_many(&self, handles: &[Option<Handle>]) -> Result<(), Errno> {
+        self.inner.borrow().retention_additions(handles).map(|_| ())
     }
     /// Weak watches do not count as references, and are removed only on actual
     /// OFD final release (or explicit DEL / destruction of their epoll instance).
@@ -436,6 +432,25 @@ impl OpenDescriptions {
     }
 }
 impl Table {
+    /// Count exact multiplicities once for fork, exec, mapped spawn and native
+    /// inheritance. There is no second reference ledger: this bounded scratch
+    /// is discarded after validation or applied under the same table borrow.
+    fn retention_additions(&self, handles: &[Option<Handle>]) -> Result<[u16; CAPACITY], Errno> {
+        if handles.len() > super::OPEN_MAX {
+            return Err(Errno::Inval);
+        }
+        let mut additions = [0u16; CAPACITY];
+        for handle in handles.iter().flatten() {
+            let entry = self.entry(*handle)?;
+            let count = additions[handle.slot]
+                .checked_add(1)
+                .ok_or(Errno::Overflow)?;
+            entry.references.checked_add(count).ok_or(Errno::Overflow)?;
+            additions[handle.slot] = count;
+        }
+        Ok(additions)
+    }
+
     pub(crate) fn publish_poll_change(&mut self) {
         self.poll_readiness_epoch = self.poll_readiness_epoch.saturating_add(1);
     }

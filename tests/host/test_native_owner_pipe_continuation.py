@@ -24,7 +24,7 @@ def source():
     records = "\n".join(block(source, item, True) for item in
                         ("enum PipePhase {", "struct PipeOperation {"))
     methods = "\n".join(block(source, item) for item in
-                        ("fn runtime_pipe_io(", "fn runtime_cancel_wait("))
+                        ("fn runtime_pipe_io(", "fn runtime_cancel_wait(", "fn runtime_publish_wait("))
     return HARNESS.replace("// ACTUAL_RECORDS", records).replace("// ACTUAL_METHODS", methods)
 
 
@@ -128,6 +128,47 @@ fn interrupted_poll_discards_both_saved_input_and_deadline(){
     let c=&g.runtime.contexts[0];
     assert!(c.wait.is_none() && c.ipc_input.is_none() && c.poll.is_none());
     assert_eq!(c.wake_result, Some(-4));
+}
+
+#[test]
+fn cancellation_without_an_enrolled_wait_does_not_invent_a_reply(){
+    let(mut g,_)=setup();
+    assert!(!g.runtime_cancel_wait(0,-4));
+    assert_eq!(g.runtime.contexts[0].wake_result,None);
+}
+
+#[cfg(feature="v0303-native-ipc-trial")]
+#[test]
+fn cancelled_poll_preserves_the_first_terminal_until_delivery(){
+    let(mut g,_)=setup();
+    g.runtime.contexts[0].wait=Some(Wait::Poll);
+    g.runtime.contexts[0].ipc_input=Some(73);
+    g.runtime.contexts[0].poll=Some(11);
+    assert!(g.runtime_cancel_wait(0,-4));
+    for later in [-110,-9,0]{
+        assert!(!g.runtime_cancel_wait(0,later));
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(-4));
+    }
+    assert!(g.runtime.contexts[0].ipc_input.is_none());
+    assert!(g.runtime.contexts[0].poll.is_none());
+}
+
+#[test]
+fn a_published_pipe_wake_is_not_replaced_by_late_cancellation(){
+    let(mut g,b)=setup();let r=regs(1);
+    assert_eq!(g.runtime_pipe_io(&r,false),Ok(None));
+    // The owner resolved readiness while the original lease was still held.
+    // Context delivery and the backend read happen in a later D01 dispatch.
+    g.runtime.contexts[0].wait=None;
+    g.runtime.contexts[0].wake_result=Some(i64::MIN);
+    b.borrow_mut().bytes=b"x".to_vec();
+    assert!(!g.runtime_cancel_wait(0,-4));
+    assert_eq!(g.runtime.contexts[0].wake_result,Some(i64::MIN));
+    assert_eq!((b.borrow().refs,b.borrow().reads,b.borrow().releases),(1,0,0));
+    g.runtime.contexts[0].wake_result=None;
+    assert_eq!(g.runtime_pipe_io(&r,false),Ok(Some(1)));
+    assert_eq!(g.memory[32],b'x');
+    assert_eq!((b.borrow().refs,b.borrow().reads,b.borrow().releases),(0,1,1));
 }
 
 #[cfg(feature="v0303-native-ipc-trial")]
@@ -622,10 +663,10 @@ fn parent_thread_exit_and_unrequested_peer_return_do_not_terminate_live_peer(){
 
 class NativePipeContinuationTests(unittest.TestCase):
     def test_actual_pipe_continuations(self):
-        self.run_continuations([], 7)
+        self.run_continuations([], 9)
 
     def test_ipc_first_copy_continuations(self):
-        self.run_continuations(["--cfg", 'feature="v0303-native-ipc-trial"'], 11)
+        self.run_continuations(["--cfg", 'feature="v0303-native-ipc-trial"'], 14)
 
     def run_continuations(self, features, count):
         with tempfile.TemporaryDirectory(prefix="cyx-native-pipe-") as directory:
@@ -669,7 +710,7 @@ class NativePipeContinuationTests(unittest.TestCase):
                             ("enum PipePhase {", "struct PipeOperation {"))
         records += "\n" + block(text, "mod wait_diagnostic {")
         methods = "\n".join(block(text, item) for item in
-                            ("fn runtime_pipe_io(", "fn runtime_cancel_wait(",
+                            ("fn runtime_pipe_io(", "fn runtime_cancel_wait(", "fn runtime_publish_wait(",
                              "pub(super) fn runtime_resume_wait(", "pub(super) fn runtime_deliver_signal(",
                              "fn runtime_finish_exit(", "fn runtime_thread_exit(",
                              "pub(super) fn runtime_queue_child_exit(", "pub(super) fn runtime_syscall(",

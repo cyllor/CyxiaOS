@@ -1113,14 +1113,8 @@ impl Group {
             if let Some(wait)=self.runtime.contexts[index].wait{
                 let space=self.runtime_current_space();
                 let result=match wait{
-                    Wait::Futex{address,key,deadline,..}=>match self.runtime_futex_key(space,address,key.root!=0){
-                        Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>None,
-                        Ok(current) if current==key=>deadline.filter(|deadline|now_ns()>=*deadline).map(|_|-110),
-                        _=>Some(-14),
-                    },
-                    Wait::Pipe=>match self.runtime.contexts[index].pipe_operation.as_ref().map(|p|p.lease.ready(&self.runtime.pipes)){
-                        Some(Ok(true))=>Some(i64::MIN),Some(Ok(false))=>None,Some(Err(error))=>Some(-(error as i32 as i64)),None=>Some(-9),
-                    },
+                    Wait::Futex{address,key,deadline,..}=>self.runtime_futex_wait_result(space,address,key,deadline),
+                    Wait::Pipe=>self.runtime_pipe_wait_result(index),
                     Wait::ArenaChild{status,parent,target}=>match self.runtime_wait_status(parent,target,status){
                         Ok(value)=>value,Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>None,
                         Err(RuntimeError::Rejected(error))=>Some(error),
@@ -1130,9 +1124,9 @@ impl Group {
                     Wait::Poll=>None,
                 };
                 if let Some(result)=result{
-                    if matches!(wait,Wait::ArenaChild{..}){wait_diagnostic::wake_result(result);}
-                    if matches!(wait,Wait::Pipe)&&result!=i64::MIN{self.runtime_cancel_wait(index,result);}
-                    else{self.runtime.contexts[index].wait=None;self.runtime.contexts[index].wake_result=Some(result);}
+                    let resolved=if matches!(wait,Wait::Pipe)&&result!=i64::MIN{self.runtime_cancel_wait(index,result)}
+                        else{self.runtime_publish_wait(index,result)};
+                    if resolved&&matches!(wait,Wait::ArenaChild{..}){wait_diagnostic::wake_result(result);}
                 }
             }
             let row=&self.runtime.contexts[index];

@@ -5,7 +5,6 @@
 //! accounted console path. A full trace never grants or changes task rights.
 use super::native_turn::NATIVE_TURN_NS;
 use super::*;
-use core::cell::UnsafeCell;
 use core::sync::atomic::AtomicUsize;
 use cyxia_contracts::realtime::PeriodicContract;
 use cyxia_kernel_core::console::OutputQueue;
@@ -26,70 +25,16 @@ const SIGNATURE: &[u8; 64] = include_bytes!(concat!(
 const CPUS: usize = BUSINESS_CORES + 1;
 const RECORDS: usize = 128;
 
-#[derive(Clone, Copy)]
-struct Event {
-    kind: u64,
-    a: u64,
-    b: u64,
-    c: u64,
-}
-impl Event {
-    const EMPTY: Self = Self {
-        kind: 0,
-        a: 0,
-        b: 0,
-        c: 0,
-    };
-}
-
-struct Trace {
-    events: UnsafeCell<[Event; RECORDS]>,
-    written: AtomicUsize,
-    read: AtomicUsize,
-    lost: AtomicU64,
-    reported_loss: AtomicU64,
-}
-// Each registered CPU is the sole producer of its own queue; the boot CPU
-// produces only into queue zero. Only CPU0 consumes. Release/Acquire keeps a
-// record immutable until its consumer releases that exact slot for reuse.
-unsafe impl Sync for Trace {}
-impl Trace {
-    const fn new() -> Self {
-        Self {
-            events: UnsafeCell::new([Event::EMPTY; RECORDS]),
-            written: AtomicUsize::new(0),
-            read: AtomicUsize::new(0),
-            lost: AtomicU64::new(0),
-            reported_loss: AtomicU64::new(0),
-        }
-    }
-    fn push(&self, event: Event) {
-        let written = self.written.load(Ordering::Relaxed);
-        let read = self.read.load(Ordering::Acquire);
-        let Some(next) = written.checked_add(1) else {
-            self.lost.fetch_add(1, Ordering::Relaxed);
-            return;
-        };
-        if written.saturating_sub(read) >= RECORDS {
-            self.lost.fetch_add(1, Ordering::Relaxed);
-            return;
-        }
-        // SAFETY: this CPU exclusively owns this non-published slot, and the
-        // consumer has released it before we reuse the ring position.
-        unsafe {
-            (*self.events.get())[written % RECORDS] = event;
-        }
-        self.written.store(next, Ordering::Release);
-    }
-}
+mod observation;
+use observation::{Event, Trace};
 
 #[unsafe(link_section = ".bss.sec_n")]
-static TRACES: [Trace; CPUS] = [const { Trace::new() }; CPUS];
+static TRACES: [Trace<RECORDS>; CPUS] = [const { Trace::new() }; CPUS];
 static NEXT_QUEUE: AtomicUsize = AtomicUsize::new(0);
 static LAST_RELEASE: [AtomicU64; CPUS] = [const { AtomicU64::new(u64::MAX) }; CPUS];
 static STOPPED: [AtomicBool; CPUS] = [const { AtomicBool::new(false) }; CPUS];
 static NEXT_EVENT: [AtomicU64; CPUS] = [const { AtomicU64::new(u64::MAX) }; CPUS];
-pub(super) const TRACE_BYTES: usize = core::mem::size_of::<[Trace; CPUS]>()
+pub(super) const TRACE_BYTES: usize = core::mem::size_of::<[Trace<RECORDS>; CPUS]>()
     + core::mem::size_of::<AtomicUsize>()
     + core::mem::size_of::<[AtomicU64; CPUS]>()
     + core::mem::size_of::<[AtomicU64; CPUS]>()
@@ -108,12 +53,16 @@ fn emit(label: &'static str, slot: usize, b: u64, c: u64) {
         _ => return,
     };
     if let Some(queue) = cpu::registered_slot().and_then(|cpu| TRACES.get(cpu)) {
-        queue.push(Event {
-            kind,
-            a: slot as u64,
-            b,
-            c,
-        });
+        // SAFETY: registered CPU contexts serialize these observations under
+        // the scheduler gate; IRQ handling never publishes into this queue.
+        unsafe {
+            queue.push(Event {
+                kind,
+                a: slot as u64,
+                b,
+                c,
+            });
+        }
     }
 }
 
@@ -361,14 +310,13 @@ fn settled(
 }
 
 pub(super) fn trace_pending() -> bool {
-    TRACES.iter().any(|queue| {
-        queue.read.load(Ordering::Relaxed) != queue.written.load(Ordering::Acquire)
-            || queue.lost.load(Ordering::Relaxed) != queue.reported_loss.load(Ordering::Relaxed)
-    })
+    TRACES.iter().any(Trace::pending)
 }
 
 /// One fixed-size record per call. Failed enqueue leaves the record intact;
 /// the main resident loop accounts construction and output to Coordination.
+/// Only the existing trusted boot console consumes these raw records. There
+/// is no application/AI read, subscription, clear or audit-ACK interface.
 pub(super) fn queue_trace(pending: &mut OutputQueue<128>) -> Result<(), Error> {
     if cpu::slot() != 0 {
         return Err(Error::Denied);
@@ -379,47 +327,33 @@ pub(super) fn queue_trace(pending: &mut OutputQueue<128>) -> Result<(), Error> {
     let first = NEXT_QUEUE.load(Ordering::Relaxed) % CPUS;
     for step in 0..CPUS {
         let slot = (first + step) % CPUS;
-        let queue = &TRACES[slot];
-        let read = queue.read.load(Ordering::Relaxed);
-        let written = queue.written.load(Ordering::Acquire);
-        let lost = queue.lost.load(Ordering::Relaxed);
-        let loss = lost != queue.reported_loss.load(Ordering::Relaxed);
-        if read == written && !loss {
-            continue;
-        }
-        let event = if loss {
-            Event {
-                kind: 8,
-                a: slot as u64,
-                b: lost,
-                c: 0,
-            }
-        } else {
-            // SAFETY: this published slot cannot be reused until read advances.
-            unsafe { (*queue.events.get())[read % RECORDS] }
+        // SAFETY: the boot resident loop is the sole non-reentrant consumer.
+        // enqueue_resident_frame admits a complete frame or leaves the queue
+        // unchanged. A rejected frame therefore cannot retire an observation.
+        let delivered = unsafe {
+            TRACES[slot].try_deliver(slot, |event| {
+                let label = match event.kind {
+                    1 => "RT_ADMIT",
+                    2 => "RT_LIMIT",
+                    3 => "RT_ANCHOR",
+                    4 => "RT_RELEASE",
+                    5 => "RT_SETTLE",
+                    6 => "RT_COMPLETE",
+                    7 => "RT_STOP",
+                    8 => "RT_TRACE_LOST",
+                    9 => "RT_TAIL",
+                    _ => return Err(Error::Invalid),
+                };
+                let mut text = [0; 112];
+                let payload =
+                    super::super::report_payload(&mut text, label, event.a, event.b, event.c);
+                crate::machine::enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)
+            })?
         };
-        let label = match event.kind {
-            1 => "RT_ADMIT",
-            2 => "RT_LIMIT",
-            3 => "RT_ANCHOR",
-            4 => "RT_RELEASE",
-            5 => "RT_SETTLE",
-            6 => "RT_COMPLETE",
-            7 => "RT_STOP",
-            8 => "RT_TRACE_LOST",
-            9 => "RT_TAIL",
-            _ => return Err(Error::Invalid),
-        };
-        let mut text = [0; 112];
-        let payload = super::super::report_payload(&mut text, label, event.a, event.b, event.c);
-        crate::machine::enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)?;
-        if loss {
-            queue.reported_loss.store(lost, Ordering::Relaxed);
-        } else {
-            queue.read.store(read + 1, Ordering::Release);
+        if delivered {
+            NEXT_QUEUE.store((slot + 1) % CPUS, Ordering::Relaxed);
+            return Ok(());
         }
-        NEXT_QUEUE.store((slot + 1) % CPUS, Ordering::Relaxed);
-        return Ok(());
     }
     Ok(())
 }

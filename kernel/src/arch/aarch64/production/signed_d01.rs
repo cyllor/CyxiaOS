@@ -85,20 +85,19 @@ pub(super) fn check_scope(epoch: u64) -> Result<(), Error> {
 
 pub(super) fn observe(epoch: u64, _now_ns: u64) -> Result<D01Observation, Error> {
     inspect(epoch, true, |scheduler, object| {
-        let (threads, runnable) = scheduler.group_threads(object).map_err(scheduler_error)?;
-        if threads == 0 {
+        let group = scheduler
+            .group_observation(object, now_ns())
+            .map_err(scheduler_error)?;
+        if group.threads == 0 {
             return Err(Error::Stale);
         }
-        let sampled_ns = now_ns();
         Ok(D01Observation {
             domain: DomainObservation {
                 target: target(epoch),
-                fields: [Some(runnable as u64), None, None, None],
+                fields: [Some(group.runnable as u64), None, None, None],
             },
-            current_weight: scheduler
-                .weight(object, sampled_ns)
-                .map_err(scheduler_error)?,
-            sampled_ns,
+            current_weight: group.current_weight,
+            sampled_ns: group.sampled_ns,
             // These two admissions are installed once for this BootEpoch.
             // Any loss of the fixed scheduler layout closes access above.
             ledger_generation: epoch,

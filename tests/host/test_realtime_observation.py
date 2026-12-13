@@ -1,0 +1,160 @@
+"""Exercise the production RT observation producer and console consumer.
+
+The scheduler and UART hardware are outside this harness. Queue code, event
+selection and output commit are taken unchanged from the active adapter.
+"""
+
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from tests.host.test_chromium_native_vm import ROOT, block
+
+
+ADAPTER = ROOT / "kernel/src/arch/aarch64/production/signed_business/realtime.rs"
+
+
+def source_program():
+    source = ADAPTER.read_text()
+    queue = source[source.index("const CPUS:"):source.index("pub(super) fn update_alarm(")]
+    queue = queue.replace(
+        "mod observation;",
+        '#[path = "' + str(ADAPTER.with_suffix("") / "observation.rs") + '"] mod observation;',
+    )
+    consumer = "\n".join(block(source, signature) for signature in (
+        "pub(super) fn trace_pending(", "pub(super) fn queue_trace(",
+    ))
+    return HARNESS.replace("// ACTUAL_QUEUE", queue + consumer)
+
+
+HARNESS = r'''
+#![allow(dead_code, unused_imports)]
+use std::cell::UnsafeCell;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+const BUSINESS_CORES:usize=1;
+#[derive(Debug,PartialEq)] enum Error {Denied,Invalid}
+mod cpu {
+    use super::*;
+    static SLOT:AtomicUsize=AtomicUsize::new(0);
+    pub fn slot()->usize {SLOT.load(Ordering::Relaxed)}
+    pub fn registered_slot()->Option<usize> {Some(slot())}
+    pub fn select(slot:usize) {SLOT.store(slot,Ordering::Relaxed)}
+}
+struct OutputQueue<const N:usize> {row:Option<String>, reject:bool}
+impl<const N:usize> OutputQueue<N> {
+    fn new()->Self {Self{row:None,reject:false}}
+    fn pending(&self)->usize {usize::from(self.row.is_some())}
+}
+mod machine {
+    use super::*;
+    pub fn enqueue_resident_frame<const N:usize>(q:&mut OutputQueue<N>,p:&[u8])->Result<(),()> {
+        if q.reject || q.pending()!=0 {return Err(())}
+        q.row=Some(std::str::from_utf8(p).unwrap().to_owned());
+        Ok(())
+    }
+}
+fn report_payload<'a>(out:&'a mut [u8],label:&str,a:u64,b:u64,c:u64)->&'a [u8] {
+    let text=format!("{label} a={a} b={b} c={c}");
+    out[..text.len()].copy_from_slice(text.as_bytes());
+    &out[..text.len()]
+}
+mod production {
+    use super::*;
+    mod adapter {
+        use super::*;
+        // ACTUAL_QUEUE
+        pub(super) fn publish(cpu:usize,value:u64) {
+            cpu::select(cpu);
+            emit("RT_SETTLE",cpu,value,value);
+        }
+        pub(super) fn consume(out:&mut OutputQueue<128>)->Result<Option<String>,Error> {
+            cpu::select(0);
+            queue_trace(out)?;
+            Ok(out.row.take())
+        }
+        pub(super) fn is_pending()->bool {trace_pending()}
+    }
+    #[test]
+    fn persistent_overflow_cannot_starve_already_recorded_events() {
+        let mut out=OutputQueue::<128>::new();
+        for value in 0..128 {adapter::publish(1,value);}
+        let mut records=Vec::new();
+        for value in 128..144 {
+            adapter::publish(1,value); // keep adding loss while full
+            if let Some(row)=adapter::consume(&mut out).unwrap() {
+                if row.starts_with("RT_SETTLE") {records.push(row);}
+            }
+        }
+        assert!(!records.is_empty(),"loss reporting starved all retained events");
+        assert_eq!(records[0],"RT_SETTLE a=1 b=0 c=0");
+    }
+    #[test]
+    fn output_rejection_preserves_the_exact_front_record() {
+        let mut out=OutputQueue::<128>::new();
+        adapter::publish(0,10);
+        out.reject=true;
+        assert_eq!(adapter::consume(&mut out),Err(Error::Denied));
+        assert!(adapter::is_pending());
+        out.reject=false;
+        assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),"RT_SETTLE a=0 b=10 c=10");
+        assert!(!adapter::is_pending());
+    }
+    #[test]
+    fn busy_output_does_not_retire_or_replace_an_observation() {
+        let mut out=OutputQueue::<128>::new();
+        adapter::publish(0,23);
+        out.row=Some("existing frame".into());
+        assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),"existing frame");
+        assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),"RT_SETTLE a=0 b=23 c=23");
+        assert!(!adapter::is_pending());
+    }
+    #[test]
+    fn full_cpu_does_not_starve_another_producer() {
+        let mut out=OutputQueue::<128>::new();
+        for value in 0..129 {adapter::publish(0,value);}
+        adapter::publish(1,999);
+        let rows=(0..3).filter_map(|_|adapter::consume(&mut out).unwrap()).collect::<Vec<_>>();
+        assert!(rows.iter().any(|r|r=="RT_SETTLE a=1 b=999 c=999"));
+    }
+}
+'''
+
+
+class RealtimeObservation(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory(prefix="cyxia-rt-observation-")
+        cls.binary = Path(cls.temp.name) / "tests"
+        source = Path(cls.temp.name) / "tests.rs"
+        source.write_text(source_program())
+        subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                        str(source), "-o", str(cls.binary)], check=True, capture_output=True, text=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def test_actual_production_observation_paths(self):
+        # Each case is a separate process because the native buffers are static.
+        for case in (
+            "persistent_overflow_cannot_starve_already_recorded_events",
+            "output_rejection_preserves_the_exact_front_record",
+            "busy_output_does_not_retire_or_replace_an_observation",
+            "full_cpu_does_not_starve_another_producer",
+        ):
+            with self.subTest(case=case):
+                result = subprocess.run([str(self.binary), "production::" + case, "--exact",
+                                         "--nocapture"], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_ring_saturation_sequence_and_concurrent_retirement(self):
+        result = subprocess.run([str(self.binary), "observation::tests::", "--nocapture"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("3 passed", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -28,11 +28,24 @@ impl<'a> Process<'a> {
         if self.owner == 0 || child_owner == 0 || child_owner == self.owner {
             return Err(Errno::Inval);
         }
-        self.objects.retain_many(&self.fds)?;
+        self.copy_descriptor_table(child_owner, self.fds, self.cloexec)
+    }
+
+    /// Copy the protected process metadata around an independently owned FD
+    /// table. Fork and exec share this construction so cwd/root, restrictions,
+    /// limits and descriptor flags cannot drift between their staging paths.
+    /// Acquiring all OFD references is the sole fallible ownership transition.
+    fn copy_descriptor_table(
+        &self,
+        owner: u32,
+        fds: [Option<Handle>; OPEN_MAX],
+        cloexec: [bool; OPEN_MAX],
+    ) -> Result<Self, Errno> {
+        self.objects.retain_many(&fds)?;
         Ok(Self {
-            fds: self.fds,
+            fds,
             objects: self.objects,
-            owner: child_owner,
+            owner,
             cwd: self.cwd,
             cwd_identity: self.cwd_identity,
             root: self.root,
@@ -42,7 +55,7 @@ impl<'a> Process<'a> {
             mask: self.mask,
             #[cfg(feature = "native-ipc-trial")]
             file_names: self.file_names,
-            cloexec: self.cloexec,
+            cloexec,
         })
     }
 
@@ -62,24 +75,9 @@ impl<'a> Process<'a> {
                 *fd = None;
             }
         }
-        self.objects.retain_many(&fds)?;
-        let mut credentials = self.credentials;
-        credentials.after_exec();
-        Ok(Self {
-            fds,
-            objects: self.objects,
-            owner: self.owner,
-            cwd: self.cwd,
-            cwd_identity: self.cwd_identity,
-            root: self.root,
-            credentials,
-            resource_limits: self.resource_limits,
-            seccomp: self.seccomp.clone(),
-            mask: self.mask,
-            #[cfg(feature = "native-ipc-trial")]
-            file_names: self.file_names,
-            cloexec: [false; OPEN_MAX],
-        })
+        let mut candidate = self.copy_descriptor_table(self.owner, fds, [false; OPEN_MAX])?;
+        candidate.credentials.after_exec();
+        Ok(candidate)
     }
 
     fn prepare_spawn(
@@ -137,12 +135,9 @@ impl<'a> Process<'a> {
                 continue;
             }
             let handle = self.description(map.source)?;
-            self.objects
-                .references(handle)?
-                .checked_add(OPEN_MAX as u16)
-                .ok_or(Errno::Overflow)?;
             prepared.fds[target] = Some(handle);
         }
+        self.objects.validate_retain_many(&prepared.fds)?;
         // Select distinct free generations for both kinds in one inventory scan.
         let total = null_count + console_count;
         self.objects.free_into(&mut prepared.nulls[..total])?;
@@ -182,11 +177,9 @@ impl<'a> Process<'a> {
         child.resource_limits = self.resource_limits;
         child.seccomp = self.seccomp.clone();
         child.mask = self.mask;
-        // No callbacks/interleaving from preflight through commit. Each create
-        // uses a distinct free generation; retain cannot overflow after preflight.
-        for handle in prepared.fds.iter().flatten() {
-            self.objects.retain(*handle)?;
-        }
+        // Revalidate and acquire the complete alias set atomically. No
+        // callbacks/interleaving occur before the distinct new OFDs are created.
+        self.objects.retain_many(&prepared.fds)?;
         child.fds = prepared.fds;
         for (map, handle) in mappings
             .iter()
@@ -553,6 +546,85 @@ mod tests {
         );
         assert!(old.close_all(&mut fs).unwrap().iter().all(Option::is_none));
         process.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().references, 0);
+    }
+
+    #[test]
+    fn spawn_reference_preflight_counts_only_the_requested_aliases() {
+        // One or two requested aliases must not reserve OPEN_MAX references.
+        // Both the read-only validation and commit use the actual multiplicity.
+        for aliases in 1..=2 {
+            let objects = crate::OpenDescriptions::new();
+            let mut fs = FileSystem::new();
+            let mut parent = Process::empty(&objects, 10);
+            let fd = parent.eventfd(7, O_CLOEXEC).unwrap();
+            let handle = parent.description(fd).unwrap();
+            objects.inner.borrow_mut().entries[handle.slot].references = u16::MAX - aliases as u16;
+            let maps = [
+                Mapping {
+                    source: fd,
+                    target: 4,
+                },
+                Mapping {
+                    source: fd,
+                    target: 5,
+                },
+            ];
+            let before = objects.snapshot();
+            assert_eq!(
+                parent.validate_spawn_descriptors(&fs, None, &maps[..aliases]),
+                Ok(())
+            );
+            assert_eq!(objects.snapshot(), before);
+            let mut child = parent
+                .spawn_descriptors(&fs, None, &maps[..aliases], 20)
+                .unwrap();
+            assert_eq!(objects.references(handle), Ok(u16::MAX));
+            assert_eq!(child.close_on_exec(4), Ok(false));
+            assert_eq!(parent.close_on_exec(fd), Ok(true));
+            child.close_all(&mut fs).unwrap();
+            assert_eq!(objects.snapshot(), before);
+            objects.inner.borrow_mut().entries[handle.slot].references = 1;
+            parent.close_all(&mut fs).unwrap();
+            assert_eq!(objects.snapshot().references, 0);
+        }
+    }
+
+    #[test]
+    fn spawn_alias_overflow_keeps_all_earlier_references_unchanged() {
+        let objects = crate::OpenDescriptions::new();
+        let mut fs = FileSystem::new();
+        let mut parent = Process::empty(&objects, 10);
+        let first = parent.eventfd(1, 0).unwrap();
+        let last = parent.eventfd(2, 0).unwrap();
+        let handle = parent.description(last).unwrap();
+        objects.inner.borrow_mut().entries[handle.slot].references = u16::MAX - 1;
+        let maps = [
+            Mapping {
+                source: first,
+                target: 3,
+            },
+            Mapping {
+                source: last,
+                target: 4,
+            },
+            Mapping {
+                source: last,
+                target: 5,
+            },
+        ];
+        let before = objects.snapshot();
+        assert_eq!(
+            parent.validate_spawn_descriptors(&fs, None, &maps),
+            Err(Errno::Overflow)
+        );
+        assert!(matches!(
+            parent.spawn_descriptors(&fs, None, &maps, 20),
+            Err(Errno::Overflow)
+        ));
+        assert_eq!(objects.snapshot(), before);
+        objects.inner.borrow_mut().entries[handle.slot].references = 1;
+        parent.close_all(&mut fs).unwrap();
         assert_eq!(objects.snapshot().references, 0);
     }
 
