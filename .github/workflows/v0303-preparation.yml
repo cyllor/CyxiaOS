@@ -61,8 +61,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: v0303-preparation-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: v0303-preparation-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   PYTHONDONTWRITEBYTECODE: '1'

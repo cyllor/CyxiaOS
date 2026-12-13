@@ -32,6 +32,7 @@ on:
       - 'tools/qemu/*.patch'
       - 'tests/host/test_linux_process_native_ci.py'
       - 'tests/host/test_linux_process_fixture.py'
+      - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/linux-process-native.yml'
   pull_request:
     # Also covers the #283 -> #285 stack before its base moves to V0.30.3.
@@ -63,6 +64,7 @@ on:
       - 'tools/qemu/*.patch'
       - 'tests/host/test_linux_process_native_ci.py'
       - 'tests/host/test_linux_process_fixture.py'
+      - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/linux-process-native.yml'
   workflow_dispatch:
 
@@ -70,8 +72,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: linux-process-native-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: linux-process-native-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   RUSTUP_TOOLCHAIN: '1.95.0'
@@ -86,6 +88,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - uses: ./.github/actions/cargo-cache
       - name: Bind source and verify the orchestration rejection paths
         run: |
           set -euo pipefail
