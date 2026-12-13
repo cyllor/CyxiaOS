@@ -9,6 +9,8 @@ from pathlib import Path
 import tempfile
 import subprocess
 import unittest
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from tools import chromium_port as port
 
@@ -112,6 +114,18 @@ class ChromiumPortTests(unittest.TestCase):
         self.assertEqual(report["status"], "SOURCE_SLICE_FETCHED_NOT_BUILT")
         self.assertFalse(report["source_code_executed"])
         self.assertEqual(port.verify_slice(self.contract(), output / "source")["file_count"], 2)
+
+    def test_throttled_gitiles_request_retries_only_the_pending_file(self):
+        raw = [io.BytesIO(base64.b64encode(data)) for data in self.original.values()]
+        client = Mock()
+        client.open.side_effect = [raw[0], HTTPError('url', 429, 'busy', {'Retry-After': '20'}, None), raw[1]]
+        output = self.root / 'throttled'
+        with patch('time.sleep') as wait:
+            report = port.fetch_slice(self.contract(), output, opener=client)
+        wait.assert_called_once_with(20)
+        urls = [entry.args[0].full_url for entry in client.open.call_args_list]
+        self.assertEqual(urls, [*report['download_urls'], report['download_urls'][-1]])
+        self.assertEqual(port.verify_slice(self.contract(), output / 'source')['file_count'], 2)
 
     def test_fetch_hash_failure_does_not_publish(self):
         class Opener:

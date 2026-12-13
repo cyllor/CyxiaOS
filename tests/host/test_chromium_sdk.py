@@ -490,8 +490,18 @@ class CxxTransportTests(unittest.TestCase):
         self.assertEqual(0, cached["archives"]["libcxx"]["transport_attempts"])
         self.assertEqual(3, opener.open.call_count)
 
+    def test_service_unavailable_allows_one_longer_retry_and_honors_retry_after(self):
+        opener = mock.Mock()
+        errors = [self.http_error(503) for _ in range(3)]
+        errors[0].headers["Retry-After"] = "6"
+        opener.open.side_effect = [*errors, "source"]
+        with mock.patch.object(cxx, "build_opener", return_value=opener), mock.patch.object(cxx, "sleep") as wait:
+            self.assertEqual(cxx.open_source(self.row["url"]), ("source", 4))
+        self.assertEqual(wait.call_args_list, [mock.call(6), mock.call(2), mock.call(8)])
+        self.assertTrue(all(error.fp.closed for error in errors))
+
     def test_transient_origin_retry_exhaustion_keeps_cache_empty(self):
-        errors = [self.http_error(code) for code in (503, 504, 503)]
+        errors = [self.http_error(code) for code in (503, 504, 503, 502)]
         opener = mock.Mock()
         opener.open.side_effect = errors
         cache = self.root / "cache"
@@ -499,8 +509,8 @@ class CxxTransportTests(unittest.TestCase):
             with self.assertRaises(HTTPError) as raised:
                 self.fetch_from_opener(cache, opener)
         self.assertIs(errors[-1], raised.exception)
-        self.assertEqual(3, opener.open.call_count)
-        self.assertEqual([mock.call(1), mock.call(2)], sleep.call_args_list)
+        self.assertEqual(4, opener.open.call_count)
+        self.assertEqual([mock.call(1), mock.call(2), mock.call(8)], sleep.call_args_list)
         self.assertTrue(all(error.fp.closed for error in errors))
         self.assertEqual([], list(cache.iterdir()))
 
