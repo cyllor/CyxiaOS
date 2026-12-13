@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from email.utils import parsedate_to_datetime
-import fcntl
 import hashlib
 import os
 from pathlib import Path
@@ -62,6 +61,9 @@ def retry_delay(header: str | None, attempt: int, wall_time: float) -> float:
 
 @contextmanager
 def _work_lock(path: Path):
+    # The Retry-After parser is also used by callers that need no file lock.
+    import fcntl
+
     _regular(path)
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(path, flags, 0o600)
