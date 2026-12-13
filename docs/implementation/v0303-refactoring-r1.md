@@ -2,9 +2,9 @@
 
 日期：2026-12-13（Asia/Shanghai）。本轮代码基线：`ed4bbb006c95f94fa69b3582e4372518fbc3383f`，分支 `work/v0303-refactor-r1-20261213`，集成目标 `work/v0303-unified-integration`。
 
-**最新固定结果见第 12 节：**发布源码 `b7632052…` 的默认 RT 三例和 10 个原生 owner 场景已通过；两条工作流因同一 host 提取夹具遗漏失败，后续修复已通过本地正例与负控，等待新提交 CI。Arena 元数据在原 512 KiB 限额内完成三进程运行及退休。后续 target 已移动至 `0deb5db0…`，新组合须单独验证。完整缺口见[本轮复核](v0303-refactoring-r1-reaudit-20261213.md)。11 个 WP / 18 个 RF 候选组仍未整体完成。
+**最新已执行结果见第 13 节：**提交 `e775fc94…` 已包含当前集成基线 `0deb5db0…`，8 条 PR 工作流成功；默认 RT 三例、10 个原生 owner 场景、两个原先失败的 host 门和三个平台必需检查均通过。Native dynamic SDK 按原条件 skipped，不计通过。第 12 节及更早部分保留各自源码的历史结果。完整缺口见[本轮复核](v0303-refactoring-r1-reaudit-20261213.md)。11 个 WP / 18 个 RF 候选组仍未整体完成。
 
-**历史交付摘要（截至 `ffb030c…/42f6f60…`）：**以下两段和第 8–11 节保留各自源码时点的事实；不作为 b763 或后续提交的实时状态。机器映射的当前入口改由 `latest_validation` / `latest_source_manifest` 提供，旧 `current_validation` / `final_source_manifest` 作为有来源的历史记录保留。
+**历史交付摘要（截至 `ffb030c…/42f6f60…`）：**以下两段和第 8–11 节保留各自源码时点的事实；不作为 b763 或后续提交的实时状态。机器映射的当前组合 CI 入口为 `latest_ci_snapshot`，`latest_validation` / `latest_source_manifest` 继续保存 b763 固定来源，旧 `current_validation` / `final_source_manifest` 作为有来源的历史记录保留。
 
 本文及 [机器映射](refactoring-r1-map.json) 是本轮工作的登记入口。当前范围是按 R1 分批实施的**首批有界切片**，不是 11 个工作包或 18 个 RF 候选组全部完成。首批代码已有宿主回归支持；默认 RT 与 native-owner 均在业务开始前触发预算保护，原生门禁仍为 FAIL。x86 正式构建曾暴露测试文件与制品源码闭包差异；测试布局修正后，最后源码的正式构建与制品验证通过，状态为 BUILT_NOT_RUN。交付入口为 Draft PR #350；原生门禁尚未通过，PR 不合并。
 
@@ -277,3 +277,13 @@ RT 工作流补齐四个实际源依赖的 PR/push paths，8 个单文件选择�
 提交前发现集成目标已通过 PR #349 移动至 `0deb5db067f82a639ce289f71502c5a8d73c3d3f`，仅增加 opt-in native IPC/segmented FILE 的 CI 选择并适配其 fixture 签名。随后提交须包含这两项变更并取得新组合的结果。b763 旧基线的 CI 不自动提升为新集成结果，最终实时状态见 [PR #350](https://github.com/cyllor/CyxiaOS/pull/350)。
 
 完整原始证据、源码等价关系及精确 CI 链接见[后续证据包](evidence/v0303-refactoring-r1-followup-20261213/README.md)。工作包剩余范围和优先顺序见[缺口复核](v0303-refactoring-r1-reaudit-20261213.md)：动态 FILE/FD 共享、真实等待适配、应用原账只读视图和 V8 精确旧引用终结仍是后续实施；配置覆盖、合法回退目标、观测成本与完整应用工作流分别消费自己的出口证据。
+
+## 13. 当前组合 e775 的首批工程门通过
+
+`e775fc94d1101cd8fb884d03bd3d465a1ac25633` 与实际 PR merge checkout `98f2924b0046d9c0ad042dc9a05c9a4cdf8f1051` 的 tree 均为 `5a7d3c6052362b11e52f298d6b6116d74273820a`。当前 target `0deb5db0…` 的新增 opt-in IPC/FILE 检查已实际执行；不是复用 ed4 旧基线结果。
+
+8 条 PR 工作流 success，Native dynamic SDK 按原条件 skipped。开发 required host/native-builds/reference-registers 全部 success；Native owner 的 host-contracts、native-inputs、10 个真实 guest case 全部 success；Chromium foundation 的三个 job 全部 success。原三个 fault-cost 包装用例在两条 host 门均实际通过。
+
+默认 RT ON/OFF/budget-off 三例通过，3,023 项源摘要匹配当前不可变 Git blob，新 capture 的 judge 只读重放一致。隔离 cold OFF 与 strict trial 各五次成功，配置独立。没有放宽原资源、时间或测试判据；正式/硬件资格及完整 Browser 边界仍保持。新增 IPC 两套各 7 个 Rust case、FILE 两模块 15 个包装方法有原日志与退出码，不将重复内嵌计数累加。
+
+完整 ID、原始日志和小型二进制报告见[当前 CI 快照](evidence/v0303-refactoring-r1-followup-20261213/ci-e775-snapshot.json)及[证据说明第 6 节](evidence/v0303-refactoring-r1-followup-20261213/README.md)。本节固定绑定 e775；后续文档提交保留独立身份和 CI。首批工程门通过后，仍按缺口复核逐项推进动态共享/等待、完整应用资源视图、V8 精确引用终结、合法回退和真实应用工作流，不能据此将整项 WP/RF 标记完成。

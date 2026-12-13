@@ -1,5 +1,7 @@
 # R1 后续修复与复核证据（2026-12-13）
 
+**最新已执行组合为 e775，CI 全部执行项通过（dynamic-sdk skipped），见第 6 节。** 第 1～5 节保留 b763 及更早运行的固定快照，原失败不会被后续成功覆盖。
+
 本页记录发布源码 `b7632052e2ccb84df541cf953db5072b10e66d8d` 的实际结果，以及随后两项 host harness 和 RT workflow 触发路径修复的本地支持证据。**b763 的默认 RT 三例与 10 个原生 owner case 已通过；整个 native-owner 和 Chromium foundation 工作流仍因同一测试提取问题失败。** 后续提交的 CI 应以其自己的 head / merge checkout 为准，不继承为已执行结果。
 
 观察截止：2026-12-13 14:30:34（Asia/Shanghai）。这是固定证据快照，不是 PR 实时状态。
@@ -33,7 +35,7 @@
 | [LAC security host](https://github.com/cyllor/CyxiaOS/actions/runs/49075747176) / [design/skills](https://github.com/cyllor/CyxiaOS/actions/runs/49075747147) | **success**，分别保留宿主与设计检查的范围 |
 | [Native dynamic SDK](https://github.com/cyllor/CyxiaOS/actions/runs/49075747221) | **skipped**，不计通过 |
 
-10 个 native case 是 jit、jit-tombstone、runtime-thread、runtime-continuation、runtime-parallel、runtime-fork、runtime-fork-vm、runtime-arena、runtime-provider、runtime-provider-dynamic。它们不是 10 个完整应用，也不能替代 RF、LAC 或 Browser 原测试分母。
+10 个 native case 是 jit、jit-tombstone、runtime-thread、runtime-continuation、runtime-parallel、runtime-fork、runtime-fork-vm、runtime-arena、provider、provider-dynamic。它们不是 10 个完整应用，也不能替代 RF、LAC 或 Browser 原测试分母。
 
 ### 2.1 默认 RT 的原始证据
 
@@ -92,3 +94,27 @@ RT 工作流的 PR/push paths 分别增加 `plan_wire_v2.rs`、`svc_bridge_v3.rs
 当前下一出口是发布本地 harness/paths 修复并取得对应新 head 与实际集成基线的 CI。后续 target 移动必须核对差异和实际 merge source；b763×旧基线的成功不自动证明新的组合。正式 Profile、原测试分母、实体实时资格、完整 content_shell/Chromium 以及活对象回退都保持各自验收边界。
 
 提交前的平台必需检查与目标移动复核另见 [integration-gates-review.md](integration-gates-review.md) 和 [机器记录](integration-gates-review.json)。这两份后续读数不属于上面 254 个历史 ZIP 成员；它们由本次 Git 提交独立保存。
+
+## 6. 当前集成组合 e775：CI 全部执行项通过
+
+发布提交 `e775fc94d1101cd8fb884d03bd3d465a1ac25633` 已包含集成基线 `0deb5db067f82a639ce289f71502c5a8d73c3d3f`。PR 实际 checkout `98f2924b0046d9c0ad042dc9a05c9a4cdf8f1051` 与该 head 具有相同 tree `5a7d3c6052362b11e52f298d6b6116d74273820a`；Native owner 直接 checkout e775，其余具体身份见各日志。
+
+[完整 CI 快照](ci-e775-snapshot.json)保存原 run/check ID、结果、源码与时间。8 条 PR 工作流成功、1 条 Native dynamic SDK 按既定条件跳过；另两条 push 工作流成功。Checks 总数包含 PR/push 重叠，不能作为独立用例数。
+
+| 范围 | e775 自身结果 |
+| --- | --- |
+| 平台必需检查 | `host`、`native-builds`、`reference-registers` 全部 success；app_id 均为 15368 |
+| #349 新增覆盖 | native_ipc_abi 7/0/0、native_stream 7/0/0，FILE 两模块 15 个 Python 包装用例 OK；两个实际退出码均为 0 |
+| Native owner | host-contracts、native-inputs 和全部 10 个 native case success；每个 case 的六条执行命令均返回 0，guest 实际执行 |
+| Chromium foundation | source-and-host、native-build、native-window 全部 success；原三个 fault-cost 用例在两条 host 门中均为 ok |
+| 默认 RT | periodic-on/off 各完成 3 作业；budget-off 正确 StopReserve；三份新 capture 均通过相同原 judge 的独立重放 |
+| 隔离实时试验 | cold OFF 5/5、strict trial 5/5；两者的单 PMU 配置与默认 PMU+CNTPCT 配置分别登记 |
+| 其他工作流 | Linux process native、target SDK/runtime closure、LAC host、design/skills success；dynamic-sdk skipped 不计 PASS |
+
+准确的 native case 名为 `jit`、`jit-tombstone`、`runtime-fork`、`runtime-fork-vm`、`runtime-arena`、`runtime-thread`、`runtime-continuation`、`runtime-parallel`、`provider`、`provider-dynamic`。本文及机器映射已更正两个 provider 标签，原 CI 字节和历史归档均未修改。
+
+默认 ON 的最大作业 CPU / 响应为 6.031547 / 83.303280 ms，OFF 为 5.153361 / 84.316928 ms；budget-off 为 26.839445 + 3.160555 = 原 30 ms。3,023 项源 SHA-256 与 e775 不可变 Git blob 匹配。上述作业度量不能当作 Resolve 耗时；成功 capture 仍未记录该细分。
+
+本轮新增 [ci-e775-records.zip](ci-e775-records.zip)，包含 173 个记录，未压缩 6,438,648 字节；SHA-256 为 `d2eb825ea9583a4f44a6b983f57a297621cc39ab3feab6a7d72a3fc12c150286`。[逐成员清单](ci-e775-manifest.json)保持实际文件大小和摘要。三个独立复核目录分别包含原始日志、来源核对和原判定器只读重放结果，未再次运行 guest 或重试 CI。
+
+这是 e775 的固定验收记录。后续仅追加文档/证据的提交仍保留自己的 Git 身份和 CI 状态，不将 e775 的运行改名到其他提交。`formal_verdict`、hardware qualification、production/native-ready 及完整 Browser 状态继续遵循各原报告；首批工程门通过不关闭全部 WP/RF 或实体实时资格。

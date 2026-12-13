@@ -7178,11 +7178,18 @@
       "remote_equivalent_source_commit": "b7632052e2ccb84df541cf953db5072b10e66d8d",
       "source_tree": "69ebfff8692a239193bd3484e932a4fa3ec5ddb6",
       "equivalence_record": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/source-provenance-r2.json"
+    },
+    {
+      "scope": "followup-harness-fix-and-current-integration-ci",
+      "local_source_commit": "05b9d72674d49fe7fd03ab091181979c9a0a2cbb",
+      "remote_equivalent_source_commit": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+      "source_tree": "5a7d3c6052362b11e52f298d6b6116d74273820a",
+      "ci_snapshot": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/ci-e775-snapshot.json"
     }
   ],
   "reader_contract": {
-    "current_fixed_validation_pointer": "latest_validation",
-    "current_fixed_source_pointer": "latest_source_manifest",
+    "current_fixed_validation_pointer": "latest_ci_snapshot",
+    "current_fixed_source_pointer": "latest_ci_snapshot",
     "historical_fields": [
       "baseline_commit",
       "baseline_chains",
@@ -7192,7 +7199,8 @@
     ],
     "historical_fields_policy": "Preserved byte values and source attribution. current_validation and final_source_manifest describe the previous ffb030c/42f6f60 delivery, not b763 or a later PR head.",
     "live_delivery_url": "https://github.com/cyllor/CyxiaOS/pull/350",
-    "scope": "A source-bound fixed record, not a live CI or merge attestation."
+    "scope": "A source-bound fixed record, not a live CI or merge attestation.",
+    "product_source_and_runtime_history": "latest_source_manifest/latest_validation preserve the b763 product-source snapshot; latest_ci_snapshot binds the tested e775 integration and harness combination."
   },
   "latest_source_manifest": {
     "kind": "FOLLOWUP_PRODUCT_SOURCE_FIXED_SNAPSHOT",
@@ -7419,8 +7427,8 @@
           "runtime-fork",
           "runtime-fork-vm",
           "runtime-arena",
-          "runtime-provider",
-          "runtime-provider-dynamic"
+          "provider",
+          "provider-dynamic"
         ],
         "run_id": 49075747185
       },
@@ -7548,5 +7556,40 @@
     "current_navigation": "docs/design/v0.30.3-refactoring/README.md",
     "original_hashed_r1_files_changed": false,
     "platform_gate_read_scope": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/integration-gates-review.json"
+  },
+  "latest_ci_snapshot": {
+    "source_commit": "e775fc94d1101cd8fb884d03bd3d465a1ac25633",
+    "source_tree": "5a7d3c6052362b11e52f298d6b6116d74273820a",
+    "pr_merge_checkout": "98f2924b0046d9c0ad042dc9a05c9a4cdf8f1051",
+    "integration_base": "0deb5db067f82a639ce289f71502c5a8d73c3d3f",
+    "status": "ALL_EXECUTED_CHECKS_SUCCESS",
+    "pr_workflows_success": 8,
+    "pr_workflows_skipped": 1,
+    "skipped_context": "dynamic-sdk",
+    "native_cases": [
+      "jit",
+      "jit-tombstone",
+      "runtime-fork",
+      "runtime-fork-vm",
+      "runtime-arena",
+      "runtime-thread",
+      "runtime-continuation",
+      "runtime-parallel",
+      "provider",
+      "provider-dynamic"
+    ],
+    "native_case_count": 10,
+    "default_rt_cases": [
+      "periodic-on",
+      "periodic-off",
+      "budget-off"
+    ],
+    "isolated_cold_off_runs": 5,
+    "isolated_strict_trial_runs": 5,
+    "formal_gate_status_changed": false,
+    "overall_r1_complete": false,
+    "snapshot_path": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/ci-e775-snapshot.json",
+    "record_archive_sha256": "d2eb825ea9583a4f44a6b983f57a297621cc39ab3feab6a7d72a3fc12c150286",
+    "scope": "Fixed e775 CI snapshot. latest_validation retains b763 and its local-failure/CI split; current PR state is not inferred for later documentation commits."
   }
 }
