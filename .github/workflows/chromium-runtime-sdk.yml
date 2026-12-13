@@ -5,6 +5,8 @@ on:
     paths:
       - 'ports/chromium/**'
       - 'tools/chromium_*.py'
+      - 'tools/range_download.py'
+      - 'tests/host/test_range_download.py'
       - 'tools/test_chromium_*.py'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_*harness.cc'
@@ -18,6 +20,8 @@ on:
     paths:
       - 'ports/chromium/**'
       - 'tools/chromium_*.py'
+      - 'tools/range_download.py'
+      - 'tests/host/test_range_download.py'
       - 'tools/test_chromium_*.py'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_*harness.cc'
@@ -72,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B -m unittest -v tests.host.test_chromium_sdk \
-            tests.host.test_chromium_runtime tests.host.test_chromium_content_shell \
+            tests.host.test_chromium_runtime tests.host.test_range_download tests.host.test_chromium_content_shell \
             tools.test_chromium_jit_bridge tests.host.test_chromium_port \
             tests.host.test_chromium_binding_freshness \
             2>&1 | tee artifacts/chromium-sdk/unit-tests.log
@@ -115,7 +119,7 @@ jobs:
           set -euo pipefail
           python3 -B tools/chromium_runtime_ci.py --sdk artifacts/chromium-sdk/sdk \
             --cxx-sources artifacts/chromium-sdk/cxx-sources \
-            --output artifacts/chromium-sdk/adapters --fetch-origin github-mirror
+            --output artifacts/chromium-sdk/adapters --fetch-origin gitiles
       - name: Record remaining full browser build prerequisites
         run: |
           set -euo pipefail

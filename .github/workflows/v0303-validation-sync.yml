@@ -51,7 +51,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: /tools/sync_v0303_validation.py
       # GITHUB_TOKEN may be refused for new workflow contents or protected refs.
-      # Report the failure and leave recovery to the existing hourly synchronizer.
+      # Report the failure on GitHub. The next push or a rerun reads both current tips.
       - name: Merge integration into validation and verify the published tips
         env:
           GH_TOKEN: ${{ github.token }}
