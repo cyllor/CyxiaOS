@@ -5,6 +5,8 @@ on:
     paths:
       - 'ports/chromium/**'
       - 'tools/chromium_*.py'
+      - 'tools/range_download.py'
+      - 'tests/host/test_range_download.py'
       - 'tools/test_chromium_*.py'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_*harness.cc'
@@ -16,6 +18,8 @@ on:
     paths:
       - 'ports/chromium/**'
       - 'tools/chromium_*.py'
+      - 'tools/range_download.py'
+      - 'tests/host/test_range_download.py'
       - 'tools/test_chromium_*.py'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_*harness.cc'
@@ -28,8 +32,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: chromium-runtime-sdk-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: chromium-runtime-sdk-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   target-sdk:
@@ -57,10 +61,16 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B -m unittest -v tests.host.test_chromium_sdk \
-            tests.host.test_chromium_runtime tests.host.test_chromium_content_shell \
+            tests.host.test_chromium_runtime tests.host.test_range_download tests.host.test_chromium_content_shell \
             tools.test_chromium_jit_bridge tests.host.test_chromium_port \
             tests.host.test_chromium_binding_freshness \
             2>&1 | tee artifacts/chromium-sdk/unit-tests.log
+      - name: Restore only locked SDK input archives
+        id: sdk-inputs
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: artifacts/chromium-sdk/inputs
+          key: chromium-sdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ports/chromium/upstream.lock.json', 'ports/chromium/cxx_sources.lock.json', 'ports/chromium/runtime_sources.lock.json') }}
       - name: Acquire exact SDK archives and authenticate real runtime packages
         run: |
           set -euo pipefail
@@ -78,6 +88,12 @@ jobs:
           runtime.assemble(cache, root / 'runtime')
           cxx.prepare(cache, root / 'cxx-sources')
           PY
+      - name: Publish verified archives from the integration branch
+        if: github.event_name == 'push' && steps.sdk-inputs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: artifacts/chromium-sdk/inputs
+          key: ${{ steps.sdk-inputs.outputs.cache-primary-key }}
       - name: Cross-link actual AArch64 C and C++ runtime probes
         run: |
           set -euo pipefail
@@ -88,7 +104,7 @@ jobs:
           set -euo pipefail
           python3 -B tools/chromium_runtime_ci.py --sdk artifacts/chromium-sdk/sdk \
             --cxx-sources artifacts/chromium-sdk/cxx-sources \
-            --output artifacts/chromium-sdk/adapters --fetch-origin github-mirror
+            --output artifacts/chromium-sdk/adapters --fetch-origin gitiles
       - name: Record remaining full browser build prerequisites
         run: |
           set -euo pipefail

@@ -43,10 +43,12 @@ class EpollSampling(unittest.TestCase):
             idle_native_host()
             directory = Path(tmp)
             (directory / 'fixture.rs').write_text('#![allow(dead_code)]\n' + fixture)
+            # Exercise the desktop's real feature-off path for InetSocket.
+            (directory / 'inet.rs').write_bytes((user / 'inet.rs').read_bytes())
             manifest = directory / 'Cargo.toml'
             manifest.write_text(
                 '[package]\nname="epoll-sampling-regression"\nversion="0.1.0"\nedition="2024"\n'
-                '[lib]\npath="fixture.rs"\n[workspace]\n[dependencies]\n'
+                '[lib]\npath="fixture.rs"\n[workspace]\n[features]\nopenssh-server=[]\n[dependencies]\n'
                 'cyxia-posix={path=' + json.dumps(str(ROOT / 'crates/posix')) + ',features=["cosmic-applets-v1"]}\n'
                 'cyxia-ai-fs={path=' + json.dumps(str(ROOT / 'crates/ai-fs')) + '}\n')
             environment = dict(os.environ, CARGO_INCREMENTAL='0', RUST_MIN_STACK='16777216',

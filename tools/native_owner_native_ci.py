@@ -147,8 +147,22 @@ def decode_child_failure_diagnostic(raw):
         result["d01"] = {name: row[name] for name in ("reserved_ns", "actual_ns", "finished_ns",
             "continued", "entered", "started_ns", "dispatch_window")}
         result["d01"].update(settlement="success" if row["settled"] == 1 else "rejected",
+            excess_cpu_ns=max(0, row["actual_ns"] - row["reserved_ns"]),
+            elapsed_wall_ns=row["finished_ns"] - row["started_ns"],
             error_domain="NONE" if row["settled"] == 1 else "D01_SCHEDULER",
             raw_error=None if row["settled"] == 1 else row["raw_d01_error"])
+    return result
+
+
+def decode_parallel_progress(raw):
+    """Group-wide counters from a stopped snapshot, including partial runs."""
+    require(len(raw) == 96, "incomplete native parallel report")
+    result = {"recorded": any(raw), "authoritative": False, "atomic_snapshot": False}
+    if result["recorded"]:
+        row = dict(zip(PARALLEL_FIELDS, struct.unpack("<12Q", raw), strict=True))
+        require(row["magic"] == PARALLEL_MAGIC and row["version"] == 1,
+                "unrecognized native parallel report")
+        result.update({field: row[field] for field in PARALLEL_FIELDS[2:8]})
     return result
 
 
@@ -668,6 +682,13 @@ class NativeWorkload:
             except ValueError as error:
                 child_failure = {"authoritative": False, "decode_error": str(error)}
             result["child_failure"] = child_failure
+        if self.case == "runtime-parallel":
+            # A nonzero protected exit precedes verify_extra(). Retain the
+            # counters already captured by QMP even on that rejection path.
+            try:
+                result["parallel_progress"] = decode_parallel_progress(captures.get("parallel", b""))
+            except ValueError as error:
+                result["parallel_progress"] = {"authoritative": False, "decode_error": str(error)}
         if self.case in (*JIT_CASES, *PROVIDER_CASES, "runtime-parallel"):
             try:
                 observation = decode_jit_diagnostic(captures.get("jit-diagnostic", b""))
@@ -905,6 +926,18 @@ def run(args):
                         report[observation] = captured[observation]
                 if "error" in captured:
                     report["guest_error"] = captured["error"]
+                if args.case == "runtime-parallel" and report["status"] == "FAIL":
+                    # The 72-byte process diagnostic covers the last observed
+                    # parent turn. Child debits have their own first-failure
+                    # record and the two observations may be seconds apart.
+                    parent = captured.get("diagnostic")
+                    if isinstance(parent, dict):
+                        report["last_parent_dispatch"] = {
+                            "authoritative": False, "recorded": parent.get("settled") in (1, 2),
+                            "raw_fields": {name: parent[name] for name in (
+                                "reserved_ns", "actual_ns", "finished_ns", "settled", "continued")
+                                if name in parent},
+                        }
             except (OSError, ValueError, TypeError):
                 report.update(status="FAIL", error="invalid native guest receipt")
         build_ci.write_json(output / "summary.json", report)

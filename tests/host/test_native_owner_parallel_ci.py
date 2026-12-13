@@ -16,6 +16,28 @@ class ParallelOracleTests(unittest.TestCase):
     def setUp(self):
         self.case = ci.NativeWorkload("runtime-parallel")
 
+    def test_failed_case_shows_partial_parallel_progress_without_granting_a_pass(self):
+        # Jobs 150887220688 and 150893535848 both closed with 125, but only
+        # the second observed both CPUs. Contention counts are group totals.
+        for mask, peak, overlaps, waits in ((4, 1, 0, 0), (12, 2, 1, 60)):
+            raw = struct.pack("<12Q", ci.PARALLEL_MAGIC, 1, mask, peak, overlaps,
+                              mask, waits, 0, 0, 0, 0, 0)
+            observed = self.case.observations({"parallel": raw})
+            self.assertIn("parallel_progress", observed)
+            progress = observed["parallel_progress"]
+            self.assertFalse(progress["authoritative"])
+            self.assertEqual((progress["entered_cpu_mask"], progress["overlaps"],
+                              progress["metadata_contentions"]), (mask, overlaps, waits))
+            self.assertNotIn("status", progress)
+            if mask == 4:
+                with self.assertRaises(ValueError):
+                    self.case.verify_parallel(raw)
+        self.assertFalse(self.case.observations({"parallel": bytes(96)})["parallel_progress"]["recorded"])
+        for raw in (b"", bytes(95), bytes(97), bytes([1]) * 96):
+            self.assertIn("decode_error", self.case.observations({"parallel": raw})["parallel_progress"])
+            with self.assertRaises(ValueError):
+                self.case.verify_parallel(raw)
+
     def test_observed_overlap_and_exact_execution_set_are_required(self):
         good = dict(zip(ci.PARALLEL_FIELDS,
                         (ci.PARALLEL_MAGIC, 1, 12, 2, 1, 12, 7, 0, 0, 0, 0, 0), strict=True))
