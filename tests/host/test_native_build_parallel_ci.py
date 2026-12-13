@@ -274,6 +274,34 @@ else:
         self.assertEqual(manifest["case_results"], {"native-off": "PASS"})
         self.assertIn("simulated compiler failure", (packet / "payload/v0302-native/cdcf/native-on/build.log").read_text())
 
+    def test_x86_shell_route_seals_only_its_assigned_payload(self):
+        (self.root / "tools/os_x86.py").write_text('''import json, os, pathlib, sys
+args = sys.argv[1:]
+with open(os.environ['NATIVE_TEST_CALLS'], 'a') as log:
+    log.write(json.dumps(dict(argv=args)) + '\\n')
+output = pathlib.Path(args[args.index('--output') + 1])
+output.mkdir(parents=True)
+features = ['os-runtime', args[args.index('--feature') + 1]]
+manifest = dict(target='x86_64-unknown-none', features=features, build_argv=[
+    'cargo', 'build', '--locked', '--offline', '-p', 'cyxia-kernel',
+    '--target', 'x86_64-unknown-none', '--no-default-features',
+    '--features', ','.join(features)])
+(output / 'build-manifest.json').write_text(json.dumps(manifest))
+for name in ('build.log', 'kernel.elf', 'boot.bin'):
+    (output / name).write_text('offline x86 fixture: ' + name)
+''')
+        result, manifest, packet = self.run_shard("x86")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(manifest["status"], "PASS", manifest["errors"])
+        self.assertEqual(manifest["case_results"], {"x86-candidate": "PASS", "x86-build-profile": "PASS"})
+        self.assertFalse((packet / "payload/v0302-native").exists())
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        self.assertEqual(calls, [dict(argv=["build", "--feature", "v0302-candidate", "--output",
+                                          "artifacts/native-shard-x86/payload/v0302-x86"])])
+        verified = evidence.validate_shard(packet, "x86", manifest["artifact_name"],
+                                           evidence.context(SOURCE, TREE, "1234", 1))
+        self.assertEqual(verified["status"], "PASS")
+
 
 if __name__ == "__main__":
     unittest.main()

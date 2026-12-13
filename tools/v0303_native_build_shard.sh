@@ -9,7 +9,9 @@ case "$shard" in
 esac
 packet="artifacts/native-shard-$shard"
 native="$packet/payload/v0302-native"
-mkdir -p "$native"
+if [[ "$shard" != x86 ]]; then
+  mkdir -p "$native"
+fi
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
 complete_case() {
