@@ -586,14 +586,16 @@ class SourceFetcher:
                 return self.client.open(request, timeout=min(30, self.remaining()))
             except HTTPError as error:
                 error.close()
-                if error.code != 429 or attempt + 1 == SOURCE_OPEN_ATTEMPTS:
+                if error.code not in (429, 502, 503, 504) or attempt + 1 == SOURCE_OPEN_ATTEMPTS:
                     raise
                 header = error.headers.get("Retry-After") if error.headers else None
-                delay = retry_delay(header, attempt, time.time()) if header else 15 * 2 ** attempt
+                delay = retry_delay(header, attempt, time.time())
+                if error.code == 429 and not header:
+                    delay = 15 * 2 ** attempt
                 if delay > self.wait_left or delay >= self.remaining():
                     raise
                 self.wait_left -= delay
-                print(f"{self.host} returned HTTP 429, waiting {delay:g}s before retrying", file=sys.stderr)
+                print(f"{self.host} returned HTTP {error.code}, waiting {delay:g}s before retrying", file=sys.stderr)
                 time.sleep(delay)
 
     def _download(self, entry):
@@ -618,7 +620,7 @@ class SourceFetcher:
         return raw, url
 
     def fetch_into(self, entries, root):
-        # Serial requests pause the whole origin on 429. Keep validated files
+        # Serial requests pause the whole origin on backoff. Keep validated files
         # in the private stage while retrying only the pending request.
         urls = []
         for key, entry in entries.items():

@@ -62,6 +62,14 @@ class RuntimeAdapterTests(unittest.TestCase):
         self.assertEqual(report['source_origin'], 'github-mirror')
         self.assertEqual((self.output / 'source/chromium/a.cc').read_bytes(), self.raw)
 
+    def test_temporary_source_outages_share_the_same_retry_budget(self):
+        errors = [HTTPError('url', status, 'unavailable', headers, io.BytesIO())
+                  for status, headers in [(503, {'Retry-After': '8'}), (502, {}), (504, {})]]
+        self.fetch_with_responses([*errors, io.BytesIO(self.raw)])
+        self.assertEqual(self.sleep.call_args_list, [call(8), call(2), call(4)])
+        self.assertTrue(all(error.closed for error in errors))
+        self.assertEqual((self.output / 'source/chromium/a.cc').read_bytes(), self.raw)
+
     def test_repeated_throttling_exhausts_retries_without_publishing(self):
         errors = [HTTPError('url', 429, 'busy', {}, io.BytesIO()) for _ in range(4)]
         with self.assertRaises(HTTPError):
