@@ -46,6 +46,12 @@ cargo run --locked --offline --release -p cyxia-posix --example ramfs_scan
 
 AArch64 与 x86_64 候选内核均已链接。x86_64 使用仓库脚本生成内核和启动镜像，状态为 `BUILT_NOT_RUN`。另有 61 项构建参数、依赖和设计追溯测试通过。
 
+## Chromium 下载限流复核
+
+首次推送和 PR 的源码准备、SDK 适配器构建均在下载阶段收到 HTTP 429。单独移植 [PR #339](https://github.com/cyllor/CyxiaOS/pull/339) 截至 `65a1b365` 的两个 Chromium 工作流、共享下载器及其测试，共 7 个文件。工作流明确选用 Gitiles，逐个下载固定版本的文件，收到限流后暂停同源请求。每个文件最多尝试 4 次，整个任务共享 180 秒等待预算和 600 秒总时限。下载后仍校验长度、SHA-256 与 Git 对象标识。
+
+在该版本的下载器上，76 个固定源码文件经历 4 次限流，每次等待 15 秒。用本分支完成源码校验、补丁应用和两项 C++ 主机测试。复用这 76 个文件，另取 12 个适配器输入后，88 个源文件通过联合校验及补丁处理。下载、绑定及布局相关的 122 项测试通过。更大范围的工作流测试在本机有 2 项需要 Linux `/proc`，2 项因缺少 GnuPG 跳过。以上记录不代表浏览器原生运行验收。
+
 ## 复核命令
 
 使用仓库锁定的工具链和已缓存的依赖。x86_64 高地址内核需要构建脚本提供的大代码模型，运行前确保主机空闲且输出目录尚未创建。
@@ -65,6 +71,7 @@ python3 -B tools/check_kernel_layout.py
 python3 -B tools/verify_v0303_sync.py --self-test
 python3 -B -m unittest tests.host.test_v0303_design_snapshots tests.host.test_timer_preparation_projection
 python3 -B tools/chromium_profile_bindings.py
+python3 -B -m unittest tests.host.test_chromium_port tests.host.test_chromium_runtime tests.host.test_range_download tests.host.test_chromium_binding_freshness tests.host.test_chromium_va_layout tests.host.test_chromium_compile_receipt
 ~~~
 
 本次未在本地执行 QEMU 或真机验收。设计准备包仍有 72 个开放冻结检查项和 14 个未绑定部署参数，G0 为 `REVIEW_PENDING`，G1 为 `NOT_READY`，后续正式门禁保持 `NOT_RUN`。

@@ -16,6 +16,8 @@ on:
       - 'docs/implementation/v0303-chromium-*.md'
       - 'docs/implementation/evidence/chromium-*/**'
       - 'tools/chromium_*.py'
+      - 'tools/range_download.py'
+      - 'tests/host/test_range_download.py'
       - 'tools/v0303_linux_process_fixture.py'
       - 'tools/fixtures/v0303-linux-process.S'
       - 'tests/host/test_chromium_*.py'
@@ -137,6 +139,8 @@ on:
       - 'docs/implementation/v0303-chromium-*.md'
       - 'docs/implementation/evidence/chromium-*/**'
       - 'tools/chromium_*.py'
+      - 'tools/range_download.py'
+      - 'tests/host/test_range_download.py'
       - 'tools/v0303_linux_process_fixture.py'
       - 'tools/fixtures/v0303-linux-process.S'
       - 'tests/host/test_chromium_*.py'
@@ -269,14 +273,14 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD HEAD^{tree} > artifacts/chromium-ci/source.txt
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
-            tests.host.test_chromium_port tests.host.test_chromium_va_layout \
-            tests.host.test_chromium_compile_receipt \
+            tests.host.test_chromium_port tests.host.test_range_download tests.host.test_chromium_va_layout \
+            tests.host.test_chromium_compile_receipt tests.host.test_chromium_content_shell_ci \
             tools.test_v19_native_security_source \
             2>&1 | tee artifacts/chromium-ci/python-tests.log
       - name: Fetch fixed source files and apply the real patch
         run: |
           set -euo pipefail
-          python3 -B tools/chromium_port.py fetch-slice --source github-mirror \
+          python3 -B tools/chromium_port.py fetch-slice --source gitiles \
             --output artifacts/chromium-ci/fetched > artifacts/chromium-ci/fetch.json
           python3 -B tools/chromium_port.py verify \
             --source-root artifacts/chromium-ci/fetched/source > artifacts/chromium-ci/verify.json
