@@ -5,6 +5,8 @@ use cyxia_posix::{OPEN_MAX, inotify, timerfd};
 use cyxia_posix::{Console, Errno, Process, epoll};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod inet;
+
 mod objects {
     use cyxia_posix::OpenDescriptions;
 
@@ -83,6 +85,12 @@ mod user {
             Self::source_readiness(source)
         }
     }
+}
+
+#[test]
+fn inactive_inet_backend_reports_nosys_on_sampling() {
+    let source = epoll::Source::InetSocket { owner: 21, handle: 1 };
+    assert_eq!(user::Runner::sample(source), Err(Errno::Nosys));
 }
 
 #[test]

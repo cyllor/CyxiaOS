@@ -64,6 +64,13 @@ jobs:
             --target x86_64-unknown-linux-gnu --lib checkpoint::tests::snapshot_ \
             -- --nocapture --test-threads=1 \
             2>&1 | tee artifacts/v0302-host/ramfs-full-os-bounds.log
+      - name: Check desktop readiness and timer preparation on the host
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v016-focus-a03-a10-20261109-r9
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v test_epoll_sampling test_timer_preparation_projection \
+            2>&1 | tee artifacts/v0302-host/readiness-and-timer.log
       - name: Verify mapping retirement and recovery identity (host evidence only)
         timeout-minutes: 10
         run: |
