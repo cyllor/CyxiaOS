@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -30,6 +31,19 @@ def mailbox_host_source(text):
     # target sets, phase binding and ACK stores remain verbatim native code.
     return text.replace(item(text, "fn synchronize_instructions() {"),
         "fn synchronize_instructions() { super::host_instruction_sync(); }")
+
+
+def owner_host_module(owner):
+    if sys.platform != "darwin":
+        return f'#[path = "{owner}"] mod owner_context;'
+    # Mach-O needs a segment and section. Only adapt the ticket page's ELF
+    # placement in this host harness, including for the mutated owner source.
+    source = owner.read_text()
+    ticket = '#[unsafe(link_section = ".bss.sec_n")]\nstatic mut V020_TASK_VM_LOCK_TICKETS:'
+    if source.count(ticket) != 1:
+        raise ValueError("expected exactly one VM lock-ticket section")
+    source = source.replace(ticket, ticket.replace(".bss.sec_n", "__DATA,__sec_n"))
+    return "mod owner_context {\n" + source + "\n}"
 
 
 def native_types(include_vm_layout=False):
@@ -280,7 +294,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
         template = Path(__file__).with_name("process_vm_tlb_requests_harness.rs.in").read_text()
         source = template.replace("// ACTUAL_TYPES", native_types(include_vm_layout=True)).replace(
             "// ACTUAL_CPU_TARGETS", targets).replace(
-            "// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;\n' + native_startup_charge_check())
+            "// ACTUAL_NATIVE_OWNER", owner_host_module(owner) + "\n" + native_startup_charge_check())
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
         for variant, expected in (("actual", 0), ("oversized-self-consistent-layout", 101)):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix="cyx-vm-charges-") as directory:
@@ -354,7 +368,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
                 (path / "tlb.rs").write_text(changed + observer)
                 source = template.replace("// ACTUAL_TYPES", native_types()).replace(
                     "// ACTUAL_CPU_TARGETS", cpu_targets).replace(
-                    "// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;').replace(
+                    "// ACTUAL_NATIVE_OWNER", owner_host_module(owner)).replace(
                     "// ACTUAL_NATIVE_TLB", f'#[path = "{path / "tlb.rs"}"] pub(super) mod tlb_requests;')
                 (path / "test.rs").write_text(source)
                 build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "test.rs"), "-o", str(path / "test")],
@@ -379,7 +393,6 @@ class ProcessVmOwnerTests(unittest.TestCase):
             item(task_services, "fn revalidate_vm_make("),
         ))
         source = template.replace("// ACTUAL_TYPES", types).replace(
-            "// ACTUAL_NATIVE_OWNER", f'#[path = "{native}"] mod owner_context;').replace(
             "// ACTUAL_NATIVE_ADMISSION", admission).replace(
             "// ACTUAL_PARENT_ROOT_CLEANUP", cleanup)
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
@@ -387,6 +400,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
             with self.subTest(sharded=sharded, omit_cleanup_owner=omit_cleanup_owner, omit_staging_gate=omit_staging_gate), tempfile.TemporaryDirectory(prefix="cyx-vm-context-") as directory:
                 path = Path(directory)
                 selected = source
+                owner = native
                 if omit_cleanup_owner:
                     changed = re.sub(r"let _active = owner_context::activate\(token\)[^;]+;", "", cleanup)
                     self.assertNotEqual(changed, cleanup)
@@ -396,9 +410,9 @@ class ProcessVmOwnerTests(unittest.TestCase):
                     changed = owner_source.replace("if !staging() || token.slot >= BOOT_OWNER_SLOTS {",
                                                    "if token.slot >= BOOT_OWNER_SLOTS {")
                     self.assertNotEqual(changed, owner_source)
-                    mutated_owner = path / "owner_context.rs"
-                    mutated_owner.write_text(changed)
-                    selected = source.replace(str(native), str(mutated_owner))
+                    owner = path / "owner_context.rs"
+                    owner.write_text(changed)
+                selected = selected.replace("// ACTUAL_NATIVE_OWNER", owner_host_module(owner))
                 (path / "context.rs").write_text(selected)
                 command = [rustc, "--edition=2024", "--test", str(path / "context.rs"), "-o", str(path / "context")]
                 if sharded:
