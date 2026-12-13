@@ -705,8 +705,17 @@ def format_gn_args(args):
                    for name, value in args.items())
 
 
+def selected_profile(contract, requested, kernel):
+    if kernel is not None:
+        return requested or "cyxiaos-arm64-small-va"
+    return requested or contract.lock.get("sandbox_profiles", {}).get(
+        "default_build_plan_profile", "upstream-linux-arm64")
+
+
 def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="ninja",
-               out_dir="out/CyxiaOSArm64", sandbox_profile=None, target_sdk=None, native_runtime=False):
+               out_dir="out/CyxiaOSArm64", sandbox_profile=None, target_sdk=None, native_runtime=False,
+               browser_kernel=None, browser_fixture=None, browser_capture=None,
+               browser_package=None, closure_sha256=None):
     """Emit real commands and explicit unmet prerequisites, without a build claim."""
     missing = []
     source = Path(chromium_src).absolute() if chromium_src else None
@@ -751,17 +760,21 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
     missing.append("Complete fixed DEPS closure, target C++ runtime and toolchain verification")
     if contract.lock.get("target", {}).get("native_runtime_state") != "VERIFIED":
         missing.append("CyxiaOS native process sandbox, startup/IPC and executable-memory contracts remain UNBOUND")
-    missing.append("A native V8 address-space layout that admits the complete sandbox reservation")
-    selected = sandbox_profile or contract.lock.get("sandbox_profiles", {}).get(
-        "default_build_plan_profile", "upstream-linux-arm64")
+    if browser_kernel is None:
+        missing.append("A native V8 address-space layout that admits the complete sandbox reservation")
+    selected = selected_profile(contract, sandbox_profile, browser_kernel)
     layout = None
     profile_args = {"v8_cyxiaos_small_va_sandbox": False}
     if "sandbox_profiles" in contract.lock:
-        layout = va_layout.report(contract, selected)
+        layout = va_layout.report(contract, selected, browser_kernel=browser_kernel,
+                                  browser_fixture=browser_fixture, browser_capture=browser_capture,
+                                  browser_package=browser_package, closure_sha256=closure_sha256)
         profile_args = layout["gn_args"]
         missing.extend("VA/runtime: " + reason for reason in layout["blockers"])
     else:
-        require(selected == "upstream-linux-arm64", "This source lock has no selected sandbox profile")
+        require(selected == "upstream-linux-arm64" and all(value is None for value in
+                (browser_kernel, browser_fixture, browser_capture, browser_package, closure_sha256)),
+                "This source lock has no selected sandbox profile")
     args = target_gn_args(sdk or "/REQUIRED/CYXIAOS_AARCH64_SYSROOT", profile_args)
     if sdk_receipt is not None:
         args["clang_base_path"] = str(Path(target_sdk).absolute() / "clang")
@@ -841,8 +854,18 @@ def main(argv=None):
     parser.add_argument("--prepared-lock", type=Path, help="Original source lock before a kernel evidence refresh")
     parser.add_argument("--out-dir")
     parser.add_argument("--sandbox-profile", help="Explicit source configuration; defaults to the locked upstream layout")
+    parser.add_argument("--browser-kernel", type=Path,
+                        help="Read the linked AArch64 browser profile (selects the small-VA sandbox)")
+    parser.add_argument("--browser-fixture", type=Path, help="Public test fixture for a capture recheck")
+    parser.add_argument("--browser-capture", type=Path, help="Raw 3072-page browser-profile QEMU capture")
+    parser.add_argument("--browser-package", type=Path, help="Verify and size a staged Chromium rootfs")
+    parser.add_argument("--closure-sha256", help="Independently pinned runtime closure digest")
     args = parser.parse_args(argv)
     try:
+        browser = {key: getattr(args, key) for key in ("browser_kernel", "browser_fixture",
+                   "browser_capture", "browser_package", "closure_sha256")}
+        require(args.command in ("layout-check", "build-plan") or all(v is None for v in browser.values()),
+                "Browser kernel inputs apply only to layout-check and build-plan")
         require(args.command == "build-content-shell" or not (args.mac_host or args.generate_only),
                 "--mac-host and --generate-only are only valid for build-content-shell")
         require(args.command == "build-content-shell" or not (args.wayland or args.prepared_lock),
@@ -868,9 +891,8 @@ def main(argv=None):
         elif args.command == "prepare":
             report = prepare_slice(contract, args.source_root, args.output)
         elif args.command == "layout-check":
-            selected = args.sandbox_profile or contract.lock.get("sandbox_profiles", {}).get(
-                "default_build_plan_profile", "upstream-linux-arm64")
-            report = va_layout.report(contract, selected)
+            selected = selected_profile(contract, args.sandbox_profile, args.browser_kernel)
+            report = va_layout.report(contract, selected, **browser)
             if args.elf_map:
                 report["process_elf_geometry"] = va_layout.check_process_elf_mappings(args.process_class, args.elf_map)
             report = {**base_report(contract, report["status"]), **report, "network": False}
@@ -892,7 +914,7 @@ def main(argv=None):
             report = build_plan(contract, chromium_src=args.chromium_src, sysroot=args.sysroot,
                                 gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
                                 sandbox_profile=args.sandbox_profile, target_sdk=args.target_sdk,
-                                native_runtime=args.native_runtime)
+                                native_runtime=args.native_runtime, **browser)
         print(json.dumps(report, indent=2, sort_keys=True))
         if args.command == "layout-check" and not report["native_ready"]:
             return 2

@@ -116,13 +116,24 @@ pub(super) fn mask() -> u64 {
     })
 }
 pub(super) fn read(slot: usize) -> Result<RegisteredRead, SvcError> {
+    read_slot(slot, SvcError::Stale)
+}
+
+/// A mask is a hint, not a pin. Between the scan and acquiring this reader,
+/// retirement can empty the slot or a new reservation can reuse it. Defer
+/// the entire lookup in either case. Direct token reads still reject stale
+/// registrations and a missing record in a visible phase is always invalid.
+pub(super) fn read_masked(slot: usize) -> Result<RegisteredRead, SvcError> {
+    read_slot(slot, SvcError::Busy)
+}
+
+fn read_slot(slot: usize, absent: SvcError) -> Result<RegisteredRead, SvcError> {
     let index = slot.checked_sub(FIRST).ok_or(SvcError::Stale)?;
     let pin = reader(index)?;
-    if !matches!(
-        REGISTRY[index].phase.load(Ordering::Acquire),
-        PREPARED | LIVE | CLOSING
-    ) {
-        return Err(SvcError::Stale);
+    match REGISTRY[index].phase.load(Ordering::Acquire) {
+        EMPTY | RESERVED => return Err(absent),
+        PREPARED | LIVE | CLOSING => {}
+        _ => return Err(SvcError::Stale),
     }
     // SAFETY: pin excludes writes through the caller's entire operation.
     let record = unsafe { *REGISTRY[index].record.get() }.ok_or(SvcError::Stale)?;

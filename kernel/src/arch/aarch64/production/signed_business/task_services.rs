@@ -50,14 +50,22 @@ mod managed_roots;
 pub(super) mod owner_context;
 #[path = "task_services/tlb_requests.rs"]
 pub(super) mod tlb_requests;
+#[cfg(feature = "v0303-browser-profile")]
+#[path = "task_services/browser_profile.rs"]
+pub(super) mod browser_profile;
 #[path = "task_vm.rs"]
 mod vm;
 
+#[cfg(feature = "v0303-browser-profile")]
+const BROWSER_PLACEMENT_BYTES: usize = browser_profile::METADATA_BYTES;
+#[cfg(not(feature = "v0303-browser-profile"))]
+const BROWSER_PLACEMENT_BYTES: usize = 0;
 pub(in super::super) const BBM_PROTECTED_BYTES: usize = vm::BBM_PROTECTED_BYTES;
 pub(in super::super) const LOCK_TICKET_PROTECTED_BYTES: usize = vm::LOCK_TICKET_PROTECTED_BYTES;
 pub(in super::super) const OWNER_CONTEXT_METADATA_BYTES: usize = owner_context::METADATA_BYTES
     + tlb_requests::METADATA_BYTES
     + vm::METADATA_BYTES
+    + BROWSER_PLACEMENT_BYTES
     + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>()
     + NATIVE_OWNER_METADATA_BYTES;
 #[cfg(feature = "v0303-native-owner-trial")]

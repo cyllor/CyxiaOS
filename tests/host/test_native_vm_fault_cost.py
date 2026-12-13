@@ -466,7 +466,7 @@ class NativeVmFaultCostTests(unittest.TestCase):
             guard = """            if defer_anonymous {
                 // This recorded reservation may outlive the admission gate.
                 // Refusal keeps its exact frame for authoritative cleanup.
-                admit_vm(subject, None)?;
+                admit_vm(subject, deadline_ns)?;
             }
 """
             self.assertEqual(actual.count(guard), 1)

@@ -9,8 +9,8 @@
       "sha256": "65b5d3fa286601aec8d41822faa74aa12ae275ea74650937df54422e17873bef"
     },
     "cyxia/native_owner.cc": {
-      "bytes": 15005,
-      "sha256": "ab0de9e27a62b09de21603f4af3f2e40982be79b88fa28dfb842b9ced1d13c5b"
+      "bytes": 15896,
+      "sha256": "2dc538b3a850494ff959ea8d164208a7547e3c608814cc6dcfb7356ba3bc7b7e"
     },
     "cyxia/runtime_bridge.cc": {
       "bytes": 11277,
@@ -43,8 +43,8 @@
       "sha256": "5da017a2e98ad619559b0470288eba13f398e2a3ce582238c900778bf9c7a4f9"
     },
     "cyxia/native_owner.cc": {
-      "bytes": 14219,
-      "sha256": "1ec1e89cfa408a3697f77142872956e1d7a4762df0ea02739f11330a5042f3b9"
+      "bytes": 15110,
+      "sha256": "22c961537663751b559f8374e86608fc3a68b016c1601eb688162eaa9d1c2302"
     },
     "cyxia/runtime_bridge.cc": {
       "bytes": 11090,

@@ -490,6 +490,8 @@ pub(super) struct VmState {
     region: placement::AnonymousRegion,
     #[cfg(feature = "v0303-browser-runtime-trial")]
     browser_class: ProcessClass,
+    #[cfg(feature = "v0303-browser-profile")]
+    placement_rng: browser_profile::PlacementRng,
     owner: Owner,
     owner_binding: OwnerBinding,
     execution: ExecutionSet<VM_EXECUTION_CPUS>,
@@ -1864,13 +1866,23 @@ impl Vm<'_> {
             }
             let region = self.regions[index].unwrap();
             let range = managed(region.range(offset, pages, PAGE as u64))?;
+            // Private discard and decommit retire backing, never VA. They
+            // retain every live run and its prepaid completion capacity.
+            #[cfg(feature = "v0303-browser-image-trial")]
+            let keep_va = matches!(
+                operation,
+                Operation::Linux(linux_vm::Call::ReclaimPrivate { .. })
+            );
+            #[cfg(not(feature = "v0303-browser-image-trial"))]
+            let keep_va = false;
             // The signed V8 address space is one reservation with two
             // non-mappable guards. A partial release must not punch a hole in
             // the cage or surrender part of its VA charge to a second owner.
             #[cfg(feature = "v0303-browser-image-trial")]
             if let Some(v8) = self.process_layout().and_then(|layout| layout.v8()) {
                 let address = self.header.base + region.start() * PAGE as u64;
-                if address == v8.reservation.start
+                if !keep_va
+                    && address == v8.reservation.start
                     && (offset != 0 || len != v8.reservation.bytes())
                 {
                     return Err(Errno::Auth);
@@ -1885,9 +1897,13 @@ impl Vm<'_> {
             }
             // Reserve all extent-split metadata before any PTE is cleared. While
             // this unmap is pending, no other operation may change VA ownership.
-            let remaining = managed(region.removed(range.clone()))?;
+            let (remaining, released_pages) = if keep_va {
+                (region, 0)
+            } else {
+                (managed(region.removed(range.clone()))?, pages)
+            };
             self.reserve_completion(
-                self.active_pages() - pages,
+                self.active_pages() - released_pages,
                 self.completion_runs() - region.live_runs() as u64 + remaining.live_runs() as u64,
             )?;
             #[cfg(feature = "v0303-linux-process-trial")]
@@ -1933,7 +1949,7 @@ impl Vm<'_> {
             // acknowledge them before releasing the first resident frame.
             #[cfg(feature = "v0303-browser-image-trial")]
             if self.states.len() > tables::ENTRIES
-                && matches!(operation, Operation::Linux(linux_vm::Call::Munmap { .. }))
+                && matches!(operation, Operation::Linux(_))
                 && self.header.pending_unmap.is_some_and(|pending| pending.offsets[0].is_some())
             {
                 return Err(Errno::Again);
@@ -1973,6 +1989,17 @@ impl Vm<'_> {
             managed(with_business_ledger(|ledger| {
                 with_transitions(|transitions| {
                     let (_, cpu, _) = owner_context::authorize(self.subject())?;
+                    #[cfg(feature = "v0303-browser-image-trial")]
+                    if pending.fence == 0
+                        && matches!(
+                            pending.receipt.operation,
+                            Operation::Linux(linux_vm::Call::ReclaimPrivate { .. })
+                        )
+                    {
+                        // Authorize a new discard once. Later BBM batches and
+                        // retirement keep their original completion duty.
+                        admit_vm(holder, Some(deadline_ns))?;
+                    }
                     let (fence, targets) = if pending.fence == 0 {
                         self.begin_execution_fence()?
                     } else {
@@ -2095,10 +2122,9 @@ impl Vm<'_> {
         // its old request/fence remains in custody across bounded turns.
         // Native RPC and prepaid retirement retain their existing drain path.
         let bounded = !self.header.retiring
-            && self.header.pending_unmap.is_some_and(|pending| matches!(
-                pending.receipt.operation,
-                Operation::Linux(linux_vm::Call::Munmap { .. })
-            ));
+            && self.header.pending_unmap.is_some_and(|pending| {
+                matches!(pending.receipt.operation, Operation::Linux(_))
+            });
         self.advance_unmap_inner(deadline_ns, bounded)
     }
 
@@ -2308,6 +2334,22 @@ impl Vm<'_> {
             diagnostic.backing();
             Ok(())
         }))?;
+        // Discard retains the original permissions and faults in fresh
+        // anonymous pages. Decommit must first make the range inaccessible.
+        // The edit was preflighted while the intervals were still immutable.
+        #[cfg(feature = "v0303-browser-image-trial")]
+        if let Operation::Linux(linux_vm::Call::ReclaimPrivate { decommit: true, .. }) =
+            pending.receipt.operation
+        {
+            let permissions = self.regions.permissions_mut(index);
+            *permissions = Some(
+                permissions
+                    .as_ref()
+                    .unwrap_or_else(|| fatal(BUSINESS_FAULT))
+                    .changed(pending.first..pending.end, Protection::None)
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT)),
+            );
+        }
         // The stable descriptor remains, even when it now owns no live pages.
         // Publish the free hole only after all corresponding native obligations
         // reached their checked completion above.
@@ -2429,18 +2471,34 @@ impl Vm<'_> {
         // Use a separate occupancy bit so two responsibilities cannot hide
         // behind an equal descriptor, including two zero descriptors.
         let mut seen = [0u64; tables::ENTRIES / u64::BITS as usize];
+        // One immutable scan may encounter thousands of consecutive pages
+        // from the same reservation. Reuse only a complete live run proved
+        // inside this aperture. Fragmented regions keep per-offset checks.
+        let mut contiguous = None;
         for (slot, offset, state) in self.states.iter() {
-            let region = self.regions[slot].as_ref().ok_or(SvcError::Conflict)?;
-            let page = region
-                .start()
-                .checked_add(offset)
-                .filter(|page| region.owns(*page))
-                .ok_or(SvcError::Conflict)?;
-            let address = self
-                .header
-                .region
-                .page_address(page)
-                .ok_or(SvcError::Conflict)?;
+            let address = match contiguous {
+                Some((owner, first, pages)) if owner == slot && offset < pages => {
+                    first + offset * PAGE as u64
+                }
+                _ => {
+                    let region = self.regions[slot].as_ref().ok_or(SvcError::Conflict)?;
+                    let page = region
+                        .start()
+                        .checked_add(offset)
+                        .filter(|page| region.owns(*page))
+                        .ok_or(SvcError::Conflict)?;
+                    let vm = self.header.region;
+                    let address = vm.page_address(page).ok_or(SvcError::Conflict)?;
+                    if region.active_pages() == region.pages()
+                        && region.start().checked_add(region.pages()).is_some_and(|end| end <= vm.pages())
+                        && region.range(0, region.pages(), PAGE as u64).is_ok()
+                    {
+                        let first = vm.page_address(region.start()).ok_or(SvcError::Conflict)?;
+                        contiguous = Some((slot, first, region.pages()));
+                    }
+                    address
+                }
+            };
             let Some(offset) = address
                 .checked_sub(base)
                 .filter(|offset| *offset < (tables::ENTRIES * PAGE) as u64)
@@ -2547,8 +2605,6 @@ impl Vm<'_> {
         // Require a classified lower-EL AArch64 translation abort matching
         // the first missing level in this exact root. Permission faults and fetches
         // still follow the ordinary task retirement path.
-        let subject = self.subject();
-        let asid = self.asid();
         let esr = context.esr;
         if !self.live()
             || esr >> 26 != 0x24
@@ -2558,8 +2614,30 @@ impl Vm<'_> {
         {
             return false;
         }
+        self.populate_data_page(
+            space,
+            context.far,
+            esr & (1 << 6) != 0,
+            (esr & 0x3f) as u8,
+            None,
+        )
+    }
+
+    // Both callers validate the live root and the actual missing level.
+    // Only the exception path may interpret an ESR. The stopped JIT owner
+    // supplies a fresh table walk and the deadline of its current dispatch.
+    fn populate_data_page(
+        &mut self,
+        space: Space,
+        address: u64,
+        write: bool,
+        level: u8,
+        deadline_ns: Option<u64>,
+    ) -> bool {
+        let subject = self.subject();
+        let asid = self.asid();
         #[cfg(feature = "v0303-jit-tombstone-trial")]
-        if self.jit_tombstone_overlaps(context.far, 1) {
+        if self.jit_tombstone_overlaps(address, 1) {
             return false;
         }
         // A translation fault may recur after the current entry stops. The
@@ -2568,7 +2646,7 @@ impl Vm<'_> {
         if self.header.execution.running_mask() != 0 {
             return true;
         }
-        let index = (context.far - self.header.base) / PAGE as u64;
+        let index = (address - self.header.base) / PAGE as u64;
         if self.header.pending_protect.is_some() {
             // The stopped owner cannot execute while a permission operation
             // retains its key, invalid descriptors and backing references.
@@ -2629,9 +2707,9 @@ impl Vm<'_> {
             None
         };
         if !protection.readable()
-            || (esr & (1 << 6) != 0 && !protection.writable())
+            || (write && !protection.writable())
             || self
-                .check_mapping_range(context.far & !(PAGE as u64 - 1), PAGE as u64)
+                .check_mapping_range(address & !(PAGE as u64 - 1), PAGE as u64)
                 .is_err()
         {
             return false;
@@ -2666,7 +2744,7 @@ impl Vm<'_> {
             return false;
         }
         if previous.is_some_and(|state| state.mapping.is_some())
-            || self.tables.leaf(space, context.far) != Ok(0)
+            || self.tables.leaf(space, address) != Ok(0)
         {
             return false;
         }
@@ -2689,14 +2767,14 @@ impl Vm<'_> {
                 // path, while the object retains its single physical charge.
                 self.tables
                     .prepare_range(ledger, &mut self.table_budget, index, 1, 0, || {
-                        admit_vm(subject, None)
+                        admit_vm(subject, deadline_ns)
                     })?;
                 frame
             } else if let Some(frame) = state.reserved {
                 // An eager or continued reservation already owns its path.
                 // A missing table here is an invariant failure, not a new
                 // allocation that could break its admitted commitment.
-                if esr & 0x3f != 0x07 {
+                if level != 0x07 {
                     return Err(SvcError::Conflict);
                 }
                 frame_for(ledger, self.header.pending_frames.handle(frame)?)
@@ -2708,7 +2786,7 @@ impl Vm<'_> {
                     index,
                     1,
                     1,
-                    || admit_vm(subject, None),
+                    || admit_vm(subject, deadline_ns),
                 )?;
                 let frame = frames[0].unwrap_or_else(|| fatal(BUSINESS_FAULT));
                 state.reserved = Some(self.header.pending_frames.hold(frame));
@@ -2716,9 +2794,8 @@ impl Vm<'_> {
                     // The large browser view has already paid for pool/usage
                     // scans and table preparation. Retain its canonical data
                     // reservation without committing or publishing it here.
-                    // The caller releases this completed stop and reenters the
-                    // same instruction on a later paid dispatch. Require that
-                    // new fault's actual L3 ESR; never replay the old level.
+                    // A retry must observe a fresh L3 walk, either through
+                    // the faulting instruction or the stopped JIT owner.
                     return Err(SvcError::Busy);
                 }
                 frame
@@ -2726,7 +2803,7 @@ impl Vm<'_> {
             if defer_anonymous {
                 // This recorded reservation may outlive the admission gate.
                 // Refusal keeps its exact frame for authoritative cleanup.
-                admit_vm(subject, None)?;
+                admit_vm(subject, deadline_ns)?;
             }
             if shared_frame.is_none() {
                 if !state.reserved_committed {
@@ -2785,8 +2862,8 @@ impl Vm<'_> {
         if state.reserved.is_none() && state.mapping.is_none() {
             self.states.remove(slot, offset);
         }
-        // A transient ledger turn on CPU0 is retried by reentering the same
-        // faulting instruction. No EL0 progress or unpublished PTE escapes.
+        // Busy leaves the original instruction or owner request to retry.
+        // The caller must check residency before claiming the data page.
         matches!(result, Ok(()) | Err(SvcError::Busy))
     }
 
@@ -2984,6 +3061,8 @@ impl Vm<'_> {
             {
                 self.header.pending_vm_stop = None;
             }
+            #[cfg(feature = "v0303-browser-profile")]
+            self.header.placement_rng.close();
             self.header.retired = true;
             #[cfg(feature = "v0303-native-owner-trial")]
             self.jit_observe_retired();

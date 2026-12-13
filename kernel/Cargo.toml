@@ -126,6 +126,9 @@ v0303-segmented-runtime-trial = ["v0303-browser-runtime-trial", "cyxia-kernel-co
 v0303-dynamic-thread-trial = ["v0303-browser-runtime-trial", "cyxia-kernel-core/v0303-dynamic-thread-trial"]
 v0303-dynamic-channel-trial = ["v0303-dynamic-thread-trial", "cyxia-kernel-core/v0303-dynamic-channel-trial", "cyxia-posix/native-ipc-trial"]
 v0303-browser-image-trial = ["v0303-segmented-runtime-trial", "cyxia-kernel-core/v0303-browser-image-trial"]
+# Independent small-VA deployment, requiring the signed V4 FILE bundle,
+# native owner and grant. The ordinary task path is unchanged.
+v0303-browser-profile = ["v0303-browser-image-trial"]
 v0303-native-ipc-trial = ["v0303-group-arena-trial", "cyxia-posix/native-ipc-trial"]
 # Opt-in write-protection migration candidate for the remaining static control
 # tables: bootstrap identity/device/RAM-L2 seal, the role_loader fixed-table

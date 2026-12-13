@@ -2,7 +2,13 @@
 
 这是 [V0.30.3 浏览器移植方案](../../docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) 的持续实现，路线为 AArch64、Chromium `SOURCE_PORT`、多进程 `content_shell`、软件呈现及 CyxiaOS 原生沙箱。代码基线是 `6c3899fc0e9536d385507f19fbfa556a02b74888`；它保留软件版本 `0.20.0-dev`，设计版号不充当软件发布号。
 
-当前交付包含真实上游 V8 补丁、显式小地址空间配置、固定源码切片的准备工具与 VA 检查、接入现有 AArch64 原生角色加载/分派路径的受保护 ABI 选择、真实 VM owner 使用的区间预留、稀疏页状态、FrameMeta 按需多级表页、任务至组的页表预算与临时页表写窗口，以及 r8/r9 的目标窗口/ASID 退休诊断夹具、浏览器布局 trial、四维 VM 预算与有界 Linux VM 候选。**尚未生成 Chromium/V8 完整目标二进制，也未在 CyxiaOS 运行浏览器。** 本目录的来源绑定是实施记录，不把冻结设计包中的 38 个候选字段或 124 个运行场景改成通过。
+当前交付包含真实上游 V8 补丁、显式小地址空间配置、固定源码切片的准备工具与 VA 检查、接入现有 AArch64 原生角色加载/分派路径的受保护 ABI 选择、真实 VM owner 使用的区间预留、稀疏页状态、FrameMeta 按需多级表页、任务至组的页表预算与临时页表写窗口，以及 r8/r9 的目标窗口/ASID 退休诊断夹具、浏览器布局 trial、四维 VM 预算与有界 Linux VM 候选。Chromium 158 已在[独立的 X11 会话](../../docs/handoffs/2026-12-13-chromium158-x11/README.md)创建窗口，网页渲染和生产启动仍受阻。本目录的来源绑定是实施记录，不把冻结设计包中的 38 个候选字段或 124 个运行场景改成通过。
+
+## 检查浏览器专用内核
+
+`layout-check` 和 `build-plan` 可以通过 `--browser-kernel <kernel.elf>` 选择显式的 `v0303-browser-profile`。这要求使用 39 位 EL0、4 KiB 页和严格的 `cyxiaos-arm64-small-va` 配置。工具从只读 ELF 段核对源码指纹、V8 预留、13 个区间、随机化约束、实际任务授权与内核元数据。缺少此参数时仍检查普通任务。两种配置的授权互不通用。
+
+`--browser-fixture` 与 `--browser-capture` 配对复核测试签名和来宾原始记录。`--browser-package` 与 `--closure-sha256` 配对校验真实运行包，计算 V4 容量下限。检查不会签名、安装或执行运行包。见[生产配置排查记录和复核命令](../../docs/handoffs/2026-12-14-chromium-production/README.md)。
 
 ## 目标 SDK、实际运行库与上游接线增量
 

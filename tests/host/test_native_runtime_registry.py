@@ -19,6 +19,12 @@ REGISTRY = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_servi
 OWNER_CONTEXT = REGISTRY.with_name("owner_context.rs")
 MANAGED_ROOTS = REGISTRY.with_name("managed_roots.rs")
 
+def root_lookup():
+    owner = OWNER_CONTEXT.read_text()
+    return "\n".join(block(owner, marker) for marker in (
+        "fn registered_for_scan(", "pub(in super::super) fn registered_root("))
+
+
 class RuntimeRegistryTests(unittest.TestCase):
     def run_harness(self, name, harness, expected=0):
         with tempfile.TemporaryDirectory(prefix="cyx-runtime-registry-") as folder:
@@ -28,7 +34,7 @@ class RuntimeRegistryTests(unittest.TestCase):
             source.write_text(harness)
             rustc = os.environ.get("RUSTC", "rustc")
             command = [rustc, "--edition=2024", "--cfg", 'feature="v0303-native-owner-trial"',
-                       "--test", str(source), "-o", str(path / "test")]
+                       "--cfg", 'feature="v0303-group-arena-trial"', "--test", str(source), "-o", str(path / "test")]
             built = subprocess.run(command, capture_output=True, text=True, timeout=60)
             (path / "compile.log").write_text(built.stdout + built.stderr)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
@@ -53,7 +59,7 @@ class RuntimeRegistryTests(unittest.TestCase):
         harness = (Path(__file__).with_name("native_runtime_registry_harness.rs.in")).read_text()
         actual = "\n".join(line for line in REGISTRY.read_text().splitlines() if not line.startswith("//!"))
         memory = ROOT / "crates/kernel-core/src/security/memory/process_owner.rs"
-        lookup = block(OWNER_CONTEXT.read_text(), "pub(in super::super) fn registered_root(")
+        lookup = root_lookup()
         harness = harness.replace("// ACTUAL_REGISTRY", actual).replace("ACTUAL_PROCESS_OWNER", str(memory))
         harness = harness.replace("// ACTUAL_REGISTERED_ROOT", lookup)
         ran = self.run_harness("actual-lifecycle", harness)
@@ -198,7 +204,7 @@ class RuntimeRegistryTests(unittest.TestCase):
         harness = harness.replace(marker, cases + marker, 1)
         harness = harness.replace("// ACTUAL_REGISTRY", actual + observations)
         harness = harness.replace("ACTUAL_PROCESS_OWNER", str(ROOT / "crates/kernel-core/src/security/memory/process_owner.rs"))
-        harness = harness.replace("// ACTUAL_REGISTERED_ROOT", block(OWNER_CONTEXT.read_text(), "pub(in super::super) fn registered_root("))
+        harness = harness.replace("// ACTUAL_REGISTERED_ROOT", root_lookup())
         result = self.run_harness("actual-managed-root-scan", harness)
         self.assertIn("managed_scan_visits_every_slot_with_one_root_access ... ok", result.stdout)
         # Frozen original read choreography: retain every per-entry check,

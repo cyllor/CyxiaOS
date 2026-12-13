@@ -294,6 +294,58 @@ pub fn randomized_fit<const RUNS: usize>(
     Err(Error::Exhausted)
 }
 
+/// Bounded random placement within one authenticated class of a larger VM.
+/// Require two *different free bases* among the bounded draws, so that even
+/// fragmentation leaving only one slot cannot silently select a fixed base.
+/// Work is bounded by MAX_ASLR_ATTEMPTS times live descriptors times RUNS.
+pub fn randomized_fit_regions<'a, const RUNS: usize>(
+    window_pages: u64,
+    allowed: Range<u64>,
+    needed_pages: u64,
+    alignment: u64,
+    draws: &[[u8; 8]],
+    regions: impl Iterator<Item = &'a VirtualReservation<RUNS>> + Clone,
+) -> Result<u64, Error> {
+    if allowed.start >= allowed.end
+        || allowed.end > window_pages
+        || needed_pages == 0
+        || !alignment.is_power_of_two()
+        || regions.clone().any(|r| r.start_page + r.page_count > window_pages)
+    {
+        return Err(Error::Invalid);
+    }
+    let first = allowed.start.checked_next_multiple_of(alignment).ok_or(Error::Exhausted)?;
+    let last = allowed.end.checked_sub(needed_pages).ok_or(Error::Exhausted)?;
+    let slots = last.checked_sub(first).ok_or(Error::Exhausted)? / alignment + 1;
+    if slots < MIN_ASLR_SLOTS {
+        return Err(Error::Exhausted);
+    }
+    let mut selected = None;
+    for draw in draws.iter().take(MAX_ASLR_ATTEMPTS) {
+        let Some(index) = aslr_slot(u64::from_le_bytes(*draw), slots) else {
+            continue;
+        };
+        let base = first + index * alignment;
+        if selected == Some(base) {
+            continue;
+        }
+        let mut free = true;
+        for region in regions.clone() {
+            if region.overlaps(base, needed_pages)? {
+                free = false;
+                break;
+            }
+        }
+        if free {
+            if let Some(first_free) = selected {
+                return Ok(first_free);
+            }
+            selected = Some(base);
+        }
+    }
+    Err(Error::Exhausted)
+}
+
 /// Find the first page-aligned hole in `[0, window_pages)`.
 ///
 /// On collision the candidate jumps to an extent's end. For R descriptor slots

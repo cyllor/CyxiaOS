@@ -1,0 +1,768 @@
+{
+  "status": "BLOCKED_NATIVE_RUNTIME",
+  "native_ready": false,
+  "production_authority": false,
+  "content_shell_executed": false,
+  "base": "bd109d29d09c1616c2aa7331dfc8bf25d9239292",
+  "reference_blockers": [
+    "NO_ALIGNED_PLACEMENT_IN_WINDOW",
+    "RESERVATION_EXCEEDS_ACTIVE_APERTURE",
+    "RESERVATION_EXCEEDS_CURRENT_VM_QUOTA",
+    "COMPLETE_BROWSER_LAYOUT_UNBOUND",
+    "ASLR_REQUIREMENTS_UNBOUND",
+    "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND",
+    "NATIVE_LINUX_VM_CONTRACT_UNBOUND",
+    "NATIVE_PROCESS_SANDBOX_UNBOUND",
+    "NATIVE_JIT_PUBLICATION_UNBOUND"
+  ],
+  "linked_blockers": [
+    "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND",
+    "NATIVE_LINUX_VM_CONTRACT_UNBOUND",
+    "NATIVE_PROCESS_SANDBOX_UNBOUND",
+    "NATIVE_JIT_PUBLICATION_UNBOUND"
+  ],
+  "kernel_sources_sha256": "55d90a984521b3a18454bc5fe7850b9422a04979b752a9567e5c9a71e51829f1",
+  "source_binding_sha256": "446bbe30e08742883ab7622783fd2e6c631b3ef8372d5f1e4ba48df45f71a93e",
+  "linked_report_sha256": "c7a973830d4585cd2c8e09a517e08cffa02367a6290386fb1a66187ef90e5b2d",
+  "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+  "limits": {
+    "chromium_workload_verified": false,
+    "committed_limit": 3585,
+    "control_pool_observed": true,
+    "kernel_bytes": 510629,
+    "kernel_limit": 524288,
+    "metadata_limit": 458752,
+    "metadata_used": 275624,
+    "owned_limit": 1,
+    "private_limit": 3584,
+    "revision": 6,
+    "sparse_pages": 3584,
+    "table_limit": 123,
+    "table_paths": 118,
+    "virtual_pages": 92274688
+  },
+  "control": {
+    "dynamic": {
+      "exit_code": 0,
+      "live_fds_at_exit": 0,
+      "live_leases_at_exit": 0,
+      "mapped_elf": 8
+    },
+    "faults": 6378,
+    "jit": {
+      "publications": 2,
+      "references_at_exit": 0,
+      "registered": 2,
+      "retirements": 2,
+      "write_sessions": 2
+    },
+    "kind": "PUBLIC_TEST_CAPTURE_RECHECK",
+    "live": {
+      "anonymous_choices": 3,
+      "committed_limit": 3585,
+      "file_choices": 0,
+      "metadata_limit": 458752,
+      "metadata_used": 275624,
+      "pool_pages": 239104,
+      "sampled_committed_pages": 3143,
+      "sampled_table_pages": 23,
+      "sampled_virtual_pages": 67108956,
+      "shared_choices": 1,
+      "table_limit": 123,
+      "virtual_pages": 92274688
+    },
+    "production_acceptance": false,
+    "reservations_at_exit": 0,
+    "resident": {
+      "probe_pages_before_munmap": 3072,
+      "sampled_private_pages": 3144,
+      "writable_probe_pages": 3072
+    },
+    "vm_live_pages_at_exit": 0
+  },
+  "package": {
+    "closure_sha256": "b76dc08a878c6633ada88613d7bd129a585732e29e67cf2daf9533eee1bc6c9a",
+    "distinct_files": 5333,
+    "entry": "/app/out/CyxiaOSArm64/content_shell",
+    "entry_bytes": 508035008,
+    "entry_sha256": "4de7c78c92bd1ee28aec6cb09af76e7ff19b0b7ca341b0becb3e4faa3e2b8eba",
+    "package_bytes": 873203774,
+    "package_elf_paths": 95,
+    "page_bytes": 4096,
+    "rejected_by": [
+      "non_elf_assets",
+      "distinct_startup_elf",
+      "distinct_startup_bytes",
+      "entry_load_span_pages"
+    ],
+    "rss_measured": false,
+    "startup_distinct_load_span_pages": 84009,
+    "startup_paths": 62,
+    "v4_bounds": {
+      "distinct_startup_bytes": {
+        "fits": false,
+        "limit": 268435456,
+        "required": 532155528
+      },
+      "distinct_startup_elf": {
+        "fits": false,
+        "limit": 8,
+        "required": 61
+      },
+      "entry_load_span_pages": {
+        "fits": false,
+        "limit": 3584,
+        "required": 77290
+      },
+      "non_elf_assets": {
+        "fits": false,
+        "limit": 0,
+        "required": 5239
+      }
+    },
+    "verified_paths": 5334
+  },
+  "v4_export_error": "V4 cannot transport non-ELF assets",
+  "separate_v5_verification": {
+    "format": "CYXSTART_V5_TEST",
+    "root": "1cf2d60255e8ba127137400729cc3ee17247e8d01836087f56c80cbb376397ff",
+    "closure": "b76dc08a878c6633ada88613d7bd129a585732e29e67cf2daf9533eee1bc6c9a",
+    "bytes": 881561600,
+    "data_offset": 8196096,
+    "pages": 213224,
+    "elf": 95,
+    "assets": 5239,
+    "production_authority": false,
+    "guest_execution": false
+  },
+  "qemu": {
+    "profile5": {
+      "feature": "v0303-browser-profile",
+      "kernel_sha256": "75e5f5249a316d979209eddafae2583d2af86717b4add4b1d531781908aa208d",
+      "runs": [
+        {
+          "directory": "profile5/guest",
+          "status": "PASS",
+          "report_sha256": "f4f8d69ff97bfe331a97bf0a53f5cf87096a000a5103af58088735d46bf7aa77",
+          "seed_sha256": "8298e0c5239a1fa62e34e16b9fd65329cd589f0ffd08770bda212fea64e7d747",
+          "final_guest_ns": 62930626992,
+          "exit_code": 0,
+          "live_vm_pages": 0,
+          "reservations": 0,
+          "sample": {
+            "pool_pages": 239104,
+            "virtual_pages": 92274688,
+            "committed_limit": 3585,
+            "table_limit": 123,
+            "metadata_limit": 458752,
+            "metadata_used": 275624,
+            "anonymous_choices": 3,
+            "file_choices": 0,
+            "shared_choices": 1,
+            "sampled_virtual_pages": 67108956,
+            "sampled_committed_pages": 3143,
+            "sampled_table_pages": 23
+          }
+        },
+        {
+          "directory": "profile5/guest2",
+          "status": "PASS",
+          "report_sha256": "a8496d7413dbbdcc623e5c07065a3ca6104e133d14f36fa32191620ced14fc35",
+          "seed_sha256": "8298e0c5239a1fa62e34e16b9fd65329cd589f0ffd08770bda212fea64e7d747",
+          "final_guest_ns": 36475424992,
+          "exit_code": 0,
+          "live_vm_pages": 0,
+          "reservations": 0,
+          "sample": {
+            "pool_pages": 239104,
+            "virtual_pages": 92274688,
+            "committed_limit": 3585,
+            "table_limit": 123,
+            "metadata_limit": 458752,
+            "metadata_used": 275624,
+            "anonymous_choices": 2,
+            "file_choices": 0,
+            "shared_choices": 1,
+            "sampled_virtual_pages": 67108956,
+            "sampled_committed_pages": 3143,
+            "sampled_table_pages": 23
+          }
+        },
+        {
+          "directory": "profile5/guest3",
+          "status": "PASS",
+          "report_sha256": "b2d43c42f41fee637f8de30474e5667d36e6795dd03416c997228b2cf0dd6f06",
+          "seed_sha256": "8298e0c5239a1fa62e34e16b9fd65329cd589f0ffd08770bda212fea64e7d747",
+          "final_guest_ns": 73067250992,
+          "exit_code": 0,
+          "live_vm_pages": 0,
+          "reservations": 0,
+          "sample": {
+            "pool_pages": 239104,
+            "virtual_pages": 92274688,
+            "committed_limit": 3585,
+            "table_limit": 123,
+            "metadata_limit": 458752,
+            "metadata_used": 275624,
+            "anonymous_choices": 3,
+            "file_choices": 0,
+            "shared_choices": 1,
+            "sampled_virtual_pages": 67108956,
+            "sampled_committed_pages": 3143,
+            "sampled_table_pages": 23
+          }
+        }
+      ]
+    },
+    "integratedipc": {
+      "feature": "v0303-native-ipc-trial",
+      "kernel_sha256": "86bc3b85aeb5000107c1cda239427c122f97e0070b3dbe3ccfa3e4819faddbe6",
+      "runs": [
+        {
+          "directory": "integratedipc/guest",
+          "status": "PASS",
+          "report_sha256": "e6eb1b61af10c0bf8cfac0d72cd29af3eecaf04207848c8de003a417103297cf",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "final_guest_ns": 24769274000,
+          "exit_code": 0,
+          "live_vm_pages": 0,
+          "reservations": 0,
+          "processes": {
+            "published_processes": 3,
+            "retired_processes": 3,
+            "successful_waits": 2
+          },
+          "ipc": {
+            "rights_queued": 2,
+            "rights_consumed": 2,
+            "ppoll": 4,
+            "renderer_pair_denials": 1
+          }
+        },
+        {
+          "directory": "integratedipc/guest2",
+          "status": "PASS",
+          "report_sha256": "befc0a7170352d54d4a08954b3a130c9ace6457ad936cc5ecfd94b04e7c14c4c",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "final_guest_ns": 32180852992,
+          "exit_code": 0,
+          "live_vm_pages": 0,
+          "reservations": 0,
+          "processes": {
+            "published_processes": 3,
+            "retired_processes": 3,
+            "successful_waits": 2
+          },
+          "ipc": {
+            "rights_queued": 2,
+            "rights_consumed": 2,
+            "ppoll": 4,
+            "renderer_pair_denials": 1
+          }
+        },
+        {
+          "directory": "integratedipc/guest3",
+          "status": "PASS",
+          "report_sha256": "79bf31560559c791f8e9ba098cec95f9f5d5c5463d56a0ca41f178d8d2576a99",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "final_guest_ns": 34266778000,
+          "exit_code": 0,
+          "live_vm_pages": 0,
+          "reservations": 0,
+          "processes": {
+            "published_processes": 3,
+            "retired_processes": 3,
+            "successful_waits": 2
+          },
+          "ipc": {
+            "rights_queued": 2,
+            "rights_consumed": 2,
+            "ppoll": 4,
+            "renderer_pair_denials": 1
+          }
+        }
+      ]
+    }
+  },
+  "host_tests": [
+    {
+      "lane": 1,
+      "modules": [
+        "tests.host.test_chromium_va_layout",
+        "tests.host.test_chromium_sandbox_layout",
+        "tests.host.test_chromium_browser_profile"
+      ],
+      "passed": 28,
+      "log_sha256": "8f6856573b3a2704f56524ea6aaa00e94126ba0f833af7c2a6656e81c5c860f2"
+    },
+    {
+      "lane": 2,
+      "modules": [
+        "tests.host.test_chromium_native_vm",
+        "tests.host.test_chromium_vm_expansion",
+        "tests.host.test_native_owner_memory_scope",
+        "tests.host.test_native_vm_fault_cost"
+      ],
+      "passed": 20,
+      "log_sha256": "cbb830787eb7140dd267a6f6ca411f830b30dc2d290546ccbf029683229aaa1f"
+    },
+    {
+      "lane": 3,
+      "modules": [
+        "tests.host.test_chromium_vm_capacity",
+        "tests.host.test_process_vm_owner",
+        "tests.host.test_chromium_browser_image",
+        "tests.host.test_native_runtime_registry",
+        "tests.host.test_native_owner_endpoint_identity"
+      ],
+      "passed": 21,
+      "log_sha256": "58bbb16623d6d252bf9e4e2e5f6462bb1ddd6453f72ea7a81ce5a0fe1ae87551"
+    },
+    {
+      "lane": 4,
+      "modules": [
+        "tests.host.test_chromium_browser_vm",
+        "tests.host.test_chromium_process_templates",
+        "tests.host.test_chromium_runtime_package",
+        "tests.host.test_chromium_runtime_loader",
+        "tests.host.test_chromium_start_image"
+      ],
+      "passed": 28,
+      "log_sha256": "08d1c6b8cc8e6279afe4a9eb5189fbd61d585d6258148b8d4a2982c14c2e3dc1"
+    },
+    {
+      "lane": 5,
+      "modules": [
+        "tests.host.test_chromium_sandbox_flow",
+        "tests.host.test_browser_runtime_vm",
+        "tests.host.test_chromium_runtime"
+      ],
+      "passed": 21,
+      "log_sha256": "484d62ee949e2a7d8c1d277e608a1a5019fbe985df01163f74c67f1418afd8b9"
+    },
+    {
+      "lane": 6,
+      "modules": [
+        "tests.host.test_chromium_page_tables",
+        "tests.host.test_native_vm_pool"
+      ],
+      "passed": 30,
+      "log_sha256": "2656d43b782bc7b63a8208e3202b56211421bfaf97bbb3092569ecf4d7d0f513"
+    },
+    {
+      "lane": 7,
+      "modules": [
+        "tests.host.test_chromium_linux_vm",
+        "tests.host.test_lac_gap3_linux_vm",
+        "tests.host.test_chromium_vm_reclaim",
+        "tests.host.test_sparse_vm_cost"
+      ],
+      "passed": 9,
+      "log_sha256": "1c2233d2b433b990db8b7474db9232d4e5c904aa11d7dbb52e2fab28d7d07cda"
+    },
+    {
+      "lane": 8,
+      "modules": [
+        "tests.host.test_chromium_native_owner",
+        "tests.host.test_chromium_wayland_roles",
+        "tests.host.test_native_arena_sandbox",
+        "tests.host.test_native_arena_recovery",
+        "tests.host.test_native_arena_admission",
+        "tests.host.test_native_arena_exit_budget"
+      ],
+      "passed": 11,
+      "log_sha256": "30ad630f5cd0f249c97e153033f62caf2bdc5f342a09595361eabc629dbbe60f"
+    },
+    {
+      "lane": 9,
+      "modules": [
+        "tests.host.test_native_jit_owner",
+        "tests.host.test_native_jit_tombstone",
+        "tests.host.test_native_jit_lazy",
+        "tests.host.test_native_jit_budget",
+        "tests.host.test_native_jit_stop_custody",
+        "tests.host.test_chromium_jit_inventory"
+      ],
+      "passed": 24,
+      "log_sha256": "448223e63f334cbb46e64ae6264cc666fcf293c08241300cd48640d81c1a5684"
+    },
+    {
+      "lane": 10,
+      "modules": [
+        "tests.host.test_chromium_profile_bindings",
+        "tests.host.test_chromium_port",
+        "tests.host.test_chromium_binding_freshness",
+        "tests.host.test_chromium_compile_receipt",
+        "tests.host.test_chromium_content_shell_ci"
+      ],
+      "passed": 125,
+      "log_sha256": "e4152a6f68b4ea04241e5427703c4a373b535c2a0f5fcb9898b647e39ca3b471"
+    }
+  ],
+  "host_test_count": 317,
+  "rust_tests": {
+    "core-image": {
+      "passed": 1013,
+      "log_sha256": "2b57ef1f30d229300fe24bd6b10fcc066b9b89aecb45ec369ee9a4fb9bab75f1"
+    },
+    "core-group": {
+      "passed": 1006,
+      "log_sha256": "17ede97cef3eabb63c46aab80682e534156c000ff25acdf1d1a340088cf73998"
+    },
+    "posix": {
+      "passed": 7,
+      "log_sha256": "8d31b8c04f1cac3f463906bd0c7aa5752c3267eda8aa8c3627332897eea673ac"
+    }
+  },
+  "adverse_controls": [
+    "V0303_BROWSER_SOURCE rejected Stale browser kernel source fingerprint",
+    "V0303_BROWSER_PROFILE rejected Incompatible browser aperture or quota",
+    "V0303_BROWSER_REGIONS rejected Linked process partition disagrees with the V8 host",
+    "V0303_VM_CAPACITY_REPORT rejected Invalid browser VM or aggregate metadata charge",
+    "V0303_KERNEL_METADATA_REPORT rejected Invalid browser VM or aggregate metadata charge",
+    "previous kernel rejected Stale browser kernel source fingerprint",
+    "native-browser-vm.bin rejected Browser capture rejected: ValueError: raw capture is not bound to this fixture and successful standard run",
+    "native-jit.bin rejected Browser capture rejected: ValueError: incomplete native JIT lifecycle",
+    "report.bin rejected Browser capture rejected: ValueError: dynamic root exited unsuccessfully or retains VM obligations",
+    "substituted receipt rejected Browser capture rejected: ValueError: raw capture is not bound to this fixture and successful standard run"
+  ],
+  "earlier_profile_attempts": [
+    {
+      "directory": "profile2",
+      "status": "REJECTED_SOURCE_SNAPSHOT_CHANGED_BEFORE_GUEST"
+    },
+    {
+      "directory": "profile1/guest",
+      "status": "FAIL",
+      "report_sha256": "c6d106201189c0abbe97ecaf7bb1146c489f92a6ebcc53d698a9705da742b05b",
+      "seed_sha256": "984061ffa4adcd5960d447fe3f2a71d911b0f0a861bad5cde4e7fd525a51dc52",
+      "error": "guest reported PANIC_STOP during before_linux_retirement",
+      "diagnostic": {
+        "vm_stage": 2,
+        "vm_result": 1,
+        "reserved_ns": 2000000,
+        "actual_ns": 2016668,
+        "finished_ns": 76681484992,
+        "settled": 2,
+        "setup_ns": 20541,
+        "before_settle_ns": 2015960,
+        "continued": 0
+      }
+    },
+    {
+      "directory": "profile1/guest2",
+      "status": "PASS",
+      "report_sha256": "44ca11134f669c51af82843bdfb5b3fdf9f590e99711fa24ee701fa9abef3532",
+      "seed_sha256": "984061ffa4adcd5960d447fe3f2a71d911b0f0a861bad5cde4e7fd525a51dc52",
+      "final_guest_ns": 78088744992,
+      "exit_code": 0,
+      "live_vm_pages": 0,
+      "reservations": 0,
+      "sample": {
+        "pool_pages": 239104,
+        "virtual_pages": 92274688,
+        "committed_limit": 3585,
+        "table_limit": 123,
+        "metadata_limit": 458752,
+        "metadata_used": 275624,
+        "anonymous_choices": 2,
+        "file_choices": 0,
+        "shared_choices": 1
+      }
+    },
+    {
+      "directory": "profile3/guest",
+      "status": "FAIL",
+      "report_sha256": "ac0d9e1fa4e52547b53daab4fc92ce779532caacf90269d4b5a4cc55ce291ccf",
+      "seed_sha256": "8298e0c5239a1fa62e34e16b9fd65329cd589f0ffd08770bda212fea64e7d747",
+      "error": "guest reported PANIC_STOP during before_linux_retirement",
+      "diagnostic": {
+        "vm_stage": 2,
+        "vm_result": 1,
+        "reserved_ns": 2000000,
+        "actual_ns": 2119586,
+        "finished_ns": 41307824992,
+        "settled": 2,
+        "setup_ns": 24041,
+        "before_settle_ns": 2119129,
+        "continued": 0
+      }
+    },
+    {
+      "directory": "profile4/guest",
+      "status": "FAIL",
+      "report_sha256": "8810425f3b022152d4954db0216b0325aad135db7b313adae268798f0a36a162",
+      "seed_sha256": "8298e0c5239a1fa62e34e16b9fd65329cd589f0ffd08770bda212fea64e7d747",
+      "error": "guest reported PANIC_STOP during before_linux_retirement",
+      "diagnostic": {
+        "vm_stage": 2,
+        "vm_result": 1,
+        "reserved_ns": 2000000,
+        "actual_ns": 2012538,
+        "finished_ns": 73353840000,
+        "settled": 2,
+        "setup_ns": 18917,
+        "before_settle_ns": 2012080,
+        "continued": 0
+      }
+    }
+  ],
+  "isolated_group_control": {
+    "kernel_sha256": "8df6af599e20af543a02f6a2df3169b0dbd86323c633d35568ba90b3f3769bbf",
+    "source_delta_sha256": "fe16290eafc9e5de7233672edce20797002e1769164c49320c122908228ea0a1",
+    "captures": [
+      {
+        "directory": "sandbox/arena3/guest1",
+        "status": "PASS",
+        "run_sha256": "2d2a15c4b659f9c5b9e4267f5aa32acdecaebb9aececc3d3ed5eea5857305815"
+      },
+      {
+        "directory": "sandbox/arena3/guest2",
+        "status": "PASS",
+        "run_sha256": "74fe40cd0b5f279dfa4d0e6a9992d4918e76afe6b8917e1ce14aca3a71b7a409"
+      },
+      {
+        "directory": "sandbox/arena3/guest3",
+        "status": "PASS",
+        "run_sha256": "8d2fc16cf8a6f17b04e087b87ab0ffdb7602f439f1362a566094270be60cf784"
+      },
+      {
+        "directory": "sandbox/arena3/guest4",
+        "status": "PASS",
+        "run_sha256": "53103862e5db2153e658a68552294641de3b2241041cb5b8a10fc2cadc1659d2"
+      }
+    ]
+  },
+  "previous_sandbox_comparisons_sha256": "3fcced7e82ffd324f0c5f3a0650cf3dada6ef1bcc85f198fd660552a71b99b16",
+  "additional_tests": {
+    "lanes": [
+      {
+        "lane": 1,
+        "modules": [
+          "tests.host.test_native_arena_abort",
+          "tests.host.test_native_arena_boot",
+          "tests.host.test_native_arena_dispatch",
+          "tests.host.test_native_arena_exit",
+          "tests.host.test_native_arena_lifecycle",
+          "tests.host.test_native_arena_progress",
+          "tests.host.test_native_arena_retired"
+        ],
+        "passed": 7,
+        "errors": [],
+        "skipped": [],
+        "log_sha256": "af860faa44adf36a396f11f29a310c7cb13f4da378cfd1062b160cfd1b91b330"
+      },
+      {
+        "lane": 2,
+        "modules": [
+          "tests.host.test_native_owner_admission",
+          "tests.host.test_native_owner_admission_state",
+          "tests.host.test_native_owner_arena_fixture",
+          "tests.host.test_native_owner_build_input",
+          "tests.host.test_native_owner_ci_inputs"
+        ],
+        "passed": 20,
+        "errors": [],
+        "skipped": [],
+        "log_sha256": "de81cb2137dba2661e6ea4a918d6974e0b34176b58696ed5b4f049dc1a446378"
+      },
+      {
+        "lane": 3,
+        "modules": [
+          "tests.host.test_native_owner_dynamic_image",
+          "tests.host.test_native_owner_static_image",
+          "tests.host.test_native_owner_runtime_fixture",
+          "tests.host.test_native_owner_runtime_lifecycle",
+          "tests.host.test_native_owner_native_ci"
+        ],
+        "passed": 114,
+        "errors": [],
+        "skipped": [],
+        "log_sha256": "9d4137a3b2922730888116708ce03687a13823df9ae72cb0407bce2106f46565"
+      },
+      {
+        "lane": 4,
+        "modules": [
+          "tests.host.test_native_owner_ipc_copy",
+          "tests.host.test_native_owner_ipc_fixture",
+          "tests.host.test_native_owner_pipe_continuation",
+          "tests.host.test_native_owner_wait_custody",
+          "tests.host.test_native_owner_group_custody",
+          "tests.host.test_native_pipe_probe"
+        ],
+        "passed": 17,
+        "errors": [],
+        "skipped": [],
+        "log_sha256": "3d322b25b82d5e9dcf4160328507137219c6ff8601dccc8c36bc215f2b57b8c8"
+      },
+      {
+        "lane": 5,
+        "modules": [
+          "tests.host.test_native_dynamic_sdk_ci",
+          "tests.host.test_native_dynamic_sdk_fixture",
+          "tests.host.test_native_dynamic_stack_copy",
+          "tests.host.test_native_dynamic_wake",
+          "tests.host.test_native_dynamic_exit_boundary",
+          "tests.host.test_native_dynamic_output",
+          "tests.host.test_native_dynamic_read_submit"
+        ],
+        "passed": 32,
+        "errors": [],
+        "skipped": [
+          [
+            "test_timeout_stops_a_term_ignoring_descendant_before_return (tests.host.test_native_dynamic_sdk_ci.DynamicFailureRetentionTests.test_timeout_stops_a_term_ignoring_descendant_before_return)",
+            "'POSIX process-group probe'"
+          ]
+        ],
+        "log_sha256": "136a7fd090b8045d33ea6d4bb410bb905124ec92d1b71f4b8582d1821f3904a6"
+      },
+      {
+        "lane": 6,
+        "modules": [
+          "tests.host.test_native_fork_error_observation",
+          "tests.host.test_native_owner_fork_budget",
+          "tests.host.test_native_owner_fork_staging",
+          "tests.host.test_native_owner_recycle",
+          "tests.host.test_native_owner_stop",
+          "tests.host.test_native_owner_launch_custody"
+        ],
+        "passed": 9,
+        "errors": [],
+        "skipped": [],
+        "log_sha256": "6e6f560bf479dec37d28114d06c51413f8696f35ed24e4f52feec148c2b33c8e"
+      },
+      {
+        "lane": 7,
+        "modules": [
+          "tests.host.test_native_owner_parallel_ci",
+          "tests.host.test_native_jit_tombstone_ci",
+          "tests.host.test_native_managed_root_fence",
+          "tests.host.test_parallel_fault_linux_custody",
+          "tests.host.test_parallel_vm_refusal",
+          "tests.host.test_parallel_vm_stop"
+        ],
+        "passed": 16,
+        "errors": [],
+        "skipped": [],
+        "log_sha256": "46d36c93fab953716732cd3694efd3b48f7857f0c3701d7b69f3f9066941c3f3"
+      },
+      {
+        "lane": 8,
+        "modules": [
+          "tests.host.test_native_cluster_journal",
+          "tests.host.test_native_private_clear_progress",
+          "tests.host.test_native_publication_clock",
+          "tests.host.test_native_qmp_host_timing",
+          "tests.host.test_native_root_metadata",
+          "tests.host.test_native_submission_provenance"
+        ],
+        "passed": 25,
+        "errors": [
+          "test_native_final_gate_uses_original_cpu_origin_after_the_last_callback (tests.host.test_native_publication_clock.NativePublicationClock.test_native_final_gate_uses_original_cpu_origin_after_the_last_callback)",
+          "test_actual_accept_completion_and_abort_preserve_facts_across_delivery_retry (tests.host.test_native_submission_provenance.NativeSubmissionProvenance.test_actual_accept_completion_and_abort_preserve_facts_across_delivery_retry)",
+          "test_actual_accept_submit_and_readonly_blocks_preserve_original_outcomes (tests.host.test_native_submission_provenance.NativeSubmissionProvenance.test_actual_accept_submit_and_readonly_blocks_preserve_original_outcomes)",
+          "test_actual_native_callbacks_keep_failure_origin_separate_from_registry (tests.host.test_native_submission_provenance.NativeSubmissionProvenance.test_actual_native_callbacks_keep_failure_origin_separate_from_registry)"
+        ],
+        "skipped": [],
+        "log_sha256": "361a1d674b50bdc1d2e27b12e9f3a5ff4300a0bf81f80969a27babc5b01381f5"
+      },
+      {
+        "lane": 9,
+        "modules": [
+          "tests.host.test_chromium_b1_judges",
+          "tests.host.test_chromium_gn_config",
+          "tests.host.test_chromium_content_shell_host",
+          "tests.host.test_chromium_content_shell_build",
+          "tests.host.test_chromium_macos_host",
+          "tests.host.test_chromium_start_evidence"
+        ],
+        "passed": 54,
+        "errors": [],
+        "skipped": [],
+        "log_sha256": "73125547440422140aebd934c4aa8f7c687be7aa1bf373f7031e19c7d5b74281"
+      },
+      {
+        "lane": 10,
+        "modules": [
+          "tests.host.test_chromium_wayland_policy",
+          "tests.host.test_chromium_window_maintenance",
+          "tests.host.test_chromium_x11_session_check",
+          "tests.host.test_chromium_wayland_streams"
+        ],
+        "passed": 21,
+        "errors": [],
+        "skipped": [],
+        "log_sha256": "e74cf2a15c87500cbd462f0177d7546902d939779520620905d19b3a428503cd"
+      }
+    ],
+    "passed": 315,
+    "errors": 4,
+    "skipped": 1,
+    "unmodified_control_plane": {
+      "kernel/src/runtime/control/domain_control.rs": "fd76db07dc964946ecc59a0e383f5250bfa4ce1585528d6a8c64d3ce55181aa3",
+      "tests/host/test_native_publication_clock.py": "8add1d0a2315eba7608a17482c90d59ea7a9507b47239cf9c60187633c9718d6",
+      "tests/host/test_native_submission_provenance.py": "454648cec6f61485e80b735e05f8072304628c02d07c89437658c01fbe13a6bc",
+      "tests/host/test_governance_billing_priority.py": "2e4f96cb7ac6998e6bb1478d20beb089e375d0a3fb1cbe90497abe06e8e7f125"
+    },
+    "overlapping_wayland_rerun_passed": 31,
+    "wayland_log_sha256": "4e288363f4759fe34510c380c65e0a26270b26031f55f0ea01ae51148fdb9d4f"
+  },
+  "wayland_compile": {
+    "prepared_inputs": 98,
+    "replacement": [
+      "cyxia/native_owner.cc"
+    ],
+    "policy": {
+      "policy_sha256": "394de1adf9ffbbe684727255fa05472577aa2102821bf34494813085ae3005fb",
+      "patch": {
+        "bytes": 9077,
+        "sha256": "814de758cbc9c09142eaf5db66175c74081d6c1e93f83cd04fdc6bd9a07d3c54"
+      },
+      "inputs": {
+        "content/zygote/zygote_linux.cc": {
+          "bytes": 25872,
+          "sha256": "65b5d3fa286601aec8d41822faa74aa12ae275ea74650937df54422e17873bef"
+        },
+        "cyxia/native_owner.cc": {
+          "bytes": 15896,
+          "sha256": "2dc538b3a850494ff959ea8d164208a7547e3c608814cc6dcfb7356ba3bc7b7e"
+        },
+        "cyxia/runtime_bridge.cc": {
+          "bytes": 11277,
+          "sha256": "cd0e7c8e602688a115347c0a254c30c6871df7dbd2cd25b840bcccd0c50639b6"
+        },
+        "cyxia/runtime_owner.h": {
+          "bytes": 5650,
+          "sha256": "668416f3e911d6fc5ab5e59a4aeec3be4914f19d681cecd799ffa3453c1b74ce"
+        },
+        "mojo/public/cpp/bindings/direct_receiver.cc": {
+          "bytes": 14280,
+          "sha256": "c775957dbc3db1c70f7d5dba4b66bf8fc45d575e2dce9093bf69cb3c3de9818f"
+        },
+        "sandbox/linux/services/namespace_sandbox.cc": {
+          "bytes": 9327,
+          "sha256": "89aac5cd311d656ede56cca1249be41f480b72f89520f10938ed43cd5401f0ad"
+        },
+        "sandbox/linux/services/namespace_sandbox.h": {
+          "bytes": 5549,
+          "sha256": "23c73842170c000d0e6e76292a8d724d5d58e4f7a7c0f787c7c1287cbcdb5f83"
+        },
+        "sandbox/policy/linux/sandbox_linux.cc": {
+          "bytes": 26066,
+          "sha256": "5c16b4cbe661ac1b8defb3fa6a5ef26b56eef764b0a95d3685cd1bb437d7515e"
+        }
+      }
+    },
+    "objects": {
+      "native_owner": {
+        "bytes": 15560,
+        "sha256": "758d8024c90f7c081a4878ba05f2e800c135e3f15b2b120c9c2a02d314b46a17"
+      },
+      "runtime_bridge": {
+        "bytes": 12328,
+        "sha256": "bf8bc61dcff13d71a13e54f6bd0ab03a7ca672d5644ba4ce1436fcd5e2bf1090"
+      }
+    },
+    "linked": false
+  }
+}

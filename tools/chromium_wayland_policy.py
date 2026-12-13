@@ -15,7 +15,7 @@ else:
 
 
 POLICY = Path(__file__).resolve().parents[1] / "ports/chromium/wayland"
-POLICY_SHA = "ee2e60e785819d983daf6108bbab5af1c2e99111e0f7c254245bf3be6518172b"
+POLICY_SHA = "394de1adf9ffbbe684727255fa05472577aa2102821bf34494813085ae3005fb"
 
 
 def load_policy():

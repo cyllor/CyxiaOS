@@ -13,6 +13,8 @@
 //! it reuses this module's authenticated TLS, signal, VM and exit ownership.
 use super::*;
 use cyxia_kernel_core::security::linux_process::Registration;
+#[cfg(feature = "v0303-browser-image-trial")]
+use cyxia_kernel_core::security::linux_vm;
 use cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime;
 use cyxia_posix::{Errno as PosixError, OpenDescriptions};
 use cyxia_posix::native_process::{Descriptors, Mapping, PipeLease};
@@ -277,7 +279,7 @@ enum Mode { Fork, Exec, Thread }
 /// A finite native policy installed by the protected loader/constructor. Its
 /// identities and template come only from the verified manifest. This is the
 /// static trial policy, not a claim to implement the dynamic Chromium template.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 struct StaticSandbox {
     subject: Identity,
     root_asid: u64,
@@ -328,6 +330,8 @@ impl StaticSandbox {
             73|211|212=>self.role<=2,
             220|260=>self.may_derive,
             214|215|216|222|226=>self.memory_owner,
+            #[cfg(feature = "v0303-browser-image-trial")]
+            linux_vm::MADVISE => self.memory_owner && self.role <= 2,
             _=>false,
         }
     }
@@ -638,7 +642,6 @@ pub(super) fn prepare(profile: VerifiedNativeOwnerRuntime, owner: Space,
     #[cfg(feature = "v0303-group-arena-trial")]
     if let Some(group) = profile.group_policy() {
         let role = group.role(profile.initial_role()).ok_or(Error::Denied)?;
-        #[cfg(feature = "v0303-native-ipc-trial")]
         state.processes[0].descriptors.as_mut().ok_or(Error::Denied)?
             .restrict_fds(usize::from(role.max_fds())).map_err(|_|Error::Denied)?;
         #[cfg(feature = "v0303-native-ipc-trial")]
@@ -2051,7 +2054,11 @@ impl Group {
         if let Some(state) = self.dynamic_syscall(context, captured_root, _deadline) { return Some(state); }
         let nr=context.regs[8];let regs=context.regs;let index=self.runtime.current;let table=self.runtime_table();
         self.runtime_linux().observe_native_runtime(0x100,nr);
-        if !self.runtime_sandbox().allows(nr){
+        let allowed = self.runtime_sandbox().allows(nr);
+        #[cfg(feature = "v0303-browser-image-trial")]
+        let allowed = allowed && (nr != linux_vm::MADVISE
+            || self.grant.dynamic.as_ref().is_some_and(|bundle| bundle.is_active_browser_trial()));
+        if !allowed {
             #[cfg(feature="v0303-native-ipc-trial")]
             if nr==199 && self.runtime_arena() && self.runtime_role()==2 {ipc::renderer_pair_denied();}
             context.regs[0]=(-38i64) as u64;return Some(RunState::Runnable);

@@ -9,7 +9,6 @@
 use super::{Descriptors, Pipes};
 use crate::ancillary::{Received, Ticket};
 use crate::pipe::{CAPACITY, PIPES};
-use crate::resource_limits::{Limit, NOFILE};
 use crate::{Errno, O_CLOEXEC, O_NONBLOCK, Released};
 
 /// Protected weak identity. Only the FD table and tickets hold OFD refs.
@@ -134,17 +133,6 @@ impl Descriptors<'_> {
             return Err(Errno::Badf);
         }
         Ok((page.issuer, page.epoch))
-    }
-
-    /// Apply the signed role ceiling to every allocation, including dup,
-    /// SCM_RIGHTS and subsequent exec. Inherited limits may only shrink.
-    pub fn restrict_fds(&mut self, limit: usize) -> Result<(), Errno> {
-        let limit = self.process.fd_limit().min(limit);
-        if limit < 3 || self.process.fds[limit..].iter().any(Option::is_some) {
-            return Err(Errno::Access);
-        }
-        self.process
-            .set_resource_limit(NOFILE, Limit::fixed(limit as u64))
     }
 
     /// Protected dynamic FILE and local IPC share one bounded integer namespace.

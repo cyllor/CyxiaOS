@@ -98,6 +98,15 @@ check_browser_vm:
     browser_call 226
     cmn x0, #13                       // Front guard must reject RW.
     b.ne .Lbrowser_failed
+#ifdef CYX_BROWSER_PROFILE
+    mov w19, #30
+    mov x0, #(256 << 30)
+    mov x1, #4096
+    mov x2, #3
+    browser_call 226
+    cmn x0, #13                       // First page of the trailing guard.
+    b.ne .Lbrowser_failed
+#endif
     mov w19, #3
     mov x22, #(128 << 30)
     mov x0, x22
@@ -155,7 +164,16 @@ check_browser_vm:
     ldr x20, [x24, #168]
     mov x9, #(352 << 30)
     cmp x20, x9
+#ifdef CYX_BROWSER_PROFILE
+    b.lo .Lbrowser_failed
+    mov x9, #(368 << 30)
+    cmp x20, x9
+    b.hs .Lbrowser_failed
+    tst x20, #4095
     b.ne .Lbrowser_failed
+#else
+    b.ne .Lbrowser_failed
+#endif
     ldr x9, [x20]
     cbnz x9, .Lbrowser_failed
     str x21, [x20]
@@ -195,6 +213,16 @@ check_browser_vm:
     stp xzr, xzr, [x24, #176]
     stp xzr, xzr, [x24, #200]
 
+#ifdef CYX_BROWSER_PROFILE
+    // WritableJitAllocation registers an object before the first store.
+    // Neither of the two RW/NX pages has been touched by EL0 yet.
+    mov x9, #8
+    stp x20, x9, [x24, #152]
+    browser_owner 9, 7
+    add x11, x20, #4096
+    str x11, [x24, #152]
+    browser_owner 23, 7
+#endif
     mov w9, #0x0540                   // mov w0, #42
     movk w9, #0x5280, lsl #16
     mov w10, #0x03c0                  // ret
@@ -206,12 +234,16 @@ check_browser_vm:
 #endif
     mov x9, #8
     stp x20, x9, [x24, #152]
+#ifndef CYX_BROWSER_PROFILE
     browser_owner 9, 7                // Register the private resident code.
+#endif
     browser_owner 10, 6               // Flush is a hint, not permission.
 #ifdef CYX_BROWSER_IMAGE
     add x11, x20, #4096
     str x11, [x24, #152]
+#ifndef CYX_BROWSER_PROFILE
     browser_owner 23, 7
+#endif
     browser_owner 24, 6
 #endif
     stp xzr, xzr, [x24, #152]
@@ -283,6 +315,68 @@ check_browser_vm:
     add x11, x11, #4096
     subs x12, x12, #1
     b.ne .Lcheck_resident
+#endif
+#ifdef CYX_BROWSER_PROFILE
+    // Only after the original resident and JIT checks have succeeded.
+    // Discard keeps RW. Reading the dirty page must now fault in zeroes.
+    stp xzr, xzr, [x24, #128]
+    str xzr, [x24, #144]
+    mov x9, #4096
+    stp x22, x9, [x24, #152]
+    str x9, [x24, #200]
+    mov x9, #-1
+    str x9, [x24, #208]
+    mov x9, #4
+    stp x9, xzr, [x24, #176]
+    browser_owner 31, 10
+    ldr x9, [x24, #168]
+    cmp x9, x22
+    b.ne .Lbrowser_failed
+    mov w19, #32
+    ldr x9, [x22]
+    ldr x10, [x22, #4088]
+    orr x9, x9, x10
+    cbnz x9, .Lbrowser_failed
+    str x21, [x22]
+    str x22, [x22, #4088]
+
+    // Decommit followed by recommit must not resurrect the old contents.
+    mov x9, #5
+    str x9, [x24, #176]
+    browser_owner 33, 10
+    ldr x9, [x24, #168]
+    cmp x9, x22
+    b.ne .Lbrowser_failed
+    mov x9, #3
+    mov x10, #2
+    stp x9, x10, [x24, #176]
+    browser_owner 34, 10
+    ldr x9, [x24, #168]
+    cmp x9, x22
+    b.ne .Lbrowser_failed
+    mov w19, #35
+    ldr x9, [x22]
+    ldr x10, [x22, #4088]
+    orr x9, x9, x10
+    cbnz x9, .Lbrowser_failed
+    // The Linux syscall must reach the same authenticated VM as the owner.
+    mov w19, #36
+    str x22, [x22]
+    str x21, [x22, #4088]
+    mov x0, x22
+    mov x1, #4096
+    mov x2, #4                        // MADV_DONTNEED
+    browser_call 233
+    cbnz x0, .Lbrowser_failed
+    ldr x9, [x22]
+    ldr x10, [x22, #4088]
+    orr x9, x9, x10
+    cbnz x9, .Lbrowser_failed
+    // Restore both sentinels and page residency before the release sample.
+    mov x9, #CYX_BROWSER_RESIDENT_PAGES
+    mvn x10, x9
+    str x9, [x22]
+    str x10, [x22, #4088]
 #endif
     mov w19, #20
     mov x0, x21

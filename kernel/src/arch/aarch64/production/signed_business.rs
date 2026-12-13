@@ -383,8 +383,11 @@ pub(super) fn addresses(
     const PAIR_BYTES: usize = LAYOUTS * PAIR_DRAW_BYTES;
     const LAYOUT_DRAW_BYTES: usize =
         PAIR_BYTES + cfg!(cyxia_business_task_services) as usize * ANON_DRAW_BYTES;
-    const DRAW_BYTES: usize =
+    const DYNAMIC_END: usize =
         LAYOUT_DRAW_BYTES + cfg!(feature = "v0303-dynamic-runtime-trial") as usize * 272;
+    const DRAW_BYTES: usize = DYNAMIC_END
+        + cfg!(feature = "v0303-browser-profile") as usize
+            * cyxia_kernel_core::security::network::entropy::INIT_SEED_BYTES;
     let mut randomness = Zeroizing::new([0u8; DRAW_BYTES]);
     let mut standalone = || {
         super::net_entropy::startup_aslr(info, policy.boot_epoch(), &mut randomness[..], || {
@@ -405,12 +408,24 @@ pub(super) fn addresses(
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     task_services::stage_dynamic_entropy(
         policy.boot_epoch(),
-        randomness[LAYOUT_DRAW_BYTES..]
+        randomness[LAYOUT_DRAW_BYTES..DYNAMIC_END]
             .try_into()
             .map_err(|_| Error::Invalid)?,
     )?;
+    #[cfg(feature = "v0303-browser-profile")]
+    task_services::browser_profile::stage(
+        policy.boot_epoch(),
+        randomness[DYNAMIC_END..].try_into().map_err(|_| Error::Invalid)?,
+    )?;
     let limits = |index| {
         let offset = index * PAIR_DRAW_BYTES;
+        #[cfg(feature = "v0303-browser-profile")]
+        if index + 1 == GROUP_CPU {
+            return placement::select_browser_image_and_stack(
+                randomness[offset..offset + PAIR_DRAW_BYTES].as_chunks().0,
+                IMAGE_BYTES as u64,
+            );
+        }
         placement::select_image_and_stack(
             randomness[offset..offset + PAIR_DRAW_BYTES].as_chunks().0,
             IMAGE_BYTES as u64,
