@@ -13,7 +13,11 @@ use cyxia_posix::{Errno, usermem::MAX_PROCESSES};
 /// fixed shared capacity. Aggregate executable demand of the ported session
 /// components must be re-verified against this window when applets land; it is
 /// a versioned constant, not a silent enlargement of any existing pool.
-pub const PAGES: usize = 65536;
+pub const PAGES: usize = if cfg!(feature = "v0303-browser-wayland-selftest") {
+    16384
+} else {
+    65536
+};
 pub const BYTES: u64 = PAGES as u64 * 4096;
 static mut POOL: Option<ContigFramePool<MAX_PROCESSES>> = None;
 
@@ -43,6 +47,10 @@ pub fn init(base: u64, bytes: u64) -> Result<(), Errno> {
     // reserve_pool. Never describe the rest of RAM as allocatable here.
     *pool = Some(ContigFramePool::new(base, (bytes / 4096) as usize).map_err(error)?);
     Ok(())
+}
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+pub fn free_pages() -> Result<u32, Errno> {
+    with(|pool| Ok(pool.snapshot().free as u32))
 }
 pub fn allocate(pages: usize, owner: Owner) -> Result<u64, Errno> {
     with(|pool| pool.allocate(pages, owner.task).map_err(error))

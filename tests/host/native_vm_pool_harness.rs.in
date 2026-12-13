@@ -47,8 +47,6 @@ const PAGE_SIZE: u64 = PAGE as u64;
 // ACTUAL_PAGE_RECORDS
 // ACTUAL_PENDING_FRAMES
 // ACTUAL_KEY
-type Region = VirtualReservation<MAX_PAGES>;
-type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 // ACTUAL_REGIONS
 // ACTUAL_MEMORY_RECEIPTS
 mod jit {
@@ -287,6 +285,34 @@ mod native_pool_tests {
         assert_eq!(pending.handle(held.unwrap()).unwrap(), handle);
         pending.clear(&mut held);
         assert!(held.is_none());
+    }
+
+    #[test]
+    #[cfg(feature = "v0303-group-arena-trial")]
+    fn compact_rows_preserve_distinct_reservations_and_every_mapping_bit() {
+        let mut pending = PendingFrames::empty();
+        let mut reserved = frame(9, 1);
+        reserved.handle.generation = u64::MAX;
+        reserved.handle.owner.generation = 1 << 56;
+        let mut source = frame(13, 2);
+        source.handle.generation = 1 << 48;
+        source.handle.owner.generation = u64::MAX;
+        pending.check(1).unwrap();
+        let mut state = PageState { reserved: Some(pending.hold(reserved)), ..PageState::default() };
+        for bits in 0..32 {
+            let original = Mapping { frame: source, owned: bits & 1 != 0, shared: bits & 2 != 0,
+                write: bits & 4 != 0, execute: bits & 8 != 0, present: bits & 16 != 0 };
+            state.set_mapping(Some(original));
+            let restored = state.mapping().unwrap();
+            assert_eq!(restored.frame.handle, source.handle);
+            assert_eq!(restored.frame.address, source.address);
+            assert_eq!((restored.owned, restored.shared, restored.write, restored.execute, restored.present),
+                (original.owned, original.shared, original.write, original.execute, original.present));
+            assert_eq!(pending.handle(state.reserved.unwrap()), Ok(reserved.handle));
+        }
+        pending.clear(&mut state.reserved);
+        assert!(state.reserved.is_none());
+        assert_eq!(state.mapping().unwrap().frame.handle, source.handle);
     }
 
     #[test]

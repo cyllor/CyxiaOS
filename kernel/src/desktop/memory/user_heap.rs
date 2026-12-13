@@ -35,16 +35,16 @@ const _: () = assert!(
     cyxia_platform_virt::KERNEL_POOL_END + RESERVED_BYTES <= cyxia_platform_virt::USER_RAM_END
 );
 // Real COSMIC keyboard compilation exceeds 512 live small mappings while
-// pages remain free. Grow only full-OS metadata; page admission is unchanged.
-#[cfg(feature = "full-os")]
+// pages remain free. Grow only COSMIC metadata; page admission is unchanged.
+#[cfg(any(feature = "full-os", feature = "v0303-browser-wayland-selftest"))]
 const ALLOCATIONS: usize = 1024;
-#[cfg(not(feature = "full-os"))]
+#[cfg(not(any(feature = "full-os", feature = "v0303-browser-wayland-selftest")))]
 const ALLOCATIONS: usize = 512;
 const _: () = assert!(ALLOCATIONS.is_multiple_of(64));
 const TABLES: usize = vm::PAGE_COUNT / 512;
-#[cfg(feature = "full-os")]
+#[cfg(any(feature = "full-os", feature = "v0303-browser-wayland-selftest"))]
 const MODEL_ID: u64 = cyxia_ai_runtime::FULL_OS_POOL_ANON_MODEL_ID;
-#[cfg(not(feature = "full-os"))]
+#[cfg(not(any(feature = "full-os", feature = "v0303-browser-wayland-selftest")))]
 const MODEL_ID: u64 = 8194;
 static POOL_BASE: AtomicU64 = AtomicU64::new(0);
 
@@ -261,9 +261,9 @@ impl Heap {
         let slot = self.free_allocation_slot().ok_or(Errno::Nomem)?;
         let owner = self.owner.ok_or(Errno::Perm)?;
         attempt.proposed(MODEL_ID);
-        #[cfg(not(feature = "full-os"))]
+        #[cfg(not(any(feature = "full-os", feature = "v0303-browser-wayland-selftest")))]
         let policy = cyxia_ai_runtime::anonymous_memory_policy;
-        #[cfg(feature = "full-os")]
+        #[cfg(any(feature = "full-os", feature = "v0303-browser-wayland-selftest"))]
         let policy = cyxia_ai_runtime::full_os_pool_anonymous_memory_policy;
         let effective_free = self.free();
         #[cfg(feature = "full-os")]

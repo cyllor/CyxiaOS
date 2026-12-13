@@ -122,6 +122,9 @@ REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/frame_meta_v0199/runtime_pool.rs",
     "crates/kernel-core/src/frame_meta_v0199/dma.rs",
     "kernel/Cargo.toml",
+    "crates/kernel-core/src/security/network/entropy.rs",
+    "kernel/src/arch/aarch64/production/net_entropy.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/browser_profile.rs",
     "kernel/build/business_package.rs",
     "kernel/build/business_realtime.rs",
     "kernel/build/startup_catalog.rs",
@@ -558,7 +561,7 @@ def aslr_policy():
     }
 
 
-def evaluate(dimensions, reference):
+def _evaluate_geometry(dimensions, reference):
     d = validate_dimensions(dimensions)
     require(isinstance(reference, dict), "Expected reference backend object")
     bits = uint(reference.get("user_va_bits"), "user_va_bits", positive=True, maximum=63)
@@ -619,12 +622,6 @@ def evaluate(dimensions, reference):
         blockers.append("RESERVATION_EXCEEDS_ACTIVE_APERTURE")
     if total > reserved:
         blockers.append("RESERVATION_EXCEEDS_CURRENT_VM_QUOTA")
-    # These cannot be cleared by widening a number or supplying a JSON PASS.
-    # Replacing this static analyzer with native acceptance needs new evidence.
-    blockers.extend(("COMPLETE_BROWSER_LAYOUT_UNBOUND", "ASLR_REQUIREMENTS_UNBOUND",
-                     "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND",
-                     "NATIVE_LINUX_VM_CONTRACT_UNBOUND", "NATIVE_PROCESS_SANDBOX_UNBOUND",
-                     "NATIVE_JIT_PUBLICATION_UNBOUND"))
     return {
         "kind": "BOUND_RANGE_ANALYSIS_NOT_RUNTIME", "status": "BLOCKED_NATIVE_RUNTIME",
         "native_ready": False, "target_runtime": "NOT_RUN", "physical_allocation_measured": False,
@@ -641,6 +638,19 @@ def evaluate(dimensions, reference):
                             "physical_scope": "Separate structural maxima; excludes page tables, metadata, image and stack. Not measured allocation."},
         "blockers": blockers,
     }
+
+
+CONFIG_GAPS = ("COMPLETE_BROWSER_LAYOUT_UNBOUND", "ASLR_REQUIREMENTS_UNBOUND",
+               "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND")
+RUNTIME_GAPS = ("NATIVE_LINUX_VM_CONTRACT_UNBOUND", "NATIVE_PROCESS_SANDBOX_UNBOUND",
+                "NATIVE_JIT_PUBLICATION_UNBOUND")
+
+
+def evaluate(dimensions, reference):
+    """A JSON reference alone never binds a native policy or a runtime."""
+    result = _evaluate_geometry(dimensions, reference)
+    result["blockers"].extend(CONFIG_GAPS + RUNTIME_GAPS)
+    return result
 
 
 def load_capacity(contract, document):
@@ -706,12 +716,26 @@ def load_profiles(contract):
     return document
 
 
-def report(contract, profile_name):
+def report(contract, profile_name, *, browser_kernel=None, browser_fixture=None,
+           browser_capture=None, browser_package=None, closure_sha256=None):
     document = load_profiles(contract)
     require(isinstance(profile_name, str), "Sandbox profile selector must be a string")
     require(profile_name in document["profiles"], "Unknown sandbox profile: " + profile_name)
     profile = document["profiles"][profile_name]
-    result = evaluate(profile["dimensions"], document["reference_backend"])
+    if browser_kernel is None:
+        require(all(v is None for v in (browser_fixture, browser_capture, browser_package, closure_sha256)),
+                "A browser capture or package requires --browser-kernel")
+        result = evaluate(profile["dimensions"], document["reference_backend"])
+        result["aslr_policy"] = aslr_policy()
+    else:
+        if __package__:
+            from . import chromium_browser_profile as linked
+        else:
+            import chromium_browser_profile as linked
+        require(profile_name == linked.SMALL and profile["gn_args"]["v8_cyxiaos_small_va_sandbox"],
+                "The linked browser kernel requires the small-VA sandbox")
+        result = linked.analyze(profile["dimensions"], browser_kernel, browser_fixture,
+                                browser_capture, browser_package, closure_sha256)
     result.update(sandbox_profile=profile_name, profile_status=document["status"],
                   profiles_sha256=contract.lock["sandbox_profiles"]["sha256"],
                   source_inventory_sha256=contract.inventory_sha256,
@@ -726,5 +750,4 @@ def report(contract, profile_name):
     result["process_layout_candidates"] = {
         name: evaluate_process_layout(process_layout_candidate(name)) for name in PROCESS_CLASSES
     }
-    result["aslr_policy"] = aslr_policy()
     return result

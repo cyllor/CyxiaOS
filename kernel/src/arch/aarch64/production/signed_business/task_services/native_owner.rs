@@ -311,7 +311,21 @@ impl Group {
             }
             1=>Call::Munmap {address:message[19],length:message[20]},
             2|3=>Call::Mprotect {address:message[19],length:message[20],protection:permission},
-            // PROT_NONE cannot pretend to decommit, discard, remap or seal.
+            // V8 kDiscard and kDecommit use the same range-only request.
+            // A claimed OFD, remap destination or new permissions must not
+            // be normalized into a private discard.
+            #[cfg(feature = "v0303-browser-image-trial")]
+            4 | 5 => {
+                if message[23..29] != [0, 0, PAGE as u64, u64::MAX, 0, 0] {
+                    return Err((false, -95));
+                }
+                Call::ReclaimPrivate {
+                    address: message[19],
+                    length: message[20],
+                    decommit: message[22] == 5,
+                }
+            }
+            // PROT_NONE cannot pretend to remap or seal.
             _=>return Err((false,-95)),
         };
         let space=self.runtime_current_space();
@@ -426,8 +440,12 @@ impl Group {
         // The image endpoint already copied and authenticated one full page
         // and sampled resident state. Begin the page-table walk on a fresh
         // paid turn with the same request, context and address-space identity.
+        // The first JIT object may still need real frames. Unmap,
+        // protect, discard and decommit can require a complete PTE image.
+        // Reuse the saved VM key even when reply delivery later blocks.
         let execution = if cfg!(feature = "v0303-browser-image-trial")
-            && matches!(message[2], 4 | 5 | 8 | 9)
+            && (matches!(message[2], 4 | 5 | 7..=9)
+                || (message[2] == 10 && matches!(message[22], 1..=5)))
         {
             Ok(true)
         } else {

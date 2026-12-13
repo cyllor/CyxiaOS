@@ -446,3 +446,27 @@ fn compact_keys_refuse_out_of_range_without_aliasing_other_spaces() {
     assert_eq!(states.get(1, end - 1), Some(&12));
     assert_eq!(states.len(), 2);
 }
+
+#[cfg(feature = "v0303-browser-image-trial")]
+#[test]
+fn browser_image_slots_reject_truncation_before_and_during_insert() {
+    let mut rows = SparsePages::<u8, 3>::new();
+    let last_slot = usize::from(u16::MAX);
+    let last_page = u64::from(u32::MAX);
+    rows.insert(0, 0, 7).unwrap();
+    rows.can_insert_range(last_slot, last_page..last_page + 1)
+        .unwrap();
+    rows.insert(last_slot, last_page, 9).unwrap();
+    for (slot, page) in [(last_slot + 1, 0), (0, last_page + 1)] {
+        assert_eq!(
+            rows.can_insert_range(slot, page..page + 1),
+            Err(Error::Capacity)
+        );
+        assert_eq!(rows.insert(slot, page, 11), Err(Error::Capacity));
+        assert_eq!(rows.upsert(slot, page, 13), Err(Error::Capacity));
+        assert_eq!(rows.get(slot, page), None);
+    }
+    assert_eq!(rows.get(0, 0), Some(&7));
+    assert_eq!(rows.get(last_slot, last_page), Some(&9));
+    assert_eq!(rows.len(), 2);
+}

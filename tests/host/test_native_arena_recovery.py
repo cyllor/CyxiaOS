@@ -6,6 +6,7 @@ these tests do not claim native execution time or physical retirement.
 """
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -153,7 +154,7 @@ fn failed_child_dispatch_requests_paid_group_cleanup_before_worker_retirement(){
 
 
 class NativeArenaRecoveryTests(unittest.TestCase):
-    def compile_run(self, source, expected=0, cases=None):
+    def compile_run(self, source, expected=0, cases=None, expected_panic=None):
         with tempfile.TemporaryDirectory(prefix="cyx-arena-recovery-") as folder:
             folder = Path(folder)
             path, binary = folder / "recovery.rs", folder / "recovery"
@@ -169,22 +170,31 @@ class NativeArenaRecoveryTests(unittest.TestCase):
                 ran = subprocess.run(command, capture_output=True, text=True, timeout=30)
                 print(ran.stdout + ran.stderr, flush=True)
                 self.assertEqual(ran.returncode, expected, ran.stdout + ran.stderr)
+                if expected_panic:
+                    self.assertIn(expected_panic, ran.stderr)
 
     def test_actual_failed_dispatch_routes_to_paid_recovery(self):
         business = (ROOT / "kernel/src/arch/aarch64/production/signed_business.rs").read_text()
         parallel = block(business, "if task_services::parallel::owns(dispatch.thread) {")
-        tail = parallel[parallel.index("task_services::parallel::observe("):]
-        failure = block(tail, "if settled.is_err() {")
-        settlement = block(parallel[parallel.index("let (settled, cost, finished) = settle_scheduler"):], "|scheduler| {")
+        # Select the post-settlement branch, distinct from the check under the
+        # scheduler lock. Rustfmt may wrap the first argument onto a new line.
+        observations = list(re.finditer(r"task_services::parallel::observe\(\s*dispatch\.thread,", parallel))
+        self.assertEqual(len(observations), 1, "expected one parallel dispatch observation")
+        failure = block(parallel[observations[0].end():], "if settled.is_err() {")
+        before = parallel[:observations[0].start()]
+        settlement = block(before[before.index("let (settled, cost, finished) = settle_scheduler"):], "|scheduler| {")
         self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
                          .replace("// ACTUAL_FAILED_SETTLEMENT", failure)
                          .replace("// ACTUAL_SETTLEMENT_CLOSURE", settlement))
-        late = settlement.replace("task_services::parallel::request_retirement(epoch);", "")
-        if late != settlement:
-            late_failure = failure.replace("continue;", "task_services::parallel::request_retirement(epoch); continue;", 1)
-            self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
-                             .replace("// ACTUAL_FAILED_SETTLEMENT", late_failure)
-                             .replace("// ACTUAL_SETTLEMENT_CLOSURE", late), expected=101)
+        request = "task_services::parallel::request_retirement(epoch);"
+        self.assertEqual(settlement.count(request), 1)
+        late = settlement.replace(request, "")
+        late_failure = failure.replace("continue;", request + " continue;", 1)
+        self.assertNotEqual(late_failure, failure)
+        self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
+                         .replace("// ACTUAL_FAILED_SETTLEMENT", late_failure)
+                         .replace("// ACTUAL_SETTLEMENT_CLOSURE", late), expected=101,
+                         expected_panic="failure must publish before a peer can remove the settled last child")
 
     def test_actual_paid_recovery_and_parent_child_custody(self):
         self.compile_run(recovery_source(), cases=(

@@ -1,0 +1,121 @@
+{
+  "standalone_xlib": {
+    "status": "PASS",
+    "kernel_sha256": "2e5f1998338ade84aedafb161563954579cf1c02bde01f04c45dae8bba0abba0",
+    "programs": {
+      "xorg": "79b98e434ee73554ea9f6679a84151bda2641a51077c20f22d078825af7ec81b",
+      "twm": "11fe300698b9c23ca711a5623fa832a3d41688c9d649974906beadce9696dda4",
+      "x11-probe": "e6b706cf2cb229536a46b77ffcbd9e4b15f5ae6aa814f335c82b7c3e5fb4a3a5"
+    },
+    "checks": [
+      "X11 protocol, server pixel readback, real twm reparenting",
+      "pointer-driven title-bar drag changed real window geometry",
+      "real mouse click and XKB lowercase/Shift keyboard delivery",
+      "client clean exit reclaimed heap/image while server and WM survived",
+      "all three process allocations reclaimed; serial shell remains responsive"
+    ]
+  },
+  "isolated": {
+    "runtime_status": "BLOCKED_X11",
+    "browser_main_and_x11_init": true,
+    "x11_endpoint_absent": true,
+    "x11_connect": [
+      [
+        258,
+        2,
+        2
+      ],
+      [
+        258,
+        1,
+        2
+      ]
+    ],
+    "stop": [
+      [
+        0,
+        1,
+        8834
+      ]
+    ]
+  },
+  "before_counter_fix": {
+    "kernel_sha256": "8044420a4ad4bfb301075b1e4ff09478db5b847de42739b773850bf2280aeb2c",
+    "status": "BLOCKED",
+    "client_observed": true,
+    "window_drag_verified": true,
+    "navigation_started": true,
+    "page_and_input_verified": false,
+    "faults": {
+      "TRAP": [
+        [
+          360852492724,
+          1647638529,
+          363167277072
+        ]
+      ]
+    },
+    "serial_sha256": "78386638feab2d5b786b9535d3b6ac3c5412bce73d86d3b121259a136c4a10d9",
+    "trace_sha256": "bbf6d44464394a197fdf4cc3f473a5d6941acf258c07fba0a97d95a2349340f5",
+    "stop": [
+      [
+        3,
+        4,
+        13101
+      ]
+    ]
+  },
+  "parallel_load_timeout": {
+    "kernel_sha256": "17d5b35a54da77e230c9772b2e49ec10a001116653e2db28ecf2e0d0207f8868",
+    "status": "BLOCKED",
+    "client_observed": true,
+    "window_drag_verified": true,
+    "navigation_started": true,
+    "page_and_input_verified": false,
+    "faults": {},
+    "serial_sha256": "67274f29b1c10ba3b6ee5bf98ce6dfcae35141a601936db894886406ff3e798a",
+    "trace_sha256": "f17640517bf3594426b1e667754e0e0d8fa72db45b18a5df203a67d7dc20f6c0",
+    "stop": [
+      [
+        3,
+        110,
+        12913
+      ]
+    ]
+  },
+  "process_fixture": [
+    {
+      "source_commit": "0deb5db067f82a639ce289f71502c5a8d73c3d3f",
+      "case": "runtime-arena",
+      "status": "FAIL",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "browser_execution": "NOT_RUN",
+      "run_sha256": "7051d644277fac20ece833fe88cbd2d56dc5b83a90a2c8ec350bb5970b594d0b",
+      "serial_sha256": "d9b2d916c8c535dceaf586f04036f3d5ef9b6d05400700a17d4e682b5a0c63fb",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "charge_bytes": 562411,
+      "limit_bytes": 524288
+    },
+    {
+      "source_commit": "35d92cda273306b09f9c10c867f1001c0acbf261",
+      "case": "runtime-arena",
+      "status": "PASS",
+      "guest_execution": true,
+      "production_acceptance": false,
+      "browser_execution": "NOT_RUN",
+      "run_sha256": "d50ae8a078fd7a1a59dff72d632a19a0f41006f310414675c3ba465e091f68e9",
+      "serial_sha256": "70d0e18ee271bf67b158cb813326ce566f3aed73e53802d53b50ba958a7f5cde",
+      "inputs_unchanged": true,
+      "arena": {
+        "published_processes": 3,
+        "retired_processes": 3,
+        "successful_waits": 2,
+        "peak_live_at_actual_role_entry": 3,
+        "exit_error_or": 0
+      },
+      "charge_bytes": 480491,
+      "limit_bytes": 524288
+    }
+  ]
+}

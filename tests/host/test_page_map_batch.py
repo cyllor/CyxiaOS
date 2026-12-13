@@ -184,8 +184,14 @@ pub fn run(owner: u64, physical: u64, pages: u64, old: u64, new: u64) -> u64 {
     files['shared-metadata.rs'] = (ROOT / 'crates/posix/src/shared_memory.rs').read_text()
     heap = (ROOT / 'kernel/src/desktop/memory/user_heap.rs').read_text()
     shared = (ROOT / 'kernel/src/desktop/user/shared_memory.rs').read_text()
-    heap_limits = heap[heap.index('#[cfg(feature = "full-os")]\nconst ALLOCATIONS:'):
-                       heap.index('const TABLES:')].replace('feature = "full-os"', 'feature = "cosmic-session"')
+    # Keep both production branches, including the Wayland alternative in
+    # the larger heap selector. Only full-os is mapped to the host fixture.
+    first_limit = heap.index('const ALLOCATIONS:')
+    limits_start = heap.rindex('#[cfg(', 0, first_limit)
+    heap_limits = heap[limits_start:heap.index('const TABLES:', first_limit)]
+    if heap_limits.count('const ALLOCATIONS:') != 2 or heap_limits.count('feature = "full-os"') != 2:
+        raise ValueError("Expected complementary full-OS heap allocation limits")
+    heap_limits = heap_limits.replace('feature = "full-os"', 'feature = "cosmic-session"')
     # Compile the full-OS frame-release branch even in this host harness. Only
     # frame/grant/object effects are witnesses; VM, unmap, PTE and alias bodies
     # are production code. This does not replace the native memory probes.
@@ -360,9 +366,9 @@ class PageMapBatchTransactions(unittest.TestCase):
             expected = sum(files[name].count('fn runtime_batch_') for name in
                            ('cases.rs', 'staging-cases.rs', 'revoke-order.rs'))
             self.assertGreaterEqual(expected, 32)
-            for session in (False, True):
-                with self.subTest(cosmic_session=session):
-                    flags = ['--cfg', 'feature="cosmic-session"'] if session else []
+            for feature in (None, "cosmic-session", "v0303-browser-wayland-selftest"):
+                with self.subTest(feature=feature):
+                    flags = ["--cfg", f'feature="{feature}"'] if feature else []
                     compiled, output = bounded(
                         [compiler, "--edition=2024", "--test", "--cfg", 'feature="runtime"',
                          *flags, "-Dwarnings", str(temporary / "transactions.rs"), "-o", str(binary)], environment)

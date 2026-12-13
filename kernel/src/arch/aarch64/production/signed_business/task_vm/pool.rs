@@ -427,6 +427,8 @@ impl VmPool {
         let region = space.layout.anonymous.ok_or(Errno::Auth)?;
         let binding = managed(owner_context::binding(space))?;
         let execution = managed(ExecutionSet::new(binding))?;
+        #[cfg(feature = "v0303-browser-profile")]
+        let placement_rng = browser_profile::take(self.boot_epoch)?;
         let account = managed(self.table_budget.account(space.actor))?;
         let (owned, tables) = managed(with_business_ledger(|ledger| {
             let tables = tables::Header::prepare(
@@ -470,6 +472,8 @@ impl VmPool {
             field!(region, region);
             #[cfg(feature = "v0303-browser-runtime-trial")]
             field!(browser_class, browser_class);
+            #[cfg(feature = "v0303-browser-profile")]
+            field!(placement_rng, placement_rng);
             field!(owner, binding.frames());
             field!(owner_binding, binding);
             field!(execution, execution);
@@ -878,6 +882,10 @@ impl VmPool {
                 probe += 1;
             }
         }
+        #[cfg(feature = "v0303-browser-profile")]
+        if probe > 0 && browser_profile::needs_sample() {
+            browser_profile::observe_usage(self.usage().ok()?);
+        }
         Some((present, probe))
     }
 
@@ -1023,16 +1031,19 @@ impl VmPool {
             },
             metadata_bytes: VM_METADATA_LIMIT_BYTES,
         };
+        #[cfg(feature = "v0303-browser-profile")]
+        browser_profile::check_root(space, grant, limits)?;
         let mut profile = Self::implementation_profile();
         profile.vm = limits;
         if !trial {
             profile.required_reservation_bytes = limits.virtual_pages * PAGE as u64;
         }
+        let pool_pages = managed(super::super::super::super::frames::business_pool_capacity())?;
         let capacity = managed(BoundVmCapacity::bind_for_spaces(
             HardwareCapabilities {
                 user_va_bits: 39,
                 page_bytes: PAGE as u64,
-                pool_pages: managed(super::super::super::super::frames::business_pool_capacity())?,
+                pool_pages,
             },
             ImplementationLimits {
                 vm: Self::implementation_profile().vm,
@@ -1057,6 +1068,8 @@ impl VmPool {
                 ..VmUsage::ZERO
             },
         ))?;
+        #[cfg(feature = "v0303-browser-profile")]
+        browser_profile::observe_capacity(capacity, pool_pages);
         let out = storage.as_mut_ptr();
         // Initialize real representations at their final address, row by row.
         unsafe {

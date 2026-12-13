@@ -15,25 +15,58 @@ use cyxia_posix::{
 };
 #[cfg(feature = "full-os")]
 pub const PROFILE: ImageProfile = ImageProfile::FullOsV3;
-#[cfg(not(feature = "full-os"))]
+// The ARM Wayland trial reuses the checked 64 MiB ELF and 2 MiB stack
+// contract. It has its own heap and does not select the x86 full-os kernel.
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+pub const PROFILE: ImageProfile = ImageProfile::FullOsV1;
+#[cfg(not(any(feature = "full-os", feature = "v0303-browser-wayland-selftest")))]
 pub const PROFILE: ImageProfile = ImageProfile::Legacy;
 const LAYOUT: cyxia_contracts::user_layout::ImageLayout = PROFILE.layout();
-const PAGES: usize = LAYOUT.exec_pool_pages;
+// Sparse ELF segments retain the full virtual image window. Only the packed
+// physical pages (including the stack) consume a slot's backing and grant.
+const IMAGE_SLOTS: usize = LAYOUT.exec_pool_pages;
+const PAGES: usize = if cfg!(feature = "v0303-browser-x11-selftest") {
+    1024
+} else {
+    LAYOUT.exec_pool_pages
+};
 const IMAGE_TABLES: usize = LAYOUT.image_pages() / 512;
-const _: () = assert!(LAYOUT.image_pages() <= PAGES && PAGES < u16::MAX as usize);
+const _: () = assert!(LAYOUT.image_pages() <= IMAGE_SLOTS && IMAGE_SLOTS < u16::MAX as usize);
+const _: () = assert!(STACK_PAGES < PAGES && PAGES <= IMAGE_SLOTS);
 const _: () = assert!(LAYOUT.stack_pages <= 512 && LAYOUT.stack_base % 0x200000 == 0);
 const BYTES: u64 = PAGES as u64 * 4096;
-#[cfg(feature = "cosmic-session")]
+#[cfg(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest"))]
 #[path = "exec_memory/arena.rs"]
 mod arena;
-#[cfg(feature = "cosmic-session")]
+#[cfg(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest"))]
 pub const RESERVED_BYTES: u64 = arena::BYTES;
-#[cfg(not(feature = "cosmic-session"))]
+#[cfg(not(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest")))]
 pub const RESERVED_BYTES: u64 = BYTES * MAX_PROCESSES as u64;
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
+const _: () = {
+    assert!(MAX_PROCESSES == 3 && cyxia_posix::usermem::PROCESS_RESERVE_PAGES == 1);
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    {
+        assert!(super::user_heap::RESERVED_BYTES == 24 << 20);
+        assert!(RESERVED_BYTES == 12 << 20);
+    }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    {
+        assert!(RESERVED_BYTES == 64 << 20);
+        assert!(super::user_heap::RESERVED_BYTES == 144 << 20);
+        assert!(LAYOUT.stack_base + LAYOUT.stack_pages as u64 * 4096 <= cyxia_posix::vm::BASE);
+        assert!(cyxia_posix::vm::END <= 1 << 30);
+        assert!(LAYOUT.image_end <= cyxia_posix::shared_memory::BASE);
+        assert!(cyxia_posix::shared_memory::END <= LAYOUT.stack_base);
+    }
+};
 // The session arena must hold at least one full per-image virtual window and
 // stays within the reviewed shared budget. The aggregate boot fit against the
 // 1 GiB machine is verified by the guest boot loop, not assumed here.
-#[cfg(feature = "cosmic-session")]
+#[cfg(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest"))]
 const _: () = assert!(BYTES <= arena::BYTES && arena::PAGES >= PAGES);
 #[cfg(target_arch = "aarch64")]
 const _: () = assert!(
@@ -44,11 +77,18 @@ pub const STACK_BASE: u64 = LAYOUT.stack_base;
 pub const STACK_PAGES: usize = LAYOUT.stack_pages;
 static POOL: AtomicU64 = AtomicU64::new(0);
 
+fn admission_pages() -> Result<u32, Errno> {
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    return arena::free_pages();
+    #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+    Ok(PAGES as u32)
+}
+
 #[cfg(target_arch = "aarch64")]
 pub fn init(info: &mut BootInfo) -> Result<(), Errno> {
     let range =
         cyxia_platform_virt::reserve_user_pool(info, RESERVED_BYTES).map_err(|_| Errno::Nomem)?;
-    #[cfg(feature = "cosmic-session")]
+    #[cfg(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest"))]
     arena::init(range.start.0, range.len)?;
     POOL.store(range.start.0, Ordering::Relaxed);
     Ok(())
@@ -60,11 +100,25 @@ pub struct StackInput<'a> {
     pub envp: &'a [&'a [u8]],
     pub execfn: &'a [u8],
 }
+#[cfg_attr(
+    any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ),
+    repr(C)
+)]
 pub struct ExecMemory {
     tables: [Table; IMAGE_TABLES],
     stack_table: Table,
-    slots: [u16; PAGES],
-    permissions: [u8; PAGES],
+    // The page after the aligned tables backs the process admission reserve
+    // in pinned kernel RAM. It is never mapped into a user root.
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
+    _process_reserve: [[u8; 4096]; cyxia_posix::usermem::PROCESS_RESERVE_PAGES],
+    slots: [u16; IMAGE_SLOTS],
+    permissions: [u8; IMAGE_SLOTS],
     base: u64,
     pages: u32,
     model: u64,
@@ -76,8 +130,13 @@ impl ExecMemory {
         Self {
             tables: [const { Table::empty() }; IMAGE_TABLES],
             stack_table: Table::empty(),
-            slots: [0; PAGES],
-            permissions: [0; PAGES],
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
+            _process_reserve: [[0; 4096]; cyxia_posix::usermem::PROCESS_RESERVE_PAGES],
+            slots: [0; IMAGE_SLOTS],
+            permissions: [0; IMAGE_SLOTS],
             base: 0,
             pages: 0,
             model: 0,
@@ -121,7 +180,7 @@ impl ExecMemory {
         if count < STACK_PAGES || count > PAGES {
             return Err(Errno::Inval);
         }
-        #[cfg(not(feature = "cosmic-session"))]
+        #[cfg(not(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest")))]
         if pool + slot as u64 * BYTES == source.base {
             return Err(Errno::Inval);
         }
@@ -133,7 +192,9 @@ impl ExecMemory {
             ImageProfile::Legacy => {
                 cyxia_ai_runtime::executable_memory_policy(PAGES as u32, count as u32)
             }
-            _ => cyxia_ai_runtime::full_os_executable_memory_policy(PAGES as u32, count as u32),
+            _ => {
+                cyxia_ai_runtime::full_os_executable_memory_policy(admission_pages()?, count as u32)
+            }
         }
         .map_err(|_| Errno::Io)?;
         attempt.decided(allowed, model);
@@ -143,14 +204,17 @@ impl ExecMemory {
         let request =
             unsafe { AuthorizedGrantRequest::validated_ai(owner, PageCount(count as u32), model) }
                 .map_err(|_| Errno::Io)?;
-        #[cfg(feature = "cosmic-session")]
+        #[cfg(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest"))]
         let base = arena::allocate(count, owner).map_err(|_| Errno::Nomem)?;
-        #[cfg(not(feature = "cosmic-session"))]
+        #[cfg(not(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest")))]
         let base = pool + slot as u64 * BYTES;
         let id = match self.ledger.commit_and_redeem(request) {
             Ok(id) => id,
             Err(_) => {
-                #[cfg(feature = "cosmic-session")]
+                #[cfg(any(
+                    feature = "cosmic-session",
+                    feature = "v0303-browser-wayland-selftest"
+                ))]
                 arena::release(base, count, owner).expect("uncommitted fork image");
                 return Err(Errno::Nomem);
             }
@@ -199,16 +263,16 @@ impl ExecMemory {
         result
     }
     #[cfg(target_arch = "aarch64")]
-    pub fn roots(&self) -> [(usize, u64); 9] {
+    pub fn roots(&self) -> [(usize, u64); IMAGE_TABLES + 1] {
         core::array::from_fn(|i| {
-            if i < 8 {
+            if i < IMAGE_TABLES {
                 (
-                    8 + i,
+                    (LAYOUT.image_base >> 21) as usize + i,
                     (&self.tables[i] as *const Table as u64 - super::HIGH) | 3,
                 )
             } else {
                 (
-                    24,
+                    (LAYOUT.stack_base >> 21) as usize,
                     (&self.stack_table as *const Table as u64 - super::HIGH) | 3,
                 )
             }
@@ -259,7 +323,7 @@ impl ExecMemory {
                 cyxia_ai_runtime::executable_memory_policy(PAGES as u32, count as u32)
             }
             ImageProfile::FullOsV1 | ImageProfile::FullOsV2 | ImageProfile::FullOsV3 => {
-                cyxia_ai_runtime::full_os_executable_memory_policy(PAGES as u32, count as u32)
+                cyxia_ai_runtime::full_os_executable_memory_policy(admission_pages()?, count as u32)
             }
         }
         .map_err(|_| Errno::Io)?;
@@ -274,23 +338,26 @@ impl ExecMemory {
                 .map_err(|_| Errno::Io)?;
         // Reserve the physical run before charging the grant so a backing
         // failure leaves no committed lease; a failed commit returns the run.
-        #[cfg(feature = "cosmic-session")]
+        #[cfg(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest"))]
         let run_base = arena::allocate(count, owner).map_err(|_| Errno::Nomem)?;
         let id = match self.ledger.commit_and_redeem(request) {
             Ok(id) => id,
             Err(_) => {
-                #[cfg(feature = "cosmic-session")]
+                #[cfg(any(
+                    feature = "cosmic-session",
+                    feature = "v0303-browser-wayland-selftest"
+                ))]
                 arena::release(run_base, count, owner).expect("uncommitted exec run");
                 return Err(Errno::Nomem);
             }
         };
         self.lease = Some((owner, id));
         ai::record(Domain::Elf, |c| c.grant(count as u64));
-        #[cfg(feature = "cosmic-session")]
+        #[cfg(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest"))]
         {
             self.base = run_base;
         }
-        #[cfg(not(feature = "cosmic-session"))]
+        #[cfg(not(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest")))]
         {
             self.base = pool + slot as u64 * BYTES;
         }
@@ -495,7 +562,7 @@ impl ExecMemory {
                 })
                 .expect("owned executable after revocation");
             ai::record(Domain::Elf, |c| c.release(u64::from(self.pages)));
-            #[cfg(feature = "cosmic-session")]
+            #[cfg(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest"))]
             arena::release(self.base, self.pages as usize, owner)
                 .expect("owned executable run after revocation");
             self.slots.fill(0);
@@ -511,11 +578,11 @@ pub fn init_pc(range: cyxia_contracts::MemoryRegion) -> Result<(), Errno> {
     if POOL.load(Ordering::Acquire) != 0 {
         return Err(Errno::Busy);
     }
-    #[cfg(not(feature = "cosmic-session"))]
+    #[cfg(not(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest")))]
     if range.len != RESERVED_BYTES {
         return Err(Errno::Inval);
     }
-    #[cfg(feature = "cosmic-session")]
+    #[cfg(any(feature = "cosmic-session", feature = "v0303-browser-wayland-selftest"))]
     arena::init(range.start.0, range.len)?;
     POOL.store(range.start.0, Ordering::Release);
     Ok(())

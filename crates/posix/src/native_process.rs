@@ -16,6 +16,7 @@ pub(crate) use stream::Streams;
 
 use crate::open_description::Handle;
 use crate::pipe::Pipes;
+use crate::resource_limits::{Limit, NOFILE};
 use crate::{Errno, OPEN_MAX, Object, OpenDescriptions, Process, Released};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -117,6 +118,17 @@ impl<'a> Descriptors<'a> {
             #[cfg(feature = "native-ipc-trial")]
             page: None,
         }
+    }
+
+    /// Apply the signed role ceiling to every allocation, including dup,
+    /// SCM_RIGHTS and subsequent exec. Inherited limits may only shrink.
+    pub fn restrict_fds(&mut self, limit: usize) -> Result<(), Errno> {
+        let limit = self.process.fd_limit().min(limit);
+        if limit < 3 || self.process.fds[limit..].iter().any(Option::is_some) {
+            return Err(Errno::Access);
+        }
+        self.process
+            .set_resource_limit(NOFILE, Limit::fixed(limit as u64))
     }
 
     pub fn identity(&self, fd: i32) -> Result<u64, Errno> {

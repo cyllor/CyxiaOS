@@ -1,0 +1,303 @@
+{
+  "media_sha256": "d937c7a0e4b4255e22d52297abf96dfeac6f5f416cc2ab8121707d7f7e56c21a",
+  "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+  "captures": [
+    {
+      "status": "BLOCKED",
+      "kernel_sha256": "17d5b35a54da77e230c9772b2e49ec10a001116653e2db28ecf2e0d0207f8868",
+      "desktop": {
+        "Xcyxia": "79b98e434ee73554ea9f6679a84151bda2641a51077c20f22d078825af7ec81b",
+        "twm": "11fe300698b9c23ca711a5623fa832a3d41688c9d649974906beadce9696dda4",
+        "x11-inspect": "44aa200d867cb17ae4c6cbf5a1eb7c42c387045995b0e23d1c412ee332ed7be9"
+      },
+      "windows": [
+        {
+          "class": "chromium-content_shell",
+          "height": 627,
+          "id": 4194306,
+          "instance": "chromium-content_shell",
+          "pid": 258,
+          "title": "",
+          "width": 804,
+          "x": 50,
+          "y": 50
+        },
+        {
+          "class": "chromium-content_shell",
+          "height": 627,
+          "id": 4194306,
+          "instance": "chromium-content_shell",
+          "pid": 258,
+          "title": "",
+          "width": 804,
+          "x": 130,
+          "y": 110
+        }
+      ],
+      "serial_frames": 4408,
+      "traffic": {
+        "fd": 22,
+        "handle": 772,
+        "reads": 133,
+        "received_bytes": 20612,
+        "sent_bytes": 6292,
+        "writes": 30
+      },
+      "mouse_dispatch_seen": true,
+      "key_dispatch_seen": false,
+      "navigation_started": true,
+      "page_and_input_verified": false,
+      "roles_denied": {
+        "graphics": 3,
+        "network": 3
+      },
+      "rights_denied": [
+        [
+          258,
+          10,
+          5
+        ],
+        [
+          258,
+          10,
+          5
+        ]
+      ],
+      "signal": [
+        [
+          258,
+          6,
+          362942267392
+        ]
+      ],
+      "stop": [
+        [
+          3,
+          4,
+          13131
+        ]
+      ],
+      "retired": [
+        [
+          3927,
+          0,
+          0
+        ],
+        [
+          2337,
+          0,
+          0
+        ]
+      ],
+      "sha256": {
+        "session/serial.bin": "4bd7c4852b689ac573a7b10ec59a00cc51044077f4da40ef28a64a5ed56eb5d2",
+        "session/trace.log": "93c2f371c711f8fac10f3af941057bae2d69f7c75b336d9de37f9dfa745f344b",
+        "application.log": "d91f1c96dc999cc62b26cb47bc5865b95a589bb8fdebb618deade0620a4ac184",
+        "windows.json": "b94d7a69097810031af0dc746bd50258ebf48dbc52c19e1e2446032f0a7fb964",
+        "qmp.json": "11d266dbd9d2cbe861bf0638329a316f52df088a5a89449ead8828e6dec1e70f",
+        "page/failure.json": "84b7e41ae6c1b47daaaf2200d250a8610776f61bf9540a4f75c439d3e3d4e4b9",
+        "client.ppm": "e6799d89e020e53232e5952da4901937ccba6aca5b5dd08f6ed394d7de54adcc",
+        "after-drag.ppm": "69bee6d98ba72b5dbdaece98b59cbc1bf0e601e25929f7ecfc5137cea43cf42d",
+        "result.json": "9d0ed4fb2daae81036d720bb30e7650ca68708a2d3528459e0173bb043985e88"
+      }
+    },
+    {
+      "status": "BLOCKED",
+      "kernel_sha256": "17d5b35a54da77e230c9772b2e49ec10a001116653e2db28ecf2e0d0207f8868",
+      "desktop": {
+        "Xcyxia": "79b98e434ee73554ea9f6679a84151bda2641a51077c20f22d078825af7ec81b",
+        "twm": "11fe300698b9c23ca711a5623fa832a3d41688c9d649974906beadce9696dda4",
+        "x11-inspect": "44aa200d867cb17ae4c6cbf5a1eb7c42c387045995b0e23d1c412ee332ed7be9"
+      },
+      "windows": [
+        {
+          "class": "chromium-content_shell",
+          "height": 627,
+          "id": 4194306,
+          "instance": "chromium-content_shell",
+          "pid": 258,
+          "title": "",
+          "width": 804,
+          "x": 50,
+          "y": 50
+        },
+        {
+          "class": "chromium-content_shell",
+          "height": 627,
+          "id": 4194306,
+          "instance": "chromium-content_shell",
+          "pid": 258,
+          "title": "",
+          "width": 804,
+          "x": 130,
+          "y": 110
+        }
+      ],
+      "serial_frames": 4334,
+      "traffic": {
+        "fd": 22,
+        "handle": 772,
+        "reads": 127,
+        "received_bytes": 20612,
+        "sent_bytes": 6292,
+        "writes": 30
+      },
+      "mouse_dispatch_seen": true,
+      "key_dispatch_seen": false,
+      "navigation_started": true,
+      "page_and_input_verified": false,
+      "roles_denied": {
+        "graphics": 3,
+        "network": 3
+      },
+      "rights_denied": [
+        [
+          258,
+          10,
+          5
+        ],
+        [
+          258,
+          10,
+          5
+        ]
+      ],
+      "signal": [
+        [
+          258,
+          6,
+          362942267392
+        ]
+      ],
+      "stop": [
+        [
+          3,
+          4,
+          13129
+        ]
+      ],
+      "retired": [
+        [
+          3927,
+          0,
+          0
+        ],
+        [
+          2337,
+          0,
+          0
+        ]
+      ],
+      "sha256": {
+        "session/serial.bin": "faf01f7124e5e5df19d423e348dd744431c8f7f36ab83762c9af632b70f38b0e",
+        "session/trace.log": "f4553e7d4d215342352849ec6ebd7478121162fa041d18762b507fade4aa679b",
+        "application.log": "3c7d5c3f732b5e0639ad8500b5bf41d4be4dea1f200b07da2f712043a0d2b244",
+        "windows.json": "bcc1c1e247943925e7b74b7bfba3d29c0a3e9445f645e6bc040061ff3db4b829",
+        "qmp.json": "d14d6625d25fcceb46c5bcf173de7ad46f87db4a24ee7a98f89c86752538c8ab",
+        "page/failure.json": "84b7e41ae6c1b47daaaf2200d250a8610776f61bf9540a4f75c439d3e3d4e4b9",
+        "client.ppm": "e6799d89e020e53232e5952da4901937ccba6aca5b5dd08f6ed394d7de54adcc",
+        "after-drag.ppm": "69bee6d98ba72b5dbdaece98b59cbc1bf0e601e25929f7ecfc5137cea43cf42d",
+        "result.json": "bfffc9b0854e31e7cffb01922086209b147dd29a11453bdf7a7b72c9139fc418"
+      }
+    },
+    {
+      "status": "BLOCKED",
+      "kernel_sha256": "17d5b35a54da77e230c9772b2e49ec10a001116653e2db28ecf2e0d0207f8868",
+      "desktop": {
+        "Xcyxia": "79b98e434ee73554ea9f6679a84151bda2641a51077c20f22d078825af7ec81b",
+        "twm": "11fe300698b9c23ca711a5623fa832a3d41688c9d649974906beadce9696dda4",
+        "x11-inspect": "44aa200d867cb17ae4c6cbf5a1eb7c42c387045995b0e23d1c412ee332ed7be9"
+      },
+      "windows": [
+        {
+          "class": "chromium-content_shell",
+          "height": 627,
+          "id": 4194306,
+          "instance": "chromium-content_shell",
+          "pid": 258,
+          "title": "",
+          "width": 804,
+          "x": 50,
+          "y": 50
+        },
+        {
+          "class": "chromium-content_shell",
+          "height": 627,
+          "id": 4194306,
+          "instance": "chromium-content_shell",
+          "pid": 258,
+          "title": "",
+          "width": 804,
+          "x": 130,
+          "y": 110
+        }
+      ],
+      "serial_frames": 4355,
+      "traffic": {
+        "fd": 22,
+        "handle": 772,
+        "reads": 117,
+        "received_bytes": 20612,
+        "sent_bytes": 6292,
+        "writes": 30
+      },
+      "mouse_dispatch_seen": true,
+      "key_dispatch_seen": false,
+      "navigation_started": true,
+      "page_and_input_verified": false,
+      "roles_denied": {
+        "graphics": 3,
+        "network": 3
+      },
+      "rights_denied": [
+        [
+          258,
+          10,
+          5
+        ],
+        [
+          258,
+          10,
+          5
+        ]
+      ],
+      "signal": [
+        [
+          258,
+          6,
+          362942267392
+        ]
+      ],
+      "stop": [
+        [
+          3,
+          4,
+          13129
+        ]
+      ],
+      "retired": [
+        [
+          3926,
+          0,
+          0
+        ],
+        [
+          2337,
+          0,
+          0
+        ]
+      ],
+      "sha256": {
+        "session/serial.bin": "7094022d56c5dd5f4f2e7f1f6b50692cff7d8b08b4465735794512c36f0bbcdb",
+        "session/trace.log": "d2395f2e2e5906f337c404ae0175ac272825319fad82d269123a356ead692c11",
+        "application.log": "aa5f48a13038ad7c2743072414bd9406a5db4a52e363eecb1cdf557b888e2e59",
+        "windows.json": "ffd126b6cc51037a1ddbf6fcd91c7d00e03338e17e4865a42e969f5662dbd84e",
+        "qmp.json": "d81f4f86568a2b13beae7f989e419c0efed75fe21fee9a1c7eb0314e2905d14e",
+        "page/failure.json": "84b7e41ae6c1b47daaaf2200d250a8610776f61bf9540a4f75c439d3e3d4e4b9",
+        "client.ppm": "e6799d89e020e53232e5952da4901937ccba6aca5b5dd08f6ed394d7de54adcc",
+        "after-drag.ppm": "69bee6d98ba72b5dbdaece98b59cbc1bf0e601e25929f7ecfc5137cea43cf42d",
+        "result.json": "bce7c5056d0ff14664f981c3640b944f1b753fa62078e2ed0640891c49ec2998"
+      }
+    }
+  ]
+}

@@ -99,7 +99,8 @@ def harness_source():
         "fn begin_execution_fence(", "fn finish_execution_fence(", "fn cancel_unpublished_execution_fence(",
         "fn completion_runs(", "fn check_mapping_range(", "fn reserve_owned(",
         "pub(super) fn reserve(", "pub(super) fn map(",
-        "fn mapping(&self,", "fn expected_leaf_table(", "pub(super) fn fault(", "fn retained_table_pages(&self)",
+        "fn mapping(&self,", "fn expected_leaf_table(", "pub(super) fn fault(", "fn populate_data_page(",
+        "fn retained_table_pages(&self)",
         "pub(super) fn unmap(", "fn unmap_owned(", "fn begin_unmap_batch(", "fn unmap_request(",
         "pub(super) fn advance_unmap(", "fn advance_unmap_inner(", "fn validate_leaves(", "fn drop_page(",
         "pub(super) fn retire(",
@@ -391,7 +392,11 @@ class ChromiumNativeVmTests(unittest.TestCase):
         self.assertEqual(fill.count("self.states.iter()"), 1)
         counted = fill.replace("self.states.iter()", "self.states.iter().inspect(|_| { "
             "crate::REVIEW_STATE_VISITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); })")
+        self.assertEqual(counted.count("self.regions[slot]"), 1)
+        counted = counted.replace("self.regions[slot]", "self.regions[{ "
+            "crate::REVIEW_REGION_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); slot }]")
         source = source.replace(fill, counted, 1)
+        source += "\nstatic REVIEW_REGION_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
         leaf = "pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {"
         self.assertEqual(source.count(leaf), 1)
         source = source.replace(leaf, leaf + "\n"

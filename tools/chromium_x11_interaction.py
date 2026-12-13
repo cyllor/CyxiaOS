@@ -18,10 +18,16 @@ PHASES = (
 HEADER = b'P6\n1024 768\n255\n'
 
 
+def content_shell_client(window):
+    if window["class"] == "chromium-content_shell":
+        return window["instance"] == window["class"]
+    return window["class"].casefold().replace('_', '').replace(' ', '') == 'contentshell'
+
+
 def match_window(clients, phase, expected_id):
     title, _ = PHASES[phase]
     matches = [w for w in clients if w['title'] in (title, title + ' - Content Shell')
-               and w['class'].casefold().replace('_', '').replace(' ', '') == 'contentshell']
+               and content_shell_client(w)]
     if len(matches) > 1:
         raise ValueError('ambiguous guest content_shell windows')
     if not matches:

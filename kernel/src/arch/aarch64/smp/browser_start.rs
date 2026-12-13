@@ -1,0 +1,169 @@
+//! Cold AArch64 startup. The Wayland profile admits five distinct roots.
+//! This fixture has no network,
+//! production catalog, user disk or authority to admit another executable.
+use super::{BootInfo, PhysAddr, mmu, phys, report, timer, user};
+#[cfg(feature = "v0303-browser-start-selftest")]
+use super::{cpu, gic};
+use crate::machine::HIGH;
+use core::{arch::asm, ptr};
+use cyxia_posix::{
+    ImageAbi,
+    executable::{Region, paged},
+};
+
+#[path = "browser_start/ipc.rs"]
+mod ipc;
+#[path = "browser_start/media.rs"]
+mod media;
+#[path = "browser_start/owner.rs"]
+mod owner;
+#[path = "browser_start/process.rs"]
+mod process;
+#[path = "browser_start/scratch.rs"]
+mod scratch;
+#[path = "browser_start/shm.rs"]
+mod shm;
+#[path = "browser_start/vm.rs"]
+mod vm;
+
+const PAGE: u64 = 4096;
+const BASE: u64 = 336 << 30;
+const LOADER: u64 = 337 << 30;
+#[cfg(feature = "v0303-browser-start-selftest")]
+const PRIVATE: u64 = cyxia_platform_virt::KERNEL_POOL_END;
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
+const PRIVATE: u64 = cyxia_platform_virt::KERNEL_POOL_END
+    + crate::user_heap::RESERVED_BYTES
+    + crate::exec_memory::RESERVED_BYTES
+    + DISPLAY_BYTES;
+#[cfg(feature = "v0303-browser-x11-selftest")]
+const DISPLAY_BYTES: u64 = 0;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+const DISPLAY_BYTES: u64 = crate::shared_memory::RESERVED_BYTES;
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
+const _: () = assert!(PRIVATE < shm::START);
+#[cfg(feature = "v0303-browser-x11-selftest")]
+const _: () = assert!(PRIVATE == 0x4640_0000);
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+const _: () = assert!(PRIVATE == 0x5200_0000);
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+const MEDIA: u64 = 0x5880_0000;
+#[cfg(not(feature = "v0303-browser-wayland-selftest"))]
+const MEDIA: u64 = 0x4b00_0000;
+const ENTROPY: u64 = MEDIA - 65536;
+const END: u64 = cyxia_platform_virt::USER_RAM_END;
+const _: () = assert!(END == 0x8000_0000 && cyxia_platform_virt::KERNEL_POOL_END == 0x4400_0000);
+type Result<T> = core::result::Result<T, i64>;
+
+fn stop(code: u64, a: u64, b: u64) -> ! {
+    report("V5_STOP", code, a, b);
+    crate::halt()
+}
+
+// Only CPU0 has a workload. Secondary CPUs remain parked from initial CPU_ON.
+// These are private static TTBR1 Stage-1 leaves on this board.
+fn direct(pa: u64) -> *mut u64 {
+    assert!(pa >= PRIVATE && pa < END && pa % PAGE == 0);
+    crate::machine::kernel_address::direct_leaf(pa)
+}
+fn barrier() {
+    unsafe {
+        asm!(
+            "dsb ishst",
+            "tlbi vmalle1is",
+            "dsb ish",
+            "isb",
+            options(nostack)
+        )
+    }
+}
+fn seal_medium(info: &BootInfo) {
+    let mut board = *info;
+    let r = cyxia_platform_virt::reserve_user_pool(&mut board, END - PRIVATE)
+        .expect("exclusive test RAM");
+    assert_eq!(r.start.0, PRIVATE);
+    unsafe {
+        for p in (MEDIA..END).step_by(4096) {
+            let d = direct(p);
+            assert_eq!(d.read_volatile(), p | 0x0060000000000703);
+            d.write_volatile(0);
+        }
+        barrier();
+        for p in (MEDIA..END).step_by(4096) {
+            direct(p).write_volatile(p | 0x0060000000000783);
+        }
+        barrier();
+    }
+}
+
+pub(super) fn run(
+    info: &BootInfo,
+    #[cfg(feature = "v0303-browser-start-selftest")] irq: u32,
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
+    pump: &mut impl FnMut() -> bool,
+) -> ! {
+    report("V5_BOOT", MEDIA, PRIVATE, END);
+    seal_medium(info);
+    let mut image = match media::Media::open() {
+        Ok(s) => s,
+        Err(e) => stop(1, e.unsigned_abs(), 0),
+    };
+    report(
+        "V5_VERIFIED",
+        media::FILES as u64,
+        media::ELFS as u64,
+        media::PAGES as u64,
+    );
+    let main = image
+        .plan(0, BASE)
+        .unwrap_or_else(|e| stop(2, e.unsigned_abs(), 0));
+    let loader = image
+        .plan(1, LOADER)
+        .unwrap_or_else(|e| stop(2, e.unsigned_abs(), 1));
+    if main.interpreter_path() != Some(image.name(1)) {
+        stop(2, 8, 1)
+    }
+    report(
+        "V5_ELF",
+        main.entry(),
+        loader.entry(),
+        image.verified as u64,
+    );
+    #[cfg(feature = "v0303-browser-start-selftest")]
+    gic().enable(irq).unwrap();
+    let owner = unsafe { vm::Vm::acquire() };
+    let result = process::launch(
+        &mut image,
+        owner,
+        &main,
+        &loader,
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
+        pump,
+    );
+    for vm in owner {
+        vm.finish()
+    }
+    unsafe {
+        ptr::write_bytes(
+            (HIGH + shm::START) as *mut u8,
+            0,
+            shm::SIZE as usize + 65536,
+        )
+    }
+    match result {
+        Ok(code) => stop(0, code, image.verified as u64),
+        Err(e) => stop(3, e.unsigned_abs(), image.verified as u64),
+    }
+}

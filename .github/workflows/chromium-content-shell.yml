@@ -64,6 +64,7 @@ jobs:
           python3 -B -m unittest -v \
             tests.host.test_chromium_content_shell_ci \
             tests.host.test_chromium_content_shell_build \
+            tests.host.test_chromium_macos_host \
             tests.host.test_chromium_content_shell_host \
             tests.host.test_chromium_runtime_package \
             2>&1 | tee artifacts/content-shell-contract-tests.log

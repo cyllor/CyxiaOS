@@ -2231,6 +2231,7 @@ mod production {
             }
             crate::REVIEW_KEY_COMPARISONS.store(0, Ordering::Relaxed);
             crate::REVIEW_STATE_VISITS.store(0, Ordering::Relaxed);
+            crate::REVIEW_REGION_READS.store(0, Ordering::Relaxed);
             crate::REVIEW_LEAF_READS.store(0, Ordering::Relaxed);
             v.validate_leaves().unwrap();
             let comparisons = crate::REVIEW_KEY_COMPARISONS.load(Ordering::Relaxed);
@@ -2239,6 +2240,8 @@ mod production {
             println!("sparse_key_comparisons={comparisons} state_visits={visits} leaf_reads={leaf_reads}");
             assert_eq!(comparisons, 0, "reverse validation must not search sparse ownership per PTE");
             assert_eq!(visits, 2 * pages as usize, "each retained L3 needs one sparse scan");
+            assert_eq!(crate::REVIEW_REGION_READS.load(Ordering::Relaxed), 2,
+                "a single contiguous extent must be proved once per L3");
             assert_eq!(leaf_reads, 2 * tables::ENTRIES,
                 "complete table images must not repeat sparse per-page walks");
         }
@@ -2319,6 +2322,16 @@ mod production {
             v.regions[0] = None;
             assert_eq!(v.expected_leaf_table(v.base, &mut expected), Err(SvcError::Conflict));
             assert_eq!(v.validate_leaves(), Err(SvcError::Conflict), "a sparse owner without its region must be refused directly");
+            // A hot slot must still reject a subsequent key outside the
+            // proved extent and a stale key inside a released middle page.
+            v.regions[0] = Some(Region::new(0, 3).unwrap());
+            v.states.insert(0, 3, PageState::default()).unwrap();
+            assert_eq!(v.expected_leaf_table(v.base, &mut expected), Err(SvcError::Conflict));
+            v.states.remove(0, 3);
+            v.regions[0] = Some(v.regions[0].unwrap().removed(1..2).unwrap());
+            v.states.insert(0, 1, PageState::default()).unwrap();
+            assert_eq!(v.expected_leaf_table(v.base, &mut expected), Err(SvcError::Conflict));
+            v.states.remove(0, 1);
             // Region ownership alone does not establish membership in the
             // VM aperture. No retained L3 can supply this forward rejection.
             let pages = v.region.pages();

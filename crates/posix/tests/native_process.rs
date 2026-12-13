@@ -174,3 +174,37 @@ fn rejected_lease_is_side_effect_free_and_flags_remain_shared() {
     process.close_all(&mut pipes).unwrap();
     assert_eq!(objects.snapshot().references, 0);
 }
+
+#[test]
+fn signed_role_limit_survives_fork_dup_and_exec_without_requiring_ipc() {
+    let objects = OpenDescriptions::new();
+    let mut pipes = Pipes::new();
+    let mut parent = Descriptors::empty(&objects, 7);
+    parent.restrict_fds(6).unwrap();
+    let [read, write] = parent.pipe2(&mut pipes, 0).unwrap();
+    let high = parent.dup(read, 4, false).unwrap();
+    assert_eq!(parent.restrict_fds(3), Err(Errno::Access));
+    assert_eq!(parent.identity(high), parent.identity(read));
+
+    let map = Mapping {
+        source: read,
+        destination: read,
+        description: parent.identity(read).unwrap(),
+    };
+    let mut child = parent.prepare_child(8, &[map], true).unwrap();
+    assert_eq!(child.identity(write), Err(Errno::Badf));
+    assert_eq!(child.identity(high), Err(Errno::Badf));
+    child.restrict_fds(3).unwrap();
+    child.restrict_fds(6).unwrap();
+    let mut replacement = child.prepare_exec().unwrap();
+    child.close_all(&mut pipes).unwrap();
+    for fd in 1..3 {
+        assert_eq!(replacement.dup(read, 0, false), Ok(fd));
+    }
+    assert_eq!(replacement.dup(read, 0, false), Err(Errno::Mfile));
+    assert_eq!(parent.dup(write, 5, false), Ok(5));
+    replacement.close_all(&mut pipes).unwrap();
+    parent.close_all(&mut pipes).unwrap();
+    assert_eq!(objects.snapshot().live, 0);
+    assert_eq!(pipes.free(), pipes.capacity());
+}

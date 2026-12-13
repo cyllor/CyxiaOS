@@ -1,7 +1,8 @@
 //! Bounded private user mappings, with no hardware or allocation-policy dependency.
 //!
 //! Each `Vm` describes process-local backing slots and one bounded user virtual window
-//! (8 MiB normally, 16 MiB with `large-memory`, 64 MiB with `full-os`). The kernel
+//! (8 MiB normally, 16 MiB with `large-memory`, 48 MiB for the ARM
+//! Wayland trial, 64 MiB with `full-os`). The kernel
 //! resolves each live slot to exclusively owned physical backing; the virtual
 //! capacity does not reserve that much RAM. Slots are never physical addresses.
 //! Allocations default to RW/NX;
@@ -24,7 +25,13 @@ mod free_ranges;
 use free_ranges::FreeRanges;
 
 #[cfg(not(feature = "large-memory"))]
-pub const BASE: u64 = 0x200000;
+pub const BASE: u64 = if cfg!(feature = "browser-wayland-session") {
+    cyxia_contracts::user_layout::ImageProfile::FullOsV3
+        .layout()
+        .heap_base
+} else {
+    0x200000
+};
 #[cfg(all(feature = "large-memory", not(feature = "full-os")))]
 pub const BASE: u64 = 0x04000000;
 #[cfg(feature = "full-os")]
@@ -34,7 +41,11 @@ pub const BASE: u64 = cyxia_contracts::user_layout::ImageProfile::FullOsV3
 pub const END: u64 = BASE + (PAGE_COUNT * PAGE_SIZE) as u64;
 pub const PAGE_SIZE: usize = 4096;
 #[cfg(not(feature = "large-memory"))]
-pub const PAGE_COUNT: usize = 2048;
+pub const PAGE_COUNT: usize = if cfg!(feature = "browser-wayland-session") {
+    48 * 1024 * 1024 / PAGE_SIZE
+} else {
+    2048
+};
 #[cfg(all(feature = "large-memory", not(feature = "full-os")))]
 pub const PAGE_COUNT: usize = 4096;
 #[cfg(feature = "full-os")]

@@ -48,8 +48,20 @@ pub enum Released {
     Memfd { handle: u64 },
 }
 
+/// Weak socket identities for a single display handoff. Stored on the
+/// generation-qualified description so dup cannot mint another grant.
+#[cfg(feature = "browser-wayland-session")]
+#[derive(Clone, Copy)]
+pub(crate) enum Canvas {
+    None,
+    Bound { channel: u64, display: u64 },
+    Delivered,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Entry {
+    #[cfg(feature = "browser-wayland-session")]
+    pub(crate) canvas: Canvas,
     pub(crate) generation: u64,
     pub(crate) references: u16,
     pub(crate) staged: u16,
@@ -60,6 +72,8 @@ pub(crate) struct Entry {
 }
 impl Entry {
     const EMPTY: Self = Self {
+        #[cfg(feature = "browser-wayland-session")]
+        canvas: Canvas::None,
         generation: 0,
         references: 0,
         staged: 0,
@@ -249,6 +263,8 @@ impl OpenDescriptions {
             return Err(Errno::Badf);
         }
         *entry = Entry {
+            #[cfg(feature = "browser-wayland-session")]
+            canvas: Canvas::None,
             generation: handle.generation(),
             references: 1,
             staged: 0,
@@ -431,7 +447,21 @@ impl OpenDescriptions {
             Object::InetSocket(handle) => Some(Released::InetSocket { owner, handle }),
             Object::Pipe(handle) => Some(Released::Pipe { owner, handle }),
             Object::Pty(handle) => Some(Released::Pty { owner, handle }),
-            Object::Memfd(handle) => Some(Released::Memfd { handle }),
+            Object::Memfd(handle) => {
+                // A /proc/self/fd reopen creates a separate read-only description.
+                // One backing remains charged across both OFDs, their dup aliases
+                // and in-flight rights. Only the final OFD drops that charge.
+                #[cfg(feature = "browser-wayland-session")]
+                if table.entries.iter().any(|other| {
+                    other.owner == owner
+                        && other
+                            .value
+                            .is_some_and(|d| matches!(d.object, Object::Memfd(h) if h == handle))
+                }) {
+                    return Ok(None);
+                }
+                Some(Released::Memfd { handle })
+            }
             _ => None,
         })
     }
@@ -656,7 +686,9 @@ mod tests {
     fn failed_maps_and_full_global_pool_do_not_retain_or_create_files() {
         let objects = OpenDescriptions::new();
         let mut fs = FileSystem::new();
-        let mut processes: [Process<'_>; super::super::usermem::MAX_PROCESSES] =
+        // Exhaust the OFD table even when a guest profile runs fewer processes
+        // than the number of descriptor tables needed to fill it.
+        let mut processes: [Process<'_>; CAPACITY.div_ceil(OPEN_MAX)] =
             core::array::from_fn(|i| Process::new(&objects, i as u32 + 1).unwrap());
         for process in &mut processes {
             for _ in 3..OPEN_MAX {

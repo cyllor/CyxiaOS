@@ -59,7 +59,7 @@ def check_resident(raw, expected, *, browser_image=False):
 
 
 def compile_objects(clang, linker, loader, *, resident_pages=1, browser_image=False, large_elf=False,
-                    threaded=False, channels=False, epoll=False):
+                    threaded=False, channels=False, epoll=False, browser_profile=False):
     require(not large_elf or browser_image, "large ELF requires V4")
     require(not epoll or channels and threaded, "epoll requires the dynamic channel worker")
     sdk.inspect_component(loader, sdk.COMPONENTS[1])
@@ -68,6 +68,7 @@ def compile_objects(clang, linker, loader, *, resident_pages=1, browser_image=Fa
         vm = root / "vm.o"
         subprocess.run([clang, "--target=aarch64-none-elf", "-c",
                         *(["-DCYX_BROWSER_IMAGE"] if browser_image else []),
+                        *(["-DCYX_BROWSER_PROFILE"] if browser_profile else []),
                         f"-DCYX_BROWSER_RESIDENT_PAGES={resident_pages}", VM_SOURCE, "-o", vm],
                        check=True, timeout=30)
         libraries = []
@@ -145,6 +146,7 @@ class BrowserWorkload(sdk.DynamicWorkload):
     epoll = False
     owner_profile = sdk.OWNER_PROFILE
     browser_image = False
+    browser_profile = False
     large_elf = False
     paths = PATHS
     pages = PAGES
@@ -177,7 +179,7 @@ class BrowserWorkload(sdk.DynamicWorkload):
         self.objects = compile_objects(clang, linker, self.inputs["loader"].read_bytes(),
                                        resident_pages=self.resident_pages, browser_image=self.browser_image,
                                        large_elf=self.large_elf, threaded=self.threaded,
-                                       channels=self.channels, epoll=self.epoll)
+                                       channels=self.channels, epoll=self.epoll, browser_profile=self.browser_profile)
         return super().compile(clang, linker, output)
 
     def task_grant(self):
@@ -383,6 +385,58 @@ class BrowserImageWorkload(SegmentedWorkload):
         self.large_elf = large_elf
 
 
+class BrowserProfileWorkload(BrowserImageWorkload):
+    feature = "v0303-browser-profile"
+    browser_profile = True
+    input_kind = "ISOLATED_NATIVE_BROWSER_PROFILE_INPUT"
+    run_kind = "NATIVE_QEMU_BROWSER_PROFILE"
+
+    def __init__(self, inputs, **options):
+        super().__init__(inputs, **options)
+        self.extra_reports["browser-vm"] = ("V0303_BROWSER_VM_OBSERVATION", 104)
+
+    def verify_extra(self, captures, protected):
+        result = super().verify_extra(captures, protected)
+        values = struct.unpack("<13Q", captures["browser-vm"])
+        magic, pool, virtual, committed, tables, limit, used, anon, file, shared = values[:10]
+        reserved, charged, table_pages = values[10:]
+        require(magic == 0x43595842564D3031 and virtual == (352 << 30) // PAGE
+                and committed == self.pages + struct.unpack_from("<H", self.task_grant(), 26)[0]
+                and tables == 123 and committed + tables <= pool
+                and 0 < used <= limit == 448 * 1024 and shared > 0
+                and (256 << 30) // PAGE <= reserved <= virtual
+                and self.resident_pages <= charged <= committed and 5 < table_pages <= tables,
+                "browser capacity or randomized shared mapping was not observed")
+        result["browser-vm"] = dict(pool_pages=pool, virtual_pages=virtual, committed_limit=committed,
+                                    table_limit=tables, metadata_limit=limit, metadata_used=used,
+                                    anonymous_choices=anon, file_choices=file, shared_choices=shared,
+                                    sampled_virtual_pages=reserved, sampled_committed_pages=charged,
+                                    sampled_table_pages=table_pages)
+        return result
+
+
+def verify_capture(work, fixture, native, capture):
+    """Recheck the exact signed inputs and binary observations, without rerunning QEMU."""
+    prepared = json.loads((fixture / "prepare.json").read_text())
+    elf = sdk.decode_elf(native)
+    require((elf["kind"], elf["machine"]) == (2, 183), "expected an AArch64 kernel")
+    work.validate_inputs(fixture / "catalog", prepared, native)
+    work.verify_seed(fixture / "seed.raw", catalog=fixture / "catalog",
+                     public_key=fixture / "bootstrap-public.bin")
+    root = work.verify_report((capture / "report.bin").read_bytes())
+    reports = work.verify_extra(work.read_extra_captures(capture), root)
+    run = json.loads((capture / "run.json").read_text())
+    require(run["kind"] == work.run_kind and run["feature"] == work.feature and run["status"] == "PASS"
+            and run["kernel"]["sha256"] == sha256(native).hexdigest() and run["timeout_seconds"] == 120
+            and run["guest_execution"] is True and run["production_acceptance"] is False
+            and run["qemu_exit"] == 0 and run["control_plane"] == "off"
+            and run["report"] == root and run["native_reports"] == reports
+            and run["native_inputs"] == prepared["native_inputs"] and run["seed"] == prepared["genesis"]
+            and run["workload_contract"] == prepared["workload_contract"],
+            "raw capture is not bound to this fixture and successful standard run")
+    return root, reports
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     cmd = parser.add_subparsers(dest="command", required=True)
@@ -398,6 +452,7 @@ def main():
     for command in (prepare, run, recheck):
         command.add_argument("--segmented", action="store_true")
         command.add_argument("--browser-image", action="store_true")
+        command.add_argument("--browser-profile", action="store_true")
         mode = command.add_mutually_exclusive_group()
         mode.add_argument("--threaded", action="store_true")
         mode.add_argument("--channels", action="store_true")
@@ -409,6 +464,8 @@ def main():
         parser.error("--threaded, --channels or --epoll selects the V2 two-context fixture")
     if args.large_elf and not args.browser_image:
         parser.error("--large-elf requires --browser-image")
+    if args.browser_profile and not args.browser_image:
+        parser.error("--browser-profile requires --browser-image")
     if args.browser_image and not args.segmented:
         parser.error("--browser-image requires --segmented")
     if not args.segmented and args.resident_pages is not None:
@@ -422,8 +479,8 @@ def main():
         if args.threaded:
             return ThreadWorkload(inputs)
         if args.browser_image:
-            return BrowserImageWorkload(inputs, resident_pages=args.resident_pages or 3072,
-                                        large_elf=args.large_elf)
+            cls = BrowserProfileWorkload if args.browser_profile else BrowserImageWorkload
+            return cls(inputs, resident_pages=args.resident_pages or 3072, large_elf=args.large_elf)
         if args.segmented:
             return SegmentedWorkload(inputs, resident_pages=args.resident_pages or V3_RESIDENT_PAGES)
         return BrowserWorkload(inputs)
@@ -433,23 +490,7 @@ def main():
         return
     if args.command == "verify-capture":
         work = workload({})
-        prepared = json.loads((args.fixture / "prepare.json").read_text())
-        native = args.kernel.read_bytes()
-        elf = sdk.decode_elf(native)
-        require((elf["kind"], elf["machine"]) == (2, 183), "expected an AArch64 kernel")
-        work.validate_inputs(args.fixture / "catalog", prepared, native)
-        work.verify_seed(args.fixture / "seed.raw", catalog=args.fixture / "catalog",
-                         public_key=args.fixture / "bootstrap-public.bin")
-        root = work.verify_report((args.capture / "report.bin").read_bytes())
-        reports = work.verify_extra(work.read_extra_captures(args.capture), root)
-        run = json.loads((args.capture / "run.json").read_text())
-        require(run["kind"] == work.run_kind and run["feature"] == work.feature and run["status"] == "PASS"
-                and run["kernel"]["sha256"] == sha256(native).hexdigest() and run["timeout_seconds"] == 120
-                and run["guest_execution"] is True and run["production_acceptance"] is False
-                and run["report"] == root and run["native_reports"] == reports
-                and run["native_inputs"] == prepared["native_inputs"] and run["seed"] == prepared["genesis"]
-                and run["workload_contract"] == prepared["workload_contract"],
-                "raw capture is not bound to this fixture and successful standard run")
+        root, reports = verify_capture(work, args.fixture, args.kernel.read_bytes(), args.capture)
         print(json.dumps({"status": "PASS", "kind": "BROWSER_LIBRARIES_CAPTURE_ORACLE_ONLY",
                           "native_execution_evidence": "NOT_VERIFIED_BY_THIS_RECHECK",
                           "production_authority": False, "report": root, "native_reports": reports}))

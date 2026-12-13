@@ -387,6 +387,69 @@ impl Vm<'_> {
                     Err(error) => Err(errno(error)),
                 }
             }
+            #[cfg(feature = "v0303-browser-image-trial")]
+            linux_vm::Call::ReclaimPrivate {
+                address,
+                length,
+                decommit,
+            } => {
+                let result = (|| {
+                    let (slot, offset) = self
+                        .linux_live_range(address, length)?
+                        .ok_or(LinuxError::NoMemory)?;
+                    let layout = self.process_layout().ok_or(LinuxError::Access)?;
+                    // Reject non-private objects even before their first fault.
+                    // A V8 reservation includes guards. Only the sandbox
+                    // subrange or ordinary anonymous data may be discarded.
+                    if self.regions.backing(slot).is_some()
+                        || self.jit_overlaps(address, length)
+                        || ![Purpose::V8Reservation, Purpose::Anonymous]
+                            .iter()
+                            .any(|&purpose| layout.check_mapping(purpose, address, length).is_ok())
+                    {
+                        return Err(LinuxError::Access);
+                    }
+                    let first = offset / PAGE as u64;
+                    let range = first..first + length / PAGE as u64;
+                    if self.states.iter().any(|(row, page, state)| {
+                        row == slot
+                            && range.contains(&page)
+                            && state
+                                .mapping()
+                                .is_some_and(|m| m.owned || m.shared || m.execute)
+                    }) {
+                        return Err(LinuxError::Access);
+                    }
+                    if decommit {
+                        // Prove the final split fits before breaking any leaf.
+                        // PendingUnmap excludes edits to these intervals.
+                        self.regions
+                            .permissions(slot)
+                            .as_ref()
+                            .ok_or(LinuxError::Access)?
+                            .changed(range, Protection::None)?;
+                    }
+                    self.unmap_owned(
+                        space.actor,
+                        deadline_ns,
+                        selector(self.subject().generation, REGION_CAP + slot as u32),
+                        offset,
+                        length,
+                        request_id,
+                        operation,
+                    )
+                    .map_err(errno)
+                })();
+                match result {
+                    Ok(()) => Ok(Outcome::Complete(0)),
+                    Err(LinuxError::Again) if self.header.pending_unmap.is_some() => {
+                        Ok(Outcome::Pending)
+                    }
+                    Err(error) if self.header.pending_unmap.is_some() => Err(error),
+                    Err(LinuxError::Again) => Err(LinuxError::Again),
+                    Err(error) => Ok(Outcome::Refused(error)),
+                }
+            }
             linux_vm::Call::Mprotect {
                 address,
                 length,
@@ -459,7 +522,7 @@ impl Vm<'_> {
     }
 
     fn linux_choose(
-        &self,
+        &mut self,
         hint: u64,
         pages: u64,
         protection: Protection,
@@ -572,7 +635,7 @@ impl Vm<'_> {
     }
 
     pub(super) fn process_reserve_address(
-        &self,
+        &mut self,
         hint: u64,
         pages: u64,
         flags: u64,
@@ -593,7 +656,7 @@ impl Vm<'_> {
     }
 
     fn process_choose(
-        &self,
+        &mut self,
         hint: u64,
         pages: u64,
         protection: Protection,
@@ -654,6 +717,28 @@ impl Vm<'_> {
         }
         if window.start < self.header.base || window.end > self.header.region.end() {
             return Err(LinuxError::Access);
+        }
+        // The V8 envelope and signed loader have fixed placement. Fresh
+        // anonymous/file/IPC mappings never fall back to a predictable hint.
+        #[cfg(feature = "v0303-browser-profile")]
+        if !fixed && layout.aslr_window(purpose).is_some() {
+            use cyxia_kernel_core::security::memory::virtual_ranges::randomized_fit_regions;
+            let first = (window.start - self.header.base) / PAGE as u64;
+            let end = (window.end - self.header.base) / PAGE as u64;
+            let draws = browser_profile::draws(&mut self.header.placement_rng)?;
+            let start = randomized_fit_regions(
+                self.header.region.pages(),
+                first..end,
+                pages,
+                alignment / PAGE as u64,
+                &draws[..],
+                self.regions.iter().flatten(),
+            )
+            .map_err(|_| LinuxError::NoMemory)?;
+            let base = self.header.region.page_address(start).ok_or(LinuxError::NoMemory)?;
+            layout.check_random_candidate(purpose, base, bytes).map_err(|_| LinuxError::Access)?;
+            browser_profile::observe_placement(purpose);
+            return Ok(base);
         }
         if hint >= window.start
             && hint.is_multiple_of(alignment)

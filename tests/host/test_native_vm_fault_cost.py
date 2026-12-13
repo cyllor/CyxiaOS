@@ -131,14 +131,14 @@ CASES = r"""
         fn fault_cost_reservation(pool: &mut VmPool) -> (pool::AddressSpaceKey, user::Context, Handle) {
             let (key, first) = fault_cost_prepare(pool);
             assert_eq!(pool.with_space(key, |view| Ok(view.fault(SPACE, &first))), Ok(true));
-            let (fresh, frame) = pool.with_space(key, |view| {
+            let (fresh, handle) = pool.with_space(key, |view| {
                 let state = view.states.get(0, 0).unwrap();
                 assert!(state.mapping().is_none() && !state.reserved_committed,
                     "first turn must retain an unpublished reservation");
                 Ok((current_fault(view, first.far, true),
                     view.header.pending_frames.handle(state.reserved.unwrap()).unwrap()))
             }).unwrap();
-            (key, fresh, frame)
+            (key, fresh, handle)
         }
         #[test]
         fn pool_fault_cost_gate_close_retains_reservation_until_authoritative_cleanup() {
@@ -468,7 +468,7 @@ class NativeVmFaultCostTests(unittest.TestCase):
             guard = """            if defer_anonymous {
                 // This recorded reservation may outlive the admission gate.
                 // Refusal keeps its exact frame for authoritative cleanup.
-                admit_vm(subject, None)?;
+                admit_vm(subject, deadline_ns)?;
             }
 """
             self.assertEqual(actual.count(guard), 1)

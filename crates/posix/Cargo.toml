@@ -16,6 +16,10 @@ native-owner-metadata-v1 = ["native-owner-trial"]
 native-runtime-files-v1 = ["native-owner-metadata-v1"]
 native-runtime-files-v2 = ["native-runtime-files-v1"]
 large-memory = []
+# Pinned X.Org, window manager and inspector in the 1 GiB browser trial.
+browser-x11-session = []
+# Same bounded desktop slots, plus the native Wayland descriptor path.
+browser-wayland-session = ["browser-x11-session"]
 full-os = ["large-memory", "cyxia-ai-fs/full-os"]
 # Full-OS COSMIC session profile: widens the process layout to the session slot
 # count (see usermem::MAX_PROCESSES). Builds on full-os; the demo and existing

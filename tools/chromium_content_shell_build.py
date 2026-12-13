@@ -1,5 +1,6 @@
 """Build the locked Linux/arm64 content_shell with the CyxiaOS trial adapters."""
 
+from contextlib import nullcontext
 import fcntl
 import hashlib
 import json
@@ -14,15 +15,19 @@ import tarfile
 import tempfile
 
 if __package__:
+    from . import chromium_macos_host as mac
     from . import chromium_port as port
     from . import chromium_runtime as runtime
     from . import chromium_runtime_closure as elf
     from . import chromium_sdk as sdk
+    from . import chromium_wayland_policy as policy
 else:
+    import chromium_macos_host as mac
     import chromium_port as port
     import chromium_runtime as runtime
     import chromium_runtime_closure as elf
     import chromium_sdk as sdk
+    import chromium_wayland_policy as policy
 
 
 # Published by chromium-browser-official in chromium-158.0.8127.107.tar.xz.hashes.
@@ -180,10 +185,10 @@ def source_profile_args(contract, selected):
     return args
 
 
-def run_logged(command, tree, log):
+def run_logged(command, tree, log, *, env=None):
     with log.open("a") as stream:
         print("\n" + json.dumps(command), file=stream, flush=True)
-        result = subprocess.run(command, cwd=tree, stdout=stream, stderr=subprocess.STDOUT)
+        result = subprocess.run(command, cwd=tree, stdout=stream, stderr=subprocess.STDOUT, env=env)
     port.require(result.returncode == 0, f"{command[0]} exited {result.returncode}; see {log}")
 
 
@@ -202,9 +207,18 @@ def check_version_and_deps(contract, root):
                  "Checkout DEPS differs from lock")
 
 
-def resume_source(contract, root, receipt):
+def resume_source(contract, root, receipt, *, prepared_lock=None):
     previous = sdk.document(receipt)
-    port.require(previous["source_lock_sha256"] == contract.lock_sha256
+    expected = contract.lock_sha256
+    if prepared_lock is not None:
+        # A kernel-only evidence refresh changes the sandbox catalog digest.
+        # Require the original bytes and reject every other source/tool change.
+        raw = Path(prepared_lock).read_bytes()
+        expected = port.sha256(raw)
+        prior = json.loads(raw)
+        prior["sandbox_profiles"]["sha256"] = contract.lock["sandbox_profiles"]["sha256"]
+        port.require(prior == contract.lock, "Prepared lock changed more than the sandbox catalog")
+    port.require(previous["source_lock_sha256"] == expected
                  and previous["full_source_materialized"] is True, "Prepared sources belong to a different lock")
     if previous["source"]["kind"] == "official-source-release":
         port.require(previous["source"] == {"kind": "official-source-release", **SOURCE_RELEASE},
@@ -243,45 +257,136 @@ def resume_source(contract, root, receipt):
             "rechecked_port_files": len(rows)}
 
 
-def check_gn_sysroots(gn, root, out_path, sdk_root, snapshot_label):
-    manifest = sdk.document(root / "build/linux/sysroot_scripts/sysroots.json")
-    host = root / "build/linux" / str(port.relative_path(manifest["bullseye_amd64"]["SysrootDir"]))
+def select_host(system, machine, mac_host):
+    if mac_host is not None:
+        port.require(system == "Darwin" and machine.lower() == "arm64",
+                     "--mac-host requires a native Apple Silicon interpreter")
+        return "mac-arm64"
+    port.require(system == "Linux" and machine.lower() in ("x86_64", "amd64"),
+                 "The default toolchain requires Linux x86_64. On Apple Silicon supply --mac-host.")
+    return "linux-x64"
+
+
+def check_gn_sysroots(gn, root, out_path, sdk_root, snapshot_label, mac_sdk=None):
+    host = mac_sdk
+    if host is None:
+        manifest = sdk.document(root / "build/linux/sysroot_scripts/sysroots.json")
+        host = root / "build/linux" / str(port.relative_path(manifest["bullseye_amd64"]["SysrootDir"]))
     checks = []
-    for label, expected in (("//content/shell:content_shell", sdk_root / "sysroot"),
-                            ("//v8:mksnapshot(" + snapshot_label + ")", host)):
-        cmd = [gn, "desc", str(out_path), label, "cflags_cc", "--format=json"]
-        result = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+    for label, expected, triple in (
+        ("//content/shell:content_shell", sdk_root / "sysroot", "aarch64-linux-gnu"),
+        ("//v8:mksnapshot(" + snapshot_label + ")", host, "arm64-apple-macos"),
+    ):
+        # Darwin puts -isysroot in cflags. Linux places --sysroot in cflags_cc.
+        cmd = [gn, "desc", str(out_path), label]
+        if mac_sdk is None:
+            cmd.append("cflags_cc")
+        cmd.append("--format=json")
+        result = subprocess.run(cmd, cwd=root, capture_output=True, text=True,
+                                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"} if mac_sdk else None)
         with (root.parent / "gn-sysroots.log").open("a") as stream:
             print(json.dumps(cmd), result.stdout, result.stderr, sep="\n", file=stream)
         port.require(result.returncode == 0, "GN could not describe " + label + "; see gn-sysroots.log")
         desc = json.loads(result.stdout)
         port.require(len(desc) == 1, "GN returned an ambiguous description for " + label)
-        flags = next(iter(desc.values())).get("cflags_cc", [])
-        roots = [(root / out_path / f.removeprefix("--sysroot=")).resolve()
-                 for f in flags if f.startswith("--sysroot=")]
+        row = next(iter(desc.values()))
+        flags = row.get("cflags", []) + row.get("cflags_cc", [])
+        if mac_sdk is not None:
+            port.require({f for f in flags if f.startswith("--target=")} == {"--target=" + triple},
+                         "GN selected the wrong compiler target for " + label)
+        roots = []
+        tokens = iter(flags)
+        for flag in tokens:
+            if flag in ("-isysroot", "--sysroot"):
+                value = next(tokens, "")
+            elif flag.startswith("--sysroot="):
+                value = flag[len("--sysroot="):]
+            elif flag.startswith("-isysroot"):
+                value = flag[len("-isysroot"):]
+            else:
+                continue
+            port.require(value, "Empty compiler sysroot for " + label)
+            roots.append((root / out_path / value).resolve())
         port.require(set(roots) == {expected.resolve()}, "GN selected the wrong compiler sysroot for " + label)
         port.require((expected / "usr/include").is_dir(), "Missing compiler sysroot " + str(expected))
-        checks.append({"label": label, "sysroot": str(roots[0])})
+        check = {"label": label, "sysroot": str(roots[0])}
+        if mac_sdk is not None:
+            # USE_OZONE selects the POSIX UI pump API, unavailable on macOS.
+            ozone = [d for d in row.get("defines", []) if d.split("=", 1)[0] == "USE_OZONE"]
+            expected_ozone = triple == "aarch64-linux-gnu"
+            port.require(ozone == (["USE_OZONE=1"] if expected_ozone else []),
+                         "GN selected the wrong Ozone configuration for " + label)
+            check.update(target=triple, use_ozone=expected_ozone)
+        checks.append(check)
     return checks
 
 
-def compile_target(contract, report, root, output, out_path, sdk_root, gn, ninja, profile_args, jobs):
+WAYLAND_OUT = "out/CyxiaOSWaylandArm64"
+
+
+def configure_ozone(args, *, apple, wayland):
+    if apple:
+        # Global overrides also reach the Darwin mksnapshot toolchain.
+        # Let ozone.gni enable the backends only for Linux targets.
+        for key in ("use_ozone", "ozone_auto_platforms", "ozone_platform_x11"):
+            del args[key]
+        if wayland:
+            del args["ozone_platform_wayland"]
+        else:
+            del args["ozone_platform"]
+        args["use_system_xcode"] = True
+    elif wayland:
+        args["ozone_platform_wayland"] = True
+    if wayland:
+        args["ozone_platform"] = "wayland"
+
+
+def check_wayland(gn, root, out_path, env):
+    cmd = [gn, "desc", str(out_path), "//content/shell:content_shell", "deps", "--all"]
+    deps = subprocess.check_output(cmd, cwd=root, env=env, text=True)
+    labels = {line.strip().split("(", 1)[0] for line in deps.splitlines()}
+    native = "//ui/ozone/platform/wayland:wayland"
+    port.require(native in labels, "content_shell does not depend on native Ozone Wayland")
+    port.require("//ui/ozone/platform/headless:headless" not in labels, "Unexpected headless Ozone backend")
+    return {"target": native, "deps_sha256": port.sha256(deps.encode())}
+
+
+def compile_target(contract, report, root, output, out_path, sdk_root, gn, ninja, profile_args, jobs,
+                   mac_host=None, generate_only=False, wayland=False):
     report["stage"] = "toolchain"
     sdk_root = Path(sdk_root).resolve(strict=True)
     sdk_receipt = sdk.verify_sdk(sdk_root, contract.path)
     report["target_sdk_inputs_sha256"] = sdk_receipt["inputs_sha256"]
-    tools = contract.lock["tools"]
-    pin = tools["ninja"]
-    port.require((pin["cipd_package"], pin["cipd_version"]) == NINJA_PIN[:2],
-                 "No Linux x64 Ninja binary identity recorded for this lock")
-    gn = build_tool("gn", gn, root / "buildtools/linux64/gn", tools["gn"]["binary_sha256"])
-    ninja = build_tool("ninja", ninja, root / "third_party/ninja/ninja", NINJA_PIN[2])
+    apple_sdk = None
+    if mac_host is not None:
+        host = sdk.plain(mac_host)
+        pins = mac.verify(host, contract.lock)
+        port.require(sdk_receipt["inputs_sha256"] == pins["target_sdk_inputs_sha256"],
+                     "Mac host tools require matching target SDK")
+        gn_hash, ninja_hash = pins["gn"]["sha256"], pins["ninja"]["sha256"]
+        gn = build_tool("gn", gn, host / "gn", gn_hash)
+        ninja = build_tool("ninja", ninja, host / "ninja", ninja_hash)
+        report["mac_host"] = mac.configure(root, host)
+        apple_sdk = Path(report["mac_host"]["sdk"])
+        snapshot = mac.SNAPSHOT
+        clang_root = host / "clang"
+    else:
+        tools = contract.lock["tools"]
+        pin = tools["ninja"]
+        port.require((pin["cipd_package"], pin["cipd_version"]) == NINJA_PIN[:2],
+                     "No Linux x64 Ninja binary identity recorded for this lock")
+        gn_hash, ninja_hash = tools["gn"]["binary_sha256"], NINJA_PIN[2]
+        gn = build_tool("gn", gn, root / "buildtools/linux64/gn", gn_hash)
+        ninja = build_tool("ninja", ninja, root / "third_party/ninja/ninja", ninja_hash)
+        snapshot = contract.lock["build_host"]["snapshot_toolchain"]
+        clang_root = sdk_root / "clang"
     args = port.target_gn_args(sdk_root / "sysroot", profile_args)
-    args.update(clang_base_path=str(sdk_root / "clang"), use_remoteexec=False, use_siso=False,
+    args.update(clang_base_path=str(clang_root), use_remoteexec=False, use_siso=False,
                 symbol_level=0, cyxia_native_runtime=True, cyxia_native_owner_trial=True)
+    configure_ozone(args, apple=mac_host is not None, wayland=wayland)
     build_dir = root / out_path
     port.require(build_dir.resolve() == build_dir, "Build output path cannot traverse symlinks")
-    build_dir.mkdir(parents=True, exist_ok=report.get("reused_prepared_source", False))
+    build_dir.mkdir(parents=True, exist_ok=mac_host is not None or report.get("reused_prepared_source", False))
     args_file = build_dir / "args.gn"
     contents = port.format_gn_args(args)
     if not args_file.is_file() or args_file.read_text() != contents:
@@ -291,20 +396,34 @@ def compile_target(contract, report, root, output, out_path, sdk_root, gn, ninja
     targets.write_text("//content/shell:content_shell\n")
     gen = [gn, "gen", str(out_path), "--fail-on-unused-args", "--runtime-deps-list-file=" + str(targets)]
     link = [ninja, "-C", str(out_path), *ninja_jobs, "content_shell"]
-    report.update(gn_args=args, gn_sha256=tools["gn"]["binary_sha256"], ninja_sha256=NINJA_PIN[2],
-                  commands=[gen, link], stage="gn")
+    report.update(gn_args=args, gn_sha256=gn_hash, ninja_sha256=ninja_hash,
+                  commands=[gen] if generate_only else [gen, link], stage="gn")
+    # Keep the verified host Python tree immutable across incremental builds.
+    env = None
+    if mac_host is not None:
+        # Dawn's source generator uses the bundled Go compiler offline. Keep
+        # both compiler and module caches inside the private build workspace.
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "GOTOOLCHAIN": "local",
+               "GOENV": "off", "GOWORK": "off", "GOPROXY": "off", "GOROOT": str(host / "go"),
+               "GOCACHE": str(output / "go-cache"), "GOPATH": str(output / "go-path"),
+               "GOMODCACHE": str(output / "go-path/pkg/mod")}
     write_receipt(output / "build-receipt.json", report)
-    run_logged(gen, root, output / "gn.log")
+    run_logged(gen, root, output / "gn.log", env=env)
     runtime_deps = build_dir / "content_shell.runtime_deps"
     port.require(runtime_deps.is_file() and not runtime_deps.is_symlink() and runtime_deps.stat().st_size,
                  "GN did not produce the content_shell runtime dependency manifest")
     report["runtime_deps"] = {"path": str(runtime_deps), **sdk.digest(runtime_deps)}
     report["stage"] = "gn-sysroots"
     report["gn_compiler_sysroots"] = check_gn_sysroots(gn, root, out_path, sdk_root,
-                                                        contract.lock["build_host"]["snapshot_toolchain"])
+                                                        snapshot, apple_sdk)
+    if wayland:
+        report["ozone_wayland"] = check_wayland(gn, root, out_path, env)
+    if generate_only:
+        report.update(status="GN_GRAPH_VERIFIED_NOT_BUILT", stage="gn-sysroots")
+        return
     report["stage"] = "ninja"
     write_receipt(output / "build-receipt.json", report)
-    run_logged(link, root, output / "ninja.log")
+    run_logged(link, root, output / "ninja.log", env=env)
     report["stage"] = "elf"
     binary = build_dir / "content_shell"
     port.require(binary.is_file() and not binary.is_symlink(), "Ninja produced no regular content_shell executable")
@@ -318,16 +437,27 @@ def compile_target(contract, report, root, output, out_path, sdk_root, gn, ninja
 
 
 def build(contract, *, source, archive, target_sdk, output, gn, ninja, out_dir, sandbox_profile,
-          prepare_only=False, resume=False, jobs=None, host_inputs=None, shell_inputs=None):
+          prepare_only=False, resume=False, jobs=None, host_inputs=None, shell_inputs=None,
+          mac_host=None, generate_only=False, wayland=False, prepared_lock=None):
     port.require((resume and source is None and archive is None) or
                  (not resume and ((source is None) != (archive is None))),
                  "Specify one of --chromium-src, --source-archive, or --resume")
     port.require(output is not None, "--output is required for the private build directory")
     port.require(jobs is None or (type(jobs) is int and jobs > 0), "--jobs must be a positive integer")
+    port.require(not (prepare_only and generate_only), "Choose one preparation or generation mode")
+    port.require(not (prepare_only and mac_host), "Supply --mac-host during GN generation or compilation")
+    port.require(not wayland or (not prepare_only and str(out_dir) == WAYLAND_OUT),
+                 "Wayland builds require the dedicated " + WAYLAND_OUT)
+    port.require(prepared_lock is None or (resume and wayland),
+                 "--prepared-lock requires --resume --wayland")
+    host_kind = None
     if not prepare_only:
         port.require(target_sdk is not None, "--target-sdk is required for compilation")
-        port.require(platform.system() == "Linux" and platform.machine().lower() in ("x86_64", "amd64"),
-                     "The locked GN, Ninja, Clang and V8 snapshot toolchain require Linux x86_64")
+        host_kind = select_host(platform.system(), platform.machine(), mac_host)
+        if mac_host is not None:
+            dedicated = WAYLAND_OUT if wayland else mac.OUT
+            port.require(str(out_dir) == dedicated, "Use a dedicated --out-dir " + dedicated)
+            port.require(host_inputs is None, "Linux --host-inputs cannot be installed on a Mac host")
     output = Path(output).resolve()
     if source is not None:
         source = Path(source).resolve(strict=True)
@@ -339,7 +469,10 @@ def build(contract, *, source, archive, target_sdk, output, gn, ninja, out_dir, 
     if not resume:
         output.mkdir(parents=True, exist_ok=False)
     root = output / "src"
-    receipt = output / "build-receipt.json"
+    records = output / "wayland" if wayland else output
+    port.require(not records.is_symlink(), "Build records cannot be a symlink")
+    records.mkdir(exist_ok=True)
+    receipt = records / "build-receipt.json"
     source_receipt = output / "source-receipt.json"
     report = {**port.base_report(contract, "BUILD_IN_PROGRESS"), "stage": "sources",
               "sandbox_profile": selected, "runtime_authorized": False, "source_tree": str(root)}
@@ -349,8 +482,15 @@ def build(contract, *, source, archive, target_sdk, output, gn, ninja, out_dir, 
         except BlockingIOError as error:
             raise port.PortError("Another build is active in " + str(output)) from error
         try:
+            if host_kind:
+                report["build_host"] = host_kind
+                if mac_host is None:
+                    port.require(not os.path.lexists(output / mac.MARKER),
+                                 "Use a separate prepared source tree for Linux")
             if resume:
-                report.update(resume_source(contract, root, source_receipt))
+                report.update(resume_source(contract, root, source_receipt, prepared_lock=prepared_lock))
+                if prepared_lock is not None:
+                    report["prepared_lock_sha256"] = sdk.document(source_receipt)["source_lock_sha256"]
             else:
                 identity = extract_release(contract, archive, root) if archive else copy_checkout(contract, source, root)
                 check_version_and_deps(contract, root)
@@ -373,7 +513,15 @@ def build(contract, *, source, archive, target_sdk, output, gn, ninja, out_dir, 
                         if cache is not None:
                             report["stage"] = group + "-inputs"
                             report[group + "_inputs"] = host_tools.install(root, Path(cache).resolve(strict=True), group)
-                compile_target(contract, report, root, output, out_path, target_sdk, gn, ninja, profile_args, jobs)
+                # Only Ninja consumes the scoped sources. A graph-only
+                # receipt does not attest to the policy or a new binary.
+                scope = (policy.installed(root, records / "native-policy")
+                         if wayland and not generate_only else nullcontext())
+                with scope as applied:
+                    if applied:
+                        report["resource_policy"] = applied
+                    compile_target(contract, report, root, records, out_path, target_sdk, gn, ninja, profile_args,
+                                   jobs, mac_host, generate_only, wayland)
             return report
         except (ValueError, OSError, subprocess.SubprocessError, tarfile.TarError, KeyError, ImportError) as error:
             report.update(status="BUILD_FAILED", error=str(error))

@@ -8,7 +8,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_chromium_native_vm import adapt_vm_fixture_source, execute
+from test_chromium_native_vm import adapt_vm_fixture_source, execute, harness_source
 from test_native_jit_owner import JIT, source
 
 CASES = r'''
@@ -32,6 +32,49 @@ CASES = r'''
 
         fn v8_call() -> linux_vm::Call {
             owner_alloc(256 * G, 4 * G, false, Protection::None)
+        }
+
+        #[test]
+        fn runtime_va_mapping_roundtrip_preserves_identity_and_hidden_pages() {
+            let handle = Handle {
+                index: u32::MAX - 1,
+                table: u32::MAX,
+                generation: u64::MAX - 5,
+                owner: Owner { slot: 7, generation: (1 << 63) + 9 },
+            };
+            for address in [FRAME_BASE, 0x7fff_f000, 0xffff_f000] {
+                for flags in 0..32 {
+                    let mapping = Mapping {
+                        frame: Frame { handle, address },
+                        owned: flags & 1 != 0,
+                        shared: flags & 2 != 0,
+                        write: flags & 4 != 0,
+                        execute: flags & 8 != 0,
+                        present: flags & 16 != 0,
+                    };
+                    let mut row = PageState::default();
+                    row.set_mapping(Some(mapping));
+                    let out = row.mapping().unwrap();
+                    assert_eq!((out.frame.handle, out.frame.address), (handle, address));
+                    assert_eq!((out.owned, out.shared, out.write, out.execute, out.present),
+                        (mapping.owned, mapping.shared, mapping.write, mapping.execute, mapping.present));
+                    if out.present && out.write && out.execute {
+                        // The JIT seam must still reject publication of a W+X leaf.
+                        assert!(std::panic::catch_unwind(|| out.descriptor()).is_err());
+                    } else {
+                        assert_eq!(out.descriptor(), mapping.descriptor());
+                    }
+                }
+            }
+            assert!(PageState::default().mapping().is_none());
+            #[cfg(feature = "v0303-browser-image-trial")]
+            for address in [FRAME_BASE + 1, 1_u64 << 32] {
+                let bad = Mapping {
+                    frame: Frame { handle, address },
+                    owned: false, shared: false, write: false, execute: false, present: false,
+                };
+                assert!(std::panic::catch_unwind(|| compact::StoredMapping::from(bad)).is_err());
+            }
         }
 
         #[cfg(feature = "v0303-browser-image-trial")]
@@ -292,8 +335,9 @@ CASES = r'''
             const COUNT: usize = if cfg!(feature = "v0303-browser-image-trial") { 3584 } else { 2304 };
             assert_eq!(SPARSE_PAGE_SLOTS, COUNT);
             assert!(PAGE_STATE_BYTES <= 245_760, "do not borrow the global metadata margin");
-            #[cfg(feature = "v0303-browser-runtime-trial")]
-            assert!(PAGE_STATE_BYTES <= (if COUNT == 3584 { 64 } else { 80 }) * COUNT as u64, "keep joint group metadata in bounds");
+            // The full native scheduler also counts against the 512 KiB limit.
+            let row_limit = if COUNT == 3584 { 44 } else { 80 };
+            assert!(PAGE_STATE_BYTES <= row_limit * COUNT as u64, "keep joint group metadata in bounds");
             assert_eq!(v.capacity.vm_limits().committed_pages, COUNT as u64 + MAX_PAGES as u64);
             let base = 128 * G;
             let page = PAGE as u64;
@@ -453,27 +497,30 @@ class BrowserRuntimeVmTests(unittest.TestCase):
     def test_browser_image_resident_rows(self):
         result = execute(process_source(), "browser-image-vm", ("runtime_va_",),
                          ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
-                          "v0303-browser-capacity-trial", "v0303-browser-runtime-trial",
+                          "v0303-browser-capacity-trial", "v0303-dynamic-runtime-trial",
+                          "v0303-browser-runtime-trial",
                           "v0303-segmented-runtime-trial", "v0303-browser-image-trial"),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("8 passed", result.stdout)
+        self.assertIn("9 passed", result.stdout)
 
     def test_compact_segmented_resident_rows(self):
         result = execute(process_source(), "segmented-runtime-vm", ("runtime_va_",),
                          ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
-                          "v0303-browser-capacity-trial", "v0303-browser-runtime-trial",
+                          "v0303-browser-capacity-trial", "v0303-dynamic-runtime-trial",
+                          "v0303-browser-runtime-trial",
                           "v0303-segmented-runtime-trial"), (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("6 passed", result.stdout)
+        self.assertIn("7 passed", result.stdout)
 
     def test_native_aperture_and_jit(self):
         result = execute(process_source(), "browser-runtime-vm", ("runtime_va_",),
                          ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
-                          "v0303-browser-capacity-trial", "v0303-browser-runtime-trial"),
+                          "v0303-browser-capacity-trial", "v0303-dynamic-runtime-trial",
+                          "v0303-browser-runtime-trial"),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("6 passed", result.stdout)
+        self.assertIn("7 passed", result.stdout)
 
 
 if __name__ == "__main__":

@@ -294,6 +294,66 @@ pub fn randomized_fit<const RUNS: usize>(
     Err(Error::Exhausted)
 }
 
+/// Bounded random placement within one authenticated class of a larger VM.
+/// Require two *different free bases* among the bounded draws, so that even
+/// fragmentation leaving only one slot cannot silently select a fixed base.
+/// Work is bounded by MAX_ASLR_ATTEMPTS times live descriptors times RUNS.
+pub fn randomized_fit_regions<'a, const RUNS: usize>(
+    window_pages: u64,
+    allowed: Range<u64>,
+    needed_pages: u64,
+    alignment: u64,
+    draws: &[[u8; 8]],
+    regions: impl Iterator<Item = &'a VirtualReservation<RUNS>> + Clone,
+) -> Result<u64, Error> {
+    if allowed.start >= allowed.end
+        || allowed.end > window_pages
+        || needed_pages == 0
+        || !alignment.is_power_of_two()
+        || regions
+            .clone()
+            .any(|r| r.start_page + r.page_count > window_pages)
+    {
+        return Err(Error::Invalid);
+    }
+    let first = allowed
+        .start
+        .checked_next_multiple_of(alignment)
+        .ok_or(Error::Exhausted)?;
+    let last = allowed
+        .end
+        .checked_sub(needed_pages)
+        .ok_or(Error::Exhausted)?;
+    let slots = last.checked_sub(first).ok_or(Error::Exhausted)? / alignment + 1;
+    if slots < MIN_ASLR_SLOTS {
+        return Err(Error::Exhausted);
+    }
+    let mut selected = None;
+    for draw in draws.iter().take(MAX_ASLR_ATTEMPTS) {
+        let Some(index) = aslr_slot(u64::from_le_bytes(*draw), slots) else {
+            continue;
+        };
+        let base = first + index * alignment;
+        if selected == Some(base) {
+            continue;
+        }
+        let mut free = true;
+        for region in regions.clone() {
+            if region.overlaps(base, needed_pages)? {
+                free = false;
+                break;
+            }
+        }
+        if free {
+            if let Some(first_free) = selected {
+                return Ok(first_free);
+            }
+            selected = Some(base);
+        }
+    }
+    Err(Error::Exhausted)
+}
+
 /// Find the first page-aligned hole in `[0, window_pages)`.
 ///
 /// On collision the candidate jumps to an extent's end. For R descriptor slots
@@ -371,6 +431,16 @@ pub fn first_fit_aligned_regions<'a, const RUNS: usize>(
     }
 }
 
+// A V4 image has 64 region slots. Bound the stored slot independently
+// of the 32-bit page offset, with the same conversion in preflight and insert.
+#[cfg(feature = "v0303-browser-image-trial")]
+type BrowserRegionKey = u16;
+#[cfg(all(
+    feature = "v0303-browser-runtime-trial",
+    not(feature = "v0303-browser-image-trial")
+))]
+type BrowserRegionKey = u32;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 /// Opaque row representation used by native in-place initialization. Its
 /// fields remain private: keys and values enter only through SparsePages.
@@ -379,7 +449,7 @@ pub struct PageEntry<T: Copy> {
     // most three 64-region scopes. Narrow only this build's storage. Keys
     // outside either field must fail before admission, never wrap or alias.
     #[cfg(feature = "v0303-browser-runtime-trial")]
-    region: u32,
+    region: BrowserRegionKey,
     #[cfg(not(feature = "v0303-browser-runtime-trial"))]
     region: usize,
     #[cfg(feature = "v0303-browser-runtime-trial")]
@@ -457,7 +527,7 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
             return Err(Error::Invalid);
         }
         #[cfg(feature = "v0303-browser-runtime-trial")]
-        if u32::try_from(region).is_err() || u32::try_from(range.end - 1).is_err() {
+        if BrowserRegionKey::try_from(region).is_err() || u32::try_from(range.end - 1).is_err() {
             return Err(Error::Capacity);
         }
         let existing = self
@@ -492,7 +562,7 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
             .ok_or(Error::Capacity)?;
         #[cfg(feature = "v0303-browser-runtime-trial")]
         let (region, page) = (
-            u32::try_from(region).map_err(|_| Error::Capacity)?,
+            BrowserRegionKey::try_from(region).map_err(|_| Error::Capacity)?,
             u32::try_from(page).map_err(|_| Error::Capacity)?,
         );
         *slot = Some(PageEntry {

@@ -1,0 +1,286 @@
+{
+  "capture": "run28",
+  "uart_excerpt": [
+    "V5_BOOT a=1484783616 b=1375731712 c=2147483648",
+    "V5_VERIFIED a=77 b=67 c=142979",
+    "V5_ROLE_PC a=258 b=1117835264 c=360954251744",
+    "V5_OWNER a=2 b=3 c=258",
+    "V5_OWNER a=2 b=7 c=258",
+    "V5_SPAWN a=1117835264 b=1120980992 c=260",
+    "V5_ROLE_PC a=260 b=1120980992 c=361491122656",
+    "V5_OWNER a=2 b=3 c=260",
+    "V5_OWNER a=2 b=7 c=260",
+    "V5_WL_CONNECT a=258 b=3 c=0",
+    "V5_WL_FD a=258 b=24 c=1025",
+    "V5_WL_SURFACE a=1025 b=35 c=4",
+    "V5_ROLE_COMMIT a=258 b=384 c=1124126720",
+    "V5_ROLE_COMMIT a=258 b=448 c=1127272448",
+    "V5_WL_SURFACE a=1025 b=38 c=4",
+    "V5_ROLE_PC a=384 b=1124126720 c=360954251744",
+    "V5_WL_XDG a=1025 b=42 c=38",
+    "V5_WL_TOP a=1025 b=43 c=42",
+    "V5_OWNER a=2 b=3 c=384",
+    "V5_FORK_RECEIVED a=260 b=3 c=720",
+    "V5_FORK_COPY a=1120980992 b=1130418176 c=2359",
+    "V5_ROLE_COMMIT a=260 b=512 c=1130418176",
+    "V5_ROLE_PC a=512 b=1130418176 c=361418363736",
+    "V5_OWNER a=2 b=15 c=512",
+    "V5_ROLE_PC a=448 b=1127272448 c=360954251744",
+    "V5_WL_CONFIG a=1025 b=42 c=1",
+    "V5_OWNER a=2 b=3 c=448",
+    "V5_OWNER a=2 b=28 c=512",
+    "V5_OWNER a=2 b=32 c=512",
+    "V5_OWNER a=2 b=7 c=384",
+    "V5_OWNER a=2 b=11 c=384",
+    "V5_RESOURCE a=384 b=1124126720 c=11",
+    "V5_OWNER a=2 b=15 c=384",
+    "V5_OWNER a=2 b=7 c=448",
+    "V5_OWNER a=2 b=11 c=448",
+    "V5_RESOURCE a=448 b=1127272448 c=11",
+    "V5_OWNER a=2 b=15 c=448",
+    "V5_BROKER_SEND a=384 b=267 c=168",
+    "V5_BROKER_SEND a=512 b=269 c=168",
+    "V5_BROKER_RECV a=258 b=384 c=267",
+    "V5_BROKER_RECV a=258 b=512 c=269",
+    "V5_BROKER_SEND a=448 b=273 c=168",
+    "V5_BROKER_RECV a=258 b=448 c=273",
+    "V5_WL_POOL a=1025 b=45 c=365472",
+    "V5_WL_BUFFER a=1025 b=41 c=45",
+    "V5_WL_TITLE a=1025 b=43 c=1",
+    "V5_WL_ACK a=1025 b=42 c=1",
+    "V5_WL_ATTACH a=1025 b=38 c=41",
+    "V5_WL_COMMIT a=1025 b=38 c=41",
+    "V5_WL_CONFIG a=1025 b=42 c=2",
+    "V5_WL_KEY_ENTER a=1025 b=31 c=38",
+    "V5_WL_CONFIG a=1025 b=42 c=4",
+    "V5_WL_ACK a=1025 b=42 c=4",
+    "V5_WL_POOL a=1025 b=47 c=365472",
+    "V5_WL_BUFFER a=1025 b=48 c=47",
+    "V5_WL_ATTACH a=1025 b=38 c=48",
+    "V5_WL_COMMIT a=1025 b=38 c=48",
+    "V5_FONT_SEND a=258 b=512 c=436180",
+    "V5_WL_ATTACH a=1025 b=38 c=41",
+    "V5_WL_COMMIT a=1025 b=38 c=41",
+    "V5_WL_ATTACH a=1025 b=38 c=48",
+    "V5_WL_COMMIT a=1025 b=38 c=48",
+    "V5_WL_ATTACH a=1025 b=38 c=41",
+    "V5_WL_COMMIT a=1025 b=38 c=41",
+    "V5_WL_ATTACH a=1025 b=38 c=48",
+    "V5_WL_COMMIT a=1025 b=38 c=48",
+    "V5_WL_PTR_ENTER a=1025 b=32 c=38",
+    "V5_WL_BUTTON a=1025 b=38 c=1",
+    "V5_WL_BUTTON a=1025 b=38 c=0",
+    "V5_WL_POOL a=1025 b=45 c=2304",
+    "V5_WL_TITLE a=1025 b=43 c=2",
+    "V5_WL_ATTACH a=1025 b=38 c=41",
+    "V5_WL_COMMIT a=1025 b=38 c=41",
+    "V5_WL_ATTACH a=1025 b=38 c=48",
+    "V5_WL_COMMIT a=1025 b=38 c=48",
+    "V5_WL_KEY a=1025 b=38 c=1",
+    "V5_WL_KEY a=1025 b=38 c=0",
+    "V5_WL_TITLE a=1025 b=43 c=3",
+    "V5_WL_ATTACH a=1025 b=38 c=41",
+    "V5_WL_COMMIT a=1025 b=38 c=41",
+    "V5_WL_ATTACH a=1025 b=38 c=48",
+    "V5_WL_COMMIT a=1025 b=38 c=48",
+    "V5_OBSERVATION_END a=452447 b=125221 c=0",
+    "V5_RETIRED a=4479 b=101 c=0",
+    "V5_RETIRED a=2374 b=0 c=0",
+    "V5_RETIRED a=2918 b=11 c=0",
+    "V5_RETIRED a=2914 b=11 c=0",
+    "V5_RETIRED a=6358 b=2 c=0",
+    "V5_STOP a=0 b=0 c=25481"
+  ],
+  "qmp_excerpt": [
+    {
+      "request": {
+        "arguments": {
+          "filename": "page-0-1.ppm"
+        },
+        "execute": "screendump",
+        "id": 31
+      },
+      "response": {
+        "id": 31,
+        "return": {}
+      }
+    },
+    {
+      "request": {
+        "arguments": {
+          "events": [
+            {
+              "data": {
+                "axis": "x",
+                "value": -10000
+              },
+              "type": "rel"
+            },
+            {
+              "data": {
+                "axis": "y",
+                "value": -10000
+              },
+              "type": "rel"
+            }
+          ]
+        },
+        "execute": "input-send-event",
+        "id": 32
+      },
+      "response": {
+        "id": 32,
+        "return": {}
+      }
+    },
+    {
+      "request": {
+        "arguments": {
+          "events": [
+            {
+              "data": {
+                "axis": "x",
+                "value": 508
+              },
+              "type": "rel"
+            },
+            {
+              "data": {
+                "axis": "y",
+                "value": 292
+              },
+              "type": "rel"
+            }
+          ]
+        },
+        "execute": "input-send-event",
+        "id": 33
+      },
+      "response": {
+        "id": 33,
+        "return": {}
+      }
+    },
+    {
+      "request": {
+        "arguments": {
+          "events": [
+            {
+              "data": {
+                "button": "left",
+                "down": true
+              },
+              "type": "btn"
+            }
+          ]
+        },
+        "execute": "input-send-event",
+        "id": 34
+      },
+      "response": {
+        "id": 34,
+        "return": {}
+      }
+    },
+    {
+      "request": {
+        "arguments": {
+          "events": [
+            {
+              "data": {
+                "button": "left",
+                "down": false
+              },
+              "type": "btn"
+            }
+          ]
+        },
+        "execute": "input-send-event",
+        "id": 35
+      },
+      "response": {
+        "id": 35,
+        "return": {}
+      }
+    },
+    {
+      "request": {
+        "arguments": {
+          "filename": "page-1-1.ppm"
+        },
+        "execute": "screendump",
+        "id": 41
+      },
+      "response": {
+        "id": 41,
+        "return": {}
+      }
+    },
+    {
+      "request": {
+        "arguments": {
+          "events": [
+            {
+              "data": {
+                "down": true,
+                "key": {
+                  "data": "a",
+                  "type": "qcode"
+                }
+              },
+              "type": "key"
+            }
+          ]
+        },
+        "execute": "input-send-event",
+        "id": 42
+      },
+      "response": {
+        "id": 42,
+        "return": {}
+      }
+    },
+    {
+      "request": {
+        "arguments": {
+          "events": [
+            {
+              "data": {
+                "down": false,
+                "key": {
+                  "data": "a",
+                  "type": "qcode"
+                }
+              },
+              "type": "key"
+            }
+          ]
+        },
+        "execute": "input-send-event",
+        "id": 43
+      },
+      "response": {
+        "id": 43,
+        "return": {}
+      }
+    },
+    {
+      "request": {
+        "arguments": {
+          "filename": "page-2-1.ppm"
+        },
+        "execute": "screendump",
+        "id": 51
+      },
+      "response": {
+        "id": 51,
+        "return": {}
+      }
+    }
+  ],
+  "png_sha256": {
+    "browser-click.png": "396c22d84c55182c2edf71ba251e5dd91ad43bf1435f1a52b41ab62c7da9cc21",
+    "browser-key.png": "2fb087ef0468f863ec57734bdb1cdbe9d0b8b7c63d1c4fb0966814fc9bcb65c1",
+    "browser-page.png": "5288b5ff888d7a84c9a6b15b02fcdccc09c515fece7f4c212169ad6f1aaf486c"
+  }
+}

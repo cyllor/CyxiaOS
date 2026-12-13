@@ -12,7 +12,11 @@ use crate::{
 pub const PIPES: usize = 40;
 #[cfg(all(feature = "full-os", not(feature = "cosmic-app-library-v1")))]
 pub const PIPES: usize = 32;
-#[cfg(not(feature = "full-os"))]
+// The Wayland browser keeps two bidirectional bootstrap pairs and its
+// lifelines live while creating the renderer's credential exchange pair.
+#[cfg(all(not(feature = "full-os"), feature = "browser-wayland-session"))]
+pub const PIPES: usize = 16;
+#[cfg(not(any(feature = "full-os", feature = "browser-wayland-session")))]
 pub const PIPES: usize = 8;
 // Handles reserve their low byte for the slot index and endpoint direction.
 const _: () = assert!(PIPES <= 128);

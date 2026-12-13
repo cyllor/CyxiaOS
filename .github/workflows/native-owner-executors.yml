@@ -70,6 +70,7 @@ on:
       - 'tests/host/test_scratch_zero_batch.py'
       - 'tests/host/test_native_qmp_host_timing.py'
       - 'tests/host/test_native_jit_budget.py'
+      - 'tests/host/test_native_jit_lazy.py'
       - 'tests/host/*native*arena*'
       - 'tests/host/*native*vm*pool*'
       - 'tests/host/*native*runtime*registry*'
@@ -145,6 +146,7 @@ on:
       - 'tests/host/test_scratch_zero_batch.py'
       - 'tests/host/test_native_qmp_host_timing.py'
       - 'tests/host/test_native_jit_budget.py'
+      - 'tests/host/test_native_jit_lazy.py'
       - 'tests/host/*native*arena*'
       - 'tests/host/*native*vm*pool*'
       - 'tests/host/*native*runtime*registry*'
@@ -225,7 +227,7 @@ jobs:
           set -euo pipefail
           RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. \
             python3 -B -m unittest -v tests.host.test_native_jit_owner \
-              tests.host.test_native_jit_budget \
+              tests.host.test_native_jit_budget tests.host.test_native_jit_lazy \
               tests.host.test_native_jit_tombstone tests.host.test_native_jit_tombstone_ci \
               tests.host.test_native_jit_stop_custody tests.host.test_parallel_vm_stop \
               tests.host.test_parallel_fault_linux_custody tests.host.test_parallel_vm_refusal \
@@ -262,7 +264,7 @@ jobs:
               tests.host.test_native_vm_pool tests.host.test_native_runtime_registry \
               tests.host.test_native_managed_root_fence tests.host.test_native_arena_lifecycle \
               tests.host.test_native_arena_progress \
-              tests.host.test_native_arena_admission \
+              tests.host.test_native_arena_admission tests.host.test_native_arena_sandbox \
               tests.host.test_native_arena_dispatch tests.host.test_native_arena_exit \
               tests.host.test_native_arena_exit_budget tests.host.test_native_arena_recovery \
               tests.host.test_native_arena_abort tests.host.test_native_arena_boot \

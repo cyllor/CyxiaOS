@@ -283,5 +283,10 @@ fn pressure_counts_runnable_work_only_and_clips_to_the_model_domain() {
         row.state = cyxia_posix::UserState::Running;
     }
     shell.set_user_processes(rows);
+    assert_eq!(shell.runnable_work(), (rows.len() + 1).min(8));
+    // A compact desktop can need additional ready tasks to exceed the cap.
+    for _ in rows.len() + 1..9 {
+        send(&mut shell, b"proc spawn compute 10000 1 1\r");
+    }
     assert_eq!(shell.runnable_work(), 8);
 }

@@ -1,5 +1,5 @@
 //! Bounded CPU0 thread mechanism. One Runner owns the address space and FDs.
-//! Eight legacy or sixteen full-OS 4KiB context slots, a shared signal page and
+//! Eight legacy or sixteen COSMIC 4KiB context slots, a shared signal page and
 //! a spare page occupy ten or eighteen actual boot-reserved pages. Model 8193
 //! admits one context credit while preserving its two-credit floor; user stacks
 //! and heap bytes are separately backed and admitted.
@@ -8,7 +8,14 @@ use super::Errno;
 use super::{Context, LocalIpc, Runner, UserState, Wait};
 
 #[cfg(feature = "ported")]
-pub(super) const MAX_THREADS: usize = if cfg!(feature = "full-os") { 16 } else { 8 };
+pub(super) const MAX_THREADS: usize = if cfg!(any(
+    feature = "full-os",
+    feature = "v0303-browser-wayland-selftest"
+)) {
+    16
+} else {
+    8
+};
 #[cfg(feature = "ported")]
 fn thread_slots(mut occupied: u16) -> impl Iterator<Item = usize> {
     core::iter::from_fn(move || {
@@ -348,7 +355,7 @@ impl Runner {
             if self.threads.shared.dispatch.take().is_some() {
                 super::ai::record(super::ai::Domain::CpuThread, |c| c.cancelled());
             }
-            let choice = if cfg!(feature = "full-os") {
+            let choice = if MAX_THREADS == 16 {
                 cyxia_ai_runtime::full_os_thread_dispatch_policy(&candidates)
             } else {
                 cyxia_ai_runtime::user_dispatch_policy(&candidates)

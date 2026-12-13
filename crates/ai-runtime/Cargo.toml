@@ -5,6 +5,7 @@ edition.workspace = true
 
 [features]
 cosmic-applets-v1 = []
+browser-wayland-session = []
 cosmic-notifications-applet-v1 = ["cosmic-applets-v1"]
 
 [dependencies]

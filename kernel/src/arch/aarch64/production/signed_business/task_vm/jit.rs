@@ -1,6 +1,7 @@
 //! Native JIT execution, using the existing VM, FrameMeta and target mailboxes.
 //!
-//! This bounded candidate admits private resident anonymous pages only. The
+//! Only private resident anonymous pages enter JIT custody. The browser
+//! owner can populate its untouched JIT pages before the first write. The
 //! canonical physical ledger excludes new Mapping/Share/DMA aliases throughout
 //! JIT custody. A real stopped context is required before every transition;
 //! neither an affinity mask nor a TLB receipt can manufacture a CPU stop.
@@ -111,7 +112,11 @@ impl Object {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum Phase { Break, Make, ReadyPublish, Publish, Commit, NextBatch }
+enum Phase {
+    Break, Make, ReadyPublish, Publish, Commit, NextBatch,
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    Populate,
+}
 
 #[derive(Clone, Copy)]
 struct PageChange {
@@ -191,6 +196,8 @@ impl Vm<'_> {
     pub(super) fn jit_requires_retirement(&self) -> bool {
         #[cfg(feature = "v0303-jit-tombstone-trial")]
         if self.header.jit.page_retirement.is_some() { return true; }
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if self.jit_populating().is_some() { return true; }
         self.header.jit.retirement.is_some()
     }
 
@@ -236,6 +243,15 @@ impl Vm<'_> {
     }
 
     pub(in super::super) fn jit_overlaps(&self, address: u64, length: u64) -> bool {
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if let Some(r) = self.jit_populating().or(self.header.jit.retirement)
+            && r.command == Command::RegisterObject
+            && r.address < address.saturating_add(length) && address < r.address + r.length
+        { return true; }
+        self.jit_object_overlaps(address, length)
+    }
+
+    fn jit_object_overlaps(&self, address: u64, length: u64) -> bool {
         #[cfg(feature = "v0303-jit-tombstone-trial")]
         if self.jit_tombstone_overlaps(address, length) { return true; }
         let Some(end) = address.checked_add(length) else { return true; };
@@ -308,6 +324,25 @@ impl Vm<'_> {
         }
         if let Some(pending) = self.header.jit.pending {
             if pending.request != request { return Err(Errno::Again); }
+            #[cfg(feature = "v0303-browser-runtime-trial")]
+            if pending.phase == Phase::Populate {
+                *stage = 20;
+                if !self.jit_can_reopen() {
+                    return Ok(self.jit_abandon_registration(request));
+                }
+                if self.header.execution.running_mask() != 0 || self.execution_stop_key().is_some()
+                    || self.header.pending_protect.is_some() || self.header.pending_unmap.is_some()
+                { return Ok(Outcome::Pending); }
+                return match self.jit_register(space, request, deadline_ns) {
+                    Ok(Outcome::Complete(ticket)) => {
+                        self.header.jit.pending = None;
+                        self.header.jit.closed = false;
+                        Ok(Outcome::Complete(ticket))
+                    }
+                    Ok(Outcome::Pending) | Err(Errno::Again) => Ok(Outcome::Pending),
+                    Err(_) => Ok(self.jit_abandon_registration(request)),
+                };
+            }
             *stage = 10;
             return self.jit_advance(false, Some(deadline_ns));
         }
@@ -317,7 +352,10 @@ impl Vm<'_> {
         if let Some(retirement) = self.header.jit.retirement {
             if retirement != request { return Err(Errno::Again); }
             *stage = 22;
-            return if matches!(request.command, Command::RetireObject | Command::RetireRange) {
+            // A revoked page-retirement request has already transferred
+            // custody to VM teardown. Never replay it as object retirement.
+            return if !cfg!(feature = "v0303-jit-tombstone-trial")
+                && matches!(request.command, Command::RetireObject | Command::RetireRange) {
                 self.jit_retire(request)
             } else { Ok(Outcome::Pending) };
         }
@@ -372,7 +410,7 @@ impl Vm<'_> {
                 self.jit_start_stopped_transition(request, deadline_ns, false, stage)?;
                 Ok(Outcome::Pending)
             }
-            Command::RegisterObject => { *stage = 20; self.jit_register(request) }
+            Command::RegisterObject => { *stage = 20; self.jit_register(space, request, deadline_ns) }
             Command::RetireObject | Command::RetireRange => {
                 *stage = 22;
                 #[cfg(feature = "v0303-jit-tombstone-trial")]
@@ -456,10 +494,27 @@ impl Vm<'_> {
         }
     }
 
-    fn jit_register(&mut self, request: Request) -> Result<Outcome, Errno> {
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    fn jit_populating(&self) -> Option<Request> {
+        self.header.jit.pending.as_ref().filter(|p| p.phase == Phase::Populate).map(|p| p.request)
+    }
+
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    fn jit_abandon_registration(&mut self, request: Request) -> Outcome {
+        // No BBM has started and no frame was claimed. The ordinary VM owns
+        // every RW/NX page and reservation through its final invalidation.
+        // Neither user entry nor a late retry may complete this request.
+        self.header.jit.retirement = Some(request);
+        self.header.jit.pending = None;
+        self.header.jit.closed = true;
+        Outcome::Pending
+    }
+
+    fn jit_register(&mut self, _space: Space, request: Request, deadline_ns: u64) -> Result<Outcome, Errno> {
         if !self.header.jit.writer_matches(request) || request.length == 0 { return Err(Errno::Auth); }
+        if now_ns() >= deadline_ns { return Err(Errno::Again); }
         let end = request.address.checked_add(request.length).ok_or(Errno::Format)?;
-        if self.jit_overlaps(request.address, request.length) { return Err(Errno::Conflict); }
+        if self.jit_object_overlaps(request.address, request.length) { return Err(Errno::Conflict); }
         let object_slot = self.header.jit.objects.iter().position(Option::is_none).ok_or(Errno::Capacity)?;
         let generation = self.header.jit.object_generation.checked_add(1).ok_or(Errno::Capacity)?;
         if request.address < self.header.base || !self.contains(end - 1) { return Err(Errno::Auth); }
@@ -468,10 +523,47 @@ impl Vm<'_> {
         if last - first >= MAX_PAGES as u64 { return Err(Errno::Capacity); }
         // Complete immutable preflight before claiming any physical custody.
         let mut frames = [None; MAX_PAGES];
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        let (mut missing, mut needed) = (None, 0usize);
         for (at, page) in (first..=last).enumerate() {
-            let mapping = self.mapping(page).ok_or(Errno::Fault)?;
+            let Some(mapping) = self.mapping(page) else {
+                #[cfg(feature = "v0303-browser-runtime-trial")]
+                if self.process_layout().is_some() {
+                    // The process role and rounded JIT window were checked
+                    // by jit_execute. Require one live private Linux extent
+                    // with explicit RW permission, including the last byte.
+                    let (slot, region) = self.regions.iter().enumerate()
+                        .find_map(|(i, r)| r.as_ref().filter(|r| r.owns(page)).map(|r| (i, r)))
+                        .ok_or(Errno::Fault)?;
+                    let offset = page - region.start();
+                    let first_offset = first.checked_sub(region.start()).ok_or(Errno::Auth)?;
+                    if region.range(first_offset * PAGE as u64, last - first + 1, PAGE as u64).is_err()
+                        || self.regions.backing(slot).is_some()
+                        || self.regions.permissions(slot).as_ref().and_then(|p| p.at(offset))
+                            != Some(Protection::ReadWrite)
+                    { return Err(Errno::Auth); }
+                    let address = self.header.region.page_address(page).ok_or(Errno::Fault)?;
+                    let Some(level @ 5..=7) = managed(self.tables.fault_level(_space, address))?
+                        else { return Err(Errno::Fault); };
+                    match self.states.get(slot, offset) {
+                        None => needed += 1,
+                        Some(state) if state.reserved.is_some() && level == 7 => (),
+                        Some(_) => return Err(Errno::Conflict),
+                    }
+                    missing.get_or_insert((address, level, slot, offset));
+                    continue;
+                }
+                return Err(Errno::Fault);
+            };
             if !mapping.present || !mapping.write || mapping.execute || mapping.shared || mapping.owned {
                 return Err(Errno::Auth);
+            }
+            #[cfg(feature = "v0303-browser-runtime-trial")]
+            if self.process_layout().is_some() {
+                let address = self.header.region.page_address(page).ok_or(Errno::Fault)?;
+                if self.tables.leaf(_space, address)? != managed(mapping.descriptor())? {
+                    return Err(Errno::Conflict);
+                }
             }
             if self.regions.backings().enumerate().any(|(slot, lease)| lease.is_some()
                 && self.regions[slot].as_ref().is_some_and(|r| r.owns(page)))
@@ -481,11 +573,46 @@ impl Vm<'_> {
             }
             frames[at] = Some(mapping.frame);
         }
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if let Some((address, level, slot, offset)) = missing {
+            if self.states.free_capacity() < needed { return Err(Errno::NoMemory); }
+            if needed != 0 && first != last {
+                // The data-page owner only charges the current page. Check
+                // the whole span here when more backing is still required.
+                self.preflight_budget(VmUsage { committed_pages: needed as u64, ..VmUsage::ZERO })?;
+            }
+            // One real anonymous reservation or commit per paid dispatch.
+            // A fresh walk on the next dispatch must prove residency. Busy
+            // does not grant custody, and an old fault level is never reused.
+            return try_metadata(self.subject(), deadline_ns, || {
+                managed(admit_vm(self.subject(), Some(deadline_ns)))?;
+                let starting = self.jit_populating().is_none();
+                self.header.jit.closed = true;
+                let retry = self.populate_data_page(_space, address, true, level, Some(deadline_ns));
+                if starting && self.states.get(slot, offset).is_none() {
+                    // Atomic table/frame reservation refused before the
+                    // first effect. No key or empty row may strand a writer.
+                    self.header.jit.closed = false;
+                    return Err(if retry { Errno::Again } else { Errno::NoMemory });
+                }
+                if !retry {
+                    return Ok(self.jit_abandon_registration(request));
+                }
+                if starting {
+                    self.header.jit.pending = Some(Pending {
+                        request, phase: Phase::Populate, fence: 0, pages: [None; MAX_PAGES],
+                        refused: false, cursor: 0, next_slot: 0, remaining: 0,
+                    });
+                }
+                Ok(Outcome::Pending)
+            });
+        }
         managed(with_business_ledger(|ledger| {
             // Claiming is idempotent for other code objects on the same page.
             // A refusal is retained as alias exclusion, never a physical free.
             // The exact native ledger checks every Mapping/Share/DMA counter.
             for frame in frames.iter().flatten() { ledger.can_claim_jit(frame.handle)?; }
+            admit_vm(self.subject(), Some(deadline_ns))?;
             for frame in frames.iter().flatten() { ledger.claim_jit(frame.handle)?; }
             Ok(())
         }))?;
@@ -638,16 +765,27 @@ impl Vm<'_> {
         })
     }
 
+    fn jit_can_reopen(&self) -> bool {
+        !self.header.retiring && self.live() && revalidate_vm_make(self.subject()).is_ok()
+    }
+
     fn jit_advance(&mut self, retiring: bool, deadline_ns: Option<u64>) -> Result<Outcome, Errno> {
-        let pending = self.header.jit.pending.ok_or(Errno::Stale)?;
+        let mut pending = self.header.jit.pending.ok_or(Errno::Stale)?;
         // An accepted operation retains its exact request, targets and pins
         // when this ordinary dispatch is spent. Retirement passes None and
         // still performs only the same finite step, under its existing owner.
         if deadline_ns.is_some_and(|deadline| now_ns() >= deadline) {
             return Ok(Outcome::Pending);
         }
+        // An authorization refusal belongs to the accepted request. Latch it
+        // before any ACK wait or fallible pin release, even on a turn which
+        // cannot finish. A later successful poll only settles that old work.
+        if !pending.refused && (retiring || !self.jit_can_reopen()) {
+            pending.refused = true;
+            self.header.jit.pending.as_mut().unwrap().refused = true;
+        }
         if pending.phase == Phase::NextBatch {
-            if retiring || self.header.retiring || !self.live() {
+            if pending.refused {
                 self.header.jit.retirement = Some(pending.request);
                 self.finish_execution_fence(pending.fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 self.header.jit.pending = None;
@@ -670,12 +808,6 @@ impl Vm<'_> {
                     return Ok(Outcome::Pending);
                 }
             }
-            let refused = pending.refused || retiring || self.header.retiring || !self.live()
-                || revalidate_vm_make(self.subject()).is_err();
-            let pending = Pending { refused, ..pending };
-            // A later transient ledger/window error must not forget a
-            // refusal already observed for this accepted operation.
-            self.header.jit.pending = Some(pending);
             let next = pending.pages.iter().enumerate().skip(usize::from(pending.cursor))
                 .find_map(|(index, change)| change.map(|change| (index, change)));
             if let Some((index, change)) = next {
@@ -689,7 +821,7 @@ impl Vm<'_> {
                         if unsafe { direct_leaf(change.previous.frame.address)?.read_volatile() } != 0 {
                             return Err(SvcError::Unauthorized);
                         }
-                        if !refused && pending.request.command == Command::EndWrite {
+                        if !pending.refused && pending.request.command == Command::EndWrite {
                             // All writable leaves remain invalid. Complete
                             // every fallible RO window in this batch before
                             // making its first RX leaf, one page per turn.
@@ -710,21 +842,17 @@ impl Vm<'_> {
             return Ok(Outcome::Pending);
         }
         if pending.phase == Phase::Make {
-            let refused = pending.refused || retiring || self.header.retiring || !self.live()
-                || revalidate_vm_make(self.subject()).is_err();
-            let pending = Pending { refused, ..pending };
-            self.header.jit.pending = Some(pending);
             let next = pending.pages.iter().enumerate().skip(usize::from(pending.cursor))
                 .find_map(|(index, change)| change.map(|change| (index, change)));
             if let Some((index, change)) = next {
                 managed(with_business_ledger(|ledger| {
                     with_transitions(|transitions| {
                         let region = self.regions[change.slot].unwrap();
-                        let mapping = if !refused { change.next }
+                        let mapping = if !pending.refused { change.next }
                             else { Mapping { present: false, write: false, execute: false, ..change.previous } };
                         self.tables.with_leaf(ledger, region.start() + change.offset, |_, entry| {
                             if mapping.present { publish_leaf(entry, mapping, self.asid())?; }
-                            if !refused {
+                            if !pending.refused {
                                 transitions.finish(change.transition.unwrap(), change.request.unwrap(), entry.read())?;
                             } else {
                                 transitions.finish_invalid(change.transition.unwrap(), change.request.unwrap(), entry.read())?;
@@ -744,20 +872,15 @@ impl Vm<'_> {
                 }
             }
             self.header.jit.pending = Some(Pending {
-                phase: if !refused && pending.request.command == Command::EndWrite {
+                phase: if !pending.refused && pending.request.command == Command::EndWrite {
                     Phase::ReadyPublish
                 } else { Phase::Commit },
                 cursor: 0, ..pending
             });
             return Ok(Outcome::Pending);
         }
-        let pending = self.header.jit.pending.unwrap();
         if pending.phase == Phase::Commit {
-            // Authorization can close between publication and commit. A
-            // completed architectural ACK is never a fresh permission grant.
-            let refused = pending.refused || retiring || self.header.retiring || !self.live()
-                || revalidate_vm_make(self.subject()).is_err();
-            return self.jit_finish(pending, refused);
+            return self.jit_finish(pending);
         }
         if pending.phase == Phase::ReadyPublish {
             // A fresh key resets every actual CPU's receipt while the
@@ -770,7 +893,6 @@ impl Vm<'_> {
             self.header.jit.pending = Some(Pending { phase: Phase::Publish, fence: next, ..pending });
             return Ok(Outcome::Pending);
         }
-        let pending = self.header.jit.pending.unwrap();
         let generations = self.header.execution.generations();
         managed(tlb_requests::start_code(self.header.owner_binding, pending.fence, generations))?;
         tlb_requests::service_current();
@@ -782,12 +904,11 @@ impl Vm<'_> {
         }
         if self.header.execution.pending_mask() != 0 { return Ok(Outcome::Pending); }
         observe(9, completed);
-        let refused = retiring || self.header.retiring || !self.live() || revalidate_vm_make(self.subject()).is_err();
-        self.header.jit.pending = Some(Pending { phase: Phase::Commit, refused, ..pending });
+        self.header.jit.pending = Some(Pending { phase: Phase::Commit, ..pending });
         Ok(Outcome::Pending)
     }
 
-    fn jit_finish(&mut self, pending: Pending, refused: bool) -> Result<Outcome, Errno> {
+    fn jit_finish(&mut self, pending: Pending) -> Result<Outcome, Errno> {
         managed(with_business_ledger(|ledger| {
             for change in pending.pages.iter().flatten() {
                 ledger.release_ref(change.previous.frame.handle, Reference::Pin, |_| Ok(()))
@@ -795,12 +916,12 @@ impl Vm<'_> {
             }
             Ok(())
         }))?;
-        if refused {
+        if pending.refused {
             // Publish custody before finishing this architectural phase so
             // its native stop gate survives until the final VM retirement.
             self.header.jit.retirement = Some(pending.request);
         }
-        if !refused && pending.remaining != 0 {
+        if !pending.refused && pending.remaining != 0 {
             // The old targets remain frozen. Next turn starts one bounded
             // metadata/PTE batch with a new key; no partial writer grant or
             // EndWrite receipt is visible between batches.
@@ -810,8 +931,8 @@ impl Vm<'_> {
         }
         self.finish_execution_fence(pending.fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
         self.header.jit.pending = None;
-        self.header.jit.closed = refused;
-        if refused {
+        self.header.jit.closed = pending.refused;
+        if pending.refused {
             // The process stays closed. Original accepted result remains in
             // custody; a failed authorization is never a no-effect rejection.
             return Ok(Outcome::Pending);
@@ -929,6 +1050,10 @@ impl Vm<'_> {
     }
 
     pub(super) fn jit_drain_retirement(&mut self) -> Result<(), Errno> {
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if let Some(request) = self.jit_populating() {
+            self.jit_abandon_registration(request);
+        }
         #[cfg(feature = "v0303-jit-tombstone-trial")]
         if self.header.jit.page_retirement.is_some() {
             if self.jit_advance_page_retirement(None)? == Outcome::Pending { return Err(Errno::Again); }
@@ -1256,6 +1381,11 @@ impl Vm<'_> {
             RetirementPhase::StartBatch => return self.jit_start_retirement_batch(pending, deadline_ns),
             RetirementPhase::Reclaim => {},
         }
+        // Continue invalidation and physical cleanup on revocation, retaining
+        // the stop for VM teardown even if a later turn sees a live epoch.
+        if !self.jit_can_reopen() {
+            self.header.jit.retirement = Some(pending.request);
+        }
         let mut tickets = [None; MAX_PAGES];
         for (ticket, page) in tickets.iter_mut().zip(pending.pages) {
             *ticket = page.and_then(|p| p.transition);
@@ -1327,7 +1457,8 @@ impl Vm<'_> {
         // can finish physical cleanup but never obtains a new entry grant.
         self.header.jit.page_retirement = None;
         self.finish_execution_fence(pending.fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        self.header.jit.closed = self.header.retiring || !self.live();
+        if self.header.jit.retirement.is_some() { return Ok(Outcome::Pending); }
+        self.header.jit.closed = false;
         let ticket = self.header.jit.ticket;
         self.jit_record(pending.request, ticket);
         increment(5);

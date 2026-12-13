@@ -6,7 +6,15 @@
 //! reference change, allocation or permission decision.
 use super::{Frame, Mapping, PageState};
 
-#[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"))]
+// The V4 image and group arena have checked 4 KiB frames below 4 GiB.
+// Preserve the full address in other profiles, including the dynamic SDK.
+#[cfg(any(feature = "v0303-browser-image-trial", feature = "v0303-group-arena-trial"))]
+pub(super) type StoredMapping = super::compact::StoredMapping;
+
+#[cfg(all(
+    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+    not(any(feature = "v0303-browser-image-trial", feature = "v0303-group-arena-trial"))
+))]
 #[derive(Clone, Copy)]
 pub(super) struct StoredMapping {
     handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
@@ -14,13 +22,24 @@ pub(super) struct StoredMapping {
     flags: u8,
 }
 
-#[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial")))]
+#[cfg(not(any(
+    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-browser-image-trial",
+    feature = "v0303-group-arena-trial"
+)))]
 pub(super) type StoredMapping = Mapping;
 
-#[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"))]
+#[cfg(all(
+    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+    not(any(feature = "v0303-browser-image-trial", feature = "v0303-group-arena-trial"))
+))]
 const _: () = assert!(core::mem::size_of::<Option<StoredMapping>>() == 40);
 
-#[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"))]
+#[cfg(all(
+    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+    not(any(feature = "v0303-browser-image-trial", feature = "v0303-group-arena-trial"))
+))]
 impl From<Mapping> for StoredMapping {
     fn from(mapping: Mapping) -> Self {
         Self {
@@ -35,7 +54,10 @@ impl From<Mapping> for StoredMapping {
     }
 }
 
-#[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"))]
+#[cfg(all(
+    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+    not(any(feature = "v0303-browser-image-trial", feature = "v0303-group-arena-trial"))
+))]
 impl From<StoredMapping> for Mapping {
     fn from(stored: StoredMapping) -> Self {
         Self {

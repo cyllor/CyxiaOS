@@ -56,14 +56,15 @@ def native_source():
         "// ACTUAL_TABLE_LIMIT": declaration((CORE / "security/startup_catalog_v0199/profile.rs").read_text(), "PAGE_TABLE_PAGES_PER_GROUP"),
         "// ACTUAL_LINUX_VM": f'#[path = "{CORE / "security/linux_vm.rs"}"] mod linux_vm;',
         "// ACTUAL_FRAME_RECORDS": "\n".join(block(frames, marker, True) for marker in (
-            "pub struct Owner", "pub struct Handle", "pub struct StoredHandle",
+            "pub struct Owner {", "pub struct Handle {", "pub struct StoredHandle {",
             "impl From<Handle> for StoredHandle", "impl From<StoredHandle> for Handle")),
         "// ACTUAL_OWNER_BINDING": "\n".join(block(
             (CORE / "security/memory/process_owner.rs").read_text(), marker, True)
             for marker in ("pub struct OwnerBinding", "impl OwnerBinding")),
         "// ACTUAL_PAGE_RECORDS": f'#[path = "{NATIVE.parent / "task_vm/mapping_storage.rs"}"] mod mapping_storage;\nuse mapping_storage::StoredMapping;\n'
             + "\n".join(block(native, marker, True) for marker in ("struct Frame", "struct Mapping", "struct PageState", "enum Operation", "struct Receipt")),
-        "// ACTUAL_PENDING_FRAMES": native[
+        "// ACTUAL_PENDING_FRAMES": declaration(native, "PageStates", "type") + "\n"
+            + declaration(native, "Region", "type") + "\n" + native[
             native.index("// Pending reservations remain independent"):
             native.index("\n#[derive(Clone, Copy, Default)]\nstruct PageState")],
         "// ACTUAL_CONSTANTS": "\n".join(declaration(native, name) for name in ("MAX_PAGES", "CAPACITY_PROFILE", "SPARSE_PAGE_SLOTS", "REGION_SLOTS", "RECEIPTS", "TABLE_PATH_SLOTS"))
