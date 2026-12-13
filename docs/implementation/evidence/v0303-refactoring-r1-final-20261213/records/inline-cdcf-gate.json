@@ -1,0 +1,13 @@
+{
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tools.test_cdcf_dpt"
+  ],
+  "returncode": 1,
+  "elapsed_seconds": 0.466,
+  "source_head": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+  "log_sha256": "97b538ef91630ae23f1ccb7b18a929d877733738bcf914e649a0407601261ed8"
+}

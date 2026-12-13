@@ -1,0 +1,13 @@
+{
+  "command": [
+    "cargo",
+    "fmt",
+    "--all",
+    "--",
+    "--check"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 35.542,
+  "source_head": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "log_sha256": "537541b9927fc2ed6f36431943422a8edd0b110ca09d08e49980143e6f0a5532"
+}

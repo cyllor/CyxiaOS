@@ -1,0 +1,31 @@
+{
+  "case": "runtime-arena",
+  "command": [
+    "python",
+    "-B",
+    "tools/native_owner_native_ci.py",
+    "run",
+    "--case",
+    "runtime-arena",
+    "--output",
+    "/workspace/scratch/c52dad881bbf/validation/native-owner-bound-runtime-arena",
+    "--target-dir",
+    "/workspace/scratch/c52dad881bbf/targets/native-owner-bound-runtime-arena",
+    "--rustc",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+    "--cargo",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+    "--clang",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/native-capacity-followup/clang/bin/clang",
+    "--qemu",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+    "--qemu-source",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source",
+    "--expected-commit",
+    "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f"
+  ],
+  "returncode": 1,
+  "elapsed_seconds": 71.81,
+  "source_commit": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+  "log_sha256": "f7e5c1469084fea98e004278b79442a0cad6e9ad606afd1ee31a6e2e247d2628"
+}

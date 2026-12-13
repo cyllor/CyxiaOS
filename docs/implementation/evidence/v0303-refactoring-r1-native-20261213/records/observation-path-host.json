@@ -1,0 +1,16 @@
+{
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.host.test_realtime_observation",
+    "tests.host.test_realtime_worker_settlement",
+    "tests.host.test_signed_resident_fence",
+    "tests.host.test_v0303_realtime_default"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 2.006,
+  "source_head": "05db4694788436ab56d9318719d267328f036312",
+  "log_sha256": "68690907adf805f0798272d0996381a4160b48b7af2b1d651fdb332af568e63d"
+}

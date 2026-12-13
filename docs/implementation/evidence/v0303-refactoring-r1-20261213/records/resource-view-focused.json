@@ -1,0 +1,15 @@
+{
+  "command": [
+    "cargo",
+    "test",
+    "--offline",
+    "-p",
+    "cyxia-prototype",
+    "--test",
+    "group_observation"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 0.409,
+  "source_head": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "log_sha256": "ab409f77e826d5f1dceb7e642551347fc0d6409ac0a68b645f919d68df07ceb9"
+}

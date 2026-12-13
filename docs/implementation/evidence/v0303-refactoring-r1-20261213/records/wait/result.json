@@ -1,0 +1,47 @@
+{
+  "scope": "WP03 first bounded wait-publication refactor; fixed and arena signed native runtime",
+  "source_base": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+  "observed_at": "2026-12-13T12:51:49.981841+08:00",
+  "toolchain": "rustc 1.95.0 x86_64-unknown-linux-gnu",
+  "baseline": {
+    "python_harness_tests": 6,
+    "exit_code": 0,
+    "log": "baseline.log"
+  },
+  "red": {
+    "python_harness_failures": 2,
+    "distinct_failed_contract_cases": 3,
+    "exit_code": 1,
+    "log": "red-terminal-publication.log",
+    "note": "Two feature selections repeat two of the same failing Rust cases."
+  },
+  "green": {
+    "python_harness_tests": 16,
+    "new_futex_interleaving_cases": 4,
+    "exit_code": 0,
+    "log": "green-focused.log",
+    "note": "Python wrappers invoke multiple extracted production-method harnesses and feature selections; wrapper counts are not unique native cases."
+  },
+  "files": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "1f8050ec6792aa54a43f04b0562b959da4e00a042039ad816b6de1cef2bee8b3",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": "dc3e21f506060d471b2d8533ad9071110d976f802ea71d498de8c91885292a55",
+    "tests/host/native_arena_lifecycle_harness.rs.in": "a3eb9b272c1ababfea69688ea51545195811869139547cf71d542ebf96c9a8a8",
+    "tests/host/native_owner_wake_harness.rs.in": "b85dd03c3e109b8b4baaebcd4d168325bc73e62cec2929951641e0cb51b7b65f",
+    "tests/host/test_native_arena_lifecycle.py": "19bd3d2e68c59bf73e1e8fdd357ee62981954e79d201ffb53a44ca8ddaff5b04",
+    "tests/host/test_native_owner_pipe_continuation.py": "dc829735602695c1e6c067b70641bd571de442dcb1ddbaba27b3bc950244caae",
+    "tests/host/test_native_owner_runtime_lifecycle.py": "4fe62a84b6a8acb5f8a1f2fbeb2e59bfa351cc0ae438cf2aa933d0fa8ead62b7",
+    "tests/host/test_native_wait_resolution.py": "acb167154e4e488df4c6187651c205825593b0df111cfbbeb1344c733173eb2c"
+  },
+  "unverified": [
+    "New native QEMU execution",
+    "Physical mapping-retirement behavior",
+    "Complete WP03 futex/epoll compatibility",
+    "Full RF-T07 group acceptance"
+  ],
+  "invariants": [
+    "No new public ABI or permission bits",
+    "Existing Group owner and D01 scheduler remain authoritative",
+    "Existing finite ContextRuntime wait/reply storage unchanged",
+    "Retained pipe effects and exact frame keys preserved"
+  ]
+}

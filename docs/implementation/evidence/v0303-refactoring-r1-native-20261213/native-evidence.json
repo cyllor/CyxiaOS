@@ -1,0 +1,1657 @@
+{
+  "schema": "cyxia-refactoring-native-evidence-v1",
+  "recorded_on": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "status": "NATIVE_FAILURE_EVIDENCE_SNAPSHOT",
+  "official_native_acceptance": "FAIL",
+  "formal_verdict": false,
+  "hardware_qualification": false,
+  "scope": "Default signed RT module-assembly failure, corrected-source three-case guest execution, and the original-baseline three-case control. Native-owner and later reruns are not included.",
+  "source": {
+    "baseline": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+    "first_refactor_published": "05db4694788436ab56d9318719d267328f036312",
+    "first_refactor_local": "9cad3a52620e0f2009a37e86f6ff48d7c6b3ae55",
+    "first_refactor_tree": "72f28c159c961f7cd32d9c60e03c933e953530cb",
+    "path_fix_published": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+    "path_fix_local": "fcec89a9bfd28b9f770c421d3fb0e9d89fb9fea4",
+    "path_fix_tree": "205d54287d6f88893d05cf77e92e33d60f2e858d",
+    "equivalence_records": [
+      "records/source-equivalence.json",
+      "records/source-equivalence-path-fix.json"
+    ],
+    "baseline_preparation_records": [
+      "records/baseline-refactor-prepare.json",
+      "records/baseline-refactor-prepare.log.gz"
+    ],
+    "captured_code_map_changed_paths_for_path_fix": [
+      "kernel/src/arch/aarch64/production/signed_business/realtime.rs"
+    ],
+    "tree_fix_scope": [
+      "kernel/src/arch/aarch64/production/signed_business/realtime.rs",
+      "tests/host/test_realtime_observation.py"
+    ],
+    "recording_policy": "Recorded HEAD/status/source maps are preserved verbatim. The path-fix host rerun names the earlier HEAD while the fix was uncommitted; its metadata does not establish an exact tested full tree."
+  },
+  "runs": [
+    {
+      "id": "rt-default-native",
+      "official_status": "FAIL",
+      "wrapper_returncode": 1,
+      "source_head": "05db4694788436ab56d9318719d267328f036312",
+      "source_status": "?? docs/implementation/refactoring-r1-map.json\n?? docs/implementation/v0303-refactoring-r1.md\n",
+      "command": [
+        "python",
+        "tools/verify_v0303_realtime_default.py",
+        "run",
+        "--qemu",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+        "--qemu-source",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source",
+        "--cargo",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "--rustc",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+        "--output",
+        "/workspace/scratch/c52dad881bbf/validation/rt-default-native",
+        "--case",
+        "all"
+      ],
+      "guest_execution": false,
+      "recorded_error": "default production unsigned build failed; see build log",
+      "preregistered_cases": [
+        "periodic-on",
+        "periodic-off",
+        "budget-off"
+      ],
+      "runs_per_case": 1,
+      "guest_boots_completed": 0,
+      "judge_sha256": "ad65008dd032c6063800d6e14950186fe3cf0bb21ca78a1b6430f51a69266e94",
+      "qemu_binary_sha256": "52dc6839868ef14f7caba125d1024ad6824ddb5daea4744b3a2cfea3850fc97c",
+      "evidence": {
+        "result": "records/rt-default-native/result.json.gz",
+        "plan": "records/rt-default-native/plan.json",
+        "source": "records/rt-default-native/source.json.gz"
+      },
+      "runner_metadata": "records/rt-default-native.json",
+      "runner_log": "records/rt-default-native.log.gz",
+      "cases": {},
+      "failure_stage": "unsigned_production_build",
+      "compiler_error": "E0583: file not found for module observation",
+      "scope_note": "The attempt stopped before its first guest. It is an actual module-assembly failure in the first refactor tree, not an expected negative test or an environment override rejection."
+    },
+    {
+      "id": "rt-default-native-fixed",
+      "official_status": "FAIL",
+      "wrapper_returncode": 1,
+      "source_head": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+      "source_status": "?? docs/implementation/refactoring-r1-map.json\n?? docs/implementation/v0303-refactoring-r1.md\n",
+      "command": [
+        "python",
+        "tools/verify_v0303_realtime_default.py",
+        "run",
+        "--qemu",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+        "--qemu-source",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source",
+        "--cargo",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "--rustc",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+        "--output",
+        "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed",
+        "--case",
+        "all"
+      ],
+      "guest_execution": true,
+      "recorded_error": "a preregistered native case failed",
+      "preregistered_cases": [
+        "periodic-on",
+        "periodic-off",
+        "budget-off"
+      ],
+      "runs_per_case": 1,
+      "guest_boots_completed": 3,
+      "judge_sha256": "ad65008dd032c6063800d6e14950186fe3cf0bb21ca78a1b6430f51a69266e94",
+      "qemu_binary_sha256": "52dc6839868ef14f7caba125d1024ad6824ddb5daea4744b3a2cfea3850fc97c",
+      "evidence": {
+        "result": "records/rt-default-native-fixed/result.json.gz",
+        "plan": "records/rt-default-native-fixed/plan.json",
+        "source": "records/rt-default-native-fixed/source.json.gz"
+      },
+      "runner_metadata": "records/rt-default-native-fixed.json",
+      "runner_log": "records/rt-default-native-fixed.log.gz",
+      "cases": {
+        "periodic-on": {
+          "official_status": "FAIL",
+          "guest_execution": true,
+          "signed_release_build_succeeded": true,
+          "kernel_sha256": "6ada2c69da6e8d224cb6ce6d94f5cc278fa0c0519c874179419a2a356e2ffa85",
+          "failure": {
+            "marker": "V020_SIGNED_RESIDENT_COORD_OVERRUN",
+            "kind": "coordination_gap",
+            "used_ns": 4522868,
+            "ended_ns": 1615974768,
+            "crossed_window": false
+          },
+          "fenced": true,
+          "business_probe_bytes_all_zero": true,
+          "budget_trace_sealed": false,
+          "role_grant_rows_in_diagnostic_prefix": 0,
+          "populated_diagnostic_rows": 80,
+          "diagnostic_only": true,
+          "evidence": {
+            "build.json": "records/rt-default-native-fixed/periodic-on/build.json",
+            "capture/run.json": "records/rt-default-native-fixed/periodic-on/capture/run.json",
+            "capture/serial.txt": "records/rt-default-native-fixed/periodic-on/capture/serial.txt",
+            "capture/serial.bin": "records/rt-default-native-fixed/periodic-on/capture/serial.bin.gz",
+            "capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": "records/rt-default-native-fixed/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+            "capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": "records/rt-default-native-fixed/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz"
+          }
+        },
+        "periodic-off": {
+          "official_status": "FAIL",
+          "guest_execution": true,
+          "signed_release_build_succeeded": true,
+          "kernel_sha256": "a1c15ee295b7b270c6d63601ca8ffa306fab4d1640d0a1940bf4e23ca29a45d2",
+          "failure": {
+            "marker": "V020_SIGNED_RESIDENT_COORD_OVERRUN",
+            "kind": "coordination_gap",
+            "used_ns": 1475136,
+            "ended_ns": 1712659888,
+            "crossed_window": true
+          },
+          "fenced": true,
+          "business_probe_bytes_all_zero": true,
+          "budget_trace_sealed": false,
+          "role_grant_rows_in_diagnostic_prefix": 0,
+          "populated_diagnostic_rows": 84,
+          "diagnostic_only": true,
+          "evidence": {
+            "build.json": "records/rt-default-native-fixed/periodic-off/build.json",
+            "capture/run.json": "records/rt-default-native-fixed/periodic-off/capture/run.json",
+            "capture/serial.txt": "records/rt-default-native-fixed/periodic-off/capture/serial.txt",
+            "capture/serial.bin": "records/rt-default-native-fixed/periodic-off/capture/serial.bin.gz",
+            "capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": "records/rt-default-native-fixed/periodic-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+            "capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": "records/rt-default-native-fixed/periodic-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz"
+          }
+        },
+        "budget-off": {
+          "official_status": "FAIL",
+          "guest_execution": true,
+          "signed_release_build_succeeded": true,
+          "kernel_sha256": "247f29111b82effad667645abf44bfdf9e238e297bac3886d34eea132803a341",
+          "failure": {
+            "marker": "V020_SIGNED_RESIDENT_COORD_OVERRUN",
+            "kind": "coordination_gap",
+            "used_ns": 67168,
+            "ended_ns": 4120189296,
+            "crossed_window": false
+          },
+          "fenced": true,
+          "business_probe_bytes_all_zero": true,
+          "budget_trace_sealed": false,
+          "role_grant_rows_in_diagnostic_prefix": 0,
+          "populated_diagnostic_rows": 207,
+          "diagnostic_only": true,
+          "evidence": {
+            "build.json": "records/rt-default-native-fixed/budget-off/build.json",
+            "capture/run.json": "records/rt-default-native-fixed/budget-off/capture/run.json",
+            "capture/serial.txt": "records/rt-default-native-fixed/budget-off/capture/serial.txt",
+            "capture/serial.bin": "records/rt-default-native-fixed/budget-off/capture/serial.bin.gz",
+            "capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": "records/rt-default-native-fixed/budget-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+            "capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": "records/rt-default-native-fixed/budget-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz"
+          }
+        }
+      },
+      "scope_note": "One boot for each of the three preregistered cases. All official guest results remain FAIL; signing/build success is not runtime acceptance."
+    },
+    {
+      "id": "rt-baseline-native",
+      "official_status": "FAIL",
+      "wrapper_returncode": 1,
+      "source_head": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+      "source_status": "",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "tools/verify_v0303_realtime_default.py",
+        "run",
+        "--qemu",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+        "--qemu-source",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source",
+        "--cargo",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "--rustc",
+        "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+        "--output",
+        "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native",
+        "--case",
+        "all"
+      ],
+      "guest_execution": true,
+      "recorded_error": "a preregistered native case failed",
+      "preregistered_cases": [
+        "periodic-on",
+        "periodic-off",
+        "budget-off"
+      ],
+      "runs_per_case": 1,
+      "guest_boots_completed": 3,
+      "judge_sha256": "ad65008dd032c6063800d6e14950186fe3cf0bb21ca78a1b6430f51a69266e94",
+      "qemu_binary_sha256": "52dc6839868ef14f7caba125d1024ad6824ddb5daea4744b3a2cfea3850fc97c",
+      "evidence": {
+        "result": "records/rt-baseline-native/result.json.gz",
+        "plan": "records/rt-baseline-native/plan.json",
+        "source": "records/rt-baseline-native/source.json.gz"
+      },
+      "runner_metadata": "records/rt-baseline-native.json",
+      "runner_log": "records/rt-baseline-native.log.gz",
+      "cases": {
+        "periodic-on": {
+          "official_status": "FAIL",
+          "guest_execution": true,
+          "signed_release_build_succeeded": true,
+          "kernel_sha256": "6a85dda46ac42e4273c5113bef83c48bc0ea67468cfeedc6c2d97821876dee48",
+          "failure": {
+            "marker": "V020_SIGNED_RESIDENT_COORD_OVERRUN",
+            "kind": "coordination_gap",
+            "used_ns": 1078707,
+            "ended_ns": 1219610304,
+            "crossed_window": false
+          },
+          "fenced": true,
+          "business_probe_bytes_all_zero": true,
+          "budget_trace_sealed": false,
+          "role_grant_rows_in_diagnostic_prefix": 0,
+          "populated_diagnostic_rows": 63,
+          "diagnostic_only": true,
+          "evidence": {
+            "build.json": "records/rt-baseline-native/periodic-on/build.json",
+            "capture/run.json": "records/rt-baseline-native/periodic-on/capture/run.json",
+            "capture/serial.txt": "records/rt-baseline-native/periodic-on/capture/serial.txt",
+            "capture/serial.bin": "records/rt-baseline-native/periodic-on/capture/serial.bin.gz",
+            "capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": "records/rt-baseline-native/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+            "capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": "records/rt-baseline-native/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz"
+          }
+        },
+        "periodic-off": {
+          "official_status": "FAIL",
+          "guest_execution": true,
+          "signed_release_build_succeeded": true,
+          "kernel_sha256": "bbd4e38acc9b462abd11356a0fcbb0b423eed146ca09f29684410fa0c99403ed",
+          "failure": {
+            "marker": "V020_SIGNED_RESIDENT_COORD_OVERRUN",
+            "kind": "coordination_gap",
+            "used_ns": 728199,
+            "ended_ns": 1212036640,
+            "crossed_window": false
+          },
+          "fenced": true,
+          "business_probe_bytes_all_zero": true,
+          "budget_trace_sealed": false,
+          "role_grant_rows_in_diagnostic_prefix": 0,
+          "populated_diagnostic_rows": 63,
+          "diagnostic_only": true,
+          "evidence": {
+            "build.json": "records/rt-baseline-native/periodic-off/build.json",
+            "capture/run.json": "records/rt-baseline-native/periodic-off/capture/run.json",
+            "capture/serial.txt": "records/rt-baseline-native/periodic-off/capture/serial.txt",
+            "capture/serial.bin": "records/rt-baseline-native/periodic-off/capture/serial.bin.gz",
+            "capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": "records/rt-baseline-native/periodic-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+            "capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": "records/rt-baseline-native/periodic-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz"
+          }
+        },
+        "budget-off": {
+          "official_status": "FAIL",
+          "guest_execution": true,
+          "signed_release_build_succeeded": true,
+          "kernel_sha256": "015a4115c4ef0d6219a0d0652b63ac20ee4887bbfc1a7b21ff88a163e3736755",
+          "failure": {
+            "marker": "V020_SIGNED_RESIDENT_OVERRUN",
+            "kind": "grant_budget",
+            "actor_id": 0,
+            "used_ns": 16262509,
+            "prepaid_ns": 8000000
+          },
+          "fenced": true,
+          "business_probe_bytes_all_zero": true,
+          "budget_trace_sealed": false,
+          "role_grant_rows_in_diagnostic_prefix": 0,
+          "populated_diagnostic_rows": 16,
+          "diagnostic_only": true,
+          "evidence": {
+            "build.json": "records/rt-baseline-native/budget-off/build.json",
+            "capture/run.json": "records/rt-baseline-native/budget-off/capture/run.json",
+            "capture/serial.txt": "records/rt-baseline-native/budget-off/capture/serial.txt",
+            "capture/serial.bin": "records/rt-baseline-native/budget-off/capture/serial.bin.gz",
+            "capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": "records/rt-baseline-native/budget-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+            "capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": "records/rt-baseline-native/budget-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz"
+          }
+        }
+      },
+      "scope_note": "One boot for each of the three preregistered cases. All official guest results remain FAIL; signing/build success is not runtime acceptance."
+    }
+  ],
+  "count_policy": {
+    "completed_guest_boots": 6,
+    "guest_boots_per_case_per_executed_source": 1,
+    "initial_attempt_guest_boots": 0,
+    "retry_or_threshold_change": false,
+    "native_passed_cases": 0,
+    "native_failed_cases": 6,
+    "rule": "These are executions of three integration cases on two sources, not six distinct requirements. Do not add the initial compile failure or host wrappers to a native case denominator."
+  },
+  "module_path_fix": {
+    "initial_failure": "E0583 under the real AArch64 production module assembly",
+    "fix": "Explicit realtime/observation.rs module path and matching host harness import",
+    "result": "The three later signed release builds succeeded. All three later guests still failed during startup.",
+    "host_followup": {
+      "recorded_head": "05db4694788436ab56d9318719d267328f036312",
+      "returncode": 0,
+      "python_wrapper_tests": 20,
+      "metadata": "records/observation-path-host.json",
+      "log": "records/observation-path-host.log.gz",
+      "source_binding": "precommit_working_tree_record_only",
+      "scope_note": "Includes historical negative controls. A host pass did not validate production module resolution or establish native acceptance."
+    }
+  },
+  "diagnostics": {
+    "comparison_record": "records/rt-baseline-comparison.json.gz",
+    "authoritative": false,
+    "budget_trace_state": "UNSEALED",
+    "acceptance_note": "The official budget verifier rejects these unsealed traces. Decoding their populated prefix and wait observations is diagnostic only.",
+    "source_files_identical_between_captured_baseline_and_fixed": {
+      "kernel/src/arch/aarch64/production/signed_resident.rs": {
+        "changed_run_sha256": "cccf4833750a212aab581c5e1543b1b24ea6811294122fe6879f7d1f61c017d5",
+        "baseline_run_sha256": "cccf4833750a212aab581c5e1543b1b24ea6811294122fe6879f7d1f61c017d5",
+        "identical": true
+      },
+      "kernel/src/arch/aarch64/production/signed_budget_trace.rs": {
+        "changed_run_sha256": "e1374dc255825686f4d6114b2421220fb4aa9e38c22d6c30e8960e9acc8b92d8",
+        "baseline_run_sha256": "e1374dc255825686f4d6114b2421220fb4aa9e38c22d6c30e8960e9acc8b92d8",
+        "identical": true
+      },
+      "crates/kernel-core/src/control_plane/role_budget_v0199.rs": {
+        "changed_run_sha256": "6fd65a1b443766504171491de7d78d9b800e4f041e9e7e70b1f27bfb395c3b37",
+        "baseline_run_sha256": "6fd65a1b443766504171491de7d78d9b800e4f041e9e7e70b1f27bfb395c3b37",
+        "identical": true
+      },
+      "tools/v0199_budget_trace.py": {
+        "changed_run_sha256": "8d0489ccbf3b1e6eefb69cd5799a5f7e2dc09529f930a299dd07a9e2166e5fef",
+        "baseline_run_sha256": "8d0489ccbf3b1e6eefb69cd5799a5f7e2dc09529f930a299dd07a9e2166e5fef",
+        "identical": true
+      },
+      "tools/verify_v0303_realtime_default.py": {
+        "changed_run_sha256": "ad65008dd032c6063800d6e14950186fe3cf0bb21ca78a1b6430f51a69266e94",
+        "baseline_run_sha256": "ad65008dd032c6063800d6e14950186fe3cf0bb21ca78a1b6430f51a69266e94",
+        "identical": true
+      }
+    },
+    "conclusions": [
+      "All six cases were signed release builds and ran guests; each failed during startup with signed_roles_fenced and no role-grant or business-probe progress in the captured diagnostic prefix.",
+      "The changed source has three Coordination-gap overruns. The baseline has two Coordination-gap overruns and one Recovery-grant overrun; the latter is not the same marker or budget check.",
+      "The precise intervals and charges vary. These one-shot runs establish that startup budget failures also occur on the baseline; they do not isolate root cause, establish statistical equivalence, or exclude a refactor-related timing regression.",
+      "The budget traces are unsealed and reject official budget-verifier acceptance. Their populated bytes are diagnostic observations only, with no program-counter/call-site record to identify an individual instruction or host cause.",
+      "The signed resident, startup trace, ledger and official runner/decoder files listed have identical captured source bytes between baseline and changed runs."
+    ]
+  },
+  "artifacts": {
+    "baseline-refactor-prepare.json": {
+      "path": "records/baseline-refactor-prepare.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/baseline-refactor-prepare.json",
+      "encoding": "identity",
+      "original_bytes": 1367,
+      "original_sha256": "03dd71d12ac1b48bd16688d628f1d83063ddb5adf6701918da0d0c426e874d10",
+      "stored_bytes": 1367,
+      "stored_sha256": "03dd71d12ac1b48bd16688d628f1d83063ddb5adf6701918da0d0c426e874d10"
+    },
+    "baseline-refactor-prepare.log": {
+      "path": "records/baseline-refactor-prepare.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/baseline-refactor-prepare.log",
+      "encoding": "gzip",
+      "original_bytes": 1559,
+      "original_sha256": "fa0ae90ad722a46fe8aa019f3b2e16d6dcdb9bfdc0e6fc68ef0d7005e8ab6e4f",
+      "stored_bytes": 763,
+      "stored_sha256": "08e09cc7fe86679a1b44ecffc617c20897bbc3a077cafdf11ca712f5a0db93c4",
+      "gzip_mtime": 0
+    },
+    "observation-path-host.json": {
+      "path": "records/observation-path-host.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/observation-path-host.json",
+      "encoding": "identity",
+      "original_bytes": 449,
+      "original_sha256": "59c67ca6ab248f7fec0fe29db529ed1cef4e00b9da586a97628609c15e022e99",
+      "stored_bytes": 449,
+      "stored_sha256": "59c67ca6ab248f7fec0fe29db529ed1cef4e00b9da586a97628609c15e022e99"
+    },
+    "observation-path-host.log": {
+      "path": "records/observation-path-host.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/observation-path-host.log",
+      "encoding": "gzip",
+      "original_bytes": 6433,
+      "original_sha256": "68690907adf805f0798272d0996381a4160b48b7af2b1d651fdb332af568e63d",
+      "stored_bytes": 1612,
+      "stored_sha256": "97817eb788de8f970367346d8667dd048f0f7524df029c4638736ff7790c8e62",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-comparison.json": {
+      "path": "records/rt-baseline-comparison.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-comparison.json",
+      "encoding": "gzip",
+      "original_bytes": 56167,
+      "original_sha256": "da1119dc3d501ae6de87953332cca5f9cacb34b7642704cc4b96983163c80509",
+      "stored_bytes": 6784,
+      "stored_sha256": "e5b0a63a36f4359816e72a63b7f3d0366d39c9ece9755880efc5a388ae4691c4",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/build.json": {
+      "path": "records/rt-baseline-native/budget-off/build.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/build.json",
+      "encoding": "identity",
+      "original_bytes": 2718,
+      "original_sha256": "bd631bd3bc3d811ee8ecaeff49f893ed9dc522c8906c031e0aa7e7d0eaaf5371",
+      "stored_bytes": 2718,
+      "stored_sha256": "bd631bd3bc3d811ee8ecaeff49f893ed9dc522c8906c031e0aa7e7d0eaaf5371"
+    },
+    "rt-baseline-native/budget-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": {
+      "path": "records/rt-baseline-native/budget-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 266240,
+      "original_sha256": "b02fd3b1f29ebd46e25ac27bf2d404fc4724dc668e5825e0c75b4c0d81ea7580",
+      "stored_bytes": 640,
+      "stored_sha256": "faaabb7011f346c1cce83dbadd7399d3cccc9f042769e4bc25a6a3fb3913ed43",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": {
+      "path": "records/rt-baseline-native/budget-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 424,
+      "original_sha256": "f9aed7408339ee71ffaec35320153fc42bfcaad01fc19417a9bd4f50e493b31f",
+      "stored_bytes": 120,
+      "stored_sha256": "db0795b359a1d04178a999432febe88728ddde3a13ed44956090962c8f3f4336",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/capture/probe-1.bin": {
+      "path": "records/rt-baseline-native/budget-off/capture/probe-1.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/capture/probe-1.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/capture/probe-2.bin": {
+      "path": "records/rt-baseline-native/budget-off/capture/probe-2.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/capture/probe-2.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/capture/probe-3.bin": {
+      "path": "records/rt-baseline-native/budget-off/capture/probe-3.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/capture/probe-3.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/capture/qemu-stderr.log": {
+      "path": "records/rt-baseline-native/budget-off/capture/qemu-stderr.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/capture/qemu-stderr.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/capture/qmp.jsonl": {
+      "path": "records/rt-baseline-native/budget-off/capture/qmp.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/capture/qmp.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 6228,
+      "original_sha256": "003a00330bf8c93dbecbeb45849de858333b3488a9e29f2124a38ebbbab890e0",
+      "stored_bytes": 1305,
+      "stored_sha256": "fa5d340c2681162fc494ea8b1afe87c47ecb3769dfbc8a5d5282685ce1f4b7ad",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/capture/run.json": {
+      "path": "records/rt-baseline-native/budget-off/capture/run.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/capture/run.json",
+      "encoding": "identity",
+      "original_bytes": 2977,
+      "original_sha256": "edc7bc64f45dc2183ca96373d8902381701f09f60c634b2b475ef83c6e82bf4a",
+      "stored_bytes": 2977,
+      "stored_sha256": "edc7bc64f45dc2183ca96373d8902381701f09f60c634b2b475ef83c6e82bf4a"
+    },
+    "rt-baseline-native/budget-off/capture/serial.bin": {
+      "path": "records/rt-baseline-native/budget-off/capture/serial.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/capture/serial.bin",
+      "encoding": "gzip",
+      "original_bytes": 814,
+      "original_sha256": "536db1893beb641bc268c4143084db2eef3dce2114bc77784d870041d99d0ffd",
+      "stored_bytes": 473,
+      "stored_sha256": "a528d14cf7634c172933344663aa97b989cd368bff1c5f197dcdf48dbaf0c99b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/capture/serial.txt": {
+      "path": "records/rt-baseline-native/budget-off/capture/serial.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/capture/serial.txt",
+      "encoding": "identity",
+      "original_bytes": 490,
+      "original_sha256": "9f8cbf2a23bff96a38b976fe799e6caddc6c3e0de419daef8a17e4dac00f8efe",
+      "stored_bytes": 490,
+      "stored_sha256": "9f8cbf2a23bff96a38b976fe799e6caddc6c3e0de419daef8a17e4dac00f8efe"
+    },
+    "rt-baseline-native/budget-off/fixture/lifecycle.json": {
+      "path": "records/rt-baseline-native/budget-off/fixture/lifecycle.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 504,
+      "original_sha256": "f62ffb3c3f9b7795ac77290e93e3059adf8aefeeb4d2a04c47f64e97f46b0b64",
+      "stored_bytes": 504,
+      "stored_sha256": "f62ffb3c3f9b7795ac77290e93e3059adf8aefeeb4d2a04c47f64e97f46b0b64"
+    },
+    "rt-baseline-native/budget-off/fixture/prepare.json": {
+      "path": "records/rt-baseline-native/budget-off/fixture/prepare.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/fixture/prepare.json",
+      "encoding": "identity",
+      "original_bytes": 4883,
+      "original_sha256": "45e0f3276b98eec10ee364985204c7e935ea972972d3fbd48527730a4f477ed9",
+      "stored_bytes": 4883,
+      "stored_sha256": "45e0f3276b98eec10ee364985204c7e935ea972972d3fbd48527730a4f477ed9"
+    },
+    "rt-baseline-native/budget-off/signed-build.log": {
+      "path": "records/rt-baseline-native/budget-off/signed-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/signed-build.log",
+      "encoding": "gzip",
+      "original_bytes": 1843,
+      "original_sha256": "0c86eb3d905cc048277c4a2ab40aa9da8c43123b1ee3623357f04908464a949b",
+      "stored_bytes": 732,
+      "stored_sha256": "9edf29d1cacdd75bfa09153ca8fe7199f8188bd4a5fbade116c5afdae651b1f6",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/signed-cargo.jsonl": {
+      "path": "records/rt-baseline-native/budget-off/signed-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/signed-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35401,
+      "original_sha256": "019e50add4eda16c5ea7b6f726706c3d54e65e9d6a36efcbe45285620d93f60c",
+      "stored_bytes": 2750,
+      "stored_sha256": "1418a4cba0617b70e2fa6b40750414fa01b9285b977578f9dd3e5d0cfc9b35e9",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/unsigned-build.log": {
+      "path": "records/rt-baseline-native/budget-off/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 3853,
+      "original_sha256": "cd0bde96cf82cb1bd1048424e939ea8134340cec50bcd9b3a9b33c1a30e1d07a",
+      "stored_bytes": 1089,
+      "stored_sha256": "869a1b93ddc39f7694cef15ec5f90864db9c83ac96683ecf5fc207b7426e6374",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/budget-off/unsigned-cargo.jsonl": {
+      "path": "records/rt-baseline-native/budget-off/unsigned-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/budget-off/unsigned-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35399,
+      "original_sha256": "3d8351dbd76e50139ad3a736a9f8f4e1b1d5fb1ed5c31a1635c649e5af0e4fe1",
+      "stored_bytes": 2734,
+      "stored_sha256": "c4c7d8a6b9089441ac3814ed511c80bbee5767f759259e38720c3722c8e028e1",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/build.json": {
+      "path": "records/rt-baseline-native/periodic-off/build.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/build.json",
+      "encoding": "identity",
+      "original_bytes": 2726,
+      "original_sha256": "f8a1de29cd005b7aef6ca86778586f4719529f7c31dbc20222b5ac321c6f4639",
+      "stored_bytes": 2726,
+      "stored_sha256": "f8a1de29cd005b7aef6ca86778586f4719529f7c31dbc20222b5ac321c6f4639"
+    },
+    "rt-baseline-native/periodic-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": {
+      "path": "records/rt-baseline-native/periodic-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 266240,
+      "original_sha256": "c7d7fec3dc6ed56d1b685245fb3fed24a1735483e4719d23292b8de6a9d6c43e",
+      "stored_bytes": 1386,
+      "stored_sha256": "43d6a6828c49d1b8d82f04c3f91839d86126517d167f4794ea6524c7728e1384",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": {
+      "path": "records/rt-baseline-native/periodic-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 424,
+      "original_sha256": "a029f99bd46064600256dc258da6fcc239320f6a02473dfc75d1951336cd7520",
+      "stored_bytes": 118,
+      "stored_sha256": "34465cf4286ce921282e9743f2a6efed06dbbdbcfdba5e4e20e92be7c0febb70",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/capture/probe-1.bin": {
+      "path": "records/rt-baseline-native/periodic-off/capture/probe-1.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/capture/probe-1.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/capture/probe-2.bin": {
+      "path": "records/rt-baseline-native/periodic-off/capture/probe-2.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/capture/probe-2.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/capture/probe-3.bin": {
+      "path": "records/rt-baseline-native/periodic-off/capture/probe-3.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/capture/probe-3.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/capture/qemu-stderr.log": {
+      "path": "records/rt-baseline-native/periodic-off/capture/qemu-stderr.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/capture/qemu-stderr.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/capture/qmp.jsonl": {
+      "path": "records/rt-baseline-native/periodic-off/capture/qmp.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/capture/qmp.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 10494,
+      "original_sha256": "1975f32bcfd93d10da2462b1a65157814772a81943b6a2bbb49cd45068543d2a",
+      "stored_bytes": 1771,
+      "stored_sha256": "cb7e4cb8aadfa01efe94970f8deeeb33fdd0e8f3e64c379498ec89b577ba75e3",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/capture/run.json": {
+      "path": "records/rt-baseline-native/periodic-off/capture/run.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/capture/run.json",
+      "encoding": "identity",
+      "original_bytes": 2983,
+      "original_sha256": "682c8f8bbd007002aee298c14ec4eb5de3a2ab94fddb73fb89235f5db2312d7b",
+      "stored_bytes": 2983,
+      "stored_sha256": "682c8f8bbd007002aee298c14ec4eb5de3a2ab94fddb73fb89235f5db2312d7b"
+    },
+    "rt-baseline-native/periodic-off/capture/serial.bin": {
+      "path": "records/rt-baseline-native/periodic-off/capture/serial.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/capture/serial.bin",
+      "encoding": "gzip",
+      "original_bytes": 1528,
+      "original_sha256": "1e1561f744ffbe1454bf6b389e09fddc972960621dee466c1384cb9d1c710d34",
+      "stored_bytes": 708,
+      "stored_sha256": "11033a33ad96c5c6e2d59b1b29b3d4a86a09dbfd2d119b62fd6c79e695e4fadb",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/capture/serial.txt": {
+      "path": "records/rt-baseline-native/periodic-off/capture/serial.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/capture/serial.txt",
+      "encoding": "identity",
+      "original_bytes": 934,
+      "original_sha256": "13851ab8133e27614934c0ea219e255f7e694ded778219f9f66834c1b15589dc",
+      "stored_bytes": 934,
+      "stored_sha256": "13851ab8133e27614934c0ea219e255f7e694ded778219f9f66834c1b15589dc"
+    },
+    "rt-baseline-native/periodic-off/fixture/lifecycle.json": {
+      "path": "records/rt-baseline-native/periodic-off/fixture/lifecycle.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 506,
+      "original_sha256": "2db5a4268b2486642c5c2ea3bc19be6aab2dbf4e470998bba2979581898826bc",
+      "stored_bytes": 506,
+      "stored_sha256": "2db5a4268b2486642c5c2ea3bc19be6aab2dbf4e470998bba2979581898826bc"
+    },
+    "rt-baseline-native/periodic-off/fixture/prepare.json": {
+      "path": "records/rt-baseline-native/periodic-off/fixture/prepare.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/fixture/prepare.json",
+      "encoding": "identity",
+      "original_bytes": 4895,
+      "original_sha256": "02958d24fe201c3fb59606017549a8968b47a898177798b94ead78f287e02660",
+      "stored_bytes": 4895,
+      "stored_sha256": "02958d24fe201c3fb59606017549a8968b47a898177798b94ead78f287e02660"
+    },
+    "rt-baseline-native/periodic-off/signed-build.log": {
+      "path": "records/rt-baseline-native/periodic-off/signed-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/signed-build.log",
+      "encoding": "gzip",
+      "original_bytes": 1843,
+      "original_sha256": "338245804634f5196d75615eb38d935acdb6053b03bc7f0016c31a768203d427",
+      "stored_bytes": 732,
+      "stored_sha256": "22517e7ffbdbfe183d727794cb0a68b62d3ee840564cc16a44439cfbbb3b1254",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/signed-cargo.jsonl": {
+      "path": "records/rt-baseline-native/periodic-off/signed-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/signed-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35541,
+      "original_sha256": "ed919ee1d96fe03ff1111513142095d9d04d6a1b8a73da3a2e7dbb2d5465b523",
+      "stored_bytes": 2741,
+      "stored_sha256": "a0cde97b069d4bdbf49d4fb5d2646812378d5147e72162adb2b6d344f9969f19",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/unsigned-build.log": {
+      "path": "records/rt-baseline-native/periodic-off/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 3853,
+      "original_sha256": "bda80e061965dca6b5187c6d7be3e275f61621e5017c1987d7c395cd968e6399",
+      "stored_bytes": 1090,
+      "stored_sha256": "d1ab605c89cfaac20f05206384fde396b4ecf5ea23b2b4059b888280059672aa",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-off/unsigned-cargo.jsonl": {
+      "path": "records/rt-baseline-native/periodic-off/unsigned-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-off/unsigned-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35539,
+      "original_sha256": "2605962926c330652791b97a32825298c2457db90780c131c02c086e7462ab68",
+      "stored_bytes": 2726,
+      "stored_sha256": "3de1a5058a420a191d63fb31d2e6bdd046115095e1a989fa7e7d4565caf8f86a",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/build.json": {
+      "path": "records/rt-baseline-native/periodic-on/build.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/build.json",
+      "encoding": "identity",
+      "original_bytes": 2863,
+      "original_sha256": "d2711c9fb9bd26f72884e4ce460320a5e9dd4fef96fd9a07059f802bd36bbe2d",
+      "stored_bytes": 2863,
+      "stored_sha256": "d2711c9fb9bd26f72884e4ce460320a5e9dd4fef96fd9a07059f802bd36bbe2d"
+    },
+    "rt-baseline-native/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": {
+      "path": "records/rt-baseline-native/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 266240,
+      "original_sha256": "f18fcd575802532613687eb9d737962b610a4844dcfa27625817a633e507aa3d",
+      "stored_bytes": 1393,
+      "stored_sha256": "a527fec51ff286bf91b0df9a84794d2432e3f1785fb547a3f4d42f3e562ed7ff",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": {
+      "path": "records/rt-baseline-native/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 424,
+      "original_sha256": "ec341bcd43ec501e007947a681b5d2231888652a835cdbe42a1cc14094f1e725",
+      "stored_bytes": 119,
+      "stored_sha256": "31b73bb862186b5a4f2ee30516bc5a318b213ee75399def0fdc522e1df90fe05",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/capture/probe-1.bin": {
+      "path": "records/rt-baseline-native/periodic-on/capture/probe-1.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/capture/probe-1.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/capture/probe-2.bin": {
+      "path": "records/rt-baseline-native/periodic-on/capture/probe-2.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/capture/probe-2.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/capture/probe-3.bin": {
+      "path": "records/rt-baseline-native/periodic-on/capture/probe-3.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/capture/probe-3.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/capture/qemu-stderr.log": {
+      "path": "records/rt-baseline-native/periodic-on/capture/qemu-stderr.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/capture/qemu-stderr.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/capture/qmp.jsonl": {
+      "path": "records/rt-baseline-native/periodic-on/capture/qmp.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/capture/qmp.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 10289,
+      "original_sha256": "e8b367554fec33ca40e4dbf74a2df7c7cf5d47ed163a89a3764db6674077aeea",
+      "stored_bytes": 1725,
+      "stored_sha256": "d3e23471db4d8d86074dbaa1968f99e7d120b5ba3fb8209b15174d94cef6d116",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/capture/run.json": {
+      "path": "records/rt-baseline-native/periodic-on/capture/run.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/capture/run.json",
+      "encoding": "identity",
+      "original_bytes": 2980,
+      "original_sha256": "14f9f70e0a309f80ee69066bec236c0a40621bcfab6f47d249111ea5c1c510ca",
+      "stored_bytes": 2980,
+      "stored_sha256": "14f9f70e0a309f80ee69066bec236c0a40621bcfab6f47d249111ea5c1c510ca"
+    },
+    "rt-baseline-native/periodic-on/capture/serial.bin": {
+      "path": "records/rt-baseline-native/periodic-on/capture/serial.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/capture/serial.bin",
+      "encoding": "gzip",
+      "original_bytes": 1381,
+      "original_sha256": "ec566442ce2d09513ab097a844201e5e201dd73390c239d7ab2f3b2281a5224a",
+      "stored_bytes": 679,
+      "stored_sha256": "341b7e9694decfb14151297d47b4cb9f2803260b16f3abbb13cf7af7523c754b",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/capture/serial.txt": {
+      "path": "records/rt-baseline-native/periodic-on/capture/serial.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/capture/serial.txt",
+      "encoding": "identity",
+      "original_bytes": 841,
+      "original_sha256": "d909afdce1c9d7c2c8c77756846634bc913b4c719cd83e0a75f2931770acd2b0",
+      "stored_bytes": 841,
+      "stored_sha256": "d909afdce1c9d7c2c8c77756846634bc913b4c719cd83e0a75f2931770acd2b0"
+    },
+    "rt-baseline-native/periodic-on/fixture/lifecycle.json": {
+      "path": "records/rt-baseline-native/periodic-on/fixture/lifecycle.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 505,
+      "original_sha256": "e4180304c56b344c5834cfb7b053f0a47111bfcc24d62ef4a18cc0828e9e8971",
+      "stored_bytes": 505,
+      "stored_sha256": "e4180304c56b344c5834cfb7b053f0a47111bfcc24d62ef4a18cc0828e9e8971"
+    },
+    "rt-baseline-native/periodic-on/fixture/prepare.json": {
+      "path": "records/rt-baseline-native/periodic-on/fixture/prepare.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/fixture/prepare.json",
+      "encoding": "gzip",
+      "original_bytes": 15819,
+      "original_sha256": "78d4058299a38eeb1620ea594522985a7e35a885fabd9d6054363b55a44011e3",
+      "stored_bytes": 2678,
+      "stored_sha256": "576b4256a814e9c64e06679dd5e51942103b07fbad3bc44021143647627b4986",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/signed-build.log": {
+      "path": "records/rt-baseline-native/periodic-on/signed-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/signed-build.log",
+      "encoding": "gzip",
+      "original_bytes": 1843,
+      "original_sha256": "ebfeb7918c6996deb7db437ddb2c82a9fec44b142b38743060804442ed16ac1c",
+      "stored_bytes": 732,
+      "stored_sha256": "bfe203615cdaf6cd33ed48637ce95f0faa1d5f30c4a47b7aa5cd058e3f0683fb",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/signed-cargo.jsonl": {
+      "path": "records/rt-baseline-native/periodic-on/signed-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/signed-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35462,
+      "original_sha256": "a33f2cf538abec38cbe73fda63c1e4e2de7f8de0428e914500b264fd0fe4fa03",
+      "stored_bytes": 2742,
+      "stored_sha256": "7fa2257c65bd323984f7c2c0c65b5c80e13b2c0757949e232124feb080c4d6ae",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/unsigned-build.log": {
+      "path": "records/rt-baseline-native/periodic-on/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 3853,
+      "original_sha256": "78f44a168377719040b17c3ab963dd3c1953fdd471e7a72bf672e091eb80b83b",
+      "stored_bytes": 1086,
+      "stored_sha256": "b982b1d34ab9b16b3c5f66b196c2137dfdab005cfd1f23eedcf79b4576d8bb3d",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/periodic-on/unsigned-cargo.jsonl": {
+      "path": "records/rt-baseline-native/periodic-on/unsigned-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/periodic-on/unsigned-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35438,
+      "original_sha256": "b0a47de06262dafd6eeee301b79f9e8266d061a2e50a7d077a5536c1814994f2",
+      "stored_bytes": 2718,
+      "stored_sha256": "5afa9b2f95f2cf1f521482868874e095587d4966eadb476adbb2f1aee30df347",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/plan.json": {
+      "path": "records/rt-baseline-native/plan.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/plan.json",
+      "encoding": "identity",
+      "original_bytes": 884,
+      "original_sha256": "93e3b8b7d5cb09ea27aeeb55fb5d969b99163eb38a9d1f6a7d723e32eeab06df",
+      "stored_bytes": 884,
+      "stored_sha256": "93e3b8b7d5cb09ea27aeeb55fb5d969b99163eb38a9d1f6a7d723e32eeab06df"
+    },
+    "rt-baseline-native/result.json": {
+      "path": "records/rt-baseline-native/result.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/result.json",
+      "encoding": "gzip",
+      "original_bytes": 415039,
+      "original_sha256": "b6b70f6993c7cd69d798382987846236aadf868642d0ebc16e241ee5ebcf47a2",
+      "stored_bytes": 148615,
+      "stored_sha256": "9c90a913dd32891420fcf7a0e8c1d1c79e6077c2ac73c7e3e46ff077c582f2e0",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native/source.json": {
+      "path": "records/rt-baseline-native/source.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native/source.json",
+      "encoding": "gzip",
+      "original_bytes": 356439,
+      "original_sha256": "773f2b82218ae7b5d3f33f7ba456b7b9b50b88d4f488d0da10dcf22998881f0d",
+      "stored_bytes": 141488,
+      "stored_sha256": "def2e043527a234b04b6d1c061596b305b1d7531b1b9d9429763f0094a71bd33",
+      "gzip_mtime": 0
+    },
+    "rt-baseline-native.json": {
+      "path": "records/rt-baseline-native.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native.json",
+      "encoding": "identity",
+      "original_bytes": 2073,
+      "original_sha256": "76506abce779755daf0549b1cc81f8c97728b2344f55b98601eefa62fa13ac86",
+      "stored_bytes": 2073,
+      "stored_sha256": "76506abce779755daf0549b1cc81f8c97728b2344f55b98601eefa62fa13ac86"
+    },
+    "rt-baseline-native.log": {
+      "path": "records/rt-baseline-native.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-baseline-native.log",
+      "encoding": "gzip",
+      "original_bytes": 415039,
+      "original_sha256": "b6b70f6993c7cd69d798382987846236aadf868642d0ebc16e241ee5ebcf47a2",
+      "stored_bytes": 148615,
+      "stored_sha256": "9c90a913dd32891420fcf7a0e8c1d1c79e6077c2ac73c7e3e46ff077c582f2e0",
+      "gzip_mtime": 0
+    },
+    "rt-default-native/periodic-on/fixture/prepare.json": {
+      "path": "records/rt-default-native/periodic-on/fixture/prepare.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native/periodic-on/fixture/prepare.json",
+      "encoding": "gzip",
+      "original_bytes": 15646,
+      "original_sha256": "32d3e56e818681888c7ec3ad35fc95e9284c99c6b1641b733e37b64d12fe5b9c",
+      "stored_bytes": 2677,
+      "stored_sha256": "1211fa5d7fe9c5643efbd3bfd0c755d134548c63c5e3624dc55b8c6f292b0966",
+      "gzip_mtime": 0
+    },
+    "rt-default-native/periodic-on/unsigned-build.log": {
+      "path": "records/rt-default-native/periodic-on/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native/periodic-on/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 2650,
+      "original_sha256": "a0ec872a46cbd5446343580ba402a812760d7543ccb18cd301821d36ce345f87",
+      "stored_bytes": 761,
+      "stored_sha256": "7b9485ae5a61c8e00a320b63f09ead54012b018828444208e0010fc3d9e4f76e",
+      "gzip_mtime": 0
+    },
+    "rt-default-native/periodic-on/unsigned-cargo.jsonl": {
+      "path": "records/rt-default-native/periodic-on/unsigned-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native/periodic-on/unsigned-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 33945,
+      "original_sha256": "02935c2acf187cfe1ea87cd18f774f05c4847a7bcc60c90642075cfbd2b53840",
+      "stored_bytes": 2680,
+      "stored_sha256": "f20612e17605792c7b5a8b8475352c66f3069acdd9ad1c03192a742f5d9c9ac1",
+      "gzip_mtime": 0
+    },
+    "rt-default-native/plan.json": {
+      "path": "records/rt-default-native/plan.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native/plan.json",
+      "encoding": "identity",
+      "original_bytes": 884,
+      "original_sha256": "93e3b8b7d5cb09ea27aeeb55fb5d969b99163eb38a9d1f6a7d723e32eeab06df",
+      "stored_bytes": 884,
+      "stored_sha256": "93e3b8b7d5cb09ea27aeeb55fb5d969b99163eb38a9d1f6a7d723e32eeab06df"
+    },
+    "rt-default-native/result.json": {
+      "path": "records/rt-default-native/result.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native/result.json",
+      "encoding": "gzip",
+      "original_bytes": 365450,
+      "original_sha256": "d3a008012bcfeb4b70cf8739fbba120f7a1c840ded7ca8a42a403675efd97414",
+      "stored_bytes": 143199,
+      "stored_sha256": "576b2fe5b07f2b711be451f5acc46dfc88af2b54a2536a0d1b20b66ac4dac1a9",
+      "gzip_mtime": 0
+    },
+    "rt-default-native/source.json": {
+      "path": "records/rt-default-native/source.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native/source.json",
+      "encoding": "gzip",
+      "original_bytes": 356804,
+      "original_sha256": "918be1e1d4aea486723cf804b622a18b4d6038d0a4e8a8df618bf62c732421cd",
+      "stored_bytes": 141648,
+      "stored_sha256": "fec5d5a812f216b8ceb49f8245e60c03f3a1b2bca9b1eefd144bf772d11a1b15",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/build.json": {
+      "path": "records/rt-default-native-fixed/budget-off/build.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/build.json",
+      "encoding": "identity",
+      "original_bytes": 2718,
+      "original_sha256": "a063fe8897f1d0b346b151d5d61331f45875e5a9126810d4ef755f4c1eaa9e7a",
+      "stored_bytes": 2718,
+      "stored_sha256": "a063fe8897f1d0b346b151d5d61331f45875e5a9126810d4ef755f4c1eaa9e7a"
+    },
+    "rt-default-native-fixed/budget-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": {
+      "path": "records/rt-default-native-fixed/budget-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 266240,
+      "original_sha256": "7d0a20e008abbc4cfbaa3dd26dfa49564bc2e801e9112996e02770526d7fe075",
+      "stored_bytes": 3607,
+      "stored_sha256": "125dc7263fefded36443c45f3dcf82ba2645429b73bb026a581f504d262725eb",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": {
+      "path": "records/rt-default-native-fixed/budget-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 424,
+      "original_sha256": "8424dc458f79c55157fabd1e04581941027522ac3cb6b1da0a47a3be0765d639",
+      "stored_bytes": 118,
+      "stored_sha256": "88f2324b2365b56bd5969edf98bf6ba95e4af57d7eebb963c5fe13933e5900ca",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/capture/probe-1.bin": {
+      "path": "records/rt-default-native-fixed/budget-off/capture/probe-1.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/capture/probe-1.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/capture/probe-2.bin": {
+      "path": "records/rt-default-native-fixed/budget-off/capture/probe-2.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/capture/probe-2.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/capture/probe-3.bin": {
+      "path": "records/rt-default-native-fixed/budget-off/capture/probe-3.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/capture/probe-3.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/capture/qemu-stderr.log": {
+      "path": "records/rt-default-native-fixed/budget-off/capture/qemu-stderr.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/capture/qemu-stderr.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/capture/qmp.jsonl": {
+      "path": "records/rt-default-native-fixed/budget-off/capture/qmp.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/capture/qmp.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 23007,
+      "original_sha256": "5977ccd982ef8e30f2cf8aed76141c61e4665c273f8fb067f8f7359f4da86468",
+      "stored_bytes": 2343,
+      "stored_sha256": "46756ff3da2493abd2d4c07886b951ac487b4bbbb7838386903abeb25ba9b3df",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/capture/run.json": {
+      "path": "records/rt-default-native-fixed/budget-off/capture/run.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/capture/run.json",
+      "encoding": "identity",
+      "original_bytes": 2987,
+      "original_sha256": "7b142502f1a93c1726e91f2330cdd9d4e4bc44f2e711b3e2ba5b923de0d8993e",
+      "stored_bytes": 2987,
+      "stored_sha256": "7b142502f1a93c1726e91f2330cdd9d4e4bc44f2e711b3e2ba5b923de0d8993e"
+    },
+    "rt-default-native-fixed/budget-off/capture/serial.bin": {
+      "path": "records/rt-default-native-fixed/budget-off/capture/serial.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/capture/serial.bin",
+      "encoding": "gzip",
+      "original_bytes": 2408,
+      "original_sha256": "1ca15035a9b61a2ff41ad1e8dbe7d2b85a39ef372564c8618748137de0982221",
+      "stored_bytes": 883,
+      "stored_sha256": "bc83429754a8881b5161ff459c37110c06a08e4b3bbd337dce8abebea0953718",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/capture/serial.txt": {
+      "path": "records/rt-default-native-fixed/budget-off/capture/serial.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/capture/serial.txt",
+      "encoding": "identity",
+      "original_bytes": 1490,
+      "original_sha256": "d33d37ae336240ec1d4ef979b5d2091f7e5840b48b5aa8eb84a91852b46d9be4",
+      "stored_bytes": 1490,
+      "stored_sha256": "d33d37ae336240ec1d4ef979b5d2091f7e5840b48b5aa8eb84a91852b46d9be4"
+    },
+    "rt-default-native-fixed/budget-off/fixture/lifecycle.json": {
+      "path": "records/rt-default-native-fixed/budget-off/fixture/lifecycle.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 509,
+      "original_sha256": "5c7edecd27863036959bfa47227bfe874d1f0642b82d9bda6b114bd487a1e4d8",
+      "stored_bytes": 509,
+      "stored_sha256": "5c7edecd27863036959bfa47227bfe874d1f0642b82d9bda6b114bd487a1e4d8"
+    },
+    "rt-default-native-fixed/budget-off/fixture/prepare.json": {
+      "path": "records/rt-default-native-fixed/budget-off/fixture/prepare.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/fixture/prepare.json",
+      "encoding": "identity",
+      "original_bytes": 4908,
+      "original_sha256": "5b0199f58fee5922458a358fe52f78ece9cc0875b876e82c5235986d56021318",
+      "stored_bytes": 4908,
+      "stored_sha256": "5b0199f58fee5922458a358fe52f78ece9cc0875b876e82c5235986d56021318"
+    },
+    "rt-default-native-fixed/budget-off/signed-build.log": {
+      "path": "records/rt-default-native-fixed/budget-off/signed-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/signed-build.log",
+      "encoding": "gzip",
+      "original_bytes": 1833,
+      "original_sha256": "7a62faad55512eae64bb6c6bcfd9cacafa655bb25db9b3cb5cd470c0557b781b",
+      "stored_bytes": 727,
+      "stored_sha256": "6100f199bd64172bc3ea271d0aa96f13515574db7b928fa7c54a8a638f3e2739",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/signed-cargo.jsonl": {
+      "path": "records/rt-default-native-fixed/budget-off/signed-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/signed-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35261,
+      "original_sha256": "2ae2cde984523e46a0c7c2665d3cdfe911e9062da24af2fa5842843cd17c200d",
+      "stored_bytes": 2737,
+      "stored_sha256": "d5bc5fb1dfaf9d47ae745ccb8bdf9d6256b90ef67a42871068c7ce503d654dd1",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/unsigned-build.log": {
+      "path": "records/rt-default-native-fixed/budget-off/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 3703,
+      "original_sha256": "f81cde1ac945c74618b27a8d7f708640bd62afde35f1e0d220bc1d33963827d0",
+      "stored_bytes": 1083,
+      "stored_sha256": "b791cbcdd08596008e49463d5329cdb9aef8a95becc27f4d67cf97488f1bde12",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/budget-off/unsigned-cargo.jsonl": {
+      "path": "records/rt-default-native-fixed/budget-off/unsigned-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/budget-off/unsigned-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35259,
+      "original_sha256": "9ddbef8bf1f7fdffd83551c0cca77e5ce35979170aaf47ed6c5ac762a5510036",
+      "stored_bytes": 2738,
+      "stored_sha256": "74d41c41149cc13575feaa2adee3862fd99f7c17aa6d4d7e44af6b9592d9b25f",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/build.json": {
+      "path": "records/rt-default-native-fixed/periodic-off/build.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/build.json",
+      "encoding": "identity",
+      "original_bytes": 2726,
+      "original_sha256": "4830baceb3a755c0574912b8c9a1b1905ad5fa119dcd3c527d34cfbe42d8ca45",
+      "stored_bytes": 2726,
+      "stored_sha256": "4830baceb3a755c0574912b8c9a1b1905ad5fa119dcd3c527d34cfbe42d8ca45"
+    },
+    "rt-default-native-fixed/periodic-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": {
+      "path": "records/rt-default-native-fixed/periodic-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 266240,
+      "original_sha256": "46900c6e6f866778d9e9f94b991d8637c540714e5c61bae7a8b4929cb0083979",
+      "stored_bytes": 1729,
+      "stored_sha256": "a22e553b7d4d9cd4d123620f9783fd46ccfda445dc407fa586ec4949bd9ce10e",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": {
+      "path": "records/rt-default-native-fixed/periodic-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 424,
+      "original_sha256": "674691306e7d978f098d6852608f6944877a6e8582d3ddcbeb9036b420f2cd5c",
+      "stored_bytes": 120,
+      "stored_sha256": "789a3e5799cae55fab8df711cce04b02c4e17933d3c63659bed13562cd82021c",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/capture/probe-1.bin": {
+      "path": "records/rt-default-native-fixed/periodic-off/capture/probe-1.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/probe-1.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/capture/probe-2.bin": {
+      "path": "records/rt-default-native-fixed/periodic-off/capture/probe-2.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/probe-2.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/capture/probe-3.bin": {
+      "path": "records/rt-default-native-fixed/periodic-off/capture/probe-3.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/probe-3.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/capture/qemu-stderr.log": {
+      "path": "records/rt-default-native-fixed/periodic-off/capture/qemu-stderr.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/qemu-stderr.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/capture/qmp.jsonl": {
+      "path": "records/rt-default-native-fixed/periodic-off/capture/qmp.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/qmp.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 12535,
+      "original_sha256": "7c9edd946b4fe24728b7f1f1afbca4b66ecd18ea0edb115d87e988a4cb6a3919",
+      "stored_bytes": 1900,
+      "stored_sha256": "dd2e59a3d4143d52f46f9dd254a14701a167a9a15d84d61691bbdb1e39b761f6",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/capture/run.json": {
+      "path": "records/rt-default-native-fixed/periodic-off/capture/run.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/run.json",
+      "encoding": "identity",
+      "original_bytes": 2993,
+      "original_sha256": "f76c0d4660243fb734972a92237dd31de8558d53fd234caf13986463042a2dfb",
+      "stored_bytes": 2993,
+      "stored_sha256": "f76c0d4660243fb734972a92237dd31de8558d53fd234caf13986463042a2dfb"
+    },
+    "rt-default-native-fixed/periodic-off/capture/serial.bin": {
+      "path": "records/rt-default-native-fixed/periodic-off/capture/serial.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/serial.bin",
+      "encoding": "gzip",
+      "original_bytes": 1810,
+      "original_sha256": "0587a9e93822230701338102af8180baaf1e354e18e20fb5569e83ef00c6aae7",
+      "stored_bytes": 772,
+      "stored_sha256": "1800beed208c9d7ccc5c28f234c1eedfa81c58292ae67afb770e762dc5f845bc",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/capture/serial.txt": {
+      "path": "records/rt-default-native-fixed/periodic-off/capture/serial.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/serial.txt",
+      "encoding": "identity",
+      "original_bytes": 1108,
+      "original_sha256": "50b2ac17c82b09d09164ea4c5c9527dae0fe6409dd90055d219f324db003647e",
+      "stored_bytes": 1108,
+      "stored_sha256": "50b2ac17c82b09d09164ea4c5c9527dae0fe6409dd90055d219f324db003647e"
+    },
+    "rt-default-native-fixed/periodic-off/fixture/lifecycle.json": {
+      "path": "records/rt-default-native-fixed/periodic-off/fixture/lifecycle.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 511,
+      "original_sha256": "cac7f0f0967c3298ba55f99b9c84b41ecda16913172de6bfd83fb85e3fb04087",
+      "stored_bytes": 511,
+      "stored_sha256": "cac7f0f0967c3298ba55f99b9c84b41ecda16913172de6bfd83fb85e3fb04087"
+    },
+    "rt-default-native-fixed/periodic-off/fixture/prepare.json": {
+      "path": "records/rt-default-native-fixed/periodic-off/fixture/prepare.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/fixture/prepare.json",
+      "encoding": "identity",
+      "original_bytes": 4920,
+      "original_sha256": "9f0b4c604bc90093de00556ab1bce7f27dc7fe1b6b067f7157e3337d51a16fd0",
+      "stored_bytes": 4920,
+      "stored_sha256": "9f0b4c604bc90093de00556ab1bce7f27dc7fe1b6b067f7157e3337d51a16fd0"
+    },
+    "rt-default-native-fixed/periodic-off/signed-build.log": {
+      "path": "records/rt-default-native-fixed/periodic-off/signed-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/signed-build.log",
+      "encoding": "gzip",
+      "original_bytes": 1833,
+      "original_sha256": "a6df41d7a5200b5bad11962e7f766e92003dcff7d2330ea97386f4d6121f2969",
+      "stored_bytes": 727,
+      "stored_sha256": "f1b0a98f4a4c7cba28265ff599fa95eff2601fd3333d5742ddb91624889895c4",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/signed-cargo.jsonl": {
+      "path": "records/rt-default-native-fixed/periodic-off/signed-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/signed-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35401,
+      "original_sha256": "809e0fe7e6e7e2f4d0870f305c57ba1d90946f128f0e89636199bf24f2d54cf6",
+      "stored_bytes": 2749,
+      "stored_sha256": "8de1e483fb9532e21e2f13e9d60092b574b5b9fc1fac4bd3d7640892646bf254",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/unsigned-build.log": {
+      "path": "records/rt-default-native-fixed/periodic-off/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 3703,
+      "original_sha256": "25f6fae2afa4374a6bece9e4467f1949d1d983011700f3ce17b3dfac49855ba8",
+      "stored_bytes": 1081,
+      "stored_sha256": "05019f453b96fd2bfc587482a594e4c6972ada5d60127dc5c7141d73b8bef33c",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-off/unsigned-cargo.jsonl": {
+      "path": "records/rt-default-native-fixed/periodic-off/unsigned-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/unsigned-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35399,
+      "original_sha256": "d7e7103d7e2f8027e82febb00c6d427f5be10cce51850d9c786c04a5140cd9bc",
+      "stored_bytes": 2748,
+      "stored_sha256": "a5c3ff32d67f2f3d775036bd94c68cc53e6519996e039b45cece049d0e78c1f1",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/build.json": {
+      "path": "records/rt-default-native-fixed/periodic-on/build.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/build.json",
+      "encoding": "identity",
+      "original_bytes": 2863,
+      "original_sha256": "5d2286a6e5c93156afab2dc701a7b6c212a49ee5ccefdca7e126661c0b4d958c",
+      "stored_bytes": 2863,
+      "stored_sha256": "5d2286a6e5c93156afab2dc701a7b6c212a49ee5ccefdca7e126661c0b4d958c"
+    },
+    "rt-default-native-fixed/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin": {
+      "path": "records/rt-default-native-fixed/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 266240,
+      "original_sha256": "b790a8acb4d61c54b9043d41c40afd02e6517b9ddb06649bd49dfda89b270d2a",
+      "stored_bytes": 1672,
+      "stored_sha256": "e643ba49e511a74fb69328e9d5d38c6d5ce21b090c294f82f96865e2d831741d",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin": {
+      "path": "records/rt-default-native-fixed/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+      "encoding": "gzip",
+      "original_bytes": 424,
+      "original_sha256": "373cb80c37edf1c2bdea77ea9d7d28a3fddaa3db9c46c6cb58a4870a23ff13c9",
+      "stored_bytes": 121,
+      "stored_sha256": "30cd6b3d777eb0359e5b9f30beba5eafe5949c0e79cba4ba3f6b62cc544214e8",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/capture/probe-1.bin": {
+      "path": "records/rt-default-native-fixed/periodic-on/capture/probe-1.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/capture/probe-1.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/capture/probe-2.bin": {
+      "path": "records/rt-default-native-fixed/periodic-on/capture/probe-2.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/capture/probe-2.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/capture/probe-3.bin": {
+      "path": "records/rt-default-native-fixed/periodic-on/capture/probe-3.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/capture/probe-3.bin",
+      "encoding": "gzip",
+      "original_bytes": 64,
+      "original_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+      "stored_bytes": 24,
+      "stored_sha256": "2c4073248e6048f144c47a1a7f99951a5ebc9c2eda7156321399285c8fd9624b",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/capture/qemu-stderr.log": {
+      "path": "records/rt-default-native-fixed/periodic-on/capture/qemu-stderr.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/capture/qemu-stderr.log",
+      "encoding": "gzip",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/capture/qmp.jsonl": {
+      "path": "records/rt-default-native-fixed/periodic-on/capture/qmp.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/capture/qmp.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 13110,
+      "original_sha256": "6f9e077eed0faffbf71fe1476fc66e849993a111dcedda08b9b25e3e9801a1d6",
+      "stored_bytes": 2056,
+      "stored_sha256": "ff4ba939843b81d1fc3e1535d8b49fa40315ff8639a320b81a6195cd6b74270d",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/capture/run.json": {
+      "path": "records/rt-default-native-fixed/periodic-on/capture/run.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/capture/run.json",
+      "encoding": "identity",
+      "original_bytes": 2990,
+      "original_sha256": "e19609e58db5e4036b16519901ede00b0fe8738007e425c0ab7add6f0fa6b1a9",
+      "stored_bytes": 2990,
+      "stored_sha256": "e19609e58db5e4036b16519901ede00b0fe8738007e425c0ab7add6f0fa6b1a9"
+    },
+    "rt-default-native-fixed/periodic-on/capture/serial.bin": {
+      "path": "records/rt-default-native-fixed/periodic-on/capture/serial.bin.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/capture/serial.bin",
+      "encoding": "gzip",
+      "original_bytes": 2238,
+      "original_sha256": "a9243eeae503ebd0b699e26145ed00b2a121f281286d9ef14e0dd15a1f35b8e3",
+      "stored_bytes": 853,
+      "stored_sha256": "246deb804c64eda171456ed30f8ef6e204b8231df8f2726e6c32bea8d8da767b",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/capture/serial.txt": {
+      "path": "records/rt-default-native-fixed/periodic-on/capture/serial.txt",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/capture/serial.txt",
+      "encoding": "identity",
+      "original_bytes": 1374,
+      "original_sha256": "4c94cad401c1b0f5b269b6999425fd4a7370dcb9a2747fe025f7ec04e43c5de6",
+      "stored_bytes": 1374,
+      "stored_sha256": "4c94cad401c1b0f5b269b6999425fd4a7370dcb9a2747fe025f7ec04e43c5de6"
+    },
+    "rt-default-native-fixed/periodic-on/fixture/lifecycle.json": {
+      "path": "records/rt-default-native-fixed/periodic-on/fixture/lifecycle.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 510,
+      "original_sha256": "60e4bc184973ecb94841c44aff8db9a48265f55c60119152b378352d9a737e40",
+      "stored_bytes": 510,
+      "stored_sha256": "60e4bc184973ecb94841c44aff8db9a48265f55c60119152b378352d9a737e40"
+    },
+    "rt-default-native-fixed/periodic-on/fixture/prepare.json": {
+      "path": "records/rt-default-native-fixed/periodic-on/fixture/prepare.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/fixture/prepare.json",
+      "encoding": "gzip",
+      "original_bytes": 15724,
+      "original_sha256": "29ad6002974a2eefe39ac131d1240d045fb0b5e87206d8e669621306697423a0",
+      "stored_bytes": 2681,
+      "stored_sha256": "806ee2474e209cb833f873f8c96d506cd7c62b4848c20b6d9a04cb434c634317",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/signed-build.log": {
+      "path": "records/rt-default-native-fixed/periodic-on/signed-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/signed-build.log",
+      "encoding": "gzip",
+      "original_bytes": 1833,
+      "original_sha256": "d50a59e5e7de92a39f5e100ce2933a239a285fa6a58437df5ad1e3a189decb30",
+      "stored_bytes": 727,
+      "stored_sha256": "255adeb1d3c13277adbd9bfeaa5f564659b67643773a2490ac1917314d2a002e",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/signed-cargo.jsonl": {
+      "path": "records/rt-default-native-fixed/periodic-on/signed-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/signed-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35322,
+      "original_sha256": "de8272a943c16339f33fee1218e82369c6f364c77f0d918533cc98a00eda7d45",
+      "stored_bytes": 2742,
+      "stored_sha256": "0202eb72aa58b88fbc5331c298c8a5fd506142ca71035e792d3f1ddfd20480f5",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/unsigned-build.log": {
+      "path": "records/rt-default-native-fixed/periodic-on/unsigned-build.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/unsigned-build.log",
+      "encoding": "gzip",
+      "original_bytes": 3703,
+      "original_sha256": "cb8627236735b03a092d6406ac5968034012b6fbe2792ca09289bbb3841e8d6b",
+      "stored_bytes": 1082,
+      "stored_sha256": "3c4c79a450abd3965cb126642d81e07f65d87dd8aa54c0dff238227a8161dd7c",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/periodic-on/unsigned-cargo.jsonl": {
+      "path": "records/rt-default-native-fixed/periodic-on/unsigned-cargo.jsonl.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-on/unsigned-cargo.jsonl",
+      "encoding": "gzip",
+      "original_bytes": 35298,
+      "original_sha256": "cd5e82017dd1f8c8df63787c48529e51219dc2d3cf17096731829b26af21a992",
+      "stored_bytes": 2727,
+      "stored_sha256": "fc75f8838e5edc37ef2fd5d553f09c5fc4bd095a83cf7ed199f23f9f0b3cd045",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/plan.json": {
+      "path": "records/rt-default-native-fixed/plan.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/plan.json",
+      "encoding": "identity",
+      "original_bytes": 884,
+      "original_sha256": "93e3b8b7d5cb09ea27aeeb55fb5d969b99163eb38a9d1f6a7d723e32eeab06df",
+      "stored_bytes": 884,
+      "stored_sha256": "93e3b8b7d5cb09ea27aeeb55fb5d969b99163eb38a9d1f6a7d723e32eeab06df"
+    },
+    "rt-default-native-fixed/result.json": {
+      "path": "records/rt-default-native-fixed/result.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/result.json",
+      "encoding": "gzip",
+      "original_bytes": 415393,
+      "original_sha256": "1ad104bbbc4a180b5dab68f0f8d1edd2242a6ee9cba2992b5c1f302273091371",
+      "stored_bytes": 148765,
+      "stored_sha256": "608c20b14e6d9fb5f6788a4cfc67eece29e5ded684a1d3f662de3345c6d87a2e",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed/source.json": {
+      "path": "records/rt-default-native-fixed/source.json.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/source.json",
+      "encoding": "gzip",
+      "original_bytes": 356804,
+      "original_sha256": "448c6c83588dfab12562966e5cc6d544399d07628f9ae7fcaae6c2b539b44bb6",
+      "stored_bytes": 141643,
+      "stored_sha256": "34c0e5a373571be5bf5be8aecf063bf73620b962a5c4457485784d054eb89b92",
+      "gzip_mtime": 0
+    },
+    "rt-default-native-fixed.json": {
+      "path": "records/rt-default-native-fixed.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed.json",
+      "encoding": "identity",
+      "original_bytes": 851,
+      "original_sha256": "d293eb32ecd76a3c33bf64cd6765264ae5b2db89ef945c19244753e346549c16",
+      "stored_bytes": 851,
+      "stored_sha256": "d293eb32ecd76a3c33bf64cd6765264ae5b2db89ef945c19244753e346549c16"
+    },
+    "rt-default-native-fixed.log": {
+      "path": "records/rt-default-native-fixed.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed.log",
+      "encoding": "gzip",
+      "original_bytes": 415393,
+      "original_sha256": "1ad104bbbc4a180b5dab68f0f8d1edd2242a6ee9cba2992b5c1f302273091371",
+      "stored_bytes": 148765,
+      "stored_sha256": "608c20b14e6d9fb5f6788a4cfc67eece29e5ded684a1d3f662de3345c6d87a2e",
+      "gzip_mtime": 0
+    },
+    "rt-default-native.json": {
+      "path": "records/rt-default-native.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native.json",
+      "encoding": "identity",
+      "original_bytes": 844,
+      "original_sha256": "92f89056271a05f80f97b886781972d40ce462cc6945a575eb1815c50f479800",
+      "stored_bytes": 844,
+      "stored_sha256": "92f89056271a05f80f97b886781972d40ce462cc6945a575eb1815c50f479800"
+    },
+    "rt-default-native.log": {
+      "path": "records/rt-default-native.log.gz",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/rt-default-native.log",
+      "encoding": "gzip",
+      "original_bytes": 365450,
+      "original_sha256": "d3a008012bcfeb4b70cf8739fbba120f7a1c840ded7ca8a42a403675efd97414",
+      "stored_bytes": 143199,
+      "stored_sha256": "576b2fe5b07f2b711be451f5acc46dfc88af2b54a2536a0d1b20b66ac4dac1a9",
+      "gzip_mtime": 0
+    },
+    "source-equivalence-path-fix.json": {
+      "path": "records/source-equivalence-path-fix.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/source-equivalence-path-fix.json",
+      "encoding": "identity",
+      "original_bytes": 382,
+      "original_sha256": "85bd90a976f8510e8bc13463ddc99726341edb63ba64c983f4ef237990e6851f",
+      "stored_bytes": 382,
+      "stored_sha256": "85bd90a976f8510e8bc13463ddc99726341edb63ba64c983f4ef237990e6851f"
+    },
+    "source-equivalence.json": {
+      "path": "records/source-equivalence.json",
+      "original_path": "/workspace/scratch/c52dad881bbf/validation/source-equivalence.json",
+      "encoding": "identity",
+      "original_bytes": 355,
+      "original_sha256": "97687fea819a3de023c8fdfe0e27192cd1001207992d07899038ad9f12ae61aa",
+      "stored_bytes": 355,
+      "stored_sha256": "97687fea819a3de023c8fdfe0e27192cd1001207992d07899038ad9f12ae61aa"
+    }
+  },
+  "storage": {
+    "original_artifacts": 127,
+    "original_bytes": 5827533,
+    "stored_record_bytes": 1469861,
+    "compression": "gzip level 9 with mtime=0; original bytes and original absolute paths are preserved in metadata.",
+    "original_record_mutations": false
+  },
+  "integrity": {
+    "verifier": "verify_native_evidence.py",
+    "checksums_file": "SHA256SUMS",
+    "boundary": "Checks package hashes and internal original-record consistency. Does not execute Cargo/QEMU, fetch commits, reconstruct omitted binaries, or promote diagnostic bytes to formal acceptance."
+  },
+  "omitted_by_scope": [
+    "All target/ compiler caches",
+    "kernel.elf and other ELF/object/package binaries",
+    "disposable.raw and fixture seed disks",
+    "Fixture source/binary trees, signed payloads and private test keys (small prepare/lifecycle JSON records retained)",
+    "The already frozen host-evidence package",
+    "Native-owner results and later source-head runs"
+  ],
+  "limitations": [
+    "Baseline startup failure does not establish a root cause, statistical equivalence, or absence of a refactor-related timing regression.",
+    "No business workload or RT periodic/budget acceptance was reached by these six guests.",
+    "No real-hardware or complete R1 acceptance is claimed."
+  ]
+}

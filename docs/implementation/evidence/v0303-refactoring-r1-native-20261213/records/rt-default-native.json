@@ -1,0 +1,23 @@
+{
+  "command": [
+    "python",
+    "tools/verify_v0303_realtime_default.py",
+    "run",
+    "--qemu",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+    "--qemu-source",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source",
+    "--cargo",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+    "--rustc",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+    "--output",
+    "/workspace/scratch/c52dad881bbf/validation/rt-default-native",
+    "--case",
+    "all"
+  ],
+  "returncode": 1,
+  "elapsed_seconds": 18.603,
+  "source_head": "05db4694788436ab56d9318719d267328f036312",
+  "log_sha256": "d3a008012bcfeb4b70cf8739fbba120f7a1c840ded7ca8a42a403675efd97414"
+}
