@@ -1,0 +1,84 @@
+name: R295 isolated saved UID diagnostic
+on:
+  pull_request:
+    branches: [work/v0303-unified-integration]
+    paths: ['.github/workflows/r295-saved-uid-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  exact-saved-uid-host:
+    if: github.head_ref == 'work/v0303-r295-saved-uid-diagnostic'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
+      CARGO_TERM_COLOR: never
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout immutable diagnostic source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 474e9f83568b3282eb35ba51d0e1ec1b75082cdc
+          path: request/source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Checkout public immutable request
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: cyllor/CyxiaOS-integration-private
+          ref: 49b99b22cd8aff84cdf26fba5e064e33301db60d
+          path: handoff
+          persist-credentials: false
+          sparse-checkout: candidates/F13-R295-474E9F83-SAVED-UID-VIEW-ORDER-HOST-01
+      - name: Verify source and exact reviewed public request bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence request/inputs
+          test "$(git -C request/source rev-parse HEAD)" = 474e9f83568b3282eb35ba51d0e1ec1b75082cdc
+          test "$(git -C request/source rev-parse 'HEAD^{tree}')" = 804d2ad261df5c28298a49b54888c6a564f48ce2
+          test -z "$(git -C request/source status --porcelain --untracked-files=all)"
+          test "$(git -C handoff rev-parse HEAD)" = 49b99b22cd8aff84cdf26fba5e064e33301db60d
+          p=handoff/candidates/F13-R295-474E9F83-SAVED-UID-VIEW-ORDER-HOST-01
+          test -f "$p/inputs/probe.py" && test ! -L "$p/inputs/probe.py"
+          test -f "$p/validation-request.json" && test ! -L "$p/validation-request.json"
+          test "$(wc -c < "$p/inputs/probe.py")" -eq 3903
+          test "$(wc -c < "$p/validation-request.json")" -eq 2758
+          printf '%s  %s\n' b9b27b5f9fc16acab871a8d3726fb3f4ae69921500490850ccf956c7b4e574ea "$p/inputs/probe.py" 058142cc92b31fbcbe54661848f277f2ae94565ea48ea1ac22fa7c73ee8b719d "$p/validation-request.json" | sha256sum -c - | tee evidence/inputs.txt
+          test "$(git -C request/source hash-object crates/posix/src/seccomp/capability_view.rs)" = bca9b7e6df9159da4b9730eb8ce94659e4103262
+          test "$(git -C request/source hash-object crates/posix/src/credentials.rs)" = 1af654a9a2a2010b49e51ec406a88f510337be04
+          cp "$p/inputs/probe.py" request/inputs/probe.py
+          cp "$p/validation-request.json" evidence/validation-request.json
+          git -C request/source rev-parse HEAD 'HEAD^{tree}' | tee evidence/source.txt
+          printf 'event=%s\nrun=%s\nattempt=%s\nworkflow=%s\nevent_sha=%s\n' "$GITHUB_EVENT_NAME" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_WORKFLOW_REF" "$GITHUB_SHA" > evidence/run.txt
+      - name: Prepare locked Rust dependencies and record binary identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          rustc +1.95.0 -vV | tee evidence/rustc.txt
+          cargo +1.95.0 --version | tee evidence/cargo.txt
+          sha256sum "$(rustup which --toolchain 1.95.0 rustc)" "$(rustup which --toolchain 1.95.0 cargo)" | tee evidence/toolchain.sha256
+          python3 --version | tee evidence/python.txt
+          cd request/source
+          cargo +1.95.0 fetch --locked 2>&1 | tee ../../evidence/fetch.log
+      - name: Execute exact R295 component diagnostic
+        shell: bash
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
+          cd request
+          set +e
+          timeout 1800s python3 -I -B inputs/probe.py source 2>&1 | tee ../evidence/probe.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$rc" | tee ../evidence/exit-code.txt
+          exit "$rc"
+      - name: Preserve diagnostic evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r295-saved-uid-host-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
