@@ -4,7 +4,7 @@ use super::topology::{CpuRef, CpuTopology, Requirements};
 use core::num::NonZeroU64;
 use cyxia_contracts::{Generation, TaskId};
 
-#[cfg(feature = "v0303-realtime-trial")]
+#[cfg(feature = "v0303-realtime")]
 pub mod realtime;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

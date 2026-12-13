@@ -1,0 +1,837 @@
+#!/usr/bin/env python3
+"""Exercise signed RT_SOFT tasks in the default production execution path.
+
+Two fixed disposable workloads use the public RFC 8032 test key in three cold
+boots: periodic with the default control plane ON, periodic OFF, and overrun
+OFF. The normal
+kernel authorizes and schedules root 2 as periodic; roots 1 and 3 execute the
+same signed native ELF as GENERAL tasks. This is a QEMU integration check,
+never a hard-real-time or production-key qualification. No selftest feature,
+guest PASS string, supplied result JSON, or unframed UART text can certify it.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import time
+
+try:
+    from .elf64 import decode as decode_elf, require, symbol
+    from .transport import FrameDecoder
+except ImportError:
+    from elf64 import decode as decode_elf, require, symbol
+    from transport import FrameDecoder
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = "aarch64-unknown-none-softfloat"
+PERIOD_NS = 500_000_000
+DEADLINE_NS = 400_000_000
+BUDGET_NS = 30_000_000
+EXIT_MARGIN_NS = 100_000
+NATIVE_TURN_NS = 4_000_000  # 2 ms work limit plus a separately prepaid stop slice
+ANCHOR_PRIORITY = 10
+MINIMUM_JOBS = 3
+# The normal worker report covers four 100 ms windows. Two consecutive
+# samples can fall within one 500 ms Sleep. Three span a full period.
+PERIODIC_PROGRESS_SAMPLES = 3
+TIMEOUT_SECONDS = 90
+PROBE_MAGIC = 0x4359585254443031
+PROBE_BYTES = 64
+BACKING_BYTES = 29 * 4096
+TERMS = {"periodic": 1_000_000, "budget": 1 << 32}
+CASES = tuple(TERMS)
+RUN_CASES = {"periodic-on": ("periodic", "on"), "periodic-off": ("periodic", "off"),
+             "budget-off": ("budget", "off")}
+PUBLIC_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+REQUIRED_FEATURES = {"default", "v0199-local-native", "v020-production", "v0303-realtime"}
+FORBIDDEN_FEATURES = {"v0303-realtime-selftest", "v0303-realtime-strict-selftest",
+                      "v020-production-diagnostic", "v0303-linux-process-trial",
+                      "v0303-dynamic-runtime-trial", "v020-el1-kaslr"}
+REQUIRED_CFGS = {"cyxia_startup_catalog", "cyxia_signed_resident", "cyxia_business_package",
+                 "cyxia_business_realtime"}
+RT_LABELS = {"RT_ADMIT", "RT_LIMIT", "RT_ANCHOR", "RT_RELEASE", "RT_SETTLE",
+             "RT_COMPLETE", "RT_STOP", "RT_TAIL", "RT_TRACE_LOST"}
+BOOT_LABELS = {"SMP_BOOT_OK", "CYXIA_CONTROL_PLANE", "V020_SIGNED_BUSINESS_READY",
+               "V020_SIGNED_BUSINESS_PROGRESS", "V020_SIGNED_CONTROL_READY"}
+ROW = re.compile(rb"([A-Z][A-Z0-9_]*) a=(0|[1-9][0-9]*) b=(0|[1-9][0-9]*) c=(0|[1-9][0-9]*)\n?")
+
+
+def digest(path):
+    value = sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def write_json(path, value):
+    Path(path).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+
+
+def payload_row(payload):
+    require(not any(marker in payload for marker in (b"PANIC_STOP", b"SECURE_DEGRADED", b"FAIL")),
+            "guest reported failure")
+    match = ROW.fullmatch(payload)
+    if match:
+        name = match[1].decode("ascii")
+        values = tuple(int(match[index]) for index in range(2, 5))
+        require(all(value < 1 << 64 for value in values), "UART integer overflow")
+        require(not name.startswith("RT_") or name in RT_LABELS,
+                "unexpected RT profile or selftest marker")
+        if name in RT_LABELS | BOOT_LABELS:
+            require(name != "RT_TRACE_LOST", "bounded real-time trace overflow")
+            return (name, *values)
+    else:
+        prefix = payload.split(b" ", 1)[0].strip()
+        require(not prefix.startswith(b"RT_") and prefix not in
+                {label.encode("ascii") for label in BOOT_LABELS}, "malformed required UART marker")
+    return None
+
+
+def decode(raw):
+    decoder = FrameDecoder()
+    result = []
+    for payload in decoder.feed(raw):
+        row = payload_row(payload)
+        if row is not None:
+            result.append(row)
+    require(decoder.frames > 0 and not decoder.loss and not decoder.corrupt and not decoder.buffer,
+            "native UART evidence is incomplete or corrupt")
+    return result
+
+
+def periodic_capture_ready(events):
+    """Choose the observation boundary independently of counter values."""
+    completed = sum(row[0] == "RT_COMPLETE" for row in events)
+    return (any(row[0] == "RT_STOP" for row in events)
+            or (completed >= MINIMUM_JOBS
+                and completed == sum(row[0] == "RT_RELEASE" for row in events)
+                and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS" for row in events)
+                >= PERIODIC_PROGRESS_SAMPLES))
+
+
+def check(events, case, control_plane="off"):
+    """Replay actual obligations and cumulative CPU without a guest verdict."""
+    require(case in CASES, "unknown fixed workload")
+    require(control_plane in ("on", "off"), "unknown control-plane contract")
+    require(all(isinstance(row, tuple) and len(row) == 4 and isinstance(row[0], str)
+                and all(type(value) is int and 0 <= value < 1 << 64 for value in row[1:])
+                for row in events), "invalid event schema")
+    require(all(not row[0].startswith("RT_") or row[0] in RT_LABELS for row in events),
+            "unexpected RT profile or selftest marker")
+    require(not any(row[0] == "RT_TRACE_LOST" for row in events), "bounded real-time trace overflow")
+
+    def one(label):
+        matches = [row[1:] for row in events if row[0] == label]
+        require(len(matches) == 1, "missing or repeated " + label)
+        return matches[0]
+
+    require(one("SMP_BOOT_OK") == (4, 15, 0), "not the four-CPU normal boot")
+    control = one("CYXIA_CONTROL_PLANE")
+    enabled = int(control_plane == "on")
+    require(control[0:2] == (enabled, enabled) and control[2] > 0,
+            "cold boot did not establish the registered control-plane state")
+    if enabled:
+        ready = one("V020_SIGNED_CONTROL_READY")
+        require(ready[0] == control[2] and ready[1] > 0 and ready[2] > 0,
+                "default control plane did not establish a live deterministic decision")
+    else:
+        require(not any(row[0] == "V020_SIGNED_CONTROL_READY" for row in events),
+                "OFF guest attached a control plane")
+    require(one("V020_SIGNED_BUSINESS_READY") == (control[2], 14, 0),
+            "signed ordinary business roster differs from the boot epoch")
+    require(one("RT_ADMIT") == (2, 258, PERIOD_NS), "RT authorization or owner differs")
+    require(one("RT_LIMIT") == (2, BUDGET_NS, DEADLINE_NS), "signed RT limits differ")
+    slot, anchor, priority = one("RT_ANCHOR")
+    require(slot == 2 and anchor > 0 and priority == ANCHOR_PRIORITY,
+            "invalid immutable activation anchor")
+    current = None
+    expected_release = anchor
+    completed, cpu, response = [], [], []
+    stopped = None
+    tail = None
+    stop_reason = None
+    stop_position = None
+    metadata = {"RT_ADMIT", "RT_LIMIT", "RT_ANCHOR"}
+    for position, (label, a, b, c) in enumerate(events):
+        if label in metadata or not label.startswith("RT_"):
+            continue
+        require(a == 2 and stopped is None, "wrong RT owner or execution after stop")
+        require(tail is None or label == "RT_STOP", "execution after final cancelled turn")
+        if label == "RT_RELEASE":
+            require(current is None and b == expected_release and c == b + DEADLINE_NS,
+                    "missed, overlapping or rephased periodic obligation")
+            current = {"release": b, "deadline": c, "cpu": 0, "slices": 0}
+        elif label == "RT_SETTLE":
+            require(current is not None and 0 < b <= NATIVE_TURN_NS and c == current["cpu"] + b
+                    and c <= BUDGET_NS, "actual CPU does not reconcile with job budget")
+            current.update(cpu=c, slices=current["slices"] + 1)
+        elif label == "RT_COMPLETE":
+            require(case == "periodic" and current is not None and current["slices"] > 0
+                    and current["release"] <= b <= current["deadline"]
+                    and current["cpu"] <= b - current["release"]
+                    and c == current["release"] + PERIOD_NS,
+                    "completion is not a timely explicit periodic boundary")
+            completed.append({**current, "completed_at_ns": b, "next_release_ns": c})
+            cpu.append(current["cpu"])
+            response.append(b - current["release"])
+            expected_release, current = c, None
+        elif label == "RT_TAIL":
+            require(case == "budget" and current is not None and not completed
+                    and EXIT_MARGIN_NS < b < NATIVE_TURN_NS and current["cpu"] + b == BUDGET_NS
+                    and current["release"] + current["cpu"] <= c < current["deadline"],
+                    "cancelled grant does not match the unspent native job tail")
+            tail = b
+        elif label == "RT_STOP":
+            require(case == "budget" and current is not None and not completed
+                    and c == current["cpu"], "stop without matching job debit")
+            if tail is None:
+                require(b == 1 and BUDGET_NS - EXIT_MARGIN_NS <= c <= BUDGET_NS,
+                        "not the registered budget-exhaustion refusal")
+                stop_reason = "Budget"
+            else:
+                require(b == 7 and c + tail == BUDGET_NS, "missing native stop reserve")
+                stop_reason = "StopReserve"
+            stopped, stop_position = c, position
+        else:
+            raise ValueError("unexpected real-time record")
+    progress = [(index, row[1:]) for index, row in enumerate(events)
+                if row[0] == "V020_SIGNED_BUSINESS_PROGRESS"]
+    samples = PERIODIC_PROGRESS_SAMPLES if case == "periodic" else 2
+    require(len(progress) >= samples and all(value > 0 for value in progress[-1][1]),
+            "ordinary and periodic native tasks did not coexist")
+    require(all(all(right[index] >= left[index] for index in range(3))
+                for (_, left), (_, right) in zip(progress, progress[1:])),
+            "business progress regressed")
+    require(progress[-1][1][0] > progress[0][1][0] and progress[-1][1][2] > progress[0][1][2],
+            "GENERAL tasks did not continue executing")
+    if case == "periodic":
+        require(stopped is None and current is None and len(completed) >= MINIMUM_JOBS,
+                "insufficient complete periodic jobs")
+    else:
+        require(stopped is not None, "budget overrun did not close the RT owner")
+        after = [row for index, row in progress if index > stop_position]
+        require(len(after) >= 2 and after[-1][0] > after[0][0]
+                and after[-1][2] > after[0][2] and after[-1][1] == after[0][1],
+                "RT stop did not preserve GENERAL progress and fence the RT task")
+    return {"status": "PASS", "case": case, "mode": "RT_SOFT", "control_plane": control_plane,
+            "epoch": control[2], "completed_jobs": len(completed), "jobs": completed,
+            "cpu_ns": cpu, "response_ns": response, "anchor_ns": anchor,
+            "stopped_cpu_ns": stopped, "stop_reason": stop_reason, "cancelled_tail_ns": tail,
+            "ordinary_progress": [list(row) for _, row in progress],
+            "hardware_qualification": False, "formal_verdict": False}
+
+
+def verify_probe(raw, case, minimum_completed):
+    require(case in CASES and len(raw) == PROBE_BYTES, "incomplete native computation probe")
+    magic, completed, total, wake, terms, progress, reserved0, reserved1 = struct.unpack("<8Q", raw)
+    require(magic == PROBE_MAGIC and terms == TERMS[case] and not reserved0 and not reserved1,
+            "native computation identity differs")
+    require(1 < progress <= terms + 1, "EL0 computation did not execute")
+    if case == "periodic":
+        require(completed >= minimum_completed > 0 and total == terms * (terms + 1) // 2
+                and wake > 0, "EL0 arithmetic or explicit sleep result differs")
+    else:
+        require(completed == total == wake == 0 and progress < terms,
+                "overrun workload unexpectedly completed")
+    return {"completed": completed, "sum": total, "sleep_until_ns": wake,
+            "terms": terms, "last_iteration": progress}
+
+
+def source_inputs():
+    names = subprocess.check_output(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+                                    cwd=ROOT, timeout=30).decode().split("\0")
+    prefixes = ("kernel/", "crates/", "user/", "vendor/", "ports/", "tools/", ".cargo/")
+    exact = {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml"}
+    return {name: digest(ROOT / name) for name in sorted(set(names))
+            if name and (name.startswith(prefixes) or name in exact)
+            and (ROOT / name).is_file() and not name.endswith(".pyc")}
+
+
+def checked_build(messages, target_dir, *, signed, control_plane="off"):
+    """Require the sole Cargo-identified default kernel and its own OUT_DIR."""
+    rows = [json.loads(line) for line in Path(messages).read_text().splitlines()]
+    finished = [row for row in rows if row.get("reason") == "build-finished"]
+    require(len(finished) == 1 and finished[0].get("success") is True,
+            "missing successful compiler completion")
+    kernels = [row for row in rows if row.get("reason") == "compiler-artifact"
+               and row.get("target", {}).get("name") == "cyxia-kernel" and row.get("executable")]
+    require(len(kernels) == 1, "expected one exact kernel compiler artifact")
+    kernel = kernels[0]
+    target_dir = Path(target_dir).resolve()
+    expected = target_dir / TARGET / "release/cyxia-kernel"
+    require(kernel.get("package_id") and Path(kernel.get("manifest_path", "")).resolve()
+            == ROOT / "kernel/Cargo.toml" and Path(kernel["executable"]).resolve() == expected
+            and expected.is_file() and kernel.get("target", {}).get("kind") == ["bin"]
+            and kernel.get("profile", {}).get("test") is False,
+            "kernel is not the fresh real release artifact")
+    features = set(kernel.get("features", []))
+    # The historical selftest/smp-selftest aliases are dependencies of the
+    # normal v020-production bring-up itself. No additional fixture feature
+    # is allowed; the real production cfgs below identify the selected path.
+    require(REQUIRED_FEATURES <= features and not features & FORBIDDEN_FEATURES
+            and features <= REQUIRED_FEATURES | {"legacy-desktop", "selftest", "smp-selftest"},
+            "kernel feature profile changed")
+    scripts = [row for row in rows if row.get("reason") == "build-script-executed"
+               and row.get("package_id") == kernel["package_id"]]
+    require(len(scripts) == 1, "kernel build-script identity is ambiguous")
+    script = scripts[0]
+    cfgs = set(script.get("cfgs", []))
+    require(control_plane in ("on", "off") and REQUIRED_CFGS <= cfgs
+            and ("cyxia_control_plane_disabled" in cfgs) == (control_plane == "off")
+            and ("cyxia_role_services" in cfgs) == (signed and control_plane == "on")
+            and "cyxia_business_task_services" not in cfgs
+            and ("cyxia_lifecycle_package_signature" in cfgs) is signed,
+            "kernel signed lifecycle, ordinary ABI or control-plane profile changed")
+    out_dir = Path(script["out_dir"]).resolve()
+    require(out_dir.is_relative_to(target_dir / TARGET / "release/build"), "stale lifecycle OUT_DIR")
+    message = out_dir / "startup-catalog/lifecycle-packages-to-sign.bin"
+    require(message.is_file(), "missing current lifecycle roster")
+    return {"executable": str(expected), "message": str(message), "package_id": kernel["package_id"],
+            "features": sorted(features), "cfgs": sorted(cfgs), "elf_sha256": digest(expected),
+            "message_sha256": digest(message)}
+
+
+def compile_business(rustc, output, case):
+    from v020_task_vm_fixture import LINKER
+    require(case in CASES, "unknown fixed workload")
+    source = f'''#![no_std]
+core::arch::global_asm!(r#"
+.section .text
+.global _start
+_start:
+    sub sp, sp, #64
+    mov x19, sp
+    ldr x20, ={PROBE_MAGIC}
+    str x20, [x19]
+    mov x21, #0
+    stp x21, x21, [x19, #8]
+    str x21, [x19, #24]
+    ldr x22, ={TERMS[case]}
+    str x22, [x19, #32]
+    stp x21, x21, [x19, #40]
+    str x21, [x19, #56]
+2:
+    mov x23, #0
+    mov x24, #1
+1:
+    add x23, x23, x24
+    str x24, [x19, #40]
+    add x24, x24, #1
+    cmp x24, x22
+    b.ls 1b
+    str x23, [x19, #16]
+    add x21, x21, #1
+    str x21, [x19, #8]
+    mov x0, #0
+    mov x1, #0
+    mov x2, #0
+    mov x3, #0
+    mov x4, #0
+    mov x5, #0
+    mov x8, #4
+    svc #0
+    ldr x25, ={PERIOD_NS}
+    add x0, x0, x25
+    str x0, [x19, #24]
+    mov x8, #3
+    svc #0
+    b 2b
+.ltorg
+"#);
+'''
+    output.mkdir()
+    assembly = output / "business.rs"
+    assembly.write_text(source, encoding="ascii")
+    script, obj, elf = output / "business.ld", output / "business.o", output / "business-package.elf"
+    script.write_text(LINKER, encoding="ascii")
+    sysroot = subprocess.check_output([str(rustc), "--print", "sysroot"], text=True, timeout=10).strip()
+    version = subprocess.check_output([str(rustc), "-vV"], text=True, timeout=10)
+    host = next(line[6:] for line in version.splitlines() if line.startswith("host: "))
+    linker = Path(sysroot) / "lib/rustlib" / host / "bin/rust-lld"
+    commands = [[str(rustc), "--edition=2024", "--crate-type=lib", "--emit=obj",
+                 "--target", TARGET, "-Cpanic=abort", str(assembly), "-o", str(obj)],
+                [str(linker), "-flavor", "gnu", "-m", "aarch64elf", "-pie", "-z",
+                 "max-page-size=4096", "-T", str(script), str(obj), "-o", str(elf)]]
+    for command in commands:
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=60)
+    raw = elf.read_bytes()
+    parsed = decode_elf(raw)
+    require((parsed["kind"], parsed["machine"], parsed["entry"]) == (3, 183, 4096)
+            and len(parsed["segments"]) == 1, "fixture is not a static native PIE")
+    load = parsed["segments"][0]
+    require((load["type"], load["flags"], load["align"]) == (1, 5, 4096)
+            and 0 < load["mem"] and load["va"] + load["mem"] <= 65536,
+            "fixture exceeds the normal signed image")
+    return raw, {"commands": commands, "rustc_version": version, "linker_sha256": digest(linker),
+                 "source_sha256": digest(assembly), "package_sha256": sha256(raw).hexdigest()}
+
+
+def compile_control_roles(rustc, output, catalog):
+    """Existing signed D01 client packages; no kernel trial or synthetic READY."""
+    from package_v020_role_services import ROLES
+    output.mkdir()
+    sources = ROOT / "user/v0199-control"
+    env = dict(os.environ)
+    env.update(CYX_CONTROL_CATALOG_DIGEST_HEX=digest(catalog / "offline-config.bin"),
+               CYX_CONTROL_RULE_HASH_HEX=digest(catalog / "rule-profile.bin"))
+    commands = []
+    with (output / "compile.log").open("wb") as log:
+        for role in ROLES:
+            source = sources / ("sec_s_control.rs" if role in (2, 8) else "main.rs")
+            command = [str(rustc), str(source), "--edition=2024", "--target", TARGET,
+                       "--crate-name", "cyxia_native_control_role", "--cfg", f'control_role="{role}"',
+                       "-A", "dead_code", "-C", "opt-level=2", "-C", "panic=abort",
+                       "-C", "relocation-model=pic", "-C", "overflow-checks=yes", "-C", "strip=debuginfo"]
+            for flag in ("-pie", "--no-dynamic-linker", "-Bsymbolic", "--no-undefined",
+                         "--build-id=none", "-zmax-page-size=4096", "-zcommon-page-size=4096",
+                         "-T" + str(sources / "linker.ld")):
+                command += ["-C", "link-arg=" + flag]
+            command += ["-o", str(output / f"v0199-role-{role}.elf")]
+            subprocess.run(command, cwd=ROOT, env=env, stdout=log, stderr=log, check=True, timeout=60)
+            commands.append(command)
+    return {"commands": commands, "packages": {path.name: digest(path) for path in sorted(output.glob("*.elf"))},
+            "authority": "PUBLIC_TEST_ROSTER_SIGNATURE_REQUIRED"}
+
+
+def control_rules():
+    """RuleProfile v2 for the signed sec_s_control DecisionRecord v3.
+
+    Generation 9, rule 1, target 0x100. The two candidates are static
+    ordinals 0 and 1 (weights 1 and 2). Rank 0 selects ordinal 1.
+    """
+    header = struct.pack("<IHHQIIQ", 0x43595255, 2, 32, 9, 1, 80, 0)
+    entry = struct.pack("<IHHQHHHHII", 1, 1, 1, 0x100, 0, 0, 2, 0, 48, 0)
+    return header + entry + struct.pack("<HHIHHI", 0, 1, 0, 1, 0, 0)
+
+
+def prepare(output, rustc, case, control_plane="off"):
+    from package_v020_file_volume import prepare as prepare_volume
+    from test_v020_signed_scratch_vector import LABEL, sign_scratch_fixture, unsigned_bytes
+    from v0303_linux_process_fixture import canonical_security
+    from v0303_realtime_catalog import write_fixture
+    from verify_ed25519 import signature as verify_signature
+    import v020_g1_genesis as genesis
+
+    output.mkdir()
+    catalog = output / "catalog"
+    catalog.mkdir()
+    (catalog / "offline-ed25519-pubkey.bin").write_bytes(PUBLIC_KEY)
+    (output / "bootstrap-public.bin").write_bytes(PUBLIC_KEY)
+    signatures = []
+    with tempfile.TemporaryDirectory(prefix="cyxia-default-rt-public-") as directory:
+        temporary = Path(directory)
+
+        def sign(name, message):
+            value = sign_scratch_fixture(temporary, message)
+            verify_signature(PUBLIC_KEY, message, value)
+            signatures.append({"name": name, "message_sha256": sha256(message).hexdigest(),
+                               "signature_sha256": sha256(value).hexdigest()})
+            return value
+
+        rules = control_rules()
+        security = canonical_security(rustc, sha256(rules).digest(), temporary)
+        config = bytearray(unsigned_bytes(bytes.fromhex("794326c1fb634988b9cb237c8c32656f")))
+        config[40:48] = rules[8:16]  # OfflineConfig.rule_generation
+        for name, data, offset in (("rule-profile.bin", rules, 64),
+                                   ("security-profile.bin", security, 96),
+                                   ("key-manifest.bin", b"realtime-default-test-no-network", 128)):
+            (catalog / name).write_bytes(data)
+            config[offset:offset + 32] = sha256(data).digest()
+        config = bytes(config) + sign("offline-config", LABEL + config)
+        (catalog / "offline-config.bin").write_bytes(config)
+        (catalog / "key-generation.txt").write_text("1\n", encoding="ascii")
+        volume, message = prepare_volume(config, (2, 1))
+        (catalog / "file-volume.bin").write_bytes(volume)
+        (catalog / "file-volume.sig").write_bytes(sign("file-volume", message))
+        business, compiled = compile_business(rustc, output / "native", case)
+        (catalog / "business-package.elf").write_bytes(business)
+        message = b"CYX/STARTUP-BUSINESS-PACKAGE/v1" + sha256(config).digest() + sha256(business).digest()
+        (catalog / "business-package.sig").write_bytes(sign("business-package", message))
+    realtime = write_fixture(catalog, [{"selector": 2, "package_digest": sha256(business).digest(),
+        "phase_ns": 0, "period_ns": PERIOD_NS, "deadline_ns": DEADLINE_NS,
+        "budget_ns": BUDGET_NS, "priority": ANCHOR_PRIORITY}])
+    control_roles = (compile_control_roles(rustc, output / "control-roles", catalog)
+                     if control_plane == "on" else None)
+    seed = genesis.generate_image(output / "seed.raw", catalog=catalog,
+                                  public_key=output / "bootstrap-public.bin")
+    result = {"case": case, "guest_execution": False, "test_signing_key": "PUBLIC_RFC8032_VECTOR_1",
+              "business": compiled, "signature_checks": signatures, "realtime": realtime,
+              "control_plane": control_plane, "control_roles": control_roles,
+              "genesis": seed, "catalog_sha256": {path.name: digest(path) for path in sorted(catalog.iterdir())}}
+    write_json(output / "prepare.json", result)
+    return result
+
+
+def build(output, fixture, cargo, rustc, control_plane="off"):
+    from v0303_linux_process_fixture import sign_lifecycle
+    target = output / "target"
+    target.mkdir()
+    env = {name: value for name, value in os.environ.items()
+           if not name.startswith(("CYXIA_", "CARGO_PROFILE_")) and name not in
+           {"RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"}}
+    require(control_plane in ("on", "off"), "unknown control-plane contract")
+    env.update(RUSTC=str(rustc), CARGO_INCREMENTAL="0",
+               CYXIA_STARTUP_CATALOG_DIR=str(fixture / "catalog"), CARGO_TARGET_DIR=str(target))
+    if control_plane == "off":
+        env["CYXIA_CONTROL_PLANE"] = "off"
+    else:
+        env["CYXIA_STARTUP_ROLE_PACKAGES_DIR"] = str(fixture / "control-roles")
+    command = [str(cargo), "build", "--locked", "--offline", "--release", "--target", TARGET,
+               "-p", "cyxia-kernel", "--message-format=json-render-diagnostics"]
+    records = []
+    for stage, signed in (("unsigned", False), ("signed", True)):
+        messages = output / (stage + "-cargo.jsonl")
+        with messages.open("wb") as stdout, (output / (stage + "-build.log")).open("wb") as stderr:
+            compiled = subprocess.run(command, cwd=ROOT, env=env, stdout=stdout, stderr=stderr, timeout=600)
+        require(compiled.returncode == 0, "default production " + stage + " build failed; see build log")
+        record = checked_build(messages, target, signed=signed, control_plane=control_plane)
+        records.append(record)
+        if not signed:
+            sign_lifecycle(fixture, Path(record["message"]))
+            if control_plane == "on":
+                from package_v020_role_services import prepare as prepare_roles
+                from test_v020_signed_scratch_vector import sign_scratch_fixture
+                from verify_ed25519 import signature as verify_signature
+                catalog = fixture / "catalog"
+                require((catalog / "offline-ed25519-pubkey.bin").read_bytes() == PUBLIC_KEY,
+                        "only the explicit public test trust anchor may sign role grants")
+                wire, message = prepare_roles(Path(record["message"]).read_bytes(),
+                                              ["2:0x11", "8:0x60", "11:0x2000"], [], [])
+                with tempfile.TemporaryDirectory(prefix="cyxia-default-rt-roles-") as directory:
+                    signature = sign_scratch_fixture(Path(directory), message)
+                verify_signature(PUBLIC_KEY, message, signature)
+                for name, data in (("role-services.bin", wire), ("role-services.sig", signature)):
+                    with (catalog / name).open("xb") as stream:
+                        stream.write(data)
+    before, after = records
+    kernel = Path(after["executable"])
+    signature = (fixture / "catalog/lifecycle-packages.sig").read_bytes()
+    image = kernel.read_bytes()
+    require(before["message_sha256"] == after["message_sha256"]
+            and before["features"] == after["features"] and before["package_id"] == after["package_id"]
+            and before["elf_sha256"] != after["elf_sha256"] and len(signature) == 64
+            and signature in image, "signed rebuild lost the exact compiled lifecycle binding")
+    require(all((fixture / "catalog" / name).read_bytes() in image for name in
+                ("business-package.elf", "business-package.sig", "business-realtime.bin", "business-realtime.sig")),
+            "final kernel does not embed the exact signed workload and RT policy")
+    if control_plane == "on":
+        require(all((fixture / "catalog" / name).read_bytes() in image
+                    for name in ("role-services.bin", "role-services.sig")),
+                "final default-ON kernel does not embed its exact signed control grants")
+    final = output / "kernel.elf"
+    shutil.copyfile(kernel, final)
+    result = {"command": command, "unsigned": before, "signed": after,
+              "kernel_sha256": digest(final), "lifecycle_signature_sha256": sha256(signature).hexdigest(),
+              "control_plane_environment": "UNSET" if control_plane == "on" else "off",
+              "role_grant_sha256": {name: digest(fixture / "catalog" / name) for name in
+                  ("role-services.bin", "role-services.sig")} if control_plane == "on" else None}
+    write_json(output / "build.json", result)
+    return final, result
+
+
+def probe_locations(kernel):
+    raw = Path(kernel).read_bytes()
+    parsed = decode_elf(raw)
+    off, size, count = parsed["section_offset"], parsed["section_size"], parsed["section_count"]
+    require(size == 64 and 0 < count <= 1024 and off + size * count <= len(raw), "bad kernel sections")
+    sections = [struct.unpack_from("<IIQQQQIIQQ", raw, off + size * index) for index in range(count)]
+    names = []
+    for section in sections:
+        if section[1] != 2:
+            continue
+        require(section[6] < count and section[9] == 24 and section[5] % 24 == 0
+                and section[4] + section[5] <= len(raw), "bad kernel symbol table")
+        strings = sections[section[6]]
+        require(strings[1] == 3 and strings[4] + strings[5] <= len(raw), "bad kernel symbol strings")
+        table = raw[strings[4]:strings[4] + strings[5]]
+        for position in range(section[4], section[4] + section[5], 24):
+            index = struct.unpack_from("<I", raw, position)[0]
+            require(index < len(table), "bad symbol name offset")
+            end = table.find(b"\0", index)
+            require(end >= 0, "unterminated kernel symbol")
+            name = table[index:end]
+            if b"signed_business7BACKING" in name:
+                names.append(name.decode("ascii"))
+    require(len(names) == 1, "missing or ambiguous signed business backing")
+    backing = symbol(raw, names[0], [load for load in parsed["segments"] if load["type"] == 1])
+    require(backing["size"] == 3 * BACKING_BYTES, "normal business backing layout changed")
+    return {str(slot): {"pa": backing["pa"] + (slot - 1) * BACKING_BYTES + 65536 + 32768 - PROBE_BYTES,
+                        "size": PROBE_BYTES} for slot in (1, 2, 3)}
+
+
+def capture_failure_observations(qmp, kernel, output):
+    """Two existing observations, inside the failed VM's shared stop allowance.
+
+    An unsealed budget prefix is retained verbatim. Neither its contents nor
+    missing optional observations may produce or repair a workload verdict.
+    """
+    require(qmp.deadline is not None and time.monotonic() < qmp.deadline,
+            "failure observations require the existing finite QMP allowance")
+    require(qmp.execute("query-status").get("running") is False,
+            "failure observations require an already stopped VM")
+    raw = kernel.read_bytes()
+    loads = [load for load in decode_elf(raw)["segments"] if load["type"] == 1]
+    result = {"authoritative": False, "reports": {}, "errors": {}}
+    for name, bound in (("V020_SIGNED_CPU_BUDGET_TRACE", 1 << 20),
+                        ("V020_SIGNED_STARTUP_WAIT_TRACE", 4096)):
+        try:
+            location = symbol(raw, name, loads)
+            require(0 < location["size"] <= bound and location["size"] % 8 == 0,
+                    "unbounded optional startup observation")
+            path = output / (name + ".bin")
+            qmp.execute("pmemsave", {"val": location["pa"], "size": location["size"],
+                                    "filename": str(path)})
+            data = path.read_bytes()
+            result["reports"][name] = {"file": path.name, "location": location,
+                "bytes": len(data), "sha256": sha256(data).hexdigest(),
+                "complete": len(data) == location["size"]}
+            require(len(data) == location["size"], "partial stopped startup observation")
+        except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+            result["errors"][name] = str(error)
+    return result
+
+
+def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_plane="off"):
+    from qmp_stdio import PipeTransport
+    from run_qemu import Qmp
+    from v020_production_qemu import qemu_args, shutdown
+    from v0303_linux_process_fixture import freeze_complete_capture
+    from verify_v13_storage_faults import copy_sparse
+    from verify_smp import boot_ram_mib
+    import v020_g1_genesis as genesis
+
+    output.mkdir()
+    locations = probe_locations(kernel)
+    genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
+                         public_key=fixture / "bootstrap-public.bin")
+    disk = output / "disposable.raw"
+    copy_sparse(fixture / "seed.raw", disk)
+    command = qemu_args(str(qemu_binary), "", kernel, 0, scratch=disk, nic=False, rng=True, qmp_stdio=True)
+    command[command.index("-m") + 1] = str(boot_ram_mib(kernel.read_bytes())) + "M"
+    command += ["-L", str(qemu_source / "pc-bios")]
+    result = {"status": "FAIL", "case": case, "guest_execution": False,
+              "control_plane_contract": control_plane,
+              "command": command, "timeout_seconds": TIMEOUT_SECONDS,
+              "kernel_sha256": digest(kernel), "qemu_sha256": digest(qemu_binary),
+              "probe_locations": locations, "hardware_qualification": False, "formal_verdict": False}
+    raw_serial, serial, events, probes = bytearray(), bytearray(), [], {}
+    decoder = FrameDecoder()
+    proc = transport = qmp = None
+
+    def serial_read():
+        chunk = base64.b64decode(qmp.execute("ringbuf-read", {
+            "device": "cyxlog", "size": 1048576, "format": "base64"}), validate=True)
+        raw_serial.extend(chunk)
+        require(len(raw_serial) <= 8 * 1024 * 1024, "UART capture limit")
+        for payload in decoder.feed(chunk):
+            serial.extend(payload + b"\n")
+            row = payload_row(payload)
+            if row is not None:
+                events.append(row)
+        require(not decoder.loss and not decoder.corrupt, "corrupt UART trace")
+
+    def snapshot():
+        for slot, location in locations.items():
+            path = output / ("probe-" + slot + ".bin")
+            qmp.execute("pmemsave", {"val": location["pa"], "size": location["size"], "filename": str(path)})
+            probes[slot] = path.read_bytes()
+        return probes
+
+    def candidate():
+        if not any(row[0] == "CYXIA_CONTROL_PLANE" for row in events):
+            return False
+        if case == "periodic":
+            return periodic_capture_ready(events)
+        stops = [index for index, row in enumerate(events) if row[0] == "RT_STOP"]
+        return len(stops) == 1 and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS"
+                                      for row in events[stops[0] + 1:]) >= 2
+
+    with (output / "qemu-stderr.log").open("wb") as stderr:
+        try:
+            proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=stderr, bufsize=0)
+            deadline = time.monotonic() + TIMEOUT_SECONDS
+            transport = PipeTransport(proc)
+            qmp = Qmp(transport, deadline=deadline)
+            require("QMP" in qmp.receive(deadline), "missing QMP greeting")
+            qmp.execute("qmp_capabilities")
+            result["guest_execution"] = True
+            while time.monotonic() < deadline:
+                serial_read()
+                if candidate():
+                    freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+                    verdict = check(decode(bytes(raw_serial)), case, control_plane)
+                    probe_results = {slot: verify_probe(value, case,
+                        verdict["completed_jobs"] if slot == "2" else 1)
+                        for slot, value in probes.items()}
+                    result.update(status="PASS", verdict=verdict, probes=probe_results)
+                    break
+                require(proc.poll() is None, "QEMU exited before the registered outcome")
+                time.sleep(0.05)
+            else:
+                raise TimeoutError("fixed native run did not reach the registered outcome")
+        except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+            result["error"] = str(error)
+            if qmp:
+                try:
+                    # A failed trial stays failed; one finite stopped capture
+                    # preserves evidence without restarting or retrying it.
+                    qmp.deadline = time.monotonic() + 5
+                    qmp.execute("stop")
+                    snapshot()
+                    result["failure_observations"] = capture_failure_observations(qmp, kernel, output)
+                    serial_read()
+                except (OSError, ValueError, RuntimeError, TimeoutError) as diagnostic:
+                    result["capture_error"] = str(diagnostic)
+        finally:
+            if qmp:
+                qmp.deadline = None
+            if proc:
+                shutdown(proc, qmp)
+                result["qemu_exit"] = proc.returncode
+            if transport:
+                transport.close()
+            if qmp:
+                (output / "qmp.jsonl").write_text("".join(json.dumps(row) + "\n" for row in qmp.transcript))
+    (output / "serial.bin").write_bytes(raw_serial)
+    (output / "serial.txt").write_bytes(serial)
+    result["transport"] = {"frames": decoder.frames, "lost": decoder.loss,
+                           "corrupt": decoder.corrupt, "pending_bytes": len(decoder.buffer)}
+    result["serial_sha256"] = sha256(raw_serial).hexdigest()
+    result["probe_sha256"] = {slot: sha256(value).hexdigest() for slot, value in probes.items()}
+    if result["status"] == "PASS" and (result.get("qemu_exit") != 0 or decoder.buffer):
+        result.update(status="FAIL", error="QEMU shutdown or final UART extent differs")
+    write_json(output / "run.json", result)
+    return result
+
+
+def replay(directory, case, control_plane="off"):
+    directory = Path(directory)
+    verdict = check(decode((directory / "serial.bin").read_bytes()), case, control_plane)
+    probes = {str(slot): verify_probe((directory / f"probe-{slot}.bin").read_bytes(), case,
+              verdict["completed_jobs"] if slot == 2 else 1) for slot in (1, 2, 3)}
+    return {"verdict": verdict, "probes": probes, "evidence": "RAW_UART_AND_EL0_READBACK",
+            "guest_execution": "REQUIRES_MATCHING_CAPTURE_PROVENANCE"}
+
+
+def attest_production_qemu(binary, source):
+    """Use the existing normal-media producer's exact two-patch qualification.
+
+    The isolated RT selftest's PMU-only emulator is a different profile. Its
+    attester stays unchanged and is never a fallback for this producer.
+    """
+    if __package__:
+        from . import linux_process_native_ci as production
+    else:
+        import linux_process_native_ci as production
+    result = production.qemu_identity(source, binary)
+    require(result.get("upstream") == production.QEMU_COMMIT
+            and result.get("patches") == production.QEMU_PATCHES,
+            "normal production QEMU source qualification differs")
+    version = subprocess.check_output([str(binary), "--version"], text=True, timeout=10)
+    require(version.splitlines()[:1] == ["QEMU emulator version 10.2.2 (v10.2.2-dirty)"],
+            "normal production QEMU version differs")
+    return {**result, "qemu_version": version, "tool_profile": "PRODUCTION_PMU_CNTPCT",
+            "qemu_pmu_patch_attested": True, "qemu_cntpct_patch_attested": True}
+
+
+def run(args):
+    output = args.output.absolute()
+    require(not output.is_relative_to(ROOT), "evidence must be outside the source checkout")
+    output.mkdir()
+    qemu, source = args.qemu.absolute(), args.qemu_source.absolute()
+    cargo, rustc = args.cargo.absolute(), args.rustc.absolute()
+    cases = tuple(RUN_CASES) if args.case == "all" else (args.case,)
+    inputs = source_inputs()
+    identity = {"head": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+                "status": subprocess.check_output(["git", "status", "--porcelain=v1"], cwd=ROOT, text=True),
+                "source_sha256": inputs}
+    # Written before preparing, building, or starting any guest. There is
+    # exactly one boot per registered case, no retry or threshold option.
+    plan = {"kind": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION", "cases": list(cases), "runs_per_case": 1,
+            "qemu_profile": "PRODUCTION_PMU_CNTPCT",
+            "profiles": {label: {"workload": RUN_CASES[label][0], "control_plane": RUN_CASES[label][1]}
+                         for label in cases},
+            "timeout_seconds": TIMEOUT_SECONDS, "period_ns": PERIOD_NS,
+            "deadline_ns": DEADLINE_NS, "budget_ns": BUDGET_NS, "exit_margin_ns": EXIT_MARGIN_NS,
+            "native_turn_ns": NATIVE_TURN_NS,
+            "minimum_periodic_progress_samples": PERIODIC_PROGRESS_SAMPLES,
+            "minimum_completed_jobs": MINIMUM_JOBS, "phase_ns": 0, "priority": ANCHOR_PRIORITY,
+            "selector": 2, "terms": TERMS, "hardware_qualification": False, "formal_verdict": False}
+    write_json(output / "plan.json", plan)
+    write_json(output / "source.json", identity)
+    result = {"status": "FAIL", "plan": plan, "cases": {}, "guest_execution": False,
+              "judge_sha256": digest(Path(__file__)), "source": identity}
+    try:
+        attestation = attest_production_qemu(qemu, source)
+        require(attestation.get("qemu_pmu_patch_attested") is True, "per-vCPU actual CPU source is not attested")
+        result["qemu"] = attestation
+        for label in cases:
+            case, control_plane = RUN_CASES[label]
+            work = output / label
+            work.mkdir()
+            fixture = work / "fixture"
+            prepared = prepare(fixture, rustc, case, control_plane)
+            kernel, built = build(work, fixture, cargo, rustc, control_plane)
+            require(all(digest(fixture / "catalog" / name) == value
+                        for name, value in prepared["catalog_sha256"].items()),
+                    "prepared signed catalog changed during the build")
+            if prepared["control_roles"] is not None:
+                require(all(digest(fixture / "control-roles" / name) == value
+                            for name, value in prepared["control_roles"]["packages"].items()),
+                        "prepared signed control packages changed during the build")
+            require(source_inputs() == inputs, "source changed during the fixed run; no guest was started")
+            captured = capture(qemu, source, kernel, fixture, work / "capture", case, control_plane)
+            result["guest_execution"] |= captured["guest_execution"]
+            result["cases"][label] = {"prepared": prepared, "build": built, "run": captured}
+            if captured["status"] == "PASS":
+                independently = replay(work / "capture", case, control_plane)
+                require(independently["verdict"] == captured["verdict"]
+                        and independently["probes"] == captured["probes"], "raw replay differs from capture")
+            write_json(output / "result.json", result)
+        require(source_inputs() == inputs, "source changed before validation ended")
+        require(all(value["run"]["status"] == "PASS" for value in result["cases"].values()),
+                "a preregistered native case failed")
+        result["status"] = "PASS"
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        result["error"] = str(error)
+    write_json(output / "result.json", result)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    native = commands.add_parser("run")
+    for name in ("qemu", "qemu-source", "output"):
+        native.add_argument("--" + name, type=Path, required=True)
+    for name in ("cargo", "rustc"):
+        native.add_argument("--" + name, type=Path, default=Path(shutil.which(name) or name))
+    native.add_argument("--case", choices=("all", *RUN_CASES), default="all")
+    verify = commands.add_parser("replay")
+    verify.add_argument("--input", type=Path, required=True)
+    verify.add_argument("--case", choices=CASES, required=True)
+    verify.add_argument("--control-plane", choices=("on", "off"), required=True)
+    args = parser.parse_args()
+    try:
+        result = run(args) if args.command == "run" else replay(args.input, args.case, args.control_plane)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        parser.exit(1, str(error) + "\n")
+    print(json.dumps(result, indent=2))
+    if result.get("status") == "FAIL":
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

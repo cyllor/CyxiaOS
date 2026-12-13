@@ -24,6 +24,9 @@ def source(historical=False):
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     types = (ROOT / "crates/prototype/src/domains/types.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    scheduler = scheduler.replace("mod realtime;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
+        + '"] mod realtime;', 1)
     window = declaration((ROOT / "crates/contracts/src/resource.rs").read_text(),
                          "CPU_ACCOUNTING_WINDOW_NS")
     support = "\n".join(declaration(tasks, name) for name in
@@ -35,9 +38,12 @@ def source(historical=False):
                               "Some(Err(_))")
     code = ("#![allow(dead_code,unreachable_code,unused_imports)]\n"
             "extern crate self as cyxia_contracts;extern crate self as cyxia_prototype;\n" + window
+            + '\n#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;\n'
             + "\nmod domains {\n" + types
             + "\npub mod tasks {use super::{Error,ObjectKey,PolicyStamp};\n" + support
             + "\nmod scheduler {\n" + scheduler + "\n}\npub use scheduler::*;\n}\n}\n")
+    code += ('#[cfg(feature="v0303-realtime")]\n#[path = "'
+             + str(BUSINESS.with_suffix("") / "native_turn.rs") + '"] mod native_turn;\n')
     observer = OBSERVER.read_text()
     dispatch = block(business[business.index("let dispatched = try_scheduler"):], "|scheduler| {")
     settlement = block(business[business.index("let (settled, _cost, _finished_ns) = settle_scheduler"):],
@@ -50,12 +56,13 @@ def source(historical=False):
     return code
 
 
-def execute(historical=False, selected=()):
+def execute(historical=False, selected=(), *, default_realtime=False):
     with tempfile.TemporaryDirectory(prefix="cyx-worker-dispatch-") as temporary:
         directory = Path(temporary)
         code, binary = directory / "worker.rs", directory / "worker"
         code.write_text(source(historical))
-        built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+        features = ["--cfg", 'feature="v0303-realtime"'] if default_realtime else []
+        built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test", *features,
                                 "--cfg", 'feature="v0303-dynamic-runtime-trial"',
                                 str(code), "-o", str(binary)], text=True, capture_output=True, timeout=60)
         if built.returncode:
@@ -65,6 +72,11 @@ def execute(historical=False, selected=()):
 
 
 class SignedWorkerDispatchTests(unittest.TestCase):
+    def test_default_native_root_without_manifest_reserves_stop_and_stays_general(self):
+        result = execute(selected=("default_native_root_without_manifest",), default_realtime=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed", result.stdout)
+
     def test_actual_refusal_custody_and_first_observation(self):
         result = execute()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -114,6 +126,28 @@ fn native_settle(scheduler:&mut Scheduler,dispatch:Dispatch,cost:u64,finished:u6
  CPU_NS.store(cost,Ordering::Release);WALL_NS.store(finished,Ordering::Release);NEXT_WALL_NS.store(finished,Ordering::Release);
  let operation=// ACTUAL_SETTLEMENT
  ;operation(scheduler)
+}
+#[cfg(feature="v0303-realtime")]
+#[test]
+fn default_native_root_without_manifest() {
+ let mut s=Scheduler::new();
+ let group=key(0x2000);
+ let root=key(258);
+ s.register_group(group).unwrap();
+ s.admit(ThreadSpec{key:root,group,cpu:2,allowed_mask:4,minimum_ns:0,budget_ns:6_000_000},placement(),1).unwrap();
+ let grant=native_dispatch(&mut s,1,1,100_000).unwrap().unwrap();
+ assert_eq!(grant.reserved_ns,4_000_000);
+ assert_eq!(s.realtime_status(root),Ok(None));
+ assert_eq!(native_settle(&mut s,grant,3_000_000,3_000_001).0,Ok(()));
+ assert_eq!(s.quarantine_mask(),0);
+ assert_eq!(s.cpu_spent_ns(2),Ok(3_000_000));
+ // A short remaining window cannot fund another entry. It is returned
+ // unspent, the thread stays GENERAL and runs again on replenishment.
+ assert_eq!(native_dispatch(&mut s,3_000_002,3_000_002,100_000),Ok(None));
+ assert_eq!(s.cpu_spent_ns(2),Ok(3_000_000));
+ let next=CPU_ACCOUNTING_WINDOW_NS+1;
+ assert_eq!(native_dispatch(&mut s,next,next,100_000).unwrap().unwrap().reserved_ns,4_000_000);
+ assert_eq!(s.realtime_status(root),Ok(None));
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]enum Route{Retry,Retire,Granted(Dispatch)}
 static DROPPED:AtomicU64=AtomicU64::new(0);

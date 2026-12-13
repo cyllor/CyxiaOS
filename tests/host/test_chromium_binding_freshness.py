@@ -47,7 +47,16 @@ PAGED_STARTUP_SOURCES = (
     "crates/posix/src/auxv.rs",
 )
 DYNAMIC_STARTUP_SOURCES = (
+    "crates/contracts/src/lib.rs",
+    "crates/contracts/src/realtime.rs",
     "crates/prototype/src/domains/tasks/scheduler.rs",
+    "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
+    "crates/kernel-core/src/security/realtime.rs",
+    "kernel/build/business_realtime.rs",
+    "kernel/src/arch/aarch64/production/signed_business/native_turn.rs",
+    "kernel/src/arch/aarch64/production/signed_business/realtime.rs",
+    "kernel/src/arch/aarch64/production/startup_catalog.rs",
+    "kernel/src/arch/aarch64/production/network_worker.rs",
     "kernel/src/arch/aarch64/production/signed_business/worker_observation.rs",
     "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs",
     "kernel/src/arch/aarch64/production/signed_resident.rs",

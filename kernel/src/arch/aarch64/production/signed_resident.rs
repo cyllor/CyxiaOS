@@ -83,6 +83,10 @@ mod fence_observation;
 
 const fn kernel_metadata_charge() -> usize {
     let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
+    #[cfg(cyxia_business_package)]
+    let bytes = bytes + core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>();
+    #[cfg(cyxia_business_realtime)]
+    let bytes = bytes + signed_business::REALTIME_TRACE_BYTES;
     #[cfg(cyxia_startup_catalog)]
     let bytes = bytes + budget_trace::WAIT_TRACE_BYTES;
     #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
@@ -877,7 +881,11 @@ pub(super) fn report_recovery(label: &'static str, a: u64, b: u64, c: u64) {
     });
 }
 
-fn recovery_reports_pending() -> bool {
+fn console_reports_pending() -> bool {
+    #[cfg(cyxia_business_realtime)]
+    if signed_business::realtime_trace_pending() {
+        return true;
+    }
     #[cfg(cyxia_startup_catalog)]
     return with_recovery_reports(|reports| reports.len != 0 || reports.dropped != 0);
     #[cfg(not(cyxia_startup_catalog))]
@@ -1569,9 +1577,13 @@ fn reservation(role: Role, round: u16) -> (Class, u16, u64) {
 }
 
 #[cfg(cyxia_business_package)]
-fn minimum_decision_grant(boot_epoch: u64, task: &Task) -> u64 {
+fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
     let staged = signed_business::is_staged_epoch(boot_epoch);
     match task.decision_svc {
+        // The cold Publisher handshake copies a request after its entry
+        // trap. A partial window can be too short for that indivisible
+        // phase. Wait for a fresh grant within the same Decision quota.
+        Some(_) if staged && role == Role::Publisher => DECISION_DOMAIN_LIMIT_NS,
         // Use the first window's remaining credit for the bounded input
         // copy. Its resolve can then use a fresh domain window while the
         // same snapshot is still live.
@@ -1886,7 +1898,7 @@ fn turn(
     #[cfg(cyxia_business_package)]
     let quota = if class == Class::Decision && signed_control::native_active() {
         let credit = budget.ledger.decision_credit(domain, start.wall)?;
-        if credit < minimum_decision_grant(policy.boot_epoch(), task) {
+        if credit < minimum_decision_grant(policy.boot_epoch(), member.role, task) {
             return Ok(false);
         }
         if signed_business::is_staged_epoch(policy.boot_epoch()) {
@@ -2646,7 +2658,7 @@ fn await_deterministic_control(
                 break;
             }
             let credit = budget.ledger.decision_credit(1, now)?;
-            if credit < minimum_decision_grant(policy.boot_epoch(), &tasks[index])
+            if credit < minimum_decision_grant(policy.boot_epoch(), role, &tasks[index])
                 || now < tasks[index].wake_ns
             {
                 break;
@@ -3007,7 +3019,7 @@ fn run_tasks(
         if window >= console_window
             || ready_record.is_some()
             || pending.pending() != 0
-            || recovery_reports_pending()
+            || console_reports_pending()
             || !matches!(next_evidence, EvidenceFrame::Roles)
         {
             let start = budget.sample_gap()?;
@@ -3053,7 +3065,7 @@ fn run_tasks(
                     }
                     if ready_record.is_some()
                         || pending.pending() != 0
-                        || recovery_reports_pending()
+                        || console_reports_pending()
                         || !matches!(next_evidence, EvidenceFrame::Roles)
                     {
                         wake =
@@ -3205,6 +3217,12 @@ fn queue_activity(
             // while a recovery transaction emits an event every window.
             #[cfg(cyxia_startup_catalog)]
             queue_recovery_report(pending)?;
+            // Trace output shares the existing bounded, CPU-accounted
+            // console path. Task CPUs never write the framed UART directly.
+            #[cfg(cyxia_business_realtime)]
+            if pending.pending() == 0 {
+                signed_business::queue_realtime_trace(pending)?;
+            }
         }
     }
     Ok(())

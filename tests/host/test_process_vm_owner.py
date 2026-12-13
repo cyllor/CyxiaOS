@@ -237,7 +237,8 @@ def native_startup_charge_check():
                                (Row::KernelMetadata, actual_metadata)])
             };
             assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES, 3494);
-            assert_eq!(metadata_bytes - vm::METADATA_BYTES, 13_862);
+            assert_eq!(metadata_bytes - vm::METADATA_BYTES
+                - core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>(), 13_862);
             assert!(vm::METADATA_BYTES > 0, "actual preallocated VM storage is always charged");
             println!("actual Vm bytes={} owner bytes={} kernel metadata bytes={}",
                      vm::METADATA_BYTES, OWNER_CONTEXT_METADATA_BYTES, metadata_bytes);
@@ -270,6 +271,7 @@ pub(in super::super) fn host_lane(asid: u16, cpu: usize) -> (u64, u64) {
 
 class ProcessVmOwnerTests(unittest.TestCase):
     def test_actual_frozen_startup_storage_contracts(self):
+        from tests.host.test_native_arena_recovery import scheduler_source
         owner = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs"
         transport = owner.with_name("tlb_requests.rs")
         driver = (ROOT / "crates/driver-gicv2/src/lib.rs").read_text()
@@ -278,7 +280,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
             item(driver, "impl Default for CpuTargets {"), item(driver, "impl CpuTargets {"),
         ))
         template = Path(__file__).with_name("process_vm_tlb_requests_harness.rs.in").read_text()
-        source = template.replace("// ACTUAL_TYPES", native_types(include_vm_layout=True)).replace(
+        source = template.replace("// ACTUAL_TYPES", scheduler_source() + "\n" + native_types(include_vm_layout=True)).replace(
             "// ACTUAL_CPU_TARGETS", targets).replace(
             "// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;\n' + native_startup_charge_check())
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))

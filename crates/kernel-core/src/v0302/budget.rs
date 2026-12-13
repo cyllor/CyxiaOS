@@ -13,7 +13,7 @@ use crate::control_plane::{Identity, role_budget_v0199::MeasuredSegment};
 use core::num::NonZeroU64;
 use cyxia_contracts::TimeNs;
 
-#[cfg(feature = "v0303-realtime-trial")]
+#[cfg(feature = "v0303-realtime")]
 pub(super) mod realtime;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
