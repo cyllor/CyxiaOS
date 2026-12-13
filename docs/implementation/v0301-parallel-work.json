@@ -7480,5 +7480,175 @@
       }
     ],
     "unchanged": "all existing package entries, DAG, activation conditions, prior checkpoints, original failures and other unfinished requests remain intact; do not infer schema approval, new feature enablement or G0/G1 change"
+  },
+  "r345_validation_execution_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED_AND_POST_MERGE_CI",
+    "record_kind": "append-only main validation execution and dependency record; no package activation, new grant, production acceptance or formal verdict",
+    "date": "2026-12-13",
+    "main_task": "6b0b307e819c8191af851dec7a234717",
+    "automation_run": "eee24c02-1bfc-8327-ac2f-3ce997dfed79",
+    "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+    "design_manifest_sha256": "3cd24866b49fc03ef1fb58c7e29a83c5e61ee2c362c2ce53c5146933fc36e5d5",
+    "source_head": "6ce8f6a887d710a14c4d4cc026bcc4c6cdd99184",
+    "source_tree": "e307b7251191b84f992ca8fed234cd709d8c8173",
+    "previous_ledger_blob": "d988b63c6ba35e0b1ba3675a2607bedf03d10d0d",
+    "prior_intake": {
+      "pr": 345,
+      "merge_sha": "6ce8f6a887d710a14c4d4cc026bcc4c6cdd99184",
+      "post_merge_run": 49062909890,
+      "attempt": 1,
+      "conclusion": "success",
+      "scope": "validation intake only"
+    },
+    "validation_results": [
+      {
+        "request_id": "R342-IPC-RIGHTS-EOF-01",
+        "package_id": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
+        "activation": "HOLD; original R1 package writable preimages 0/2 on current source; no activation",
+        "red": {
+          "run": 49059035557,
+          "attempt": 1,
+          "exit_code": 1,
+          "failed_subcases": 16
+        },
+        "previous_fix_ci": {
+          "pr": 343,
+          "head": "f87002694422545cd0549ee4e40eebbdac6b8e88",
+          "run": 49059877866,
+          "attempt": 1,
+          "conclusion": "success",
+          "jobs": 5
+        },
+        "combined_candidate": {
+          "pr": 343,
+          "head": "b066b8e0d2c0d5e8db149b832d3034459112fd17",
+          "tree": "d1cbc1041412cfdf09655dee30b92fc319b2f4c7",
+          "run": 49063884070,
+          "attempt": 1,
+          "observed_status": "in_progress",
+          "exit_code": null
+        },
+        "next": "main and F15 review exact combined CI and independent terminal negative coverage; no new product authority"
+      },
+      {
+        "package_id": "R269-NET-V303-TCP-RETIREMENT-01",
+        "pr": 344,
+        "base_sha": "bee139cab99a07006ca96713dd381318f08fce22",
+        "base_tree": "a43039be7871db70639c54e32f04c34aa971ef9b",
+        "run": 49059950196,
+        "attempt": 1,
+        "proof_class": "HOST_SYNTHETIC",
+        "results": [
+          {
+            "request_id": "R279-NET-R269-EXACT-RED-VALIDATION-01",
+            "job": 150908913366,
+            "step": 5,
+            "exit_code": 101,
+            "passed": 1,
+            "failed": 3,
+            "artifact": 16652954349,
+            "bytes": 4833,
+            "sha256": "19a48a670de0466808cb9bd14dfe35da2c824a164bcd882aa4061408a5a5dc3a"
+          },
+          {
+            "request_id": "R289-NET-R269-RX-STAGING-PROBE-01",
+            "job": 150908913001,
+            "step": 5,
+            "exit_code": 101,
+            "passed": 2,
+            "failed": 1,
+            "artifact": 16653755215,
+            "bytes": 4785,
+            "sha256": "2dc4064fda7fb8900c8fc9f00bcd676fd6efa5273e02930ace25bb59babbaec8"
+          }
+        ],
+        "next": "main coordinate with network and F15 on retirement/old completion custody and fresh admission; no shared contract or production grant; do not rerun same diagnostic or merge PR344"
+      },
+      {
+        "request_id": "F13-R295-474E9F83-SAVED-UID-VIEW-ORDER-HOST-01",
+        "task_id": "Automation_18d70ddff7e0819185d1f55b7485c3ba",
+        "related_package": null,
+        "source_checkout": "474e9f83568b3282eb35ba51d0e1ec1b75082cdc",
+        "source_tree": "804d2ad261df5c28298a49b54888c6a564f48ce2",
+        "public_input_commit": "49b99b22cd8aff84cdf26fba5e064e33301db60d",
+        "request_bytes": 2758,
+        "request_sha256": "058142cc92b31fbcbe54661848f277f2ae94565ea48ea1ac22fa7c73ee8b719d",
+        "fixture_bytes": 3903,
+        "fixture_sha256": "b9b27b5f9fc16acab871a8d3726fb3f4ae69921500490850ccf956c7b4e574ea",
+        "pr": 346,
+        "argv": [
+          "python3",
+          "-I",
+          "-B",
+          "inputs/probe.py",
+          "source"
+        ],
+        "target": "x86_64-unknown-linux-gnu",
+        "features": [
+          "linux-elf",
+          "futex-candidate",
+          "fd-ofd-candidate",
+          "lac-gap3-candidate"
+        ],
+        "proof_class": "HOST_TEST",
+        "runs": [
+          {
+            "head": "e168c1791695abffc72b986f70eff72e96d57593",
+            "run": 49064049917,
+            "attempt": 1,
+            "job": 150922097848,
+            "step": 6,
+            "exit_code": 1,
+            "assertions": "NOT_RUN; library build succeeded; rustc harness linkage abort vs unwind",
+            "artifact": 16655311962,
+            "bytes": 5522,
+            "sha256": "e2ba51861f3d73e0675436870f044774cf2f2c543c6d73b527d5179a1df87e11"
+          },
+          {
+            "head": "1401079f4a931b1d54e441d59a9b80dc26cfbdd1",
+            "run": 49064131388,
+            "attempt": 1,
+            "job": 150922366375,
+            "step": 6,
+            "exit_code": 0,
+            "environment": "CARGO_PROFILE_DEV_PANIC=unwind; diagnostic only; unchanged source, fixture, target, features and argv",
+            "passed": 3,
+            "failed": 0,
+            "ignored": 0,
+            "artifact": 16655111680,
+            "bytes": 5653,
+            "sha256": "4b737c074b177007cd61edad7b124742985f7fb632eb2e1cdd0edfd1564ba70a"
+          }
+        ],
+        "next": "F13 and F15 independently review local Linux capability projection; actual caller refresh wiring, current native grant intersection and formal LA-T10 remain unproved; R260 not closed; do not merge diagnostic workflow"
+      }
+    ],
+    "new_mainline_failures": [
+      {
+        "source": "7054ac489c9c7aa98d135912f1303e4615cbaf3c",
+        "tree": "f461a58a9dfcb81d25d57009bd6adacd68067f69",
+        "pr": 342,
+        "run": 49061304441,
+        "attempt": 1,
+        "job": 150914689491,
+        "step": 11,
+        "status": "FAIL runtime-parallel"
+      },
+      {
+        "source": "76e02d75940bc39ca5b56024e60a49175ac0d088",
+        "tree": "796b5663f15884484e3c5646cc22120b2cdce31b",
+        "pr": 340,
+        "run": 49062202435,
+        "attempt": 1,
+        "failed_jobs": [
+          150916268378,
+          150916268391,
+          150916268447
+        ],
+        "step": 11,
+        "status": "FAIL runtime-fork, runtime-arena, runtime-parallel; all retain original receipts"
+      }
+    ],
+    "unchanged": "all 102 package entries, DAG, activation and formal gates unchanged; no new production grant; previous checkpoints and original result identities preserved"
   }
 }
