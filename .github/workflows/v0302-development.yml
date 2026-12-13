@@ -62,6 +62,33 @@ jobs:
             2>&1 | tee artifacts/v0302-host/python.log
           python3 -B -m tools.verify_v0302_test_registry_candidate --check \
             2>&1 | tee artifacts/v0302-host/registry-review.log
+      - name: Execute opt-in native IPC and segmented FILE host contracts
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v0302-host
+          rustc -vV
+          cargo -V
+          sha256sum "$(rustup which rustc)" "$(rustup which cargo)"
+          git rev-parse HEAD HEAD^{tree}
+          # The ordinary workspace features do not select native-ipc-trial.
+          # Preserve both independent results even if either command fails.
+          ipc_status=0
+          cargo test --locked --offline -p cyxia-posix --target x86_64-unknown-linux-gnu \
+            --features native-ipc-trial --test native_ipc_abi --test native_stream \
+            -- --nocapture --test-threads=1 \
+            2>&1 | tee artifacts/v0302-host/native-ipc-optin.log || ipc_status=$?
+          file_status=0
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_file_execution_lease tests.host.test_segmented_file_inputs \
+            2>&1 | tee artifacts/v0302-host/segmented-file-host.log || file_status=$?
+          printf 'native_ipc_exit=%s segmented_file_exit=%s\n' "$ipc_status" "$file_status" \
+            | tee artifacts/v0302-host/optin-host-status.txt
+          test "$ipc_status" = 0
+          test "$file_status" = 0
+          # Fail closed on accidental zero-test selection; counts bind this slice.
+          test "$(grep -c '^test result: ok\. 7 passed; 0 failed; 0 ignored;' artifacts/v0302-host/native-ipc-optin.log)" = 2
+          grep -Eq '^Ran 15 tests in ' artifacts/v0302-host/segmented-file-host.log
       - name: Verify versioned full-os RAMFS snapshot bounds (host evidence only)
         timeout-minutes: 10
         env:
