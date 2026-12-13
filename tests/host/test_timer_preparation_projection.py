@@ -66,9 +66,13 @@ class TimerPreparationProjection(unittest.TestCase):
         ]
         # Both validations must reach the live callback, with a fresh clock
         # sample after preparation. PlanView is already borrowed by the caller.
-        validate = policy[policy.index("    fn validate<P: PlanView"):policy.index("    pub fn submit<")]
+        def method(signature):
+            start = policy.index("    fn " + signature)
+            return policy[start:policy.index("\n    }\n", start)]
+
+        validate = method("validate<P: PlanView")
         self.assertIn("executor.check(d, set, now)?;", validate)
-        submit = policy[policy.index("    fn submit_decoded_job_debited<"):]
+        submit = method("submit_decoded_job_debited<")
         self.assertEqual(submit.count("self.validate(plan,"), 2)
         for step in (
             "self.validate(plan, first.wall_ns, &mut registered, executor)?;",

@@ -586,38 +586,36 @@ fn notifications_follow_the_live_description_across_alias_close_and_slot_reuse()
     watch(&mut p, old, 1);
     watch(&mut p, other, 2);
     p.close(&mut fs, old).unwrap();
+    let identity = p.epoll_identity(ep).unwrap();
+    let publish = |p: &mut Process, fs: &FileSystem, data| {
+        // A full sample can discover queued events even if publication was
+        // missed. Check the parked waiter's state before sampling again.
+        let epoch = p.epoll_invalidation_epoch();
+        assert_eq!(p.epoll_wait_needs_sample(ep, identity, epoch), Ok(false));
+        objects.observe_filesystem(fs);
+        assert_eq!(p.epoll_wait_needs_sample(ep, identity, epoch), Ok(true));
+        assert_eq!(
+            ready(p, ep),
+            std::vec![epoll::Event {
+                events: epoll::IN,
+                data
+            }]
+        );
+    };
+    assert!(ready(&mut p, ep).is_empty());
     fs.write(path("/file"), b"x", false).unwrap();
-    objects.observe_filesystem(&fs);
-    assert_eq!(
-        ready(&mut p, ep),
-        std::vec![epoll::Event {
-            events: epoll::IN,
-            data: 1
-        }]
-    );
+    publish(&mut p, &fs, 1);
     p.close(&mut fs, alias).unwrap();
 
     let replacement = p.inotify_init(&fs, O_NONBLOCK).unwrap();
     p.inotify_add_watch(&fs, replacement, "/", CREATE).unwrap();
     watch(&mut p, replacement, 3);
+    assert!(ready(&mut p, ep).is_empty());
     fs.remove(path("/file"), false).unwrap();
-    objects.observe_filesystem(&fs);
-    assert_eq!(
-        ready(&mut p, ep),
-        std::vec![epoll::Event {
-            events: epoll::IN,
-            data: 2
-        }]
-    );
+    publish(&mut p, &fs, 2);
+    assert!(ready(&mut p, ep).is_empty());
     fs.write(path("/file"), b"y", false).unwrap();
-    objects.observe_filesystem(&fs);
-    assert_eq!(
-        ready(&mut p, ep),
-        std::vec![epoll::Event {
-            events: epoll::IN,
-            data: 3
-        }]
-    );
+    publish(&mut p, &fs, 3);
     p.close_all(&mut fs).unwrap();
 }
 
