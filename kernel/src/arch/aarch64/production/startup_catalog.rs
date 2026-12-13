@@ -370,6 +370,15 @@ pub(super) fn qualify_business_package(
     CATALOG.qualify_business_package(config, package_digest, signature)
 }
 
+#[cfg(cyxia_business_realtime)]
+pub(super) fn qualify_realtime(
+    config: &VerifiedOfflineConfig<'_>,
+    manifest: &[u8],
+    signature: &[u8; 64],
+) -> Result<cyxia_kernel_core::security::realtime::VerifiedRealtime, Error> {
+    CATALOG.qualify_realtime(config, manifest, signature)
+}
+
 #[cfg(all(cyxia_business_package, feature = "v0303-linux-process-trial"))]
 pub(super) fn qualify_linux_package(
     config: &VerifiedOfflineConfig<'_>,

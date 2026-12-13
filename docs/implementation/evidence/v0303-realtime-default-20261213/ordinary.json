@@ -1,0 +1,162 @@
+{
+  "kind": "ADDITIONAL_ORDINARY_CATALOG_CHECKS",
+  "archive_sha256": "8c03feda0695048646df36fc0b46c2f9aa391b18cd3e658247c18e84b4251f8f",
+  "source_head": "8c79a07a470e3bb6f1e574d6421ac54e10b402a4",
+  "uncommitted_workspace": true,
+  "formal_verdict": false,
+  "hardware_qualification": false,
+  "captures": [
+    {
+      "id": "general",
+      "category": "BEFORE_GENERAL_FIX",
+      "status": "FAIL",
+      "serial_sha256": "6745032e247f0a61c58d63b5aacd1cbb147a0b565913183918c2e21d0d99a573",
+      "kernel_sha256": "5f119fdcf8ac511d4fd8da521d36b9afc5569d5ca0a385ea19e62438e92d7d2d",
+      "progress": [
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "rt_events": 0,
+      "error": "Ordinary progress did not advance across three samples"
+    },
+    {
+      "id": "general-measured",
+      "category": "BEFORE_GENERAL_FIX",
+      "status": "FAIL",
+      "serial_sha256": "4889c0ec375662413a6090b30db5137931ef325429fb41d41dca4cec3ea8cf32",
+      "kernel_sha256": "5f119fdcf8ac511d4fd8da521d36b9afc5569d5ca0a385ea19e62438e92d7d2d",
+      "scheduler_bytes": 52432,
+      "dispatches": 37,
+      "overruns": 3,
+      "quarantine_mask": 14,
+      "progress": [
+        [
+          0,
+          3,
+          0
+        ],
+        [
+          0,
+          3,
+          0
+        ],
+        [
+          0,
+          3,
+          0
+        ]
+      ],
+      "rt_events": 0,
+      "error": "Ordinary progress did not advance across three samples"
+    },
+    {
+      "id": "prior-general",
+      "category": "BASELINE",
+      "status": "FAIL",
+      "serial_sha256": "23b5963983005d9120cf6615d38e53c29c9e541cb1c619b8336c817fe3a810f5",
+      "kernel_sha256": "cbebd2cb15c3f3d73b29412619a579ea5f221f047727e5fb27b4209ecf6f8584",
+      "error": "Baseline rejected a lifecycle signature from the current kernel. Baseline re-signed with its own roster in prior-signed."
+    },
+    {
+      "id": "prior-signed",
+      "category": "BASELINE",
+      "status": "FAIL",
+      "serial_sha256": "48781aafcb68cc34c8e61940a22984716ffbf637df9d8b45bb63151b23384218",
+      "kernel_sha256": "922487ee47a329f29f50d92ffe6e3b1c53202dc033613dd903f4650ded15a3ae",
+      "scheduler_bytes": 41680,
+      "dispatches": 4,
+      "overruns": 3,
+      "quarantine_mask": 14,
+      "progress": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ]
+      ],
+      "rt_events": 0,
+      "error": "Ordinary progress did not advance across three samples"
+    },
+    {
+      "id": "general-fixed",
+      "category": "CURRENT",
+      "status": "PASS",
+      "serial_sha256": "d273350e46f20b0beaaa857254cdc19308685186970287449794f44c7829dd5e",
+      "kernel_sha256": "c2fe51d5d60dd26660675df890a91f093282226d63f12fbcd30d3650d84a91f3",
+      "scheduler_bytes": 52432,
+      "dispatches": 26,
+      "overruns": 0,
+      "quarantine_mask": 0,
+      "progress": [
+        [
+          3,
+          2,
+          3
+        ],
+        [
+          6,
+          5,
+          6
+        ],
+        [
+          9,
+          8,
+          9
+        ]
+      ],
+      "rt_events": 0
+    },
+    {
+      "id": "general-standalone",
+      "category": "CURRENT",
+      "status": "PASS",
+      "serial_sha256": "8534f49929a44dcd5348ff8c01abd345667fb8884f7fd1bd76a03d2662e1001c",
+      "kernel_sha256": "c2fe51d5d60dd26660675df890a91f093282226d63f12fbcd30d3650d84a91f3",
+      "scheduler_bytes": 52432,
+      "dispatches": 36,
+      "overruns": 0,
+      "quarantine_mask": 0,
+      "progress": [
+        [
+          7,
+          8,
+          8
+        ],
+        [
+          7,
+          8,
+          8
+        ],
+        [
+          11,
+          12,
+          12
+        ]
+      ],
+      "rt_events": 0
+    }
+  ]
+}

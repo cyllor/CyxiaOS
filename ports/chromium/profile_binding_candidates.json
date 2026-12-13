@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
+          "sha256": "4f296eef97e3fe461ba5212997ae33d18d5f92f825eb232862712982cfe57ec8",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
+          "sha256": "4f296eef97e3fe461ba5212997ae33d18d5f92f825eb232862712982cfe57ec8",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
+          "sha256": "4f296eef97e3fe461ba5212997ae33d18d5f92f825eb232862712982cfe57ec8",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
+          "sha256": "9fde9e4048be7076ed62a66afa559ad2d14e77831ee968f867a5ba0fffaf9feb",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
+          "sha256": "9fde9e4048be7076ed62a66afa559ad2d14e77831ee968f867a5ba0fffaf9feb",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
+          "sha256": "9fde9e4048be7076ed62a66afa559ad2d14e77831ee968f867a5ba0fffaf9feb",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
+          "sha256": "4f296eef97e3fe461ba5212997ae33d18d5f92f825eb232862712982cfe57ec8",
           "locator": "v8.small_va"
         },
         {
@@ -399,7 +399,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
+          "sha256": "9fde9e4048be7076ed62a66afa559ad2d14e77831ee968f867a5ba0fffaf9feb",
           "locator": "current_backend"
         },
         {
@@ -467,7 +467,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
+          "sha256": "9fde9e4048be7076ed62a66afa559ad2d14e77831ee968f867a5ba0fffaf9feb",
           "locator": "current_backend"
         },
         {
@@ -598,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
+          "sha256": "4f296eef97e3fe461ba5212997ae33d18d5f92f825eb232862712982cfe57ec8",
           "locator": "dependencies"
         },
         {
@@ -625,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
+          "sha256": "9fde9e4048be7076ed62a66afa559ad2d14e77831ee968f867a5ba0fffaf9feb",
           "locator": "reference_backend"
         },
         {
@@ -657,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
+          "sha256": "9fde9e4048be7076ed62a66afa559ad2d14e77831ee968f867a5ba0fffaf9feb",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
+          "sha256": "4f296eef97e3fe461ba5212997ae33d18d5f92f825eb232862712982cfe57ec8",
           "locator": "v8.small_va"
         }
       ]
@@ -740,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
+          "sha256": "4f296eef97e3fe461ba5212997ae33d18d5f92f825eb232862712982cfe57ec8",
           "locator": "v8"
         },
         {
@@ -890,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
+          "sha256": "4f296eef97e3fe461ba5212997ae33d18d5f92f825eb232862712982cfe57ec8",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
+          "sha256": "9fde9e4048be7076ed62a66afa559ad2d14e77831ee968f867a5ba0fffaf9feb",
           "locator": "reference_backend.notes"
         },
         {
@@ -3285,6 +3285,138 @@
         }
       },
       "added_source_paths": []
+    },
+    {
+      "date": "2026-12-13",
+      "worktree_base_commit": "8c79a07a470e3bb6f1e574d6421ac54e10b402a4",
+      "reason": "Bind default RT_SOFT catalog qualification, shared scheduler and signed native worker sources. Preserve all Chromium profile values and validation gates.",
+      "changed_sources": {
+        "crates/kernel-core/Cargo.toml": {
+          "previous_sha256": "596377f34c2da59498f7f7988fe6517c5e2bd9f56d00f0fb9cc02e48f5455ebb",
+          "sha256": "c6ad7096c1839fff000206ec414b3fa388076e146e66eb6fda32fdecada186ea"
+        },
+        "crates/kernel-core/src/security/startup_catalog_v0199.rs": {
+          "previous_sha256": "3aa3a5e8e73ab016f781af44f338af2b9d650518b50debd034968ac6d0701800",
+          "sha256": "6b604019d732bfe402cbae3cc81527533d3cf22adb43da916bd3d8eeb8bc8abc"
+        },
+        "crates/prototype/src/domains/tasks/scheduler.rs": {
+          "previous_sha256": "388f227e600f8b8bf8b0e8127f926da5b0f9de8542e5f33f46c60642c77a4d2a",
+          "sha256": "ce4936aede31ee9f7914d5776d263c9b8290ec7476451924ddcd531c249f80db"
+        },
+        "kernel/Cargo.toml": {
+          "previous_sha256": "ecebcc2a38867ce122dd987c0faea5b0c66181a8c27e8d5525f0a0b6ecfc1268",
+          "sha256": "bdeb86a3f58f893e8fb5a025e90e816337d5ccd2e3b1f82032d32517d69355ca"
+        },
+        "kernel/build/business_package.rs": {
+          "previous_sha256": "18b89a05e5394d4a8a3cd84373c014b343b649ae2115c8d0364d5f7cb58c13f4",
+          "sha256": "cb77fa53bdc61f1c656a2df1c4a071b34ec39cf6609c4af2b41f006ff79afb3b"
+        },
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "919138158aa0214515cc2159c4ca0b2df31c1b69ad1c2aa715b255bb37ab40a6",
+          "sha256": "e05f6b52eb42cdf9a0241fc08d0c24083328aadea47c0dc958365b0e312c5d7d"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs": {
+          "previous_sha256": "4b296655ebab647cbc236b3ba3b90cd28918bd8e4aa1656673203f52f75c9909",
+          "sha256": "706cd69e4f5460ba7c442221e8cd2120f6ade7980cbadc7ec4fd75d72c608819"
+        },
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "b79618a99623f1d592181824047c96e602bc63ce0cfce19a31f99beb3764386b",
+          "sha256": "8e857670e8397d1e86f0e91a1a3367e21a277d3b7bee82de1ec830cfca551dc5"
+        },
+        "kernel/src/arch/aarch64/window_path.rs": {
+          "previous_sha256": "0989555ce6c8e6274757ac24be63cb1cfc851b08333354d58b33613519200759",
+          "sha256": "ca270755296e0f08c89feec6ffc4babbe96a15734c21210d4792398d9dcf60ab"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "9fe132b7125678163ae3812504a637e5cf7e2d713ad0a18dabe5ae2cd04cacd6",
+          "sha256": "7bbf717d8fc227ebfdc57502293b112469d7a2c266a9d1099cf10a3e4773441d"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "518a8a74b8cc28db24803308281d50aa2699022c6247cfdfd735d084366050c1",
+          "sha256": "25dbfd07dac8ee689ad66c7b0a79d509667d4e8a7094a7a3ece324aac8dba492"
+        }
+      },
+      "added_source_paths": [
+        "crates/contracts/src/lib.rs",
+        "crates/contracts/src/realtime.rs",
+        "crates/kernel-core/src/security/realtime.rs",
+        "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
+        "kernel/build/business_realtime.rs",
+        "kernel/src/arch/aarch64/production/network_worker.rs",
+        "kernel/src/arch/aarch64/production/signed_business/native_turn.rs",
+        "kernel/src/arch/aarch64/production/signed_business/realtime.rs",
+        "kernel/src/arch/aarch64/production/startup_catalog.rs"
+      ]
+    },
+    {
+      "date": "2026-12-13",
+      "worktree_base_commit": "ac775aca722eab35364603130a7ecb6350d17c42",
+      "reason": "Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements.",
+      "changed_sources": {
+        "crates/kernel-core/Cargo.toml": {
+          "previous_sha256": "bf6470d0d342b0eed1eff2f2a1c4152dc1efc5aecf2ec9ccf05082907449cea0",
+          "sha256": "b6370ee56489ad9885901bfe44f7dc246bf2cdd880baf14c1a1a20a960689c02"
+        },
+        "crates/kernel-core/src/security/startup_catalog_v0199.rs": {
+          "previous_sha256": "3aa3a5e8e73ab016f781af44f338af2b9d650518b50debd034968ac6d0701800",
+          "sha256": "6b604019d732bfe402cbae3cc81527533d3cf22adb43da916bd3d8eeb8bc8abc"
+        },
+        "crates/prototype/src/domains/tasks/scheduler.rs": {
+          "previous_sha256": "e6c6263590583fb24925614142b3fd3612a4595fc7c3249a16c9fb9b07c27cd2",
+          "sha256": "23280ed074d70451b0c1a4d61f9a6a19de645da7612ddf1d8f8c455ff4ba918a"
+        },
+        "kernel/Cargo.toml": {
+          "previous_sha256": "b65730accf2b50e4cb1a7a8a93b2862a3cc32fd92e01987f3a2e96ae1e5db32f",
+          "sha256": "8ff569ad7b225fbdc4ef5537408f749111fc055f1adfec8c22f2ac3cb95cabf7"
+        },
+        "kernel/build/business_package.rs": {
+          "previous_sha256": "f48cae6df8c3c390f1f5712b501d57a0e906949b7cef4eb059a22611ff8c9834",
+          "sha256": "d729501da4761d5b0f02e5ff952faf1254a68a0cad8e9e8369faea8d2733c904"
+        },
+        "kernel/src/arch/aarch64/production/signed_business.rs": {
+          "previous_sha256": "a9870fe2ad809466fd147a26736a00a7ff0bd19506dcbeb2a9d60ccb73369684",
+          "sha256": "35c943b855b0104be86de05d5d4672a19e9a9576f244f1f02cd7dde3609cb730"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs": {
+          "previous_sha256": "4b296655ebab647cbc236b3ba3b90cd28918bd8e4aa1656673203f52f75c9909",
+          "sha256": "706cd69e4f5460ba7c442221e8cd2120f6ade7980cbadc7ec4fd75d72c608819"
+        },
+        "kernel/src/arch/aarch64/production/signed_resident.rs": {
+          "previous_sha256": "9c45f5a03aa37433d6f30331f4ccdd525b3ec9c9a0c4b0d75e07aa9b045cef6b",
+          "sha256": "cccf4833750a212aab581c5e1543b1b24ea6811294122fe6879f7d1f61c017d5"
+        },
+        "kernel/src/arch/aarch64/window_path.rs": {
+          "previous_sha256": "0989555ce6c8e6274757ac24be63cb1cfc851b08333354d58b33613519200759",
+          "sha256": "ca270755296e0f08c89feec6ffc4babbe96a15734c21210d4792398d9dcf60ab"
+        },
+        "crates/prototype/src/domains/tasks/scheduler/realtime.rs": {
+          "previous_sha256": "aa9e4e7aa02829385e24bfc9d7bd6eea3667ebd0e40df11abd120ce988f85997",
+          "sha256": "e961dfa5234c86a4f58655081b4e9761f3366f739dba570eb36228b6e87a7863"
+        },
+        "kernel/src/arch/aarch64/production/startup_catalog.rs": {
+          "previous_sha256": "e9907ea1bd004b53b57e8c9eabcc3140a6153233d3222bf6116d74439dfe6be5",
+          "sha256": "5431ad2d7f388451a9768d8b3772871476f7d2858ba4060a8cdeaa243f6a81ac"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "13166adafc1adb8d57ef0e14c983953ef15f685333854498c092625a268dda46",
+          "sha256": "9fde9e4048be7076ed62a66afa559ad2d14e77831ee968f867a5ba0fffaf9feb"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "a3c1d0bccd0d1ef489b2996d3203aac2cb29ae8b970fef62addc84c1f96d7db9",
+          "sha256": "4f296eef97e3fe461ba5212997ae33d18d5f92f825eb232862712982cfe57ec8"
+        }
+      },
+      "added_source_paths": [
+        "crates/contracts/src/lib.rs",
+        "crates/contracts/src/realtime.rs",
+        "crates/kernel-core/src/security/realtime.rs",
+        "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
+        "kernel/build/business_realtime.rs",
+        "kernel/src/arch/aarch64/production/network_worker.rs",
+        "kernel/src/arch/aarch64/production/signed_business/native_turn.rs",
+        "kernel/src/arch/aarch64/production/signed_business/realtime.rs",
+        "kernel/src/arch/aarch64/production/startup_catalog.rs"
+      ]
     }
   ]
 }

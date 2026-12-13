@@ -1,0 +1,320 @@
+{
+  "status": "PASS",
+  "plan": {
+    "kind": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION",
+    "cases": [
+      "periodic-on",
+      "periodic-off",
+      "budget-off"
+    ],
+    "runs_per_case": 1,
+    "qemu_profile": "PRODUCTION_PMU_CNTPCT",
+    "profiles": {
+      "periodic-on": {
+        "workload": "periodic",
+        "control_plane": "on"
+      },
+      "periodic-off": {
+        "workload": "periodic",
+        "control_plane": "off"
+      },
+      "budget-off": {
+        "workload": "budget",
+        "control_plane": "off"
+      }
+    },
+    "timeout_seconds": 90,
+    "period_ns": 500000000,
+    "deadline_ns": 400000000,
+    "budget_ns": 30000000,
+    "exit_margin_ns": 100000,
+    "native_turn_ns": 4000000,
+    "minimum_periodic_progress_samples": 3,
+    "minimum_completed_jobs": 3,
+    "phase_ns": 0,
+    "priority": 10,
+    "selector": 2,
+    "terms": {
+      "periodic": 1000000,
+      "budget": 4294967296
+    },
+    "hardware_qualification": false,
+    "formal_verdict": false
+  },
+  "guest_execution": true,
+  "judge_sha256": "ad65008dd032c6063800d6e14950186fe3cf0bb21ca78a1b6430f51a69266e94",
+  "qemu": {
+    "upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+    "patches": {
+      "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa"
+    },
+    "changed_source_sha256": {
+      "accel/tcg/cpu-exec.c": "d49ac54fba75a2ee3fe58792e8bbcd0e4ca8ada5775d5facbccdfcb9bc990b2b",
+      "cpu-common.c": "5a309695dd5c559b93ce7cf13171b3bdfc4b526092b42e49bbbcabeee22fdf13",
+      "include/hw/core/cpu.h": "4696335a01617de2504f2ab09dd10dc8c86ec854fecf244aa24e31469d60ced1",
+      "target/arm/cpregs-pmu.c": "f09a95b22f4b67e0d22bffa2523b3055cabe8d2bf943cfb313e5d4fc16364556",
+      "target/arm/cpregs.h": "a51086547c76fad3a8eb994a0c150fd5f94a9b2ac658d863961400e254bdbae8",
+      "target/arm/helper.c": "5a986c8c37aaa41eb11d66dce3f79dc2423264ac59bc58a1474fd0c6e238ffdb",
+      "target/arm/tcg/op_helper.c": "a10f03c10a05658244cee19ea305aafc3a0ef700d3b27ce26d0785d1967cd8db"
+    },
+    "binary_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+    "qemu_version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n",
+    "tool_profile": "PRODUCTION_PMU_CNTPCT",
+    "qemu_pmu_patch_attested": true,
+    "qemu_cntpct_patch_attested": true
+  },
+  "source_head": "8c79a07a470e3bb6f1e574d6421ac54e10b402a4",
+  "uncommitted_workspace": true,
+  "source_manifest_sha256": "b17a1296fa26fd749be37af57a3c6d4497530b9f2bcd98d7a1751af6952c6fcb",
+  "source_manifest_entries": 2992,
+  "current_attempt": "final-5",
+  "attempts_retained": 30,
+  "archive_sha256": "395b001f20bfa49f79e43563ddb6f0def5d324173a7e7a98c6f25be160e819ac",
+  "cases": [
+    {
+      "status": "PASS",
+      "case": "periodic",
+      "control_plane_contract": "on",
+      "kernel_sha256": "8dfd36c95e07ed9de340ba704e31c6eaea411bdc67ad656f83d48ade21f12cf6",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "d2b249d87b12a4fcd783f38e7441c9f1603a3977e9b0fad8b4b96f642639abc6",
+      "probe_sha256": {
+        "1": "b921f020c4ca6ee32093007ef9560b411c92d4fa5bb5e327e89ff7746f88bb99",
+        "2": "11093820a550bac1f42bfae2a604ef030198b929cb5907e16dd8c65daaa0cc69",
+        "3": "4a36b115702b42506e0fbac040ac913b6303fde67b10f41bb5579965a86549b4"
+      },
+      "error": null,
+      "id": "final-5/periodic-on",
+      "classification": "CURRENT_FIXED_RUN",
+      "last_observations": [
+        "V020_SIGNED_BUSINESS_PROGRESS a=3 b=3 c=3",
+        "RT_COMPLETE a=2 b=9212012992 c=9605012000",
+        "V020_SIGNED_BUSINESS_PROGRESS a=6 b=6 c=6",
+        "V020_SIGNED_BUSINESS_PROGRESS a=9 b=9 c=9",
+        "RT_COMPLETE a=2 b=9713916000 c=10105012000"
+      ],
+      "verdict": {
+        "status": "PASS",
+        "case": "periodic",
+        "mode": "RT_SOFT",
+        "control_plane": "on",
+        "epoch": 1,
+        "completed_jobs": 3,
+        "jobs": [
+          {
+            "release": 8605012000,
+            "deadline": 9005012000,
+            "cpu": 1995498,
+            "slices": 3,
+            "completed_at_ns": 8707216992,
+            "next_release_ns": 9105012000
+          },
+          {
+            "release": 9105012000,
+            "deadline": 9505012000,
+            "cpu": 1490540,
+            "slices": 3,
+            "completed_at_ns": 9212012992,
+            "next_release_ns": 9605012000
+          },
+          {
+            "release": 9605012000,
+            "deadline": 10005012000,
+            "cpu": 1516878,
+            "slices": 3,
+            "completed_at_ns": 9713916000,
+            "next_release_ns": 10105012000
+          }
+        ],
+        "cpu_ns": [
+          1995498,
+          1490540,
+          1516878
+        ],
+        "response_ns": [
+          102204992,
+          107000992,
+          108904000
+        ],
+        "anchor_ns": 8605012000,
+        "stopped_cpu_ns": null,
+        "stop_reason": null,
+        "cancelled_tail_ns": null,
+        "ordinary_progress": [
+          [
+            3,
+            3,
+            3
+          ],
+          [
+            6,
+            6,
+            6
+          ],
+          [
+            9,
+            9,
+            9
+          ]
+        ],
+        "hardware_qualification": false,
+        "formal_verdict": false
+      },
+      "replayed": true
+    },
+    {
+      "status": "PASS",
+      "case": "periodic",
+      "control_plane_contract": "off",
+      "kernel_sha256": "bb4e961b11fb04314b0396bc17a74d81169f6e6946758ae5a46b98b8f2e70190",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "5351136602d315065fbb71c9b8c5030cbbb9a6c58d95b846a8dd82db7975a914",
+      "probe_sha256": {
+        "1": "ed4d7fde19347bd16978e1205f02bec49828ad352deef8032c8225a5bda6ca8b",
+        "2": "23c209b86744d2a11327229385de0fc0feb3350266880a546ffa9f06b5d67e13",
+        "3": "5baabd671b8705a2492fa34e08bfb33f22a41dc91a0f65687595c7a602706143"
+      },
+      "error": null,
+      "id": "final-5/periodic-off",
+      "classification": "CURRENT_FIXED_RUN",
+      "last_observations": [
+        "V020_SIGNED_BUSINESS_PROGRESS a=15 b=18 c=16",
+        "RT_COMPLETE a=2 b=18854844000 c=19308900992",
+        "RT_COMPLETE a=2 b=19368646992 c=19808900992",
+        "V020_SIGNED_BUSINESS_PROGRESS a=18 b=21 c=19",
+        "RT_COMPLETE a=2 b=19870998000 c=20308900992"
+      ],
+      "verdict": {
+        "status": "PASS",
+        "case": "periodic",
+        "mode": "RT_SOFT",
+        "control_plane": "off",
+        "epoch": 1,
+        "completed_jobs": 4,
+        "jobs": [
+          {
+            "release": 18308900992,
+            "deadline": 18708900992,
+            "cpu": 3255788,
+            "slices": 5,
+            "completed_at_ns": 18344870000,
+            "next_release_ns": 18808900992
+          },
+          {
+            "release": 18808900992,
+            "deadline": 19208900992,
+            "cpu": 5565215,
+            "slices": 6,
+            "completed_at_ns": 18854844000,
+            "next_release_ns": 19308900992
+          },
+          {
+            "release": 19308900992,
+            "deadline": 19708900992,
+            "cpu": 6002964,
+            "slices": 7,
+            "completed_at_ns": 19368646992,
+            "next_release_ns": 19808900992
+          },
+          {
+            "release": 19808900992,
+            "deadline": 20208900992,
+            "cpu": 1863539,
+            "slices": 3,
+            "completed_at_ns": 19870998000,
+            "next_release_ns": 20308900992
+          }
+        ],
+        "cpu_ns": [
+          3255788,
+          5565215,
+          6002964,
+          1863539
+        ],
+        "response_ns": [
+          35969008,
+          45943008,
+          59746000,
+          62097008
+        ],
+        "anchor_ns": 18308900992,
+        "stopped_cpu_ns": null,
+        "stop_reason": null,
+        "cancelled_tail_ns": null,
+        "ordinary_progress": [
+          [
+            9,
+            11,
+            10
+          ],
+          [
+            15,
+            18,
+            16
+          ],
+          [
+            18,
+            21,
+            19
+          ]
+        ],
+        "hardware_qualification": false,
+        "formal_verdict": false
+      },
+      "replayed": true
+    },
+    {
+      "status": "PASS",
+      "case": "budget",
+      "control_plane_contract": "off",
+      "kernel_sha256": "c56a17b1fd08ad28b7a50ad81fb4a842d8b6b593e02ae5bc237befe0d74589f1",
+      "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+      "serial_sha256": "1c6e4d07cdc7d448c16b8da950c4082ffc6f8fe19c782df77e7978f5f43cfe4c",
+      "probe_sha256": {
+        "1": "a206e13e8ee49474ac276d95c130f5c9de01850708d36a220248657b44c60678",
+        "2": "e002f10d28da9faa1069b68a5711e5c78d565dcb9b66aadc9fd0c1547d596d58",
+        "3": "767a5930ac3ab287c726857624577ad4629f52648a835664beb6143c5ddf4868"
+      },
+      "error": null,
+      "id": "final-5/budget-off",
+      "classification": "CURRENT_FIXED_RUN",
+      "last_observations": [
+        "RT_TAIL a=2 b=3330576 c=18173378000",
+        "RT_STOP a=2 b=7 c=26669424",
+        "V020_SIGNED_BUSINESS_PROGRESS a=296 b=21 c=294",
+        "V020_SIGNED_BUSINESS_PROGRESS a=568 b=21 c=556"
+      ],
+      "verdict": {
+        "status": "PASS",
+        "case": "budget",
+        "mode": "RT_SOFT",
+        "control_plane": "off",
+        "epoch": 1,
+        "completed_jobs": 0,
+        "jobs": [],
+        "cpu_ns": [],
+        "response_ns": [],
+        "anchor_ns": 18104184992,
+        "stopped_cpu_ns": 26669424,
+        "stop_reason": "StopReserve",
+        "cancelled_tail_ns": 3330576,
+        "ordinary_progress": [
+          [
+            296,
+            21,
+            294
+          ],
+          [
+            568,
+            21,
+            556
+          ]
+        ],
+        "hardware_qualification": false,
+        "formal_verdict": false
+      },
+      "replayed": true
+    }
+  ]
+}

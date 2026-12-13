@@ -149,7 +149,7 @@ mod machine {
     impl Memory {
         fn new() -> Self {
             let address = ptr::without_provenance_mut::<core::ffi::c_void>((HIGH + ROOT_BASE) as usize);
-            let flags = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            let flags = if cfg!(target_os = "macos") {
                 0x0002 | 0x1000 // PRIVATE | ANON, exact hint checked below
             } else {
                 0x100022 // Linux PRIVATE | ANONYMOUS | FIXED_NOREPLACE
@@ -351,6 +351,20 @@ mod machine {
                 set_alias(address, expected ^ (1 << 7)); assert_eq!(path_valid(p), Err(Error::Unauthorized)); set_alias(address, expected);
             }
             assert!(exchanges().is_empty());
+        }
+        #[test]
+        fn every_single_word_change_outside_the_two_live_slots_is_rejected() {
+            let _memory = Memory::new(); let p = pages(0);
+            for address in p {
+                for index in 0..512 {
+                    let before = word(address, index);
+                    set_word(address, index, before ^ (1u64 << (index % 64)));
+                    let expected = if address == p[2] && index < 2 { Ok(()) } else { Err(Error::Unauthorized) };
+                    assert_eq!(path_valid(p), expected, "page {address:#x} entry {index}");
+                    set_word(address, index, before);
+                }
+            }
+            assert_eq!(path_valid(p), Ok(()));
         }
         #[test]
         fn actual_bridge_and_maintenance_links_reject_extra_or_foreign_paths() {

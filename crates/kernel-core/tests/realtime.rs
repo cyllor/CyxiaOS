@@ -1,5 +1,5 @@
 //! R1.2 soft prototype. Integer nanoseconds, non-dense CPU ids, no controller.
-#![cfg(feature = "v0303-realtime-trial")]
+#![cfg(feature = "v0303-realtime")]
 
 use core::num::NonZeroU64 as Nz;
 use cyxia_contracts::{Generation, TaskId, TimeNs};

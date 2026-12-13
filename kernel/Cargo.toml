@@ -16,7 +16,7 @@ openssh-server = ["ported", "large-memory", "dep:cyxia-net-transport", "cyxia-ne
 # The isolated fixed-CPU0 fixture stays reachable via
 # --no-default-features --features smp-selftest; the retired CPU0 desktop path
 # requires the explicit legacy-desktop feature.
-default = ["v0199-local-native", "v020-production"]
+default = ["v0199-local-native", "v020-production", "v0303-realtime"]
 # Without smp-selftest this denotes the legacy-desktop reference profile.
 v0199-local-native = ["legacy-desktop"]
 selftest = ["legacy-desktop"]
@@ -75,6 +75,9 @@ v020-el1-kaslr = ["v020-production", "prototype-memory"]
 v0301-sharded-tickets = []
 # Explicit V0.30.2 implementation trial. Legacy ABI and media versions stay selected.
 v0302-candidate = ["cyxia-kernel-core/v0302-candidate"]
+# Normal signed-task RT capability. Each task still needs a signed contract;
+# this deliberately does not select either realtime selftest boot path.
+v0303-realtime = ["cyxia-kernel-core/v0303-realtime"]
 # Isolated four-vCPU EL0 trial, no application or production boot admission.
 v0303-realtime-selftest = ["smp-selftest", "cyxia-kernel-core/v0303-realtime-trial"]
 # R1.2 conditional fixed-priority admission and ten-task EL0 exercise.
