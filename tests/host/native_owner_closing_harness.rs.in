@@ -9,7 +9,20 @@ mod closing {
     #[path="ACTUAL_CUSTODY_PATH"]
     mod group_custody;
     use group_custody::Custody;
-    static CUSTODY:Custody=Custody::new();
+    // Count real gate attempts, including failed attempts. A stopped child
+    // must not wait for a second metadata turn to publish the same return.
+    struct CountedCustody(Custody);
+    impl core::ops::Deref for CountedCustody {
+        type Target=Custody;
+        fn deref(&self)->&Custody{&self.0}
+    }
+    impl CountedCustody {
+        fn try_metadata(&self)->Option<group_custody::Metadata<'_>>{
+            BORROWS.set(BORROWS.get()+1);
+            self.0.try_metadata()
+        }
+    }
+    static CUSTODY:CountedCustody=CountedCustody(Custody::new());
     static REPORT:[AtomicU64;12]=[const{AtomicU64::new(0)};12];
     static mut GROUP:MaybeUninit<Group>=MaybeUninit::uninit();
     thread_local! {
@@ -18,6 +31,8 @@ mod closing {
         static CLOSE_DURING_CHILD_ENTRY:Cell<bool>=const{Cell::new(false)};
         static PARENT_DISPATCH:Cell<Option<Dispatch>>=const{Cell::new(None)};
         static ENTERS:Cell<usize>=const{Cell::new(0)};
+        static BORROWS:Cell<usize>=const{Cell::new(0)};
+        static TIMER:Cell<bool>=const{Cell::new(false)};
         static CAPTURES:Cell<usize>=const{Cell::new(0)};
         static ACKS:Cell<usize>=const{Cell::new(0)};
         static WAKES:Cell<usize>=const{Cell::new(0)};
@@ -77,7 +92,7 @@ mod closing {
         drop(loan);settle(dispatch,RunState::Blocked);POLLS.set(POLLS.get()+1);
     }
     #[derive(Clone,Copy,Eq,PartialEq)]
-    enum Path{FaultContinuation,LinuxContinuation,Syscall,UnhandledFault,ChildExit,Blocked,Runnable}
+    enum Path{FaultContinuation,LinuxContinuation,Syscall,UnhandledFault,ChildExit,ChildWait,Blocked,Runnable}
     struct Group{
         owner:Space,child:Space,child_context:user::Context,index:usize,path:Path,
         wake_state:super::Group,
@@ -99,7 +114,11 @@ mod closing {
                 Path::Blocked=>Some(RunState::Blocked),Path::Runnable=>Some(RunState::Runnable),_=>None,
             }
         }
-        fn runtime_prepare_child(&mut self,_:&mut user::Context,_:u64)->Option<RunState>{None}
+        fn runtime_prepare_child(&mut self,context:&mut user::Context,_:u64)->Option<RunState>{
+            if self.path!=Path::ChildWait{return None;}
+            context.regs[0]=17;
+            Some(RunState::Blocked)
+        }
         fn runtime_child_shared(&self)->bool{true}
         fn observe_owner_enter(&mut self,_:fixed_tables::Root,_:&user::Context)->Result<(),SvcError>{Ok(())}
         fn observe_owner_stopped(&mut self,_:&user::Context)->Result<(),SvcError>{
@@ -108,7 +127,10 @@ mod closing {
         fn acknowledge_stop_capture(&mut self,_:&user::Context,_:u64)->Result<(),SvcError>{
             assert_eq!(CAPTURES.get(),ACKS.get()+1);ACKS.set(ACKS.get()+1);Ok(())
         }
-        fn runtime_complete_child(&mut self,_:&mut user::Context,_:signed_exec_trap::Return,_:u64,_:u64)->Turn{
+        fn runtime_complete_child(&mut self,_:&mut user::Context,event:signed_exec_trap::Return,_:u64,_:u64)->Turn{
+            if matches!(event,signed_exec_trap::Return::Timer){
+                return Turn{state:RunState::Runnable,code:0,entered:true,continued:false};
+            }
             Turn{state:RunState::Exited,code:0,entered:true,continued:false}
         }
         fn authenticate_linux_stop(&self,_:u64){}
@@ -121,8 +143,15 @@ mod closing {
         }
     }
     struct Stopped{event:signed_exec_trap::Return,root_asid:u64}
-    fn enter_detached(_:usize,_:&mut user::Context,_:fixed_tables::Root,_:signed_exec_trap::Execution,_:u64,_:bool)->Stopped{
+    fn enter_detached(_:usize,context:&mut user::Context,_:fixed_tables::Root,_:signed_exec_trap::Execution,_:u64,_:bool)->Stopped{
         ENTERS.set(ENTERS.get()+1);
+        if TIMER.get(){
+            assert_eq!(context.regs[19],18);
+            assert!(CUSTODY.0.try_metadata().is_some(),"EL0 must not hold Group");
+            context.pc=0x7b2201480;
+            context.kind=9;
+            return Stopped{event:signed_exec_trap::Return::Timer,root_asid:0x4000};
+        }
         if CLOSE_DURING_CHILD_ENTRY.replace(false){finish_parent_during_peer_work();}
         let event=access(|g|if g.path==Path::UnhandledFault{signed_exec_trap::Return::TerminateTask}
             else{signed_exec_trap::Return::Syscall}).unwrap();
@@ -142,7 +171,8 @@ mod closing {
     fn run(index:usize)->Turn{
         SLOT.set(index+2);
         let mut context=user::Context::empty();context.regs[0]=125;
-        drive(index+2,actor_key(index),&mut context,&mut None,signed_exec_trap::Execution,1_000_000,1_000_000)
+        let deadline=now_ns()+1_000_000;
+        drive(index+2,actor_key(index),&mut context,&mut None,signed_exec_trap::Execution,deadline,deadline)
     }
     fn finish_parent_during_peer_work(){
         let previous=SLOT.get();
@@ -177,6 +207,58 @@ mod closing {
     #[test]
     fn parent_unhandled_fault_closes_before_settlement(){parent_case(Path::UnhandledFault,true);}
     #[test]
+    fn timer_return_restores_child_under_the_stop_capture_guard(){
+        // Job 150893535848. Replay its charged CPU and independent wall
+        // endpoints against the actual Scheduler. No timing is synthesized
+        // from the number of metadata borrows.
+        install(Path::Runnable);
+        NOW.set(44_856_671_280);
+        let child=with_scheduler(|s|{
+            s.set_runnable(actor_key(1),true,now_ns()).unwrap();
+            s.dispatch(3,layout(),now_ns(),2_000_000).unwrap().unwrap()
+        });
+        assert_eq!((child.reserved_ns,child.window),(2_000_000,448));
+        access(|g|g.child_context.regs[19]=18).unwrap();
+        TIMER.set(true);BORROWS.set(0);
+        let turn=run(1);
+        assert_eq!(turn.state,RunState::Runnable);assert!(turn.entered);
+        assert_eq!((ENTERS.get(),CAPTURES.get(),ACKS.get()),(1,1,1));
+        assert_eq!(BORROWS.get(),2,"only preparation and stopped return may acquire metadata");
+        assert_eq!(access(|g|(g.index,g.child_context.kind,g.child_context.pc,g.child_context.regs[19])),
+                   Some((0,9,0x7b2201480,18)));
+        assert_eq!(CUSTODY.outstanding(),0);
+        assert_active(child);
+        NOW.set(44_897_237_616);
+        with_scheduler(|s|{
+            assert_eq!(s.settle_dispatch(child,3_871_477,turn.state,now_ns(),turn.entered),Err(Error::Budget));
+            assert_eq!((s.active(3),s.quarantine_mask()),(None,8));
+        });
+    }
+    #[test]
+    fn deferred_child_returns_context_without_a_second_metadata_turn(){
+        install(Path::ChildWait);let child=start(1);
+        let turn=run(1);
+        assert_eq!(turn.state,RunState::Blocked);assert!(!turn.entered);assert!(turn.continued);
+        assert_eq!((ENTERS.get(),CAPTURES.get(),ACKS.get()),(0,0,0));
+        assert_eq!(BORROWS.get(),1,"deferred child must return within preparation");
+        assert_eq!(access(|g|(g.index,g.child_context.regs[0])),Some((0,17)));
+        assert_eq!(CUSTODY.outstanding(),0);
+        assert_active(child);settle(child,turn.state);
+    }
+    #[test]
+    fn metadata_miss_retains_the_original_child_in_place(){
+        install(Path::Runnable);let child=start(1);
+        access(|g|g.child_context.regs[19]=18).unwrap();
+        let other=CUSTODY.try_metadata().unwrap();
+        let turn=run(1);
+        assert_eq!(turn.state,RunState::Runnable);assert!(!turn.entered);assert!(!turn.continued);
+        assert_eq!(CUSTODY.outstanding(),0);
+        assert_eq!(ENTERS.get(),0);assert_eq!(POLLS.get(),0);
+        drop(other);
+        assert_eq!(access(|g|(g.index,g.child_context.regs[19])),Some((0,18)));
+        assert_active(child);settle(child,turn.state);
+    }
+    #[test]
     fn child_exit_keeps_the_parent_admission_open(){
         install(Path::ChildExit);let child=start(1);let turn=run(1);
         assert_eq!(turn.state,RunState::Exited);assert!(!CUSTODY.closed());assert_active(child);
@@ -195,10 +277,12 @@ mod closing {
     #[test]
     fn existing_child_return_is_captured_before_parent_drain(){
         install(Path::ChildExit);PARENT_DISPATCH.set(Some(start(0)));let child=start(1);
+        access(|g|g.child_context.regs[19]=18).unwrap();
         CLOSE_DURING_CHILD_ENTRY.set(true);let turn=run(1);
         assert!(CUSTODY.closed());assert_eq!(turn.state,RunState::Runnable);assert!(turn.entered);
         assert_eq!((ENTERS.get(),CAPTURES.get(),ACKS.get()),(1,1,1));
         assert_eq!(REPORT[5].load(Ordering::Acquire),8);
+        assert_eq!(access(|g|(g.index,g.child_context.regs[19])),Some((0,18)));
         assert_active(child);assert_eq!(DRAINS.get(),0);assert_eq!(CUSTODY.outstanding(),0);
         settle(child,turn.state);retire(7);assert_eq!(DRAINS.get(),1);
     }

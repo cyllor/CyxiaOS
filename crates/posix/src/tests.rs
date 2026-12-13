@@ -99,6 +99,40 @@ fn event_counter_atomic_overflow_dup_and_semaphore() {
     assert_eq!(process.eventfd(0, 0), Ok(0));
 }
 #[test]
+fn directory_cookies_skip_unlinked_slots_and_shadowed_names_but_keep_inode_identity() {
+    let mut fs = FileSystem::new();
+    fs.write(p("/a"), b"old", false).unwrap();
+    let old = fs.pin(p("/a")).unwrap();
+    let old_id = fs.identity(p("/a")).unwrap();
+    fs.remove(p("/a"), false).unwrap();
+    fs.write(p("/b"), b"shadowed", false).unwrap();
+    fs.symlink(p("/a"), "/b").unwrap();
+
+    let objects = OpenDescriptions::new();
+    let mut process = Process::new(&objects, 1).unwrap();
+    let dir = process.open(&mut fs, "/", O_DIRECTORY, 0).unwrap();
+    let alias = process.dup(dir).unwrap();
+    let assets: &[(&str, &[u8])] = &[("/b", b"asset")];
+    let mut record = [0u8; 24];
+    process.lseek(&fs, dir, 2, 0).unwrap();
+    assert_eq!(process.getdents(&mut fs, dir, assets, &mut record), Ok(24));
+    let inode = u64::from_le_bytes(record[..8].try_into().unwrap());
+    assert_ne!(inode, old_id);
+    assert_eq!(inode, fs.identity(p("/a")).unwrap());
+    assert_eq!(u64::from_le_bytes(record[8..16].try_into().unwrap()), 5);
+    assert_eq!(&record[18..21], &[10, b'a', 0]);
+    assert_eq!(
+        process.getdents(&mut fs, alias, assets, &mut record),
+        Ok(24)
+    );
+    assert_eq!(u64::from_le_bytes(record[..8].try_into().unwrap()), 0x10000);
+    assert_eq!(&record[18..21], &[8, b'b', 0]);
+    assert_eq!(process.getdents(&mut fs, dir, assets, &mut record), Ok(0));
+    fs.unpin(old).unwrap();
+    process.close_all(&mut fs).unwrap();
+}
+
+#[test]
 fn directory_cookies_permissions_assets_and_unlink_identity() {
     let mut fs = FileSystem::new();
     let objects = crate::OpenDescriptions::new();

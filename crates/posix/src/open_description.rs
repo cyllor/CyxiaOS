@@ -195,7 +195,7 @@ impl OpenDescriptions {
                 .count(),
             epolls: table.epolls.iter().filter(|e| e.used).count(),
             watches: table.epolls.iter().map(|e| e.watch_count()).sum(),
-            inotify_instances: table.inotifies.iter().filter(|i| i.used).count(),
+            inotify_instances: table.inotifies.iter().filter(|i| i.used()).count(),
             inotify_watches: table.inotifies.iter().map(|i| i.watch_count()).sum(),
             inotify_events: table.inotifies.iter().map(|i| i.queued_count()).sum(),
         }
