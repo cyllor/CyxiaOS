@@ -484,3 +484,14 @@ impl Group {
         self.native_owner.pending=None;true
     }
 }
+
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+impl Group {
+    /// Only physical/D02/FD completion discharges an accepted request's saved
+    /// message and stopped context. Endpoint timeout supplies no such proof.
+    pub(super) fn native_owner_fork_shutdown_complete(&mut self) -> bool {
+        if !self.runtime_fork_effects_retired() { return false; }
+        self.native_owner.pending = None;
+        true
+    }
+}

@@ -1,0 +1,87 @@
+// Supplement inside the actual fork coordinator harness's native module.
+use core::ptr::addr_of;
+static RETIRED:AtomicU64=AtomicU64::new(0);
+static PARKED:AtomicBool=AtomicBool::new(false);
+static BASE_ROOT_CLEARED:AtomicBool=AtomicBool::new(false);
+// Resource custody is a seam, never proof of native VM retirement.
+static CHILD_ROOT_LIVE:AtomicBool=AtomicBool::new(true);
+static CHILD_FD_LIVE:AtomicBool=AtomicBool::new(true);
+static CHILD_TERMINAL:AtomicBool=AtomicBool::new(false);
+struct Backing;
+mod user{pub struct Context;impl Context{pub fn empty()->Self{Self}}}
+mod fixed_tables{
+    use super::*;
+    #[derive(Clone,Copy)]pub struct Root;
+    impl Root{
+        pub fn bound_to(self,_:*mut Backing,actor:Identity,slot:usize,asid:u8)->bool{
+            actor.id==256+slot as u64&&actor.generation==epoch()&&asid==0xb0+slot as u8
+        }
+    }
+}
+static ROOTS:[Option<fixed_tables::Root>;3]=[Some(fixed_tables::Root);3];
+mod recovery{pub fn stop_business_writer(){}}
+fn clear_fixed_root(_:fixed_tables::Root){
+    BASE_ROOT_CLEARED.store(true,Ordering::Release);
+    assert!(CHILD_ROOT_LIVE.load(Ordering::Acquire));
+}
+fn park()->!{PARKED.store(true,Ordering::Release);std::panic::panic_any("PARKED")}
+// ACTUAL_RETIREMENT
+
+#[cfg(test)]mod supply_tests{
+use super::*;
+fn spec(id:u64,cpu:u16)->ThreadSpec{
+    ThreadSpec{key:key(id),group:key(900),cpu,allowed_mask:1<<cpu,minimum_ns:0,budget_ns:20_000_000}
+}
+fn fixture(child:bool){
+    setup();CPU.set(3);
+    with_scheduler(|scheduler|{
+        scheduler.remove(key(288)).unwrap();
+        scheduler.set_runnable(key(258),false,1).unwrap(); // parent wait4
+        scheduler.admit(spec(259,3),layout(),1).unwrap();
+        if child{scheduler.admit(spec(288,3),layout(),1).unwrap();}
+    });
+}
+fn retire_base(){
+    let outcome=std::panic::catch_unwind(||{
+        let mut context=user::Context::empty();
+        retire(3,key(259),core::ptr::null_mut(),&mut context,&mut None)
+    });
+    let payload=outcome.expect_err("base must park");
+    assert_eq!(payload.downcast_ref::<&str>(),Some(&"PARKED"),"unexpected pre-park invariant failure");
+    assert!(BASE_ROOT_CLEARED.load(Ordering::Acquire));
+    assert_eq!(with_scheduler(|s|s.thread_affinity(key(259))),Err(SchedulerError::Stale));
+}
+fn accepted_child_has_supply(){
+    assert_eq!(with_scheduler(|s|s.thread_affinity(key(288))),Ok(8));
+    assert!(CHILD_ROOT_LIVE.load(Ordering::Acquire)&&CHILD_FD_LIVE.load(Ordering::Acquire));
+    assert!(!CHILD_TERMINAL.load(Ordering::Acquire));
+    assert!(PARKED.load(Ordering::Acquire));
+    assert!(task_services::parallel::recovery_pending(epoch()),
+        "accepted child lost executor supply: base parked without durable recovery responsibility");
+    assert!(task_services::parallel::closed());
+    assert_eq!(task_services::linux_process::outcome(),125);
+    assert_eq!(calls(),0,"request must perform no unmetered Group shutdown");
+}
+#[test]fn accepted_child_survives_base_exit_with_an_executor_or_drain_owner(){
+    fixture(true);retire_base();accepted_child_has_supply();
+}
+#[test]fn failed_base_settlement_preserves_quarantine_and_transfers_child(){
+    fixture(true);let actual=2_508_827;
+    with_scheduler(|s|{
+        let grant=s.dispatch(3,layout(),2,2_000_000).unwrap().unwrap();assert_eq!(grant.thread,key(259));
+        assert_eq!(s.settle_dispatch(grant,actual,RunState::Runnable,3_000_000,true),Err(SchedulerError::Budget));
+        assert_eq!(s.quarantine_mask(),8);assert_eq!(s.cpu_spent_ns(3),Ok(actual));
+    });
+    retire_base();assert_eq!(with_scheduler(|s|s.quarantine_mask()),8);
+    assert_eq!(with_scheduler(|s|s.dispatch(3,layout(),3_000_001,2_000_000)),Err(SchedulerError::NotReady));
+    accepted_child_has_supply();
+}
+#[test]fn base_exit_before_admission_cannot_promise_a_parked_executor(){
+    fixture(false);
+    // A constructor already inside its original metadata turn when close
+    // arrives; this does not authorize a new post-close admission.
+    let metadata=task_services::parallel::metadata();
+    retire_base();with_scheduler(|s|s.admit(spec(288,3),layout(),2)).unwrap();
+    drop(metadata);accepted_child_has_supply();
+}
+}

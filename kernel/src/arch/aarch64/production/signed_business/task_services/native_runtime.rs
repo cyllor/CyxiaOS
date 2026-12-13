@@ -21,6 +21,10 @@ use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
 #[path = "native_runtime/observation.rs"]
 mod observation;
 
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+#[path = "native_runtime/fork_retirement.rs"]
+mod fork_retirement;
+
 #[cfg(feature = "v0303-group-arena-trial")]
 #[path="native_runtime/arena.rs"]
 mod arena;
@@ -525,6 +529,8 @@ impl ContextRuntime {
 }
 
 pub(super) struct State {
+    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+    fork_retirement: fork_retirement::Drain,
     processes: [ProcessRuntime; RUNTIME_PROCESS_SLOTS],
     contexts: [ContextRuntime; RUNTIME_CONTEXT_SLOTS],
     profile: Option<VerifiedNativeOwnerRuntime>,
@@ -565,6 +571,8 @@ impl State {
     }
     const fn empty() -> Self {
         Self {
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            fork_retirement: fork_retirement::Drain::new(),
             #[cfg(not(feature = "v0303-group-arena-trial"))]
             processes: [ProcessRuntime::empty(1), ProcessRuntime::empty(2)],
             #[cfg(feature = "v0303-group-arena-trial")]
@@ -1119,6 +1127,8 @@ impl Group {
     pub(super) fn runtime_launch(&mut self, role: u8, fork: bool, request_id: u64,
         arguments: &[&[u8]], descriptors: &[Descriptor], parent_context: &user::Context,
     ) -> Result<u64, RuntimeError> {
+        #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+        if parallel::retirement_requested(self.owner.actor.generation) { return Err(RuntimeError::Retained); }
         #[cfg(feature="v0303-group-arena-trial")]
         if self.runtime_arena(){return self.runtime_arena_launch(role,fork,request_id,arguments,descriptors,parent_context);}
         if self.runtime.current != 0 || !self.linux.authenticate_stop(self.owner, self.owner.root() | u64::from(self.owner.asid)<<48) {
@@ -1273,6 +1283,8 @@ impl Group {
     }
 
     fn runtime_admit(&mut self, request_id: u64, digest: [u8;32]) -> Result<(), RuntimeError> {
+        #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+        if parallel::retirement_requested(self.owner.actor.generation) { return Err(RuntimeError::Retained); }
         if self.receipt.is_some_and(|r|r.request_id==request_id && r.digest==digest) {return Ok(());}
         let epoch = self.owner.actor.generation;
         let child = self.child_key();
@@ -1288,6 +1300,8 @@ impl Group {
             || self.receipt.is_some(){return Err(RuntimeError::Retained);}
         let budget_ns = self.grant.child_budget_ns;
         let result = try_scheduler(|scheduler| {
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            if parallel::retirement_requested(epoch) { return Err(RuntimeError::Retained); }
             let authorize = |_: &d02::Request| {
                 if !is_live_epoch(epoch) || recovery::audit_degraded() {Err(Error::Denied)} else {Ok(())}
             };
@@ -1394,6 +1408,8 @@ impl Group {
         if !is_live_epoch(self.owner.actor.generation) || recovery::audit_degraded() {return Err(RuntimeError::Retained);}
         let key=self.child_key();
         try_scheduler(|scheduler| {
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            if parallel::retirement_requested(self.owner.actor.generation) { return Err(RuntimeError::Retained); }
             if !is_live_epoch(self.owner.actor.generation) {return Err(RuntimeError::Retained);}
             scheduler.set_runnable(key,true,now_ns()).map_err(|_|RuntimeError::Retained)?;
             self.runtime.child.as_mut().unwrap().released=true;
@@ -2491,13 +2507,12 @@ impl Group {
 impl Group {
     /// Revocation cannot cancel UNKNOWN construction as queued work. Reconcile
     /// the retained native ticket against the actual scheduler before teardown.
-    pub(super) fn runtime_drain_creation(&mut self) {
-        let Some(req)=self.pending else{return;};
+    fn runtime_drain_creation_step(&mut self) -> bool {
+        let Some(req)=self.pending else{return true;};
         let child_cpu = GROUP_CPU;
         #[cfg(feature = "v0303-group-parallel-trial")]
         let child_cpu = self.runtime_child_cpu();
-        loop {
-            let result=try_scheduler(|scheduler|{
+        let result=try_scheduler(|scheduler|{
                 let d02=unsafe{&mut *addr_of_mut!(D02)};
                 let state=d02.query(req.caller,req.request_id).map_err(|_|())?;
                 let state=if state==d02::State::Unknown {
@@ -2535,7 +2550,11 @@ impl Group {
                 }
                 self.pending=None;self.runtime.admission=None;Ok(())
             });
-            if result==Some(Ok(())){break;}
+        result == Some(Ok(()))
+    }
+
+    pub(super) fn runtime_drain_creation(&mut self) {
+        while !self.runtime_drain_creation_step() {
             // Unknown effects remain in their original protected custody.
             poll_later();
         }

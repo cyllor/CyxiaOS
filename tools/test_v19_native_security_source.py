@@ -1004,15 +1004,25 @@ class NativeSecurityWiring(unittest.TestCase):
         role_start = recovery.index("let result = recover_role_step(")
         self.assertLess(recovery.index("Class::Recovery"), arena_start)
         arena = recovery[arena_start:role_start]
+        settlement = "let used = match budget.settle(grant, start, 0) {"
         ordered = [
             "signed_business::arena_recovery_step(grant.deadline_ns(), &mut checkpoint)",
-            "budget.settle(grant, start, 0)?",
+            settlement,
             "if result == Ok(true)",
             "signed_business::arena_recovery_complete()",
             "return match result",
         ]
         positions = [arena.index(step) for step in ordered]
         self.assertEqual(positions, sorted(positions))
+        # The explicit error branch now fences the static fork obligation.
+        # Both configurations still propagate that same failed settlement
+        # before completion; matching only the call would miss a swallowed Err.
+        settled = arena.split(settlement, 1)[1].split("\n        };", 1)[0]
+        self.assertIn("Ok(used) => used,", settled)
+        failure = settled.split("Err(error) => {", 1)[1]
+        self.assertIn("return Err(error);", failure)
+        self.assertLess(failure.index("signed_business::fork_recovery_settlement_failed()"),
+                        failure.index("return Err(error);"))
 
     def test_v020_live_pie_dispatch_checks_trapped_identity(self):
         arm = ROOT / "kernel/src/arch/aarch64"

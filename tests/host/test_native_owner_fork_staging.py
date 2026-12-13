@@ -57,7 +57,7 @@ class NativeOwnerForkStagingTests(unittest.TestCase):
             path, binary = Path(directory) / "fork.rs", Path(directory) / "fork"
             path.write_text(source())
             for profile, options, cases in (
-                ("fork-vm", ["--cfg", 'feature="v0303-native-fork-vm-trial"'], 9),
+                ("fork-vm", ["--cfg", 'feature="v0303-native-fork-vm-trial"'], 10),
                 ("legacy", [], 3),
             ):
                 with self.subTest(profile=profile):

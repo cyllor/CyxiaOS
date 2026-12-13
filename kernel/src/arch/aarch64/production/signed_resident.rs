@@ -2278,14 +2278,14 @@ fn recover_one_role(
     services: &mut Services,
     cursor: &mut usize,
 ) -> Result<(), Fault> {
-    let slots = ROLE_COUNT + usize::from(cfg!(feature = "v0303-group-arena-trial"));
+    let slots = ROLE_COUNT + usize::from(cfg!(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))));
     let Some(index) = (0..slots)
         .map(|offset| (*cursor + offset) % slots)
         .find(|&index| {
             if index < ROLE_COUNT { return tasks[index].recovery.pending(); }
-            #[cfg(feature = "v0303-group-arena-trial")]
+            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
             return signed_business::arena_recovery_pending();
-            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
             false
         })
     else {
@@ -2317,13 +2317,20 @@ fn recover_one_role(
         }
         Ok(())
     };
-    #[cfg(feature = "v0303-group-arena-trial")]
+    #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
     if index == ROLE_COUNT {
         // The failed business CPU remains quarantined. This one finite
         // closed-Group step uses the same separately prepaid Recovery class
         // and rotation as lifecycle recovery, including when control is OFF.
         let result = signed_business::arena_recovery_step(grant.deadline_ns(), &mut checkpoint);
-        let used = budget.settle(grant, start, 0)?;
+        let used = match budget.settle(grant, start, 0) {
+            Ok(used) => used,
+            Err(error) => {
+                #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+                signed_business::fork_recovery_settlement_failed();
+                return Err(error);
+            }
+        };
         if result == Ok(true) { signed_business::arena_recovery_complete(); }
         if used != 0 { report_recovery("V020_SEC_S_RECOVERY_BUDGET", 1, used, RECOVERY_NS); }
         return match result {
@@ -2885,9 +2892,9 @@ fn run_tasks(
         let roster_reported = ready_record.is_none();
         let dispatch_ready = roster_reported || control_open || !crate::CONTROL_PLANE_ENABLED;
         if dispatch_ready && window >= next_window {
-            #[cfg(feature = "v0303-group-arena-trial")]
+            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
             let arena_pending = signed_business::arena_recovery_pending();
-            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
             let arena_pending = false;
             #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
             let recovery_ready = recovery_schedule.election_due(window);
@@ -3162,9 +3169,9 @@ fn run_tasks(
             } else {
                 0
             };
-            #[cfg(feature = "v0303-group-arena-trial")]
+            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
             let arena_pending = signed_business::arena_recovery_pending();
-            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
             let arena_pending = false;
             let competing = arena_pending
                 || tasks.iter().any(|task| task.recovery.pending())
