@@ -230,7 +230,8 @@ def decode_admission_diagnostic(raw):
     no-native-error domain also covers an admission attempt that obtained no
     reservation, without inventing the scheduler's internal deferral reason.
     A later success intentionally does not erase this last-failure slot.
-    Custody bits describe retained control state, never physical retirement.
+    Custody bits describe the legacy runtime control fields only, never
+    the local Arena Construction or physical retirement.
     """
     require(len(raw) == 72, "unexpected native runtime admission diagnostic extent")
     values = struct.unpack("<9Q", raw)
@@ -257,6 +258,13 @@ def decode_admission_diagnostic(raw):
     result["custody"] = {name: bool(row["custody_mask"] & bit) for name, bit in (
         ("pending", 1), ("admission", 2), ("receipt", 4), ("private_child", 8), ("released", 16))}
     result["unknown_custody_bits"] = row["custody_mask"] & ~31
+    # The publisher reads the runtime control fields, not the local txn.
+    # Neither a zero mask nor a later progress sample settles its custody.
+    result["custody_scope"] = "LEGACY_RUNTIME_CONTROL_FIELDS_ONLY"
+    result["arena_construction_custody"] = "UNKNOWN"
+    if row["stage"] == 0x200:
+        # This stage covers both ledger acquisition and prepare_step.
+        result["root_prepare_error_origin"] = "UNKNOWN"
     return result
 
 

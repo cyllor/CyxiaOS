@@ -623,6 +623,22 @@ class NativeAdmissionDiagnosticTests(unittest.TestCase):
         self.assertEqual(result["unknown_custody_bits"], 0)
         self.assertNotIn("native_errno", result)
 
+    def test_arena_admission_diagnostic_does_not_claim_construction_custody(self):
+        for stage, domain in ((0x200, 4), (0x220, 3), (0x222, 3)):
+            for mask in (0, 31, 63):
+                with self.subTest(stage=stage, mask=mask):
+                    result = ci.decode_admission_diagnostic(self.diagnostic(
+                        stage=stage, error_domain=domain, raw_error=5, custody_mask=mask))
+                    self.assertFalse(result["authoritative"])
+                    self.assertEqual(result["custody_mask"], mask)
+                    self.assertEqual(result["unknown_custody_bits"], mask & ~31)
+                    self.assertEqual(result["custody_scope"], "LEGACY_RUNTIME_CONTROL_FIELDS_ONLY")
+                    self.assertEqual(result["arena_construction_custody"], "UNKNOWN")
+                    if stage == 0x200:
+                        self.assertEqual(result["root_prepare_error_origin"], "UNKNOWN")
+                    else:
+                        self.assertNotIn("root_prepare_error_origin", result)
+
     def test_zero_control_error_and_no_reservation_have_distinct_domains(self):
         invalid = ci.decode_admission_diagnostic(self.diagnostic(raw_error=0))
         absent = ci.decode_admission_diagnostic(self.diagnostic(stage=5, error_domain=0, raw_error=0))
