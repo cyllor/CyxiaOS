@@ -10,6 +10,27 @@ from tools import verify_v0302_test_registry_candidate as registry
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class TestRegistryCheckSummary(unittest.TestCase):
+    def test_success_reports_registry_consistency_without_claiming_execution(self):
+        verified = {
+            "G0": "REVIEW_PENDING",
+            "G1": "NOT_READY",
+            "runtime_status": "NOT_RUN",
+            "cases": [{"id": "V302-CP01"}, {"id": "V302-CP02"}],
+        }
+        before = copy.deepcopy(verified)
+        result = registry.check_summary(verified)
+        self.assertEqual(result["scope"], "design_registry_consistency")
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["cases"], 2)
+        self.assertEqual(result["formal_acceptance"], {
+            "G0": "REVIEW_PENDING", "G1": "NOT_READY", "runtime_status": "NOT_RUN",
+        })
+        self.assertEqual(result["runtime_execution"], "NOT_ASSESSED")
+        self.assertNotIn("runtime_status", result)
+        self.assertEqual(verified, before)
+
+
 class TestRegistryCandidate(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

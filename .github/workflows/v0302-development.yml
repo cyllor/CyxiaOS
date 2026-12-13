@@ -49,7 +49,8 @@ jobs:
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
             tools.test_boot_disk_consumers test_prototype_entrypoints test_prototype_validation_lanes \
             tools.test_verify_v0302_design_custody tools.test_reconcile_v0302_proof_review \
-            tools.test_verify_v0302_test_registry_candidate test_pair_probe_payload test_cosmic_patch_serialization test_cosmic_interaction_deadline \
+            tools.test_verify_v0302_test_registry_candidate tools.test_summarize_control_plane_runtime \
+            test_pair_probe_payload test_cosmic_patch_serialization test_cosmic_interaction_deadline \
             2>&1 | tee artifacts/v0302-host/python.log
           python3 -B -m tools.verify_v0302_test_registry_candidate --check \
             2>&1 | tee artifacts/v0302-host/registry-review.log
@@ -136,6 +137,7 @@ jobs:
           mkdir -p artifacts/v0302-native
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD HEAD^{tree} > artifacts/v0302-native/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/v0302-native/run.txt
           cargo metadata --locked --offline --all-features --format-version 1 \
             > artifacts/v0302-native/workspace.json
           python3 -B tools/verify_v0199_local_link_graph.py artifacts/v0302-native/workspace.json \
@@ -263,6 +265,8 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts/v0302-registers
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/v0302-registers/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/v0302-registers/run.txt
           test "$(sed -n '1p' artifacts/v0302-native/source.txt)" = "$GITHUB_SHA"
           (cd artifacts/v0302-native; sha256sum -c register-build.sha256)
           sudo apt-get update -qq
@@ -582,6 +586,51 @@ jobs:
           name: v0302-reference-registers-${{ github.sha }}
           path: artifacts/v0302-registers/
           retention-days: 7
+
+  control-plane-results:
+    name: Control plane runtime results
+    needs: [native-builds, reference-registers]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read the build identities from this run
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v0302-native-builds-${{ github.sha }}
+          path: artifacts
+      - name: Read the native results from this run
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v0302-reference-registers-${{ github.sha }}
+          path: artifacts/v0302-registers
+      - name: Publish executed cases separately from formal acceptance
+        if: always()
+        env:
+          NATIVE_JOB_RESULT: ${{ needs.reference-registers.result }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B tools/summarize_control_plane_runtime.py \
+            --suite cdcf --evidence-root artifacts/v0302-registers \
+            --build-root artifacts/v0302-native --source-sha "$GITHUB_SHA" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" --job-result "$NATIVE_JOB_RESULT" \
+            --json artifacts/control-plane-runtime-summary.json \
+            --markdown artifacts/control-plane-runtime-summary.md
+          cat artifacts/control-plane-runtime-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: control-plane-runtime-results-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/control-plane-runtime-summary.*
+          if-no-files-found: error
+          retention-days: 14
 
   app-net-optin:
     runs-on: ubuntu-24.04
