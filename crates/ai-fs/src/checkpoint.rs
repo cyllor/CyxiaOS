@@ -49,49 +49,39 @@ impl FileSystem {
     /// CPU0 must exclude mutations for this bounded copy. No grant is created
     /// here: the storage service admits and owns its staging memory separately.
     pub fn write_snapshot(&self, output: &mut [u8]) -> Result<usize, Error> {
-        // A serial at MAX cannot provide the public inode serial+1 identity.
-        // Never commit a payload that this schema cannot restore after reboot.
-        if self
-            .nodes
-            .iter()
-            .any(|n| n.used && n.linked && n.serial == u64::MAX)
-        {
-            return Err(Error::Exhausted);
+        // Check the whole image before touching output. The last linked inode
+        // can still change the record size for all preceding inodes.
+        let linked = self.nodes.iter().filter(|n| n.used && n.linked);
+        let mut owned = self.root_uid != 0 || self.root_gid != 0 || self.root_mode != 0o755;
+        let mut has_symlink = false;
+        let mut count = 0usize;
+        let mut payload = 0usize;
+        for n in linked.clone() {
+            // A serial at MAX cannot provide the public inode serial+1 identity.
+            if n.serial == u64::MAX {
+                return Err(Error::Exhausted);
+            }
+            owned |= n.uid != 0 || n.gid != 0;
+            has_symlink |= n.kind == Kind::Symlink;
+            count += 1;
+            payload += n.len;
         }
         // v1/v2 retain their exact historical wire bytes when all ownership
         // is root:root and root metadata has the default value. v3 carries
         // root metadata and per-inode UID/GID; absent old IDs mean root:root.
-        let owned = self.root_uid != 0
-            || self.root_gid != 0
-            || self.root_mode != 0o755
-            || self
-                .nodes
-                .iter()
-                .any(|n| n.used && n.linked && (n.uid != 0 || n.gid != 0));
         let version = if owned {
             3u32
-        } else if self
-            .nodes
-            .iter()
-            .any(|n| n.used && n.linked && n.kind == Kind::Symlink)
-        {
+        } else if has_symlink {
             2
         } else {
             1
         };
         let header = if owned { OWNED_HEADER } else { HEADER };
         let record = if owned { OWNED_RECORD } else { RECORD };
-        let length = header
-            + self
-                .nodes
-                .iter()
-                .filter(|n| n.used && n.linked)
-                .map(|n| record + n.len)
-                .sum::<usize>();
+        let length = header + count * record + payload;
         if output.len() < length || length > MAX_BYTES {
             return Err(Error::TooLarge);
         }
-        let count = self.nodes.iter().filter(|n| n.used && n.linked).count();
         output[..8].copy_from_slice(MAGIC);
         output[8..12].copy_from_slice(&version.to_le_bytes());
         output[12..16].copy_from_slice(&(count as u32).to_le_bytes());
@@ -103,7 +93,7 @@ impl FileSystem {
             output[32..34].copy_from_slice(&self.root_mode.to_le_bytes());
         }
         let mut at = header;
-        for n in self.nodes.iter().filter(|n| n.used && n.linked) {
+        for n in linked {
             output[at] = match n.kind {
                 Kind::File => 1,
                 Kind::Directory => 2,
@@ -339,11 +329,38 @@ mod tests {
     #[test]
     fn exhausted_inode_identity_cannot_be_committed_as_a_snapshot() {
         let mut fs = FileSystem::new();
+        fs.symlink_owned(path("/ref"), "/last", 1, 0).unwrap();
         fs.revision = u64::MAX - 1;
         fs.write(path("/last"), b"x", false).unwrap();
-        let mut bytes = [0xa5; 256];
+        let mut bytes = [0xa5; 320];
         assert_eq!(fs.write_snapshot(&mut bytes), Err(Error::Exhausted));
-        assert_eq!(bytes, [0xa5; 256]);
+        assert_eq!(fs.write_snapshot(&mut bytes[..1]), Err(Error::Exhausted));
+        assert_eq!(bytes, [0xa5; 320]);
+    }
+
+    #[test]
+    fn only_linked_owners_upgrade_a_symlink_image_to_v3() {
+        let mut fs = FileSystem::new();
+        fs.symlink(path("/alias"), "/f").unwrap();
+        fs.create_file_owned(path("/f"), 0o640, 7, 9).unwrap();
+        let mut bytes = [0xa5; 291];
+        // v3 header, two records and the two-byte link target.
+        assert_eq!(fs.write_snapshot(&mut bytes[..289]), Err(Error::TooLarge));
+        assert_eq!(bytes, [0xa5; 291]);
+        assert_eq!(fs.write_snapshot(&mut bytes), Ok(290));
+        assert_eq!(&bytes[8..16], &[3, 0, 0, 0, 2, 0, 0, 0]);
+        assert_eq!(&bytes[168..170], b"/f");
+        assert_eq!(&bytes[282..290], &[7, 0, 0, 0, 9, 0, 0, 0]);
+        assert_eq!(bytes[290], 0xa5);
+
+        let h = fs.pin(path("/f")).unwrap();
+        fs.remove(path("/f"), false).unwrap();
+        bytes.fill(0xa5);
+        assert_eq!(fs.write_snapshot(&mut bytes), Ok(146));
+        assert_eq!(&bytes[8..16], &[2, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(&bytes[144..146], b"/f");
+        assert_eq!(bytes[146], 0xa5);
+        fs.unpin(h).unwrap();
     }
 
     #[test]

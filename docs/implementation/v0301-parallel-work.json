@@ -7379,5 +7379,106 @@
       }
     ],
     "review": "All seven changed bindings are read-only Cargo dependencies: lock adds sha2 to cyxia-posix, POSIX manifest pins sha2 without default features, kernel-core adds opt-in native-owner/group-arena/dynamic-runtime/realtime features; original writable preimages and absent D05 new test match. R48, R76, R53 and PR293 prerequisite commits are ancestors. Existing PR308/313 are the corresponding main-owned candidates, not a new grant. Other 98 packages and 75 dependency edges unchanged. R252 writable preimages and old design identity require separate semantic review; not rebound. Actual source standard CI 49002520302 success is baseline only, new combination still requires CI and activation. Preserve shared-contract blockers, native failures and non-public custody; no formal proof upgrade."
+  },
+  "r344_public_validation_intake_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED_AND_POST_MERGE_CI",
+    "record_kind": "main validation intake and dependency tracking only; not package activation, production grant, or formal verdict",
+    "date": "2026-12-13",
+    "main_task": "6b0b307e819c8191af851dec7a234717",
+    "automation_run": "f6d6a61b-9dd0-8330-91e1-b947af9cafd8",
+    "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+    "design_manifest_sha256": "3cd24866b49fc03ef1fb58c7e29a83c5e61ee2c362c2ce53c5146933fc36e5d5",
+    "source_head": "8c79a07a470e3bb6f1e574d6421ac54e10b402a4",
+    "source_tree": "9c951a262ec672330c072f4942f405d7c36097d9",
+    "previous_ledger_blob": "00ba806647c5b7167f0b872ba1a73ff65364750d",
+    "validation_intake": [
+      {
+        "package_id": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
+        "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+        "request_id": "R342-IPC-RIGHTS-EOF-01",
+        "specialist_run": "6bb5c82b-5394-8320-8aa2-0938872564b3",
+        "package_activation": "HOLD; both assigned preimages diverge, R1 binding not promoted",
+        "original_request_state": "REQUESTED_NOT_RUN; independently derived public fixture, not full specialist delivery",
+        "proof_class": "HOST_SYNTHETIC",
+        "independent_red": {
+          "pr": 343,
+          "head": "93500e06355229ecf3c1aab369009a462c88c48c",
+          "checkout": "c5afea47004574da8b8ab863335473df0653eb45",
+          "tree": "317aee80cee880defd9bebb68b92da19b327e4a4",
+          "run_id": 49059035557,
+          "attempt": 1,
+          "job_id": 150905987235,
+          "step": 4,
+          "exit_code": 1,
+          "observed": "238 unittest cases, 16 subtest failures, each erroneously returned (0,PASS,PASS) for contradictory terminal snapshot; six positive subcases no failure",
+          "artifact_id": 16652269198,
+          "artifact_bytes": 92293,
+          "server_artifact_sha256": "1c2f8d81cd1268301f84b825390ecc69096a7fc27f29b1ce8aff1cceab7d0ed3"
+        },
+        "fix_candidate": {
+          "pr": 343,
+          "head": "f87002694422545cd0549ee4e40eebbdac6b8e88",
+          "checkout_candidate": "d9c0fb5a874c5a296441b620228b77687bb6d046",
+          "tree": "d6ddd5851f6dd654783213d212cc5a0114c82c1e",
+          "run_id": 49059877866,
+          "attempt": 1,
+          "status_at_intake": "IN_PROGRESS",
+          "exit_code": null
+        },
+        "direct_dependencies": [
+          "same original command offsets and serial EOF; no extra guest command",
+          "maintain F15 independent review",
+          "full applicable CI and direct native custody proof where required"
+        ],
+        "next": "main read fixed candidate CI and actual checkout, preserve RED; independent F15; no package write activation"
+      },
+      {
+        "package_id": "R269-NET-V303-TCP-RETIREMENT-01",
+        "task_id": "Automation_75d530b4eaa88191a23e3b3fd85629f4",
+        "specialist_run": "1b07455e-7308-8325-9c25-287efaba7c07",
+        "package_activation": "unchanged; 10/10 exact package/base/current preimages verified; shared retirement semantics and approval remain dependencies",
+        "base_sha": "bee139cab99a07006ca96713dd381318f08fce22",
+        "base_tree": "a43039be7871db70639c54e32f04c34aa971ef9b",
+        "historical_base": "91d2883bf7551dc92e82d233546441c47eed5c8e",
+        "historical_tree": "5fa4c26ea1d1fc926a7f0ad1c048714353ba5b44",
+        "pr": 344,
+        "workflow_head": "76ee7bcde7a0ceda350a55173a2333280927a360",
+        "run_id": 49059950196,
+        "attempt": 1,
+        "state_at_intake": "IN_PROGRESS; no assertion result yet",
+        "proof_class": "HOST_SYNTHETIC",
+        "requests": [
+          {
+            "request_id": "R279-NET-R269-EXACT-RED-VALIDATION-01",
+            "revalidation": "R335/R237",
+            "public_commit": "a005607bfb1d47b1c947bba6e0a81b4da66790e4",
+            "fixture": "r237_retirement_probe.rs",
+            "bytes": 3533,
+            "sha256": "874240a86080d46dd4204b7bbcd9cea3b70987ecc6052c60c50ba55c5c312ce7",
+            "original_overlay": "2b22a1cb618286cbbf4c0e57e0d356264619c5c5",
+            "revalidation_overlay": "974848d4c25c44bcb00d6fa1c722d1caee3605d9",
+            "exit_code": null
+          },
+          {
+            "request_id": "R289-NET-R269-RX-STAGING-PROBE-01",
+            "revalidation": "R337/R289",
+            "public_commit": "4cb49a32a5a8474d3f83f68dcdddf9c1f3042fc0",
+            "fixture": "r289_rx_staging_probe.rs",
+            "bytes": 6581,
+            "sha256": "bc7e65caa6b70d4b261ccb366da827ddd1b9024baedcaad30029c4ef3ed12ec8",
+            "original_overlay": "338933df59f39b7a4f67bac47583675ffeca2694",
+            "revalidation_overlay": "51f570d48e192c27a1f835022477e52394d08604",
+            "exit_code": null
+          }
+        ],
+        "direct_dependencies": [
+          "R48-SINGLE-TCP-CHECKPOINT-PORT-01",
+          "exact source checkout and original public fixture SHA-256/overlay",
+          "synthetic setup reached and fresh controls; not native retirement proof"
+        ],
+        "next": "main read matrix job exit and artifacts; preserve original request identity; coordinate network contract with F15; never merge temporary diagnostic workflow"
+      }
+    ],
+    "unchanged": "all existing package entries, DAG, activation conditions, prior checkpoints, original failures and other unfinished requests remain intact; do not infer schema approval, new feature enablement or G0/G1 change"
   }
 }

@@ -129,7 +129,7 @@ def historical_root(root: Path, baseline: dict[str, bytes], preimages: dict[str,
     browser.verify_preparation(root)
     lac.verify_historical_package(root)
     with tempfile.TemporaryDirectory(prefix="cyxiaos-browser-r1-") as temporary:
-        snapshot = Path(temporary)
+        snapshot = Path(temporary).resolve(strict=True)
         for relative, contents in baseline.items():
             target = snapshot / DESIGN / browser.safe_relative(relative)
             target.parent.mkdir(parents=True, exist_ok=True)

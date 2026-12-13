@@ -36,7 +36,8 @@ else:
 DEFAULT_LOCK = sdk.ROOT / "ports/chromium/cxx_sources.lock.json"
 MAX_SOURCE_ARCHIVE_BYTES = 64 * 1024 * 1024
 SOURCE_IDENTITY = "FIXED_GIT_TREE_AND_MATERIALIZED_SHA256"
-SOURCE_OPEN_ATTEMPTS = 3
+SOURCE_RETRY_DELAYS = (1, 2, 8)
+SOURCE_OPEN_ATTEMPTS = len(SOURCE_RETRY_DELAYS) + 1
 
 
 def git_object(kind, raw):
@@ -139,7 +140,14 @@ def open_source(url):
             error.close()
             if not retry:
                 raise
-            sleep(1 << (attempt - 1))
+            delay = SOURCE_RETRY_DELAYS[attempt - 1]
+            header = (error.headers or {}).get("Retry-After")
+            if header is not None:
+                # Never retry earlier than requested or hold a CI worker indefinitely.
+                if not re.fullmatch(r"[0-9]{1,3}", header) or int(header) > 60:
+                    raise
+                delay = max(delay, int(header))
+            sleep(delay)
     raise sdk.SdkError("C++ source origin retry bound exhausted")
 
 

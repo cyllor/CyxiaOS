@@ -15,14 +15,15 @@ on:
       - 'ports/chromium/**'
       - 'tools/**'
       - 'tests/host/**'
+      - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/native-dynamic-sdk.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-dynamic-sdk-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: native-dynamic-sdk-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   RUSTUP_TOOLCHAIN: '1.95.0'
@@ -41,6 +42,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - uses: ./.github/actions/cargo-cache
       - name: Bind the exact source and install pinned Rust
         run: |
           set -euo pipefail
