@@ -88,6 +88,11 @@ on:
       - 'kernel/src/arch/aarch64/window_maintenance*'
       - 'kernel/src/arch/aarch64/window_selftest*'
       - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/smp/browser_start.rs'
+      - 'kernel/src/arch/aarch64/smp/browser_start/**'
+      - 'tests/host/chromium_x11_streams.rs.in'
+      - 'user/ported/x11_inspect.c'
+      - 'user/ported/x11_probe.c'
       - 'kernel/src/arch/aarch64/panic_stop.rs'
       - 'kernel/src/arch/aarch64/panic_stop/**'
       - 'kernel/src/arch/aarch64/copy_window.rs'
@@ -212,6 +217,11 @@ on:
       - 'kernel/src/arch/aarch64/window_maintenance*'
       - 'kernel/src/arch/aarch64/window_selftest*'
       - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/smp/browser_start.rs'
+      - 'kernel/src/arch/aarch64/smp/browser_start/**'
+      - 'tests/host/chromium_x11_streams.rs.in'
+      - 'user/ported/x11_inspect.c'
+      - 'user/ported/x11_probe.c'
       - 'kernel/src/arch/aarch64/panic_stop.rs'
       - 'kernel/src/arch/aarch64/panic_stop/**'
       - 'kernel/src/arch/aarch64/copy_window.rs'
@@ -358,6 +368,14 @@ jobs:
           cargo fmt --all -- --check
           cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate \
             2>&1 | tee artifacts/chromium-ci/kernel-core.log
+      - name: Check browser startup evidence and X11 session handling on the host
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" python3 -B -m unittest -v \
+            tests.host.test_chromium_start_image tests.host.test_chromium_start_evidence \
+            tests.host.test_chromium_x11 tests.host.test_chromium_x11_session \
+            tests.host.test_chromium_x11_session_check \
+            2>&1 | tee artifacts/chromium-ci/chromium-x11-host.log
       - name: Run Linux process feature security regressions
         run: |
           set -euo pipefail
