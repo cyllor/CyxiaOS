@@ -988,7 +988,7 @@ mod tests {
     #[test]
     fn writable_attach_waits_for_features_ok_before_queue_enable_and_driver_ok() {
         for reject in [false, true] {
-            let (mmio, platform, memory) = attach_fixture(u32::MAX & !READ_ONLY, reject);
+            let (mmio, platform, memory) = attach_fixture(!READ_ONLY, reject);
             let transport = unsafe { Transport::attach(mmio.address(), 4096).unwrap() };
             let result = BatchedBlock::attach_writable(transport, memory, &platform);
             if reject {
