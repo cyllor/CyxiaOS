@@ -8,6 +8,9 @@ use cyxia_posix::{
     auxv::{DynamicAuxv, build_dynamic_stack},
     executable::StackConfig,
 };
+#[cfg(feature = "v0303-browser-x11-selftest")]
+#[path = "counter.rs"]
+mod counter;
 #[path = "events.rs"]
 mod events;
 #[cfg(feature = "v0303-browser-x11-selftest")]
@@ -1409,6 +1412,8 @@ pub(super) fn launch(
     let mut idle = 0;
     let mut launch_until = 0;
     let hz = timer::frequency();
+    #[cfg(feature = "v0303-browser-x11-selftest")]
+    let mut counter_observed = false;
     let deadline = timer::ticks() + hz * 45;
     let mut calls = 0;
 
@@ -1500,6 +1505,23 @@ pub(super) fn launch(
         if !proc.p.started && ctx.pc >= BASE && ctx.pc < LOADER {
             report("V5_SHELL_PC", ctx.pc, ctx.esr, ctx.far);
             proc.p.started = true;
+        }
+        #[cfg(feature = "v0303-browser-x11-selftest")]
+        if ec == 0x18
+            && counter::resume_read(ctx.esr, &mut ctx.pc, &mut ctx.regs, || {
+                let value: u64;
+                // SAFETY: read-only EL1 observation of the guest virtual timer.
+                unsafe {
+                    asm!("isb", "mrs {}, cntvct_el0", out(reg) value, options(nostack, preserves_flags));
+                }
+                value
+            })
+        {
+            if !counter_observed {
+                report("V5_COUNTER", proc.tid(), ctx.pc - 4, ctx.esr);
+                counter_observed = true;
+            }
+            continue;
         }
         match ec {
             0x20 | 0x24 => {

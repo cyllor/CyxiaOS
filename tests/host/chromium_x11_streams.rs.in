@@ -4,6 +4,32 @@ use cyxia_posix::unix::{BUFFER_BYTES, Handle, UnixSockets};
 #[allow(dead_code)]
 #[path = "__ROOT__/kernel/src/arch/aarch64/smp/browser_start/owner.rs"]
 mod owner;
+#[path = "__ROOT__/kernel/src/arch/aarch64/smp/browser_start/counter.rs"]
+mod counter;
+
+#[test]
+fn virtual_counter_resumes_only_the_architected_read() {
+    let observed: u64 = 0x6234_f801;
+    for rt in 0..=31 {
+        let mut registers = [1; 31];
+        let mut pc = 0x54047c11b4;
+        assert!(counter::resume_read(observed | (rt << 5), &mut pc, &mut registers, || 77));
+        assert_eq!(pc, 0x54047c11b8);
+        for (i, value) in registers.iter().enumerate() {
+            assert_eq!(*value, if rt == i as u64 { 77 } else { 1 });
+        }
+    }
+    for bit in (0..64).filter(|bit| !(5..10).contains(bit)) {
+        let mut registers = [5; 31];
+        let mut pc = 0x1000;
+        assert!(!counter::resume_read(observed ^ (1u64 << bit), &mut pc,
+                                     &mut registers, || panic!("unexpected system register")));
+        assert_eq!((pc, registers), (0x1000, [5; 31]));
+    }
+    for mut pc in [3, u64::MAX - 3] {
+        assert!(!counter::resume_read(observed, &mut pc, &mut [0; 31], || unreachable!()));
+    }
+}
 type Result<T> = core::result::Result<T, i64>;
 const STREAM: usize = 431;
 #[derive(Clone, Copy)]
