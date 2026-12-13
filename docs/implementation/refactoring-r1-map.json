@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "artifact_kind": "live_implementation_map_not_machine_test_registry",
-  "date": "2026-12-13",
+  "date": "2026-12-14",
   "timezone": "Asia/Shanghai",
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0303-refactor-r1-20261213",
@@ -7206,8 +7206,8 @@
     }
   ],
   "reader_contract": {
-    "current_fixed_validation_pointer": "r1_signal_followup_20261213.validation",
-    "current_fixed_source_pointer": "r1_signal_followup_20261213.implementation_source",
+    "current_fixed_validation_pointer": "r1_continuation_20261214.validation",
+    "current_fixed_source_pointer": "r1_continuation_20261214.implementation_source",
     "historical_fields": [
       "baseline_commit",
       "baseline_chains",
@@ -7227,12 +7227,13 @@
       "source_policy",
       "branch",
       "integration_target",
-      "r1_gap_closure_20261213"
+      "r1_gap_closure_20261213",
+      "r1_signal_followup_20261213"
     ],
     "historical_fields_policy": "Original parsed JSON values and source attribution are preserved. Status/evidence fields under these historical sections keep their original execution-source boundaries; they are not the status of the newest code. Exit contracts and whole_work_package_complete=false remain applicable. The new section closes only explicitly described subscopes.",
     "live_delivery_url": "https://github.com/cyllor/CyxiaOS/pull/350",
     "scope": "A source-bound fixed record, not a live CI or merge attestation.",
-    "product_source_and_runtime_history": "All earlier records, including r1_gap_closure_20261213, retain their original parsed values and execution sources. The current bounded implementation and retained first failures are recorded under r1_signal_followup_20261213. Complete-tree publication equivalence never relabels execution; live PR/CI state is separate.",
+    "product_source_and_runtime_history": "All prior parsed records retain their original source and scope. Current bounded continuation is r1_continuation_20261214. Local native, native-owner CI and dynamic SDK CI execute 2f4f0c0f; default-RT CI executes the PR test merge e6d65f75 with the same tree, without relabeling that execution. Historical ppoll replay binds 34b53a8c. The concurrent CI integration has separate 41-test host evidence at 8418030d, and the later decoder overlay has its own host evidence. No earlier run is attributed to the final delivery commit.",
     "historical_snapshot_attribution": {
       "snapshot_read_from_commit": "e4606cf9758e390bee75c2a78a3f30e01fba813f",
       "snapshot_file": "docs/implementation/refactoring-r1-map.json",
@@ -9021,5 +9022,135 @@
     },
     "live_delivery_url": "https://github.com/cyllor/CyxiaOS/pull/350",
     "ci_policy": "Fixed pre-delivery snapshot. The final code includes the independently published 2ccf043e diagnostic decoder change. Final documentation delivery and its CI have separate identities recorded in PR #350. Historical CEBB results and local 835 runs do not certify the later delivery source."
+  },
+  "r1_continuation_20261214": {
+    "date": "2026-12-14",
+    "timezone": "Asia/Shanghai",
+    "implementation_source": {
+      "commit": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "tree": "8443879aef2e54617c9b4b21d65f098e638627a3",
+      "local_and_remote_same_commit": true,
+      "parent": "44eeacd65b82121fba72c784d5990476ff804094",
+      "initial_inspected_source": "34b53a8c45cbf1342cdce33e2f531a7aad7eafd4"
+    },
+    "implementation_record": "docs/implementation/v0303-refactoring-r1-continuation-20261214.md",
+    "validation": {
+      "fixed_record": "docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/validation-report.json",
+      "sha256": "962b6c5e2386c568fd848bdf2842345e1468ece50f8f667f59cc985b0ecad582",
+      "status": "SOURCE_CLOSURE_REPAIRED_HOST_PASSED_LOCAL_NATIVE_STARTUP_FAILURE_RETAINED",
+      "actual_native_source": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "current_ci": "SEE_FIXED_SNAPSHOT_AND_LIVE_PR_350"
+    },
+    "implemented_subscopes": [
+      {
+        "id": "current-native-and-candidate-source-closure",
+        "work_packages": [
+          "WP00",
+          "WP10"
+        ],
+        "scope": "144 native sources and 107 active candidate refs; preserve history and concurrent FILE ACK binding",
+        "formal_profile_state_changed": false
+      },
+      {
+        "id": "static-fork-retirement-first-trigger",
+        "work_packages": [
+          "WP01",
+          "WP02",
+          "WP10"
+        ],
+        "candidate_groups": [
+          "RF-T04",
+          "RF-T15"
+        ],
+        "bytes": 192,
+        "scope": "First immutable terminal trigger only; no execution, custody or completion authority",
+        "full_probe_cost_validation": "NOT_RUN"
+      },
+      {
+        "id": "signed-isolated-ci-dependency-inputs",
+        "work_packages": [
+          "WP00",
+          "WP08",
+          "WP10"
+        ],
+        "scope": "Four development apt paths use the existing signed Ubuntu source helper; same packages and failure-closed updates"
+      },
+      {
+        "id": "arena-constructor-fallback-interpretation",
+        "work_packages": [
+          "WP01",
+          "WP10"
+        ],
+        "scope": "Raw failure retained; pending_abort_errno only in Abort; delivered errno remains UNKNOWN",
+        "runtime_algorithm_changed": false
+      },
+      {
+        "id": "ppoll-historical-native-evidence-reconciliation",
+        "work_packages": [
+          "WP03",
+          "WP10"
+        ],
+        "source": "34b53a8c45cbf1342cdce33e2f531a7aad7eafd4",
+        "scope": "Original signed image and judge replay of pre-pending ppoll EINTR/handler/sigreturn; no after-parking or copy-busy claim"
+      }
+    ],
+    "not_closed": [
+      "CPU0 startup wait Coordination cost and stable original-budget acceptance",
+      "Historical fork exit125 cause; one later CI PASS is not stability proof",
+      "Current native epoll exit125 with worker retirement; same-event D01 cause remains unknown",
+      "Default RT periodic-on control readiness timeout before RT admission",
+      "Arena root Busy origin and complete failure-to-terminal causal linkage",
+      "Normal/minimal/detailed probe cost and loss validation RF-T15",
+      "After-parking signal races, guest sigreturn copy-busy, concurrent epfd close",
+      "Both standard dynamic SDK/epoll guest retirement timeouts; cancelled extended diagnostic has no final receipt",
+      "Full V8/content_shell/Chromium workflow, rollback and hardware qualification"
+    ],
+    "whole_refactoring_complete": false,
+    "whole_work_package_complete": false,
+    "formal_gate_state_changed": false,
+    "formal_profile_bindings": {
+      "candidate": 9,
+      "unbound": 29
+    },
+    "live_delivery_url": "https://github.com/cyllor/CyxiaOS/pull/350",
+    "concurrent_ci_integration": {
+      "source": {
+        "head": "8418030d3de7c96d46d469dfeaf58149eb2f40ec",
+        "tree": "64cdfe02133bbe4058ca137455c250eb59227912",
+        "parent": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+        "changed_paths": [
+          "A\t.github/actions/native-build-shard/action.yml",
+          "M\t.github/workflows/native-dynamic-sdk.yml",
+          "M\t.github/workflows/v0302-development.yml",
+          "M\t.github/workflows/v0303-realtime-trial.yml",
+          "M\tdocs/implementation/v0303-ci-efficiency.md",
+          "A\ttests/host/test_native_build_parallel_ci.py",
+          "A\ttests/host/test_native_dynamic_parallel_ci.py",
+          "A\ttests/host/test_realtime_parallel_ci.py",
+          "A\ttools/native_dynamic_ci_inputs.py",
+          "A\ttools/realtime_ci_inputs.py",
+          "M\ttools/test_v0303_ci_efficiency.py",
+          "A\ttools/v0303_native_artifacts.py",
+          "A\ttools/v0303_native_build_shard.sh"
+        ],
+        "changed_path_count": 13,
+        "scope": "13 CI parallelization, associated test/tool and CI documentation files; no kernel/crates/user source changes in this commit"
+      },
+      "review_record": "integration-8418030-review.json",
+      "review_sha256": "590018336638982b87f72cec60a83aa6e76abe4f1abeb56670eeb1fb4d4ec84e",
+      "targeted_host_tests": 41,
+      "result": "PASS",
+      "inherited_dependency_validation_17_test_source": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "scope": "The concurrent 13-file CI change is preserved. The new 41-test combined check binds 8418030d. Earlier native runs and the 17-test dependency record keep their original sources."
+    },
+    "late_concurrent_ci_integration": {
+      "record": "docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/delivery-integration.json",
+      "sha256": "ef83434a63ed403ee3478291179b4130cad0a86ee6276f12ca3c73f4b70cdb8c",
+      "source_commit": "fc1dd4c7edc172a20711ce3d23bf9a2d0d8ad38b",
+      "source_tree": "4c7bbe032aed487853a23e1ac23efaf7b311dd94",
+      "targeted_host_tests": 18,
+      "result": "PASS",
+      "native_verdict_inherited": false
+    }
   }
 }

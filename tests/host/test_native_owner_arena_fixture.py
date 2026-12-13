@@ -153,6 +153,52 @@ class ArenaFixtureTests(unittest.TestCase):
             bad=words.copy();bad[offset]=value
             with self.subTest(offset=offset),self.assertRaises(ValueError):arena.decode_progress(struct.pack('<73Q',*bad))
 
+    def test_constructor_failure_is_pending_only_in_abort_and_never_proves_delivery(self):
+        words=[0]*73;words[:8]=[arena.PROGRESS_MAGIC,1,8,0,1,900,1,0];words[-1]=8
+        words[8:24]=[0,1,1,1,288,1,3,0,0,(1<<64)-12,3,0,1,1,1,1]
+        for phase in range(7):
+            for failure in (-12,-116):
+                with self.subTest(phase=phase,failure=failure):
+                    words[15]=phase;words[17]=failure%(1<<64)
+                    result=arena.decode_progress(struct.pack('<73Q',*words))
+                    row=result['constructor']
+                    self.assertEqual(row['failure'],failure)
+                    self.assertEqual(row['failure_role'],
+                        'PENDING_ABORT_RETURN' if phase==5 else 'INACTIVE_FALLBACK' if phase<5 else 'UNKNOWN')
+                    self.assertEqual(row['pending_abort_errno'],failure if phase==5 else None)
+                    self.assertEqual(row['returned_errno'],'UNKNOWN')
+                    self.assertTrue(row['custody']['reservation']);self.assertTrue(row['custody']['lease'])
+                    self.assertFalse(result['authoritative'])
+
+    def test_root_busy_and_abort_observations_cannot_create_a_final_errno_or_pass(self):
+        words=[0]*73;words[:8]=[arena.PROGRESS_MAGIC,1,8,0,1,900,1,0];words[-1]=8
+        words[8:24]=[0,1,1,1,288,1,3,0,0,(1<<64)-12,3,0,1,1,1,1]
+        admission=struct.pack('<9Q',ci.ADMISSION_DIAGNOSTIC_MAGIC,3,258,1,0x200,4,5,0,800)
+        base=self.work.verify_report(protected())
+        captures={'arena':capture(),'runtime':runtime()}
+        expected=self.work.verify_extra(captures,base)
+        for phase in (0,5):
+            with self.subTest(phase=phase):
+                words[15]=phase
+                supplied={**captures,'arena-progress-diagnostic':struct.pack('<73Q',*words),
+                          'runtime-admission-diagnostic':admission}
+                observed=self.work.observations(supplied)
+                row=observed['arena_progress']['constructor']
+                self.assertEqual((row['request_id'],row['failure']),(3,-12))
+                self.assertEqual(row['phase_name'],'abort' if phase==5 else 'root')
+                self.assertEqual(row['pending_abort_errno'],-12 if phase==5 else None)
+                self.assertEqual(row['returned_errno'],'UNKNOWN')
+                error=observed['runtime_admission_last_error']
+                self.assertEqual((error['stage_name'],error['error_domain_name'],error['raw_error']),
+                                 ('arena_root_prepare','CYXIA_SECURITY_MEMORY_ERROR',5))
+                self.assertEqual(error['root_prepare_error_origin'],'UNKNOWN')
+                self.assertNotIn('native_errno',error)
+                self.assertFalse(observed['arena_progress']['authoritative']);self.assertFalse(error['authoritative'])
+                self.assertEqual(self.work.verify_extra(supplied,base),expected)
+                with self.assertRaises(ValueError):self.work.verify_report(protected(exit_code=125))
+                supplied['arena']=capture(entered_roles=3)
+                with self.assertRaises(ValueError):self.work.verify_extra(supplied,base)
+
     def test_compiled_static_graph_cannot_drop_third_role_calls_or_phases(self):
         calls=(29,29,59,29,63,260,94,29,172,173,222,226,226,29,260,215,93,29,29,173,25,226,222,215,215,64,93)
         words=[0xd2800013|(phase<<5) for phase in range(1,12)]

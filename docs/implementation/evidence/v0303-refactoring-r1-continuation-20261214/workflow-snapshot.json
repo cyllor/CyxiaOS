@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "repository": "cyllor/CyxiaOS",
+  "source_commit": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+  "observed_at_utc": "2026-12-13 21:36:03 UTC",
+  "timezone": "Asia/Shanghai",
+  "event": "pull_request",
+  "run_attempt": 1,
+  "scope": "Associated PR head snapshot; actual default RT checkout is the tree-equivalent test merge. Pending/skipped are not PASS.",
+  "runs": [
+    {
+      "id": 49164821196,
+      "name": "Chromium port foundation",
+      "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "run_attempt": 1,
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-13T21:15:19Z",
+      "updated_at": "2026-12-13T21:22:09Z",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821196"
+    },
+    {
+      "id": 49164821189,
+      "name": "V0.30.2 development checks",
+      "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "run_attempt": 1,
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-13T21:15:19Z",
+      "updated_at": "2026-12-13T21:23:36Z",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821189"
+    },
+    {
+      "id": 49164821209,
+      "name": "Native owner executors",
+      "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "run_attempt": 1,
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-13T21:15:19Z",
+      "updated_at": "2026-12-13T21:25:47Z",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821209"
+    },
+    {
+      "id": 49164821179,
+      "name": "Linux process native trial",
+      "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "run_attempt": 1,
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-13T21:15:19Z",
+      "updated_at": "2026-12-13T21:20:32Z",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821179"
+    },
+    {
+      "id": 49164821162,
+      "name": "Native dynamic SDK",
+      "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "run_attempt": 1,
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "created_at": "2026-12-13T21:15:19Z",
+      "updated_at": "2026-12-13T21:34:45Z",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821162"
+    },
+    {
+      "id": 49164821267,
+      "name": "V0.30.3 design and skills preparation",
+      "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "run_attempt": 1,
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-13T21:15:19Z",
+      "updated_at": "2026-12-13T21:15:46Z",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821267"
+    },
+    {
+      "id": 49164821203,
+      "name": "Chromium target SDK and runtime closure",
+      "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "run_attempt": 1,
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-13T21:15:19Z",
+      "updated_at": "2026-12-13T21:19:31Z",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821203"
+    },
+    {
+      "id": 49164821245,
+      "name": "V0.30.3 default realtime integration and isolated trial",
+      "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "run_attempt": 1,
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-13T21:15:19Z",
+      "updated_at": "2026-12-13T21:27:08Z",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821245"
+    },
+    {
+      "id": 49164821159,
+      "name": "V0.30.3 opt-in LAC security host checks",
+      "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "run_attempt": 1,
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-13T21:15:19Z",
+      "updated_at": "2026-12-13T21:16:55Z",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821159"
+    }
+  ],
+  "actual_execution_source_note": {
+    "native_owner": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+    "dynamic_sdk": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+    "default_rt": "e6d65f753df6faaa6b12a53c0f04d374787d235d",
+    "default_rt_is_pr_test_merge": true,
+    "head_and_merge_tree": "8443879aef2e54617c9b4b21d65f098e638627a3",
+    "tree_equivalence_does_not_relabel_execution": true
+  }
+}
