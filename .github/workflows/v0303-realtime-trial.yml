@@ -13,6 +13,8 @@ on:
       - 'kernel/src/arch/aarch64/smp.rs'
       - 'kernel/src/arch/aarch64/smp_user.S'
       - 'tools/verify_v0303_realtime.py'
+      - 'tools/summarize_control_plane_runtime.py'
+      - 'tools/test_summarize_control_plane_runtime.py'
       - 'tools/verify_qemu_attestation.py'
       - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
       - 'tests/host/test_v0303_realtime.py'
@@ -37,6 +39,8 @@ on:
       - 'kernel/src/arch/aarch64/smp.rs'
       - 'kernel/src/arch/aarch64/smp_user.S'
       - 'tools/verify_v0303_realtime.py'
+      - 'tools/summarize_control_plane_runtime.py'
+      - 'tools/test_summarize_control_plane_runtime.py'
       - 'tools/verify_qemu_attestation.py'
       - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
       - 'tests/host/test_v0303_realtime.py'
@@ -118,6 +122,7 @@ jobs:
             2>&1 | tee artifacts/realtime-trial/tools/realtime-rust.log
           grep -Eq 'test result: ok\. [1-9][0-9]* passed;' artifacts/realtime-trial/tools/realtime-rust.log
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_v0303_realtime \
+            tools.test_summarize_control_plane_runtime \
             2>&1 | tee artifacts/realtime-trial/tools/verifier-tests.log
       - name: Build the isolated cold-OFF AArch64 image
         run: |
@@ -148,6 +153,7 @@ jobs:
           cp "$q/build/qemu-system-aarch64" artifacts/realtime-trial/tools/qemu-system-aarch64
           sha256sum artifacts/realtime-trial/tools/qemu-system-aarch64 > artifacts/realtime-trial/tools/qemu.sha256
       - name: Five predetermined cold starts, preserve every result
+        id: cold-starts
         run: |
           set -euo pipefail
           out=artifacts/realtime-trial
@@ -167,6 +173,21 @@ jobs:
           sha256sum -c "$out/tools/elf.sha256"
           sha256sum -c "$out/tools/qemu.sha256"
           test "$failed" = 0
+      - name: Summarize cold OFF execution and formal acceptance separately
+        if: always()
+        env:
+          NATIVE_JOB_RESULT: ${{ steps.cold-starts.outcome }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B tools/summarize_control_plane_runtime.py \
+            --suite realtime --evidence-root artifacts/realtime-trial \
+            --source-sha "$GITHUB_SHA" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" --job-result "${NATIVE_JOB_RESULT:-unknown}" \
+            --json artifacts/realtime-trial/control-plane-runtime-summary.json \
+            --markdown artifacts/realtime-trial/control-plane-runtime-summary.md
+          cat artifacts/realtime-trial/control-plane-runtime-summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
