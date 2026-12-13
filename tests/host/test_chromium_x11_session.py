@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,6 +47,16 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(trial.content_shell_client(dict(instance=cls, **{"class": cls})))
         for wrong in ("x11-interactive", "chromium", "shell"):
             self.assertFalse(trial.content_shell_client(dict(instance=wrong, **{"class": cls})))
+
+    def test_wait_for_empty_twm_requires_a_completed_empty_inspection(self):
+        with patch.object(trial, "pump"), patch.object(trial, "windows", side_effect=[None, []]) as read:
+            trial.wait_for_empty_desktop(object())
+            self.assertEqual(read.call_count, 2)
+        with patch.object(trial, "pump"), patch.object(trial, "windows", return_value=[{"id": 3}]):
+            with self.assertRaises(RuntimeError):
+                trial.wait_for_empty_desktop(object())
+        with patch.object(trial, "pump"), self.assertRaises(TimeoutError):
+            trial.wait_for_empty_desktop(object(), timeout=0)
 
     def test_drag_preserves_the_exact_client_and_size(self):
         before = dict(id=4194306, pid=258, x=50, y=50, width=804, height=627,

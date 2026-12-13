@@ -89,14 +89,28 @@ def moved(before, after):
             and after["x"] == before["x"] + 80 and after["y"] == before["y"] + 60)
 
 
+def wait_for_empty_desktop(guest, timeout=15):
+    deadline = time.monotonic() + timeout
+    pump(guest, .8)
+    while (remaining := deadline - time.monotonic()) > 0:
+        clients = windows(guest, timeout=remaining, wm="twm")
+        # A completed inspector can precede TWM's root registration on TCG.
+        # Never start or retry past a nonempty display or a protocol error.
+        if clients is None:
+            pump(guest, .2)
+        elif clients:
+            raise RuntimeError("expected a fresh TWM session without client windows")
+        else:
+            return
+    raise TimeoutError("TWM did not register on the guest root window")
+
+
 def capture_desktop(guest, output, observations):
     guest.until(b"cyxia:/> ")
     guest.command("posix exec xorg")
     wait(guest, 0, X_READY)
     guest.command("posix exec twm")
-    pump(guest, .8)
-    if windows(guest, wm="twm") != []:
-        raise RuntimeError("expected a fresh TWM session without client windows")
+    wait_for_empty_desktop(guest)
     guest.qmp.execute("screendump", {"filename": str(output / "desktop.ppm")})
     start = len(guest.text)
     guest.send(b"\x1d")
@@ -274,7 +288,8 @@ def run(source, image, kernel, output):
             # Bound the observation by the trial's own deadline. Even a blocked
             # launch must retain both VM retirements and the terminal record.
             deadline = time.monotonic() + 60
-            while b"V5_STOP " not in guest.text and time.monotonic() < deadline:
+            while (b"V5_BOOT " in guest.text and b"V5_STOP " not in guest.text
+                   and time.monotonic() < deadline):
                 guest.poll()
                 time.sleep(.01)
             guest.qmp.execute("screendump", {"filename": str(output / "final.ppm")})
@@ -284,6 +299,10 @@ def run(source, image, kernel, output):
         trace = guest.output / "trace.log"
         if trace.stat().st_size > 32 << 20:
             raise ValueError("TCG budget exceeded")
+        if b"V5_BOOT " not in guest.text:
+            result.setdefault("observation_error", "browser trial did not start")
+            print("INCOMPLETE", result["observation_error"])
+            return 1
         summary, stderr = classify(guest.raw, trace.read_text(), image_hash, interaction, observations)
         (output / "application.log").write_text(stderr)
         result.update(summary, trace_sha256=digest(trace), serial_sha256=digest(guest.output / "serial.bin"),
