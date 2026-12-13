@@ -72,15 +72,21 @@ class Evidence:
     def exists(self, root, relative):
         return self.path(root, relative).exists()
 
-    def read(self, root, relative, limit=8 * 1024 * 1024):
+    def _checked_file(self, root, relative, limit):
         path = self.path(root, relative)
         require(path.is_file(), "missing evidence file: " + root + "/" + str(relative))
         require(path.stat().st_size <= limit, "oversized evidence file: " + str(relative))
-        raw = path.read_bytes()
-        require(len(raw) <= limit, "evidence file grew beyond its bound")
-        entry = dict(root=root, path=Path(relative).as_posix(), sha256=hashlib.sha256(raw).hexdigest())
+        return path
+
+    def _record(self, root, relative, digest):
+        entry = dict(root=root, path=Path(relative).as_posix(), sha256=digest)
         if entry not in self.files:
             self.files.append(entry)
+
+    def read(self, root, relative, limit=8 * 1024 * 1024):
+        raw = self._checked_file(root, relative, limit).read_bytes()
+        require(len(raw) <= limit, "evidence file grew beyond its bound")
+        self._record(root, relative, hashlib.sha256(raw).hexdigest())
         return raw
 
     def json(self, root, relative):
@@ -88,7 +94,15 @@ class Evidence:
 
     def hashed(self, root, relative, expected):
         require(isinstance(expected, str) and HASH.fullmatch(expected), "invalid SHA-256: " + str(relative))
-        actual = hashlib.sha256(self.read(root, relative, 512 * 1024 * 1024)).hexdigest()
+        remaining = 512 * 1024 * 1024
+        digest = hashlib.sha256()
+        with self._checked_file(root, relative, remaining).open("rb") as stream:
+            while chunk := stream.read(min(256 * 1024, remaining + 1)):
+                remaining -= len(chunk)
+                require(remaining >= 0, "evidence file grew beyond its bound")
+                digest.update(chunk)
+        actual = digest.hexdigest()
+        self._record(root, relative, actual)
         require(actual == expected, "hash mismatch: " + root + "/" + str(relative))
 
     def bind(self, root, prefix="", *, optional_source=False):
