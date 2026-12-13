@@ -70,8 +70,8 @@
     "source_evidence": [
       {
         "path": "crates/ai-fs/src/lib.rs",
-        "sha256": "7e8e53f148ccbf8228c5988c09b11f2ad38268ffc95971dae04b9c51991121e5",
-        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged."
+        "sha256": "f470ec5a0a18cc614472162b1becc03e84b78d184a393024916d8831e2d93d8e",
+        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged. 2026-12-13. Read RAMFS directory identity and type directly from the linked slot. FileSystem storage is unchanged."
       },
       {
         "path": "crates/arch-aarch64/src/entry.S",
@@ -275,8 +275,8 @@
       },
       {
         "path": "crates/posix/src/inotify.rs",
-        "sha256": "ff040ca62d5e91ea0ff079120610fada70aed0ee95b77f3e46ba6cd0583f1ba4",
-        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged."
+        "sha256": "6f1a2523d562256749a916b42f1067eeb7357406a70e45826afe9a7a443225a8",
+        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged. 2026-12-13. Bind each live inotify instance to its shared open description and generation for direct wakeups."
       },
       {
         "path": "crates/posix/src/inotify/queue.rs",
@@ -300,8 +300,8 @@
       },
       {
         "path": "crates/posix/src/open_description.rs",
-        "sha256": "98ea194c1ecd35388faea50f519b5c395b4ceb8b501c45d4db107f31e98b1641",
-        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged."
+        "sha256": "1ae606ab9e3c21e338bc64604fcd1686d10f02a5d288a88accbb666600e2ba8e",
+        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged. 2026-12-13. Count inotify instances by their bound handles. The extra metadata stays within the tested native-owner envelope."
       },
       {
         "path": "crates/posix/src/pipe.rs",
