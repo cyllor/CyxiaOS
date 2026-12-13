@@ -463,15 +463,34 @@ impl Transport {
     }
     pub fn negotiate(&mut self, platform: &impl Platform) -> Result<(), Error> {
         self.require_native_profile()?;
+        self.reset_for_negotiation(platform)?;
+        self.negotiate_version_one(platform)
+    }
+    /// Wait for cold-reset status before feature negotiation. This does not
+    /// certify queue/DMA cessation or authorize release of an old obligation.
+    /// Keep the existing millisecond clock and bound a stalled clock by polls.
+    pub(crate) fn reset_for_negotiation(&mut self, platform: &impl Platform) -> Result<(), Error> {
         self.set_status(0);
         platform.barrier();
         let start = platform.now_ms();
-        while self.status() != 0 {
-            if platform.now_ms().wrapping_sub(start) >= 100 {
+        let mut last = start;
+        for _ in 0..RESET_POLL_LIMIT {
+            let status = self.status();
+            let now = platform.now_ms();
+            if now < last
+                || now
+                    .checked_sub(start)
+                    .is_none_or(|elapsed| elapsed >= RESET_DEADLINE_NS / 1_000_000)
+            {
                 return Err(Error::Timeout);
             }
+            last = now;
+            if status == 0 {
+                return Ok(());
+            }
+            core::hint::spin_loop();
         }
-        self.negotiate_version_one(platform)
+        Err(Error::Timeout)
     }
     /// Negotiate VERSION_1 after a serialized reset proved the old queues off.
     pub(crate) fn negotiate_version_one(&mut self, platform: &impl Platform) -> Result<(), Error> {
@@ -794,3 +813,6 @@ impl Transport {
         (self.status() == 15).then_some(()).ok_or(Error::Device)
     }
 }
+
+#[cfg(test)]
+mod reset_tests;

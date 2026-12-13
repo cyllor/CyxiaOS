@@ -137,14 +137,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             if t.device_id() != 2 {
                 return Err(Error::Device);
             }
-            t.set_status(0);
-            p.barrier();
-            let start = p.now_ms();
-            while t.status() != 0 {
-                if p.now_ms().wrapping_sub(start) >= 100 {
-                    return Err(Error::Timeout);
-                }
-            }
+            t.reset_for_negotiation(p)?;
             None
         };
         Self::attach_after_reset(
