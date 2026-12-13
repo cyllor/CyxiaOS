@@ -2,6 +2,36 @@ use cyxia_contracts::{GicResource, PhysAddr};
 use cyxia_driver_gicv2::{CpuTargets, Gic};
 
 #[test]
+fn spi_enable_uses_implicit_delivery_only_for_one_interface() {
+    for (interfaces, mask, allowed) in [(1, 0, true), (4, 0, false), (1, 3, false), (4, 3, false)] {
+        let mut dist = Box::new([0u32; 1024]);
+        let mut interface = Box::new([0u32; 1024]);
+        dist[1] = 3 | ((interfaces - 1) << 5);
+        dist[0x800 / 4] = mask;
+        let target = (0x800 + 40) / 4;
+        dist[target] = 0x5a5a5a5a;
+        // SAFETY: both fake register pages are exclusively owned by this test.
+        let gic = unsafe {
+            Gic::new(GicResource {
+                distributor: PhysAddr(dist.as_mut_ptr() as u64),
+                distributor_len: 4096,
+                cpu: PhysAddr(interface.as_mut_ptr() as u64),
+                cpu_len: 4096,
+            })
+        }
+        .unwrap();
+        assert_eq!(
+            gic.enable(40).is_ok(),
+            allowed,
+            "interfaces={interfaces} mask={mask}"
+        );
+        assert_eq!(gic.enabled(40), allowed);
+        assert_eq!(dist[target], 0x5a5a5a5a);
+        assert!(gic.local_target_mask().is_err());
+    }
+}
+
+#[test]
 fn real_route_primitive_writes_only_a_masked_inactive_spi_target_register() {
     // Backed register pages verify the exact MMIO address and refusal paths;
     // actual interrupt delivery still requires the native GIC smoke test.

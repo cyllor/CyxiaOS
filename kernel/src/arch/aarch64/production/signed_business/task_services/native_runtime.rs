@@ -22,6 +22,9 @@ use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
 #[cfg(feature = "v0303-group-arena-trial")]
 #[path="native_runtime/arena.rs"]
 mod arena;
+#[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+#[path="native_runtime/ipc.rs"]
+pub(in super::super) mod ipc;
 #[cfg(feature = "v0303-group-arena-trial")]
 pub(super) use arena::{ContextKey, ProcessKey};
 
@@ -317,6 +320,12 @@ impl StaticSandbox {
     fn allows(self,nr:u64)->bool{
         match nr {
             25|29|57|59|63|64|93|94|96|98|99|124|129|130|131|132|134|135|136|139|172|173|178|221=>true,
+            // Only signed launchers may originate local channels. Renderer
+            // may use the streams its constructor explicitly transferred.
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+            199=>self.role<=1 && self.may_derive,
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+            73|211|212=>self.role<=2,
             220|260=>self.may_derive,
             214|215|216|222|226=>self.memory_owner,
             _=>false,
@@ -328,6 +337,8 @@ impl StaticSandbox {
 enum Wait {
     Futex { address: u64, key: FutexKey, bitset: u32, deadline: Option<u64> },
     Pipe,
+    #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+    Poll,
     Child { status: u64 },
     #[cfg(feature="v0303-group-arena-trial")]
     ArenaChild {status:u64,parent:ProcessKey,target:Option<ProcessKey>},
@@ -350,7 +361,7 @@ struct Child {
 struct Admission { started: d02::Started, outcome: d02::Outcome, completed_ns: u64 }
 
 #[derive(Clone, Copy)]
-enum PipePhase { Waiting, Deliver(usize), Release(i64) }
+enum PipePhase { CopyInput, Waiting, Deliver(usize), Release(i64) }
 
 /// The blocked syscall owns the real OFD reference and a bounded input/output
 /// snapshot. A later FD close, integer reuse or user-buffer edit cannot change
@@ -472,6 +483,10 @@ struct ContextRuntime {
     robust_list: u64,
     wait: Option<Wait>,
     pipe_operation: Option<PipeOperation>,
+    #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+    ipc_input: Option<ipc::Input>,
+    #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+    poll: Option<cyxia_posix::native_process::ipc::Poll>,
     wake_result: Option<i64>,
     retained: bool,
     exit_pending: bool,
@@ -492,6 +507,10 @@ impl ContextRuntime {
             #[cfg(feature = "v0303-group-arena-trial")]
             saved: None,
             clear_tid: 0, robust_list: 0, wait: None, pipe_operation: None,
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+            ipc_input: None,
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+            poll: None,
             wake_result: None, retained: false, exit_pending: false,
             signals: Signals::new(), altstack: AltStack::DISABLED,
             signal_stopped: false, signal_resume: false,
@@ -571,7 +590,11 @@ impl State {
 // their only subsequent accessor. IRQ handlers never touch these resources.
 static mut STATE: State = State::empty();
 static mut OBJECTS: OpenDescriptions = OpenDescriptions::new();
-pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CONTINUATION_REPORT) + core::mem::size_of_val(&ADMISSION_DIAGNOSTIC) + wait_diagnostic::METADATA_BYTES + ARENA_PUBLICATION_BYTES;
+pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CONTINUATION_REPORT) + core::mem::size_of_val(&ADMISSION_DIAGNOSTIC) + wait_diagnostic::METADATA_BYTES + ARENA_PUBLICATION_BYTES + IPC_REPORT_BYTES;
+#[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+const IPC_REPORT_BYTES:usize=ipc::REPORT_BYTES;
+#[cfg(not(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial")))]
+const IPC_REPORT_BYTES:usize=0;
 
 #[cfg(feature="v0303-group-arena-trial")]
 const ARENA_PUBLICATION_BYTES:usize=arena::PUBLICATION_BYTES;
@@ -615,6 +638,18 @@ pub(super) fn prepare(profile: VerifiedNativeOwnerRuntime, owner: Space,
     #[cfg(feature = "v0303-group-arena-trial")]
     if let Some(group) = profile.group_policy() {
         let role = group.role(profile.initial_role()).ok_or(Error::Denied)?;
+        #[cfg(feature = "v0303-native-ipc-trial")]
+        state.processes[0].descriptors.as_mut().ok_or(Error::Denied)?
+            .restrict_fds(usize::from(role.max_fds())).map_err(|_|Error::Denied)?;
+        #[cfg(feature = "v0303-native-ipc-trial")]
+        {
+            if role.role() != 0 || !role.memory_owner() || u32::try_from(owner.actor.id).is_err() {
+                return Err(Error::Denied);
+            }
+            state.processes[0].descriptors.as_mut().ok_or(Error::Denied)?
+                .install_group_page(ipc::PAGE_SLOT as usize, owner.actor.generation)
+                .map_err(|_| Error::Denied)?;
+        }
         let process = state.processes[0].record.reserve(0, owner.actor, None, role.role())
             .map_err(|_| Error::Denied)?;
         state.processes[0].record.attach_space(process, root_key).map_err(|_| Error::Denied)?;
@@ -1584,18 +1619,37 @@ impl Group {
             let fd=i32::try_from(regs[0]).map_err(|_|RuntimeError::Rejected(-9))?;
             let requested=usize::try_from(regs[2]).unwrap_or(usize::MAX);
             let length=requested.min(PAGE);let mut bytes=[0u8;PAGE];
-            if length!=0 {
+            // IPC claims the OFD before the first fallible user access.
+            // A busy VM window can then yield with a resumable operation.
+            // The older trials retain their original preflight order.
+            let ipc = cfg!(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"));
+            if length!=0 && !ipc {
                 if write{self.runtime_user_read(space,regs[1],&mut bytes[..length])?;}
                 else{self.runtime_validate_write(space,regs[1],length)?;}
             }
             let lease=self.runtime.processes[self.runtime_table()].descriptors.as_ref().unwrap().lease_pipe(fd,write)?;
             self.runtime.contexts[index].pipe_operation=Some(PipeOperation{
-                actor:self.runtime_current_actor(),lease,address:regs[1],requested,length,bytes,write,phase:PipePhase::Waiting,
+                actor:self.runtime_current_actor(),lease,address:regs[1],requested,length,bytes,write,
+                phase:if ipc && write && length!=0 { PipePhase::CopyInput } else { PipePhase::Waiting },
             });
         }
         let mut operation=self.runtime.contexts[index].pipe_operation.take().unwrap();
         if operation.actor!=self.runtime_current_actor() || operation.write!=write {
             self.runtime.contexts[index].pipe_operation=Some(operation);return Err(RuntimeError::Retained);
+        }
+        if matches!(operation.phase, PipePhase::CopyInput) {
+            match self.runtime_user_read(space, operation.address, &mut operation.bytes[..operation.length]) {
+                Ok(()) => operation.phase = PipePhase::Waiting,
+                Err(RuntimeError::Rejected(-11) | RuntimeError::Retained) => {
+                    // Discard any prefix from a partial walk. Nothing has
+                    // reached the pipe yet. After success the bytes freeze.
+                    operation.bytes[..operation.length].fill(0);
+                    self.runtime.contexts[index].pipe_operation = Some(operation);
+                    self.runtime.contexts[index].retained = true;
+                    return Err(RuntimeError::Retained);
+                }
+                Err(RuntimeError::Rejected(error)) => operation.phase = PipePhase::Release(error),
+            }
         }
         if matches!(operation.phase,PipePhase::Waiting){
             // Revalidate output before consuming bytes. The actual page may
@@ -1625,6 +1679,7 @@ impl Group {
                 Err(PosixError::Again)=>{
                     match operation.lease.flags(){
                         Ok(flags) if flags & cyxia_posix::O_NONBLOCK==0=>{
+                            self.runtime.contexts[index].retained=false;
                             self.runtime.contexts[index].wait=Some(Wait::Pipe);
                             self.runtime.contexts[index].pipe_operation=Some(operation);
                             continuation_count(2);return Ok(None);
@@ -1661,10 +1716,15 @@ impl Group {
     }
 
     fn runtime_cancel_wait(&mut self,index:usize,result:i64)->bool {
+        #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+        if matches!(self.runtime.contexts[index].wait, Some(Wait::Poll)) {
+            self.runtime.contexts[index].poll = None;
+            self.runtime.contexts[index].ipc_input = None;
+        }
         if let Some(operation)=self.runtime.contexts[index].pipe_operation.as_mut(){
             // Only a not-yet-effective backend wait is interruptible. A read
             // already consumed bytes and keeps its frozen copy-out obligation.
-            if !matches!(operation.phase,PipePhase::Waiting){return false;}
+            if !matches!(operation.phase,PipePhase::CopyInput|PipePhase::Waiting){return false;}
             operation.phase=PipePhase::Release(result);
             continuation_count(4);
         }
@@ -1902,7 +1962,11 @@ impl Group {
         let thread_exit_done = false;
         if !thread_exit_done && !self.runtime_thread_exit(index){self.runtime.contexts[index].exit_pending=true;return RunState::Blocked;}
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
-        if index == 0 {
+        // A shared-root thread may still need its TLS, clear_tid and stack.
+        // Only the terminal scheduler receipt releases the parent's pin on
+        // image mappings and FILE leases. The normal thread/group exit below
+        // records the original code and wakes the final owner continuation.
+        if index == 0 && !self.has_child() {
             match self.dynamic_exit_step(context) {
                 Ok(true) => (),
                 Ok(false) | Err(Errno::Again) => {
@@ -1984,10 +2048,14 @@ impl Group {
         }
         if context.esr!=0x5600_0000 {context.regs[0]=(-22i64) as u64;return Some(RunState::Runnable);}
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
-        if let Some(state) = self.dynamic_syscall(context, _deadline) { return Some(state); }
+        if let Some(state) = self.dynamic_syscall(context, captured_root, _deadline) { return Some(state); }
         let nr=context.regs[8];let regs=context.regs;let index=self.runtime.current;let table=self.runtime_table();
         self.runtime_linux().observe_native_runtime(0x100,nr);
-        if !self.runtime_sandbox().allows(nr){context.regs[0]=(-38i64) as u64;return Some(RunState::Runnable);}
+        if !self.runtime_sandbox().allows(nr){
+            #[cfg(feature="v0303-native-ipc-trial")]
+            if nr==199 && self.runtime_arena() && self.runtime_role()==2 {ipc::renderer_pair_denied();}
+            context.regs[0]=(-38i64) as u64;return Some(RunState::Runnable);
+        }
         let mut blocked=false;
         let result:Result<i64,RuntimeError>=match nr {
             172=>Ok(self.runtime_process_identity().id as i64),
@@ -2004,6 +2072,10 @@ impl Group {
             221=>self.runtime_exec(context),
             132|134|135|136|139=>self.runtime_signal_state(context),
             129|130|131=>self.runtime_send_signal(&regs),
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+            73|199|211|212=>return Some(self.runtime_ipc_call(context,captured_root)),
+            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+            63|64 if self.runtime_socket_io(regs[0])=>return Some(self.runtime_ipc_call(context,captured_root)),
             59=>self.runtime_pipe2(regs[0],regs[1]),
             57=>match i32::try_from(regs[0]) {
                 Ok(fd)=>self.runtime.processes[table].descriptors.as_mut().unwrap().close(&mut self.runtime.pipes,fd).map(|()|0).map_err(Into::into),
@@ -2095,6 +2167,11 @@ impl Group {
             }
         }
         self.runtime.contexts[index].clear_tid=0;
+        #[cfg(feature="v0303-dynamic-channel-trial")]
+        {
+            self.runtime.contexts[index].ipc_input=None;
+            self.runtime.contexts[index].poll=None;
+        }
         self.runtime.contexts[index].wait=None;
         self.runtime.contexts[index].wake_result=None;
         self.runtime.contexts[index].signals=Signals::new();self.runtime.contexts[index].signal_resume=false;
@@ -2128,6 +2205,15 @@ impl Group {
                 },
                 #[cfg(feature="v0303-group-arena-trial")]
                 Wait::ArenaChild{..}=>None,
+                #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+                Wait::Poll=>{
+                    #[cfg(feature="v0303-dynamic-channel-trial")]
+                    if self.runtime_channel_enabled() && self.runtime_poll_ready_for(index, 0) {
+                        Some(i64::MIN)
+                    } else { None }
+                    #[cfg(not(feature="v0303-dynamic-channel-trial"))]
+                    None
+                },
                 Wait::Child{status}=>self.receipt.and_then(|r|r.terminal).and_then(|(code,_)| {
                     if status!=0 {
                         let copied=self.runtime_user_write(space,status,&((code&255)<<8).to_le_bytes());
@@ -2168,6 +2254,15 @@ impl Group {
         if self.runtime.contexts[self.runtime.current].exit_pending{return Some(self.runtime_finish_exit(context,deadline));}
         if let Some(state)=self.runtime_resume_exec(context){return Some(state);}
         let index=self.runtime.current;let table=self.runtime_table();
+        #[cfg(feature="v0303-dynamic-channel-trial")]
+        if self.runtime_channel_enabled() && self.runtime.contexts[index].ipc_input.is_some() {
+            if self.runtime.contexts[index].wait.is_some() { return Some(RunState::Blocked); }
+            self.runtime.contexts[index].wake_result=None;
+            let space=self.runtime_current_space();
+            // Resume the same IPC adapter. A reused integer must never
+            // redirect a pending socket call into the FILE/pipe decoder.
+            return Some(self.runtime_ipc_call(context,space.root()|u64::from(space.asid)<<48));
+        }
         if self.runtime.contexts[index].pipe_operation.as_ref().is_some_and(|operation|
                 operation.actor==self.runtime_current_actor())
             && self.runtime.exec_in_progress!=Some(table) && !self.runtime.contexts[index].signal_stopped
@@ -2403,6 +2498,11 @@ impl Group {
             .unwrap_or(Some(RunState::Blocked))
     }
     pub(super) fn runtime_linux_syscall(&mut self,context:&mut user::Context,root:u64,deadline:u64)->RunState {
+        #[cfg(feature="v0303-native-ipc-trial")]
+        let ipc_slot = match self.runtime_ipc_mapping(&context.regs, root) {
+            Ok(slot) => slot,
+            Err(error) => { context.regs[0] = error as u64; return RunState::Runnable; }
+        };
         let space=self.runtime_current_space();
         let key=match self.vm.key_for_space(space){Ok(key)=>key,Err(_)=>return RunState::Blocked};
         let table=self.runtime_table();
@@ -2411,7 +2511,8 @@ impl Group {
         let linux=if self.runtime.profile.unwrap().group_policy().is_some() && table!=0 {
             self.runtime.processes[table].linux.as_mut().unwrap_or_else(||fatal(BUSINESS_FAULT))
         }else{linux};
-        self.vm.with_space(key,|view|Ok(linux.syscall(space,root,context,view,deadline)))
+        self.vm.with_space(key,|view|Ok(linux.syscall(space,root,context,view,deadline,
+            #[cfg(feature="v0303-native-ipc-trial")] ipc_slot)))
             .unwrap_or(RunState::Blocked)
     }
     fn runtime_vm_retire(&mut self,space:Space)->Result<(),Errno>{

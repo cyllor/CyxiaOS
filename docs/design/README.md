@@ -1,5 +1,11 @@
 # CyxiaOS 设计文档
 
+## V0.30.3 架构重构方案 R1
+
+2026-12-13 重构提案与 CyxAudit 复核已归档到独立目录，包含 Markdown/Word、工作包、候选验证、原交付包与审计记录。11 个工作包保持 `PROPOSED`，18 组候选验证保持 `NOT_RUN`；四项 P3 建议和一项来源级条件风险不因同步关闭。方案、审计与本次同步各自保留来源身份；当前 #341/#323 已合入状态见该目录 README。
+
+[重构与审核索引](v0.30.3-refactoring/r1/README.md) · [重构方案](v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.md) · [CyxAudit 复核](v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213.md) · [同步身份](v0.30.3-refactoring/r1/sync_manifest.json)
+
 ## V0.30.3 完整设计与 G1 准备
 
 最新完整设计包括 SAD-00、F01–F15、Word/Markdown、架构审核和来源追溯，延续用户确认的统一 CPU 调度、控制面可选接入方向。 [V0.30.3 设计索引](v0.30.3/README_设计文档索引.md) · [G1 准备索引](v0.30.3-g1-preparation/README_G1准备索引.md)

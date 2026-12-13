@@ -7650,5 +7650,185 @@
       }
     ],
     "unchanged": "all 102 package entries, DAG, activation and formal gates unchanged; no new production grant; previous checkpoints and original result identities preserved"
+  },
+  "r346_post_batch_dependency_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED_AND_POST_MERGE_CI",
+    "record_kind": "main validation intake and dependency drift; no package activation or machine-contract freeze",
+    "date": "2026-12-13",
+    "main_task": "6b0b307e819c8191af851dec7a234717",
+    "automation_run": "e6c0f018-7508-8332-83dc-dc0f5adb53b5",
+    "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+    "source_head": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+    "source_tree": "208313f845abda530fceadf5057efcc985f01041",
+    "source_ledger_blob": "d988b63c6ba35e0b1ba3675a2607bedf03d10d0d",
+    "design_review": {
+      "pr": 348,
+      "merge_sha": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
+      "scope": "refactoring R1 is Proposed; 11 work packages and 18 NOT_RUN groups; no replacement authority ledger, no change to formal acceptance denominator. Main design directory 196/196 blobs equal to R2 source."
+    },
+    "requests": [
+      {
+        "request_id": "R345-IPC-NATIVE-OPTIN-HOST-01",
+        "owner": "IPC / main / F13 / F15",
+        "status": "VALIDATION_IN_PROGRESS",
+        "prior_coverage": {
+          "run": 49067249044,
+          "job": 150932354432,
+          "actual_tests": 0,
+          "expected_targets": [
+            "native_ipc_abi",
+            "native_stream"
+          ]
+        },
+        "pr": 349,
+        "head": "0850e896c3f1d901098c9251f4c09eaa55354468",
+        "checkout": "df87ba8e8c5f97b800e51546544c92c3077a18d8",
+        "tree": "15001554249aed9053d1f2c9413dded4b2fbfd58",
+        "run": 49069112147,
+        "attempt": 1,
+        "job": 150938286761,
+        "expected": 14,
+        "exit_code": null,
+        "dependency": "explicit native-ipc-trial feature; 7+7 host tests; preserve output and exact source/tool identity; separate actual Native SCM authorization, revocation and Guest proof"
+      },
+      {
+        "request_id": "R343-FS-PR348-WP04-REFERENCE-SCOPE-01",
+        "owner": "FILE / main / F15",
+        "status": "VALIDATION_IN_PROGRESS",
+        "pr": 349,
+        "run": 49069112147,
+        "attempt": 1,
+        "job": 150938286761,
+        "expected": 15,
+        "exit_code": null,
+        "dependency": "public test_file_execution_lease and test_segmented_file_inputs; host only, no native I/O/retirement acceptance"
+      },
+      {
+        "request_id": "R342-IPC-RIGHTS-EOF-01",
+        "package_id": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
+        "owner": "IPC / main / F15",
+        "status": "HOLD",
+        "prior_pr": 343,
+        "prior_run": 49063884070,
+        "prior_conclusion": "five jobs success on previous combination",
+        "dependency": "recheck actual current combination and original 16 RED; F15 independent evidence; R1 binding not activated"
+      },
+      {
+        "request_id": "R342-HAL-GIC-SINGLE-ISOLATED-01",
+        "owner": "HAL / main",
+        "status": "REQUESTED_NOT_RUN",
+        "dependency": "PR337 included via PR333; isolated single-CPU actual Guest identity and independent comparison required; no duplicate production implementation"
+      },
+      {
+        "request_id": "R341-PHYS-PR333-STORED-DMA-01",
+        "owner": "physical pages / main",
+        "status": "REQUESTED_NOT_RUN",
+        "dependency": "obtain exact original fixture and stored-handle/scratch DMA obligations; no use of ASID fixture as replacement"
+      },
+      {
+        "request_id": "R345-SINGLE-V303-D16-REGISTRY-PROBE-01",
+        "owner": "single-machine / main",
+        "status": "REQUESTED_NOT_RUN",
+        "dependency": "full public or lawfully accessible fixture, exact registry baseline; distinguish registration and execution gate; no public transfer of private materials"
+      }
+    ],
+    "package_preimages": [
+      {
+        "package_id": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
+        "base_match": "2/2",
+        "current_match": "0/2",
+        "state": "HOLD",
+        "dependency": "original R1 and both writable blobs drift; reuse PR343 only"
+      },
+      {
+        "package_id": "R269-NET-V303-TCP-RETIREMENT-01",
+        "base_match": "10/10",
+        "current_match": "10/10",
+        "state": "HOLD",
+        "dependency": "shared retirement, old TX UNKNOWN custody, new admission, reserved completion progress; retain R237/R289 4 FAIL; not authorized by matching blobs"
+      },
+      {
+        "package_id": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+        "base_match": "10/10",
+        "current_match": "9/10",
+        "state": "HOLD",
+        "dependency": "kernel-core Cargo.toml drift, absent new test path; D05 effect contract and rebind"
+      },
+      {
+        "package_id": "R301-CPU-V303-FUTEX-EXIT-CUSTODY-01",
+        "base_match": "4/4",
+        "current_match": "2/4",
+        "state": "HOLD",
+        "dependency": "posix lib.rs and Cargo.toml drift; reuse PR308 and rerun exact dependency combination"
+      },
+      {
+        "package_id": "R312-F12-V303-ROOT-HEADROOM-01",
+        "base_match": "8/8",
+        "current_match": "7/8",
+        "state": "HOLD",
+        "dependency": "kernel-core Cargo.toml drift; reuse PR313; R255/#250 independent recovery supply remains open"
+      },
+      {
+        "package_id": "R327-HAL-V303-X86-RAM-BOUNDS-01",
+        "base_match": "8/8",
+        "current_match": "7/8",
+        "state": "HOLD",
+        "dependency": "kernel Cargo.toml drift; actual RAM/MMIO, permission fault, mapping retirement and TLB independently"
+      },
+      {
+        "package_id": "R327-AI-V303-SNAPSHOT-HOLDER-READ-01",
+        "base_match": "6/6",
+        "current_match": "5/6",
+        "state": "HOLD",
+        "dependency": "kernel-core Cargo.toml drift; SnapshotHolder and cold OFF independent; R164 synchronous model call remains open"
+      }
+    ],
+    "post_batch_failures": [
+      {
+        "pr": 333,
+        "merge_sha": "3120cdbcfc72e876bbd5f940eb68be5f7cc01c19",
+        "run": 49064532064,
+        "job": 150923619977,
+        "step": 14,
+        "attempt": 1,
+        "kind": "host extraction ValueError; three default RT Guest cases NOT_RUN",
+        "owner": "main / CPU / service",
+        "dependency": "review existing overlapping PR336 before adjusting actual extraction; preserve assertion and negative controls"
+      },
+      {
+        "run": 49064532023,
+        "job": 150923619997,
+        "step": 7,
+        "attempt": 1,
+        "kind": "host import and extraction errors; 340 outer tests, 2 errors",
+        "owner": "main / HAL / physical pages",
+        "dependency": "review current owner_host_module interface and exact fixture; no waiver"
+      },
+      {
+        "run": 49064532023,
+        "job": 150923703265,
+        "step": 11,
+        "attempt": 1,
+        "kind": "actual runtime-parallel Guest failure",
+        "owner": "CPU / F12 / F14 / F15",
+        "dependency": "actual CPU consumption, stop and retirement; preserve original limit"
+      },
+      {
+        "run": 49064532023,
+        "job": 150923703303,
+        "step": 11,
+        "attempt": 1,
+        "kind": "actual runtime-arena Guest failure",
+        "owner": "CPU / service / physical pages / F15",
+        "dependency": "actual entered execution, cleanup custody, retirement"
+      },
+      {
+        "run": 49064532057,
+        "kind": "Linux native process failure reported; raw job still pending main review",
+        "owner": "F13 / CPU / F15",
+        "dependency": "original log and identity before classification"
+      }
+    ],
+    "unchanged": "Existing packages and grants, DAG, original validation checkpoints, failures, formal gates and version remain unchanged; no private candidate bytes published. Do not treat this checkpoint as activation."
   }
 }

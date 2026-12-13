@@ -24,7 +24,7 @@ def source(dynamic):
     syscall = rust_item(dynamic, "fn dynamic_syscall(")
     start = syscall.index("            64 ")
     end = syscall.index("            80 =>", start)
-    syscall = (syscall[:syscall.index("            56 =>")] + syscall[start:end]
+    syscall = (syscall[:syscall.index("            57 =>")] + syscall[start:end]
                + syscall[syscall.index("            _ => return None,", end):])
     work = rust_item(dynamic, "fn dynamic_work(")
     # In the historical implementation both of these prefixes are empty.
@@ -84,6 +84,7 @@ struct Group {
     fail_at:u64, failures:usize, error:i64, copies:usize,
 }
 impl Group {
+    fn has_child(&self) -> bool { false } // single-context output fixture
     fn new(fail_at:u64, failures:usize)->Self {
         for cell in &REPORT { cell.store(0, Ordering::Relaxed); }
         let mut memory=[0;512];
@@ -107,6 +108,13 @@ impl Group {
         out.copy_from_slice(&self.memory[start..start+out.len()]);
         Ok(())
     }
+    fn dynamic_open(&mut self,regs:&[u64;31])->Result<i64,i64>{
+        // Model only the FILE lookup. Exercise real entry, custody and resume.
+        self.runtime_copy_in(regs[1],&mut [0;3]).map_err(posix)?;
+        let fd=(3..16).find(|&i|self.dynamic.fds[i].is_none()).ok_or(-24)?;
+        self.dynamic.fds[fd]=Some(Fd);
+        Ok(fd as i64)
+    }
     fn dynamic_boot_step(&mut self,_:&mut user::Context,_:u64)->Result<bool,i64>{panic!("boot")}
     fn dynamic_fail(&mut self,_:&mut user::Context,_:i64)->RunState{panic!("unexpected exit")}
     // METHODS
@@ -117,12 +125,33 @@ fn call(nr:u64, fd:u64)->user::Context {
     (c.regs[1],c.regs[2])=if nr==64 {(128,3)} else {(32,2)};
     c
 }
+#[test]
+fn open_busy_keeps_the_exact_context_and_commits_once() {
+    let mut g=Group::new(32,2);
+    let mut c=call(56,(-100i64)as u64);
+    let mut expected=c.clone();
+    assert_eq!(g.dynamic_syscall(&mut c,0,10),Some(RunState::Blocked));
+    assert_eq!(g.dynamic_resume(&mut c,20),Some(RunState::Blocked));
+    assert_eq!(g.dynamic.pending.as_ref().unwrap().context,expected);
+    assert!(g.dynamic.fds[3].is_none());
+    assert_eq!(g.dynamic_resume(&mut c,30),Some(RunState::Runnable));
+    expected.regs[0]=3;
+    assert_eq!(c,expected);
+    assert!(g.dynamic.fds[3].is_some() && g.dynamic.fds[4].is_none());
+    assert_eq!(g.dynamic_resume(&mut c,40),None);
+    g.failures=2;
+    g.error=-14;
+    assert_eq!(g.dynamic_syscall(&mut c,0,50),Some(RunState::Runnable));
+    assert_eq!(c.regs[0]as i64,-14);
+    assert!(g.dynamic.fds[4].is_none());
+}
+
 fn retained(nr:u64,fail_at:u64,expected:&[u8]) {
     let mut g=Group::new(fail_at,2);
     let mut c=call(nr,1);
     let mut original=c.clone();
     for turn in 0..2 {
-        let state=if turn==0 {g.dynamic_syscall(&mut c,10)} else {g.dynamic_resume(&mut c,20)};
+        let state=if turn==0 {g.dynamic_syscall(&mut c,0,10)} else {g.dynamic_resume(&mut c,20)};
         assert_eq!(state,Some(RunState::Blocked),"temporary copy failure escaped");
         assert_eq!(g.dynamic.pending.as_ref().unwrap().context,original);
         assert_eq!(c,user::Context::empty());
@@ -149,7 +178,7 @@ fn retained(nr:u64,fail_at:u64,expected:&[u8]) {
     for at in [48,144] {
         let mut g=Group::new(at,1);
         let mut c=call(66,1);
-        assert_eq!(g.dynamic_syscall(&mut c,10),Some(RunState::Runnable));
+        assert_eq!(g.dynamic_syscall(&mut c,0,10),Some(RunState::Runnable));
         assert_eq!(c.regs[0],3,"already published prefix must not be replayed");
         assert_eq!(g.failures,0);
         assert!(g.dynamic.pending.is_none());
@@ -158,14 +187,82 @@ fn retained(nr:u64,fail_at:u64,expected:&[u8]) {
         assert_eq!(&g.dynamic.stdout[..3],b"abc");
     }
 }
+#[test] fn writev_second_iov_or_payload_failure_returns_committed_prefix(){
+    for (at,error) in [(48,-11),(144,-11),(48,-14),(144,-14)] {
+        for retry in [false,true] {
+            let mut g=Group::new(at,1);
+            let mut c=call(66,1);
+            if retry {
+                g.fail_at=32;
+                assert_eq!(g.dynamic_syscall(&mut c,0,10),Some(RunState::Blocked));
+                g.fail_at=at;
+                g.failures=1;
+            }
+            g.error=error;
+            let result=if retry {g.dynamic_resume(&mut c,20)} else {g.dynamic_syscall(&mut c,0,10)};
+            assert_eq!(result,Some(RunState::Runnable));
+            assert_eq!(c.regs[0],3,"already published prefix must not be replayed");
+            assert_eq!(REPORT[30].load(Ordering::Acquire),3);
+            assert_eq!(g.failures,0);
+            assert!(g.dynamic.pending.is_none());
+            assert_eq!(g.dynamic_resume(&mut c,30),None);
+            assert_eq!(g.dynamic.stdout_bytes,3);
+            assert_eq!(&g.dynamic.stdout[..3],b"abc");
+            // Retry only the suffix, exactly as a caller seeing the short count would.
+            let mut rest=call(66,1);
+            (rest.regs[1],rest.regs[2])=(48,1);
+            assert_eq!(g.dynamic_syscall(&mut rest,0,40),Some(RunState::Runnable));
+            assert_eq!(rest.regs[0],2);
+            assert_eq!(&g.dynamic.stdout[..g.dynamic.stdout_bytes],b"abcde");
+        }
+    }
+}
+#[test] fn writev_overflow_keeps_the_prefix_and_reports_full_stream(){
+    let mut g=Group::new(0,0);
+    let mut fill=call(64,2);
+    fill.regs[2]=253;
+    assert_eq!(g.dynamic_syscall(&mut fill,0,10),Some(RunState::Runnable));
+    assert_eq!(fill.regs[0],253);
+    let mut c=call(66,2);
+    assert_eq!(g.dynamic_syscall(&mut c,0,20),Some(RunState::Runnable));
+    assert_eq!(c.regs[0],3);
+    assert_eq!(REPORT[13].load(Ordering::Acquire),256);
+    assert_eq!(REPORT[20].load(Ordering::Acquire),1);
+    assert_eq!(REPORT[95].load(Ordering::Acquire).to_le_bytes(),*b"\0\0\0\0\0abc");
+    let mut full=call(64,2);
+    assert_eq!(g.dynamic_syscall(&mut full,0,30),Some(RunState::Runnable));
+    assert_eq!(full.regs[0] as i64,-28);
+    assert!(g.dynamic.pending.is_none());
+}
+#[test] fn every_append_preserves_prefix_and_zero_padding_across_word_boundaries(){
+    for start in 0..OUTPUT {
+        for len in 1..=OUTPUT-start {
+            let mut g=Group::new(0,0);
+            let mut expected=[0;OUTPUT];
+            for (offset,count,byte) in [(0,start,0xab),(start,len,0xcd)] {
+                g.memory[128..128+count].fill(byte);
+                let mut c=call(64,1);
+                c.regs[2]=count as u64;
+                assert_eq!(g.dynamic_syscall(&mut c,0,10),Some(RunState::Runnable));
+                assert_eq!(c.regs[0],count as u64);
+                expected[offset..offset+count].fill(byte);
+            }
+            assert_eq!(REPORT[12].load(Ordering::Acquire),(start+len) as u64);
+            for (index,word) in expected.chunks_exact(8).enumerate() {
+                assert_eq!(REPORT[32+index].load(Ordering::Acquire).to_le_bytes(),word);
+            }
+            assert_eq!(REPORT[13].load(Ordering::Acquire),0);
+        }
+    }
+}
 #[test] fn permanent_copy_fault_is_a_syscall_result(){
     for nr in [64,66] {
         for retry in [false,true] {
             let mut g=Group::new(128,1+usize::from(retry));
             let mut c=call(nr,1);
-            if retry {assert_eq!(g.dynamic_syscall(&mut c,10),Some(RunState::Blocked));}
+            if retry {assert_eq!(g.dynamic_syscall(&mut c,0,10),Some(RunState::Blocked));}
             g.error=-14;
-            let result=if retry {g.dynamic_resume(&mut c,20)} else {g.dynamic_syscall(&mut c,10)};
+            let result=if retry {g.dynamic_resume(&mut c,20)} else {g.dynamic_syscall(&mut c,0,10)};
             assert_eq!(result,Some(RunState::Runnable));
             assert_eq!(c.regs[0] as i64,-14);
             assert!(g.dynamic.pending.is_none());
@@ -176,9 +273,9 @@ fn retained(nr:u64,fail_at:u64,expected:&[u8]) {
 #[test] fn retained_stderr_is_separate_from_stdout(){
     let mut g=Group::new(32,1);
     let mut out=call(64,1);
-    assert_eq!(g.dynamic_syscall(&mut out,10),Some(RunState::Runnable));
+    assert_eq!(g.dynamic_syscall(&mut out,0,10),Some(RunState::Runnable));
     let mut err=call(66,2);
-    assert_eq!(g.dynamic_syscall(&mut err,20),Some(RunState::Blocked));
+    assert_eq!(g.dynamic_syscall(&mut err,0,20),Some(RunState::Blocked));
     assert_eq!(g.dynamic_resume(&mut err,30),Some(RunState::Runnable));
     assert_eq!(&g.dynamic.stdout[..g.dynamic.stdout_bytes],b"abc");
     assert_eq!(&g.dynamic.stderr[..g.dynamic.stderr_bytes],b"abcde");

@@ -1,4 +1,16 @@
 #![allow(dead_code, unused_imports)]
+// Standalone FILE test supplies the independently expected signed bounds.
+// The kernel build links the actual verified runtime profile.
+#[cfg(feature = "v0303-browser-image-trial")]
+extern crate self as cyxia_kernel_core;
+#[cfg(feature = "v0303-browser-image-trial")]
+mod security {
+    pub mod dynamic_runtime {
+        pub const ACTIVE_OBJECTS: usize = 8;
+        pub const ACTIVE_READ_BYTES: u32 = 416;
+    }
+}
+
 // Cost seam only: all hash values and incremental verification still use the
 // real sha2 implementation. Only one-shot digest invocations are counted.
 mod counted_sha2 {
@@ -45,6 +57,26 @@ mod production { pub mod owner { pub mod client {
         TrustedObject { manifest:[11;32], generation:1, digest:Sha256::digest(data).into(),
             offset, bytes:data.len() as u64, container_bytes:8192 }
     }
+    #[cfg(feature = "v0303-browser-image-trial")]
+    #[test] fn browser_image_cursor_advances_exactly_ten_receipts_per_page() {
+        let data = [0x2a; 4096 + 11];
+        let mut leases = Leases::new();
+        let key = leases.acquire(binding(), object(&data, 0)).unwrap();
+        assert_eq!(leases.observe_ack(binding(), 1, 0, &data[..417]), Err(LeaseError::Invalid));
+        let mut used = 0;
+        for (i, count) in [416; 9].into_iter().chain([352, 11]).enumerate() {
+            let cursor = leases.cursor(&key, binding()).unwrap();
+            assert_eq!((cursor.offset, cursor.len), (used as u64, count));
+            let bytes = &data[used..used + count];
+            for _ in 0..2 {
+                leases.observe_ack(binding(), i as u64 + 1, cursor.offset, bytes).unwrap();
+            }
+            used += count;
+        }
+        let token = leases.finish(&key, binding()).unwrap();
+        leases.close(&token, binding(), false).unwrap();
+        assert!(leases.is_empty());
+    }
     fn observe(table:&mut Leases, key:&VerificationToken, data:&[u8]) {
         let cursor=table.cursor(key,binding()).unwrap();
         table.observe_ack(binding(),cursor.verified/256+1,cursor.offset,data).unwrap();
@@ -56,7 +88,7 @@ mod production { pub mod owner { pub mod client {
     }
     fn proof_shape()->VerifiedRuntimeObject {
         VerifiedRuntimeObject { manifest:[11;32],generation:1,container_bytes:8192,
-            offset:4096,bytes:5,bias:0,base:0,span:4096,digest:[9;32],role:Role::Executable,
+            offset:4096,bytes:5,bias:0,base:0,span:4096,digest:[9;32],role:Role::Executable,index:0,
             path:[0;64],path_len:0 }
     }
     fn mail(command:Command, reply:Result<Reply,i64>)->Mail {

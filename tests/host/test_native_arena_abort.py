@@ -8,6 +8,7 @@ this test makes no Guest or physical reclaim claim.
 """
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -54,6 +55,12 @@ class NativeArenaAbortTests(unittest.TestCase):
         actual = source()
         response = block(actual, "fn construction_response(")
         premature = "fn construction_response(_: &mut Construction, result: Result<u64,RuntimeError>, _: bool) -> Result<u64,RuntimeError> { result }"
+        # Mutate only the zero-page adoption argument. Optional browser
+        # policy arguments may follow it, including a trailing comma.
+        allocate, matches = re.subn(
+            r"(self\.vm\.install_space\(\s*txn\.destination,\s*space,\s*None,\s*&mut txn\.lease,\s*)0(?=\s*[,)])",
+            r"\g<1>1", actual)
+        self.assertEqual(matches, 1, "expected exactly one abort adoption")
         variants = (
             ("actual", actual, None, 0),
             ("missing-prepared-adoption", actual.replace(
@@ -61,9 +68,7 @@ class NativeArenaAbortTests(unittest.TestCase):
              "prepared_scope_and_pool_busy_keep_original_noncopy_custody", 101),
             ("early-endpoint-rejection", actual.replace(response, premature),
              "construction_response_retains_original_request_until_abort_is_reclaimed", 101),
-            ("allocates-on-abort", actual.replace(
-                "self.vm.install_space(txn.destination,space,None,&mut txn.lease,0)",
-                "self.vm.install_space(txn.destination,space,None,&mut txn.lease,1)"),
+            ("allocates-on-abort", allocate,
              "abort_keeps_finalizer_across_retire_finish_and_release_busy", 101),
         )
         for name, selected, case, expected in variants:

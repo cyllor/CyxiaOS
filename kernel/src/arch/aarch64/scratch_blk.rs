@@ -424,7 +424,15 @@ pub(crate) fn sectors(
     out: &mut [u8; BLOCK_BYTES],
 ) -> Result<(), SecurityError> {
     admit_ordinary(device, CHAINS_PER_BLOCK)?;
-    let result = transfer(device, first, write, out, &mut || Ok(()));
+    let result = transfer(
+        device,
+        first,
+        write,
+        out,
+        &mut || Ok(()),
+        #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+        None,
+    );
     finish_io(device, result, &mut || Ok(()))
 }
 
@@ -452,7 +460,15 @@ pub(crate) fn sectors_metered(
     checkpoint: &mut dyn FnMut() -> Result<(), SecurityError>,
 ) -> Result<(), SecurityError> {
     drive_metered(device, checkpoint, |device, checkpoint| {
-        transfer(device, first, write, out, checkpoint)
+        transfer(
+            device,
+            first,
+            write,
+            out,
+            checkpoint,
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            Some(Board.now_ns()),
+        )
     })
 }
 
@@ -525,6 +541,8 @@ fn read_zero_batch(
     const CHAINS: usize = MAX_ZERO_READ_BLOCKS * CHAINS_PER_BLOCK;
     const _: () = assert!(CHAINS <= cyxia_driver_virtio::queue::MAX_CHAINS);
     let count = blocks * CHAINS_PER_BLOCK;
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let started_ns = Board.now_ns();
     let mut tokens = [None; CHAINS];
     budget_observation::request(KIND_READ, first);
     for (i, slot) in tokens[..count].iter_mut().enumerate() {
@@ -557,31 +575,41 @@ fn read_zero_batch(
     struct CompletionBytes([u8; TRANSFER_BYTES]);
     const _: () = assert!(TRANSFER_BYTES.is_multiple_of(256));
     let mut bytes = CompletionBytes([0; TRANSFER_BYTES]);
-    let mut last_empty = false;
+    let mut empty_polls = 0u8;
     while remaining != 0 {
         checkpoint()?;
         budget_observation::before(budget_observation::Work::Poll, u64::MAX);
         let polled = device
             .poll_with_checkpoint(&mut bytes.0, &Board, checkpoint)
             .map_err(|error| match error {
+                #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+                PollError::Driver(DriverError::Timeout) => {
+                    seal_timed_out_request(device);
+                    driver(first, KIND_READ, PHASE_POLL)(DriverError::Timeout)
+                }
                 PollError::Driver(error) => driver(first, KIND_READ, PHASE_POLL)(error),
                 PollError::Checkpoint(error) => error,
             });
         budget_observation::after(budget_observation::Work::Poll);
         let Some(completion) = polled? else {
-            if last_empty {
+            empty_polls = empty_polls.saturating_add(1);
+            if empty_polls > 1 {
                 // Between polls (Poll after), renew before the bounded
                 // used-index hint. The loop head renews again before the
                 // next full poll. Neither hint nor wait certifies a result.
                 checkpoint()?;
                 device.wait_for_read_progress(&Board);
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                if empty_polls >= 8 {
+                    checkpoint()?;
+                    production::pause_scratch_read(started_ns, true, checkpoint)?;
+                }
             } else {
-                last_empty = true;
                 core::hint::spin_loop();
             }
             continue;
         };
-        last_empty = false;
+        empty_polls = 0;
         let Some(i) = tokens[..count]
             .iter()
             .position(|t| *t == Some(completion.token))
@@ -652,6 +680,19 @@ fn drive_metered(
     finish_io(device, result, checkpoint)
 }
 
+/// A synchronous MMIO status-zero write may drain the host's stalled
+/// backend before it returns. Once a paid request has timed out, no finite
+/// recovery window can cover that operation. Close admission and transfer
+/// the exact requests with reset=None, just as for a refused meter. The
+/// immutable seal prevents finish_io from performing a second action.
+/// No DMA page is reusable. Neither a successful stop nor a completed
+/// write or FLUSH can be inferred from this transfer of custody.
+#[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+fn seal_timed_out_request(device: &mut ScratchBlock) {
+    device.fence_for_recovery();
+    retain_for_recovery(device);
+}
+
 fn finish_io(
     device: &mut ScratchBlock,
     result: Result<(), SecurityError>,
@@ -694,6 +735,8 @@ fn transfer(
     write: Option<&[u8; BLOCK_BYTES]>,
     out: &mut [u8; BLOCK_BYTES],
     checkpoint: &mut (impl FnMut() -> Result<(), SecurityError> + ?Sized),
+    #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+    metered_start_ns: Option<u64>,
 ) -> Result<(), SecurityError> {
     let kind = if write.is_some() {
         KIND_WRITE
@@ -738,7 +781,16 @@ fn transfer(
         });
     budget_observation::after(budget_observation::Work::Drain);
     drained?;
-    complete(device, first, &tokens, write.is_some(), out, checkpoint)?;
+    complete(
+        device,
+        first,
+        &tokens,
+        write.is_some(),
+        out,
+        checkpoint,
+        #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+        metered_start_ns,
+    )?;
     #[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
     g1_shared_io::record_transfer(device, usize::from(write.is_some()))?;
     Ok(())
@@ -751,25 +803,61 @@ fn complete(
     write: bool,
     out: &mut [u8; BLOCK_BYTES],
     checkpoint: &mut (impl FnMut() -> Result<(), SecurityError> + ?Sized),
+    #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+    metered_start_ns: Option<u64>,
 ) -> Result<(), SecurityError> {
     let kind = if write { KIND_WRITE } else { KIND_READ };
     let mut done = [false; CHAINS_PER_BLOCK];
     let mut remaining = tokens.len();
     let mut bytes = [0; TRANSFER_BYTES];
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let mut empty_reads = 0u8;
     while remaining != 0 {
         checkpoint()?;
         budget_observation::before(budget_observation::Work::Poll, u64::MAX);
         let polled = device
             .poll_with_checkpoint(&mut bytes, &Board, checkpoint)
             .map_err(|error| match error {
+                #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+                PollError::Driver(DriverError::Timeout) if metered_start_ns.is_some() => {
+                    seal_timed_out_request(device);
+                    driver(first, kind, PHASE_POLL)(DriverError::Timeout)
+                }
                 PollError::Driver(error) => driver(first, kind, PHASE_POLL)(error),
                 PollError::Checkpoint(error) => error,
             });
         budget_observation::after(budget_observation::Work::Poll);
         let Some(c) = polled? else {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            if !write {
+                // Ordinary boot metadata and runtime page reads drain two
+                // chains. As in the zero scan, check the used index only
+                // between paid full polls, never in place of a completion.
+                empty_reads = empty_reads.saturating_add(1);
+                if empty_reads > 1 {
+                    checkpoint()?;
+                    device.wait_for_read_progress(&Board);
+                    #[cfg(cyxia_startup_catalog)]
+                    if empty_reads >= 8
+                        && let Some(started_ns) = metered_start_ns
+                    {
+                        checkpoint()?;
+                        production::pause_scratch_read(
+                            started_ns,
+                            CONFIRMED_EPOCH.load(Ordering::Relaxed) == 0,
+                            checkpoint,
+                        )?;
+                    }
+                    continue;
+                }
+            }
             core::hint::spin_loop();
             continue;
         };
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        {
+            empty_reads = 0;
+        }
         let Some(i) = tokens.iter().position(|t| *t == Some(c.token)) else {
             return Err(record(0, first, kind, PHASE_MISMATCH));
         };
@@ -783,6 +871,12 @@ fn complete(
             out[i * TRANSFER_BYTES..(i + 1) * TRANSFER_BYTES].copy_from_slice(&bytes);
         }
         budget_observation::after(budget_observation::Work::Copy);
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        if !write {
+            // A long poll/host stall must still pass the recovery meter
+            // before ownership of this completed DMA token is released.
+            checkpoint()?;
+        }
         budget_observation::before(budget_observation::Work::Acknowledge, i as u64);
         let acknowledged = device
             .acknowledge(c.token)
@@ -799,7 +893,12 @@ fn complete(
 /// admission or a CPU barrier, may satisfy this call.
 pub(crate) fn flush(device: &mut ScratchBlock) -> Result<(), SecurityError> {
     admit_ordinary(device, 1)?;
-    let result = issue_flush(device, &mut || Ok(()));
+    let result = issue_flush(
+        device,
+        &mut || Ok(()),
+        #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+        false,
+    );
     finish_io(device, result, &mut || Ok(()))
 }
 
@@ -809,13 +908,19 @@ pub(crate) fn flush_metered(
     checkpoint: &mut dyn FnMut() -> Result<(), SecurityError>,
 ) -> Result<(), SecurityError> {
     drive_metered(device, checkpoint, |device, checkpoint| {
-        issue_flush(device, checkpoint)
+        issue_flush(
+            device,
+            checkpoint,
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            true,
+        )
     })
 }
 
 fn issue_flush(
     device: &mut ScratchBlock,
     checkpoint: &mut (impl FnMut() -> Result<(), SecurityError> + ?Sized),
+    #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))] metered: bool,
 ) -> Result<(), SecurityError> {
     budget_observation::request(KIND_FLUSH, 0);
     checkpoint()?;
@@ -834,6 +939,11 @@ fn issue_flush(
         let polled = device
             .poll_with_checkpoint(&mut bytes, &Board, checkpoint)
             .map_err(|error| match error {
+                #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+                PollError::Driver(DriverError::Timeout) if metered => {
+                    seal_timed_out_request(device);
+                    driver(0, KIND_FLUSH, PHASE_POLL)(DriverError::Timeout)
+                }
                 PollError::Driver(error) => driver(0, KIND_FLUSH, PHASE_POLL)(error),
                 PollError::Checkpoint(error) => error,
             });

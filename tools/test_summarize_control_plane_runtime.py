@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tracemalloc
 import unittest
 
 from tests.host.test_v0303_realtime import events, frame
@@ -242,6 +243,32 @@ class RuntimeReportingTests(unittest.TestCase):
         self.assertEqual(result["execution"]["counts"]["PASS"], 1)
         self.assertEqual(len(result["execution"]["cases"]), 15)
         self.assertEqual(result["full_on_off_comparison"]["status"], "NOT_ASSESSED")
+
+    def test_large_cdcf_trace_is_streamed_and_rechecked_through_its_last_byte(self):
+        report = self.native_off()
+        trace = put(report.parent / "terminal/mmio-writes.log", b"x" * (8 * 1024 * 1024) + b"end")
+        expected = digest(trace)
+        self.mutate_json(report.relative_to(self.evidence), lambda row: row.update(mmio_trace_sha256=expected))
+
+        measure = not tracemalloc.is_tracing()
+        if measure:
+            tracemalloc.start()
+            self.addCleanup(tracemalloc.stop)
+        result = self.summary("cdcf")
+        if measure:
+            self.assertLess(tracemalloc.get_traced_memory()[1], trace.stat().st_size)
+        case = result["execution"]["cases"][0]
+        self.assertEqual(case["status"], "PASS")
+        relative = trace.relative_to(self.evidence).as_posix()
+        self.assertIn(dict(root="evidence_root", path=relative, sha256=expected), case["evidence"])
+
+        with trace.open("r+b") as stream:
+            stream.seek(-1, 2)
+            stream.write(b"!")
+        case = self.summary("cdcf")["execution"]["cases"][0]
+        self.assertEqual(case["status"], "INVALID_EVIDENCE")
+        self.assertIn("hash mismatch", case["reason"])
+        self.assertIn(dict(root="evidence_root", path=relative, sha256=digest(trace)), case["evidence"])
 
     def test_recorded_cdcf_failure_wins_over_missing_receipt_and_missing_cases(self):
         path = self.native_off()

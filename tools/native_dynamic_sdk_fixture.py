@@ -51,6 +51,7 @@ RECORD_BYTES = 160
 MANIFEST_BYTES = HEADER_BYTES + 3 * RECORD_BYTES
 PAGE_BYTES = 4096
 MAX_CONTAINER_BYTES = 8 * 1024 * 1024
+MAX_FILE_PARTS = 32
 CONTAINER_BYTES = 1933312
 VM_PAGE_BUDGET = 1024
 FD_BUDGET = 16
@@ -372,10 +373,11 @@ def inspect_file_owner(raw):
     return parsed
 
 
-def compile_file_owner(rustc, output):
+def compile_file_owner(rustc, output, *, browser_image=False):
     rustc, output = Path(rustc), Path(output)
     require(not output.exists() and not output.is_symlink(), "FILE owner output already exists")
     command = [str(rustc), str(OWNER_SOURCE), "--edition=2024", "--target", process_fixture.TARGET,
+               *(["--cfg", 'feature="v0303-browser-image-trial"'] if browser_image else []),
                "--crate-name", "cyxia_dynamic_file_owner", "-C", "opt-level=2", "-C", "panic=abort",
                "-C", "relocation-model=pic", "-C", "overflow-checks=yes", "-C", "strip=debuginfo",
                "-C", "link-arg=-pie", "-C", "link-arg=--no-dynamic-linker", "-C", "link-arg=-Bsymbolic",
@@ -403,8 +405,22 @@ def file_grants(config, bootstrap, owner):
     return owner_grant, owner_message, client_grant, client_message
 
 
-def prepare_file_inputs(catalog, rustc):
-    """Compile role12 and sign its read-only grant to the real Linux root."""
+def _check_file_parts(parts):
+    require(type(parts) is int and 1 <= parts <= MAX_FILE_PARTS, "invalid execution file count")
+
+
+def _client_authorizations(grant, message, parts):
+    # Every record retains its own complete signature domain and the fixed
+    # Linux bootstrap, owner and principal binding. Only the inode changes.
+    prefix = message[:-64]
+    for inode in range(FILE_INODE, FILE_INODE + parts):
+        record = grant[:24] + struct.pack("<I", inode) + grant[28:]
+        yield record, prefix + record
+
+
+def prepare_file_inputs(catalog, rustc, *, parts=1, browser_image=False):
+    """Compile role12 and sign each read-only grant to the real Linux root."""
+    _check_file_parts(parts)
     catalog = Path(catalog)
     require(not any((catalog / name).exists() or (catalog / name).is_symlink()
                     for name in OWNER_OUTPUT_NAMES), "FILE inputs already exist")
@@ -412,32 +428,43 @@ def prepare_file_inputs(catalog, rustc):
     bootstrap = (catalog / "linux-process.elf").read_bytes()
     with tempfile.TemporaryDirectory(prefix="cyx-dynamic-file-sign-") as directory:
         temporary = Path(directory)
-        compiled = compile_file_owner(rustc, temporary / "file-owner.elf")
+        compiled = compile_file_owner(rustc, temporary / "file-owner.elf", browser_image=browser_image)
         owner = (temporary / "file-owner.elf").read_bytes()
         owner_grant, owner_message, client_grant, client_message = file_grants(config, bootstrap, owner)
         owner_signature = sign_scratch_fixture(temporary, owner_message)
-        client_signature = sign_scratch_fixture(temporary, client_message)
         verify_signature(PUBLIC_KEY, owner_message, owner_signature)
-        verify_signature(PUBLIC_KEY, client_message, client_signature)
-    outputs = (owner, owner_grant, owner_signature, client_grant, client_signature)
+        records, signatures = [], []
+        for record, message in _client_authorizations(client_grant, client_message, parts):
+            signature = sign_scratch_fixture(temporary, message)
+            verify_signature(PUBLIC_KEY, message, signature)
+            records.append(record)
+            signatures.append(signature)
+    outputs = (owner, owner_grant, owner_signature, b"".join(records), b"".join(signatures))
     for name, raw in zip(OWNER_OUTPUT_NAMES, outputs, strict=True):
         with (catalog / name).open("xb") as stream:
             stream.write(raw)
-    return {"compiled": compiled, **verify_file_inputs(catalog)}
+    return {"compiled": compiled, **verify_file_inputs(catalog, parts=parts)}
 
 
-def verify_file_inputs(catalog):
+def verify_file_inputs(catalog, *, parts=1):
+    _check_file_parts(parts)
     catalog = Path(catalog)
     config, bootstrap_digest = authenticated_catalog(catalog)
     owner = (catalog / "file-owner.elf").read_bytes()
     owner_grant, owner_message, client_grant, client_message = file_grants(
         config, (catalog / "linux-process.elf").read_bytes(), owner)
+    grants = (catalog / "file-client.bin").read_bytes()
+    signatures = (catalog / "file-client.sig").read_bytes()
     require((catalog / "file-owner.bin").read_bytes() == owner_grant
-            and (catalog / "file-client.bin").read_bytes() == client_grant,
+            and len(grants) == len(signatures) == parts * 64,
             "FILE grants differ from the finite read-only trial authority")
     verify_signature(PUBLIC_KEY, owner_message, (catalog / "file-owner.sig").read_bytes())
-    verify_signature(PUBLIC_KEY, client_message, (catalog / "file-client.sig").read_bytes())
+    for index, (record, message) in enumerate(_client_authorizations(client_grant, client_message, parts)):
+        start = index * 64
+        require(grants[start:start + 64] == record, "FILE grants differ from the finite read-only trial authority")
+        verify_signature(PUBLIC_KEY, message, signatures[start:start + 64])
     return {"kind": "ISOLATED_DYNAMIC_SDK_FILE_INPUT", "production_authority": False,
+            **({"parts": parts, "inodes": list(range(1, parts + 1))} if parts > 1 else {}),
             "client_package_sha256": bootstrap_digest.hex(), "owner_sha256": sha256(owner).hexdigest(),
             "principal": {"id": 2, "generation": 1}, "inode": FILE_INODE,
             "inode_generation": FILE_GENERATION, "acl_generation": FILE_GENERATION,
@@ -451,30 +478,80 @@ def _seed_pages(blocks, container, principal):
     """Serialize only; the caller must authenticate all input bytes first."""
     require(type(container) is bytes and len(container) == CONTAINER_BYTES
             and principal == (2, 1), "invalid bounded dynamic FILE seed input")
+    return _single_file_pages(blocks, container, principal, b"sdk-runtime.bundle")
+
+
+def _single_file_pages(blocks, container, principal, name):
+    """Serialize an authenticated page-aligned G1 object in a fresh test image."""
+    require(type(container) is bytes and 0 < len(container) <= MAX_CONTAINER_BYTES
+            and len(container) % PAGE_BYTES == 0 and principal == (2, 1)
+            and name in (b"sdk-runtime.bundle", b"browser-runtime.bundle"),
+            "invalid read-only G1 execution file")
+    return _execution_file_pages(blocks, container, principal, (name,))
+
+
+def segmented_file_pages(blocks, container):
+    """Place an authenticated multi-file execution image in fresh G1 blocks."""
+    require(type(container) is bytes and MAX_CONTAINER_BYTES < len(container) <= MAX_FILE_PARTS * MAX_CONTAINER_BYTES
+            and len(container) % PAGE_BYTES == 0, "invalid segmented G1 execution file")
+    parts = (len(container) + MAX_CONTAINER_BYTES - 1) // MAX_CONTAINER_BYTES
+    names = tuple(f"browser.{inode:02d}.bundle".encode("ascii") for inode in range(1, parts + 1))
+    return _execution_file_pages(blocks, container, (2, 1), names)
+
+
+def _execution_file_pages(blocks, container, principal, names):
+    # Mutate only private copies. A late bitmap or inode conflict must never
+    # leave a partially allocated file in the caller's genesis dictionary.
     blocks = dict(blocks)
-    require(all(FILE_FIRST_BLOCK + index not in blocks for index in range(FILE_BLOCKS)),
+    count = len(container) // PAGE_BYTES
+    require(FILE_FIRST_BLOCK + count <= genesis.BLOCK_COUNT
+            and all(block not in blocks for block in range(FILE_FIRST_BLOCK, FILE_FIRST_BLOCK + count)),
             "dynamic bundle overlaps an existing genesis object")
-    inode_page = bytearray(blocks[genesis.INODE_START])
-    require(inode_page[256:512] == genesis._inode(), "dynamic FILE inode is already live")
-    inode_page[256:512] = genesis._inode(1, CONTAINER_BYTES, FILE_FIRST_BLOCK, FILE_BLOCKS)
-    blocks[genesis.INODE_START] = bytes(inode_page)
-    name = b"sdk-runtime.bundle"
-    entry = genesis._seal(struct.pack("<IHHQ", FILE_INODE, len(name), 0, FILE_GENERATION) + name, 128, 124)
-    blocks[genesis.ROOT] = entry + blocks[genesis.ROOT][128:]
-    acl_page = bytearray(blocks[genesis.ACL])
-    acl_page[64:128] = genesis._seal(struct.pack("<II3QIIQ", FILE_INODE, 1,
-        FILE_GENERATION, *principal, 1 << 8, 0, FILE_GENERATION), 64, 60)
-    blocks[genesis.ACL] = bytes(acl_page)
-    for index in range(FILE_BLOCKS):
+    root = bytearray(blocks.get(genesis.ROOT, b""))
+    free_entry = genesis._seal(b"\xff" * 4, 128, 124)
+    require(root == free_entry * (PAGE_BYTES // 128), "dynamic FILE root is already live")
+    acl = bytearray(blocks.get(genesis.ACL, b""))
+    initial = bytearray(blocks.get(genesis.INODE_START, b""))
+    require(len(acl) == len(initial) == PAGE_BYTES and initial[:256] == genesis._inode(2, 128, genesis.ROOT, 1),
+            "invalid dynamic FILE metadata")
+    initial[:256] = genesis._inode(2, 128 * len(names), genesis.ROOT, 1)
+    blocks[genesis.INODE_START] = bytes(initial)
+    for index, name in enumerate(names):
+        inode = FILE_INODE + index
+        inode_page, offset = divmod(inode * genesis.INODE_BYTES, PAGE_BYTES)
+        home = genesis.INODE_START + inode_page
+        rows = bytearray(blocks.get(home, b""))
+        require(len(rows) == PAGE_BYTES and rows[offset:offset + 256] == genesis._inode(),
+                "dynamic FILE inode is already live")
+        start = index * MAX_CONTAINER_BYTES
+        length = min(len(container) - start, MAX_CONTAINER_BYTES)
+        rows[offset:offset + 256] = genesis._inode(1, length, FILE_FIRST_BLOCK + start // PAGE_BYTES,
+                                                  length // PAGE_BYTES)
+        blocks[home] = bytes(rows)
+        root[index * 128:(index + 1) * 128] = genesis._seal(
+            struct.pack("<IHHQ", inode, len(name), 0, FILE_GENERATION) + name, 128, 124)
+        slot = slice(inode * 64, (inode + 1) * 64)
+        require(acl[slot] == genesis._acl(inode, principal), "dynamic FILE ACL is already live")
+        acl[slot] = genesis._seal(struct.pack("<II3QIIQ", inode, 1, FILE_GENERATION, *principal,
+                                              1 << 8, 0, FILE_GENERATION), 64, 60)
+    blocks[genesis.ROOT] = bytes(root)
+    blocks[genesis.ACL] = bytes(acl)
+
+    # Genesis omits all-zero bitmap pages beyond the original metadata.
+    bitmaps = {}
+    for index in range(count):
         block = FILE_FIRST_BLOCK + index
-        bitmap_home = genesis.BITMAP_START + (block // 8) // PAGE_BYTES
-        bitmap = bytearray(blocks[bitmap_home])
-        bit_offset = (block // 8) % PAGE_BYTES
-        require(bitmap[bit_offset] & (1 << (block % 8)) == 0,
-                "dynamic FILE extent intersects an allocated genesis block")
-        bitmap[bit_offset] |= 1 << (block % 8)
-        blocks[bitmap_home] = bytes(bitmap)
+        page, offset = divmod(block // 8, PAGE_BYTES)
+        home = genesis.BITMAP_START + page
+        if home not in bitmaps:
+            raw = blocks.get(home, bytes(PAGE_BYTES) if page else b"")
+            require(len(raw) == PAGE_BYTES, "invalid execution file bitmap")
+            bitmaps[home] = bytearray(raw)
+        bit = 1 << (block % 8)
+        require(not bitmaps[home][offset] & bit, "dynamic FILE extent intersects an allocated genesis block")
+        bitmaps[home][offset] |= bit
         blocks[block] = container[index * PAGE_BYTES:(index + 1) * PAGE_BYTES]
+    blocks.update((home, bytes(raw)) for home, raw in bitmaps.items())
     return blocks
 
 
@@ -501,6 +578,10 @@ def generate_seed(path, *, catalog, public_key):
     """Publish a new fully checked sparse seed; never rewrite a user volume."""
     path = Path(path)
     blocks, report = seed_inputs(catalog, public_key)
+    return _publish_verified_seed(path, blocks, report)
+
+
+def _publish_verified_seed(path, blocks, report):
     with tempfile.TemporaryDirectory(prefix="cyx-dynamic-seed-", dir=path.parent) as directory:
         staged = Path(directory) / "seed.raw"
         with staged.open("xb") as stream:

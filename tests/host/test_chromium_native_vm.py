@@ -138,12 +138,15 @@ def harness_source():
         ]),
         "// ACTUAL_IDENTITIES": "\n".join(
             block(frame_meta, signature, True) for signature in (
-                "pub struct Owner {", "pub struct Handle {", "impl Handle {", "pub enum Reference {")),
+                "pub struct Owner {", "pub struct Handle {", "impl Handle {",
+                "pub struct StoredHandle {", "impl From<Handle> for StoredHandle",
+                "impl From<StoredHandle> for Handle", "pub enum Reference {")),
         "// ACTUAL_TYPES": "\n".join([
             *(block(native, signature, True) for signature in (
                 "struct Frame {", "struct Mapping {", "impl Mapping {", "struct PageState {",
                 "enum Operation {", "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
                 "pub(super) struct VmState {", "pub(super) struct VmHeader {", "pub(super) struct Vm<'a> {")),
+            native[native.index("// Pending reservations remain"):native.index("#[derive(Clone, Copy, Default)]\nstruct PageState")],
             declaration(native, "Region", "type"),
             declaration(native, "PageStates", "type"),
         ]),
@@ -374,11 +377,11 @@ class ChromiumNativeVmTests(unittest.TestCase):
         # No lookup result, descriptor or ownership decision is substituted.
         virtual = VIRTUAL.read_text()
         get = block(virtual, "pub fn get(&self, region: usize, page: u64)")
-        predicate = ".find(|entry| entry.region == region && entry.page == page)"
+        predicate = ".find(|entry| entry.key() == (region, page))"
         self.assertEqual(get.count(predicate), 1)
         counted = get.replace(predicate, ".find(|entry| { "
             "crate::REVIEW_KEY_COMPARISONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); "
-            "entry.region == region && entry.page == page })")
+            "entry.key() == (region, page) })")
         virtual = virtual.replace(get, counted, 1)
         self.assertEqual(source.count("pub mod virtual_ranges;"), 1)
         source = source.replace("pub mod virtual_ranges;", "pub mod virtual_ranges {\n" + virtual + "\n}", 1)

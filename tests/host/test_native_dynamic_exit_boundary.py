@@ -89,7 +89,7 @@ def execute(mutant=None, selected=()):
         command = [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test", str(code),
                    "--cfg", "cyxia_business_task_services", "-o", str(binary)]
         for feature in ("v0303-native-owner-trial", "v0303-linux-process-trial",
-                        "v0303-browser-capacity-trial", "v0303-dynamic-runtime-trial"):
+                        "v0303-browser-capacity-trial", "v0303-dynamic-runtime-trial", "v0303-dynamic-channel-trial"):
             command += ["--cfg", f'feature="{feature}"']
         built = subprocess.run(command, text=True, capture_output=True, timeout=60)
         if built.returncode:

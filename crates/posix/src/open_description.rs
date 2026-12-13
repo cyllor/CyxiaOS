@@ -100,6 +100,8 @@ pub struct Snapshot {
     pub inotify_events: usize,
 }
 pub struct OpenDescriptions {
+    #[cfg(feature = "native-ipc-trial")]
+    pub(crate) streams: RefCell<crate::native_process::Streams>,
     pub(crate) inner: RefCell<Table>,
     limits: Cell<limits::ObjectProfile>,
 }
@@ -111,6 +113,8 @@ impl Default for OpenDescriptions {
 impl OpenDescriptions {
     pub const fn new() -> Self {
         Self {
+            #[cfg(feature = "native-ipc-trial")]
+            streams: RefCell::new(crate::native_process::Streams::new()),
             limits: Cell::new(limits::PROFILE),
             inner: RefCell::new(Table {
                 entries: [Entry::EMPTY; CAPACITY],
@@ -348,7 +352,7 @@ impl OpenDescriptions {
         self.release_with_filesystem(None, handle, 2)
     }
 
-    fn release_with_filesystem(
+    pub(crate) fn release_with_filesystem(
         &self,
         mut fs: Option<&mut FileSystem>,
         handle: Handle,

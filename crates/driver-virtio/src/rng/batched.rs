@@ -300,11 +300,11 @@ mod tests {
     struct Host(Cell<u64>, Cell<Option<usize>>);
     unsafe impl Platform for Host {
         fn diagnostic_stage(&self, stage: u64) {
-            if stage == crate::DiagnosticStage::QueueIdleAck as u64 {
-                if let Some(base) = self.1.take() {
-                    unsafe { all_complete(base) };
-                    self.0.set(250_000_000);
-                }
+            if stage == crate::DiagnosticStage::QueueIdleAck as u64
+                && let Some(base) = self.1.take()
+            {
+                unsafe { all_complete(base) };
+                self.0.set(250_000_000);
             }
         }
         fn physical(&self, a: usize, _: usize) -> Result<u64, Error> {

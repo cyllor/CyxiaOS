@@ -348,45 +348,94 @@ impl Owner {
             return Err(EFAULT);
         }
         let stack = self.stack();
-        stack.visit_stack(output, capacity, |_, _, _| Ok(()))?;
         let mut copied = [0; ADMIT_REQUEST_BYTES];
-        stack.copy_in(input, &mut copied[..bytes])?;
-        let frame = &copied[..bytes];
-        if bytes == ADMIT_REQUEST_BYTES {
-            let request = AdmitRequestV3::decode(frame).map_err(|_| i64::from(E_SCHEMA))?;
-            #[cfg(cyxia_file_read_client)]
+        #[cfg(cyxia_file_read_client)]
+        let mut reply = [0; ADMIT_REPLY_BYTES];
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        {
+            // Validate the full advertised output capacity, not just the
+            // reply length. Only one-page, fully checked spans can share a
+            // mapping. The ABI decoder already requires disjoint buffers.
+            let mut target = None;
+            stack.visit_stack(output, capacity, |phys, _, len| {
+                if len == capacity {
+                    target = Some(phys);
+                }
+                Ok(())
+            })?;
+            if let Some(target) = target
+                && input / PAGE as u64 == output / PAGE as u64
+                && input % PAGE as u64 <= (PAGE - bytes) as u64
             {
-                let mut reply = [0; ADMIT_REPLY_BYTES];
-                client_read::admit(epoch, self.actor, &request)?
-                    .encode(&mut reply)
-                    .map_err(client_read::errno)?;
-                return stack.copy_out(output, &reply);
-            }
-            #[cfg(not(cyxia_file_read_client))]
-            {
-                let _ = (request, epoch);
-                EVIDENCE[5].fetch_add(1, Ordering::Release);
-            }
-        } else {
-            let request = CompleteRequestV1::decode(frame).map_err(|_| i64::from(E_SCHEMA))?;
-            #[cfg(cyxia_file_read_client)]
-            {
-                client_read::complete(epoch, self.actor, &request)?;
-                return stack.copy_out(output, &[0; COMPLETE_REPLY_BYTES]);
-            }
-            #[cfg(not(cyxia_file_read_client))]
-            {
-                let _ = (request, epoch);
-                EVIDENCE[6].fetch_add(1, Ordering::Release);
+                let mut source = None;
+                stack.visit_stack(input, bytes, |phys, _, len| {
+                    if len == bytes {
+                        source = Some(phys);
+                    }
+                    Ok(())
+                })?;
+                let source = source.ok_or(EFAULT)?;
+                // SAFETY: the only writer is this stopped, pinned owner.
+                // The private read admission/completion handler uses EL1
+                // buffers and bounded owner state, with no further user
+                // copies, blocking operations or address-space changes.
+                let checked = unsafe {
+                    crate::machine::copy_window::exchange_and_check(
+                        self.actor,
+                        ASID,
+                        (source, &mut copied[..bytes]),
+                        (target, &mut reply[..reply_bytes]),
+                        |frame, response| self.auth_reply(epoch, frame, response),
+                    )
+                }
+                .map_err(|_| EFAULT)??;
+                return if checked { Ok(()) } else { Err(EFAULT) };
             }
         }
+        #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
+        stack.visit_stack(output, capacity, |_, _, _| Ok(()))?;
+        stack.copy_in(input, &mut copied[..bytes])?;
+        #[cfg(cyxia_file_read_client)]
+        {
+            self.auth_reply(epoch, &copied[..bytes], &mut reply[..reply_bytes])?;
+            stack.copy_out(output, &reply[..reply_bytes])
+        }
         #[cfg(not(cyxia_file_read_client))]
-        Err(i64::from(
-            cyxia_kernel_core::security::file_auth_v3::E_STALE,
-        ))
+        {
+            let _ = epoch;
+            let frame = &copied[..bytes];
+            if bytes == ADMIT_REQUEST_BYTES {
+                AdmitRequestV3::decode(frame).map_err(|_| i64::from(E_SCHEMA))?;
+                EVIDENCE[5].fetch_add(1, Ordering::Release);
+            } else {
+                CompleteRequestV1::decode(frame).map_err(|_| i64::from(E_SCHEMA))?;
+                EVIDENCE[6].fetch_add(1, Ordering::Release);
+            }
+            Err(i64::from(
+                cyxia_kernel_core::security::file_auth_v3::E_STALE,
+            ))
+        }
     }
 
-    fn syscall(&mut self, epoch: u64) -> RunState {
+    #[cfg(cyxia_file_read_client)]
+    fn auth_reply(&self, epoch: u64, frame: &[u8], reply: &mut [u8]) -> Result<(), i64> {
+        if frame.len() == ADMIT_REQUEST_BYTES {
+            let request = AdmitRequestV3::decode(frame).map_err(|_| i64::from(E_SCHEMA))?;
+            let reply = reply.try_into().map_err(|_| i64::from(E_SCHEMA))?;
+            client_read::admit(epoch, self.actor, &request)?
+                .encode(reply)
+                .map_err(client_read::errno)
+        } else {
+            let request = CompleteRequestV1::decode(frame).map_err(|_| i64::from(E_SCHEMA))?;
+            client_read::complete(epoch, self.actor, &request)?;
+            reply.fill(0);
+            Ok(())
+        }
+    }
+
+    /// Only the work ACK and clock leave the four FILE custody counters
+    /// untouched and can precede one more EL0 entry on this same grant.
+    fn syscall(&mut self, epoch: u64) -> (RunState, bool) {
         let result = decode_aarch64_authorized_svc_v3(
             ABI_VERSION,
             self.context.esr,
@@ -406,7 +455,7 @@ impl Owner {
                 self.context.regs[0] = self.file_auth(epoch, call.args).err().unwrap_or(0) as u64;
                 #[cfg(cyxia_file_read_client)]
                 client_read::meter_auth(call.args[2], start);
-                RunState::Runnable
+                (RunState::Runnable, false)
             }
             #[cfg(cyxia_file_read_client)]
             Ok(call) if call.operation == Syscall::IpcRecv => {
@@ -414,17 +463,21 @@ impl Owner {
                 let result = client_read::receive(epoch, self.stack(), call.args);
                 self.context.regs[0] = result.unwrap_or_else(|error| error) as u64;
                 client_read::meter_work(start);
-                RunState::Runnable
+                (RunState::Runnable, call.args[4] == 2 && result == Ok(0))
             }
             Ok(call) => {
                 if call.operation == Syscall::Exit {
                     EVIDENCE[7].store(u64::from(call.args[0] as u32) + 1, Ordering::Release);
                 }
-                lifecycle_call(&mut self.context, &mut self.sleeping_until, call)
+                let clock = call.operation == Syscall::Clock;
+                (
+                    lifecycle_call(&mut self.context, &mut self.sleeping_until, call),
+                    clock,
+                )
             }
             Err(error) => {
                 self.context.regs[0] = preflight_errno(error) as u64;
-                RunState::Runnable
+                (RunState::Runnable, false)
             }
         }
     }
@@ -455,6 +508,10 @@ pub(super) fn drive(
     epoch: u64,
     exec: signed_exec_trap::Execution,
     deadline: u64,
+    #[cfg(feature = "v0303-dynamic-runtime-trial")] grant: (
+        u64,
+        &cyxia_prototype::domains::tasks::Dispatch,
+    ),
 ) -> (RunState, bool) {
     let mut fault = None;
     let mut entered = false;
@@ -462,22 +519,73 @@ pub(super) fn drive(
         if !owner.tables.bound_to(backing(), owner.actor, CPU, ASID) {
             super::fatal(super::BUSINESS_FAULT);
         }
-        let Some(returned) = enter(CPU - 1, &mut owner.context, owner.tables, exec, deadline)
-        else {
-            return RunState::Runnable;
-        };
-        entered = true;
-        let state = match returned.event {
-            signed_exec_trap::Return::Timer
-            | signed_exec_trap::Return::Yield
-            | signed_exec_trap::Return::Emulated => RunState::Runnable,
-            signed_exec_trap::Return::Syscall => owner.syscall(epoch),
-            signed_exec_trap::Return::TerminateTask => {
-                fault = Some((owner.actor, owner.context.esr, owner.context.far));
-                RunState::Exited
+        let state = loop {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            {
+                use super::timer;
+                let (started, dispatch) = grant;
+                // The worker has already reserved the exit margin. Keep at
+                // least one more such interval for entry and the stopped SVC.
+                // A short owner credit cannot grow until the next window.
+                // Park only this owner and settle setup on the same Dispatch.
+                if dispatch
+                    .reserved_ns
+                    .saturating_sub(timer::cpu_elapsed_ns(started))
+                    < 2 * EXIT_MARGIN_NS
+                {
+                    if dispatch.reserved_ns == super::MAX_SLICE_NS {
+                        break RunState::Runnable;
+                    }
+                    owner.sleeping_until = Some(
+                        dispatch
+                            .window
+                            .saturating_add(1)
+                            .saturating_mul(super::WINDOW_NS),
+                    );
+                    break RunState::Blocked;
+                }
+                // Descheduling may spend wall time without spending PMU
+                // credit. Retry on a fresh dispatch in that case.
+                let ticks = (EXIT_MARGIN_NS * timer::frequency()).div_ceil(1_000_000_000);
+                if deadline.saturating_sub(timer::ticks()) < ticks {
+                    break RunState::Runnable;
+                }
             }
-            signed_exec_trap::Return::FailStop => super::fatal(super::BUSINESS_FAULT),
+            let Some(returned) = enter(CPU - 1, &mut owner.context, owner.tables, exec, deadline)
+            else {
+                break RunState::Runnable;
+            };
+            let first = !entered;
+            entered = true;
+            match returned.event {
+                signed_exec_trap::Return::Timer
+                | signed_exec_trap::Return::Yield
+                | signed_exec_trap::Return::Emulated => break RunState::Runnable,
+                signed_exec_trap::Return::Syscall => {
+                    let (state, resume) = owner.syscall(epoch);
+                    // No synthetic receive or ACK: enter() revalidates the
+                    // stopped root, arms the original deadline, and lets the
+                    // authenticated owner issue its next actual syscall.
+                    if cfg!(feature = "v0303-dynamic-runtime-trial")
+                        && first
+                        && resume
+                        && state == RunState::Runnable
+                        && super::is_live_epoch(epoch)
+                    {
+                        continue;
+                    }
+                    break state;
+                }
+                signed_exec_trap::Return::TerminateTask => {
+                    fault = Some((owner.actor, owner.context.esr, owner.context.far));
+                    break RunState::Exited;
+                }
+                signed_exec_trap::Return::FailStop => super::fatal(super::BUSINESS_FAULT),
+            }
         };
+        if !entered {
+            return state;
+        }
         if state == RunState::Exited || !super::is_live_epoch(epoch) {
             LIVE.store(0, Ordering::Release);
         } else if !super::file_owner_active(epoch) {

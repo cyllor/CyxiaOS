@@ -22,7 +22,7 @@ class CompleteBuildTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         self.work = self.root / "work"
         self.output = self.root / "artifacts"
         self.build_output = self.work / "build/src" / ci.OUT
@@ -61,6 +61,19 @@ class CompleteBuildTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             ci.restore_checkpoint(self.output, self.work, self.binding)
         self.assertFalse(self.build_output.exists())
+
+    def test_receipt_covers_closed_gzip_without_reopening_the_archive(self):
+        original_open = Path.open
+
+        def no_readback(path, mode="r", *args, **kwargs):
+            if path.parent == self.output and path.name.startswith("incremental.tar.gz"):
+                self.assertNotIn("r", mode, "saving must not reread the compressed archive")
+            return original_open(path, mode, *args, **kwargs)
+
+        with patch.object(Path, "open", no_readback):
+            receipt = self.checkpoint()
+        raw = (self.output / "incremental.tar.gz").read_bytes()
+        self.assertEqual(receipt["archive"], {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
 
     def test_checkpoint_cannot_cross_source_or_port_identity(self):
         self.checkpoint()
@@ -151,9 +164,13 @@ class CompleteBuildTests(unittest.TestCase):
             self.assertTrue(result["timed_out"])
             self.assertTrue(marker.is_file(), "descendant fixture did not reach its ready point")
             child_pid = int(marker.read_text())
-            stat_path = Path("/proc") / str(child_pid) / "stat"
-            state = stat_path.read_text().rsplit(")", 1)[1].split()[0] if stat_path.exists() else "X"
-            self.assertIn(state, ("Z", "X", "x"), "live descendant remains after the build returned")
+            if sys.platform == "darwin":
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child_pid, 0)
+            else:
+                stat_path = Path("/proc") / str(child_pid) / "stat"
+                state = stat_path.read_text().rsplit(")", 1)[1].split()[0] if stat_path.exists() else "X"
+                self.assertIn(state, ("Z", "X", "x"), "live descendant remains after the build returned")
         finally:
             if marker.is_file():
                 try:
@@ -161,23 +178,12 @@ class CompleteBuildTests(unittest.TestCase):
                 except ProcessLookupError:
                     pass
 
-    def test_compressed_limit_is_enforced_before_the_completed_archive_hash(self):
+    def test_compressed_limit_failure_removes_partial_output(self):
         (self.build_output / "incompressible").write_bytes(
             b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(128)))
-        observed_sizes = []
-        original_identity = ci.identity
-
-        def observed(path, *args, **kwargs):
-            if str(path).endswith(".part"):
-                observed_sizes.append(Path(path).stat().st_size)
-            return original_identity(path, *args, **kwargs)
-
-        with patch.object(ci, "MAX_CHECKPOINT_ARCHIVE_BYTES", 64), \
-             patch.object(ci, "identity", side_effect=observed):
+        with patch.object(ci, "MAX_CHECKPOINT_ARCHIVE_BYTES", 64):
             with self.assertRaisesRegex(ValueError, "byte bound|compressed checkpoint"):
                 ci.save_checkpoint(self.work, self.output, self.binding)
-        self.assertTrue(all(size <= 64 for size in observed_sizes),
-                        "checkpoint grew beyond its compressed limit before being rejected")
         self.assertFalse((self.output / "incremental.tar.gz.part").exists())
         self.assertFalse((self.output / "incremental.tar.gz").exists())
         self.assertFalse((self.output / "checkpoint.json").exists())
@@ -190,6 +196,16 @@ class CompleteBuildTests(unittest.TestCase):
             writer.write(b"d")
         self.assertEqual(output.getvalue(), b"abc")
         self.assertEqual(writer.tell(), 3)
+        self.assertEqual(writer.identity(), {"bytes": 3, "sha256": hashlib.sha256(b"abc").hexdigest()})
+
+    def test_compressed_short_write_rejects_the_archive(self):
+        class ShortWriter(io.BytesIO):
+            def write(self, data):
+                return super().write(data[:-1])
+
+        writer = ci.BoundedWriter(ShortWriter(), 10)
+        with self.assertRaisesRegex(ValueError, "Short write"):
+            writer.write(b"abc")
 
     def test_unconfirmed_process_cleanup_blocks_checkpoint_and_keeps_failure(self):
         prepared = {"source_lock_sha256": "b" * 64, "source": {"kind": "fixture"}, "port": {}}
@@ -225,7 +241,7 @@ class CompleteBuildTests(unittest.TestCase):
 class DesktopRuntimeBoundsTests(unittest.TestCase):
     def test_base_package_limit_is_unchanged_and_desktop_limit_is_explicit(self):
         with tempfile.TemporaryDirectory() as tmp:
-            index = Path(tmp) / "Packages.xz"
+            index = Path(tmp).resolve() / "Packages.xz"
             rows = [{"Package": "fixture-" + str(i)} for i in range(65)]
             index.write_bytes(lzma.compress("\n\n".join("Package: " + row["Package"] for row in rows).encode()))
             lock = {"packages": rows, "package_index": {

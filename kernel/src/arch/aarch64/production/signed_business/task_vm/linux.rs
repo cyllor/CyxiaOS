@@ -256,7 +256,8 @@ impl Vm<'_> {
                     return Err(LinuxError::Invalid);
                 }
                 let pages = length / PAGE as u64;
-                let address = self.linux_choose(hint, pages, protection, fixed_noreplace)?;
+                let address =
+                    self.linux_choose(hint, pages, protection, fixed_noreplace, backing)?;
                 let permissions = Permissions::new(pages, protection)?;
                 let slot = try_metadata(space.actor, deadline_ns, || {
                     if !self.live() || self.header.retiring {
@@ -265,6 +266,9 @@ impl Vm<'_> {
                     let subject = self.subject();
                     let lease = match backing {
                         linux_vm::Backing::Anonymous => None,
+                        #[cfg(feature = "v0303-browser-runtime-trial")]
+                        linux_vm::Backing::ProcessPrivate { .. }
+                        | linux_vm::Backing::RuntimePadding => None,
                         linux_vm::Backing::File { fd, offset, shared } => Some(
                             self.header
                                 .backings
@@ -460,7 +464,14 @@ impl Vm<'_> {
         pages: u64,
         protection: Protection,
         fixed: bool,
+        backing: linux_vm::Backing,
     ) -> Result<u64, LinuxError> {
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if self.process_layout().is_some() {
+            return self.process_choose(hint, pages, protection, fixed, backing);
+        }
+        #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+        let _ = backing;
         let length = pages.checked_mul(PAGE as u64).ok_or(LinuxError::NoMemory)?;
         if fixed {
             if hint == 0 || !hint.is_multiple_of(PAGE as u64) {
@@ -550,5 +561,125 @@ impl Vm<'_> {
             found = Some((slot, offset));
         }
         Ok(found)
+    }
+}
+
+#[cfg(feature = "v0303-browser-runtime-trial")]
+impl Vm<'_> {
+    pub(super) fn process_layout(&self) -> Option<ProcessLayout> {
+        (self.header.region.geometry() == placement::AnonymousGeometry::BrowserProcess352GiBV2)
+            .then(|| ProcessLayout::candidate(self.header.browser_class))
+    }
+
+    pub(super) fn process_reserve_address(
+        &self,
+        hint: u64,
+        pages: u64,
+        flags: u64,
+    ) -> Result<u64, Errno> {
+        let protection = if flags == 0 {
+            Protection::None
+        } else {
+            Protection::ReadWrite
+        };
+        self.process_choose(
+            hint,
+            pages,
+            protection,
+            hint != 0,
+            linux_vm::Backing::Anonymous,
+        )
+        .map_err(backing_errno)
+    }
+
+    fn process_choose(
+        &self,
+        hint: u64,
+        pages: u64,
+        protection: Protection,
+        fixed: bool,
+        backing: linux_vm::Backing,
+    ) -> Result<u64, LinuxError> {
+        use cyxia_kernel_core::security::memory::virtual_ranges::first_fit_aligned_regions;
+        use linux_vm::Backing;
+        let layout = self.process_layout().ok_or(LinuxError::Access)?;
+        let bytes = pages.checked_mul(PAGE as u64).ok_or(LinuxError::NoMemory)?;
+        let (purpose, alignment) = match backing {
+            Backing::File { .. } => (Purpose::File, PAGE as u64),
+            Backing::AnonymousShared => (Purpose::SharedIpc, PAGE as u64),
+            Backing::RuntimePadding => {
+                if !fixed || bytes != 65536 || protection != Protection::None {
+                    return Err(LinuxError::Access);
+                }
+                (Purpose::File, PAGE as u64)
+            }
+            Backing::ProcessPrivate {
+                alignment,
+                jit: true,
+            } => (Purpose::JitCode, alignment),
+            Backing::Anonymous | Backing::ProcessPrivate { jit: false, .. } => {
+                let alignment = match backing {
+                    Backing::ProcessPrivate { alignment, .. } => alignment,
+                    _ => PAGE as u64,
+                };
+                let purpose = if bytes == V8_RESERVATION_BYTES {
+                    if protection != Protection::None {
+                        return Err(LinuxError::Access);
+                    }
+                    Purpose::V8Reservation
+                } else if fixed
+                    && layout
+                        .check_mapping(Purpose::PointerTables, hint, bytes)
+                        .is_ok()
+                {
+                    Purpose::PointerTables
+                } else {
+                    Purpose::Anonymous
+                };
+                (purpose, alignment)
+            }
+        };
+        if alignment < PAGE as u64
+            || !alignment.is_power_of_two()
+            || !self.header.base.is_multiple_of(alignment)
+            || fixed && (hint == 0 || !hint.is_multiple_of(alignment))
+        {
+            return Err(LinuxError::Invalid);
+        }
+        let mut window = managed(layout.reservation_window(purpose)).map_err(errno)?;
+        if !fixed && purpose == Purpose::Anonymous {
+            // brk grows at a fixed address. Neither first-fit allocation nor
+            // an ordinary placement hint should steal its future headroom.
+            window.start += cyxia_kernel_core::security::memory::browser_layout::PROCESS_BRK_BYTES;
+        }
+        if window.start < self.header.base || window.end > self.header.region.end() {
+            return Err(LinuxError::Access);
+        }
+        if hint >= window.start
+            && hint.is_multiple_of(alignment)
+            && hint.checked_add(bytes).is_some_and(|end| end <= window.end)
+        {
+            match self.choose(hint, pages) {
+                Ok(_) => return Ok(hint),
+                Err(error) if fixed => return Err(errno(error)),
+                Err(_) => (),
+            }
+        } else if fixed {
+            return Err(LinuxError::Access);
+        }
+        let first = (window.start - self.header.base) / PAGE as u64;
+        let end = (window.end - self.header.base) / PAGE as u64;
+        let start = managed(first_fit_aligned_regions(
+            self.header.region.pages(),
+            first..end,
+            pages,
+            alignment / PAGE as u64,
+            self.regions.iter().flatten(),
+        ))
+        .map_err(errno)?;
+        self.header
+            .region
+            .page_address(start)
+            .ok_or(LinuxError::NoMemory)
     }
 }

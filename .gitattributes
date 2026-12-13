@@ -27,3 +27,10 @@ ports/chromium/patches/v8/0002-cyxiaos-small-va-sandbox.patch whitespace=-blank-
 ports/bash/patches/*.patch whitespace=-blank-at-eol
 # Hash-pinned OpenSSH patches retain the same single-space diff context.
 ports/openssh/patches/*.patch whitespace=-blank-at-eol
+# Reviewed refactoring snapshots retain Markdown hard-break bytes.
+docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.md whitespace=-blank-at-eol
+docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213.md whitespace=-blank-at-eol
+# The delivered CSV snapshots use standard CRLF record separators.
+docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Work_Packages_R1_20261213.csv whitespace=cr-at-eol
+docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Verification_R1_20261213.csv whitespace=cr-at-eol
+docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213_Findings.csv whitespace=cr-at-eol

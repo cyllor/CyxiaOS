@@ -94,6 +94,25 @@ mod endpoint {
             assert_eq!(pending.context.tpidr_el0,0x6666);assert_eq!(pending.root,0xb400_1000);
             assert_eq!(pending.actor,group.space.actor);assert_eq!(pending.session,29);
         }
+        #[cfg(feature="v0303-browser-image-trial")]
+        #[test] fn image_jit_preflight_resumes_only_after_accepted_input() {
+            for command in [4,5,8,9] {
+                let (mut group,mut context)=fixture(Some(vm::key(9)));
+                group.input[2]=command;
+                assert_eq!(group.native_owner_call(&mut context,group.space.root,100),Some(RunState::Blocked));
+                original(&group);
+                assert_eq!(group.executions,0);
+                group.input[2]=10;
+                group.input[3]=18;
+                assert_eq!(group.resume_native_owner(&mut context,200),Some(RunState::Runnable));
+                assert_eq!(group.executions,1);
+                assert_eq!(group.reads.get(),1);
+                let reply=group.output.borrow().unwrap();
+                assert_eq!((reply[2],reply[3]),(command,17));
+                assert_eq!(context.pc,0x4444);
+                assert!(group.native_owner.pending.is_none());
+            }
+        }
         #[test] fn fixed_child_handshake_needs_no_invented_pool_key(){
             let (mut group,mut context)=fixture(None);
             assert_eq!(group.native_owner_call(&mut context,group.space.root,100),Some(RunState::Runnable));

@@ -1,0 +1,896 @@
+{
+  "schema_version": 1,
+  "base": "b079a30abb0491d084e87444815b0f6c7737d5ba",
+  "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+  "production_acceptance": false,
+  "chromium_execution": false,
+  "system": "Darwin arm64",
+  "runs": {
+    "cpu-v1": {
+      "source_manifest_sha256": "0228e98df14e320d226397f7e3b3b57dc369f411beda53eca7c0cf07af68e64d",
+      "kernel_sha256": "d4736aefc9bca53dd19480288d0733fc79f79db8d690dc4f05b9c13aae27be1a",
+      "metadata": {
+        "bytes": 503877,
+        "limit": 524288,
+        "available": 20411
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-dynamic-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "9335e4ff6b236cc993a4251d38a844730467f176cae4960c1e34f61fb0454e2b",
+          "status": "PASS",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 80216588992,
+          "exit_code": 0,
+          "mapped_mask": 7,
+          "read_calls": 7488,
+          "map_calls": 486,
+          "stdout_hex": "63797869616f732d73646b3a370a",
+          "live_vm_pages": 0,
+          "live_fds": 0,
+          "live_leases": 0,
+          "pending": 0,
+          "read_issued_admitted_completed_acked": [
+            15013,
+            15013,
+            15013,
+            15013
+          ]
+        }
+      ]
+    },
+    "cpu-staged-v1": {
+      "source_manifest_sha256": "0228e98df14e320d226397f7e3b3b57dc369f411beda53eca7c0cf07af68e64d",
+      "kernel_sha256": "d4736aefc9bca53dd19480288d0733fc79f79db8d690dc4f05b9c13aae27be1a",
+      "metadata": {
+        "bytes": 503877,
+        "limit": 524288,
+        "available": 20411
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-dynamic-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "82cf39a33b09d7cd543ecba77f8233e847d5f176fe828ac06823ef9109579a06",
+          "status": "FAIL",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 33773678992,
+          "exit_code": 18446744073709551615,
+          "error": "protected Linux process did not retire before the capture deadline"
+        }
+      ]
+    },
+    "staged8": {
+      "source_manifest_sha256": "a4cd8070afd43898bcdd97eb1cc9b215fe54db4c4e0f6960a991f143c9502b49",
+      "kernel_sha256": "0d9d2710b52fb64776d3bfac15f19ed5d9836af7ff00396e529dd32d7d4f0194",
+      "metadata": {
+        "bytes": 503877,
+        "limit": 524288,
+        "available": 20411
+      },
+      "exact_final_sources": true,
+      "feature": "v0303-dynamic-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "f4dad7122265a31720ed95ff205f11f2293769ed2b34283fbccb0e67dbda8bc1",
+          "status": "FAIL",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 0,
+          "exit_code": 0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "cpu0_late_ns": [
+            13754000
+          ]
+        }
+      ]
+    },
+    "segment1": {
+      "source_manifest_sha256": "6b9d27e9cf171219a8b053a0e91e07d6aae0405b1e01a3195ff8253e98b79703",
+      "kernel_sha256": "acb43c0d6647dde26bb67c57fa42d3586efdd72d378467dd8f4ae334828a9340",
+      "metadata": {
+        "bytes": 509045,
+        "limit": 524288,
+        "available": 15243
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-segmented-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "47102b64c6e418534754e31fd9955b2ff1cab155de0d18179edf1ae9f791c682",
+          "status": "FAIL",
+          "seed_sha256": "d5393bdd1100e8b8287e4e784aebfc2e8ed69fbdec96d310744e620ac6200603",
+          "last_finished_ns": 54216302992,
+          "exit_code": 5,
+          "error": "dynamic root exited unsuccessfully or retains VM obligations",
+          "file_snapshot": {
+            "verified_bytes": 0,
+            "fetching": 0,
+            "phase": 2,
+            "issued": 1569,
+            "admitted": 1569,
+            "completed": 1569,
+            "client_acks": 1569
+          }
+        }
+      ]
+    },
+    "segment2": {
+      "source_manifest_sha256": "8d9288c852652ed2db873e3df14fbcbb9026da4f32f5243bda5a92070bdc5b2a",
+      "kernel_sha256": "90fd6886be7091520b0e485a295ea5955ce4810a212d5debd13154d8ebe8a545",
+      "metadata": {
+        "bytes": 509045,
+        "limit": 524288,
+        "available": 15243
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-segmented-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "bac90e72e889ed4afb799b0aa73691833d5060b945e75159bf62a1351bda74ac",
+          "status": "PASS",
+          "seed_sha256": "d5393bdd1100e8b8287e4e784aebfc2e8ed69fbdec96d310744e620ac6200603",
+          "last_finished_ns": 29134944992,
+          "exit_code": 0,
+          "mapped_mask": 15,
+          "read_calls": 748,
+          "map_calls": 53,
+          "stdout_hex": "63797869612d6c69627261726965733a34320a",
+          "live_vm_pages": 0,
+          "live_fds": 0,
+          "live_leases": 0,
+          "pending": 0,
+          "read_issued_admitted_completed_acked": [
+            1569,
+            1569,
+            1569,
+            1569
+          ]
+        }
+      ]
+    },
+    "pressure1": {
+      "source_manifest_sha256": "5fafa8156aa4fa0295467cf0cb0f262e7ab4758e78f352a643a6e6e46e353731",
+      "kernel_sha256": "c9c9868d53acbb3f53f12de4a829f93385c2bfc58a05dc65185e1b0eb73d48f6",
+      "metadata": {
+        "bytes": 509085,
+        "limit": 524288,
+        "available": 15203
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-segmented-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "86b1462bb08a7a0c379ed18e2816ea84734838c4356b11cfcd6d4b9159c28342",
+          "status": "FAIL",
+          "seed_sha256": "2b2b576b044b2be6c7142b8f97983085dfada83c7ad901096779a79ea9c61583",
+          "last_finished_ns": 0,
+          "exit_code": 0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "cpu0_late_ns": [
+            18372000
+          ]
+        },
+        {
+          "capture": "guest2",
+          "run_sha256": "e31633f50290cb715c658d9ba9d289658a8ec76b59134b353f7219dfef0eb73a",
+          "status": "PASS",
+          "seed_sha256": "2b2b576b044b2be6c7142b8f97983085dfada83c7ad901096779a79ea9c61583",
+          "last_finished_ns": 43716646992,
+          "exit_code": 0,
+          "mapped_mask": 15,
+          "read_calls": 748,
+          "map_calls": 53,
+          "stdout_hex": "63797869612d6c69627261726965733a34320a",
+          "live_vm_pages": 0,
+          "live_fds": 0,
+          "live_leases": 0,
+          "pending": 0,
+          "read_issued_admitted_completed_acked": [
+            1569,
+            1569,
+            1569,
+            1569
+          ],
+          "resident": {
+            "sampled_private_pages": 2104,
+            "writable_probe_pages": 2048,
+            "probe_pages_before_munmap": 2048
+          }
+        }
+      ]
+    },
+    "pressure2": {
+      "source_manifest_sha256": "437c6f51f2d476d64ac4607422e079620d73244d0f6c7ae6a9448cac5386933e",
+      "kernel_sha256": "ed84ef611d6bef46820121c6e5536e8b55fd3cb445c268bfe5be05172a2ad445",
+      "metadata": {
+        "bytes": 472221,
+        "limit": 524288,
+        "available": 52067
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-segmented-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "0e5cde445983cd63ea8ee0a76058920af65ec2c05f480cb309867617d0e33381",
+          "status": "PASS",
+          "seed_sha256": "2b2b576b044b2be6c7142b8f97983085dfada83c7ad901096779a79ea9c61583",
+          "last_finished_ns": 65117864992,
+          "exit_code": 0,
+          "mapped_mask": 15,
+          "read_calls": 748,
+          "map_calls": 53,
+          "stdout_hex": "63797869612d6c69627261726965733a34320a",
+          "live_vm_pages": 0,
+          "live_fds": 0,
+          "live_leases": 0,
+          "pending": 0,
+          "read_issued_admitted_completed_acked": [
+            1569,
+            1569,
+            1569,
+            1569
+          ],
+          "resident": {
+            "sampled_private_pages": 2104,
+            "writable_probe_pages": 2048,
+            "probe_pages_before_munmap": 2048
+          }
+        }
+      ]
+    },
+    "ipc-v1": {
+      "source_manifest_sha256": "f073697ed229ba9b70b0c539d1a578eeab07836b6cc52b9bd063af75b126a290",
+      "kernel_sha256": "17a33581de310124d5fd5085967dffd7d2e3eea3c02e29ce1bc5905855ebf2ce",
+      "metadata": {
+        "bytes": 515091,
+        "limit": 524288,
+        "available": 9197
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-native-ipc-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "4def2867ba7253ffae417ca77756b91ed9dd7e6e6da08063f5ea735a9d0f9cec",
+          "status": "FAIL",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "last_finished_ns": 15315756000,
+          "exit_code": 6,
+          "error": "arena EL0 assertion or conservative close: 6"
+        },
+        {
+          "capture": "guest2",
+          "run_sha256": "349a91c320a27f9503637ef2975ba84388c9571e70014f21b5bc6d7c908a77f1",
+          "status": "FAIL",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "last_finished_ns": 13671088000,
+          "exit_code": 6,
+          "error": "arena EL0 assertion or conservative close: 6"
+        }
+      ]
+    },
+    "ipc-v2": {
+      "source_manifest_sha256": "63b76c3f190435666b005788c0f88adf1d2a139150c5f9549e32f1f4f8e6f003",
+      "kernel_sha256": "c3bb1cf620b8727a4545b5c019f4097b1ec7a4df1bc7c10b297b6252035dd844",
+      "metadata": {
+        "bytes": 515091,
+        "limit": 524288,
+        "available": 9197
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-native-ipc-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "06c6e6735f6bfd215fadcd117b6ea30b42c704ccee9a16135e917dddd1af6d96",
+          "status": "FAIL",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "last_finished_ns": 26433674992,
+          "exit_code": 6,
+          "error": "arena EL0 assertion or conservative close: 6"
+        }
+      ]
+    },
+    "ipc-v3": {
+      "source_manifest_sha256": "08b6bcf0bba6edec21caaf55cfa04f7144d050f8aa4aed7aeac4aaca80ad33d8",
+      "kernel_sha256": "ae18b08aae9deb138670ad5c1a74ff1bb0c99e8be8c9d0dd9e50713208ab0d5c",
+      "metadata": {
+        "bytes": 515091,
+        "limit": 524288,
+        "available": 9197
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-native-ipc-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "94fca676fd4d1221b04aec6510887154f6e7f10f29bf57914ada5df481fb525b",
+          "status": "FAIL",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "last_finished_ns": 27025834000,
+          "exit_code": 6,
+          "error": "arena EL0 assertion or conservative close: 6"
+        }
+      ]
+    },
+    "ipc4": {
+      "source_manifest_sha256": "f5d1e4e935f14876f66beef49fef9a4ee7daf9ce2948029788323d4e29208438",
+      "kernel_sha256": "66bc6862d66fd844048c95562d14accabc1f2cc3c3fa3f1e3c965243e585b152",
+      "metadata": {
+        "bytes": 515091,
+        "limit": 524288,
+        "available": 9197
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-native-ipc-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "164922e729a69492d4a0fff1ee2aed53793c3cb611aea64f1a86e2746d27ab37",
+          "status": "FAIL",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "last_finished_ns": 15324204992,
+          "exit_code": 6,
+          "error": "arena EL0 assertion or conservative close: 6"
+        }
+      ]
+    },
+    "ipc5b": {
+      "source_manifest_sha256": "1ae862e66d1ea30cf5bfc406433e8e5c5c29ddbef524cd9e78b1ff8b41cdec5c",
+      "kernel_sha256": "30380e51d23f52fcfd7b469be0cddf2c58b5a158dc11842b50ec4bab04b98017",
+      "metadata": {
+        "bytes": 515427,
+        "limit": 524288,
+        "available": 8861
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-native-ipc-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "e100d61b0bfb8c1c5f13a3b7f2723fe9fe768b04f4ef19c3c86e9408f01be705",
+          "status": "PASS",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "last_finished_ns": 30316584992,
+          "exit_code": 0,
+          "ipc": {
+            "pairs": 1,
+            "sendmsg": 2,
+            "recvmsg": 2,
+            "ppoll": 2,
+            "rights_queued": 2,
+            "rights_consumed": 2,
+            "sender_roles": 5,
+            "receiver_roles": 5,
+            "renderer_pair_denials": 1,
+            "renderer_shared_imports": 1,
+            "shared_mapping_roles": 5,
+            "shared_policy_denials": 2,
+            "shared_badfd_denials": 3,
+            "shared_mapping_admissions": 2
+          },
+          "retired_processes": 3
+        }
+      ]
+    },
+    "ipc6": {
+      "source_manifest_sha256": "437c6f51f2d476d64ac4607422e079620d73244d0f6c7ae6a9448cac5386933e",
+      "kernel_sha256": "1b42fdd1e8f5d736851043b1c147054e771cd4a8468d8b8e5e2edba3dd28af7f",
+      "metadata": {
+        "bytes": 515427,
+        "limit": 524288,
+        "available": 8861
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-native-ipc-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "4e9dc89711e255eda07759edabca5c4f7d501a9b9888c443d685c08a4e51ad74",
+          "status": "PASS",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "last_finished_ns": 21628018000,
+          "exit_code": 0,
+          "ipc": {
+            "pairs": 1,
+            "sendmsg": 2,
+            "recvmsg": 2,
+            "ppoll": 2,
+            "rights_queued": 2,
+            "rights_consumed": 2,
+            "sender_roles": 5,
+            "receiver_roles": 5,
+            "renderer_pair_denials": 1,
+            "renderer_shared_imports": 1,
+            "shared_mapping_roles": 5,
+            "shared_policy_denials": 2,
+            "shared_badfd_denials": 3,
+            "shared_mapping_admissions": 2
+          },
+          "retired_processes": 3
+        }
+      ]
+    },
+    "combined6": {
+      "source_manifest_sha256": "437c6f51f2d476d64ac4607422e079620d73244d0f6c7ae6a9448cac5386933e",
+      "kernel_sha256": "19d1a43af94eef2d24cfca3287ad71a77c3dedefbfe3b26b3092a9739573f110",
+      "metadata": {
+        "bytes": 503877,
+        "limit": 524288,
+        "available": 20411
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-dynamic-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "d41d44769fe9bb0e5ce65d08df6f1ab49270afaa8716d94438cde360d86f73ab",
+          "status": "PASS",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 91666860000,
+          "exit_code": 0,
+          "mapped_mask": 7,
+          "read_calls": 7488,
+          "map_calls": 486,
+          "stdout_hex": "63797869616f732d73646b3a370a",
+          "live_vm_pages": 0,
+          "live_fds": 0,
+          "live_leases": 0,
+          "pending": 0,
+          "read_issued_admitted_completed_acked": [
+            15013,
+            15013,
+            15013,
+            15013
+          ]
+        }
+      ]
+    },
+    "browser6": {
+      "source_manifest_sha256": "437c6f51f2d476d64ac4607422e079620d73244d0f6c7ae6a9448cac5386933e",
+      "kernel_sha256": "37f44fe4709e87a8934df279e1d2d96b8bb327b41429ef4e2e1544647f32fbe2",
+      "metadata": {
+        "bytes": 509045,
+        "limit": 524288,
+        "available": 15243
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-browser-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "180982fe5868ac009d53720b2adeb057caa9625815cfc8b15b7e2a4e3b13d301",
+          "status": "FAIL",
+          "seed_sha256": "f90b9c82d72b1465fa115c1c6103db194f5e5cad84d88fd841e598b38ebe03e7",
+          "last_finished_ns": 0,
+          "exit_code": 0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "cpu0_late_ns": [
+            8963008
+          ]
+        }
+      ]
+    },
+    "combined7": {
+      "source_manifest_sha256": "9d1f73ab283f6576d752b11c5c0eb3f1587655c6b0072c38835a261c9c8571b7",
+      "kernel_sha256": "62288a48c15921a686d201b16f6e496272b1b80b88c7286ec8f49971a338224b",
+      "metadata": {
+        "bytes": 503877,
+        "limit": 524288,
+        "available": 20411
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-dynamic-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "1eaa7c2d7d70d7b529dcb720ab9bbb96068301d997ab54ff0fce7e5f77b3a410",
+          "status": "PASS",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 92912692000,
+          "exit_code": 0,
+          "mapped_mask": 7,
+          "read_calls": 7488,
+          "map_calls": 486,
+          "stdout_hex": "63797869616f732d73646b3a370a",
+          "live_vm_pages": 0,
+          "live_fds": 0,
+          "live_leases": 0,
+          "pending": 0,
+          "read_issued_admitted_completed_acked": [
+            15013,
+            15013,
+            15013,
+            15013
+          ]
+        }
+      ]
+    },
+    "pressure7": {
+      "source_manifest_sha256": "9d1f73ab283f6576d752b11c5c0eb3f1587655c6b0072c38835a261c9c8571b7",
+      "kernel_sha256": "54de2306d90c6296f7a21117894f9de9f6ac390294871e1657c7aa51dbe49d77",
+      "metadata": {
+        "bytes": 472221,
+        "limit": 524288,
+        "available": 52067
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-segmented-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "8932c2ac2ef3bf8e22523609e918ea07b139a4daf181931b63c63ac72b70ba1c",
+          "status": "FAIL",
+          "seed_sha256": "2b2b576b044b2be6c7142b8f97983085dfada83c7ad901096779a79ea9c61583",
+          "last_finished_ns": 0,
+          "exit_code": 0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "cpu0_late_ns": [
+            7100000
+          ]
+        }
+      ]
+    },
+    "ipc7": {
+      "source_manifest_sha256": "9d1f73ab283f6576d752b11c5c0eb3f1587655c6b0072c38835a261c9c8571b7",
+      "kernel_sha256": "03a2bffa002659664b3f3d63f0b79d3240ee50466a91f416d2c8946ff185b453",
+      "metadata": {
+        "bytes": 515427,
+        "limit": 524288,
+        "available": 8861
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-native-ipc-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "513d5e3a2b7ae34bbf85075ee1c7cb73591c19012dee81f91ea5216f22a829c6",
+          "status": "PASS",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "last_finished_ns": 12580074992,
+          "exit_code": 0,
+          "ipc": {
+            "pairs": 1,
+            "sendmsg": 2,
+            "recvmsg": 2,
+            "ppoll": 2,
+            "rights_queued": 2,
+            "rights_consumed": 2,
+            "sender_roles": 5,
+            "receiver_roles": 5,
+            "renderer_pair_denials": 1,
+            "renderer_shared_imports": 1,
+            "shared_mapping_roles": 5,
+            "shared_policy_denials": 2,
+            "shared_badfd_denials": 3,
+            "shared_mapping_admissions": 2
+          },
+          "retired_processes": 3
+        }
+      ]
+    },
+    "volume-v1": {
+      "source_manifest_sha256": "0228e98df14e320d226397f7e3b3b57dc369f411beda53eca7c0cf07af68e64d",
+      "kernel_sha256": "d4736aefc9bca53dd19480288d0733fc79f79db8d690dc4f05b9c13aae27be1a",
+      "metadata": {
+        "bytes": 503877,
+        "limit": 524288,
+        "available": 20411
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-dynamic-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "80efeb8f3e304223c1e628c79b57e1a181548e6c5ebdcf576ac7bfd188545146",
+          "status": "FAIL",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 0,
+          "exit_code": 0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement"
+        },
+        {
+          "capture": "guest-trace-v1",
+          "run_sha256": "25a21c3654e9164d667b091eb30d9ab50c55a0b635be80afd4a59b785d7bcd04",
+          "status": "FAIL",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 0,
+          "exit_code": 0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "cpu0_late_ns": [
+            572170000
+          ]
+        }
+      ]
+    },
+    "volume7": {
+      "source_manifest_sha256": "9d1f73ab283f6576d752b11c5c0eb3f1587655c6b0072c38835a261c9c8571b7",
+      "kernel_sha256": "62288a48c15921a686d201b16f6e496272b1b80b88c7286ec8f49971a338224b",
+      "metadata": {
+        "bytes": 503877,
+        "limit": 524288,
+        "available": 20411
+      },
+      "exact_final_sources": false,
+      "feature": "v0303-dynamic-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "257dd52959260027ed89e0a987f68749c2dfa8c37715ad718dd61d960270262a",
+          "status": "FAIL",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 0,
+          "exit_code": 0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "cpu0_late_ns": [
+            173514000
+          ]
+        }
+      ]
+    },
+    "volume8": {
+      "source_manifest_sha256": "a4cd8070afd43898bcdd97eb1cc9b215fe54db4c4e0f6960a991f143c9502b49",
+      "kernel_sha256": "0d9d2710b52fb64776d3bfac15f19ed5d9836af7ff00396e529dd32d7d4f0194",
+      "metadata": {
+        "bytes": 503877,
+        "limit": 524288,
+        "available": 20411
+      },
+      "exact_final_sources": true,
+      "feature": "v0303-dynamic-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "cbbd3476466289bd27e4f8cdcedf8dee5065e00f353de0d6759c04114eab78bc",
+          "status": "FAIL",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 28464938000,
+          "exit_code": 18446744073709551615,
+          "error": "protected Linux process did not retire before the capture deadline",
+          "file_snapshot": {
+            "verified_bytes": 1462768,
+            "fetching": 1,
+            "phase": 1,
+            "issued": 5715,
+            "admitted": 5715,
+            "completed": 5715,
+            "client_acks": 5715
+          }
+        },
+        {
+          "capture": "guest2",
+          "run_sha256": "5da52fa9e6bfe5805058f9c1c5230ef21f236d91454d48f303b0398d170bf47d",
+          "status": "FAIL",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 0,
+          "exit_code": 0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "cpu0_late_ns": [
+            131042000
+          ]
+        },
+        {
+          "capture": "guest3",
+          "run_sha256": "698bc54a3933e3bb778b4969af23e3d28f12910b8593acc8bd702edec4dcb0a2",
+          "status": "FAIL",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 0,
+          "exit_code": 0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "cpu0_late_ns": [
+            1430992
+          ]
+        }
+      ]
+    },
+    "combined8": {
+      "source_manifest_sha256": "a4cd8070afd43898bcdd97eb1cc9b215fe54db4c4e0f6960a991f143c9502b49",
+      "kernel_sha256": "0d9d2710b52fb64776d3bfac15f19ed5d9836af7ff00396e529dd32d7d4f0194",
+      "metadata": {
+        "bytes": 503877,
+        "limit": 524288,
+        "available": 20411
+      },
+      "exact_final_sources": true,
+      "feature": "v0303-dynamic-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "0dc07677398227e2163a3e498cb0e3e0bddd77dcc97bc6cfd3edbbbb7e9bca47",
+          "status": "PASS",
+          "seed_sha256": "86b40d700080403be49da64ea0eeae96a6ffcf4ce0121797678c8325f2e09e86",
+          "last_finished_ns": 79171736000,
+          "exit_code": 0,
+          "mapped_mask": 7,
+          "read_calls": 7488,
+          "map_calls": 486,
+          "stdout_hex": "63797869616f732d73646b3a370a",
+          "live_vm_pages": 0,
+          "live_fds": 0,
+          "live_leases": 0,
+          "pending": 0,
+          "read_issued_admitted_completed_acked": [
+            15013,
+            15013,
+            15013,
+            15013
+          ]
+        }
+      ]
+    },
+    "pressure8": {
+      "source_manifest_sha256": "a4cd8070afd43898bcdd97eb1cc9b215fe54db4c4e0f6960a991f143c9502b49",
+      "kernel_sha256": "e7da88dd88e172779fe70a2deed5e33c5f9052bcda30d1574c23628cafe431bd",
+      "metadata": {
+        "bytes": 472221,
+        "limit": 524288,
+        "available": 52067
+      },
+      "exact_final_sources": true,
+      "feature": "v0303-segmented-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "056a23bbf846c27803aeb2c244bb16330584eab028a48132ff292008087db3c6",
+          "status": "FAIL",
+          "seed_sha256": "2b2b576b044b2be6c7142b8f97983085dfada83c7ad901096779a79ea9c61583",
+          "last_finished_ns": 30318744992,
+          "exit_code": 125,
+          "error": "guest reported PANIC_STOP during before_linux_retirement",
+          "cpu0_late_ns": [
+            106000
+          ],
+          "file_snapshot": {
+            "verified_bytes": 209496,
+            "fetching": 1,
+            "phase": 1,
+            "issued": 1153,
+            "admitted": 1153,
+            "completed": 1153,
+            "client_acks": 1153
+          }
+        },
+        {
+          "capture": "guest2",
+          "run_sha256": "b8239a57e4534da9ec460837c8537f38cb65abbff5498bc64ecc6eff2c1997a6",
+          "status": "FAIL",
+          "seed_sha256": "2b2b576b044b2be6c7142b8f97983085dfada83c7ad901096779a79ea9c61583",
+          "last_finished_ns": 0,
+          "exit_code": 0,
+          "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "cpu0_late_ns": [
+            12843008
+          ]
+        },
+        {
+          "capture": "guest3",
+          "run_sha256": "de44ccc8d979c6dbb233ffce7422b1c62c214322d2debbdd6757b2fb52c1dd68",
+          "status": "PASS",
+          "seed_sha256": "2b2b576b044b2be6c7142b8f97983085dfada83c7ad901096779a79ea9c61583",
+          "last_finished_ns": 48776970000,
+          "exit_code": 0,
+          "mapped_mask": 15,
+          "read_calls": 748,
+          "map_calls": 53,
+          "stdout_hex": "63797869612d6c69627261726965733a34320a",
+          "live_vm_pages": 0,
+          "live_fds": 0,
+          "live_leases": 0,
+          "pending": 0,
+          "read_issued_admitted_completed_acked": [
+            1569,
+            1569,
+            1569,
+            1569
+          ],
+          "resident": {
+            "sampled_private_pages": 2104,
+            "writable_probe_pages": 2048,
+            "probe_pages_before_munmap": 2048
+          }
+        }
+      ]
+    },
+    "ipc8": {
+      "source_manifest_sha256": "a4cd8070afd43898bcdd97eb1cc9b215fe54db4c4e0f6960a991f143c9502b49",
+      "kernel_sha256": "49d539018a78bddd2a3ab0cf1612d537eb8c94e282cf09e75d897c7bfc001ad1",
+      "metadata": {
+        "bytes": 515427,
+        "limit": 524288,
+        "available": 8861
+      },
+      "exact_final_sources": true,
+      "feature": "v0303-native-ipc-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "32eb7d8f3b1f6c0b691ea856e597951bffb28b8b55f75b6c2eba0bff06e4f047",
+          "status": "PASS",
+          "seed_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+          "last_finished_ns": 11925430000,
+          "exit_code": 0,
+          "ipc": {
+            "pairs": 1,
+            "sendmsg": 2,
+            "recvmsg": 2,
+            "ppoll": 2,
+            "rights_queued": 2,
+            "rights_consumed": 2,
+            "sender_roles": 5,
+            "receiver_roles": 5,
+            "renderer_pair_denials": 1,
+            "renderer_shared_imports": 1,
+            "shared_mapping_roles": 5,
+            "shared_policy_denials": 2,
+            "shared_badfd_denials": 3,
+            "shared_mapping_admissions": 2
+          },
+          "retired_processes": 3
+        }
+      ]
+    },
+    "browser8": {
+      "source_manifest_sha256": "a4cd8070afd43898bcdd97eb1cc9b215fe54db4c4e0f6960a991f143c9502b49",
+      "kernel_sha256": "94c067e3a78c9d3cbf88ba71254d02f814286e01aa9cc0a1f2a506d2859cd163",
+      "metadata": {
+        "bytes": 509045,
+        "limit": 524288,
+        "available": 15243
+      },
+      "exact_final_sources": true,
+      "feature": "v0303-browser-runtime-trial",
+      "attempts": [
+        {
+          "capture": "guest",
+          "run_sha256": "436abeeb33397cfb29f9e38aed3e7f341d373b7359f11424054fff9c4fc08faf",
+          "status": "PASS",
+          "seed_sha256": "f90b9c82d72b1465fa115c1c6103db194f5e5cad84d88fd841e598b38ebe03e7",
+          "last_finished_ns": 35333080992,
+          "exit_code": 0,
+          "mapped_mask": 15,
+          "read_calls": 747,
+          "map_calls": 53,
+          "stdout_hex": "63797869612d6c69627261726965733a34320a",
+          "live_vm_pages": 0,
+          "live_fds": 0,
+          "live_leases": 0,
+          "pending": 0,
+          "read_issued_admitted_completed_acked": [
+            1568,
+            1568,
+            1568,
+            1568
+          ]
+        }
+      ]
+    }
+  },
+  "source_count": 2987,
+  "joint": {
+    "metadata": {
+      "bytes": 515870,
+      "limit": 524288,
+      "available": 8418
+    },
+    "lifecycle_signed": false,
+    "guest_execution": false
+  },
+  "trace": {
+    "first_handle_to_submit": 11,
+    "submit_to_failed": 281678,
+    "submit_to_reset": 281847,
+    "reset_to_return_callback": 621668,
+    "submit_to_return_callback": 903515,
+    "reset_to_last_flush": 621737,
+    "ack_writes_between_submit_and_failed": 458
+  },
+  "inventory_sha256": "77de8e35e82b7df0b6a7da6e13aaa35c9e2f04e7637986b44373220b1928ad80"
+}

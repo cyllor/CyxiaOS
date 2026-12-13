@@ -32,27 +32,40 @@ pub enum AnonymousGeometry {
     /// Fixed complete V8 reservation for the explicit bounded trial only.
     /// This does not change ANONYMOUS_WINDOW or authorize a production grant.
     BrowserTrial256GiBV1,
+    /// Whole sparse process aperture. The bootstrap PIE and its main stack
+    /// stay in their own random windows on either side. The VM owner must
+    /// select an authorized subrange before reserving or publishing a leaf.
+    BrowserProcess352GiBV2,
 }
 
 impl AnonymousGeometry {
+    pub const fn sparse_browser(self) -> bool {
+        matches!(
+            self,
+            Self::BrowserTrial256GiBV1 | Self::BrowserProcess352GiBV2
+        )
+    }
+
     const fn bytes(self) -> u64 {
         match self {
             Self::Legacy2MiB => EL0_LEAF_BYTES,
             Self::Trial2GiBV1 => 2 << 30,
             Self::BrowserTrial256GiBV1 => 256 << 30,
+            Self::BrowserProcess352GiBV2 => 352 << 30,
         }
     }
 
     const fn window(self) -> Range<u64> {
         match self {
             Self::BrowserTrial256GiBV1 => (64 << 30)..(320 << 30),
+            Self::BrowserProcess352GiBV2 => (32 << 30)..(384 << 30),
             _ => ANONYMOUS_WINDOW,
         }
     }
 
     const fn alignment(self) -> u64 {
         match self {
-            Self::BrowserTrial256GiBV1 => 4 << 30,
+            Self::BrowserTrial256GiBV1 | Self::BrowserProcess352GiBV2 => 4 << 30,
             _ => EL0_LEAF_BYTES,
         }
     }

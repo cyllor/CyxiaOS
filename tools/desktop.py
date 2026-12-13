@@ -50,7 +50,9 @@ def build(profile, wm='openbox', app='x11'):
     return elf
 
 
-def run(elf, output, display, wm='openbox', app='desktop', disk=None):
+def run(elf, output, display, wm='openbox', app='desktop', disk=None, *, check_content_shell_input=False):
+    if check_content_shell_input and wm != 'openbox':
+        raise ValueError('The content_shell check requires the guest Openbox window inspector')
     application = {'x11': 'x11-demo', 'gtk': 'gtk-probe', 'files': 'pcmanfm',
                    'desktop': 'pcmanfm-desktop'}[app]
     programs = ['Xcyxia', wm, {'x11': 'x11-probe', 'gtk': 'gtk-probe'}.get(app, 'pcmanfm')]
@@ -97,6 +99,9 @@ def run(elf, output, display, wm='openbox', app='desktop', disk=None):
             (output/'desktop-ready.json').write_text(json.dumps(dict(
                 windows=clients, ready_at=time.time(),
                 processes=guest.command('posix list').decode(errors='replace')), indent=2))
+        if check_content_shell_input:
+            from chromium_x11_interaction import check_input
+            check_input(guest, output/'content-shell-input')
         print(f'\nCyxiaOS X11/{wm} is running. Drag the title bar; click inside and type.\n'
               'Alt+F4 closes the focused window.\n'
               'Use the bottom-left menu; Save Files commits current files to the data disk.\n'
@@ -129,7 +134,10 @@ if __name__ == '__main__':
     parser.add_argument('--app',choices=['x11','gtk','files','desktop'],default='desktop')
     parser.add_argument('--disk',type=Path,help='Existing dedicated CyxiaOS raw data disk')
     parser.add_argument('--elf',type=Path,help='Use an already built kernel')
+    parser.add_argument('--check-content-shell-input', action='store_true',
+                        help='Wait for an independently launched guest content_shell and test click, A key and paint')
     args=parser.parse_args()
     output=ROOT/'artifacts'/f'desktop-manual-{time.time_ns()}'
-    try: run(args.elf.resolve() if args.elf else build(args.profile,args.wm,args.app), output,args.display,args.wm,args.app,args.disk)
+    try: run(args.elf.resolve() if args.elf else build(args.profile,args.wm,args.app), output,args.display,args.wm,args.app,args.disk,
+             check_content_shell_input=args.check_content_shell_input)
     except KeyboardInterrupt: pass
