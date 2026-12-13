@@ -12,7 +12,10 @@ PAGE = sdk.PAGE_BYTES
 PART = sdk.MAX_CONTAINER_BYTES
 
 
-def compile_fixture(_rustc, output):
+def compile_fixture(_rustc, output, *, browser_image=False):
+    # This fixture models only the original non-browser owner image.
+    if browser_image is not False:
+        raise AssertionError("segmented file fixture requires non-browser owner")
     Path(output).write_bytes(bootstrap())
     return {"test_owner": True}
 
