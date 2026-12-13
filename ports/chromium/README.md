@@ -12,6 +12,8 @@
 
 ## 从官方完整源码构建 AArch64 content_shell
 
+Apple Silicon 可使用[macOS 原生宿主交叉编译流程](../../docs/implementation/v0303-chromium-macos-arm64.md)。显式传入 `--mac-host` 后，V8 构建工具使用 Apple SDK，浏览器继续使用 AArch64 Linux ABI，输出位于独立的 `out/CyxiaOSMacArm64`。可加 `--generate-only` 先检查两套编译参数。
+
 从 CyxiaOS 仓库根目录执行。示例固定 Chromium 158.0.8127.107，在 Linux x86_64 上使用发行包中的 GN、锁定版本的 Ninja 和 `chromium_sdk.py assemble` 生成的 AArch64 SDK。`CYX_CHROMIUM_WORK` 可指向构建卷，首次准备使用新的 `build` 目录。`CYX_CHROMIUM_RUNTIME` 应指向含 AArch64 动态加载器和实际共享库的根目录。工具身份和 SDK 制备方法见 [SDK 实施记录](../../docs/implementation/v0303-chromium-target-runtime-sdk.md)。
 
 ```sh

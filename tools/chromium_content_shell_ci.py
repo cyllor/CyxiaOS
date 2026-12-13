@@ -259,6 +259,10 @@ def live_process_group(group):
             os.killpg(group, 0)
         except ProcessLookupError:
             return False
+        except PermissionError:
+            # An exiting orphan can briefly yield EPERM after SIGKILL. Keep
+            # waiting for ESRCH under stop_build_group's existing deadline.
+            return True
         return True
     # Linux zombies cannot write. Keep checking the full table for errors.
     found = False

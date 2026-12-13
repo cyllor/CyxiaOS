@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "kind": "chromium.mac_arm64_host",
+  "chromium_commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+  "target_sdk_inputs_sha256": "341955c7465d48d937f6b4a94ab0a59ffd2ff11d5548de7abe1909df7e401edc",
+  "gn": {
+    "cipd_path": "gn/gn/mac-arm64/+/git_revision:938087829fcbcc8fd87835ee301dd522c7637685",
+    "archive_bytes": 1087354,
+    "archive_sha256": "a61b46e5e40a8c7b152c7509defb4194153a1ffa51c257732f892a2968752ce9",
+    "sha256": "f7032856b3d8bf35765f274c511773a6fb26b3ebcbee11c7650bfb34fb85b53b"
+  },
+  "ninja": {
+    "cipd_path": "infra/3pp/tools/ninja/mac-arm64/+/version:3@1.12.1.chromium.4",
+    "archive_bytes": 145520,
+    "archive_sha256": "c5e9b4ffab3b2edefbc41849fc81f116c8d047b258906becc061be9ecaf04afd",
+    "sha256": "6c03e94e3ee141301a7e5151227508ac8cec05c12d79ed9240062a86a0e2d14f"
+  },
+  "deps": {
+    "node": {
+      "bucket": "chromium-nodejs",
+      "object_name": "6661e9b9bd7df6b45daf506c82d06d303597cb27",
+      "archive_bytes": 48369082,
+      "archive_sha256": "b1be502d1635330ebf51d85f8d32a0d3dd92b35c6700def56ae6f903906ea825"
+    },
+    "clang": {
+      "bucket": "chromium-browser-clang",
+      "object_name": "Mac_arm64/clang-llvmorg-24-init-14453-ge063be79-1.tar.xz",
+      "archive_bytes": 44917408,
+      "archive_sha256": "0a8d887534b3153c7f6860265dc7e075d420174521c60ccd52c2c243949ef468"
+    },
+    "llvmobjdump": {
+      "bucket": "chromium-browser-clang",
+      "object_name": "Mac_arm64/llvmobjdump-llvmorg-24-init-14453-ge063be79-1.tar.xz",
+      "archive_bytes": 5269524,
+      "archive_sha256": "8d15119ffd7e9d52e86676bfdcfd8159506f0ba6c4b292ae4112cbf15e629d7d"
+    },
+    "rust": {
+      "bucket": "chromium-browser-clang",
+      "object_name": "Mac_arm64/rust-toolchain-8a9dd7abdf013ec10cfeaaa3685feba18ef1c90c-1-llvmorg-24-init-14453-ge063be79.tar.xz",
+      "archive_bytes": 258029728,
+      "archive_sha256": "40b95cd2e8ccfa77724058832cc9809bb3aa0c5cf990d8c7b10cf854315ccce5"
+    }
+  },
+  "trees": {
+    "clang": "0eb3d856f8a087c365b974d52b2717d5f28f72f6cf9ed7306bb212fc6a99cdf8",
+    "rust": "eec6665e712845ed8458551c3cecc95ed6a4980106711e22d06efd8afd8dc499",
+    "node": "0d2ccdf35eab7accc40f21fcec669969196070ab718d15b9754e810234f582c3",
+    "cpython3": "7472221422479a9ff43dbad72682748c047f83ad20195f5ee64ef3d8fd0c45f7",
+    "typescript": "dfe011ef37d6d09b5aed763b92f1225a0943d292efb27c77e10fd4ab0973936b",
+    "esbuild": "a95fce0300cfa1fdc8b620799fe1130ef1bd3720594ffacd8140f95d7d193a8b",
+    "go": "8a2e48f94e5705c11f45967d350d04758aff1b233c927461327c87d16a795785"
+  },
+  "cipd_trees": {
+    "cpython3": {
+      "cipd_path": "infra/3pp/tools/cpython3/mac-arm64/+/version:3@3.11.9.chromium.38",
+      "archive_bytes": 25414892,
+      "archive_sha256": "cfa6cee19e64c2d934ba1f68c465ce7793bb2f26430279a53be7bcea764b4621"
+    },
+    "typescript": {
+      "cipd_path": "chromium/third_party/typescript/mac-arm64/+/version:2@7.0.2",
+      "archive_bytes": 9650018,
+      "archive_sha256": "eb7b046a37c1ebf3085343de86cb4aa292b5fcfff27d49b6d7ea3ecde764af3d"
+    },
+    "esbuild": {
+      "cipd_path": "infra/3pp/tools/esbuild/mac-arm64/+/version:3@0.28.2.chromium.2",
+      "archive_bytes": 8322889,
+      "archive_sha256": "7da1785ffba3c4e1171e82d866aa5946837ca027dce90621b8ad4439b6e03419"
+    },
+    "go": {
+      "cipd_path": "infra/3pp/tools/go/mac-arm64/+/version:3@1.26.6",
+      "archive_bytes": 70952207,
+      "archive_sha256": "195ef9ddebdf0b7d3149f8a223ac9c07aea698d26ea410069e4709a3c17f9a7e"
+    }
+  }
+}

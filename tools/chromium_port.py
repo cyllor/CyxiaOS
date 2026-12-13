@@ -3,7 +3,7 @@
 
 build-plan emits reviewable GN/Ninja commands without executing them.
 build-content-shell consumes a full release archive or synchronized gclient
-checkout and runs the pinned build tools in a separate directory on Linux x64.
+checkout and runs pinned build tools on Linux x64 or opted-in macOS arm64.
 jit-inventory host-checks the BA-02 candidate JIT junction inventory against
 the bound source slice; it claims no target build, JIT execution or gate result.
 """
@@ -828,6 +828,8 @@ def main(argv=None):
     parser.add_argument("--prepare-only", action="store_true", help="Materialize and patch full sources without compiling")
     parser.add_argument("--resume", action="store_true", help="Reuse this builder's prepared --output and incremental objects")
     parser.add_argument("--jobs", type=int, help="Maximum concurrent Ninja jobs for a full build")
+    parser.add_argument("--mac-host", type=Path, help="Verified Apple Silicon host tools for build-content-shell")
+    parser.add_argument("--generate-only", action="store_true", help="Generate and check GN without running Ninja")
     parser.add_argument("--host-inputs", type=Path, help="Cache of pinned build-host dependencies for full builds")
     parser.add_argument("--shell-inputs", type=Path, help="Cache of DEPS-pinned data required by content_shell")
     parser.add_argument("--sysroot", type=Path, help="Target sysroot root containing usr/include and usr/lib")
@@ -835,10 +837,14 @@ def main(argv=None):
     parser.add_argument("--native-runtime", action="store_true", help="Select the explicit native JIT/launcher source adapters")
     parser.add_argument("--gn", default="gn")
     parser.add_argument("--ninja", default="ninja")
-    parser.add_argument("--out-dir", default="out/CyxiaOSArm64")
+    parser.add_argument("--out-dir")
     parser.add_argument("--sandbox-profile", help="Explicit source configuration; defaults to the locked upstream layout")
     args = parser.parse_args(argv)
     try:
+        require(args.command == "build-content-shell" or not (args.mac_host or args.generate_only),
+                "--mac-host and --generate-only are only valid for build-content-shell")
+        if args.out_dir is None:
+            args.out_dir = "out/CyxiaOSMacArm64" if args.mac_host else "out/CyxiaOSArm64"
         if args.elf_map or args.process_class:
             require(args.command == "layout-check" and args.elf_map and args.process_class,
                     "layout-check requires --process-class and --elf-map together for ELF mappings")
@@ -873,7 +879,8 @@ def main(argv=None):
                 contract, source=args.chromium_src, archive=args.source_archive, target_sdk=args.target_sdk,
                 output=args.output, gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
                 sandbox_profile=args.sandbox_profile, prepare_only=args.prepare_only,
-                resume=args.resume, jobs=args.jobs, host_inputs=args.host_inputs, shell_inputs=args.shell_inputs)
+                resume=args.resume, jobs=args.jobs, host_inputs=args.host_inputs, shell_inputs=args.shell_inputs,
+                mac_host=args.mac_host, generate_only=args.generate_only)
         else:
             report = build_plan(contract, chromium_src=args.chromium_src, sysroot=args.sysroot,
                                 gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,

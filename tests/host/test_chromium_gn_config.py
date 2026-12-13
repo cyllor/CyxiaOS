@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
@@ -316,12 +317,19 @@ def exercise(source_root, gn):
         binary = Path(gn).resolve(strict=True)
         lock = json.loads((ROOT / "ports/chromium/upstream.lock.json").read_text())
         revision = lock["tools"]["gn"]["git_revision"]
-        version = run([str(binary), "--version"], ROOT)
+        expected_binary = lock["tools"]["gn"]["binary_sha256"]
+        if platform.system() == "Darwin" and platform.machine() == "arm64":
+            host = json.loads((ROOT / "ports/chromium/macos_arm64_host.lock.json").read_text())
+            if (host["chromium_commit"] != lock["chromium"]["commit"]
+                    or host["gn"]["cipd_path"] != "gn/gn/mac-arm64/+/git_revision:" + revision):
+                raise ValueError("GN host lock differs from Chromium revision")
+            expected_binary = host["gn"]["sha256"]
         report["gn"] = {"path": str(binary), "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
-                        "expected_revision": revision, "version": version}
-        expected_binary = lock["tools"]["gn"].get("binary_sha256")
-        if expected_binary and report["gn"]["sha256"] != expected_binary:
+                        "expected_revision": revision}
+        if report["gn"]["sha256"] != expected_binary:
             raise ValueError("GN binary SHA256 does not match the fixed tool receipt")
+        version = run([str(binary), "--version"], ROOT)
+        report["gn"]["version"] = version
         if version["returncode"] or revision[:12] not in version["stdout"]:
             raise ValueError("GN version does not match the fixed source revision")
         fragments, metadata = extract(source.decode())

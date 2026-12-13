@@ -151,6 +151,13 @@ class CompleteBuildTests(unittest.TestCase):
                 ci.ninja_tool(tools)
         download.assert_not_called()
 
+    def test_darwin_denied_group_probe_does_not_authorize_a_checkpoint(self):
+        # A dying orphan can briefly cause EPERM between SIGKILL and ESRCH.
+        with patch.object(ci.sys, "platform", "darwin"), \
+             patch.object(ci.os, "killpg", side_effect=[PermissionError(), ProcessLookupError()]):
+            self.assertTrue(ci.live_process_group(123))
+            self.assertFalse(ci.live_process_group(123))
+
     def test_timeout_stops_a_descendant_that_outlives_its_leader(self):
         marker = self.root / "descendant-pid"
         child = ("import os,signal,time; from pathlib import Path; "
