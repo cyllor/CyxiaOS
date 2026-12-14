@@ -1,4 +1,4 @@
-test_red_original_wrapper_waits_inside_metadata (tests.host.test_native_legacy_recovery.NativeLegacyRecoveryTests.test_red_original_wrapper_waits_inside_metadata) ... 
+test_red_original_wrapper_waits_inside_metadata (tests.host.test_native_legacy_recovery.NativeLegacyRecoveryTests.test_red_original_wrapper_waits_inside_metadata) ...
 running 1 test
 test native::tests::publication_never_waits_with_metadata_held ... FAILED
 
@@ -15,7 +15,7 @@ metadata guard crossed a wait
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ok
-test_red_original_group_publisher_spends_no_recovery_grant (tests.host.test_native_legacy_recovery.NativeLegacyRecoveryTests.test_red_original_group_publisher_spends_no_recovery_grant) ... 
+test_red_original_group_publisher_spends_no_recovery_grant (tests.host.test_native_legacy_recovery.NativeLegacyRecoveryTests.test_red_original_group_publisher_spends_no_recovery_grant) ...
 running 1 test
 test native::tests::original_group_publication_has_no_recovery_grant ... FAILED
 

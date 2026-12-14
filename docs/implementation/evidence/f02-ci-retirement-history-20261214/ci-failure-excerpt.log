@@ -8,7 +8,7 @@
 2026-12-14T17:11:07.1697309Z   File "/usr/lib/python3.12/subprocess.py", line 571, in run
 2026-12-14T17:11:07.1698376Z     raise CalledProcessError(retcode, process.args,
 2026-12-14T17:11:07.1700873Z subprocess.CalledProcessError: Command '['git', 'show', 'aab2b912d731d31912cbef6167b1443ad09c1dfe:kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs']' returned non-zero exit status 128.
-2026-12-14T17:11:07.1702548Z 
+2026-12-14T17:11:07.1702548Z
 2026-12-14T17:11:07.1702737Z ======================================================================
 2026-12-14T17:11:07.1703881Z ERROR: test_red_original_wrapper_waits_inside_metadata (tests.host.test_native_legacy_recovery.NativeLegacyRecoveryTests.test_red_original_wrapper_waits_inside_metadata)
 2026-12-14T17:11:07.1705062Z ----------------------------------------------------------------------
@@ -19,8 +19,8 @@
 2026-12-14T17:11:07.1708967Z   File "/usr/lib/python3.12/subprocess.py", line 571, in run
 2026-12-14T17:11:07.1709513Z     raise CalledProcessError(retcode, process.args,
 2026-12-14T17:11:07.1710710Z subprocess.CalledProcessError: Command '['git', 'show', '4cbf7c5a:kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs']' returned non-zero exit status 128.
-2026-12-14T17:11:07.1711923Z 
+2026-12-14T17:11:07.1711923Z
 2026-12-14T17:11:07.1712141Z ----------------------------------------------------------------------
 2026-12-14T17:11:07.1712711Z Ran 429 tests in 218.961s
-2026-12-14T17:11:07.1712925Z 
+2026-12-14T17:11:07.1712925Z
 2026-12-14T17:11:07.1713071Z FAILED (errors=2)
