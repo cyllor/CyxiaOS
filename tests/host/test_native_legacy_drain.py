@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tests.host.test_chromium_native_vm import ROOT, block
+from tests.host.test_chromium_native_vm import ROOT, block, declaration
 
 SERVICES = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services"
 
@@ -19,7 +19,10 @@ def source():
     runtime = (SERVICES / "native_runtime.rs").read_text()
     shutdown = (SERVICES / "native_runtime/legacy_retirement.rs").read_text()
     owner = (SERVICES / "native_owner.rs").read_text()
+    services = SERVICES.with_suffix(".rs").read_text()
     actual = {
+        "// ACTUAL_LIMITS": "\n".join(declaration(services, name)
+                                       for name in ("CHILD_ID", "THREAD_LIFETIMES")),
         "// ACTUAL_DRAIN": shutdown.replace("//!", "//").replace("use super::*;", "", 1)
             .replace("use cyxia_prototype::domains::Error as SchedulerError;", "", 1),
         "// ACTUAL_ADMISSION_RECORD": block(runtime, "struct Admission {", True),
@@ -27,7 +30,12 @@ def source():
             "fn runtime_admission_diagnostic(", "fn runtime_admit(",
             "pub(super) fn runtime_release_child(", "fn runtime_drain_creation_step(",
             "fn runtime_thread_exit(", "pub(super) fn runtime_child_retirement_complete(",
-        )) + "\n" + block(owner, "pub(super) fn native_owner_legacy_shutdown_complete("),
+            "fn runtime_recycle_thread_slot(", "fn runtime_retire_thread_receipt(",
+        )) + "\n" + "\n".join(block(owner, marker) for marker in (
+            "pub(super) fn native_owner_legacy_shutdown_complete(",
+            "pub(super) fn native_owner_can_recycle_child(",
+            "pub(super) fn native_owner_recycle_child(",
+        )),
         "// ACTUAL_DIAGNOSTIC": runtime[runtime.index("const ADMISSION_DIAGNOSTIC_MAGIC:"):
                                        runtime.index("\nfn report(")],
     }

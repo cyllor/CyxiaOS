@@ -68,7 +68,7 @@ fn complete(owner: &mut Owner, id: u64, now: u64, outcome: Outcome) -> State {
 #[cfg(feature = "v0303-native-owner-trial")]
 fn profile_distinguishes_lifetimes_from_receipts_and_live_slots() {
     let limits = NATIVE_LIFECYCLE_LIMITS;
-    assert_eq!(limits.profile_revision, 3);
+    assert_eq!(limits.profile_revision, 4);
     assert_eq!(limits.child_identities_per_group_boot, 32);
     assert_eq!(limits.constructor_receipts_per_owner, MAX_RETAINED_RECEIPTS);
     assert!(!limits.reuse_retired_identity);

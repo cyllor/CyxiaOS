@@ -1537,7 +1537,9 @@ impl Group {
             || self.runtime.contexts[1].robust_list!=0 || self.runtime.contexts[1].retained
             || self.runtime.contexts[1].exit_pending || self.child.tables.is_some()
         {return Err(RuntimeError::Rejected(-11));}
-        let next=self.child.actor.id.checked_add(1).filter(|id|*id<CHILD_ID+CHILD_LIFETIMES)
+        // Only the prevalidated serial thread path can use this namespace.
+        // Check both ends before confirming or clearing any old custody.
+        let next=self.child.actor.id.checked_add(1).filter(|id|*id>CHILD_ID && *id<CHILD_ID+THREAD_LIFETIMES)
             .ok_or(RuntimeError::Rejected(-11))?;
         if next>=u64::from(self.grant.group_id)
             || !self.native_owner_can_recycle_child(self.child.actor){return Err(RuntimeError::Rejected(-11));}
@@ -1576,7 +1578,7 @@ impl Group {
             // SAFETY: the existing serialized Group/scheduler gate is the
             // same sole D02 constructor and retirement owner. Gate failure
             // leaves the complete old receipt and endpoint replay lane intact.
-            unsafe{&mut *addr_of_mut!(D02)}.retire_acknowledged(request,d02::State::Created(actor),now_ns(),|original,state|{
+            unsafe{&mut *addr_of_mut!(D02)}.retire_acknowledged_thread(request,actor,now_ns(),|original,state|{
                 if original==request && state==d02::State::Created(actor)
                     && scheduler.thread_affinity(key).is_err(){Ok(())}else{Err(Error::Stale)}
             }).map_err(|_|RuntimeError::Retained)

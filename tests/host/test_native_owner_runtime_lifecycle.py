@@ -214,7 +214,7 @@ HARNESS = r'''
 #![allow(dead_code)]
 use std::sync::atomic::{AtomicU64, Ordering};
 const CHILD_ID:u64=0x120;
-const CHILD_LIFETIMES:u64=32;
+const THREAD_LIFETIMES:u64=224;
 const BUSINESS_FAULT:u32=1;
 static NATIVE_CHILD_ID:AtomicU64=AtomicU64::new(CHILD_ID);
 fn fatal(_:u32)->!{panic!("native lifecycle precondition failed")}
@@ -311,7 +311,7 @@ fn every_pending_obligation_preserves_old_identity_and_receipt(){
 #[test]
 fn all_lifetimes_have_distinct_ids_and_capacity_exhaustion_is_stable(){
     let mut g=retired();
-    for expected in CHILD_ID+1..CHILD_ID+CHILD_LIFETIMES{
+    for expected in CHILD_ID+1..CHILD_ID+THREAD_LIFETIMES{
         g.runtime_child_retirement_complete();
         assert_eq!(g.runtime_recycle_thread_slot(),Ok(()));
         assert_eq!(g.child.actor.id,expected);
@@ -321,7 +321,7 @@ fn all_lifetimes_have_distinct_ids_and_capacity_exhaustion_is_stable(){
     g.runtime_child_retirement_complete();
     assert_eq!(g.runtime_recycle_thread_slot(),Err(RuntimeError::Rejected(-11)));
     assert_eq!(g.runtime_recycle_thread_slot(),Err(RuntimeError::Rejected(-11)));
-    assert_eq!(g.child.actor.id,CHILD_ID+CHILD_LIFETIMES-1);
+    assert_eq!(g.child.actor.id,CHILD_ID+THREAD_LIFETIMES-1);
 }
 #[test]
 fn independent_process_and_live_context_cannot_borrow_thread_reuse(){

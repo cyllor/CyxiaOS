@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_chromium_native_vm import ROOT, block
+from test_chromium_native_vm import ROOT, block, declaration
 
 RUNTIME = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs"
 ENDPOINT = RUNTIME.parent / "native_owner.rs"
@@ -26,6 +26,7 @@ def library():
     built = subprocess.run([
         os.environ.get("CARGO", "cargo"), "build", "--locked", "--offline",
         "-p", "cyxia-kernel-core", "--lib", "--target-dir", str(target),
+        "--features", "v0303-native-owner-trial",
         "--config", 'profile.dev.panic="unwind"',
     ], cwd=ROOT, text=True, capture_output=True, timeout=180)
     if built.returncode:
@@ -58,9 +59,16 @@ def source(runtime=None, endpoint=None, mutation=None):
         needle = "|| self.runtime.child_retired!=Some(self.child.actor)"
         assert actual.count(needle) == 1
         actual = actual.replace(needle, "")
+    elif mutation == "uncompressed-fences":
+        needle = ".retire_acknowledged_thread(request,actor,"
+        assert actual.count(needle) == 1
+        actual = actual.replace(needle, ".retire_acknowledged(request,d02::State::Created(actor),")
     elif mutation is not None:
         raise AssertionError(mutation)
-    return HARNESS.read_text().replace("// ACTUAL_METHODS", actual)
+    services = RUNTIME.parent.with_suffix(".rs").read_text()
+    limits = "\n".join(declaration(services, name) for name in ("CHILD_ID", "THREAD_LIFETIMES"))
+    return (HARNESS.read_text().replace("// ACTUAL_METHODS", actual)
+            .replace("// ACTUAL_LIMITS", limits.replace("pub(super)", "pub")))
 
 
 def execute(directory, libraries, runtime=None, endpoint=None, mutation=None, case=None):
@@ -112,6 +120,14 @@ class NativeReceiptRetirementTests(unittest.TestCase):
                          case="next_native_clone_confirms_exact_retired_thread_without_replaying_old_request")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("1 failed", result.stdout)
+
+    def test_wider_ids_without_exact_fences_exhaust_at_the_summary_limit(self):
+        result = execute(self.directory / "uncompressed-fences", self.libraries,
+                         mutation="uncompressed-fences",
+                         case="serial_recipient_crosses_both_history_boundaries_and_stops_before_network")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 failed", result.stdout)
+        self.assertIn("prior creation 65", result.stderr)
 
     def test_scheduler_absence_cannot_replace_full_retirement_proof(self):
         result = execute(self.directory / "skip-retirement-proof", self.libraries,

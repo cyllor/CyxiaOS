@@ -25,6 +25,8 @@ const RECEIPTS: usize = MAX_RETAINED_RECEIPTS;
 /// Fixed metadata for explicitly confirmed history. These are storage bounds,
 /// not new constructor/actor credits. A full summary preserves the old row.
 pub const MAX_HISTORY_CALLERS: usize = GROUPS;
+/// Number of physical summary slots. An acknowledged serial stream can
+/// encode adjacent actor IDs with exactly the same floor in one slot.
 pub const MAX_RETIRED_TASK_IDENTITIES: usize = MAX_THREADS;
 
 /// Exact read-only capacity of this owner incarnation. Unknown effects stay
@@ -103,11 +105,25 @@ struct CallerHistory {
     state: State,
     closed_through: u64,
 }
+/// Exact closed interval, never a high-water guess across unused IDs.
+/// Nonzero actor IDs leave the existing Option tag available for the upper
+/// endpoint. A singleton has identical semantics to the original Identity.
+#[derive(Clone, Copy)]
+struct RetiredTaskFence {
+    first: core::num::NonZeroU64,
+    last: u64,
+    generation: u64,
+}
+impl RetiredTaskFence {
+    fn blocks(self, task: Identity) -> bool {
+        self.first.get() <= task.id && task.id <= self.last && task.generation <= self.generation
+    }
+}
 /// New fixed storage charged to the existing kernel metadata owner. Neither
 /// array allocates, evicts entries, nor creates an independent resource pool.
 pub const HISTORY_METADATA_BYTES: usize =
     core::mem::size_of::<[Option<CallerHistory>; MAX_HISTORY_CALLERS]>()
-        + core::mem::size_of::<[Option<Identity>; MAX_RETIRED_TASK_IDENTITIES]>();
+        + core::mem::size_of::<[Option<RetiredTaskFence>; MAX_RETIRED_TASK_IDENTITIES]>();
 #[derive(Clone, Copy)]
 struct Group {
     id: Identity,
@@ -139,7 +155,7 @@ pub struct Owner {
     groups: [Option<Group>; GROUPS],
     rows: [Option<Row>; RECEIPTS],
     history: [Option<CallerHistory>; MAX_HISTORY_CALLERS],
-    retired_tasks: [Option<Identity>; MAX_RETIRED_TASK_IDENTITIES],
+    retired_tasks: [Option<RetiredTaskFence>; MAX_RETIRED_TASK_IDENTITIES],
 }
 impl Owner {
     pub const fn empty() -> Self {
@@ -346,6 +362,87 @@ impl Owner {
         now: u64,
         verify_recipient_and_resources: impl FnOnce(Request, State) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        self.retire_receipt(
+            request,
+            expected,
+            now,
+            false,
+            verify_recipient_and_resources,
+        )
+    }
+
+    /// Same boot, same-root serial thread recycler. This permits only a
+    /// storage optimization *after* the usual exact receipt and proof checks.
+    /// No caller may assert a range or skip an unacknowledged identity.
+    pub fn retire_acknowledged_thread(
+        &mut self,
+        request: Request,
+        task: Identity,
+        now: u64,
+        verify_recipient_and_resources: impl FnOnce(Request, State) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        if request.caller.generation != self.boot || task.generation != self.boot {
+            return Err(Error::Stale);
+        }
+        self.retire_receipt(
+            request,
+            State::Created(task),
+            now,
+            true,
+            verify_recipient_and_resources,
+        )
+    }
+
+    /// Plan at most one replacement without modifying any fence. A newer
+    /// generation inside a multi-ID fence gets its own singleton so it never
+    /// raises the floor for a neighbor. All overlapping floors remain active.
+    fn plan_task_fence(
+        &self,
+        task: Identity,
+        serial: bool,
+    ) -> Result<Option<(usize, RetiredTaskFence)>, Error> {
+        let first = core::num::NonZeroU64::new(task.id).ok_or(Error::Invalid)?;
+        let single = RetiredTaskFence {
+            first,
+            last: task.id,
+            generation: task.generation,
+        };
+        let mut free = None;
+        let mut advance = None;
+        for (i, slot) in self.retired_tasks.iter().enumerate() {
+            let Some(old) = *slot else {
+                free = Some((i, single));
+                continue;
+            };
+            if old.blocks(task) {
+                return Ok(None);
+            }
+            if old.first == first && old.last == task.id {
+                advance = Some((i, single));
+            } else if serial
+                && old.generation == task.generation
+                && old.last.checked_add(1) == Some(task.id)
+            {
+                advance = Some((
+                    i,
+                    RetiredTaskFence {
+                        last: task.id,
+                        ..old
+                    },
+                ));
+            }
+        }
+        advance.or(free).map(Some).ok_or(Error::Exhausted)
+    }
+
+    fn retire_receipt(
+        &mut self,
+        request: Request,
+        expected: State,
+        now: u64,
+        serial: bool,
+        verify_recipient_and_resources: impl FnOnce(Request, State) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         self.ready(now)?;
         let history = self
             .history
@@ -378,24 +475,16 @@ impl Owner {
         let history = history
             .or_else(|| self.history.iter().position(Option::is_none))
             .ok_or(Error::Exhausted)?;
-        let task = if let State::Created(task) = row.state {
-            let index = self
-                .retired_tasks
-                .iter()
-                .position(|old| old.is_some_and(|old| old.id == task.id))
-                .or_else(|| self.retired_tasks.iter().position(Option::is_none))
-                .ok_or(Error::Exhausted)?;
-            Some((index, task))
+        let fence = if let State::Created(task) = row.state {
+            self.plan_task_fence(task, serial)?
         } else {
             None
         };
         // Reserve summary capacity and validate all state before the caller
         // attests custody. Failure above or in this callback changes nothing.
         verify_recipient_and_resources(row.req, row.state)?;
-        if let Some((index, task)) = task {
-            if self.retired_tasks[index].is_none_or(|old| old.generation < task.generation) {
-                self.retired_tasks[index] = Some(task);
-            }
+        if let Some((index, next)) = fence {
+            self.retired_tasks[index] = Some(next);
         }
         let closed_through = self.history[history].map_or(request.request_id, |old| {
             old.closed_through.max(request.request_id)
@@ -677,7 +766,7 @@ impl Owner {
     fn finish(&mut self, i: usize, outcome: Outcome) -> Result<State, Error> {
         let state=match outcome{
             Outcome::Created(task) if task.valid()
-                &&!self.retired_tasks.iter().flatten().any(|old|old.id==task.id&&old.generation>=task.generation)
+                &&!self.retired_tasks.iter().flatten().any(|old|old.blocks(task))
                 &&!self.rows.iter().enumerate().any(|(j,r)|j!=i&&r.is_some_and(|r|
                 matches!(r.state,State::Created(old) if old.id==task.id&&(r.occupied||old.generation>=task.generation))))=>State::Created(task),
             Outcome::NoEffect=>State::Rejected,

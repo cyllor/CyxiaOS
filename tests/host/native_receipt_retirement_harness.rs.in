@@ -2,8 +2,8 @@
 use std::ptr::addr_of_mut;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_kernel_core::control_plane::{Error, Identity, d02_owner_v0199 as d02};
-const CHILD_ID: u64 = 0x120;
-const CHILD_LIFETIMES: u64 = 32;
+use cyxia_kernel_core::control_plane::cpu0_v0199::{BUSINESS_THREAD_ID_BASE, NETWORK_WORKER_THREAD_ID};
+// ACTUAL_LIMITS
 const BUSINESS_FAULT: u32 = 1;
 const WINDOW: u64 = 100_000_000;
 static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(CHILD_ID);
@@ -212,21 +212,40 @@ fn mismatched_original_request_or_digest_is_retained() {
     }
 }
 #[test]
-fn acknowledged_history_retires_but_native_child_namespace_is_still_finite() {
+fn serial_recipient_crosses_both_history_boundaries_and_stops_before_network() {
     let mut g = fixture();
-    for id in 1..CHILD_LIFETIMES {
+    let network = NETWORK_WORKER_THREAD_ID;
+    assert_eq!(network,0x200);
+    assert_eq!(CHILD_ID,0x120);
+    assert_eq!(THREAD_LIFETIMES,network-CHILD_ID);
+    let original = request(&g,1);
+    for id in 1..network-CHILD_ID {
         g.runtime_child_retirement_complete();
-        assert_eq!(g.runtime_recycle_thread_slot(),Ok(()));
-        owner(|o| assert_eq!(o.receipt_capacity().retained,0));
-        assert_eq!(g.child.actor.id,CHILD_ID+id);
+        assert_eq!(g.runtime_recycle_thread_slot(),Ok(()),"prior creation {id}");
+        owner(|o| {
+            assert_eq!(o.receipt_capacity().retained,0);
+            assert_eq!(o.submit(original,now_ns(),|_| Ok(())),Err(Error::Stale));
+        });
+        assert_eq!(g.child.actor,Identity { id: CHILD_ID+id, generation: 7 });
+        assert_eq!(NATIVE_CHILD_ID.load(Ordering::Acquire),0);
+        assert_eq!(g.native_owner.last_request,[42,0]);
         g.runtime.child=Some(Child {mode:Mode::Thread,released:false,request:id+1,digest:[3;32]});
         g.receipt=Some(Receipt {request_id:id+1,digest:[3;32],terminal:Some((0,99))});
+        NATIVE_CHILD_ID.store(g.child.actor.id,Ordering::Release);
+        g.native_owner.actors[1]=Some(g.child.actor);
+        g.native_owner.last_request[1]=9;
         install(&g,id+1);
     }
     g.runtime_child_retirement_complete();
-    assert!(g.runtime_recycle_thread_slot().is_err());
-    assert_eq!(g.child.actor.id,CHILD_ID+CHILD_LIFETIMES-1);
-    owner(|o| assert_eq!(o.receipt_capacity().retained,1));
+    for _ in 0..2 {
+        assert_eq!(g.runtime_recycle_thread_slot(),Err(RuntimeError::Rejected(-11)));
+        assert_eq!(g.child.actor.id,network-1);
+        assert_eq!(g.native_owner.last_request,[42,9]);
+        owner(|o| {
+            assert_eq!(o.receipt_capacity().retained,1);
+            assert_eq!(o.history_capacity().retired_task_fences,1);
+        });
+    }
 }
 #[test]
 fn independent_process_never_borrows_thread_recipient_confirmation() {

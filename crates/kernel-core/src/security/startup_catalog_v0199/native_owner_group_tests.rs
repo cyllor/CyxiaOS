@@ -100,7 +100,7 @@ fn group_policy_binds_three_roles_and_one_aggregate_vm_envelope() {
             (3, 3, 1)
         );
         let lifecycle = verified.lifecycle_limits();
-        assert_eq!(lifecycle.profile_revision, 3);
+        assert_eq!(lifecycle.profile_revision, 4);
         assert!(lifecycle.retire_acknowledged_arena_receipt);
         assert!(!lifecycle.retire_acknowledged_thread_receipt);
         assert!(!lifecycle.reuse_retired_identity);

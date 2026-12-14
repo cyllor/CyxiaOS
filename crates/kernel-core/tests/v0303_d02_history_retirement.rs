@@ -487,3 +487,130 @@ fn older_retired_generation_cannot_lower_an_existing_actor_floor() {
         State::Unknown
     );
 }
+
+#[test]
+fn compact_serial_history_rejects_all_retired_points_without_closing_gaps() {
+    let mut o = owner();
+    for id in 1..=512 {
+        // Leave a gap in the native ID stream, not a gap in request IDs.
+        let task = actor(if id > 257 { id + 1 } else { id }, 7);
+        let now = id * WINDOW;
+        assert_eq!(
+            complete(&mut o, request(id), Outcome::Created(task), now),
+            State::Created(task)
+        );
+        o.exited(task, now + 1, || Ok(())).unwrap();
+        o.retire_acknowledged_thread(request(id), task, now + 2, |_, _| Ok(()))
+            .unwrap();
+        assert_eq!(o.receipt_capacity().retained, 0);
+        assert_eq!(
+            o.history_capacity().retired_task_fences,
+            if id > 257 { 2 } else { 1 }
+        );
+    }
+    let other = |id| Request {
+        caller: Identity {
+            id: 8,
+            generation: 7,
+        },
+        ..request(id)
+    };
+    for id in [1, 32, 64, 128, 256, 257, 259, 513] {
+        let now = (513 + id) * WINDOW;
+        let old = actor(id, 7);
+        assert_eq!(
+            complete(&mut o, other(id), Outcome::Created(old), now),
+            State::Unknown
+        );
+        assert_eq!(o.query(other(id).caller, id), Ok(State::Unknown));
+        assert_eq!(
+            o.reconcile(
+                other(id).caller,
+                id,
+                Completion {
+                    outcome: Outcome::Created(actor(id, 6)),
+                    completed_ns: now
+                },
+                now,
+                |_, _, _, _| Ok(())
+            ),
+            Ok(State::Unknown)
+        );
+        assert_eq!(
+            o.reconcile(
+                other(id).caller,
+                id,
+                Completion {
+                    outcome: Outcome::NoEffect,
+                    completed_ns: now
+                },
+                now,
+                |_, _, _, _| Ok(())
+            ),
+            Ok(State::Rejected)
+        );
+    }
+    let gap = actor(258, 7);
+    assert_eq!(
+        complete(&mut o, request(513), Outcome::Created(gap), 1027 * WINDOW),
+        State::Created(gap)
+    );
+    let newer = actor(32, 8);
+    let now = 1028 * WINDOW;
+    assert_eq!(
+        complete(&mut o, request(514), Outcome::Created(newer), now),
+        State::Created(newer)
+    );
+    o.exited(newer, now + 1, || Ok(())).unwrap();
+    // Serial native confirmations never mix an actor from a different boot
+    // into the current boot's interval. Ordinary D02 floors remain available.
+    assert_eq!(
+        o.retire_acknowledged_thread(request(514), newer, now + 2, |_, _| panic!()),
+        Err(Error::Stale)
+    );
+    o.retire_acknowledged(request(514), State::Created(newer), now + 2, |_, _| Ok(()))
+        .unwrap();
+    assert_eq!(
+        complete(&mut o, request(515), Outcome::Created(newer), now + WINDOW),
+        State::Unknown
+    );
+    let neighbor = actor(33, 8);
+    assert_eq!(
+        complete(
+            &mut o,
+            request(516),
+            Outcome::Created(neighbor),
+            now + 2 * WINDOW
+        ),
+        State::Created(neighbor)
+    );
+}
+
+#[test]
+fn failed_serial_confirmation_leaves_exact_receipt_and_previous_boundary() {
+    let mut o = owner();
+    for id in 1..=2 {
+        let task = actor(id, 7);
+        let now = id * WINDOW;
+        assert_eq!(
+            complete(&mut o, request(id), Outcome::Created(task), now),
+            State::Created(task)
+        );
+        o.exited(task, now + 1, || Ok(())).unwrap();
+        if id == 2 {
+            let before = o.history_capacity();
+            assert_eq!(
+                o.retire_acknowledged_thread(request(id), task, now + 2, |_, _| Err(Error::Busy)),
+                Err(Error::Busy)
+            );
+            assert_eq!(o.history_capacity(), before);
+            assert_eq!(o.query(CALLER, id), Ok(State::Created(task)));
+            assert_eq!(o.receipt_capacity().retired, 1);
+        }
+        o.retire_acknowledged_thread(request(id), task, now + 2, |_, _| Ok(()))
+            .unwrap();
+        o.retire_acknowledged_thread(request(id), task, now + 3, |_, _| panic!())
+            .unwrap();
+        assert_eq!(o.history_capacity().retired_task_fences, 1);
+    }
+}

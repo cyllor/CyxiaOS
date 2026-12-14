@@ -93,9 +93,16 @@ pub(in super::super) const GROUP_CPU: usize = 2;
 pub(super) const CHILD_ASID: u8 = 0xB4;
 const OWNER_ASID: u8 = 0xB0 + GROUP_CPU as u8;
 pub(super) const CHILD_ID: u64 = BUSINESS_THREAD_ID_BASE + 0x20;
-// Finite boot-local namespace for successive same-root thread lifetimes.
-// The physical context slot can be reused; no TID is reused within the boot.
+// Arena processes retain their own independently bounded namespace.
+// A thread reuses physical storage only, never a retired boot-local TID.
 #[cfg(feature = "v0303-native-owner-trial")]
+pub(super) const THREAD_LIFETIMES: u64 =
+    cyxia_kernel_core::security::startup_catalog_v0199::native_owner::SAME_ROOT_THREAD_LIFETIMES;
+#[cfg(feature = "v0303-native-owner-trial")]
+const _: () = assert!(
+    CHILD_ID + THREAD_LIFETIMES == cyxia_kernel_core::control_plane::cpu0_v0199::NETWORK_WORKER_THREAD_ID
+);
+#[cfg(feature = "v0303-group-arena-trial")]
 pub(super) const CHILD_LIFETIMES: u64 =
     cyxia_kernel_core::security::startup_catalog_v0199::native_owner::NATIVE_LIFECYCLE_LIMITS
         .child_identities_per_group_boot;
