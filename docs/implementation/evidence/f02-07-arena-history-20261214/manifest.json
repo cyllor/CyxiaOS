@@ -526,8 +526,16 @@
       "sha256": "4ed2336d6876be141c016d0d22db31af4448d6ea600400ad296683d060b73bf3"
     },
     "native-failure-uart.txt": {
-      "bytes": 381,
-      "sha256": "6805c1fa152f5ea8566da13c143d0deb6b1f962f10c57bb3c90d2a8f57c40303"
+      "bytes": 380,
+      "sha256": "3c23e6ced3cc735f683cd7277b2da81fa90f648e372a2c453f62ab834a3f9cbf"
+    },
+    "native-failure-uart.txt.raw.gz": {
+      "bytes": 274,
+      "sha256": "bd319a5993dd91afad369d7244f6fc226f5329cf00d557cb2a3a1e13f164b5b4"
+    },
+    "r384-uart-custody.json": {
+      "bytes": 1254,
+      "sha256": "961dc3987b4fec5b0539bd8c37aaedb19cbb84ddd610b1c503b190a0b9cfa379"
     },
     "raw-evidence.tar.gz": {
       "bytes": 1234113,

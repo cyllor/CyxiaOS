@@ -1,0 +1,27 @@
+{
+  "schema": "cyxia-evidence-custody/v1",
+  "source_commit": "038a8ccbcc723f8a3fb08ed0e07b6a76095cc716",
+  "historical_manifest_blob": "6f8892f90c3a6b7b8246a9338834d3aa25abaec7",
+  "original": {
+    "path": "native-failure-uart.txt",
+    "bytes": 381,
+    "sha256": "6805c1fa152f5ea8566da13c143d0deb6b1f962f10c57bb3c90d2a8f57c40303",
+    "git_blob": "3ce68bb7389bde300cd52b7cea12e9bab1d04eea"
+  },
+  "raw_archive": {
+    "path": "native-failure-uart.txt.raw.gz",
+    "bytes": 274,
+    "sha256": "bd319a5993dd91afad369d7244f6fc226f5329cf00d557cb2a3a1e13f164b5b4",
+    "git_blob": "aae484ae8733e39eb49db5790d00670d72746d43",
+    "decoded_sha256": "6805c1fa152f5ea8566da13c143d0deb6b1f962f10c57bb3c90d2a8f57c40303"
+  },
+  "display": {
+    "path": "native-failure-uart.txt",
+    "bytes": 380,
+    "sha256": "3c23e6ced3cc735f683cd7277b2da81fa90f648e372a2c453f62ab834a3f9cbf",
+    "git_blob": "c9b0479f84086ea2d9a99a1792c35a88c9b28882"
+  },
+  "operation": "remove one final blank line from display only; gzip original bytes unchanged; historical manifest remains available at source_commit",
+  "original_guest_verdict": "FAIL; arena acknowledgement NOT_REACHED",
+  "restore_command": "gzip -dc native-failure-uart.txt.raw.gz > /tmp/native-failure-uart.txt"
+}

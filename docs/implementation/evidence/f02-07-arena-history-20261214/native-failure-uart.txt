@@ -17,4 +17,3 @@ SMP_BOOT_OK a=4 b=15 c=0
 V020_SIGNED_RESIDENT_OVERRUN a=0 b=51005979 c=8000000
 
 V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status
-
