@@ -65,6 +65,7 @@ def recovery_source():
         *(block(arena, marker) for marker in (
             "pub(super) fn runtime_arena_finish_exit(", "fn runtime_arena_finish_exit_step(",
             "pub(in super::super) fn runtime_arena_shutdown_step(",
+            "fn runtime_reap_orphaned_zombies(", "fn runtime_release_zombies(",
             "pub(in super::super) fn runtime_retire_context(",
             "pub(in super::super) fn runtime_root_retired(")),
     ))

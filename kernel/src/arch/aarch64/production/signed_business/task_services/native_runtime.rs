@@ -2000,6 +2000,8 @@ impl Group {
             InterruptedSyscall::after_no_effect_wait(&context.regs, context.pc, context.sp, context.esr)
         } else { None };
         context.regs[0] = result as u64;
+        #[cfg(feature="v0303-group-arena-trial")]
+        if context.regs[8]==260&&result>0{self.runtime_commit_arena_wait(context,result);}
     }
 
     pub(super) fn runtime_deliver_signal(&mut self,context:&mut user::Context)->Option<RunState>{
@@ -2338,7 +2340,12 @@ impl Group {
                 }
                 Some(RunState::Blocked)
             },
-            Ok(value)=>{context.regs[0]=value as u64;Some(RunState::Runnable)},
+            Ok(value)=>{
+                context.regs[0]=value as u64;
+                #[cfg(feature="v0303-group-arena-trial")]
+                if nr==260&&value>0{self.runtime_commit_arena_wait(context,value);}
+                Some(RunState::Runnable)
+            },
             Err(RuntimeError::Rejected(-11)) if nr==139=>{
                 // A busy frame copy or alternate-stack validation has not
                 // committed any restored state. Keep the original trap for

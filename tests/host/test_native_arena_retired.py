@@ -113,7 +113,7 @@ mod task_services{pub mod parallel{
 }}
 // REMOVE
 fn task()->ObjectKey{ObjectKey{id:258,generation:7}}
-fn terminal_group()->Group{
+fn unreleased_group()->Group{
     let mut group=Group{runtime:Runtime{
         processes:std::array::from_fn(|_|ProcessRuntime{record:ProcessRecord::empty(),scheduler_removed:false,
             d02_exited:false,finalizer:None,descriptors:None}),
@@ -136,6 +136,22 @@ fn terminal_group()->Group{
         group.runtime.processes[slot].scheduler_removed=true;
         group.runtime.processes[slot].d02_exited=slot!=0;
     }group
+}
+fn terminal_group()->Group{
+    let mut group=unreleased_group();
+    // This proof-only suite starts after the external D02 acknowledgement.
+    // The real original-Owner handshake is in test_native_arena_history.
+    for slot in (1..3).rev(){
+        let key=group.runtime.processes[slot].record.key().unwrap();
+        let parent=group.runtime.processes[slot].record.parent().unwrap();
+        group.runtime.processes[slot].record.reap(key,parent).unwrap();
+        group.runtime.processes[slot].record.release(key).unwrap();
+        let context=group.runtime.contexts[slot].record.key().unwrap();
+        group.runtime.contexts[slot].record.release(context).unwrap();
+        group.runtime.processes[slot].scheduler_removed=false;
+        group.runtime.processes[slot].d02_exited=false;
+    }
+    group
 }
 fn reset(){
     GROUP.with(|value|*value.borrow_mut()=Some(terminal_group()));
@@ -161,7 +177,7 @@ fn actor_epoch_and_full_record_relationship_are_required(){
     assert!(!group.runtime_root_retired(task()));
     group=terminal_group();group.runtime.contexts[0].record.actor.id+=1;
     assert!(!group.runtime_root_retired(task()));
-    group=terminal_group();group.runtime.processes[0].record.parent=group.runtime.processes[1].record.key();
+    group=terminal_group();group.runtime.processes[0].record.parent=Some(ProcessKey{slot:1,generation:1});
     assert!(!group.runtime_root_retired(task()));
 }
 #[test]
@@ -171,11 +187,12 @@ fn real_removal_root_clear_and_all_descendant_debts_are_required(){
         |g|g.owner.tables=Some(()),|g|g.runtime.contexts[0].record.loaned=true,
         |g|g.runtime.contexts[0].saved=Some(()),|g|g.runtime.constructor=Some(()),
         |g|g.runtime.exec=Some(()),|g|g.runtime.processes[2].record.phase=Phase::Closing,
-        |g|g.runtime.processes[2].d02_exited=false,|g|g.runtime.processes[2].finalizer=Some(()),
+        |g|g.runtime.processes[2].record.phase=Phase::Zombie,|g|g.runtime.processes[2].finalizer=Some(()),
         |g|g.runtime.processes[2].descriptors=Some(()),|g|g.runtime.contexts[2].saved=Some(()),
         |g|g.runtime.contexts[2].record.loaned=true,
     ];
     for mutate in mutations{let mut group=terminal_group();mutate(&mut group);assert!(!group.runtime_root_retired(task()));}
+    assert!(!unreleased_group().runtime_root_retired(task()),"physical retirement alone leaves child history owed");
 }
 #[test]
 fn missing_proof_preserves_stale_busy_and_lock_contention(){
@@ -214,8 +231,8 @@ class ArenaRetiredTests(unittest.TestCase):
         records,proof,wrapper,remove=actual_parts()
         no_identity=proof.replace('||task.id!=self.owner.actor.id||task.generation!=self.owner.actor.generation','')
         no_removed=proof.replace('||!root.scheduler_removed','').replace(
-            'Phase::Zombie=>process.scheduler_removed&&(index==0||process.d02_exited)',
-            'Phase::Zombie=>(index==0||process.scheduler_removed)&&(index==0||process.d02_exited)')
+            'Phase::Zombie=>index==0&&process.scheduler_removed',
+            'Phase::Zombie=>index==0')
         ignore_error=remove.replace('try_scheduler(|scheduler| scheduler.remove(task))',
             'try_scheduler(|scheduler| scheduler.remove(task)).map(|_| Ok(()))')
         variants=(('actual',proof,remove,None,0),

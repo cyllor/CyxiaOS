@@ -273,7 +273,7 @@ jobs:
               tests.host.test_file_zero_scan tests.host.test_scratch_zero_batch \
               tests.host.test_native_qmp_host_timing \
               tests.host.test_native_vm_pool tests.host.test_native_runtime_registry \
-              tests.host.test_native_managed_root_fence tests.host.test_native_arena_lifecycle \
+              tests.host.test_native_managed_root_fence tests.host.test_native_arena_lifecycle tests.host.test_native_arena_history \
               tests.host.test_native_arena_progress \
               tests.host.test_native_arena_admission tests.host.test_native_arena_sandbox \
               tests.host.test_native_arena_dispatch tests.host.test_native_arena_exit \

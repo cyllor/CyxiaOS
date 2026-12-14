@@ -2,6 +2,8 @@
 
 日期：2026-12-14；实现基线：`01b462a`。本项是 F02-07 第二阶段的一个独立步骤。
 
+后续 arena 接收方接线、revision 3、完整费用与原生 NOT_REACHED 边界见 [arena 的已确认历史退休](f02-07-arena-history-20261214.md)。本页保留线程步骤发布时的证据与范围。
+
 **已将有界、显式确认的历史退休接入原 D02 owner 和实际 native same-root thread recycler。32 个 boot-local child 身份上限保持；原生 child actor 代际复用、arena 历史确认和长期运行验收仍为 OPEN。**
 
 第一阶段 `892f37bf` 声明的是 revision 1 的有限服务周期。此处将只读实现 Profile 更新为 revision 2，机械区分自动驱逐与已确认线程回执退休；不改变 CYXOWNR1/CYXGRP01 签名 wire、预留字段或授权内容。

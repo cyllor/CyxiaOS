@@ -86,6 +86,10 @@ impl Group {
     pub(super) fn native_owner_pending(&self, actor: Identity) -> bool {
         self.native_owner.pending_for(actor)
     }
+    #[cfg(feature="v0303-group-arena-trial")]
+    pub(super) fn native_owner_quiescent(&self) -> bool {
+        self.native_owner.pending.is_none()
+    }
     /// Only the protected exec path can mint a new session. Never discard a
     /// retained operation merely because a userspace request changed its token.
     pub(super) fn native_owner_reset_session(&mut self, actor: Identity) -> bool {

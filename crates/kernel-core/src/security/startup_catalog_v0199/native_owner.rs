@@ -54,17 +54,21 @@ pub struct LifecycleLimits {
     pub evict_terminal_receipt: bool,
     /// Protected same-root thread recipient after complete physical retirement.
     pub retire_acknowledged_thread_receipt: bool,
+    /// Arena wait-result commit or fully retired-parent supervisor, followed
+    /// by exact Context/root retirement under the original D02 owner.
+    pub retire_acknowledged_arena_receipt: bool,
     pub history_callers_per_owner: usize,
     pub retired_task_summaries_per_owner: usize,
 }
 
 pub const NATIVE_LIFECYCLE_LIMITS: LifecycleLimits = LifecycleLimits {
-    profile_revision: 2,
+    profile_revision: 3,
     child_identities_per_group_boot: 32,
     constructor_receipts_per_owner: crate::control_plane::d02_owner_v0199::MAX_RETAINED_RECEIPTS,
     reuse_retired_identity: false,
     evict_terminal_receipt: false,
     retire_acknowledged_thread_receipt: true,
+    retire_acknowledged_arena_receipt: false,
     history_callers_per_owner: crate::control_plane::d02_owner_v0199::MAX_HISTORY_CALLERS,
     retired_task_summaries_per_owner:
         crate::control_plane::d02_owner_v0199::MAX_RETIRED_TASK_IDENTITIES,
@@ -102,6 +106,7 @@ impl VerifiedNativeOwnerRuntime {
         #[cfg(feature = "v0303-group-arena-trial")]
         if self.group.is_some() {
             limits.retire_acknowledged_thread_receipt = false;
+            limits.retire_acknowledged_arena_receipt = self.processes >= 2 && self.contexts >= 2;
         }
         limits
     }
