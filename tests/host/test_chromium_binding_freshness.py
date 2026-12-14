@@ -58,6 +58,7 @@ NATIVE_FILE_CUSTODY_SOURCES = (
     "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_lease.rs",
 )
 DYNAMIC_STARTUP_SOURCES = (
+    "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
     "crates/contracts/src/lib.rs",
     "crates/contracts/src/realtime.rs",
     "crates/prototype/src/domains/tasks/scheduler.rs",

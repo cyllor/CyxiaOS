@@ -12,6 +12,7 @@ from pathlib import Path
 
 
 REFERENCE_SOURCES = frozenset((
+    "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
     # Include the concrete owner state and its embedded metadata types. A
     # changed child module must invalidate the binding even when its parent's
     # module declaration and size_of expression remain byte-identical.

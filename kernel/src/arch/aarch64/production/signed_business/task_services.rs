@@ -95,7 +95,9 @@ pub(super) const CHILD_ID: u64 = BUSINESS_THREAD_ID_BASE + 0x20;
 // Finite boot-local namespace for successive same-root thread lifetimes.
 // The physical context slot can be reused; no TID is reused within the boot.
 #[cfg(feature = "v0303-native-owner-trial")]
-pub(super) const CHILD_LIFETIMES: u64 = 32;
+pub(super) const CHILD_LIFETIMES: u64 =
+    cyxia_kernel_core::security::startup_catalog_v0199::native_owner::NATIVE_LIFECYCLE_LIMITS
+        .child_identities_per_group_boot;
 #[cfg(feature = "v0303-native-owner-trial")]
 static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(CHILD_ID);
 // These protected slots name the signed owner's SPAWN_GROUP/bit 0 grant,

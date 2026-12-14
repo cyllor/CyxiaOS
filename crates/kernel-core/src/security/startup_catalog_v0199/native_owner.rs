@@ -40,6 +40,27 @@ pub const MAX_CONTEXTS: u16 = 2;
 pub const MAX_FDS: u16 = 16;
 pub const MAX_IPC_ENDPOINTS: u16 = 8;
 
+/// Cumulative limits of the existing native-owner trial profile. They are
+/// separate from max_processes/max_contexts, which describe live capacity.
+/// CYXOWNR1 and CYXGRP01 retain their exact signed wire formats; this names
+/// their existing implementation horizon and does not reinterpret padding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LifecycleLimits {
+    pub profile_revision: u16,
+    pub child_identities_per_group_boot: u64,
+    pub constructor_receipts_per_owner: usize,
+    pub reuse_retired_identity: bool,
+    pub evict_terminal_receipt: bool,
+}
+
+pub const NATIVE_LIFECYCLE_LIMITS: LifecycleLimits = LifecycleLimits {
+    profile_revision: 1,
+    child_identities_per_group_boot: 32,
+    constructor_receipts_per_owner: crate::control_plane::d02_owner_v0199::MAX_RETAINED_RECEIPTS,
+    reuse_retired_identity: false,
+    evict_terminal_receipt: false,
+};
+
 /// Catalog qualification only. This is not a runnable process, installed
 /// sandbox, resource reservation or completed JIT publication. The native
 /// owner must install and check those mechanisms before releasing execution.
@@ -64,6 +85,12 @@ pub struct VerifiedNativeOwnerRuntime {
 }
 
 impl VerifiedNativeOwnerRuntime {
+    /// Authenticated runtime kind plus its implementation's finite horizon.
+    /// This describes supported service capacity, not an additional grant.
+    pub const fn lifecycle_limits(self) -> LifecycleLimits {
+        NATIVE_LIFECYCLE_LIMITS
+    }
+
     pub const fn execution_model(self) -> u32 {
         self.execution_model
     }

@@ -17,7 +17,25 @@ const WINDOW: u64 = 100_000_000;
 // threads created outside this owner. Those remain native loader obligations.
 const GROUPS: usize = 16;
 const MAX_GROUP_THREADS: usize = 8;
-const RECEIPTS: usize = 128; // bounded boot-local custody; no silent eviction
+/// Boot-local constructor history. This is a cumulative service limit,
+/// independent of the live-thread and pending-request limits above. Exiting
+/// a task does not retire its idempotency receipt or authorize its eviction.
+pub const MAX_RETAINED_RECEIPTS: usize = 128;
+const RECEIPTS: usize = MAX_RETAINED_RECEIPTS;
+
+/// Exact read-only capacity of this owner incarnation. Unknown effects stay
+/// occupied; retired identities and rejected requests continue to consume
+/// history. These fields are observations, never new creation credits.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ReceiptCapacity {
+    pub retained: usize,
+    pub available: usize,
+    pub queued: usize,
+    pub unknown: usize,
+    pub live: usize,
+    pub retired: usize,
+    pub rejected: usize,
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Request {
     pub caller: Identity,
@@ -241,6 +259,23 @@ impl Owner {
             }
         }
         (pending, live, unknown)
+    }
+    /// A caller must hold the same protected owner gate as for submit/exit.
+    /// The fixed scan does not advance time, clear receipts, or spend tokens.
+    pub fn receipt_capacity(&self) -> ReceiptCapacity {
+        let mut capacity = ReceiptCapacity::default();
+        for row in self.rows.iter().flatten() {
+            capacity.retained += 1;
+            match row.state {
+                State::Queued => capacity.queued += 1,
+                State::Unknown => capacity.unknown += 1,
+                State::Created(_) if row.occupied => capacity.live += 1,
+                State::Created(_) => capacity.retired += 1,
+                State::Rejected => capacity.rejected += 1,
+            }
+        }
+        capacity.available = MAX_RETAINED_RECEIPTS - capacity.retained;
+        capacity
     }
     pub fn query(&self, caller: Identity, id: u64) -> Result<State, Error> {
         Ok(self.rows[self.row(caller, id)?].unwrap().state)

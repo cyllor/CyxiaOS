@@ -1,0 +1,9 @@
+{
+  "result": "PASS",
+  "kernel_core_tests": 9,
+  "python_binding_test_methods": 55,
+  "log_sha256": "b5084511343ef20e2074d2cd54c92040af6248db4dff178168431c9c3e30f504",
+  "base": "40e541ca895378d453c9b3385d1bfb7cc29ffae1",
+  "long_lived_native_service": "OPEN",
+  "formal_verdict": false
+}
