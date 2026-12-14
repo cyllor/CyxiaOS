@@ -340,10 +340,26 @@ def check_x86_storage_receipts(evidence, directory, report, kind, hashes):
                         "missing media-cut boundary receipt")
                 cut = wire["cut"]
                 mutation = sectors + (1 if name == "before-payload-flush" else 3)
+                # The wire summary counts preparation FLUSHes too. Bind the
+                # post-arm count to the actual arm and cut records, not zero.
+                events = evidence.read("evidence_root", directory / name / "nbd/events.jsonl")
+                require(events.endswith(b"\n"), "incomplete media-cut event framing")
+                arms, cuts = [], []
+                for line in events.splitlines():
+                    event = strict_json(line)
+                    if event.get("event") == "arm":
+                        arms.append(event)
+                    elif event.get("event") == "cut":
+                        cuts.append(event)
+                require(len(arms) == len(cuts) == 1 and cuts[0] == cut
+                        and type(arms[0].get("flushes")) is int and arms[0]["flushes"] >= 0
+                        and type(cut.get("flushes")) is int
+                        and cut["flushes"] - arms[0]["flushes"] == flushes,
+                        "media-cut event boundary mismatch")
                 require(cut.get("phase") == phase and type(cut.get("mutation")) is int
                         and cut["mutation"] == mutation
                         and type(wire.get("acknowledged_flushes")) is int
-                        and wire["acknowledged_flushes"] == flushes
+                        and wire["acknowledged_flushes"] == cut["flushes"]
                         and wire.get("disk_final_sha256") == cold.get("disk_sha256"),
                         "media-cut boundary/ACK/medium mismatch")
                 inputs = evidence.json("evidence_root", directory / name / "inputs.json")

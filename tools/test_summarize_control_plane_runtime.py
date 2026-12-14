@@ -383,8 +383,11 @@ class RuntimeReportingTests(unittest.TestCase):
                 case = {"cold": {"generation": generation, "slot": generation - 1,
                                  "disk_sha256": disk, "qmp": counters(rd_operations=3)}}
                 if phase:
-                    case["wire"] = {"cut": {"phase": phase, "mutation": 2 if name == "before-payload-flush" else 4},
-                                    "acknowledged_flushes": flushes, "disk_final_sha256": disk}
+                    cut = {"event": "cut", "phase": phase, "mutation": 2 if name == "before-payload-flush" else 4,
+                           "flushes": flushes + 1}
+                    case["wire"] = {"cut": cut, "acknowledged_flushes": flushes + 1, "disk_final_sha256": disk}
+                    put(directory / name / "nbd/events.jsonl",
+                        json.dumps({"event": "arm", "flushes": 1}) + "\n" + json.dumps(cut) + "\n")
                 report["cases"][name] = case
         else:
             guest("fault")
@@ -396,8 +399,7 @@ class RuntimeReportingTests(unittest.TestCase):
                           rejected=counters(rd_operations=3, wr_operations=1, wr_bytes=512, failed_flush_operations=1),
                           reboot_stats=counters(rd_operations=3), committed={"length": 512}, attempted_bytes=512)
         report["evidence_sha256"] = {str(path.relative_to(directory)): digest(path)
-                                     for path in directory.rglob("*") if path.is_file() and path.suffix != ".raw"
-                                     or path.is_file() and path.name == "serial.raw"}
+                                     for path in directory.rglob("*") if path.is_file() and path.name not in ("disk.raw", "committed.raw", "fault.raw")}
         return directory, report
 
     def x86_storage_status(self, kind, directory, report):
