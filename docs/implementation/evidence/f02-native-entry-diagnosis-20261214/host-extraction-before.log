@@ -1,0 +1,125 @@
+test_actual_legacy_entry_registry_busy_is_unentered_and_retryable (tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_actual_legacy_entry_registry_busy_is_unentered_and_retryable) ... FAIL
+
+======================================================================
+FAIL: test_actual_legacy_entry_registry_busy_is_unentered_and_retryable (tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_actual_legacy_entry_registry_busy_is_unentered_and_retryable)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/267b16a8f356/f02-entry-diagnosis/tests/host/test_chromium_page_tables.py", line 681, in test_actual_legacy_entry_registry_busy_is_unentered_and_retryable
+    result = execute(self.folder / "legacy-registry-busy", self.dependencies, TABLES.read_text(),
+                     ("production::actual_legacy_registry_",))
+  File "/workspace/scratch/267b16a8f356/f02-entry-diagnosis/tests/host/test_chromium_page_tables.py", line 664, in execute
+    raise AssertionError(compiled.stdout + compiled.stderr)
+AssertionError: error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:516:9
+    |
+516 |         entry_fault(1, None);
+    |         ^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:519:9
+    |
+519 |         entry_fault(2, None);
+    |         ^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:529:9
+    |
+529 |         entry_fault(3, None);
+    |         ^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:542:28
+    |
+542 |             Ok(Some(_)) => entry_fault(4, None),
+    |                            ^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:543:27
+    |
+543 |             Err(error) => entry_fault(4, Some(error)),
+    |                           ^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:555:23
+    |
+555 |         Err(error) => entry_fault(5, Some(error)),
+    |                       ^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:564:9
+    |
+564 |         entry_fault(6, None);
+    |         ^^^^^^^^^^^ not found in this scope
+
+error[E0599]: no method named `observe_owner_enter_diagnosed` found for mutable reference `&mut &mut production::task_services::Group` in the current scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:568:21
+    |
+568 |         match group.observe_owner_enter_diagnosed(tables, context) {
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `observe_owner_enter` with a similar name
+    |
+568 -         match group.observe_owner_enter_diagnosed(tables, context) {
+568 +         match group.observe_owner_enter(tables, context) {
+    |
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:571:36
+    |
+571 |             Err((phase, error)) => entry_fault(16 + phase, Some(error)),
+    |                                    ^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:589:9
+    |
+589 |         entry_fault(7, None);
+    |         ^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:592:9
+    |
+592 |         entry_fault(8, None);
+    |         ^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:595:9
+    |
+595 |         entry_fault(9, None);
+    |         ^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `entry_fault` in this scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:601:37
+    |
+601 |             .unwrap_or_else(|error| entry_fault(10, Some(error)));
+    |                                     ^^^^^^^^^^^ not found in this scope
+
+error[E0599]: no method named `observe_owner_enter_diagnosed` found for mutable reference `&mut production::task_services::Group` in the current scope
+   --> /tmp/cyx-page-tables-7qe0sxmb/legacy-registry-busy/harness.rs:902:14
+    |
+902 |         self.observe_owner_enter_diagnosed(tables, context).map_err(|(_, error)| error)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `observe_owner_enter` with a similar name
+    |
+902 -         self.observe_owner_enter_diagnosed(tables, context).map_err(|(_, error)| error)
+902 +         self.observe_owner_enter(tables, context).map_err(|(_, error)| error)
+    |
+
+warning: unused variable: `key`
+  --> /workspace/scratch/267b16a8f356/f02-entry-diagnosis/kernel/src/arch/aarch64/production/signed_business/task_services/root_provenance.rs:40:56
+   |
+40 |     pub(super) fn matches_metadata(self, space: Space, key: vm::AddressSpaceKey,
+   |                                                        ^^^ help: if this is intentional, prefix it with an underscore: `_key`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+error: aborting due to 14 previous errors; 1 warning emitted
+
+Some errors have detailed explanations: E0425, E0599.
+For more information about an error, try `rustc --explain E0425`.
+
+
+----------------------------------------------------------------------
+Ran 1 test in 23.785s
+
+FAILED (failures=1)

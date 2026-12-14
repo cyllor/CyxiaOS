@@ -1001,8 +1001,10 @@ mod production {
     }); }
     #[test]
     fn actual_legacy_registry_denials_still_fail_before_entry() {
-        for error in [None, Some(SvcError::Invalid), Some(SvcError::Unauthorized), Some(SvcError::Stale),
-            Some(SvcError::Conflict), Some(SvcError::Capacity), Some(SvcError::Unknown), Some(SvcError::Exhausted)] {
+        for (error, reason) in [(None, 0x53450400), (Some(SvcError::Invalid), 0x53450401),
+            (Some(SvcError::Unauthorized), 0x53450402), (Some(SvcError::Stale), 0x53450403),
+            (Some(SvcError::Conflict), 0x53450404), (Some(SvcError::Capacity), 0x53450405),
+            (Some(SvcError::Unknown), 0x53450407), (Some(SvcError::Exhausted), 0x53450408)] {
             fixture(|space, ledger, _, _| {
                 owner_context::reset(); let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
                 SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
@@ -1017,6 +1019,11 @@ mod production {
                         signed_exec_trap::Execution::host_execution(), 500))
                 }));
                 assert!(failure.is_err(), "registered roots and non-Busy lookup errors must fail-stop: {error:?}");
+                let payload = failure.err().unwrap();
+                let terminal = payload.downcast_ref::<String>().map(String::as_str)
+                    .or_else(|| payload.downcast_ref::<&str>().copied()).unwrap();
+                assert_eq!(terminal, format!("production fail-stop: {reason:#x}"),
+                    "terminal diagnostics must retain the actual registry error");
                 assert_eq!(context_words(&context), before); assert_eq!(entry_mailbox_words(), mailboxes);
                 assert_eq!(owner_context::root_lookups(), 1);
                 assert_eq!(effects(|e| (e.gate_attempts, e.gate_callbacks, e.polls)), (0, 0, 0));

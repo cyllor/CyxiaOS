@@ -895,7 +895,16 @@ impl Group {
         tables: fixed_tables::Root,
         context: &user::Context,
     ) -> Result<(), SvcError> {
-        let (binding, cpu, generation) = owner_context::authorize(self.owner.actor)?;
+        self.observe_owner_enter_diagnosed(tables, context).map_err(|(_, error)| error)
+    }
+
+    pub(super) fn observe_owner_enter_diagnosed(
+        &mut self,
+        tables: fixed_tables::Root,
+        context: &user::Context,
+    ) -> Result<(), (u8, SvcError)> {
+        let (binding, cpu, generation) = owner_context::authorize(self.owner.actor)
+            .map_err(|error| (1, error))?;
         let expected_context = self.owner_context == core::ptr::from_ref(context).cast_mut();
         #[cfg(feature = "v0303-native-owner-trial")]
         let expected_context = expected_context || self.runtime_thread_context(context);
@@ -903,17 +912,20 @@ impl Group {
         {
             let actor = self.runtime_current_actor();
             if !self.runtime_is_installed() || !self.vm.with_space(self.vm.root_key(),
-                |vm| Ok(vm.jit_allows_entry(actor))).map_err(vm_service_error)? {
-                return Err(SvcError::Busy);
+                |vm| Ok(vm.jit_allows_entry(actor)))
+                .map_err(|error| (2, vm_service_error(error)))? {
+                return Err((2, SvcError::Busy));
             }
         }
-        if !expected_context
-            || !binding.matches(self.owner.actor, tables.address(), u16::from(tables.asid()))
-        {
-            return Err(SvcError::Stale);
+        if !expected_context {
+            return Err((3, SvcError::Stale));
+        }
+        if !binding.matches(self.owner.actor, tables.address(), u16::from(tables.asid())) {
+            return Err((4, SvcError::Stale));
         }
         self.vm.with_space(self.vm.root_key(), |vm| Ok(vm.observe_enter(cpu, generation)))
-            .map_err(vm_service_error)??;
+            .map_err(|error| (5, vm_service_error(error)))?
+            .map_err(|error| (6, error))?;
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         self.dynamic_on_enter(context);
         Ok(())

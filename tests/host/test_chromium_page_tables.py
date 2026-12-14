@@ -412,10 +412,12 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
             block(business, "pub(in super::super) fn verify_tracked_capture(").replace("pub(in super::super)", "pub(crate)"),
             block(business, "fn with_fixed_table_ledger<T>("),
             block(business, "fn enter("),
+            block(business, "fn entry_fault("),
             block(business, "fn enter_tracked("),
         ]),
         "// ACTUAL_OWNER_ENTER_STOP": "\n".join([
             block(services, "pub(super) fn observe_owner_enter("),
+            block(services, "pub(super) fn observe_owner_enter_diagnosed("),
             block(services, "pub(super) fn observe_owner_stopped("),
         ]),
         "// ACTUAL_ENTRY_ROUTING": block(smp, "fn verify_business_trap(")
@@ -616,7 +618,7 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     business_routines = "\n".join(block(BUSINESS.read_text() if business_source is None else business_source, sig) for sig in (
         "struct Stopped {", "pub(super) fn is_live_epoch(",
         "pub(crate) fn verify_captured_root(", "fn with_fixed_table_ledger<T>(", "fn enter(",
-        "fn enter_tracked("))
+        "fn entry_fault(", "fn enter_tracked("))
     receipt = {
         "kind": "HOST_ACTUAL_FIXED_AND_DYNAMIC_TABLES_CANONICAL_LEDGER_BOUNDED_HARDWARE_SEAMS", "variant": variant,
         "guest_execution": False, "real_pte_tlb_execution": False, "window_asm_executed": False,
@@ -689,10 +691,10 @@ class ChromiumPageTableTests(unittest.TestCase):
         legacy = entry[entry.index("    if legacy {"):entry.index("    if !is_live_epoch(tables.epoch())")]
         for name, original, replacement in (
             ("busy-authorizes", "Err(SvcError::Busy) => return None,", "Err(SvcError::Busy) => {},"),
-            ("all-errors-retry", "Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),",
-             "Ok(Some(_)) => fatal(BUSINESS_FAULT), Err(_) => return None,"),
-            ("registered-fallback", "Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),",
-             "Ok(Some(_)) => {}, Err(_) => fatal(BUSINESS_FAULT),"),
+            ("all-errors-retry", "Err(error) => entry_fault(4, Some(error)),",
+             "Err(_) => return None,"),
+            ("registered-fallback", "Ok(Some(_)) => entry_fault(4, None),",
+             "Ok(Some(_)) => {},"),
         ):
             with self.subTest(name=name):
                 self.assertEqual(legacy.count(original), 1)
@@ -1362,8 +1364,8 @@ fn paid_exit_reclaims_one_canonical_table_per_turn() {
     def test_negative_control_actual_entry_requires_both_owner_hooks(self):
         source = BUSINESS.read_text()
         for name, original, replacement in (
-            ("missing-enter", "match group.observe_owner_enter(tables, context) {",
-             "match Ok::<(), SvcError>(()) {"),
+            ("missing-enter", "match group.observe_owner_enter_diagnosed(tables, context) {",
+             "match Ok::<(), (u8, SvcError)>(()) {"),
             ("missing-stop", "group\n            .observe_owner_stopped(context)",
              "Ok::<(), SvcError>(())"),
         ):

@@ -1654,6 +1654,24 @@ fn enter(
     )
 }
 
+// Diagnostic terminal reasons only. No observation storage, successful-path
+// sampling, admission authority, or budget is introduced. The low byte is
+// zero for an invariant or one plus the original security::Error discriminant.
+#[cold]
+fn entry_fault(phase: u8, error: Option<SvcError>) -> ! {
+    let error = error.map_or(0, |error| match error {
+        SvcError::Invalid => 1,
+        SvcError::Unauthorized => 2,
+        SvcError::Stale => 3,
+        SvcError::Conflict => 4,
+        SvcError::Capacity => 5,
+        SvcError::Busy => 6,
+        SvcError::Unknown => 7,
+        SvcError::Exhausted => 8,
+    });
+    fatal(0x5345_0000 | u64::from(phase) << 8 | error)
+}
+
 fn enter_tracked(
     slot: usize,
     context: &mut user::Context,
@@ -1662,8 +1680,11 @@ fn enter_tracked(
     deadline: u64,
     #[cfg(cyxia_business_task_services)] mut owner: Option<&mut task_services::Group>,
 ) -> Option<Stopped> {
-    if cpu::registered_slot() != Some(slot) || !crate::machine::table_window::closed() {
-        fatal(BUSINESS_FAULT);
+    if cpu::registered_slot() != Some(slot) {
+        entry_fault(1, None);
+    }
+    if !crate::machine::table_window::closed() {
+        entry_fault(2, None);
     }
     // Mailboxes belong to the actual executing CPU. A root's seal slot names
     // its immutable construction identity, not its current execution CPU.
@@ -1673,7 +1694,7 @@ fn enter_tracked(
     let legacy = true;
     let (active, stopped) = entry_mailboxes(slot, !legacy);
     if legacy && slot != tables.slot() {
-        fatal(BUSINESS_FAULT);
+        entry_fault(3, None);
     }
     #[cfg(cyxia_business_task_services)]
     if legacy {
@@ -1686,7 +1707,8 @@ fn enter_tracked(
             // gate. Nothing has entered EL0 or changed the entry mailboxes:
             // settle this turn and repeat every check on a later dispatch.
             Err(SvcError::Busy) => return None,
-            Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),
+            Ok(Some(_)) => entry_fault(4, None),
+            Err(error) => entry_fault(4, Some(error)),
         }
     }
     if !is_live_epoch(tables.epoch()) {
@@ -1698,7 +1720,7 @@ fn enter_tracked(
         // settle its actual foreground cost and retry a later dispatch.
         Err(SvcError::Busy) => return None,
         Err(SvcError::Unauthorized) if !is_live_epoch(tables.epoch()) => return None,
-        Err(_) => fatal(BUSINESS_FAULT),
+        Err(error) => entry_fault(5, Some(error)),
     }
     if !is_live_epoch(tables.epoch()) {
         return None;
@@ -1707,14 +1729,14 @@ fn enter_tracked(
     let asid = tables.asid();
     context.kind = 0;
     if stopped.load(Ordering::Acquire) != 0 {
-        fatal(BUSINESS_FAULT);
+        entry_fault(6, None);
     }
     #[cfg(cyxia_business_task_services)]
     if let Some(group) = owner.as_mut() {
-        match group.observe_owner_enter(tables, context) {
+        match group.observe_owner_enter_diagnosed(tables, context) {
             Ok(()) => (),
-            Err(SvcError::Busy) => return None,
-            Err(_) => fatal(BUSINESS_FAULT),
+            Err((_, SvcError::Busy)) => return None,
+            Err((phase, error)) => entry_fault(16 + phase, Some(error)),
         }
     }
     active.store(root | u64::from(asid) << 48, Ordering::Release);
@@ -1731,21 +1753,24 @@ fn enter_tracked(
         cpu::disable_timer();
     }
     let root_asid = stopped.swap(0, Ordering::AcqRel);
-    if active.swap(0, Ordering::AcqRel) != 0
-        || context.kind == 0
-        || root_asid != root | u64::from(asid) << 48
-    {
-        fatal(BUSINESS_FAULT);
+    if active.swap(0, Ordering::AcqRel) != 0 {
+        entry_fault(7, None);
+    }
+    if context.kind == 0 {
+        entry_fault(8, None);
+    }
+    if root_asid != root | u64::from(asid) << 48 {
+        entry_fault(9, None);
     }
     #[cfg(cyxia_business_task_services)]
     if let Some(group) = owner {
         group
             .observe_owner_stopped(context)
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            .unwrap_or_else(|error| entry_fault(10, Some(error)));
         #[cfg(feature = "v0303-native-owner-trial")]
         group
             .acknowledge_stop_capture(context, root_asid)
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            .unwrap_or_else(|error| entry_fault(11, Some(error)));
     }
     Some(Stopped {
         event: exec.handle_return(context),
