@@ -37,6 +37,8 @@ def program():
             .replace("// ACTIVATE", function(rt, "pub(super) fn activate("))
             .replace("// IDENTITY", function(business, "fn on_signed_cpu("))
             .replace("// STAGED", function(business, "pub(super) fn is_staged_epoch("))
+            .replace("// ROOT_READ", function(business, "fn prepared_root("))
+            .replace("// ATTRIBUTION", function(business, "pub(super) fn is_root_identity("))
             .replace("// OPEN", function(business, "pub(super) fn open(")))
 
 
@@ -76,6 +78,23 @@ static PREPARED:AtomicU64=AtomicU64::new(BUSINESS_MASK);
 static CHECKED:AtomicU64=AtomicU64::new(0);
 static OPEN_ATTEMPTS:AtomicU64=AtomicU64::new(0);
 static ACTIVATIONS:AtomicU64=AtomicU64::new(0);
+static MISSING:AtomicU64=AtomicU64::new(0);
+static RETIRED:AtomicU64=AtomicU64::new(0);
+use std::ptr::addr_of;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct ObjectKey {id:u64,generation:u64}
+type Identity=ObjectKey;
+mod fixed_tables {
+    use super::*;
+    #[derive(Clone,Copy)] pub struct Root(pub usize);
+    impl Root {
+        pub fn business_actor(self,slot:usize,epoch:u64)->Option<Identity>{
+            (self.0 == slot && epoch == 47 && MISSING.load(Acquire)!=slot as u64)
+                .then_some(Identity{id:900+slot as u64,generation:epoch})
+        }
+    }
+}
+static ROOTS:[Option<fixed_tables::Root>;3]=[Some(fixed_tables::Root(1)),Some(fixed_tables::Root(2)),Some(fixed_tables::Root(3))];
 fn layout(epoch:u64)->u64{epoch}
 static CONTROLLER:OnceLock<Gic>=OnceLock::new();
 fn gic()->&'static Gic{CONTROLLER.get().unwrap()}
@@ -86,7 +105,6 @@ fn on_send(){
 }
 fn fatal(code:u64)->!{ panic!("rejected {code}") }
 fn now_ns()->u64{17}
-fn thread(slot:usize,_:u64)->usize{slot}
 mod cpu{
     pub fn registered_slot()->Option<usize>{Some(super::SLOT.load(super::Acquire) as usize)}
     pub fn affinity()->u64{7}
@@ -111,8 +129,8 @@ type ScheduleError=Error;
 struct Scheduler;
 struct Status{contract:usize}
 impl Scheduler{
-    fn check_initial_placement(&self,key:usize,slot:usize,affinity:u64,epoch:u64)->Result<(),Error>{
-        assert_eq!((key,affinity,epoch),(slot,1<<slot,47));
+    fn check_initial_placement(&self,key:ObjectKey,slot:usize,affinity:u64,epoch:u64)->Result<(),Error>{
+        assert_eq!((key.id,key.generation,affinity,epoch),(900+slot as u64,47,1<<slot,47));
         assert_eq!(OPEN.load(Acquire),0);
         CHECKED.fetch_or(1<<slot,Relaxed);
         if REJECT.load(Acquire)==slot as u64 {Err(Error::Stale)}else{Ok(())}
@@ -121,7 +139,9 @@ impl Scheduler{
         ACTIVATIONS.fetch_add(1,Relaxed);assert_eq!((epoch,ns),(47,17));
         match ACTIVATE.load(Acquire){0=>Err(Error::Denied),m=>Ok(m.count_ones() as usize)}
     }
-    fn realtime_status(&self,slot:usize)->Result<Option<Status>,Error>{
+    fn realtime_status(&self,key:ObjectKey)->Result<Option<Status>,Error>{
+        assert_eq!(key.generation,47);
+        let slot=(key.id-900) as usize;
         Ok((ACTIVATE.load(Acquire)&(1<<slot)!=0).then_some(Status{contract:slot}))
     }
 }
@@ -131,10 +151,13 @@ mod production {
     use super::super::*;
     // IDENTITY
     // STAGED
+    // ROOT_READ
+    // ATTRIBUTION
+    pub fn attributed(slot:usize,actor:Identity)->bool{is_root_identity(slot,actor)}
     // WAKE
     mod realtime{
         use super::*;
-        fn admitted(_:usize,_:usize,_:usize){}
+        fn admitted(_:usize,_:ObjectKey,_:usize){}
         fn update_alarm(_:&Scheduler,_:usize){}
         // ACTIVATE
     }
@@ -220,6 +243,32 @@ fn stale_general_or_rt_assignment_blocks_the_whole_publication(){
     assert_eq!((OPEN_ATTEMPTS.load(Acquire),ACTIVATIONS.load(Acquire)),(3,1));
 }
 #[test]
+fn failure_requires_the_published_root_and_an_unretired_writer(){
+    use production::signed_business::attributed;
+    setup(15);
+    let actor=Identity{id:902,generation:47};
+    assert!(!attributed(2,actor));
+    assert_eq!(publish(),Ok(14));
+    assert!(attributed(2,actor));
+    for slot in [0,1,3,4,usize::MAX] { assert!(!attributed(slot,actor)); }
+    assert!(!attributed(2,Identity{id:258,..actor}));
+    assert!(!attributed(2,Identity{generation:46,..actor}));
+    EPOCH.store(CLOSED,Release);
+    assert!(attributed(2,actor));
+    RETIRED.store(4,Release);
+    assert!(!attributed(2,actor));
+}
+#[test]
+fn missing_bound_root_cannot_be_reconstructed_from_a_cpu_number(){
+    setup(15);
+    for slot in [2,1,3] {
+        MISSING.store(slot,Release);
+        assert_eq!(publish(),Err(Error::Denied));
+        assert_eq!((OPEN_ATTEMPTS.load(Acquire),ACTIVATIONS.load(Acquire)),(0,0));
+        assert_eq!((EPOCH.load(Acquire),PUBLISHED.load(Acquire),SENT.load(Acquire)),(0,0,0));
+    }
+}
+#[test]
 fn changed_prepared_set_cannot_publish_even_with_complete_routes(){
     setup(15);
     PREPARED.store(10,Release);
@@ -270,6 +319,8 @@ class RealtimePublication(unittest.TestCase):
                          "one_notification_for_multiple_admitted_cpus",
                          "missing_sender_cannot_activate_or_publish",
                          "stale_general_or_rt_assignment_blocks_the_whole_publication",
+                         "failure_requires_the_published_root_and_an_unretired_writer",
+                         "missing_bound_root_cannot_be_reconstructed_from_a_cpu_number",
                          "changed_prepared_set_cannot_publish_even_with_complete_routes",
                          "failed_activation_closes_without_wake",
                          "acknowledgement_preserves_sender_bits_and_cannot_publish"):

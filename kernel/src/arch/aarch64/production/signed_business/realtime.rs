@@ -115,7 +115,7 @@ pub(super) fn activate(
     scheduler.activate_staged_realtime(epoch, activation_ns)?;
     let mut wake = 0;
     for (slot, target) in (1..=BUSINESS_CORES).zip(routes) {
-        let task = thread(slot, epoch);
+        let (_, task) = prepared_root(slot, epoch).ok_or(ScheduleError::Stale)?;
         if let Some(status) = scheduler.realtime_status(task)? {
             wake |= target;
             admitted(slot, task, status.contract);

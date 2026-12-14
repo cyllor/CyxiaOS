@@ -973,7 +973,7 @@ pub(super) fn prepare(
     let (context, tables) = stage_package(storage, package, addresses, args, binding)?;
     #[cfg(cyxia_file_read_client)]
     if slot == file_owner::CPU && !cfg!(feature = "v0303-dynamic-runtime-trial") {
-        let client = thread(slot, epoch);
+        let client = task;
         let root = pa(unsafe { addr_of!((*storage).root).cast() }).0;
         file_owner::client_read::bind_client(
             epoch,
@@ -1083,7 +1083,7 @@ pub(super) fn prepare(
             scheduler.register_group(group)?;
         }
         let spec = ThreadSpec {
-            key: thread(slot, epoch),
+            key: task,
             group,
             cpu: slot as u16,
             allowed_mask: bit,
@@ -1162,6 +1162,47 @@ pub(super) fn prepare_file_owner(
     Ok(())
 }
 
+/// Resolve the immutable actor that actually received this root. A CPU
+/// number alone is never evidence that a task was prepared or published.
+fn prepared_root(slot: usize, epoch: u64) -> Option<(fixed_tables::Root, ObjectKey)> {
+    if !(1..=BUSINESS_CORES).contains(&slot)
+        || PREPARED.load(Ordering::Acquire) & (1 << slot) == 0
+    {
+        return None;
+    }
+    // SAFETY: CPU0 initialized this element before releasing its PREPARED
+    // bit. The token is Copy and never rewritten, including during teardown.
+    // Reading the seal grants no access to a context or to table contents.
+    let root = unsafe {
+        addr_of!(ROOTS)
+            .cast::<Option<fixed_tables::Root>>()
+            .add(slot - 1)
+            .read()
+    }?;
+    let actor = root.business_actor(slot, epoch)?;
+    Some((
+        root,
+        ObjectKey {
+            id: actor.id,
+            generation: actor.generation,
+        },
+    ))
+}
+
+pub(super) fn is_root_identity(slot: usize, actor: Identity) -> bool {
+    // A stopped turn can still be reporting after close. Use the original
+    // publication, while refusing an old generation or a retired writer.
+    let epoch = PUBLISHED.load(Ordering::Acquire);
+    epoch != 0
+        && epoch != CLOSED
+        && actor.generation == epoch
+        && prepared_root(slot, epoch).is_some_and(|(_, key)| {
+            key.id == actor.id
+                && key.generation == actor.generation
+                && RETIRED.load(Ordering::Acquire) & (1 << slot) == 0
+        })
+}
+
 pub(super) fn seal_prepared(policy: &ConfirmedBootPolicy<'_>) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
     if !on_signed_cpu(0)
@@ -1210,8 +1251,9 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     try_scheduler(|scheduler| {
         let placement = layout(epoch);
         for slot in 1..=BUSINESS_CORES {
+            let (_, task) = prepared_root(slot, epoch).ok_or(Error::Denied)?;
             scheduler
-                .check_initial_placement(thread(slot, epoch), slot, 1 << slot, placement)
+                .check_initial_placement(task, slot, 1 << slot, placement)
                 .map_err(|_| Error::Denied)?;
         }
         Ok::<(), Error>(())
@@ -1252,7 +1294,7 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     // gates have been published. No secondary can observe a partial roster.
     #[cfg(cyxia_resident_net)]
     network_worker::publish(epoch);
-    PUBLISHED.store(epoch, Ordering::Relaxed);
+    PUBLISHED.store(epoch, Ordering::Release);
     EPOCH.store(epoch, Ordering::Release);
     // The GIC orders SGIR after publication. A secondary that saw zero
     // keeps IRQs masked through WFI, so a notification issued before WFI
@@ -1891,17 +1933,11 @@ pub(crate) fn worker(slot: usize) -> ! {
             epoch => break epoch,
         }
     };
+    let (tables, thread) = prepared_root(slot, epoch).unwrap_or_else(|| fatal(BUSINESS_FAULT));
     let index = slot - 1;
     let storage = backing(index);
     // SAFETY: the epoch publication handed this secondary its private context.
     let context = unsafe { &mut *addr_of_mut!(CONTEXTS).cast::<user::Context>().add(index) };
-    let tables = unsafe {
-        addr_of!(ROOTS)
-            .cast::<Option<fixed_tables::Root>>()
-            .add(index)
-            .read()
-    }
-    .unwrap_or_else(|| fatal(BUSINESS_FAULT));
     #[cfg(cyxia_file_read_client)]
     let root = tables.address();
     #[cfg(cyxia_file_read_client)]
@@ -1910,7 +1946,6 @@ pub(crate) fn worker(slot: usize) -> ! {
         generation: epoch,
         plane: Plane::Business,
     };
-    let thread = thread(slot, epoch);
     #[cfg(cyxia_business_task_services)]
     let mut group = task_services::take(slot, epoch);
     let exit_margin = EXIT_MARGIN_NS;

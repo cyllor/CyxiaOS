@@ -908,6 +908,11 @@ mod production {
                     epoch: 7, slot, asid: 0xB0 + slot as u8 };
                 let fixed = stage_fixed(storage, binding, ledger);
                 assert_eq!(fixed.validate_ready(ledger), Ok(()));
+                assert_eq!(fixed.business_actor(slot, 7), Some(binding.actor));
+                for bad_slot in [0, slot % BUSINESS_CORES + 1, usize::MAX] {
+                    assert_eq!(fixed.business_actor(bad_slot, 7), None);
+                }
+                assert_eq!(fixed.business_actor(slot, 8), None);
                 assert!(fixed.validate_for_enter(ledger).is_err(), "CPU0 staging is not an EL0 entry context");
                 EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed); SLOT.store(slot, Ordering::Relaxed);
                 assert_eq!(fixed.validate_for_enter(ledger), Ok(()));
@@ -926,6 +931,7 @@ mod production {
                 id: cyxia_kernel_core::security::file_auth_v3::FILE_SERVICE_ROLE, generation: 41 },
                 epoch: 7, slot: file_owner::CPU, asid: file_owner::ASID };
             let fixed = stage_fixed(file_owner::backing(), binding, ledger);
+            assert_eq!(fixed.business_actor(file_owner::CPU, 7), None);
             SLOT.store(file_owner::CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
             assert_eq!(fixed.validate_for_enter(ledger), Ok(()), "role generation must remain separate from publication epoch");
             EPOCH.store(CLOSED, Ordering::Relaxed);
