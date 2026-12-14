@@ -571,6 +571,70 @@ def probe_locations(kernel):
                         "size": PROBE_BYTES} for slot in (1, 2, 3)}
 
 
+def scratch_error_location(raw, loads):
+    """Resolve only the three diagnostic AtomicU64 objects of this ELF."""
+    require(any(load["flags"] & 2 for load in loads), "missing writable kernel LOAD")
+    parsed = decode_elf(raw)
+    off, size, count = parsed["section_offset"], parsed["section_size"], parsed["section_count"]
+    require(size == 64 and 0 < count <= 1024 and off >= 64
+            and off + size * count <= len(raw), "bad kernel sections")
+    sections = [struct.unpack_from("<IIQQQQIIQQ", raw, off + size * i) for i in range(count)]
+    labels = ("LAST_ERROR_CODE", "LAST_ERROR_SITE", "LAST_ERROR_SECTOR")
+    names = {label: [] for label in labels}
+    pattern = re.compile(rb"_ZN12cyxia_kernel3smp11scratch_blk(?:15(LAST_ERROR_CODE|LAST_ERROR_SITE)|17(LAST_ERROR_SECTOR))17h[0-9a-f]{16}E(?:\.[0-9]+)?")
+    for section in sections:
+        if section[1] != 2:
+            continue
+        require(section[6] < count and section[9] == 24 and section[5] % 24 == 0
+                and section[4] + section[5] <= len(raw), "bad scratch symbol table")
+        strings = sections[section[6]]
+        require(strings[1] == 3 and strings[4] + strings[5] <= len(raw), "bad scratch symbol strings")
+        table = raw[strings[4]:strings[4] + strings[5]]
+        for position in range(section[4], section[4] + section[5], 24):
+            index, info, _, shndx, _, length = struct.unpack_from("<IBBHQQ", raw, position)
+            require(index < len(table), "bad scratch symbol name offset")
+            end = table.find(b"\0", index)
+            require(end >= 0, "unterminated scratch symbol")
+            match = pattern.fullmatch(table[index:end])
+            if match:
+                require(info & 15 == 1 and 0 < shndx < count and length == 8,
+                        "invalid scratch error object")
+                label = (match[1] or match[2]).decode("ascii")
+                names[label].append(table[index:end].decode("ascii"))
+    require(all(len(names[label]) == 1 for label in labels), "missing or ambiguous scratch error symbols")
+    locations = [symbol(raw, names[label][0], loads) for label in labels]
+    first = locations[0]
+    require(all(loc["size"] == 8 and loc["pa"] == first["pa"] + i * 8
+                and loc["va"] == first["va"] + i * 8
+                for i, loc in enumerate(locations)) and first["pa"] % 8 == 0,
+            "scratch error objects not contiguous aligned words")
+    require(sum(1 for seg in loads if seg["flags"] & 2 and seg["va"] <= first["va"]
+                and first["va"] + 24 <= seg["va"] + seg["mem"]
+                and first["va"] - seg["va"] + seg["pa"] == first["pa"]) == 1,
+            "scratch error extent not in unique writable LOAD")
+    return {"pa": first["pa"], "va": first["va"], "size": 24,
+            "symbols": {label: names[label][0] for label in labels}}
+
+
+def capture_scratch_error(qmp, raw, loads, output, result):
+    """Optional stopped read; never renew the shared deadline or alter a verdict."""
+    name = "scratch-first-error"
+    try:
+        require(qmp.deadline is not None and math.isfinite(qmp.deadline)
+                and time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
+        location = scratch_error_location(raw, loads)
+        require(time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
+        path = output / (name + ".bin")
+        qmp.execute("pmemsave", {"val": location["pa"], "size": location["size"], "filename": str(path)})
+        data = path.read_bytes()
+        result["reports"][name] = {"file": path.name, "location": location,
+            "bytes": len(data), "sha256": sha256(data).hexdigest(),
+            "complete": len(data) == location["size"], "authoritative": False}
+        require(len(data) == location["size"], "partial scratch error observation")
+    except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+        result["errors"][name] = str(error)
+
+
 def capture_failure_observations(qmp, kernel, output):
     """Existing observations, inside the failed VM's shared stop allowance.
 
@@ -580,7 +644,8 @@ def capture_failure_observations(qmp, kernel, output):
     require(qmp.deadline is not None and math.isfinite(qmp.deadline)
             and time.monotonic() < qmp.deadline,
             "failure observations require the existing finite QMP allowance")
-    require(qmp.execute("query-status").get("running") is False,
+    stopped = qmp.execute("query-status")
+    require(stopped.get("running") is False,
             "failure observations require an already stopped VM")
     raw = kernel.read_bytes()
     loads = [load for load in decode_elf(raw)["segments"] if load["type"] == 1]
@@ -601,6 +666,10 @@ def capture_failure_observations(qmp, kernel, output):
             require(len(data) == location["size"], "partial stopped startup observation")
         except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             result["errors"][name] = str(error)
+    if stopped.get("status") == "paused":
+        capture_scratch_error(qmp, raw, loads, output, result)
+    else:
+        result["errors"]["scratch-first-error"] = "scratch error capture requires paused VM"
     # Reuse the signed role layout already checked by the resident/D01 tools.
     # Read only the existing eight-word Controller/Publisher probe prefixes.
     # They are diagnostic user-written bytes, not authenticated progress,

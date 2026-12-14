@@ -68,6 +68,95 @@ class RealtimeDefaultTests(unittest.TestCase):
         self.assertEqual(sum(1 << n for n in ranks), 3)
         self.assertEqual(min(ranks, key=ranks.get), 1)
 
+    def test_scratch_error_elf_layout_rejects_missing_ambiguous_or_unsafe_objects(self):
+        from tools.elf64 import decode as decode_elf
+        from tools.verify_v0303_realtime_default import scratch_error_location
+
+        def fixture(fault=None):
+            raw = bytearray(4096)
+            va, pa = 0x40000000, 0x100000
+            struct.pack_into("<16sHHIQQQIHHHHHH", raw, 0,
+                             b"\x7fELF\x02\x01\x01" + bytes(9), 2, 183, 1, va,
+                             64, 256, 0, 64, 56, 1, 64, 4, 0)
+            struct.pack_into("<IIQQQQQQ", raw, 64, 1, 4 if fault == "readonly" else 6,
+                             0, va, pa, len(raw), 8192, 4096)
+            labels = ("LAST_ERROR_CODE", "LAST_ERROR_SITE", "LAST_ERROR_SECTOR")
+            strings = bytearray(b"\0")
+            entries = [bytes(24)]
+            for index, label in enumerate(labels):
+                name = f"_ZN12cyxia_kernel3smp11scratch_blk{len(label)}{label}17h0123456789abcdefE.0"
+                if fault == "missing" and index == 1:
+                    name += "invalid"
+                offset = len(strings)
+                strings.extend(name.encode() + b"\0")
+                address = va + 4096 + 8 * index
+                if index == 2 and fault == "gap":
+                    address += 8
+                if index == 2 and fault == "unmapped":
+                    address += 8192
+                entries.append(struct.pack("<IBBHQQ", offset, 2 if fault == "function" and index == 1 else 1,
+                                           0, 3, address, 4 if fault == "width" and index == 1 else 8))
+            if fault == "duplicate":
+                entries.append(entries[1])
+            symtab = b"".join(entries)
+            raw[512:512 + len(strings)] = strings
+            raw[1024:1024 + len(symtab)] = symtab
+            struct.pack_into("<IIQQQQIIQQ", raw, 320, 0, 3, 0, 0, 512, len(strings), 0, 0, 1, 0)
+            struct.pack_into("<IIQQQQIIQQ", raw, 384, 0, 2, 0, 0, 1024, len(symtab), 1, 0, 8, 24)
+            struct.pack_into("<IIQQQQIIQQ", raw, 448, 0, 8, 3, va + 4096, 4096, 24, 0, 0, 8, 0)
+            return bytes(raw)
+
+        raw = fixture()
+        location = scratch_error_location(raw, decode_elf(raw)["segments"])
+        self.assertEqual((location["pa"], location["size"]), (0x101000, 24))
+        for fault in ("missing", "duplicate", "readonly", "gap", "unmapped", "width", "function"):
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                raw = fixture(fault)
+                scratch_error_location(raw, decode_elf(raw)["segments"])
+
+    def test_scratch_error_capture_preserves_partial_and_never_renews_allowance(self):
+        from tools.verify_v0303_realtime_default import capture_scratch_error
+
+        class FakeQmp:
+            def __init__(self, fault):
+                self.fault = fault
+                self.deadline = time.monotonic() + 5
+                self.commands = []
+
+            def execute(self, command, args):
+                self.commands.append((command, args))
+                if self.fault == "timeout":
+                    raise TimeoutError("original timeout")
+                Path(args["filename"]).write_bytes(bytes(7 if self.fault == "partial" else args["size"]))
+
+        for fault in (None, "partial", "timeout", "missing", "expired", "infinite"):
+            with self.subTest(fault=fault), TemporaryDirectory() as temporary:
+                qmp = FakeQmp(fault)
+                if fault == "expired":
+                    qmp.deadline = time.monotonic() - 1
+                if fault == "infinite":
+                    qmp.deadline = float("inf")
+                original = qmp.deadline
+                result = {"authoritative": False, "reports": {}, "errors": {}}
+                with patch("tools.verify_v0303_realtime_default.scratch_error_location",
+                           side_effect=ValueError("missing") if fault == "missing" else None,
+                           return_value={"pa": 4096, "va": 4096, "size": 24}):
+                    capture_scratch_error(qmp, b"", [], Path(temporary), result)
+                self.assertEqual(qmp.deadline, original)
+                self.assertFalse(result["authoritative"])
+                self.assertNotIn("status", result)
+                self.assertEqual(len(qmp.commands), 0 if fault in ("missing", "expired", "infinite") else 1)
+                if qmp.commands:
+                    command, args = qmp.commands[0]
+                    self.assertEqual((command, args["val"], args["size"]), ("pmemsave", 4096, 24))
+                if fault is None:
+                    self.assertTrue(result["reports"]["scratch-first-error"]["complete"])
+                    self.assertFalse(result["reports"]["scratch-first-error"]["authoritative"])
+                else:
+                    self.assertIn("scratch-first-error", result["errors"])
+                    if fault == "partial":
+                        self.assertFalse(result["reports"]["scratch-first-error"]["complete"])
+
     def test_failure_observations_require_stopped_vm_and_do_not_renew_deadline(self):
         class FakeQmp:
             deadline = time.monotonic() + 5
