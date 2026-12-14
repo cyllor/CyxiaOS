@@ -276,6 +276,7 @@ mod native {
                         digest: [8; 32],
                         released: false,
                         reaped: false,
+                        tid_bytes: [0; 2],
                     });
                     runtime.constructor = Some(Construction {
                         caller: runtime.current_key.unwrap(),

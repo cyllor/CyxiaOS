@@ -655,7 +655,7 @@ impl Group {
                     self.runtime.processes[txn.process.slot()].linux=Some(linux);
                     self.runtime.processes[txn.process.slot()].sandbox=Some(sandbox);
                     self.runtime.contexts[txn.context.slot()].birth=Some(Child{mode:if txn.fork{Mode::Fork}else{Mode::Exec},role:txn.role,
-                        registration,request:txn.request,digest:txn.digest,sandbox,released:false,reaped:false});
+                        registration,request:txn.request,digest:txn.digest,sandbox,released:false,reaped:false,tid_bytes:[0;2]});
                     Ok(())
                 }).map_err(|_|RuntimeError::Retained)??;
                 // An existing constructor owns every resource on failure,

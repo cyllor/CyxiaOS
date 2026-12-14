@@ -45,6 +45,7 @@ def clone_source():
         "// ACTUAL_USER_CONTEXT": block(context, "pub struct Context {", True)
             + "\n" + block(context, "impl Context {"),
         "// ACTUAL_CLONE_CONTEXT": block(runtime, "fn clone_context("),
+        "// ACTUAL_CHILD_RECORD": block(runtime, "struct Child {"),
         "// ACTUAL_CLONE_METHOD": block(runtime, "fn runtime_clone("),
         "// ACTUAL_DISCONNECT": block(SERVICES.read_text(), "fn disconnect_child("),
     }
@@ -415,9 +416,9 @@ class NativeRuntimeLifecycleTests(unittest.TestCase):
         rustc = os.environ.get("RUSTC", "rustc")
         actual = clone_source()
         profiles = (
-            ("parallel", ("v0303-group-parallel-trial",), 9),
-            ("legacy", (), 5),
-            ("fork-vm", ("v0303-group-parallel-trial", "v0303-native-fork-vm-trial"), 5),
+            ("parallel", ("v0303-group-parallel-trial",), 12),
+            ("legacy", (), 8),
+            ("fork-vm", ("v0303-group-parallel-trial", "v0303-native-fork-vm-trial"), 8),
         )
         for name, features, passed in profiles:
             with self.subTest(profile=name), tempfile.TemporaryDirectory(prefix="cyx-native-clone-") as directory:

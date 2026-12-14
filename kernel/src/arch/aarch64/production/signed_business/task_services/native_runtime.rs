@@ -380,6 +380,9 @@ struct Child {
     sandbox: StaticSandbox,
     released: bool,
     reaped: bool,
+    // Confirmed prefix lengths for CLONE_PARENT_SETTID and CLONE_CHILD_SETTID.
+    // Progress is owned by this construction and dies with its request.
+    tid_bytes: [u8; 2],
 }
 
 // Unknown with completed_ns == 0 owns the original Started ticket while the
@@ -1324,7 +1327,7 @@ impl Group {
         let sandbox=StaticSandbox::install(profile,self.child.actor,self.child.root()|u64::from(self.child.asid)<<48,role,false,false)
             .map_err(|_|RuntimeError::Retained)?;
         self.runtime.child = Some(Child { mode:if fork{Mode::Fork}else{Mode::Exec}, role, registration,
-            request:request_id, digest, sandbox, released:false, reaped:false });
+            request:request_id, digest, sandbox, released:false, reaped:false,tid_bytes:[0;2] });
         self.runtime.processes[1].actions=if fork{self.runtime.processes[0].actions.for_fork()}else{Actions::new()};
         self.runtime.contexts[1].signals=if fork{self.runtime.contexts[0].signals.for_fork()}else{Signals::new()};
         self.runtime.contexts[1].altstack=if fork{self.runtime.contexts[0].altstack}else{AltStack::DISABLED};
@@ -1749,7 +1752,7 @@ impl Group {
             let sandbox=StaticSandbox::install(self.runtime_profile(),self.child.actor,
                 self.owner.root()|u64::from(self.owner.asid)<<48,self.runtime_profile().role(),true,false)?;
             self.runtime.child=Some(Child {mode:Mode::Thread,role:self.runtime_profile().role(),registration,
-                request,digest,sandbox,released:false,reaped:false});
+                request,digest,sandbox,released:false,reaped:false,tid_bytes:[0;2]});
             NATIVE_CHILD_ID.store(self.child.actor.id,Ordering::Release);
             self.runtime.contexts[1].signals=self.runtime.contexts[0].signals.for_fork();
             self.runtime.contexts[1].altstack=AltStack::DISABLED;
@@ -1772,8 +1775,23 @@ impl Group {
             self.child_context=child_context;
         }
         let tid=(self.child.actor.id as u32).to_le_bytes();
-        if flags & CLONE_PARENT_SETTID!=0 {self.runtime_user_write(self.owner,parent_tid,&tid).map_err(|_|RuntimeError::Retained)?;}
-        if flags & CLONE_CHILD_SETTID!=0 {self.runtime_user_write(self.owner,child_tid,&tid).map_err(|_|RuntimeError::Retained)?;}
+        // A busy second page, second output or release gate must not cause
+        // an already confirmed user write to run again. The original raw
+        // flags and both addresses were checked against the retained digest.
+        let outputs=[(CLONE_PARENT_SETTID,parent_tid),(CLONE_CHILD_SETTID,child_tid)];
+        for (slot,(flag,base)) in outputs.into_iter().enumerate() {
+            if flags & flag==0 {continue;}
+            let mut done=usize::from(self.runtime.child.as_ref().ok_or(RuntimeError::Retained)?.tid_bytes[slot]);
+            if done>tid.len(){return Err(RuntimeError::Retained);}
+            // A four-byte word occupies at most two checked page fragments.
+            while done<tid.len() {
+                let at=base.checked_add(done as u64).ok_or(RuntimeError::Retained)?;
+                let end=tid.len().min(done+PAGE-(at as usize % PAGE));
+                self.runtime_user_write(self.owner,at,&tid[done..end]).map_err(|_|RuntimeError::Retained)?;
+                self.runtime.child.as_mut().ok_or(RuntimeError::Retained)?.tid_bytes[slot]=end as u8;
+                done=end;
+            }
+        }
         if flags & CLONE_CHILD_CLEARTID!=0 {self.runtime.contexts[1].clear_tid=child_tid;}
         self.runtime_release_child(request)?;
         Ok(self.child.actor.id)
