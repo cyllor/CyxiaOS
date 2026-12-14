@@ -1365,20 +1365,27 @@ fn park() -> ! {
     }
 }
 
-fn sleep_until(deadline_ns: u64) {
+fn sleep_until(deadline_ns: u64, before_publication: bool) {
     let ticks = (u128::from(deadline_ns) * u128::from(timer::frequency())).div_ceil(1_000_000_000);
     if let Ok(deadline) = u64::try_from(ticks) {
         let armed = &IDLE_ARMED[cpu::slot() - 1];
-        armed.store(true, Ordering::Relaxed);
-        // SAFETY: the work loop owns the private timer and runs no task here.
-        unsafe {
-            timer::arm(deadline);
-            timer::enable_irqs();
+        armed.store(!before_publication, Ordering::Relaxed);
+        // SAFETY: the registered secondary owns this timer with IRQs masked.
+        unsafe { timer::arm(deadline) };
+        if before_publication {
+            // EPOCH is sampled again on return. Until publication no dispatch
+            // depends on a periodic tick. Wake once, deassert this timer PPI,
+            // then admit pending SGIs even on an early or simultaneous wake.
+            timer::idle();
+            unsafe { cpu::disable_timer() };
         }
-        timer::idle();
-        // A periodic EL1 rearm makes the WFI safe even if the first tick
-        // is delivered just before the idle instruction. Mask it before
-        // disabling the timer and before any following EL0 transition.
+        unsafe { timer::enable_irqs() };
+        if !before_publication {
+            // A periodic EL1 rearm covers a runtime tick delivered just
+            // before WFI, including an earlier realtime deadline.
+            timer::idle();
+        }
+        // Restore the mask and disarm before any following EL0 transition.
         unsafe {
             core::arch::asm!(
                 "msr daifset, #2",
@@ -1410,7 +1417,7 @@ fn poll_later() {
             let wake = now.saturating_add(POLL_NS);
             #[cfg(cyxia_business_realtime)]
             let wake = realtime::idle_until(slot, now, wake);
-            sleep_until(wake);
+            sleep_until(wake, false);
         }
         _ => fatal(BUSINESS_FAULT),
     }
@@ -1790,7 +1797,7 @@ pub(crate) fn worker(slot: usize) -> ! {
     unsafe { timer::init_cpu_accounting() };
     let epoch = loop {
         match EPOCH.load(Ordering::Acquire) {
-            0 => sleep_until(now_ns().saturating_add(STARTUP_POLL_NS)),
+            0 => sleep_until(now_ns().saturating_add(STARTUP_POLL_NS), true),
             CLOSED => match PUBLISHED.load(Ordering::Acquire) {
                 0 => {
                     #[cfg(cyxia_resident_net)]
@@ -1973,7 +1980,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                 #[cfg(cyxia_file_owner_package)]
                 let other_ready = other_ready || file_owner::thread(slot, epoch).is_some();
                 if !other_ready {
-                    sleep_until(wake_ns.min(start_ns.saturating_add(POLL_NS)));
+                    sleep_until(wake_ns.min(start_ns.saturating_add(POLL_NS)), false);
                     continue;
                 }
             } else {

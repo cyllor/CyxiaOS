@@ -25,24 +25,41 @@ def function(source, signature):
     return source[start:end]
 
 
-def wait_source():
-    source = RESIDENT.read_text()
-    start = source.index("fn wait_until(")
-    body = source.index("{", start)
-    depth = 1
-    end = body + 1
-    while depth:
-        depth += (source[end] == "{") - (source[end] == "}")
-        end += 1
-    wait = source[start:end]
+def model_mask(wait):
     masked = r'core::arch::asm!\(\s*"msr daifset, #2",\s*"isb",\s*options\(nomem, nostack, preserves_flags\),?\s*\);'
     wait, count = re.subn(masked, "host::mask_irqs();", wait)
     if count != 1:
         raise AssertionError("the actual wait must restore one IRQ mask")
+    return wait
+
+
+def wait_source():
+    wait = model_mask(function(RESIDENT.read_text(), "fn wait_until("))
     # Execute the pre-fix implementation too, so its failure is behavioral
     # (an unnecessary timer IRQ), rather than an incompatible test signature.
     call = "wait_until(deadline, quiescent, &mut probe)" if "quiescent_boot: bool" in wait else "wait_until(deadline, &mut probe)"
     return wait, call
+
+
+def secondary_source():
+    business = RESIDENT.with_name("signed_business.rs").read_text()
+    worker = function(business, "pub(crate) fn worker(")
+    zero_epoch = re.search(r"0 => (sleep_until\(.*\)),", worker)[1]
+    rt = (RESIDENT.parent / "signed_business/realtime.rs").read_text()
+    return "\n".join((
+        model_mask(function(business, "fn sleep_until(")),
+        function(business, "pub(crate) fn idle_timer_period("),
+        function(business, "fn poll_later("),
+        "mod realtime { use std::sync::atomic::{AtomicU64, Ordering};",
+        "    pub(super) static NEXT_EVENT: [AtomicU64; 2] = [const {AtomicU64::new(u64::MAX)}; 2];",
+        function(rt, "pub(super) fn idle_until("),
+        "}",
+        *re.findall(r"const (?:STARTUP_)?POLL_NS: u64 = [\d_]+;", business),
+        "fn secondary_wait(startup: bool) {",
+        "    host::with(|s| s.secondary = true);",
+        f"    if startup {{ {zero_epoch}; }} else {{ poll_later(); }}",
+        "}",
+    ))
 
 
 HARNESS = r'''
@@ -58,13 +75,14 @@ mod host {
         pub now: u64, pub deadline: u64, pub armed: bool, pub masked: bool,
         pub level: bool, pub sgi: bool, pub software_timer: bool,
         pub timer_irqs: u64, pub sgi_irqs: u64, pub waits: u64,
-        pub wake: Wake, pub events: Vec<&'static str>,
+        pub wake: Wake, pub events: Vec<&'static str>, pub secondary: bool, pub rearms: u64,
     }
     impl State {
         fn new(wake: Wake) -> Self {
             Self { now: 10, deadline: 0, armed: false, masked: true,
                 level: false, sgi: false, software_timer: false,
-                timer_irqs: 0, sgi_irqs: 0, waits: 0, wake, events: Vec::new() }
+                timer_irqs: 0, sgi_irqs: 0, waits: 0, wake, events: Vec::new(),
+                secondary: false, rearms: 0 }
         }
         fn deliver(&mut self) {
             if self.masked { return; }
@@ -74,9 +92,13 @@ mod host {
             if self.level || self.software_timer {
                 self.events.push("timer_irq"); self.timer_irqs += 1;
                 self.level = false; self.software_timer = false;
-                // The actual CPU0 handler rearms a periodic EL1 tick.
-                self.armed = true; self.deadline = self.now + 1;
-                super::IRQS[0].fetch_add(1, super::Ordering::Relaxed);
+                // CPU0 always rearms. A secondary only rearms an active idle owner.
+                let period = if self.secondary { super::production::idle_timer_period(1) }
+                    else { super::IRQS[0].fetch_add(1, super::Ordering::Relaxed); Some(1) };
+                self.armed = period.is_some();
+                if let Some(period) = period {
+                    self.rearms += 1; self.deadline = self.now + period;
+                }
             }
         }
     }
@@ -105,6 +127,11 @@ mod host {
 }
 mod production {
     use super::{IRQS, Ordering, host};
+    use std::sync::atomic::AtomicBool;
+    static IDLE_ARMED: [AtomicBool; 1] = [AtomicBool::new(false)];
+    const BUSINESS_CORES: usize = 1;
+    const BUSINESS_FAULT: u64 = 0;
+    fn fatal(_: u64) -> ! { panic!("unexpected worker fault") }
     #[derive(Debug, PartialEq, Eq)] enum Error { Clock }
     mod timer {
         use super::host;
@@ -119,6 +146,8 @@ mod production {
     }
     mod cpu {
         use super::host;
+        pub fn slot() -> usize { 1 }
+        pub fn registered_slot() -> Option<usize> { Some(slot()) }
         pub unsafe fn disable_timer() {
             host::with(|s| { assert!(s.masked); s.events.push("disable"); s.armed = false; s.level = false; });
         }
@@ -128,6 +157,7 @@ mod production {
         impl WaitProbe { pub fn phase(&mut self, _: usize, _: u64, _: u64, _: u64) {} }
     }
     fn now_ns() -> u64 { timer::ticks() }
+    // ACTUAL_SECONDARY
     // ACTUAL_WAIT
     fn run(deadline: u64, quiescent: bool) -> Result<bool, Error> {
         let mut probe = budget_trace::WaitProbe;
@@ -189,6 +219,45 @@ mod production {
             assert_eq!(run(10, quiescent), Ok(false));
             host::with(|s| { assert!(s.events.is_empty()); assert!(s.masked && !s.armed); });
         }
+    }
+    #[test]
+    fn unpublished_secondary_avoids_the_timer_irq_and_preserves_other_wakes() {
+        for (wake, sgis, timers) in [(host::Wake::Timer, 0, 0), (host::Wake::Sgi, 1, 0),
+            (host::Wake::TimerAndSgi, 1, 0), (host::Wake::Spurious, 0, 0),
+            (host::Wake::SoftwareTimer, 0, 1)] {
+            host::reset(wake);
+            secondary_wait(true);
+            host::with(|s| {
+                assert_eq!((s.timer_irqs, s.sgi_irqs, s.rearms), (timers, sgis, 0), "{wake:?}");
+                assert_eq!((s.waits, s.deadline), (1, 10 + 100_000_000));
+                assert!(s.masked && !s.armed && !s.sgi && !s.software_timer);
+                assert_eq!(idle_timer_period(1), None);
+            });
+        }
+    }
+    #[test]
+    fn published_secondary_keeps_its_interrupt_and_periodic_fallback() {
+        host::reset(host::Wake::Timer);
+        secondary_wait(false);
+        host::with(|s| {
+            assert_eq!((s.timer_irqs, s.rearms, s.waits), (1, 1, 1));
+            assert_eq!((s.now, s.deadline), (10 + 2_000_000, 10 + 4_000_000));
+            assert_eq!(s.events, ["arm", "enable", "wfi", "timer_irq", "mask", "disable"]);
+            assert!(s.masked && !s.armed);
+            assert_eq!(idle_timer_period(1), None);
+        });
+    }
+    #[test]
+    fn published_secondary_uses_an_earlier_realtime_alarm() {
+        host::reset(host::Wake::Timer);
+        realtime::NEXT_EVENT[1].store(101, Ordering::Release);
+        secondary_wait(false);
+        realtime::NEXT_EVENT[1].store(u64::MAX, Ordering::Release);
+        host::with(|s| {
+            assert_eq!((s.now, s.timer_irqs, s.rearms, s.waits), (101, 1, 1, 1));
+            assert!(s.masked && !s.armed);
+            assert_eq!(idle_timer_period(1), None);
+        });
     }
 }
 '''
@@ -449,20 +518,21 @@ mod native {
     def test_actual_wait_keeps_runtime_and_sgi_delivery_while_avoiding_boot_timer_irq(self):
         wait, call = wait_source()
         harness = HARNESS.replace("// ACTUAL_WAIT", wait).replace("// ACTUAL_CALL", call)
+        harness = harness.replace("// ACTUAL_SECONDARY", secondary_source())
         with tempfile.TemporaryDirectory(prefix="cyx-startup-wait-") as temporary:
             source = Path(temporary) / "wait.rs"
             binary = Path(temporary) / "wait"
             source.write_text(harness)
             compiled = subprocess.run(
                 [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--cfg", "cyxia_startup_catalog",
-                 "--test", str(source), "-o", str(binary)],
+                 "--cfg", "cyxia_business_realtime", "--test", str(source), "-o", str(binary)],
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "--test-threads=1"],
                                  capture_output=True, text=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("6 passed; 0 failed", ran.stdout)
+            self.assertIn("9 passed; 0 failed", ran.stdout)
             print(ran.stdout)
 
 
