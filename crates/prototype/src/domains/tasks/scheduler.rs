@@ -1649,9 +1649,12 @@ impl Scheduler {
         // before returning the budget error, including a delegated caller's
         // home-thread carry. Never acknowledge a failed weight application.
         let overrun = actual_ns > d.reserved_ns;
-        let carry_failed = finished_ns > end
+        // Account the half-open measured interval without moving the actual
+        // finish used for task state, monotonic time and the RT deadline.
+        let charged_through = finished_ns.saturating_sub(1).max(d.started_ns);
+        let carry_failed = charged_through >= end
             && self
-                .carry_business_completion(cpu, i, actual_ns, finished_ns)
+                .carry_business_completion(cpu, i, actual_ns, charged_through)
                 .is_err();
         // The physical reservation can fail even when the job still has
         // credit. Decide both before an exit can complete a periodic job.
@@ -2095,9 +2098,12 @@ impl Scheduler {
         let overrun = actual_ns > credit.reserved_ns
             || c.spent > CPU_BUDGET_NS
             || c.control_spent > CONTROL_BUDGET_NS;
-        let carry_failed = finished_ns > end
+        // Equal wall samples can contain positive CPU cost. Otherwise an
+        // exact end boundary belongs to the preceding occupied window.
+        let charged_through = finished_ns.saturating_sub(1).max(credit.started_ns);
+        let carry_failed = charged_through >= end
             && self
-                .carry_control_completion(cpu, actual_ns, finished_ns)
+                .carry_control_completion(cpu, actual_ns, charged_through)
                 .is_err();
         if overrun || carry_failed {
             let c = &mut self.cpus[cpu];
