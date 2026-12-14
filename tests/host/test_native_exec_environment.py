@@ -18,10 +18,10 @@ def source(runtime=None, extended=True):
     signatures = ["fn runtime_exec(", "fn runtime_exec_snapshot(", "fn runtime_cstring("]
     if extended:
         signatures += ["fn runtime_argument_geometry(", "fn runtime_environment_stack(",
-                       "fn runtime_argument_stack("]
+                       "fn runtime_argument_stack(", "fn runtime_build_stack("]
     names = ["MAX_ARGUMENTS", "MAX_ARGUMENT_BYTES", "MAX_COPY", "EXEC_SNAPSHOT_BYTES_PER_TURN"]
     if extended:
-        names += ["MAX_ENVIRONMENT", "MAX_EXEC_STRINGS"]
+        names += ["MAX_ENVIRONMENT", "MAX_EXEC_STRINGS", "SELF_EXEC_PATH"]
     replacements = {
         "// ACTUAL_CONSTANTS": "\n".join(declaration(runtime, name) for name in names)
             + "\n" + declaration((ROOT / "kernel/src/arch/aarch64/production/signed_business.rs").read_text(), "IMAGE_BYTES")

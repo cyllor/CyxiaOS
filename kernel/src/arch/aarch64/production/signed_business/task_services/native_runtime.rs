@@ -163,6 +163,9 @@ pub(super) const MAX_ARGUMENTS: usize = 64;
 const MAX_ENVIRONMENT: usize = cyxia_posix::executable::MAX_ENVIRONMENT;
 const MAX_EXEC_STRINGS: usize = MAX_ARGUMENTS + MAX_ENVIRONMENT;
 const MAX_ARGUMENT_BYTES: usize = 3072;
+// This static profile accepts one authenticated image. Use the accepted
+// pathname for AT_EXECFN, never the caller's argv[0] or a second user read.
+const SELF_EXEC_PATH: &[u8] = b"/proc/self/exe";
 const MAX_COPY: usize = 256;
 const CLONE_VM: u64 = 0x100;
 const CLONE_FS: u64 = 0x200;
@@ -783,7 +786,7 @@ impl Group {
             || self.runtime.parent_exited || !is_live_epoch(space.actor.generation) || recovery::audit_degraded()
         {return Err(RuntimeError::Rejected(-16));}
         let mut path=[0u8;32];let length=self.runtime_cstring(space,context.regs[0],&mut path)?;
-        if &path[..length]!=b"/proc/self/exe" {return Err(RuntimeError::Rejected(-2));}
+        if &path[..length]!=SELF_EXEC_PATH {return Err(RuntimeError::Rejected(-2));}
         let session=self.runtime.next_session;
         let next=session.checked_add(1).ok_or(RuntimeError::Rejected(-12))?;
         let tls=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?
@@ -822,7 +825,7 @@ impl Group {
                     if !preparation.environment{preparation.environment=true;continue;}
                     // All input faults and stack-fit errors are decided before
                     // Memory makes the first irreversible old-image change.
-                    self.runtime_argument_geometry(space,preparation.argc,preparation.envc,preparation.used)?;
+                    self.runtime_argument_geometry(space,preparation.argc,preparation.envc,preparation.used,Some(SELF_EXEC_PATH))?;
                     preparation.phase=ExecPhase::Memory;break;
                 }
                 if count==limit{return Err(RuntimeError::Rejected(-7));}
@@ -1127,15 +1130,22 @@ impl Group {
     }
 
     fn runtime_argument_stack(&mut self, space:Space, entry:u64, arguments: &[&[u8]]) -> Result<u64, RuntimeError> {
-        self.runtime_environment_stack(space,entry,arguments,&[])
+        self.runtime_build_stack(space,entry,arguments,&[],None)
     }
 
-    fn runtime_argument_geometry(&self,space:Space,argc:usize,envc:usize,used:usize)->Result<(u64,u64,usize),RuntimeError>{
+    fn runtime_argument_geometry(&self,space:Space,argc:usize,envc:usize,used:usize,execfn:Option<&[u8]>)->Result<(u64,u64,usize),RuntimeError>{
         if argc>MAX_ARGUMENTS || envc>MAX_ENVIRONMENT || used>MAX_ARGUMENT_BYTES {
             return Err(RuntimeError::Rejected(-7));
         }
-        let strings=space.layout.stack_top.checked_sub(used as u64).ok_or(RuntimeError::Rejected(-7))?;
-        let words=1+argc+1+envc+1+8;
+        // Argv and envp still share the original input quota. The fixed
+        // pathname and its auxv pair must also fit the existing stack and
+        // scratch page. Check both here, before replacing the stopped image.
+        let total=if let Some(path)=execfn{
+            used.checked_add(path.len()).and_then(|n|n.checked_add(1))
+                .filter(|n|*n<=PAGE).ok_or(RuntimeError::Rejected(-7))?
+        }else{used};
+        let strings=space.layout.stack_top.checked_sub(total as u64).ok_or(RuntimeError::Rejected(-7))?;
+        let words=1+argc+1+envc+1+8+if execfn.is_some(){2}else{0};
         let sp=strings.checked_sub((words*8) as u64).ok_or(RuntimeError::Rejected(-7))? & !15;
         let reserved=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?.native_tls_reserved_bytes() as u64;
         let bottom=space.layout.stack_top.checked_sub(ROLE_STACK_BYTES as u64)
@@ -1145,6 +1155,11 @@ impl Group {
     }
 
     fn runtime_environment_stack(&mut self, space:Space, entry:u64, arguments: &[&[u8]],environment:&[&[u8]]) -> Result<u64, RuntimeError> {
+        self.runtime_build_stack(space,entry,arguments,environment,Some(SELF_EXEC_PATH))
+    }
+
+    fn runtime_build_stack(&mut self, space:Space, entry:u64, arguments:&[&[u8]], environment:&[&[u8]],
+        execfn:Option<&[u8]>) -> Result<u64, RuntimeError> {
         if arguments.len()>MAX_ARGUMENTS || environment.len()>MAX_ENVIRONMENT {return Err(RuntimeError::Rejected(-7));}
         let mut bytes = [0u8; PAGE];
         let mut used = 0usize;
@@ -1157,7 +1172,12 @@ impl Group {
             bytes[used..used+argument.len()].copy_from_slice(argument);
             used = next;
         }
-        let (strings,sp,words)=self.runtime_argument_geometry(space,arguments.len(),environment.len(),used)?;
+        let (strings,sp,words)=self.runtime_argument_geometry(space,arguments.len(),environment.len(),used,execfn)?;
+        let path_at=strings+used as u64;
+        if let Some(path)=execfn{
+            bytes[used..used+path.len()].copy_from_slice(path);
+            used+=path.len()+1; // NUL supplied by the zero-filled scratch page.
+        }
         if used != 0 { self.runtime_user_write(space, strings, &bytes[..used])?; }
         bytes[..words*8].fill(0);
         bytes[..8].copy_from_slice(&(arguments.len() as u64).to_le_bytes());
@@ -1169,8 +1189,12 @@ impl Group {
             bytes[word*8..(word+1)*8].copy_from_slice(&(strings+*offset as u64).to_le_bytes());
         }
         let aux = (arguments.len()+environment.len()+3)*8;
-        for (i, word) in [6u64, PAGE as u64, 9, entry, 33, space.layout.image + IMAGE_BYTES as u64, 0, 0].iter().enumerate() {
-            bytes[aux+i*8..aux+(i+1)*8].copy_from_slice(&word.to_le_bytes());
+        // The preflight reserves a fourth pair (AT_EXECFN) only for exec.
+        // Leave the final two zero words as AT_NULL in both layouts.
+        let pairs=[(6u64,PAGE as u64),(9,entry),(33,space.layout.image+IMAGE_BYTES as u64),(31,path_at)];
+        for (slot,(tag,value)) in bytes[aux..(words-2)*8].chunks_exact_mut(16).zip(pairs){
+            slot[..8].copy_from_slice(&tag.to_le_bytes());
+            slot[8..].copy_from_slice(&value.to_le_bytes());
         }
         self.runtime_user_write(space, sp, &bytes[..words*8])?;
         Ok(sp)
