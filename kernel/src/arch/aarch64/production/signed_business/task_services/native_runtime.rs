@@ -1741,7 +1741,17 @@ impl Group {
         if flags & (CLONE_CHILD_SETTID|CLONE_CHILD_CLEARTID)!=0 {self.runtime_validate_write(self.owner,child_tid,4)?;}
         let replay=self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&!c.released)
             && self.receipt.is_none_or(|r|r.terminal.is_none());
-        if !replay && self.runtime.child.is_some(){self.runtime_recycle_thread_slot()?;}
+        if !replay && self.runtime.child.is_some(){
+            let recycled=self.runtime_recycle_thread_slot();
+            if matches!(recycled,Err(RuntimeError::Retained)) {
+                // D02 still holds the previous terminal receipt. There is
+                // no new child request to drive the in-flight clone wake
+                // path yet. Re-enter the original trap on the parent's next
+                // paid turn, before allocating an identity or storing a TID.
+                self.runtime.contexts[0].wake_result=Some(i64::MIN);
+            }
+            recycled?;
+        }
         if !replay && (self.runtime.launch.is_some()||self.runtime.child.is_some()||self.receipt.is_some()||self.pending.is_some()) {
             return Err(RuntimeError::Rejected(-11));
         }

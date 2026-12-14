@@ -416,9 +416,9 @@ class NativeRuntimeLifecycleTests(unittest.TestCase):
         rustc = os.environ.get("RUSTC", "rustc")
         actual = clone_source()
         profiles = (
-            ("parallel", ("v0303-group-parallel-trial",), 12),
-            ("legacy", (), 8),
-            ("fork-vm", ("v0303-group-parallel-trial", "v0303-native-fork-vm-trial"), 8),
+            ("parallel", ("v0303-group-parallel-trial",), 13),
+            ("legacy", (), 9),
+            ("fork-vm", ("v0303-group-parallel-trial", "v0303-native-fork-vm-trial"), 9),
         )
         for name, features, passed in profiles:
             with self.subTest(profile=name), tempfile.TemporaryDirectory(prefix="cyx-native-clone-") as directory:
