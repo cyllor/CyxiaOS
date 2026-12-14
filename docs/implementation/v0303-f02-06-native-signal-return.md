@@ -179,3 +179,8 @@ REFERENCE_SOURCES includes both new modules and the consumed trampoline helper.
 组合分支将新的 auxv 两个字保留在 `runtime_argument_geometry` 的事前容量校验中，由 `runtime_environment_stack` 在真实 envp 之后发布 `AT_SYSINFO_EHDR`。因此未恢复原先写字符串后才检查栈容量的顺序。环境 harness 同时逐字检查 vDSO 指针和其后的 AT_NULL，汇编夹具保留 F02-05 的重复键/空字符串环境检查。
 
 首次组合执行 181 个 Python 方法，180 个通过；1 个环境 harness 编译失败（新增断言误用了 `owner`，该测试 seam 名为 `space`），另有 signal fixture class 因命令 PATH 未包含现有 clang/ld.lld 而无法初始化。修正测试字段并指定已有固定 Clang 后，这两模块的 5 个方法全部通过；两批共验证 **185 个不重复测试方法**。首次与纠正日志均保留。除此之外没有为组合结果改变生产代码或判定阈值。组合源码的 signed `v0303-group-parallel-trial` AArch64 release check 通过；未另跑组合 Guest，原两次启动失败继续有效。
+
+
+## 集成后 CI 格式修正
+
+远端 `7cb26fcc` 的 Chromium foundation job `151793557822` 在 `cargo fmt --all -- --check` 拒绝 `signal.rs` 的模块顺序和新增函数换行。本次仅按固定 Rust 1.95.0 的 rustfmt 规范化并刷新精确源码绑定；原行为与验收边界不变。完整 workspace 格式检查通过，9 个绑定检查通过。原生 owner host-contract 的 `interrupted_syscall` 夹具遗漏已在独立 F02-03 集成提交 `aab2b912` 修正。记录见 [ci-format-followup.json](evidence/f02-06-20261214/ci-format-followup.json)。

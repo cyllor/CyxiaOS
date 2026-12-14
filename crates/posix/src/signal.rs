@@ -12,10 +12,10 @@
 //! silently coalesces. Standard signals coalesce as required by their ABI.
 use crate::Errno;
 
-/// AArch64 trampoline validation and isolated candidate frame-state helpers.
-pub mod vdso_trampoline;
 /// Actual immutable ELF page copied by the native AArch64 root owner.
 pub mod vdso_image;
+/// AArch64 trampoline validation and isolated candidate frame-state helpers.
+pub mod vdso_trampoline;
 
 pub const COUNT: usize = 64;
 pub const SA_SIGINFO: u64 = 4;
@@ -65,7 +65,10 @@ impl Action {
     }
     /// Explicit mapping-aware entry point; the ordinary strict decoder stays
     /// unchanged for callers that have not proved an RX AArch64 vDSO mapping.
-    pub fn decode_with_vdso(bytes: &[u8; 32], vdso: &vdso_trampoline::SigreturnVdso) -> Result<Self, Errno> {
+    pub fn decode_with_vdso(
+        bytes: &[u8; 32],
+        vdso: &vdso_trampoline::SigreturnVdso,
+    ) -> Result<Self, Errno> {
         let action = Self::decode_fields(bytes)?;
         vdso_trampoline::validate_action(&action, crate::ImageAbi::Aarch64, Some(vdso))?;
         Ok(action)
@@ -306,12 +309,23 @@ impl Actions {
         self.actions[index(signal)?] = action;
         Ok(())
     }
-    pub fn validate_action_with_vdso(signal: u32, action: Action, vdso: &vdso_trampoline::SigreturnVdso) -> Result<(), Errno> {
+    pub fn validate_action_with_vdso(
+        signal: u32,
+        action: Action,
+        vdso: &vdso_trampoline::SigreturnVdso,
+    ) -> Result<(), Errno> {
         index(signal)?;
-        if signal == 9 || signal == 19 { return Err(Errno::Inval); }
+        if signal == 9 || signal == 19 {
+            return Err(Errno::Inval);
+        }
         vdso_trampoline::validate_action(&action, crate::ImageAbi::Aarch64, Some(vdso))
     }
-    pub fn set_action_with_vdso(&mut self, signal: u32, mut action: Action, vdso: &vdso_trampoline::SigreturnVdso) -> Result<(), Errno> {
+    pub fn set_action_with_vdso(
+        &mut self,
+        signal: u32,
+        mut action: Action,
+        vdso: &vdso_trampoline::SigreturnVdso,
+    ) -> Result<(), Errno> {
         Self::validate_action_with_vdso(signal, action, vdso)?;
         action.mask &= !UNBLOCKABLE;
         self.actions[index(signal)?] = action;

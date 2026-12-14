@@ -408,8 +408,8 @@
       },
       {
         "path": "crates/posix/src/signal.rs",
-        "sha256": "c3f879d134f7ef81f1ffc47fd4fdade16a118cb34a9905f506ca5fbe678db8ee",
-        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged. 2026-12-14 F02-06 actual RX vDSO and no-effect wait restart, integrated with bounded exec environment. Previous digest 307f190b0d450c376245d82c19c311c6c4f15eb80a2305c2f0e532530501d6ec. No acceptance gate promoted."
+        "sha256": "d0c615dfa1ac43e1132da32a8962e10798f1db0b46dc6b37ad1f456ae62abc0b",
+        "drift_reason": "2026-12-10: first explicit binding of the actual native-owner qualification/execution or embedded metadata dependency. Parent module hashes alone do not cover these bytes. Finite opt-in implementation only; production capacity, RuntimeBundle qualification and browser gates remain unchanged. 2026-12-14 F02-06 actual RX vDSO and no-effect wait restart, integrated with bounded exec environment. Previous digest 307f190b0d450c376245d82c19c311c6c4f15eb80a2305c2f0e532530501d6ec. No acceptance gate promoted. 2026-12-14 F02-06 CI follow-up: rustfmt-normalize mapped-vDSO signal entry points without behavior or acceptance changes. Previous digest c3f879d134f7ef81f1ffc47fd4fdade16a118cb34a9905f506ca5fbe678db8ee. No acceptance gate promoted."
       },
       {
         "path": "crates/posix/src/signal/vdso_image.rs",
