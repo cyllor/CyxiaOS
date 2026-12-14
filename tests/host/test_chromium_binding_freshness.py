@@ -63,6 +63,10 @@ NATIVE_SIGNAL_SOURCES = (
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/signal_restart.rs",
 )
 DYNAMIC_STARTUP_SOURCES = (
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/legacy_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/legacy_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_resident/console_turn.rs",
+    "kernel/src/arch/aarch64/production/resident.rs",
     "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
     "crates/contracts/src/lib.rs",
     "crates/contracts/src/realtime.rs",

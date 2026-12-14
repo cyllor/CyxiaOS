@@ -4,6 +4,7 @@ use cyxia_posix::{OpenDescriptions,native_process::Descriptors};
 use cyxia_posix::native_process::runtime_file::{FileKey,ReadLease};
 const PAGE:usize=4096; const OBJECTS:usize=3; const FDS:usize=8; const OUTPUT:usize=256;
 const HEAP_BASE:u64=0x2008000000; const BUSINESS_FAULT:u32=1;
+fn now_ns()->u64{10}
 fn fatal(_:u32)->!{panic!("retirement precondition failed")}
 fn count(_:usize,_:u64){} fn continuation_count(_:usize){}
 static REPORT:Mutex<[u64;96]>=Mutex::new([0;96]);
@@ -110,6 +111,7 @@ struct Group{
  objects:&'static OpenDescriptions,work_result:Option<i64>,memory:[u8;128],write_busy:bool,writes:usize,thread_calls:Cell<usize>,wake_calls:usize,
 }
 impl Group{
+ fn runtime_select(&mut self,index:usize,entering:usize){assert_eq!(entering,0);assert!(index<2);self.runtime.current=index;}
  // This exit-budget fixture uses an opaque poll token and has no epoll OFD
  // reference. Real pending-operation release runs in test_native_epoll_close.
  fn runtime_finish_ipc_wait(&mut self,index:usize)->bool{
@@ -155,6 +157,8 @@ impl Group{
  fn runtime_deliver_signal(&mut self,_:&mut user::Context)->Option<RunState>{None}
  fn dynamic_work(&mut self,_:u64)->Result<Option<i64>,i64>{
   let result=self.work_result.take().expect("unexpected dynamic work");
+  if result==-11{return Ok(None);}
+  if result<0{return Err(result);}
   if let Some(lease)=self.dynamic.file_read.as_mut(){lease.commit(result as usize).unwrap();}
   Ok(Some(result))
  }
@@ -385,4 +389,50 @@ fn root_group_exit_drains_accepted_worker_before_context_and_shared_files_retire
  assert_eq!(g.runtime_resume_wait(&mut root,4_000_000),Some(RunState::Blocked));
  assert!(g.dynamic.exit_started.is_some());assert_eq!(g.dynamic.stage,8);assert_eq!(g.vm.vm.calls,0);
  g.runtime.processes[0].descriptors.close_runtime_files().unwrap();
+}
+
+#[test]
+fn recovery_pending_keeps_the_exact_actor_until_real_completion(){
+ let(mut g,c)=setup();g.dynamic.stage=7;
+ let actor=g.child.actor;let regs=c.regs;
+ g.dynamic.pending=Some(Pending{actor,context:c,work:Work::Vm{request:19,call:linux_vm::Call::Mprotect,brk:None,reply:None}});
+ g.work_result=Some(-11);
+ assert_eq!(g.dynamic_retirement_pending_step(false,actor,100),Ok(false));
+ assert_eq!(g.dynamic.pending.as_ref().unwrap().context.regs,regs);
+ assert_eq!(g.dynamic.pending.as_ref().unwrap().actor,actor);
+ assert_eq!(g.runtime.current,0);assert_eq!(g.vm.vm.calls,0);assert_eq!(file::calls(),0);
+ g.work_result=Some(0);assert_eq!(g.dynamic_retirement_pending_step(false,actor,100),Ok(true));
+ assert!(g.dynamic.pending.is_none());assert_eq!(g.runtime.current,0);
+}
+#[test]
+fn recovery_never_steals_a_live_peer_or_expired_continuation(){
+ let(mut g,c)=setup();let actor=g.owner.actor;
+ g.dynamic.pending=Some(Pending{actor,context:c,work:Work::Vm{request:19,call:linux_vm::Call::Mprotect,brk:None,reply:None}});
+ g.work_result=Some(0);
+ assert_eq!(g.dynamic_retirement_pending_step(false,g.child.actor,100),Ok(true));
+ assert!(g.dynamic.pending.is_some());assert_eq!(g.work_result,Some(0));
+ assert_eq!(g.dynamic_retirement_pending_step(true,actor,10),Err(Errno::Again));
+ assert!(g.dynamic.pending.is_some());assert_eq!(g.work_result,Some(0));
+ g.dynamic.pending.as_mut().unwrap().actor.id=999;
+ assert_eq!(g.dynamic_retirement_pending_step(true,actor,100),Err(Errno::Stale));
+ assert!(g.dynamic.pending.is_some());assert_eq!(g.work_result,Some(0));
+}
+#[test]
+fn recovery_callback_error_retains_original_custody_and_blocks_terminal(){
+ let(mut g,c)=setup();let actor=g.owner.actor;
+ g.dynamic.pending=Some(Pending{actor,context:c,work:Work::Vm{request:19,call:linux_vm::Call::Mprotect,brk:None,reply:None}});
+ g.work_result=Some(-5);let before=g.objects.snapshot();
+ assert_eq!(g.dynamic_retirement_pending_step(true,actor,100),Err(Errno::Conflict));
+ assert!(g.dynamic.pending.is_some());assert!(g.dynamic.failed);assert_eq!(g.objects.snapshot(),before);
+ assert_eq!(g.dynamic_finalizer_step(),Err(Errno::Again));
+ assert_eq!(g.vm.vm.calls,0);assert_eq!(file::calls(),0);
+}
+#[test]
+fn recovery_finalizer_preserves_existing_exit_code_or_records_forced_failure(){
+ let(mut g,_)=setup();g.dynamic.exit_started=Some(37);
+ assert_eq!(g.dynamic_finalizer_step(),Err(Errno::Again));
+ assert_eq!(g.dynamic.exit_started,Some(37));assert_eq!(g.vm.vm.calls,1);
+ let(mut forced,_)=setup();assert_eq!(forced.dynamic_finalizer_step(),Ok(false));
+ assert_eq!(forced.dynamic.exit_started,Some(125));assert!(forced.dynamic.failed);
+ assert_eq!(forced.vm.vm.calls,0);assert_eq!(file::calls(),0);
 }

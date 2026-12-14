@@ -197,7 +197,7 @@ class NativeArenaRecoveryTests(unittest.TestCase):
                          .replace("// ACTUAL_SETTLEMENT_ADAPTER", adapter))
         request = "task_services::parallel::request_retirement(request.dispatch.core_generation);"
         self.assertEqual(adapter.count(request), 1)
-        late = adapter.replace(request, "")
+        late = adapter.replace(request, "let _ = request.dispatch.core_generation;")
         late_failure = failure.replace("continue;", "task_services::parallel::request_retirement(epoch); continue;", 1)
         self.assertNotEqual(late_failure, failure)
         self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())

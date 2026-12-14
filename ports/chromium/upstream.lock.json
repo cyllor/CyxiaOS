@@ -161,7 +161,7 @@
   },
   "sandbox_profiles": {
     "path": "sandbox_profiles.json",
-    "sha256": "95071bb2d08b16c018d9b29267fbf46e6bb21cb3401926f1d174b934a4c3f167",
+    "sha256": "29d82f9a5df898a17d60175b9e6fa639f547482073594c0c01b8c3e840daf079",
     "default_build_plan_profile": "upstream-linux-arm64",
     "experimental_profile": "cyxiaos-arm64-small-va"
   }

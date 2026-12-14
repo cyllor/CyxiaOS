@@ -513,3 +513,12 @@ impl Group {
         true
     }
 }
+
+#[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+impl Group {
+    pub(super) fn native_owner_legacy_shutdown_complete(&mut self) -> bool {
+        if !self.runtime_legacy_effects_retired() { return false; }
+        self.native_owner.pending = None;
+        true
+    }
+}

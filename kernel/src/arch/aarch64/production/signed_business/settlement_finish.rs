@@ -66,40 +66,11 @@ pub(super) fn finish(
             turn.continued,
         );
         if settled.is_err() {
-            #[cfg(any(
-                feature = "v0303-group-arena-trial",
-                all(
-                    feature = "v0303-native-fork-vm-trial",
-                    not(feature = "v0303-group-arena-trial"),
-                    not(feature = "v0303-dynamic-runtime-trial")
-                )
-            ))]
-            {
-                // The failed settlement already published the independent
-                // recovery request before releasing Scheduler ownership.
-                return;
-            }
-            #[cfg(not(any(
-                feature = "v0303-group-arena-trial",
-                all(
-                    feature = "v0303-native-fork-vm-trial",
-                    not(feature = "v0303-group-arena-trial"),
-                    not(feature = "v0303-dynamic-runtime-trial")
-                )
-            )))]
-            if !parent {
-                task_services::parallel::retire_child(dispatch.thread, 125);
-                return;
-            }
-            #[cfg(not(any(
-                feature = "v0303-group-arena-trial",
-                all(
-                    feature = "v0303-native-fork-vm-trial",
-                    not(feature = "v0303-group-arena-trial"),
-                    not(feature = "v0303-dynamic-runtime-trial")
-                )
-            )))]
-            retire(slot, thread, storage, context, group);
+            // apply() retained the original child result (if any), latched
+            // the independent settlement error and closed group admission
+            // under the Scheduler guard. No second 125 request may overwrite
+            // an already accepted Exited(code) after the Permit is released.
+            return;
         }
         if parent && turn.entered {
             let _ = TURNS[index].fetch_update(Ordering::Release, Ordering::Relaxed, |turns| {

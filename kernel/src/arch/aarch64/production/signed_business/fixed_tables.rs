@@ -273,6 +273,11 @@ impl Root {
             }
             return Ok(());
         }
+        #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-native-fork-vm-trial")))]
+        if task_services::parallel::fixed_child_finalizer(self.binding.actor, self.storage,
+            self.binding.slot, self.binding.asid) {
+            return Ok(());
+        }
         let allowed = match cpu::registered_slot() {
             // Admission close does not discard CPU0's existing cleanup debt.
             Some(0) => published == 0 && (epoch == 0 || epoch == CLOSED),
@@ -315,6 +320,11 @@ impl Root {
     }
 
     pub(super) fn validate_for_enter(&self, ledger: &Ledger<'_>) -> Result<(), SvcError> {
+        #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-native-fork-vm-trial")))]
+        if task_services::parallel::fixed_child_finalizer(self.binding.actor, self.storage,
+            self.binding.slot, self.binding.asid) {
+            return Err(SvcError::Unauthorized);
+        }
         // Cleanup remains legal after close, but a new EL0 turn requires the
         // current registered owner activation and an open publication epoch.
         if EPOCH.load(Ordering::Acquire) != self.binding.epoch

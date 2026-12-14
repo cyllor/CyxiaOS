@@ -449,6 +449,8 @@ class ProcessVmOwnerTests(unittest.TestCase):
                 selected = selected.replace("// ACTUAL_NATIVE_OWNER", owner_host_module(owner))
                 (path / "context.rs").write_text(selected)
                 command = [rustc, "--edition=2024", "--test", str(path / "context.rs"), "-o", str(path / "context")]
+                command.extend(("--cfg", 'feature="v0303-native-fork-vm-trial"',
+                                "--cfg", 'feature="v0303-group-parallel-trial"'))
                 if sharded:
                     command.extend(("--cfg", 'feature="v0301-sharded-tickets"'))
                 build = subprocess.run(command, capture_output=True, text=True, timeout=120)

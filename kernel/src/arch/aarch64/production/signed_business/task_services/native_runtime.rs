@@ -30,6 +30,10 @@ use signal_restart::InterruptedSyscall;
 #[path = "native_runtime/fork_retirement.rs"]
 mod fork_retirement;
 
+#[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+#[path = "native_runtime/legacy_retirement.rs"]
+mod legacy_retirement;
+
 #[cfg(feature = "v0303-group-arena-trial")]
 #[path="native_runtime/arena.rs"]
 mod arena;
@@ -542,6 +546,8 @@ impl ContextRuntime {
 }
 
 pub(super) struct State {
+    #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+    legacy_retirement: legacy_retirement::Drain,
     #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
     fork_retirement: fork_retirement::Drain,
     processes: [ProcessRuntime; RUNTIME_PROCESS_SLOTS],
@@ -584,6 +590,8 @@ impl State {
     }
     const fn empty() -> Self {
         Self {
+            #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+            legacy_retirement: legacy_retirement::Drain::new(),
             #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
             fork_retirement: fork_retirement::Drain::new(),
             #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -1020,7 +1028,11 @@ impl Group {
         if space.layout.file_owner != child.layout.file_owner { return Err(RuntimeError::Rejected(-13)); }
         // A peer wake retains the original wait until the fixed owner CPU
         // can inspect it; CPU mismatch is not a bad user address.
-        if !owner_context::staging() && cpu::registered_slot() != Some(GROUP_CPU) {
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        let finalizing = parallel::fixed_child_finalizer(child.actor, child.backing, GROUP_CPU, CHILD_ASID);
+        #[cfg(not(feature = "v0303-group-parallel-trial"))]
+        let finalizing = false;
+        if !owner_context::staging() && cpu::registered_slot() != Some(GROUP_CPU) && !finalizing {
             return Err(RuntimeError::Retained);
         }
         // The existing fixed-root check retains its original CPU/epoch,

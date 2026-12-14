@@ -144,14 +144,7 @@ fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
     let observed_epoch = EPOCH.load(Ordering::Acquire);
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     let observation = worker_observation::snapshot(scheduler, usize::from(request.dispatch.cpu));
-    #[cfg(any(
-        feature = "v0303-group-arena-trial",
-        all(
-            feature = "v0303-native-fork-vm-trial",
-            not(feature = "v0303-group-arena-trial"),
-            not(feature = "v0303-dynamic-runtime-trial")
-        )
-    ))]
+    #[cfg(feature = "v0303-group-parallel-trial")]
     if request.origin == Origin::Parallel && result.is_err() {
         // As before, close the shared group's custody before releasing the
         // scheduler. This handoff is scalar atomic publication, not a drain.
@@ -171,6 +164,9 @@ fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
                 },
             );
         }
+        #[cfg(all(not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+        task_services::parallel::request_failed_dispatch(request.dispatch.thread);
+        #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-dynamic-runtime-trial"))))]
         task_services::parallel::request_retirement(request.dispatch.core_generation);
     }
     Receipt {

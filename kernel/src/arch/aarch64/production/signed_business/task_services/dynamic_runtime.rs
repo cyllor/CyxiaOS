@@ -566,6 +566,59 @@ impl Group {
     pub(super) fn dynamic_thread_exit_complete(&self) -> bool {
         self.dynamic.exit_started.is_some()
     }
+    /// Resolve only a previously accepted syscall before its actor's FD/VM
+    /// teardown. The saved actor, request and buffers remain in Pending until
+    /// the real continuation returns terminal. No EL0 entry or new dispatch
+    /// is made by this cleanup executor.
+    #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial")))]
+    pub(super) fn dynamic_retirement_pending_step(
+        &mut self, group: bool, retiring: Identity, deadline: u64,
+    ) -> Result<bool, Errno> {
+        let Some(pending) = self.dynamic.pending.as_ref() else { return Ok(true); };
+        let actor = pending.actor;
+        if actor != self.owner.actor && actor != self.child.actor { return Err(Errno::Stale); }
+        if !group && actor != retiring { return Ok(true); }
+        if now_ns() >= deadline { return Err(Errno::Again); }
+        let index = usize::from(actor != self.owner.actor);
+        self.runtime_select(index, 0);
+        let result = self.dynamic_work(deadline);
+        self.runtime_select(0, 0);
+        match result {
+            Ok(None) | Err(-11) => Ok(false),
+            Ok(Some(_)) => {
+                if let Some(lease) = self.dynamic.file_read.as_mut() {
+                    lease.finish().map_err(|_| Errno::Conflict)?;
+                }
+                self.dynamic.file_read = None;
+                self.dynamic.pending = None;
+                Ok(true)
+            }
+            Err(_) => {
+                // A failed FILE/VM callback is not proof of absent effects.
+                // Retain the original Pending and in-flight OFD reference;
+                // report the inconsistent owner instead of claiming teardown.
+                self.dynamic.failed = true;
+                Err(Errno::Conflict)
+            }
+        }
+    }
+
+    /// Recovery may finish an already stopped dynamic owner. A still-pending
+    /// FILE request retains its original continuation and cannot be discarded
+    /// by teardown. Normal exit keeps its original code; forced retirement
+    /// reports failure rather than inventing successful application exit.
+    #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial")))]
+    pub(super) fn dynamic_finalizer_step(&mut self) -> Result<bool, Errno> {
+        if self.dynamic.stage == 9 { return Ok(true); }
+        if self.dynamic.pending.is_some() { return Err(Errno::Again); }
+        let code = match self.dynamic.exit_started {
+            Some(code) => code,
+            None => { self.dynamic.failed = true; 125 }
+        };
+        let mut context = user::Context::empty();
+        context.regs[0] = u64::from(code);
+        self.dynamic_exit_step(&context)
+    }
     /// FILE pins outlive real PTE/TLB/frame retirement. Every asynchronous
     /// release remains under the original paid exit continuation.
     pub(super) fn dynamic_exit_step(&mut self, context: &user::Context) -> Result<bool, Errno> {

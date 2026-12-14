@@ -76,6 +76,8 @@ use cyxia_kernel_core::{
 
 #[path = "signed_budget_trace.rs"]
 mod budget_trace;
+#[path = "signed_resident/console_turn.rs"]
+mod console_turn;
 #[cfg(cyxia_startup_catalog)]
 #[path = "signed_resident/snapshots.rs"]
 mod snapshots;
@@ -85,6 +87,8 @@ mod fence_observation;
 
 const fn kernel_metadata_charge() -> usize {
     let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
+    #[cfg(feature = "v0303-group-parallel-trial")]
+    let bytes = bytes + console_turn::METADATA_BYTES;
     #[cfg(cyxia_business_package)]
     let bytes = bytes + core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
         + signed_business::SETTLEMENT_METADATA_BYTES;
@@ -2324,14 +2328,14 @@ fn recover_one_role(
     services: &mut Services,
     cursor: &mut usize,
 ) -> Result<(), Fault> {
-    let slots = ROLE_COUNT + usize::from(cfg!(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))));
+    let slots = ROLE_COUNT + usize::from(cfg!(feature = "v0303-group-parallel-trial"));
     let Some(index) = (0..slots)
         .map(|offset| (*cursor + offset) % slots)
         .find(|&index| {
             if index < ROLE_COUNT { return tasks[index].recovery.pending(); }
-            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+            #[cfg(feature = "v0303-group-parallel-trial")]
             return signed_business::arena_recovery_pending();
-            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
+            #[cfg(not(feature = "v0303-group-parallel-trial"))]
             false
         })
     else {
@@ -2363,7 +2367,7 @@ fn recover_one_role(
         }
         Ok(())
     };
-    #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+    #[cfg(feature = "v0303-group-parallel-trial")]
     if index == ROLE_COUNT {
         // The failed business CPU remains quarantined. This one finite
         // closed-Group step uses the same separately prepaid Recovery class
@@ -2374,6 +2378,8 @@ fn recover_one_role(
             Err(error) => {
                 #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
                 signed_business::fork_recovery_settlement_failed();
+                #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+                signed_business::legacy_recovery_settlement_failed();
                 return Err(error);
             }
         };
@@ -2938,9 +2944,9 @@ fn run_tasks(
         let roster_reported = ready_record.is_none();
         let dispatch_ready = roster_reported || control_open || !crate::CONTROL_PLANE_ENABLED;
         if dispatch_ready && window >= next_window {
-            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+            #[cfg(feature = "v0303-group-parallel-trial")]
             let arena_pending = signed_business::arena_recovery_pending();
-            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
+            #[cfg(not(feature = "v0303-group-parallel-trial"))]
             let arena_pending = false;
             #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
             let recovery_ready = recovery_schedule.election_due(window);
@@ -3149,13 +3155,16 @@ fn run_tasks(
             ) {
                 Ok(grant) => {
                     console_window = window + 1;
-                    let result = if let Some(index) = ready_record {
-                        queue_ready(boot_epoch, &boot_actors, index, pending).map(|()| {
-                            resident::drain_console(&mut uart, pending);
-                            if pending.pending() == 0 {
-                                ready_record = (index < ROLE_COUNT).then_some(index + 1);
-                            }
-                        })
+                    let mut console_turn = console_turn::ConsoleTurn::begin(
+                        start, grant, pending.pending(), command, ready_record,
+                    );
+                    // Encoding and UART polling use the same original turn.
+                    // If no checkpoint fits, retain both output and input state.
+                    let encode = console_turn.permitted(resident::ConsoleStep::Encode);
+                    let result = if !encode {
+                        Ok(())
+                    } else if let Some(index) = ready_record {
+                        queue_ready(boot_epoch, &boot_actors, index, pending)
                     } else {
                         queue_activity(
                             tasks,
@@ -3165,16 +3174,30 @@ fn run_tasks(
                             budget,
                             pending,
                         )
-                        .map(|()| {
-                            resident::poll_console(
+                    };
+                    console_turn.encoded(pending.pending());
+                    if encode && result.is_ok() {
+                        if let Some(index) = ready_record {
+                            resident::drain_console_before(&mut uart, pending, &mut |step| {
+                                console_turn.permitted(step)
+                            });
+                            if pending.pending() == 0 {
+                                ready_record = (index < ROLE_COUNT).then_some(index + 1);
+                            }
+                        } else {
+                            resident::poll_console_before(
                                 &mut uart,
                                 pending,
                                 &mut command,
                                 IRQS[0].load(Ordering::Acquire),
+                                &mut |step| console_turn.permitted(step),
                             );
-                        })
-                    };
-                    budget.settle(grant, start, 0)?;
+                        }
+                    }
+                    console_turn.io_finished(pending.pending(), command);
+                    budget.settle_observing(grant, start, 0, |end, receipt| {
+                        console_turn.settled(end, receipt);
+                    })?;
                     result?;
                     if !roster_reported && ready_record.is_none() {
                         proof_window = window + EVIDENCE_WINDOWS;
@@ -3228,9 +3251,9 @@ fn run_tasks(
             } else {
                 0
             };
-            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+            #[cfg(feature = "v0303-group-parallel-trial")]
             let arena_pending = signed_business::arena_recovery_pending();
-            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
+            #[cfg(not(feature = "v0303-group-parallel-trial"))]
             let arena_pending = false;
             let competing = arena_pending
                 || tasks.iter().any(|task| task.recovery.pending())

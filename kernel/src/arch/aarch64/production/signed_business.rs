@@ -1232,12 +1232,12 @@ pub(super) fn progress() -> [u64; BUSINESS_CORES] {
     core::array::from_fn(|i| TURNS[i].load(Ordering::Acquire))
 }
 
-#[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+#[cfg(feature = "v0303-group-parallel-trial")]
 pub(super) fn arena_recovery_pending() -> bool {
     task_services::parallel::recovery_pending(PUBLISHED.load(Ordering::Acquire))
 }
 
-#[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+#[cfg(feature = "v0303-group-parallel-trial")]
 pub(super) fn arena_recovery_step(
     deadline: u64,
     checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
@@ -1256,15 +1256,22 @@ pub(super) fn arena_recovery_step(
     };
     // CPU0 remains the unique configuration writer. Closing a gate retains
     // its active permit through the real architectural return and settlement.
-    for gate in &GATES[GROUP_CPU..=GROUP_CPU + 1] {
-        match gate.close(token) {
-            Ok(()) => (),
-            Err(Error::Busy) => return Ok(false),
-            Err(_) => return Err(SvcError::Stale),
+    if task_services::parallel::retirement_requested(epoch) {
+        for gate in &GATES[GROUP_CPU..=GROUP_CPU + 1] {
+            match gate.close(token) {
+                Ok(()) => (),
+                Err(Error::Busy) => return Ok(false),
+                Err(_) => return Err(SvcError::Stale),
+            }
         }
     }
     task_services::parallel::recover_retirement(epoch, deadline, &mut || {
         checkpoint()?;
+        if !task_services::parallel::retirement_requested(epoch) {
+            // A returned child has its own exact loan/dispatch check in the
+            // guarded finalizer. The live parent's gate stays open.
+            return Ok(true);
+        }
         if !GATES[GROUP_CPU..=GROUP_CPU + 1]
             .iter()
             .all(|gate| gate.quiescent())
@@ -1277,13 +1284,18 @@ pub(super) fn arena_recovery_step(
     })
 }
 
-#[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+#[cfg(feature = "v0303-group-parallel-trial")]
 pub(super) fn arena_recovery_complete() {
     task_services::parallel::complete_retirement(PUBLISHED.load(Ordering::Acquire));
 }
 
 #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
 pub(super) fn fork_recovery_settlement_failed() {
+    task_services::parallel::retirement_settlement_failed(PUBLISHED.load(Ordering::Acquire));
+}
+
+#[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+pub(super) fn legacy_recovery_settlement_failed() {
     task_services::parallel::retirement_settlement_failed(PUBLISHED.load(Ordering::Acquire));
 }
 
@@ -1491,7 +1503,7 @@ fn remove_retiring_worker(
     slot: usize,
     task: ObjectKey,
 ) -> Option<Result<(), cyxia_prototype::domains::Error>> {
-    #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+    #[cfg(feature = "v0303-group-parallel-trial")]
     if slot == GROUP_CPU && task_services::parallel::root_retirement_complete(task) {
         // The arena already removed this exact actor after its real Dispatch
         // settled. Its terminal proof, not a scheduler Stale error, discharges
@@ -1536,7 +1548,7 @@ fn retire(
     if slot == GROUP_CPU || slot == GROUP_CPU + 1 {
         task_services::native_runtime::ipc::worker_retired(slot, task, context);
     }
-    #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+    #[cfg(feature = "v0303-group-parallel-trial")]
     if slot == GROUP_CPU + 1 {
         // This executor also owns every admitted arena child. Publish the
         // independent drain before clearing only its unrelated fixed worker.
@@ -1857,7 +1869,7 @@ pub(crate) fn worker(slot: usize) -> ! {
             }
             continue;
         }
-        #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+        #[cfg(feature = "v0303-group-parallel-trial")]
         if (slot == GROUP_CPU || slot == GROUP_CPU + 1)
             && task_services::parallel::retirement_requested(epoch)
         {

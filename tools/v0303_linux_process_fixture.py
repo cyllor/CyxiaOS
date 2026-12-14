@@ -74,6 +74,8 @@ FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
 FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
 FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
 FAILURE_WORKER_REGISTERS_MAX_BYTES = 64 * 1024
+CONSOLE_TURN_OBSERVATION_SYMBOL = "V0303_CONSOLE_TURN_OBSERVATION"
+CONSOLE_TURN_OBSERVATION_FILE = "failure-console-turn-observation.bin"
 BLOCK_BUDGET_OBSERVATION_SYMBOL = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION"
 BLOCK_BUDGET_OBSERVATION_FILE = "failure-block-budget-observation.bin"
 BLOCK_BUDGET_OBSERVATION_MAGIC = 0x4359584242473031
@@ -187,20 +189,21 @@ def capture_failure_startup_observations(elf, parsed, capture):
     loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
     for name, filename in (("V020_SIGNED_STARTUP_WAIT_TRACE", "failure-startup-wait-trace.bin"),
                            ("V020_IRQ_TIMING", "failure-irq-timing.bin"),
-                           (BLOCK_BUDGET_OBSERVATION_SYMBOL, BLOCK_BUDGET_OBSERVATION_FILE)):
+                           (BLOCK_BUDGET_OBSERVATION_SYMBOL, BLOCK_BUDGET_OBSERVATION_FILE),
+                           (CONSOLE_TURN_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_FILE)):
         try:
             try:
                 location = symbol(elf, name, loads)
             except ValueError as error:
-                if name == BLOCK_BUDGET_OBSERVATION_SYMBOL and str(error) == "missing symbol " + name:
-                    # The observer is absent from default/non-AArch64 builds.
+                if name in (BLOCK_BUDGET_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_SYMBOL) and str(error) == "missing symbol " + name:
+                    # Optional observers are absent outside their enabled compositions.
                     continue
                 raise
             extent = location["size"]
             require(type(extent) is int and 0 < extent <= 4096 and extent % 8 == 0,
                     "unexpected optional startup observation extent")
-            if name == BLOCK_BUDGET_OBSERVATION_SYMBOL:
-                require(extent == 256, "unexpected optional block observation extent")
+            if name in (BLOCK_BUDGET_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_SYMBOL):
+                require(extent == 256, "unexpected optional budget observation extent")
             location = terminal_mapped_range(loads, location, extent, name)
             raw = capture(filename, location)
             observations[name] = {"authoritative": False, "location": location,

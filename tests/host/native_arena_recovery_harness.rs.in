@@ -74,7 +74,7 @@ struct Birth{registration:Registration,released:bool}
 struct ProcessRuntime{record:ProcessRecord,scheduler_removed:bool,d02_exited:bool,
     finalizer:Option<owner_context::Finalizer>,descriptors:Option<Descriptors>,linux:Option<Linux>}
 struct ContextRuntime{record:ContextRecord,saved:Option<user::Context>,exit_pending:bool,
-    forced_exit:Option<i32>,pipe_operation:Option<PipeOperation>,wait:Option<()>,wake_result:Option<i64>,
+    forced_exit:Option<i32>,pipe_operation:Option<PipeOperation>,wait:Option<()>,wake_result:Option<i64>,interrupted_syscall:Option<()>,
     retained:bool,robust_list:u64,clear_tid:u64,signals:Signals,signal_resume:bool,birth:Option<Birth>}
 struct Runtime{current_key:Option<ContextKey>,processes:[ProcessRuntime;3],contexts:[ContextRuntime;3],
     pipes:(),constructor:Option<()>,prepared_exec:Option<Descriptors>,exec:Option<()>,exec_in_progress:Option<usize>}
@@ -218,7 +218,7 @@ fn setup(){
         processes:std::array::from_fn(|_|ProcessRuntime{record:ProcessRecord::empty(),scheduler_removed:false,d02_exited:false,
             finalizer:None,descriptors:None,linux:None}),
         contexts:std::array::from_fn(|_|ContextRuntime{record:ContextRecord::empty(),saved:None,exit_pending:false,forced_exit:None,
-            pipe_operation:None,wait:None,wake_result:None,retained:false,robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,birth:None})},
+            pipe_operation:None,wait:None,wake_result:None,interrupted_syscall:Some(()),retained:false,robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,birth:None})},
         owner,registration:actor(258),vm:Pool{spaces:[Some(owner),Some(child),None],retired:[false;3]},linux:Linux{code:None,retired:false}};
     for (index,space) in [owner,child].into_iter().enumerate(){
         let parent=if index==0{None}else{group.runtime.processes[0].record.key()};
@@ -231,6 +231,10 @@ fn setup(){
         group.runtime.contexts[index].record.publish(context).unwrap();
         group.runtime.contexts[index].saved=Some(user::Context{regs:[0;31]});
     }
+    // The unused Context is not part of this retirement. The opaque restart
+    // seam checks clearing only; actual register bytes/metadata are tested by
+    // the signal restart and native storage harnesses.
+    group.runtime.contexts[2].interrupted_syscall=None;
     group.runtime.contexts[0].pipe_operation=Some(PipeOperation{lease:Lease{live:true}});
     group.runtime.contexts[0].wait=Some(());group.runtime.contexts[0].retained=true;
     GROUP.with(|v|*v.borrow_mut()=Some(group));
@@ -258,7 +262,7 @@ fn assert_terminal(){
     with_group(|g|{
         assert!(g.runtime_root_retired(key(258)));
         assert!(g.runtime.processes.iter().all(|p|matches!(p.record.phase(),Phase::Vacant|Phase::Zombie)&&p.descriptors.is_none()&&p.finalizer.is_none()));
-        assert!(g.runtime.contexts.iter().all(|c|!c.record.loaned()&&c.saved.is_none()&&c.pipe_operation.is_none()&&c.wait.is_none()));
+        assert!(g.runtime.contexts.iter().all(|c|!c.record.loaned()&&c.saved.is_none()&&c.pipe_operation.is_none()&&c.wait.is_none()&&c.interrupted_syscall.is_none()));
         assert_eq!(g.runtime.processes[0].record.exit_code,125);assert_eq!(g.runtime.processes[1].record.exit_code,125);
     });
     assert_eq!(PIPE_REFS.get(),0);assert_eq!(task_services::parallel::outstanding(),0);

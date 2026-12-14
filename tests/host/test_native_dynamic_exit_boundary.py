@@ -28,6 +28,8 @@ def source(mutant=None):
     observer = (BUSINESS / "file_worker_observation.rs").read_text()
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     dynamic_methods = [
+        "pub(super) fn dynamic_retirement_pending_step(",
+        "pub(super) fn dynamic_finalizer_step(",
         "pub(super) fn dynamic_exit_step(",
         "pub(super) fn dynamic_finish_retirement(",
         "pub(super) fn dynamic_pending(",
