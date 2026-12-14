@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 import tracemalloc
+import struct
+import zlib
 import unittest
 
 from tests.host.test_v0303_realtime import events, frame
@@ -345,8 +347,23 @@ class RuntimeReportingTests(unittest.TestCase):
                   "kernel_sha256": digest(elf), "build_manifest_sha256": digest(manifest)}
         blank = b"\0" * (2 * 1024 * 1024)
 
-        def raw(name, marker):
-            return digest(put(directory / name, marker + blank[len(marker):]))
+        width = 768 * 512
+        old_value = b"cdcf-prior-committed"
+        new_value = b"cdcf-second-uncommitted"
+
+        def slot(generation, value):
+            # Nonzero second half makes the torn payload distinguishable.
+            payload = value.ljust(512, b"x")
+            header = b"CYXSNAP1" + struct.pack("<IIQII", 1, 512, generation, len(payload), zlib.crc32(payload))
+            header = header.ljust(508, b"\0")
+            header += struct.pack("<I", zlib.crc32(header))
+            return (header + payload).ljust(width, b"\0")
+
+        seed_raw = slot(1, old_value) + blank[width:]
+        stable_raw = seed_raw[:width] + slot(2, new_value) + seed_raw[2 * width:]
+
+        def raw(name, data):
+            return digest(put(directory / name, data))
 
         def guest(prefix):
             for name in ("argv.json", "commands.json", "qmp.json", "qemu-stderr.log", "serial.raw"):
@@ -358,10 +375,22 @@ class RuntimeReportingTests(unittest.TestCase):
             result.update(values)
             return result
 
+        def cold_guest(prefix, generation):
+            guest(prefix)
+            marker = f"STORAGE_RECOVERED generation={generation} slot={generation - 1} BOOTSTRAP\n".encode()
+            value = old_value if generation == 1 else new_value
+            put(directory / prefix / "serial.raw", marker + value + b"\r\n")
+            put_json(directory / prefix / "commands.json", [{"command": "cat /cdcf-state", "serial_offset": len(marker)}])
+            put_json(directory / prefix / "qmp.json", [
+                {"direction": "send", "message": {"execute": "query-blockstats", "id": 2}},
+                {"direction": "receive", "message": {"id": 2, "return": [
+                    {"node-name": "cdcf-disk", "stats": dict(counters(rd_operations=3), account_failed=True)}]}}
+            ])
+
         guest("seed")
-        report["seed_disk_sha256"] = raw("committed.raw", b"seed")
+        report["seed_disk_sha256"] = raw("committed.raw", seed_raw)
         if kind == "media-cut":
-            report["stable_disk_sha256"] = raw("complete/disk.raw", b"stable")
+            report["stable_disk_sha256"] = raw("complete/disk.raw", stable_raw)
             report["second"] = {"length": 512}
             report["cases"] = {}
             for name in ("complete", "before-payload-flush", "before-header-flush", "after-header-flush-ack"):
@@ -378,8 +407,15 @@ class RuntimeReportingTests(unittest.TestCase):
                 ("after-header-flush-ack", 2, "after-ack", 2),
                 ("torn-header", 1, None, None), ("torn-payload", 1, None, None),
             ):
-                guest(name + "/reboot")
-                disk = raw(name + "/disk.raw", name.encode())
+                cold_guest(name + "/reboot", generation)
+                if name.startswith("torn-"):
+                    offset = width + (512 if name == "torn-payload" else 0)
+                    data = stable_raw[:offset + 256] + seed_raw[offset + 256:offset + 512] + stable_raw[offset + 512:]
+                elif generation == 2:
+                    data = stable_raw
+                else:
+                    data = seed_raw
+                disk = raw(name + "/disk.raw", data)
                 case = {"cold": {"generation": generation, "slot": generation - 1,
                                  "disk_sha256": disk, "qmp": counters(rd_operations=3)}}
                 if phase:
@@ -391,9 +427,10 @@ class RuntimeReportingTests(unittest.TestCase):
                 report["cases"][name] = case
         else:
             guest("fault")
-            guest("reboot")
+            cold_guest("reboot", 1)
             put(directory / "fault/blkdebug.ini", "synthetic configuration")
-            report.update(final_disk_sha256=raw("fault.raw", b"fault"),
+            fault_raw = seed_raw[:width] + bytes(512) + stable_raw[width + 512:]
+            report.update(final_disk_sha256=raw("fault.raw", fault_raw),
                           seed_stats=counters(flush_operations=2), before=counters(),
                           verified=counters(rd_operations=3, wr_operations=1, wr_bytes=512, failed_flush_operations=1),
                           rejected=counters(rd_operations=3, wr_operations=1, wr_bytes=512, failed_flush_operations=1),
@@ -437,6 +474,53 @@ class RuntimeReportingTests(unittest.TestCase):
         self.assertEqual(self.x86_storage_status(kind, directory, report), "PASS")
         report["verified"].update(flush_operations=1, failed_flush_operations=0)
         report["rejected"] = report["verified"].copy()
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
+
+    def test_x86_storage_raw_semantics(self):
+        kind = "media-cut"
+        directory, original = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+        for mutation in ("wrong-medium", "empty-wire", "empty-uart", "qmp-write", "untorn-medium"):
+            with self.subTest(mutation=mutation):
+                report = copy.deepcopy(original)
+                name = "after-header-flush-ack"
+                if mutation in ("wrong-medium", "untorn-medium"):
+                    if mutation == "untorn-medium":
+                        name = "torn-header"
+                        source = directory / "complete/disk.raw"
+                    else:
+                        source = directory / "before-header-flush/disk.raw"
+                    path = directory / name / "disk.raw"
+                    old = path.read_bytes()
+                    shutil.copyfile(source, path)
+                    new_hash = digest(path)
+                    report["cases"][name]["cold"]["disk_sha256"] = new_hash
+                    if "wire" in report["cases"][name]:
+                        report["cases"][name]["wire"]["disk_final_sha256"] = new_hash
+                else:
+                    relative = name + ("/nbd/requests.bin" if mutation == "empty-wire" else
+                                       "/reboot/serial.raw" if mutation == "empty-uart" else "/reboot/qmp.json")
+                    path = directory / relative
+                    old = path.read_bytes()
+                    if mutation == "qmp-write":
+                        data = json.loads(old)
+                        data[1]["message"]["return"][0]["stats"].update(wr_operations=1, flush_operations=1)
+                        put_json(path, data)
+                    else:
+                        path.write_bytes(b"")
+                    report["evidence_sha256"][relative] = digest(path)
+                try:
+                    self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
+                finally:
+                    path.write_bytes(old)
+                self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+
+    def test_x86_pci_empty_raw_reboot(self):
+        kind = "pci-recovery"
+        directory, report = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "PASS")
+        path = put(directory / "reboot/serial.raw", b"")
+        report["evidence_sha256"]["reboot/serial.raw"] = digest(path)
         self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
 
     def test_markdown_identifies_raw_evidence_and_keeps_scope_separate(self):
