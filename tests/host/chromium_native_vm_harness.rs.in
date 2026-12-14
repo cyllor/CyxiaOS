@@ -679,8 +679,17 @@ mod production {
             assert_eq!(TABLE_PATH_SLOTS, 118);
             assert_eq!(VM_METADATA_LIMIT_BYTES, 448 * 1024);
             assert_eq!(core::mem::size_of::<Option<PendingFrame>>(), 28);
-            assert_eq!(core::mem::size_of::<Option<PageEntry<PageState>>>(), 88);
-            assert_eq!(PAGE_STATE_BYTES, 2048 * 88);
+            #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+            {
+                assert_eq!(core::mem::size_of::<Option<PageEntry<PageState>>>(), 64);
+                assert_eq!(PAGE_STATE_BYTES, 2048 * 64);
+                assert_eq!(core::mem::size_of::<PendingFrames>(), MAX_PAGES * 28);
+            }
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            {
+                assert_eq!(core::mem::size_of::<Option<PageEntry<PageState>>>(), 88);
+                assert_eq!(PAGE_STATE_BYTES, 2048 * 88);
+            }
             // The SDK retains its original usize/u64 key domain. Compact
             // Frame/Mapping storage must not select browser-only u32 keys.
             let mut rows = SparsePages::<PageState, 1>::new();

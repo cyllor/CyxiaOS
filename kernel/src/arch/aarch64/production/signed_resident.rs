@@ -126,7 +126,7 @@ const fn kernel_metadata_charge() -> usize {
             not(feature = "v0303-dynamic-runtime-trial")
         ),
         all(
-            feature = "v0303-browser-runtime-trial",
+            any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
             not(any(
                 feature = "v0303-browser-image-trial",
                 feature = "v0303-native-fork-vm-trial"

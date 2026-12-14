@@ -275,12 +275,12 @@ mod pending {
             }
         }
     }
-    // This single-root runtime keeps every pending-only identity in its own
-    // sparse row. Only MapOwned can retain a separate reservation alongside a
+    // The single-root SDK and browser runtimes retain each pending-only
+    // identity in its row. Only MapOwned can keep a reservation alongside a
     // mapping: owned_mapped permits one set, whose page_count <= MAX_PAGES.
     // The table belongs to this VmState, never a CPU or execution context.
     #[cfg(all(
-        feature = "v0303-browser-runtime-trial",
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -290,7 +290,7 @@ mod pending {
         owned_pending: [Option<cyxia_kernel_core::frame_meta_v0199::StoredHandle>; MAX_PAGES],
     }
     #[cfg(not(all(
-        feature = "v0303-browser-runtime-trial",
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -300,7 +300,7 @@ mod pending {
     impl PendingFrames {
         pub(super) const fn empty() -> Self {
             #[cfg(all(
-                feature = "v0303-browser-runtime-trial",
+                any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
                 not(any(
                     feature = "v0303-browser-image-trial",
                     feature = "v0303-native-fork-vm-trial"
@@ -312,7 +312,7 @@ mod pending {
                 }
             }
             #[cfg(not(all(
-                feature = "v0303-browser-runtime-trial",
+                any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
                 not(any(
                     feature = "v0303-browser-image-trial",
                     feature = "v0303-native-fork-vm-trial"
@@ -327,7 +327,7 @@ mod pending {
         }
         pub(super) fn check_owned(&self, count: usize) -> Result<(), SvcError> {
             #[cfg(all(
-                feature = "v0303-browser-runtime-trial",
+                any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
                 not(any(
                     feature = "v0303-browser-image-trial",
                     feature = "v0303-native-fork-vm-trial"
@@ -357,7 +357,7 @@ mod pending {
         }
     }
     #[cfg(all(
-        feature = "v0303-browser-runtime-trial",
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -455,7 +455,7 @@ struct PageState {
     // resolve the physical address from that same ledger at use;
     // fork copies retain the self-contained handle, never another root's slot.
     #[cfg(not(all(
-        feature = "v0303-browser-runtime-trial",
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -463,7 +463,7 @@ struct PageState {
     )))]
     reserved: Option<PendingFrame>,
     #[cfg(all(
-        feature = "v0303-browser-runtime-trial",
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -471,7 +471,7 @@ struct PageState {
     ))]
     extra_pending: Option<core::num::NonZeroU16>,
     #[cfg(all(
-        feature = "v0303-browser-runtime-trial",
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -498,7 +498,7 @@ const _: () = {
 #[cfg(feature = "v0303-browser-runtime-trial")]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
 #[cfg(all(
-    feature = "v0303-browser-runtime-trial",
+    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
     not(any(
         feature = "v0303-browser-image-trial",
         feature = "v0303-native-fork-vm-trial"
@@ -507,7 +507,9 @@ const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80
 const _: () = {
     assert!(pool::ADDRESS_SPACES == 1);
     assert!(MAX_PAGES < u16::MAX as usize);
-    assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 56);
+    // SDK keeps usize/u64 keys. Browser runtime has compact u32/u32 keys.
+    let row_limit = if cfg!(feature = "v0303-browser-runtime-trial") { 56 } else { 64 };
+    assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= row_limit);
     assert!(core::mem::size_of::<PendingFrames>() <= 224);
 };
 #[cfg(all(

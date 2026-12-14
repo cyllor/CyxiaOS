@@ -93,7 +93,7 @@ impl From<StoredMapping> for Mapping {
 }
 
 #[cfg(not(all(
-    feature = "v0303-browser-runtime-trial",
+    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
     not(any(
         feature = "v0303-browser-image-trial",
         feature = "v0303-native-fork-vm-trial"
@@ -141,7 +141,7 @@ impl PageState {
 }
 
 #[cfg(all(
-    feature = "v0303-browser-runtime-trial",
+    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
     not(any(
         feature = "v0303-browser-image-trial",
         feature = "v0303-native-fork-vm-trial"
