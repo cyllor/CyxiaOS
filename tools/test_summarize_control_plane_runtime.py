@@ -28,6 +28,19 @@ SOURCE = "a" * 40
 TREE = "b" * 40
 RUN_URL = "https://github.com/cyllor/CyxiaOS/actions/runs/12345"
 
+# Fixed positive fixture from the PCI producer contract, not the report checker.
+PCI_FAULT_FIXTURE = '''[set-state]
+event = "write_aio"
+state = "1"
+new_state = "2"
+[inject-error]
+event = "flush_to_disk"
+state = "2"
+iotype = "flush"
+errno = "5"
+once = "on"
+'''
+
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -491,7 +504,7 @@ class RuntimeReportingTests(unittest.TestCase):
         else:
             guest("fault")
             cold_guest("reboot", 1)
-            put(directory / "fault/blkdebug.ini", reporting._STORAGE_PCI_FAULT)
+            put(directory / "fault/blkdebug.ini", PCI_FAULT_FIXTURE)
             fault_raw = seed_raw[:width] + bytes(512) + stable_raw[width + 512:]
             report.update(final_disk_sha256=raw("fault.raw", fault_raw),
                           seed_stats=counters(flush_operations=2), before=counters(),
@@ -649,6 +662,15 @@ class RuntimeReportingTests(unittest.TestCase):
                 finally:
                     path.write_bytes(old)
                 self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+
+    def test_x86_pci_fault_config_rejects_nonce_with_updated_digest(self):
+        kind = "pci-recovery"
+        directory, report = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "PASS")
+        path = put(directory / "fault/blkdebug.ini",
+                   PCI_FAULT_FIXTURE.replace('\nonce = "on"\n', '\nnonce = "on"\n'))
+        report["evidence_sha256"]["fault/blkdebug.ini"] = digest(path)
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
 
     def test_x86_pci_empty_raw_reboot(self):
         kind = "pci-recovery"
