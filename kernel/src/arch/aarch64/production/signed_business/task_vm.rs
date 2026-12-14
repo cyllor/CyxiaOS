@@ -112,7 +112,7 @@ const FORK_METADATA_BYTES: u64 = 0;
 // include them without allocating those same physical frames a second time.
 const FIXED_TABLE_PAGES_PER_SUBJECT: u16 = 5;
 const _: () = assert!(
-    core::mem::size_of::<Backing>() - IMAGE_BYTES - ROLE_STACK_BYTES
+    core::mem::size_of::<Backing>() - ROOT_IMAGE_BYTES - ROLE_STACK_BYTES
         == FIXED_TABLE_PAGES_PER_SUBJECT as usize * PAGE
 );
 const _: () = assert!(PAGE_TABLE_PAGES_PER_GROUP >= 2 * FIXED_TABLE_PAGES_PER_SUBJECT);

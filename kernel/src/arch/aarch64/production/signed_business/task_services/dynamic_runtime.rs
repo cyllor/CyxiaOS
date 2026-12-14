@@ -1856,6 +1856,8 @@ impl Group {
             }
             6 => {
                 let base = space.layout.stack_top - 2 * PAGE as u64;
+                let vdso = space.sigreturn_vdso().map_err(native)?;
+                let vdso_base = vdso.address() - cyxia_posix::signal::vdso_image::CODE_OFFSET;
                 let state = &mut self.dynamic;
                 #[cfg(feature = "v0303-browser-runtime-trial")]
                 let executable = state.object(0);
@@ -1865,6 +1867,7 @@ impl Group {
                     state.plans[0].as_ref().unwrap(),
                     state.plans[1].as_ref().unwrap(),
                     state.entropy[..16].try_into().unwrap(),
+                    vdso_base,
                     #[cfg(feature = "v0303-browser-runtime-trial")]
                     executable.path(),
                 )

@@ -17,6 +17,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).parent))
 from test_chromium_native_vm import ROOT, block
 from test_native_owner_runtime_lifecycle import RUNTIME, wake_source
+from tests.host.test_native_wait_signal_mask import library
 
 
 def source(runtime=None):
@@ -60,8 +61,8 @@ def diagnostic_source():
     base = source().replace("static WORDS:[AtomicU64;32]", "pub(super) static WORDS:[AtomicU64;32]", 1)
     # Only signal disposition lookup and cleanup are seams here. Match the
     # actual process/context split so retained wait custody stays per context.
-    base = base.replace("struct ContextRuntime{", "struct ContextRuntime{retained:bool,", 1)
-    base = base.replace("ContextRuntime{wait:", "ContextRuntime{retained:false,wait:", 1)
+    base = base.replace("struct ContextRuntime{", "struct ContextRuntime{retained:bool,interrupted_syscall:Option<InterruptedSyscall>,", 1)
+    base = base.replace("ContextRuntime{wait:", "ContextRuntime{retained:false,interrupted_syscall:None,wait:", 1)
     base = base.replace("struct Runtime{current:usize,", "struct ProcessRuntime{actions:()}\nstruct Runtime{current:usize,exec_in_progress:Option<usize>,exit_code:u8,processes:[ProcessRuntime;2],", 1)
     base = base.replace("runtime:Runtime{current:0,", "runtime:Runtime{current:0,exec_in_progress:None,exit_code:0,processes:std::array::from_fn(|_|ProcessRuntime{actions:()}),", 1)
     base = base.replace("struct Space{actor:Identity}", "struct Space{actor:Identity,asid:u16}\nimpl Space{fn root(&self)->u64{0}}", 1)
@@ -71,7 +72,7 @@ def diagnostic_source():
     base = base.replace("Operation{lease:", "Operation{actor:Identity{id:0,generation:0},lease:")
     base = base.replace("impl Signals{", "impl Signals{fn next(&self,_:&())->Option<signal::Delivery>{None}", 1)
     methods = "\n".join(block(runtime, item) for item in (
-        "pub(super) fn runtime_current_space(", "fn runtime_table(", "pub(super) fn runtime_resume_wait("))
+        "pub(super) fn runtime_current_space(", "fn runtime_table(", "pub(super) fn runtime_resume_wait(", "fn runtime_complete_wait("))
     methods += "\n" + block(services, "pub(super) fn retire_child(")
     methods += r'''
     fn runtime_resume_exec(&mut self,_:&mut user::Context)->Option<RunState>{None}
@@ -87,6 +88,7 @@ def diagnostic_source():
 '''
     base = base.replace("impl Group{", "impl Group{\n" + methods.replace("pub(super)", "pub"), 1)
     wrapper = block(runtime, "pub(super) fn observe_child_terminal(").replace("pub(super)", "pub")
+    base += '\n#[path="' + str(RUNTIME.with_suffix("") / "signal_restart.rs") + '"] mod signal_restart;\nuse signal_restart::InterruptedSyscall;\n'
     return base + "\nmod native_runtime{use super::{Identity,wait_diagnostic};\n" + wrapper + "\n}\n" + DIAGNOSTIC_TESTS
 
 
@@ -366,10 +368,13 @@ class NativeOwnerWaitCustodyTests(unittest.TestCase):
         runtime = RUNTIME.read_text()
         metadata = next(line for line in runtime.splitlines() if line.startswith("pub(super) const METADATA_BYTES:"))
         self.assertIn("wait_diagnostic::METADATA_BYTES", metadata)
+        libraries = library()
+        dependencies = libraries.parent if libraries.parent.name == "deps" else libraries.parent / "deps"
         with tempfile.TemporaryDirectory(prefix="cyx-wait-observation-") as directory:
             path, binary = Path(directory) / "wait.rs", Path(directory) / "wait"
             path.write_text(diagnostic_source())
             compiled = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                                       "--extern", "cyxia_posix=" + str(libraries), "-L", "dependency=" + str(dependencies),
                                        str(path), "-o", str(binary),
                                        "--cfg", 'feature="v0303-native-owner-trial"',
                                        "--cfg", 'feature="v0303-linux-process-trial"'],

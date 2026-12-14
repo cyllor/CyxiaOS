@@ -280,6 +280,15 @@ impl Space {
         if let Some(RootProvenance::Managed(root)) = self.tables {
             return root.fragment(self, address, count, write);
         }
+        #[cfg(feature = "v0303-native-owner-trial")]
+        if virtual_page == self.layout.image + IMAGE_BYTES as u64 {
+            checked_user_span(address, count, virtual_page, virtual_page + PAGE as u64).map_err(|_| Errno::Fault)?;
+            let entry = self.leaf(virtual_page, unsafe { addr_of!((*self.backing).image_middle) },
+                unsafe { addr_of!((*self.backing).image_leaf) })?;
+            let owned = pa(unsafe { addr_of!((*self.backing).sigreturn).cast::<u8>() });
+            let physical = mmu::checked_user_leaf_span(entry, owned, offset, count, write).map_err(|_| Errno::Fault)?;
+            return Ok(Fragment { physical: physical.0, managed: None });
+        }
         let (base, bytes, middle, leaf, backing) = if virtual_page < stack_base {
             (
                 self.layout.image,
@@ -306,6 +315,22 @@ impl Space {
             physical: physical.0,
             managed: None,
         })
+    }
+
+    #[cfg(feature = "v0303-native-owner-trial")]
+    fn sigreturn_vdso(self) -> Result<cyxia_posix::signal::vdso_trampoline::SigreturnVdso, Errno> {
+        #[cfg(feature = "v0303-group-arena-trial")]
+        if let Some(RootProvenance::Managed(root)) = self.tables { return root.sigreturn_vdso(self); }
+        let base = self.layout.image.checked_add(IMAGE_BYTES as u64).ok_or(Errno::Fault)?;
+        let entry = self.leaf(base, unsafe { addr_of!((*self.backing).image_middle) },
+            unsafe { addr_of!((*self.backing).image_leaf) })?;
+        let physical = pa(unsafe { addr_of!((*self.backing).sigreturn).cast::<u8>() });
+        if entry != mmu::encode_user_leaf(physical, false, true).map_err(|_| Errno::Fault)? {
+            return Err(Errno::Fault);
+        }
+        // The existing immutable root seal authenticates Backing and this
+        // physical page; install_page sealed all aliases before publication.
+        cyxia_posix::signal::vdso_image::at(base).map_err(|_| Errno::Fault)
     }
 
     fn leaf(self, address: u64, middle: *const Page, leaf: *const Page) -> Result<u64, Errno> {

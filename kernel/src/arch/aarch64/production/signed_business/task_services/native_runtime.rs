@@ -22,6 +22,9 @@ use cyxia_posix::pipe::Pipes;
 use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
 #[path = "native_runtime/observation.rs"]
 mod observation;
+#[path = "native_runtime/signal_restart.rs"]
+mod signal_restart;
+use signal_restart::InterruptedSyscall;
 
 #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
 #[path = "native_runtime/fork_retirement.rs"]
@@ -505,6 +508,7 @@ struct ContextRuntime {
     #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
     wait_sigmask: Option<ipc::SignalMask>,
     wake_result: Option<i64>,
+    interrupted_syscall: Option<InterruptedSyscall>,
     retained: bool,
     exit_pending: bool,
     signals: Signals,
@@ -530,7 +534,7 @@ impl ContextRuntime {
             poll: None,
             #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
             wait_sigmask: None,
-            wake_result: None, retained: false, exit_pending: false,
+            wake_result: None, interrupted_syscall: None, retained: false, exit_pending: false,
             signals: Signals::new(), altstack: AltStack::DISABLED,
             signal_stopped: false, signal_resume: false,
         }
@@ -897,6 +901,7 @@ impl Group {
         self.runtime.processes[table].descriptors=self.runtime.prepared_exec.take();
         self.runtime.contexts[index].clear_tid=0;self.runtime.contexts[index].robust_list=0;
         self.runtime.contexts[index].wait=None;self.runtime.contexts[index].wake_result=None;
+        self.runtime.contexts[index].interrupted_syscall=None;
         self.runtime.processes[table].actions=self.runtime.processes[table].actions.for_exec();
         self.runtime.contexts[index].signals=self.runtime.contexts[index].signals.for_exec();
         self.runtime.contexts[index].altstack=AltStack::DISABLED;
@@ -1117,7 +1122,7 @@ impl Group {
             return Err(RuntimeError::Rejected(-7));
         }
         let strings=space.layout.stack_top.checked_sub(used as u64).ok_or(RuntimeError::Rejected(-7))?;
-        let words=1+argc+1+envc+1+6;
+        let words=1+argc+1+envc+1+8;
         let sp=strings.checked_sub((words*8) as u64).ok_or(RuntimeError::Rejected(-7))? & !15;
         let reserved=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?.native_tls_reserved_bytes() as u64;
         let bottom=space.layout.stack_top.checked_sub(ROLE_STACK_BYTES as u64)
@@ -1151,7 +1156,7 @@ impl Group {
             bytes[word*8..(word+1)*8].copy_from_slice(&(strings+*offset as u64).to_le_bytes());
         }
         let aux = (arguments.len()+environment.len()+3)*8;
-        for (i, word) in [6u64, PAGE as u64, 9, entry, 0, 0].iter().enumerate() {
+        for (i, word) in [6u64, PAGE as u64, 9, entry, 33, space.layout.image + IMAGE_BYTES as u64, 0, 0].iter().enumerate() {
             bytes[aux+i*8..aux+(i+1)*8].copy_from_slice(&word.to_le_bytes());
         }
         self.runtime_user_write(space, sp, &bytes[..words*8])?;
@@ -1503,6 +1508,7 @@ impl Group {
         // was cleared only by actual retirement. No receipt slot is evicted.
         self.runtime.child=None;self.runtime.child_retired=None;self.receipt=None;
         self.child.actor.id=next;
+        self.runtime.contexts[1].interrupted_syscall=None;
         self.runtime.contexts[1].signals=Signals::new();self.runtime.contexts[1].altstack=AltStack::DISABLED;
         self.runtime.contexts[1].signal_stopped=false;self.runtime.contexts[1].signal_resume=false;
         continuation_count(5);
@@ -1882,10 +1888,29 @@ impl Group {
         Ok(0)
     }
 
+    fn runtime_complete_wait(&mut self,context:&mut user::Context,result:i64) {
+        let row = &mut self.runtime.contexts[self.runtime.current];
+        // Cancellation must have completed under the original owner first.
+        // The handler never acquires or abandons an in-flight I/O obligation.
+        #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+        let adapter_finished = row.ipc_input.is_none() && row.poll.is_none();
+        #[cfg(not(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial")))]
+        let adapter_finished = true;
+        row.interrupted_syscall = if result == -4 && row.wait.is_none()
+            && row.pipe_operation.is_none() && !row.retained && adapter_finished {
+            InterruptedSyscall::after_no_effect_wait(&context.regs, context.pc, context.sp, context.esr)
+        } else { None };
+        context.regs[0] = result as u64;
+    }
+
     pub(super) fn runtime_deliver_signal(&mut self,context:&mut user::Context)->Option<RunState>{
         let index=self.runtime.current;let table=self.runtime_table();let space=self.runtime_current_space();
         if self.runtime.contexts[index].retained || self.runtime.contexts[index].exit_pending || self.runtime.exec_in_progress==Some(table)
             || index==0 && self.runtime.parent_exited {return Some(RunState::Blocked);}
+        if self.runtime.contexts[index].wait.is_some() || self.runtime.contexts[index].pipe_operation.is_some() {
+            if self.runtime.contexts[index].signals.ready() { self.runtime_cancel_wait(index,-4); }
+            return Some(RunState::Blocked);
+        }
         self.runtime.contexts[index].signal_resume=false;
         if self.runtime.contexts[index].signal_stopped {return Some(RunState::Blocked);}
         for _ in 0..64 {
@@ -1895,7 +1920,16 @@ impl Group {
                 self.runtime_restore_wait_mask(index);
                 self.runtime.contexts[index].signals.next(&self.runtime.processes[table].actions)
             } else { delivery };
-            match delivery? {
+            let Some(delivery) = delivery else {
+                // A disposition may become ignored while its original wait
+                // cancellation completes. No caught handler means no EINTR
+                // for an otherwise restartable wait.
+                if let Some(restart) = self.runtime.contexts[index].interrupted_syscall.take() {
+                    restart.apply(&mut context.regs, &mut context.pc, context.sp);
+                }
+                return None;
+            };
+            match delivery {
                 signal::Delivery::Ignore(signal)=>{let _=self.runtime.contexts[index].signals.consume(signal);},
                 signal::Delivery::Stop(signal)=>{
                     let _=self.runtime.contexts[index].signals.consume(signal);self.runtime.contexts[index].signal_stopped=true;
@@ -1906,10 +1940,16 @@ impl Group {
                     return Some(self.runtime_finish_exit(context,now_ns()));
                 },
                 signal::Delivery::Handler{signal,action,info}=>{
-                    let saved=signal::FrameState{regs:context.regs,sp:context.sp,pc:context.pc,pstate:context.status,
+                    let mut saved=signal::FrameState{regs:context.regs,sp:context.sp,pc:context.pc,pstate:context.status,
                         fault_address:context.far,simd:context.simd,fpsr:context.fpsr as u32,fpcr:context.fpcr as u32};
+                    if action.flags & signal::SA_RESTART != 0
+                        && let Some(restart) = self.runtime.contexts[index].interrupted_syscall {
+                        restart.apply(&mut saved.regs, &mut saved.pc, saved.sp);
+                    }
                     let stack=self.runtime.contexts[index].altstack;
                     let result=(||->Result<(),RuntimeError>{
+                        let vdso = if action.flags & signal::SA_RESTORER == 0 { Some(space.sigreturn_vdso()?) } else { None };
+                        let restorer = signal::vdso_trampoline::handler_return_address(&action, cyxia_posix::ImageAbi::Aarch64, vdso.as_ref())?;
                         let address=stack.frame_address(context.sp,action.flags & signal::SA_ONSTACK!=0)?;
                         let mut bytes=[0u8;signal::FRAME_BYTES];
                         #[cfg(not(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial")))]
@@ -1922,8 +1962,9 @@ impl Group {
                         self.runtime.contexts[index].signals.enter(&mut self.runtime.processes[table].actions,signal,address)?;
                         #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
                         self.runtime_signal_mask_delivered(index);
+                        self.runtime.contexts[index].interrupted_syscall=None;
                         context.regs[0]=u64::from(signal);context.regs[1]=address;context.regs[2]=address+signal::UCONTEXT_OFFSET as u64;
-                        context.regs[29]=address+signal::RT_FRAME_BYTES as u64;context.regs[30]=action.restorer;
+                        context.regs[29]=address+signal::RT_FRAME_BYTES as u64;context.regs[30]=restorer;
                         context.sp=address;context.pc=action.handler;Ok(())
                     })();
                     if result.is_ok(){return Some(RunState::Runnable);}
@@ -1989,13 +2030,12 @@ impl Group {
                 let old=self.runtime.processes[table].actions.action(signal)?;
                 let action=if regs[1]==0{None}else{
                     let mut bytes=[0u8;32];self.runtime_user_read(space,regs[1],&mut bytes)?;
-                    let action=Action::decode(&bytes)?;
-                    // Restart-block/vDSO support is a different signed closure.
-                    if action.flags & signal::SA_RESTART!=0{return Err(RuntimeError::Rejected(-95));}
-                    Actions::validate_action(signal,action)?;Some(action)
+                    let vdso=space.sigreturn_vdso()?;
+                    let action=Action::decode_with_vdso(&bytes,&vdso)?;
+                    Actions::validate_action_with_vdso(signal,action,&vdso)?;Some((action,vdso))
                 };
                 if regs[2]!=0{self.runtime_user_write(space,regs[2],&old.encode())?;}
-                if let Some(action)=action{self.runtime.processes[table].actions.set_action(signal,action)?;}
+                if let Some((action,vdso))=action{self.runtime.processes[table].actions.set_action_with_vdso(signal,action,&vdso)?;}
                 Ok(0)
             },
             135=>{
@@ -2190,7 +2230,15 @@ impl Group {
             _=>return None,
         };
         match result {
-            Ok(_) if blocked=>Some(RunState::Blocked),
+            Ok(_) if blocked=>{
+                // A handler may already be pending when this call enrolls.
+                // Cancel through the same exact wait/pipe owner before any
+                // handler can run; a committed delivery remains in custody.
+                if self.runtime.contexts[index].signals.ready() {
+                    self.runtime_cancel_wait(index,-4);
+                }
+                Some(RunState::Blocked)
+            },
             Ok(value)=>{context.regs[0]=value as u64;Some(RunState::Runnable)},
             Err(RuntimeError::Rejected(-11)) if nr==139=>{
                 // A busy frame copy or alternate-stack validation has not
@@ -2285,6 +2333,7 @@ impl Group {
         self.runtime.contexts[index].clear_tid=0;
         self.runtime.contexts[index].wait=None;
         self.runtime.contexts[index].wake_result=None;
+        self.runtime.contexts[index].interrupted_syscall=None;
         #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
         { self.runtime.contexts[index].wait_sigmask=None; }
         self.runtime.contexts[index].signals=Signals::new();self.runtime.contexts[index].signal_resume=false;
@@ -2414,7 +2463,7 @@ impl Group {
             self.runtime.contexts[self.runtime.current].wake_result=None;
             continuation_count(3);
             return Some(match self.runtime_pipe_io(&context.regs,context.regs[8]==64){
-                Ok(Some(result))=>{context.regs[0]=result as u64;RunState::Runnable},
+                Ok(Some(result))=>{self.runtime_complete_wait(context,result);RunState::Runnable},
                 Ok(None)|Err(RuntimeError::Retained)=>RunState::Blocked,
                 Err(RuntimeError::Rejected(error))=>{context.regs[0]=error as u64;RunState::Runnable},
             });
@@ -2440,7 +2489,7 @@ impl Group {
             return self.runtime_syscall(context,space.root()|u64::from(space.asid)<<48,deadline);
         }
         if context.regs[8]==260 { wait_diagnostic::delivered(self.runtime_current_actor(),context.regs[1],result); }
-        context.regs[0]=result as u64;
+        self.runtime_complete_wait(context,result);
         Some(RunState::Runnable)
     }
 

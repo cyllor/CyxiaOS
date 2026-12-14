@@ -144,7 +144,9 @@ fn snapshot_keeps_both_vectors_and_writer_preserves_order_and_empty_values() {
         assert_eq!(cstring(&g,word(&g,sp+(i as u64+4)*8)), *value);
     }
     assert_eq!(word(&g,sp+56),0); assert_eq!(word(&g,sp+64),6); assert_eq!(word(&g,sp+72),PAGE as u64);
-    assert_eq!(word(&g,sp+80),9); assert_eq!(word(&g,sp+88),entry); assert_eq!(word(&g,sp+96),0);
+    assert_eq!(word(&g,sp+80),9); assert_eq!(word(&g,sp+88),entry); assert_eq!(word(&g,sp+96),33);
+    assert_eq!(word(&g,sp+104),g.space.layout.image+IMAGE_BYTES as u64);
+    assert_eq!(word(&g,sp+112),0); assert_eq!(word(&g,sp+120),0);
 }
 #[test]
 #[cfg(feature = "exec_environment")]

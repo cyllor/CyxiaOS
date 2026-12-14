@@ -72,10 +72,10 @@ impl Lease{fn finish(&mut self,pipes:&mut usize)->Result<(),Errno>{if self.held{
 struct PipeOperation{lease:Lease,actor:Identity}
 struct ContextRuntime{
  ipc_input:Option<u64>,poll:Option<u64>,wait_sigmask:Option<u64>,
- pipe_operation:Option<PipeOperation>,wait:Option<u64>,wake_result:Option<i64>,retained:bool,
+ pipe_operation:Option<PipeOperation>,wait:Option<u64>,wake_result:Option<i64>,interrupted_syscall:Option<InterruptedSyscall>,retained:bool,
  robust_list:u64,clear_tid:u64,signals:Signals,signal_resume:bool,signal_stopped:bool,exit_pending:bool,
 }
-impl ContextRuntime{fn empty()->Self{Self{ipc_input:None,poll:None,wait_sigmask:None,pipe_operation:None,wait:None,wake_result:None,retained:false,
+impl ContextRuntime{fn empty()->Self{Self{ipc_input:None,poll:None,wait_sigmask:None,pipe_operation:None,wait:None,wake_result:None,interrupted_syscall:None,retained:false,
  robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,signal_stopped:false,exit_pending:false}}}
 struct ProcessRuntime{actions:(),descriptors:Descriptors<'static>}
 struct Exec{caller:usize}

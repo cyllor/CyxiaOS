@@ -24,6 +24,7 @@ def source(runtime=None, extended=True):
         names += ["MAX_ENVIRONMENT", "MAX_EXEC_STRINGS"]
     replacements = {
         "// ACTUAL_CONSTANTS": "\n".join(declaration(runtime, name) for name in names)
+            + "\n" + declaration((ROOT / "kernel/src/arch/aarch64/production/signed_business.rs").read_text(), "IMAGE_BYTES")
             + "\nmod cyxia_posix { pub mod executable { "
             + declaration((ROOT / "crates/posix/src/executable.rs").read_text(), "MAX_ENVIRONMENT") + " }}",
         "// ACTUAL_RECORDS": "\n".join(block(runtime, signature, True) for signature in

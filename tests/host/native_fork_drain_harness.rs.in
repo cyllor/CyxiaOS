@@ -121,9 +121,9 @@ impl Sandbox { fn authentic(self, _: u64, identity: Identity, root: u64) -> bool
 struct PipeOperation { lease: PipeLease<'static> }
 struct Signals; impl Signals { fn new() -> Self { Self } }
 struct ContextRuntime { pipe_operation: Option<PipeOperation>, retained: bool, robust_list: u64, clear_tid: u64,
-    wait: Option<()>, wake_result: Option<i64>, signals: Signals, signal_resume: bool, exit_pending: bool }
+    wait: Option<()>, wake_result: Option<i64>, interrupted_syscall: Option<()>, signals: Signals, signal_resume: bool, exit_pending: bool }
 impl ContextRuntime { fn empty() -> Self { Self { pipe_operation: None, retained: false, robust_list: 0,
-    clear_tid: 0, wait: None, wake_result: None, signals: Signals::new(), signal_resume: false, exit_pending: false } } }
+    clear_tid: 0, wait: None, wake_result: None, interrupted_syscall: None, signals: Signals::new(), signal_resume: false, exit_pending: false } } }
 struct ProcessRuntime { descriptors: Option<Descriptors<'static>> }
 struct State { fork_retirement: Drain, contexts: [ContextRuntime;2], processes: [ProcessRuntime;2],
     pipes: Pipes, child: Option<Child>, child_retired: Option<Identity>, child_failure: Option<i32>,

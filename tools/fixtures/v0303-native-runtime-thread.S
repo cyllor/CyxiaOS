@@ -202,10 +202,9 @@ _start:
     address x9, handler
     str x9, [x0]
     mov x9, #4
-    movk x9, #0x400, lsl #16 // RESTORER | SIGINFO; first use regular stack.
+    movk x9, #0x1000, lsl #16 // SA_RESTART | SIGINFO; no application restorer.
     str x9, [x0, #8]
-    address x9, restorer
-    str x9, [x0, #16]
+    str xzr, [x0, #16]     // The actual kernel RX vDSO must supply x30.
     mov x9, #2048          // SIGUSR2 is blocked only inside the handler.
     str x9, [x0, #24]
     mov x1, x0
@@ -219,7 +218,7 @@ _start:
     signal_round 8704, 8192, 0, 1
     address x1, action
     mov x9, #4
-    movk x9, #0xc00, lsl #16 // Second delivery uses the existing altstack.
+    movk x9, #0x1800, lsl #16 // SA_RESTART | ONSTACK; still no SA_RESTORER.
     str x9, [x1, #8]
     mov x0, #10
     mov x2, xzr

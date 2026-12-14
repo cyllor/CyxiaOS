@@ -238,7 +238,7 @@ struct AltStack;
 impl AltStack{const DISABLED:Self=Self;}
 struct ProcessRuntime{descriptors:Option<u8>}
 struct ContextRuntime{
-    wait:Option<u8>,wake_result:Option<i64>,clear_tid:u64,robust_list:u64,retained:bool,exit_pending:bool,
+    wait:Option<u8>,wake_result:Option<i64>,interrupted_syscall:Option<()>,clear_tid:u64,robust_list:u64,retained:bool,exit_pending:bool,
     signals:Signals,altstack:AltStack,signal_stopped:bool,signal_resume:bool,pipe_operation:Option<u8>,
 }
 struct State{
@@ -262,7 +262,7 @@ fn retired()->Group{
         runtime:State{
             child:Some(Child{mode:Mode::Thread,released:false}),child_retired:None,
             admission:None,launch:None,exec:None,processes:std::array::from_fn(|_|ProcessRuntime{descriptors:None}),
-            contexts:std::array::from_fn(|_|ContextRuntime{wait:None,wake_result:None,clear_tid:0,robust_list:0,
+            contexts:std::array::from_fn(|_|ContextRuntime{wait:None,wake_result:None,interrupted_syscall:None,clear_tid:0,robust_list:0,
                 retained:false,exit_pending:false,signals:Signals,altstack:AltStack,signal_stopped:false,
                 signal_resume:false,pipe_operation:None}),
         },

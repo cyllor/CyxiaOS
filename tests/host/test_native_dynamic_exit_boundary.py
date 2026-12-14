@@ -41,7 +41,7 @@ def source(mutant=None):
     methods += "\n" + "\n".join(block(runtime, item) for item in (
         "fn runtime_finish_exit(", "fn runtime_thread_exit(",
         "fn runtime_exit_store(", "fn runtime_owner_died(",
-        "pub(super) fn runtime_resume_wait(",
+        "pub(super) fn runtime_resume_wait(", "fn runtime_complete_wait(",
     ))
     child_prefix = block(runtime, "fn runtime_drive_child_context(")
     child_prefix = child_prefix[:child_prefix.index("        if shared &&")] + "(RunState::Runnable,0,false)}"
@@ -83,6 +83,7 @@ def source(mutant=None):
     }
     for marker, actual in replacements.items():
         template = template.replace(marker, actual)
+    template += '\n#[path="' + str(BUSINESS / "task_services/native_runtime/signal_restart.rs") + '"] mod signal_restart;\nuse signal_restart::InterruptedSyscall;\n'
     return template.replace("pub(super)", "pub")
 
 

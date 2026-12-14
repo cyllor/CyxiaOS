@@ -552,7 +552,10 @@ class NativeWorkload:
                               exec_environment_semantics="ORDERED_DUPLICATE_KEYS_AND_EMPTY_VALUE",
                               futex_waits_minimum=1, futex_woken_minimum=1, clear_tid_stores=1,
                               ordinary_signal_deliveries=2,
-                              signal_return_path="REAL_HANDLER_AND_RT_SIGRETURN",
+                              signal_return_path="KERNEL_RX_VDSO_RT_SIGRETURN",
+                              application_restorer_selected=False,
+                              sa_restart_admitted=True,
+                              interrupted_restart_guest_covered=False,
                               signal_masks_after_return=[1 << 13, 1 << 14],
                               signal_stack_modes=["regular", "alternate"],
                               signal_exact_sp_restored=True,
@@ -620,6 +623,13 @@ class NativeWorkload:
             # Both ordinary delivery rounds compare the exact pre-signal SP.
             main_words = struct.unpack("<" + "I" * (start["size"] // 4),
                                        raw[offset:offset + start["size"]])
+            # Exact compiled action stores bind the absence of SA_RESTORER;
+            # the historical helper remains an unused negative-control target.
+            regular_action = (0xd2800089, 0xf2a20009, 0xf9000409, 0xf900081f)
+            alternate_action = (0xd2800089, 0xf2a30009, 0xf9000429)
+            require(sum(main_words[i:i+4] == regular_action for i in range(len(main_words)-3)) == 1
+                    and sum(main_words[i:i+3] == alternate_action for i in range(len(main_words)-2)) == 1,
+                    "thread signal action must omit SA_RESTORER and preserve restart/stack flags")
             saved_sp = sum(main_words[i:i + 2] == (0x910003e9, 0xf9001b69)
                            for i in range(len(main_words) - 1))
             checked_sp = 0

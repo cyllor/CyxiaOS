@@ -157,6 +157,9 @@ pub(super) use file_owner::durable::{pending as file_runtime_pending, turn as fi
 pub(super) const BUSINESS_CORES: usize = 3;
 const PAGE: usize = 4096;
 const IMAGE_BYTES: usize = 64 * 1024;
+// The optional helper is owned by the same fixed/managed root, never a new
+// allocator. Placement reserves its VA even when an ABI3 root does not map it.
+const ROOT_IMAGE_BYTES: usize = IMAGE_BYTES + if cfg!(feature = "v0303-native-owner-trial") { PAGE } else { 0 };
 const CLOSED: u64 = u64::MAX;
 const MAX_SLICE_NS: u64 = 2_000_000;
 const EXIT_MARGIN_NS: u64 = 100_000;
@@ -226,6 +229,8 @@ pub(super) struct Layout {
 struct Backing {
     image: [u8; IMAGE_BYTES],
     stack: [u8; ROLE_STACK_BYTES],
+    #[cfg(feature = "v0303-native-owner-trial")]
+    sigreturn: [u8; PAGE],
     root: Page,
     image_middle: Page,
     stack_middle: Page,
@@ -237,6 +242,8 @@ impl Backing {
     const ZERO: Self = Self {
         image: [0; IMAGE_BYTES],
         stack: [0; ROLE_STACK_BYTES],
+        #[cfg(feature = "v0303-native-owner-trial")]
+        sigreturn: [0; PAGE],
         root: Page::ZERO,
         image_middle: Page::ZERO,
         stack_middle: Page::ZERO,
@@ -442,12 +449,12 @@ pub(super) fn addresses(
         if index + 1 == GROUP_CPU {
             return placement::select_browser_image_and_stack(
                 randomness[offset..offset + PAIR_DRAW_BYTES].as_chunks().0,
-                IMAGE_BYTES as u64,
+                ROOT_IMAGE_BYTES as u64,
             );
         }
         placement::select_image_and_stack(
             randomness[offset..offset + PAIR_DRAW_BYTES].as_chunks().0,
-            IMAGE_BYTES as u64,
+            ROOT_IMAGE_BYTES as u64,
         )
     };
     let layout_at = |index| -> Result<Layout, Error> {
@@ -501,6 +508,7 @@ fn encode_tables(
     storage: *mut Backing,
     layout: Layout,
     image_flags: [u32; IMAGE_BYTES / PAGE],
+    #[cfg(feature = "v0303-native-owner-trial")] map_sigreturn: bool,
 ) -> Result<u64, Error> {
     // SAFETY: this record is private to the CPU0 staging path. Descriptors
     // are not visible to an EL0 walker until the whole epoch is published.
@@ -542,6 +550,12 @@ fn encode_tables(
             flags & 2 != 0,
             flags & 1 != 0,
         )?;
+    }
+    #[cfg(feature = "v0303-native-owner-trial")]
+    if map_sigreturn {
+        let code = unsafe { addr_of!((*storage).sigreturn).cast::<u8>() };
+        sync_code(code as u64, PAGE);
+        install_page(&mut image_l3[IMAGE_BYTES / PAGE], pa(code), false, true)?;
     }
     for i in 0..ROLE_STACK_BYTES / PAGE {
         install_page(
@@ -627,7 +641,7 @@ fn stage_pie_with_stack(
     if linux_stack && !cfg!(feature = "v0303-linux-process-trial") {
         return Err(Error::Denied);
     }
-    if !placement::validate_image_and_stack(layout.image, layout.stack_top, IMAGE_BYTES as u64) {
+    if !placement::validate_image_and_stack(layout.image, layout.stack_top, ROOT_IMAGE_BYTES as u64) {
         return Err(Error::Denied);
     }
     // Prove all five exact-purpose pages are zero and still writable before
@@ -683,12 +697,22 @@ fn stage_pie_with_stack(
             let end = (start + bytes).div_ceil(PAGE as u64) as usize;
             flags[(start / PAGE as u64) as usize..end].fill(4);
         }
+        #[cfg(feature = "v0303-native-owner-trial")]
+        let vdso = if owner_profile.is_some() {
+            // The loader still owns the unpublished RW/NX page. encode_tables
+            // synchronizes instructions and removes its writable alias before
+            // publishing the exact RX leaf or the root's seal token.
+            unsafe { (*storage).sigreturn.copy_from_slice(&cyxia_posix::signal::vdso_image::IMAGE); }
+            layout.image + IMAGE_BYTES as u64
+        } else { 0 };
+        #[cfg(not(feature = "v0303-native-owner-trial"))]
+        let vdso = 0u64;
         let stack = unsafe { &mut *addr_of_mut!((*storage).stack) };
         let mut context = user::Context::empty();
         context.pc = layout.image + pie.entry;
         if linux_stack {
-            // This bounded static-PIE slice has no argv/env, interpreter, libc
-            // or vDSO. Linux argc/argv/envp/auxv are on the aligned EL0 stack;
+            // This bounded static-PIE slice has no argv/env or interpreter.
+            // Linux argc/argv/envp/auxv are on the aligned EL0 stack;
             // native capability bootstrap bytes are never exposed to it.
             stack.fill(0);
             #[cfg(feature = "v0303-native-owner-trial")]
@@ -696,7 +720,7 @@ fn stage_pie_with_stack(
                 context.tpidr_el0 =
                     pie.initialize_native_tls(stack, layout.stack_top - ROLE_STACK_BYTES as u64)?;
             }
-            let words = [0u64, 0, 0, 6, PAGE as u64, 9, context.pc, 0, 0, 0];
+            let words = [0u64, 0, 0, 6, PAGE as u64, 9, context.pc, 33, vdso, 0, 0, 0];
             let start = stack
                 .len()
                 .checked_sub(words.len() * 8)
@@ -712,7 +736,8 @@ fn stage_pie_with_stack(
             context.regs[0] = stack.x0;
             context.regs[1] = stack.x1;
         }
-        encode_tables(storage, layout, flags)?;
+        encode_tables(storage, layout, flags,
+            #[cfg(feature = "v0303-native-owner-trial")] { owner_profile.is_some() })?;
         let tables =
             with_fixed_table_ledger(|ledger| staging.seal(ledger)).map_err(|_| Error::Denied)?;
         Ok((context, tables))
