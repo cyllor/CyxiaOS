@@ -94,3 +94,70 @@ fn invalid_or_unrecordable_pool_request_does_not_mutate_boot_info() {
     );
     assert_eq!(info, prior);
 }
+
+#[test]
+fn unsorted_banks_and_unaligned_reservations_match_page_first_fit() {
+    const PAGE: u64 = 4096;
+    let region = |offset, len, kind| MemoryRegion {
+        start: PhysAddr(KERNEL_POOL_END + offset),
+        len,
+        kind,
+    };
+    let mut info = BootInfo::EMPTY;
+    info.ram_count = 4;
+    info.ram[0] = region(8 * PAGE + 1, 4 * PAGE, RegionKind::Ram);
+    info.ram[1] = region(0, 16 * PAGE, RegionKind::Device);
+    info.ram[2] = region(4 * PAGE, 4 * PAGE, RegionKind::Ram);
+    info.ram[3] = region(1, 4 * PAGE - 1, RegionKind::Ram);
+    info.reserved_count = 2;
+    for first in 0..12 {
+        for second in 0..12 {
+            info.reserved[0] = region(first * PAGE + 1, PAGE, RegionKind::Reserved);
+            info.reserved[1] = region(second * PAGE, PAGE, RegionKind::Reserved);
+            for pages in 1..=5 {
+                let len = pages * PAGE;
+                let expected = (0..12)
+                    .map(|page| region(page * PAGE, len, RegionKind::Reserved))
+                    .find(|pool| {
+                        info.ram[..info.ram_count].iter().any(|bank| {
+                            bank.kind == RegionKind::Ram
+                                && bank.start.0 <= pool.start.0
+                                && bank.end().unwrap() >= pool.end().unwrap()
+                        }) && info.reserved[..info.reserved_count]
+                            .iter()
+                            .all(|r| !r.overlaps(*pool))
+                    });
+                let mut actual = info;
+                assert_eq!(
+                    reserve_user_pool(&mut actual, len),
+                    expected.ok_or(PlatformError::Again)
+                );
+                let mut published = info;
+                if let Some(pool) = expected {
+                    published.reserved[published.reserved_count] = pool;
+                    published.reserved_count += 1;
+                }
+                assert_eq!(actual, published);
+            }
+        }
+    }
+}
+
+#[test]
+fn overflowed_reservations_never_publish_a_wrapped_pool() {
+    for len in [u64::MAX, u64::MAX - KERNEL_POOL_END] {
+        let mut info = boot();
+        info.reserved[info.reserved_count] = MemoryRegion {
+            start: PhysAddr(KERNEL_POOL_END),
+            len,
+            kind: RegionKind::Reserved,
+        };
+        info.reserved_count += 1;
+        let prior = info;
+        assert_eq!(
+            reserve_user_pool(&mut info, 4096),
+            Err(PlatformError::Again)
+        );
+        assert_eq!(info, prior);
+    }
+}
