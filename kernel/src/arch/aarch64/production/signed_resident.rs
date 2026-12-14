@@ -3277,11 +3277,20 @@ fn run_tasks(
             if signed_business::settlement_poll_needed() {
                 // Empty probes also cost EL1 Coordination. Back off only in a
                 // GENERAL-only catalog, using this window's measured kernel
-                // debit. Preserve the original cadence for pending receipts
+                // debit. Preserve the funded cadence for pending receipts
                 // and for every RT contract, including before first release.
                 let remaining = KERNEL_COORDINATION_LIMIT_NS
                     .saturating_sub(budget.ledger.kernel_coordination_spent());
-                let delay = if cfg!(cyxia_business_realtime)
+                // The full Recovery grant cannot be issued again this window
+                // if even one nanosecond is missing. Keep the boundary wake,
+                // any earlier independent deadline and all mailbox custody.
+                // Never use a previous window's debit to skip the next poll.
+                let unfunded = budget.ledger.aligned_window() == Some(window)
+                    && RECOVERY_NS.saturating_sub(budget.ledger.spent(Class::Recovery))
+                        < SETTLEMENT_CPU_NS;
+                let delay = if unfunded {
+                    None
+                } else if cfg!(cyxia_business_realtime)
                     || remaining > KERNEL_COORDINATION_LIMIT_NS / 2
                     || budget.ledger.aligned_window() != Some(window)
                     || signed_business::settlement_pending()

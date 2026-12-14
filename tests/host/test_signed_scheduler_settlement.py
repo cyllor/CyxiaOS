@@ -61,6 +61,7 @@ def poll_program():
         admission_source().split("#[test]", 1)[0],
         "impl Cpu0BudgetLedger {" + block(ledger, "pub fn kernel_coordination_spent(") + "}",
         declaration(resident, "SETTLEMENT_WALL_NS"),
+        declaration(resident, "SETTLEMENT_CPU_NS"),
         '#[path = "' + str(SETTLEMENT.with_suffix("") / "mailbox.rs") + '"] mod mailbox;',
         declaration(business, "CLOSED"),
         declaration(business, "EPOCH", "static"),
@@ -128,6 +129,42 @@ fn late_pending_record_retains_original_retry_and_custody_after_close() {
 }
 
 #[test]
+fn insufficient_recovery_credit_preserves_pending_work_without_futile_timer_wakes() {
+    EPOCH.store(7, Ordering::Release);
+    SLOT.publish(mailbox::Key { generation: 7, sequence: 2 }, 41).unwrap();
+    for spent in [RECOVERY_NS - SETTLEMENT_CPU_NS + 1, RECOVERY_NS] {
+        let mut b = Budget::seeded(Class::Recovery, spent, true);
+        for epoch in [7, CLOSED] {
+            EPOCH.store(epoch, Ordering::Release);
+            assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
+            assert_eq!(retry(&b, b.now + 5_000_000), Ok(b.now + 5_000_000));
+            assert!(SLOT.pending());
+        }
+        b.idle_until(WINDOW_NS).unwrap();
+        // A stale sample cannot suppress a funded turn in a new window.
+        assert_eq!(retry(&b, 2 * WINDOW_NS), Ok(WINDOW_NS + SETTLEMENT_WALL_NS));
+        assert_eq!(b.ledger.attempts, 0);
+        assert_eq!(b.ledger.lifetime_spent(Class::Recovery), spent);
+    }
+    let b = Budget::seeded(Class::Recovery, RECOVERY_NS - SETTLEMENT_CPU_NS, true);
+    assert_eq!(retry(&b, WINDOW_NS), Ok(b.now + SETTLEMENT_WALL_NS));
+    let claim = SLOT.claim().unwrap();
+    assert_eq!(claim.request(), 41);
+    claim.applied(82).complete().unwrap();
+    assert_eq!(SLOT.take(), Some(82));
+    assert_eq!(SLOT.take(), None);
+}
+
+#[test]
+fn empty_mailbox_with_no_recovery_supply_adds_no_deadline() {
+    EPOCH.store(7, Ordering::Release);
+    let b = Budget::seeded(Class::Recovery, RECOVERY_NS, true);
+    assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
+    assert_eq!(retry(&b, b.now + 1), Ok(b.now + 1));
+    assert!(!SLOT.occupied());
+}
+
+#[test]
 fn previous_window_credit_does_not_throttle_and_real_overruns_remain_fatal() {
     EPOCH.store(7, Ordering::Release);
     let mut b = Budget::seeded(Class::Coordination, 1_900_000, true);
@@ -169,7 +206,7 @@ class SignedSchedulerSettlementTests(unittest.TestCase):
 
     def test_idle_poll_debits_and_signed_realtime_fallback(self):
         source = poll_program()
-        for flags, minimum in (((), 4), (("--cfg", "cyxia_business_realtime"), 3)):
+        for flags, minimum in (((), 6), (("--cfg", "cyxia_business_realtime"), 5)):
             with self.subTest(flags=flags):
                 self.run_cases(source, minimum, flags)
 
