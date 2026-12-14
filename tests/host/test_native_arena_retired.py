@@ -227,8 +227,12 @@ class ArenaRetiredTests(unittest.TestCase):
                 if case:self.assertTrue(selected!=proof or remove_body!=remove)
                 source=HARNESS.replace('// RECORDS',records).replace('// PROOF',selected).replace('// WRAPPER',wrapper).replace('// REMOVE',remove_body)
                 directory=Path(directory);path=directory/'retired.rs';binary=directory/'retired';path.write_text(source)
+                # Direct rustc does not resolve Cargo feature implications:
+                # arena -> native-fork-vm -> group-parallel. Keep the extracted
+                # outer adapter on the same production branch as the arena.
                 built=subprocess.run([os.environ.get('RUSTC','rustc'),'--edition=2024','--test','--cfg',
-                    'feature="v0303-group-arena-trial"',str(path),'-o',str(binary)],capture_output=True,text=True,timeout=60)
+                    'feature="v0303-group-arena-trial"','--cfg',
+                    'feature="v0303-group-parallel-trial"',str(path),'-o',str(binary)],capture_output=True,text=True,timeout=60)
                 self.assertEqual(built.returncode,0,built.stdout+built.stderr)
                 command=[str(binary),'--test-threads=1','--nocapture']
                 if case:command+=['--exact',case]
