@@ -39,7 +39,9 @@ def clone_source():
                  "CLONE_CHILD_CLEARTID", "CLONE_CHILD_SETTID", "THREAD_REQUIRED", "THREAD_OPTIONAL")
     template = Path(__file__).with_name("native_owner_clone_harness.rs.in").read_text()
     replacements = {
-        "// ACTUAL_CLONE_CONSTANTS": "\n".join(declaration(runtime, name) for name in constants),
+        "// ACTUAL_CLONE_CONSTANTS": "\n".join(declaration(runtime, name) for name in constants)
+            + "\nmod cyxia_posix { pub mod process_identity { "
+            + declaration((ROOT / "crates/posix/src/process_identity.rs").read_text(), "CLONE_DETACHED") + " }}",
         "// ACTUAL_USER_CONTEXT": block(context, "pub struct Context {", True)
             + "\n" + block(context, "impl Context {"),
         "// ACTUAL_CLONE_CONTEXT": block(runtime, "fn clone_context("),
@@ -413,9 +415,9 @@ class NativeRuntimeLifecycleTests(unittest.TestCase):
         rustc = os.environ.get("RUSTC", "rustc")
         actual = clone_source()
         profiles = (
-            ("parallel", ("v0303-group-parallel-trial",), 6),
-            ("legacy", (), 2),
-            ("fork-vm", ("v0303-group-parallel-trial", "v0303-native-fork-vm-trial"), 2),
+            ("parallel", ("v0303-group-parallel-trial",), 9),
+            ("legacy", (), 5),
+            ("fork-vm", ("v0303-group-parallel-trial", "v0303-native-fork-vm-trial"), 5),
         )
         for name, features, passed in profiles:
             with self.subTest(profile=name), tempfile.TemporaryDirectory(prefix="cyx-native-clone-") as directory:

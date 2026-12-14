@@ -130,8 +130,11 @@ impl Group {
         if address == 0 { Err(RuntimeError::Rejected(-14)) } else { Ok(()) }
     }
     fn runtime_user_read(&self, _: Space, _: u64, _: &mut [u8]) -> Result<(), RuntimeError> { Ok(()) }
-    fn runtime_user_write(&self, _: Space, _: u64, _: &[u8]) -> Result<(), RuntimeError> {
-        event("write-tid"); Ok(())
+    fn runtime_user_write(&self, space: Space, address: u64, bytes: &[u8]) -> Result<(), RuntimeError> {
+        assert_eq!(space.actor, self.owner.actor);
+        assert_eq!(bytes, &(self.child.actor.id as u32).to_le_bytes());
+        assert!(matches!(address, 0xa000 | 0xc000));
+        event(if address == 0xa000 { "parent-tid" } else { "child-tid" }); Ok(())
     }
     fn runtime_recycle_thread_slot(&mut self) -> Result<(), RuntimeError> {
         // Full retirement and identity reuse have separate actual-method tests.
@@ -172,7 +175,7 @@ fn setup() -> (Group, user::Context) {
     let child = Identity { id: 0x120, generation: 7 };
     let mut context = user::Context::empty();
     for (index, reg) in context.regs.iter_mut().enumerate() { *reg = index as u64 + 0x1110; }
-    context.regs[0] = THREAD_REQUIRED | THREAD_OPTIONAL;
+    context.regs[0] = 0x013d_0f00; // Existing signed fixture with CHILD_SETTID.
     context.regs[1] = 0x9000; context.regs[2] = 0xa000;
     context.regs[3] = 0xb000; context.regs[4] = 0xc000;
     context.pc = 0x4000; context.status = 0x20000000; context.sp = 0x8000;
@@ -202,6 +205,54 @@ fn assert_cloned(actual: &user::Context, parent: &user::Context) {
     assert_eq!(actual.fpsr, expected.fpsr);
 }
 #[test]
+fn musl_thread_flags_keep_parent_tid_tls_and_clear_without_child_settid() {
+    // Exercise the raw AArch64 words with and without the obsolete bit.
+    // Neither request includes CLONE_CHILD_SETTID.
+    for flags in [0x003d_0f00, 0x007d_0f00] {
+        let (mut group, mut context) = setup();
+        context.regs[0] = flags;
+        assert_eq!(group.runtime_clone(&context), Ok(0x120));
+        assert_cloned(&group.child_context, &context);
+        assert_eq!(group.runtime.contexts[1].clear_tid, context.regs[4]);
+        assert!(group.runtime.child.as_ref().unwrap().released);
+        let sequence: Vec<_> = events().into_iter().filter(|&e| e != "clear-and-asid").collect();
+        assert_eq!(sequence, ["construct", "created-blocked", "parent-tid", "release"]);
+    }
+}
+#[test]
+fn obsolete_bit_does_not_admit_other_relations_or_bypass_tid_validation() {
+    for flags in [0x007d_0f00 | 0x1000, 0x007d_0f00 | 0x4000, 0x007d_0f00 | 17,
+                  0x007d_0f00 | (1 << 40), 0x007d_0f00 & !0x400, 0x0040_0000 | 17] {
+        let (mut group, mut context) = setup();
+        context.regs[0] = flags;
+        assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Rejected(-38)));
+        assert_eq!(group.linux.allocated, 0);
+        assert!(group.runtime.child.is_none() && events().is_empty());
+    }
+    for index in [2, 4] {
+        let (mut group, mut context) = setup();
+        context.regs[0] = 0x007d_0f00;
+        context.regs[index] = 0;
+        assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Rejected(-14)));
+        assert_eq!(group.linux.allocated, 0);
+        assert!(group.runtime.child.is_none() && events().is_empty());
+    }
+}
+#[test]
+fn retained_clone_still_binds_the_original_raw_flags() {
+    let (mut group, mut context) = setup();
+    context.regs[0] = 0x007d_0f00;
+    group.admission = Admission::Retain;
+    assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Retained));
+    group.admission = Admission::Accept;
+    context.regs[0] = 0x003d_0f00;
+    assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Retained));
+    assert_eq!(events(), ["construct", "retained"]);
+    context.regs[0] = 0x007d_0f00;
+    assert_eq!(group.runtime_clone(&context), Ok(0x120));
+    assert_eq!(group.linux.allocated, 1);
+}
+#[test]
 fn rejection_keeps_independent_root_available_for_the_same_signed_profile() {
     let (mut group, context) = setup(); group.admission = Admission::Reject;
     assert_eq!(group.profile.max_processes(), 2);
@@ -217,7 +268,7 @@ mod parallel {
     fn accepted_root_is_cleared_before_release_and_context_survives_cpu3_cleanup() {
         let (mut group, context) = setup();
         assert_eq!(group.runtime_clone(&context), Ok(0x120));
-        assert_eq!(events(), ["construct", "created-blocked", "clear-and-asid", "write-tid", "write-tid", "release"]);
+        assert_eq!(events(), ["construct", "created-blocked", "clear-and-asid", "parent-tid", "child-tid", "release"]);
         assert_cloned(&group.child_context, &context);
         assert_eq!(group.runtime.contexts[1].clear_tid, context.regs[4]); assert!(group.child.tables.is_none());
         CPU.store(3, Ordering::Release);
@@ -267,7 +318,7 @@ mod parallel {
     fn reused_storage_without_a_staged_root_does_not_invent_cleanup() {
         let (mut group, context) = setup(); group.child.tables = None;
         assert_eq!(group.runtime_clone(&context), Ok(0x120)); assert_cloned(&group.child_context, &context);
-        assert_eq!(events(), ["construct", "created-blocked", "write-tid", "write-tid", "release"]);
+        assert_eq!(events(), ["construct", "created-blocked", "parent-tid", "child-tid", "release"]);
     }
 }
 #[cfg(not(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-native-fork-vm-trial"))))]
@@ -276,5 +327,5 @@ fn legacy_and_fork_vm_profiles_keep_their_existing_retirement_path() {
     let (mut group, context) = setup();
     assert_eq!(group.runtime_clone(&context), Ok(0x120));
     assert!(group.child.tables.is_some()); assert_cloned(&group.child_context, &context);
-    assert_eq!(events(), ["construct", "created-blocked", "write-tid", "write-tid", "release"]);
+    assert_eq!(events(), ["construct", "created-blocked", "parent-tid", "child-tid", "release"]);
 }

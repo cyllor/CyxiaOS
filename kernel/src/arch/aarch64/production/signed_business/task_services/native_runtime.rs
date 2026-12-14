@@ -178,7 +178,11 @@ const CLONE_PARENT_SETTID: u64 = 0x100000;
 const CLONE_CHILD_CLEARTID: u64 = 0x200000;
 const CLONE_CHILD_SETTID: u64 = 0x1000000;
 const THREAD_REQUIRED: u64 = CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD;
-const THREAD_OPTIONAL: u64 = CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID | CLONE_CHILD_SETTID;
+// Legacy clone(220) accepts musl's obsolete CLONE_DETACHED bit for an
+// otherwise supported thread. It confers no authority or detach semantics.
+// Keep the original flags word in the admission digest across retries.
+const THREAD_OPTIONAL: u64 = CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID
+    | CLONE_CHILD_CLEARTID | CLONE_CHILD_SETTID | cyxia_posix::process_identity::CLONE_DETACHED;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum RuntimeError {
