@@ -1,0 +1,196 @@
+#![allow(dead_code, unexpected_cfgs)]
+// Only memory access and authenticated owner/image inputs are seams. All exec
+// acceptance, bounded capture and stack layout functions come from production.
+const PAGE: usize = 4096;
+const ROLE_STACK_BYTES: usize = 32768;
+// ACTUAL_CONSTANTS
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Identity { id: u64, generation: u64 }
+#[derive(Clone, Copy)]
+struct Layout { image: u64, stack_top: u64 }
+#[derive(Clone, Copy)]
+struct Space { actor: Identity, layout: Layout, asid: u8 }
+impl Space { fn root(self) -> u64 { 0x4000 } }
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Context { regs: [u64; 31] }
+mod user { pub(super) use super::Context; }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RuntimeError { Rejected(i64), Retained }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode { Thread, Process }
+struct Child { mode: Mode, released: bool }
+#[derive(Clone, Copy)]
+struct Image { reserved: usize, entry: u64 }
+impl Image {
+    fn native_tls_pointer(self, base: u64) -> Result<u64, ()> { Ok(base + 16) }
+    fn native_tls_reserved_bytes(self) -> usize { self.reserved }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Descriptors { identity: u64 }
+impl Descriptors { fn prepare_exec(&self) -> Result<Self, RuntimeError> { Ok(*self) } }
+struct Process { descriptors: Option<Descriptors> }
+struct Runtime {
+    exec_in_progress: Option<usize>, prepared_exec: Option<Descriptors>, launch: Option<()>,
+    child: Option<Child>, parent_exited: bool, current: usize, next_session: u64,
+    image: Option<Image>, processes: [Process; 1], exec: Option<ExecPreparation>,
+}
+// ACTUAL_RECORDS
+struct Linux;
+impl Linux { fn pending(&self) -> bool { false } }
+mod recovery { pub fn audit_degraded() -> bool { false } }
+fn is_live_epoch(epoch: u64) -> bool { epoch == 5 }
+struct Group {
+    runtime: Runtime, linux: Linux, space: Space, memory: Vec<u8>,
+    reads: Vec<(u64, usize)>, writes: Vec<(u64, usize)>, fail: Option<(u64, i64)>,
+}
+impl Group {
+    fn runtime_current_space(&self) -> Space { self.space }
+    fn runtime_current_actor(&self) -> Identity { self.space.actor }
+    fn runtime_table(&self) -> usize { 0 }
+    fn runtime_session_id(&self) -> u64 { 7 }
+    fn runtime_exec_allowed(&self, _: Space) -> bool { true }
+    fn runtime_linux(&mut self) -> &mut Linux { &mut self.linux }
+    fn runtime_user_read(&mut self, _: Space, address: u64, bytes: &mut [u8]) -> Result<(), RuntimeError> {
+        if self.fail.is_some_and(|(at, _)| at >= address && at < address.saturating_add(bytes.len() as u64)) {
+            return Err(RuntimeError::Rejected(self.fail.unwrap().1));
+        }
+        let start = usize::try_from(address).map_err(|_| RuntimeError::Rejected(-14))?;
+        let end = start.checked_add(bytes.len()).ok_or(RuntimeError::Rejected(-14))?;
+        let source = self.memory.get(start..end).ok_or(RuntimeError::Rejected(-14))?;
+        bytes.copy_from_slice(source); self.reads.push((address, bytes.len())); Ok(())
+    }
+    fn runtime_user_write(&mut self, _: Space, address: u64, bytes: &[u8]) -> Result<(), RuntimeError> {
+        let start = usize::try_from(address).map_err(|_| RuntimeError::Rejected(-14))?;
+        let end = start.checked_add(bytes.len()).ok_or(RuntimeError::Rejected(-14))?;
+        self.memory.get_mut(start..end).ok_or(RuntimeError::Rejected(-14))?.copy_from_slice(bytes);
+        self.writes.push((address, bytes.len())); Ok(())
+    }
+    fn runtime_read_u64(&mut self, space: Space, at: u64) -> Result<u64, RuntimeError> {
+        let mut bytes = [0; 8]; self.runtime_user_read(space, at, &mut bytes)?; Ok(u64::from_le_bytes(bytes))
+    }
+    // ACTUAL_GROUP_METHODS
+}
+fn setup(args: &[&[u8]], environment: &[&[u8]]) -> (Group, Context) {
+    let mut g = Group {
+        runtime: Runtime { exec_in_progress: None, prepared_exec: None, launch: None, child: None,
+            parent_exited: false, current: 0, next_session: 8,
+            image: Some(Image { reserved: 4096, entry: 0x80 }),
+            processes: [Process { descriptors: Some(Descriptors { identity: 91 }) }], exec: None },
+        linux: Linux, space: Space { actor: Identity { id: 0x102, generation: 5 },
+            layout: Layout { image: 0x80000, stack_top: 0x20000 }, asid: 4 },
+        memory: vec![0; 0x30000], reads: Vec::new(), writes: Vec::new(), fail: None,
+    };
+    let path=b"/proc/self/exe\0";
+    g.memory[0x1000..0x1000+path.len()].copy_from_slice(path);
+    let mut cursor = 0x3000usize;
+    for (vector, values) in [(0x1800usize, args), (0x2000usize, environment)] {
+        for (index, value) in values.iter().enumerate() {
+            g.memory[vector + index*8..vector + (index+1)*8].copy_from_slice(&(cursor as u64).to_le_bytes());
+            g.memory[cursor..cursor+value.len()].copy_from_slice(value); cursor += value.len()+1;
+        }
+    }
+    let mut context = Context { regs: [0; 31] };
+    context.regs[0] = 0x1000; context.regs[1] = 0x1800; context.regs[2] = 0x2000;
+    (g, context)
+}
+#[test]
+fn accepted_nonempty_environment_is_retained_without_changing_old_image() {
+    let (mut g, mut context) = setup(&[b"program"], &[b"LANG=C"]);
+    let old = g.memory.clone(); let registers = context.clone();
+    assert_eq!(g.runtime_exec(&mut context), Err(RuntimeError::Retained));
+    assert!(g.runtime.exec.is_some()); assert_eq!(g.memory, old); assert_eq!(context, registers);
+    assert!(g.writes.is_empty()); assert_eq!(g.runtime.processes[0].descriptors.unwrap().identity, 91);
+}
+#[test]
+fn active_shared_thread_still_rejects_before_acceptance() {
+    let (mut g, mut context) = setup(&[b"program"], &[b"LANG=C"]);
+    g.runtime.child = Some(Child { mode: Mode::Thread, released: true });
+    assert_eq!(g.runtime_exec(&mut context), Err(RuntimeError::Rejected(-16)));
+    assert!(g.runtime.exec.is_none()); assert!(g.writes.is_empty());
+}
+#[cfg(feature = "exec_environment")]
+fn capture(g: &mut Group, p: &mut ExecPreparation) -> Result<(), RuntimeError> {
+    for _ in 0..100 {
+        let before = g.reads.len();
+        g.runtime_exec_snapshot(g.space, p)?;
+        assert!(g.reads[before..].iter().map(|(_, len)| len).sum::<usize>() <= EXEC_SNAPSHOT_BYTES_PER_TURN + 32);
+        if matches!(p.phase, ExecPhase::Memory) { return Ok(()); }
+    }
+    panic!("bounded snapshot did not finish");
+}
+#[cfg(feature = "exec_environment")]
+fn word(g: &Group, at: u64) -> u64 { u64::from_le_bytes(g.memory[at as usize..at as usize+8].try_into().unwrap()) }
+#[cfg(feature = "exec_environment")]
+fn cstring(g: &Group, at: u64) -> &[u8] {
+    let bytes = &g.memory[at as usize..]; &bytes[..bytes.iter().position(|b| *b == 0).unwrap()]
+}
+#[test]
+#[cfg(feature = "exec_environment")]
+fn snapshot_keeps_both_vectors_and_writer_preserves_order_and_empty_values() {
+    let (mut g, mut context) = setup(&[b"program", b"argument"], &[b"K=A", b"K=B", b""]);
+    assert_eq!(g.runtime_exec(&mut context), Err(RuntimeError::Retained));
+    let mut p = g.runtime.exec.take().unwrap(); capture(&mut g, &mut p).unwrap();
+    assert_eq!((p.argc, p.envc), (2, 3)); assert!(g.writes.is_empty());
+    let mut args = Vec::new(); let mut env = Vec::new();
+    for (offset,len) in &p.offsets[..p.argc] { args.push(&p.strings[*offset as usize..(*offset+*len) as usize]); }
+    for (offset,len) in &p.offsets[MAX_ARGUMENTS..MAX_ARGUMENTS+p.envc] { env.push(&p.strings[*offset as usize..(*offset+*len) as usize]); }
+    g.memory[0x3000..0x3100].fill(b'X');
+    let entry = g.space.layout.image + 0x80;
+    let sp = g.runtime_environment_stack(g.space, entry, &args, &env).unwrap();
+    assert_eq!(sp & 15, 0); assert_eq!(word(&g, sp), 2);
+    assert_eq!(cstring(&g,word(&g,sp+8)), b"program");
+    assert_eq!(cstring(&g,word(&g,sp+16)), b"argument"); assert_eq!(word(&g,sp+24), 0);
+    for (i,value) in [b"K=A".as_slice(),b"K=B".as_slice(),b"".as_slice()].iter().enumerate() {
+        assert_eq!(cstring(&g,word(&g,sp+(i as u64+4)*8)), *value);
+    }
+    assert_eq!(word(&g,sp+56),0); assert_eq!(word(&g,sp+64),6); assert_eq!(word(&g,sp+72),PAGE as u64);
+    assert_eq!(word(&g,sp+80),9); assert_eq!(word(&g,sp+88),entry); assert_eq!(word(&g,sp+96),0);
+}
+#[test]
+#[cfg(feature = "exec_environment")]
+fn null_argv_still_captures_nonempty_envp() {
+    let (mut g, mut context) = setup(&[], &[b"A=B"]); context.regs[1] = 0;
+    assert_eq!(g.runtime_exec(&mut context), Err(RuntimeError::Retained));
+    let mut p = g.runtime.exec.take().unwrap(); capture(&mut g,&mut p).unwrap(); assert_eq!((p.argc,p.envc),(0,1));
+}
+#[test]
+#[cfg(feature = "exec_environment")]
+fn shared_string_limit_fails_before_memory_and_preserves_original_identity() {
+    let argument = vec![b'a';2700]; let environment = vec![b'e';400];
+    let (mut g, mut context) = setup(&[&argument], &[&environment]);
+    assert_eq!(g.runtime_exec(&mut context), Err(RuntimeError::Retained));
+    let mut p = g.runtime.exec.take().unwrap(); let identity = (p.actor,p.root_asid,p.old_session,p.session);
+    assert_eq!(capture(&mut g,&mut p),Err(RuntimeError::Rejected(-7)));
+    assert!(matches!(p.phase,ExecPhase::Snapshot)); assert!(g.writes.is_empty());
+    assert_eq!((p.actor,p.root_asid,p.old_session,p.session),identity);
+}
+#[test]
+#[cfg(feature = "exec_environment")]
+fn environment_count_limit_accepts_terminator_but_rejects_one_more_value() {
+    for (count,accepted) in [(MAX_ENVIRONMENT,true),(MAX_ENVIRONMENT+1,false)] {
+        let values=vec![b"A=B".as_slice();count];let (mut g,mut context)=setup(&[],&values);
+        assert_eq!(g.runtime_exec(&mut context),Err(RuntimeError::Retained));let mut p=g.runtime.exec.take().unwrap();
+        assert_eq!(capture(&mut g,&mut p).is_ok(),accepted);assert!(g.writes.is_empty());
+    }
+}
+#[test]
+#[cfg(feature = "exec_environment")]
+fn invalid_environment_pointer_and_retryable_read_preserve_snapshot_custody() {
+    let (mut g,mut context)=setup(&[b"a"],&[b"A=B"]);
+    assert_eq!(g.runtime_exec(&mut context),Err(RuntimeError::Retained));let mut p=g.runtime.exec.take().unwrap();
+    g.fail=Some((0x2000,-11));assert_eq!(capture(&mut g,&mut p),Err(RuntimeError::Rejected(-11)));
+    let used=p.used;assert_eq!(p.argc,1);assert_eq!(p.envc,0);assert!(g.writes.is_empty());
+    g.fail=None;capture(&mut g,&mut p).unwrap();assert_eq!(p.envc,1);assert!(p.used>used);
+    let (mut g,mut context)=setup(&[],&[]);context.regs[2]=u64::MAX-3;
+    assert_eq!(g.runtime_exec(&mut context),Err(RuntimeError::Retained));let mut p=g.runtime.exec.take().unwrap();
+    assert_eq!(capture(&mut g,&mut p),Err(RuntimeError::Rejected(-14)));assert!(g.writes.is_empty());
+}
+#[test]
+#[cfg(feature = "exec_environment")]
+fn stack_fit_is_checked_before_snapshot_commit_or_any_stack_write() {
+    let (mut g,mut context)=setup(&[b"arg"],&[b"A=B"]);g.runtime.image.as_mut().unwrap().reserved=ROLE_STACK_BYTES-16;
+    assert_eq!(g.runtime_exec(&mut context),Err(RuntimeError::Retained));let mut p=g.runtime.exec.take().unwrap();
+    assert_eq!(capture(&mut g,&mut p),Err(RuntimeError::Rejected(-7)));assert!(g.writes.is_empty());
+    assert_eq!(g.runtime_environment_stack(g.space,0x80080,&[b"arg"],&[b"A=B"]),Err(RuntimeError::Rejected(-7)));
+    assert!(g.writes.is_empty());
+}

@@ -548,6 +548,8 @@ class NativeWorkload:
                                   copy_on_write=False, file_or_shared_mappings=False)
             elif self.case == "runtime-thread":
                 result.update(expected_launches=0, expected_clones=1, expected_execs=1,
+                              exec_environment_entries=3,
+                              exec_environment_semantics="ORDERED_DUPLICATE_KEYS_AND_EMPTY_VALUE",
                               futex_waits_minimum=1, futex_woken_minimum=1, clear_tid_stores=1,
                               ordinary_signal_deliveries=2,
                               signal_return_path="REAL_HANDLER_AND_RT_SIGRETURN",

@@ -15,6 +15,17 @@
     adrp \reg, \name
     add \reg, \reg, :lo12:\name
 .endm
+.macro check_environment offset, name
+    ldr x9, [sp, #\offset]
+    cbz x9, .Lfailed
+    address x10, \name
+.Lcheck_env_\@:
+    ldrb w11, [x9], #1
+    ldrb w12, [x10], #1
+    cmp w11, w12
+    b.ne .Lfailed
+    cbnz w11, .Lcheck_env_\@
+.endm
 // Ordinary signal delivery only: this legacy profile does not admit
 // epoll/ppoll. The handler and real rt_sigreturn must restore this context.
 .macro signal_round blocked, normal, alternate, number
@@ -229,11 +240,25 @@ _start:
     str x0, [x1]
     address x9, after
     str x9, [x1, #8]
-    mov x2, xzr
+    address x2, environment
+    address x9, env_first
+    str x9, [x2]
+    address x9, env_second
+    str x9, [x2, #8]
+    address x9, env_empty
+    str x9, [x2, #16]
     call 221
     b .Lfailed             // Successful exec never returns here.
 .Lexeced:
     phase 9
+    // argc=2, argv[2]=NULL, then the exact ordered captured environment.
+    ldr x9, [sp, #24]
+    cbnz x9, .Lfailed
+    check_environment 32, env_first
+    check_environment 40, env_second
+    check_environment 48, env_empty
+    ldr x9, [sp, #56]
+    cbnz x9, .Lfailed
     mrs x9, tpidr_el0
     cbnz x9, .Lfailed
     address x9, canary
@@ -425,6 +450,10 @@ alt: .zero 24
 action: .zero 32
 signal_state: .zero 96
 argv: .zero 24
+environment: .zero 32
+env_first: .asciz "CYX_F02=one"
+env_second: .asciz "CYX_F02=two"
+env_empty: .byte 0
 path: .asciz "/proc/self/exe"
 after: .asciz "after"
 .p2align 4

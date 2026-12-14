@@ -152,6 +152,8 @@ fn continuation_count(index:usize){CONTINUATION_REPORT[index].fetch_add(1,Orderi
 
 pub(super) const MAX_DESCRIPTORS: usize = 16;
 pub(super) const MAX_ARGUMENTS: usize = 64;
+const MAX_ENVIRONMENT: usize = cyxia_posix::executable::MAX_ENVIRONMENT;
+const MAX_EXEC_STRINGS: usize = MAX_ARGUMENTS + MAX_ENVIRONMENT;
 const MAX_ARGUMENT_BYTES: usize = 3072;
 const MAX_COPY: usize = 256;
 const CLONE_VM: u64 = 0x100;
@@ -404,7 +406,7 @@ const EXEC_SNAPSHOT_BYTES_PER_TURN: usize = 64;
 #[derive(Clone, Copy)]
 enum ExecPhase { Snapshot, Memory, Arguments, Commit, Abort(i64) }
 
-/// Original caller, bounded argv snapshot and cursor remain in protected
+/// Original caller, bounded argv/envp snapshot and cursor remain in protected
 /// custody. The existing scheduler resumes these phases without EL0 entry.
 struct ExecPreparation {
     actor: Identity,
@@ -415,11 +417,14 @@ struct ExecPreparation {
     caller: usize,
     table: usize,
     argv: u64,
+    envp: u64,
+    environment: bool,
     argument: Option<u64>,
     argument_start: usize,
     strings: [u8;MAX_ARGUMENT_BYTES],
-    offsets: [(u16,u16);MAX_ARGUMENTS],
+    offsets: [(u16,u16);MAX_EXEC_STRINGS],
     argc: usize,
+    envc: usize,
     used: usize,
     page: usize,
     sp: u64,
@@ -766,9 +771,6 @@ impl Group {
         {return Err(RuntimeError::Rejected(-16));}
         let mut path=[0u8;32];let length=self.runtime_cstring(space,context.regs[0],&mut path)?;
         if &path[..length]!=b"/proc/self/exe" {return Err(RuntimeError::Rejected(-2));}
-        if context.regs[2]!=0 && self.runtime_read_u64(space,context.regs[2])?!=0 {
-            return Err(RuntimeError::Rejected(-7));
-        }
         let session=self.runtime.next_session;
         let next=session.checked_add(1).ok_or(RuntimeError::Rejected(-12))?;
         let tls=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?
@@ -780,9 +782,9 @@ impl Group {
         self.runtime.exec=Some(ExecPreparation {
             actor:self.runtime_current_actor(),root_asid:space.root()|u64::from(space.asid)<<48,
             old_session:self.runtime_session_id(),session,next_session:next,caller:index,table,
-            argv:context.regs[1],argument:None,argument_start:0,
-            strings:[0;MAX_ARGUMENT_BYTES],offsets:[(0,0);MAX_ARGUMENTS],
-            argc:0,used:0,page:0,sp:0,tls,phase:ExecPhase::Snapshot,
+            argv:context.regs[1],envp:context.regs[2],environment:false,argument:None,argument_start:0,
+            strings:[0;MAX_ARGUMENT_BYTES],offsets:[(0,0);MAX_EXEC_STRINGS],
+            argc:0,envc:0,used:0,page:0,sp:0,tls,phase:ExecPhase::Snapshot,
         });
         // This turn only accepts the stopped caller and descriptor candidate.
         // Snapshot, memory, stack arguments and final commit use later credits.
@@ -790,16 +792,27 @@ impl Group {
     }
 
     fn runtime_exec_snapshot(&mut self,space:Space,preparation:&mut ExecPreparation)->Result<(),RuntimeError>{
-        if preparation.argv==0{preparation.phase=ExecPhase::Memory;return Ok(());}
         // The caller cannot enter and this static slice admits no other live
-        // same-root thread or shared dynamic mapping while argv is captured.
+        // same-root thread or shared dynamic mapping while both vectors are
+        // captured. The original byte budget is shared, not doubled by envp.
         let mut remaining=EXEC_SNAPSHOT_BYTES_PER_TURN;let mut arguments=0;
         while remaining!=0 && arguments<2 {
+            let (vector,count,limit,offset)=if preparation.environment {
+                (preparation.envp,preparation.envc,MAX_ENVIRONMENT,MAX_ARGUMENTS)
+            }else{(preparation.argv,preparation.argc,MAX_ARGUMENTS,0)};
             let start=if let Some(address)=preparation.argument{address}else{
-                let slot=preparation.argv.checked_add((preparation.argc*8) as u64).ok_or(RuntimeError::Rejected(-14))?;
-                let address=self.runtime_read_u64(space,slot)?;
-                if address==0{preparation.phase=ExecPhase::Memory;break;}
-                if preparation.argc==MAX_ARGUMENTS{return Err(RuntimeError::Rejected(-7));}
+                let address=if vector==0{0}else{
+                    let slot=vector.checked_add((count*8) as u64).ok_or(RuntimeError::Rejected(-14))?;
+                    self.runtime_read_u64(space,slot)?
+                };
+                if address==0{
+                    if !preparation.environment{preparation.environment=true;continue;}
+                    // All input faults and stack-fit errors are decided before
+                    // Memory makes the first irreversible old-image change.
+                    self.runtime_argument_geometry(space,preparation.argc,preparation.envc,preparation.used)?;
+                    preparation.phase=ExecPhase::Memory;break;
+                }
+                if count==limit{return Err(RuntimeError::Rejected(-7));}
                 preparation.argument=Some(address);preparation.argument_start=preparation.used;address
             };
             let address=start.checked_add((preparation.used-preparation.argument_start) as u64).ok_or(RuntimeError::Rejected(-14))?;
@@ -809,8 +822,10 @@ impl Group {
             remaining-=length;
             if let Some(end)=preparation.strings[preparation.used..preparation.used+length].iter().position(|b|*b==0){
                 let bytes=preparation.used-preparation.argument_start+end;
-                preparation.offsets[preparation.argc]=(preparation.argument_start as u16,bytes as u16);
-                preparation.used+=end+1;preparation.argc+=1;preparation.argument=None;arguments+=1;
+                preparation.offsets[offset+count]=(preparation.argument_start as u16,bytes as u16);
+                preparation.used+=end+1;
+                if preparation.environment{preparation.envc+=1;}else{preparation.argc+=1;}
+                preparation.argument=None;arguments+=1;
             }else{preparation.used+=length;}
         }
         Ok(())
@@ -839,11 +854,16 @@ impl Group {
             ExecPhase::Arguments=>{
                 self.runtime_linux().observe_native_runtime(0x112,221);
                 let mut arguments=[&[][..];MAX_ARGUMENTS];
+                let mut environment=[&[][..];MAX_ENVIRONMENT];
                 for (target,(offset,length)) in arguments[..preparation.argc].iter_mut().zip(&preparation.offsets[..preparation.argc]){
                     *target=&preparation.strings[usize::from(*offset)..usize::from(*offset)+usize::from(*length)];
                 }
+                for (target,(offset,length)) in environment[..preparation.envc].iter_mut()
+                    .zip(&preparation.offsets[MAX_ARGUMENTS..MAX_ARGUMENTS+preparation.envc]){
+                    *target=&preparation.strings[usize::from(*offset)..usize::from(*offset)+usize::from(*length)];
+                }
                 let entry=space.layout.image+self.runtime.image.unwrap().entry;
-                if let Ok(sp)=self.runtime_argument_stack(space,entry,&arguments[..preparation.argc]){
+                if let Ok(sp)=self.runtime_environment_stack(space,entry,&arguments[..preparation.argc],&environment[..preparation.envc]){
                     preparation.sp=sp;preparation.phase=ExecPhase::Commit;
                 }
             },
@@ -1089,11 +1109,29 @@ impl Group {
     }
 
     fn runtime_argument_stack(&mut self, space:Space, entry:u64, arguments: &[&[u8]]) -> Result<u64, RuntimeError> {
-        if arguments.len() > MAX_ARGUMENTS { return Err(RuntimeError::Rejected(-7)); }
+        self.runtime_environment_stack(space,entry,arguments,&[])
+    }
+
+    fn runtime_argument_geometry(&self,space:Space,argc:usize,envc:usize,used:usize)->Result<(u64,u64,usize),RuntimeError>{
+        if argc>MAX_ARGUMENTS || envc>MAX_ENVIRONMENT || used>MAX_ARGUMENT_BYTES {
+            return Err(RuntimeError::Rejected(-7));
+        }
+        let strings=space.layout.stack_top.checked_sub(used as u64).ok_or(RuntimeError::Rejected(-7))?;
+        let words=1+argc+1+envc+1+6;
+        let sp=strings.checked_sub((words*8) as u64).ok_or(RuntimeError::Rejected(-7))? & !15;
+        let reserved=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?.native_tls_reserved_bytes() as u64;
+        let bottom=space.layout.stack_top.checked_sub(ROLE_STACK_BYTES as u64)
+            .and_then(|base|base.checked_add(reserved)).ok_or(RuntimeError::Rejected(-7))?;
+        if sp<bottom || words*8>PAGE{return Err(RuntimeError::Rejected(-7));}
+        Ok((strings,sp,words))
+    }
+
+    fn runtime_environment_stack(&mut self, space:Space, entry:u64, arguments: &[&[u8]],environment:&[&[u8]]) -> Result<u64, RuntimeError> {
+        if arguments.len()>MAX_ARGUMENTS || environment.len()>MAX_ENVIRONMENT {return Err(RuntimeError::Rejected(-7));}
         let mut bytes = [0u8; PAGE];
         let mut used = 0usize;
-        let mut offsets = [0usize; MAX_ARGUMENTS];
-        for (index, argument) in arguments.iter().enumerate() {
+        let mut offsets = [0usize; MAX_EXEC_STRINGS];
+        for (index, argument) in arguments.iter().chain(environment.iter()).enumerate() {
             if argument.contains(&0) { return Err(RuntimeError::Rejected(-22)); }
             let next = used.checked_add(argument.len()+1).ok_or(RuntimeError::Rejected(-7))?;
             if next > MAX_ARGUMENT_BYTES { return Err(RuntimeError::Rejected(-7)); }
@@ -1101,18 +1139,18 @@ impl Group {
             bytes[used..used+argument.len()].copy_from_slice(argument);
             used = next;
         }
-        let strings = space.layout.stack_top - used as u64;
+        let (strings,sp,words)=self.runtime_argument_geometry(space,arguments.len(),environment.len(),used)?;
         if used != 0 { self.runtime_user_write(space, strings, &bytes[..used])?; }
-        let words = 1 + arguments.len() + 1 + 1 + 6;
-        let sp = (strings.checked_sub((words * 8) as u64).ok_or(RuntimeError::Rejected(-7))?) & !15;
-        let reserved=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?.native_tls_reserved_bytes() as u64;
-        if sp<space.layout.stack_top-ROLE_STACK_BYTES as u64+reserved{return Err(RuntimeError::Rejected(-7));}
         bytes[..words*8].fill(0);
         bytes[..8].copy_from_slice(&(arguments.len() as u64).to_le_bytes());
         for (index, offset) in offsets[..arguments.len()].iter().enumerate() {
             bytes[(index+1)*8..(index+2)*8].copy_from_slice(&(strings + *offset as u64).to_le_bytes());
         }
-        let aux = (arguments.len()+3)*8;
+        for (index,offset) in offsets[arguments.len()..arguments.len()+environment.len()].iter().enumerate(){
+            let word=arguments.len()+2+index;
+            bytes[word*8..(word+1)*8].copy_from_slice(&(strings+*offset as u64).to_le_bytes());
+        }
+        let aux = (arguments.len()+environment.len()+3)*8;
         for (i, word) in [6u64, PAGE as u64, 9, entry, 0, 0].iter().enumerate() {
             bytes[aux+i*8..aux+(i+1)*8].copy_from_slice(&word.to_le_bytes());
         }
