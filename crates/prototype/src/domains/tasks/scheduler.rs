@@ -2,9 +2,15 @@ use super::{EMPTY_KEY, MAX_GROUPS, MAX_THREADS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
 mod observation;
 mod realtime;
+mod telemetry;
 pub use observation::GroupResourceObservation;
 use realtime::RealtimeState;
 pub use realtime::{PeriodicContract, RealtimeFailure, RealtimeStatus};
+use telemetry::GroupTelemetry;
+pub use telemetry::{
+    D01_OBSERVATION_PROFILE, D01_WAIT_SAMPLE_CAPACITY, D01ObservationProfile,
+    GroupSchedulingObservation, GroupSchedulingSnapshot,
+};
 
 /// Per-business-core reserve for IRQ / unattributed kernel work / necessary
 /// maintenance. Design rule (V0.20 §3): 每业务核 100 ms 窗内硬承诺 ≤90 ms，
@@ -20,8 +26,11 @@ pub const FAIR_WAIT_NS: u64 = WINDOW_NS;
 /// The 64-bit baseline is 41,680 bytes. RT adds 64 x 136-byte job slots,
 /// 64 x 24-byte retained identity slots and 64 x 8-byte dispatch stop times:
 /// 10,752 bytes, for a total of 52,432. Native metadata admission charges the
-/// actual `size_of::<Scheduler>()` within its existing aggregate quota.
-pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432;
+/// actual `size_of::<Scheduler>()` within its existing aggregate quota. The
+/// D01 observation records below add a separately bounded, non-spendable
+/// history for each of the sixteen registered group incarnations.
+pub const SCHEDULER_METADATA_LIMIT_BYTES: usize =
+    52_432 + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS;
 // CPU execution and shared monotonic time are independent native clocks. Only
 // the wall-clock order is comparable here; the separately prepaid CPU
 // reservation below remains the hard execution limit for `actual_ns`.
@@ -242,6 +251,9 @@ pub struct Scheduler {
     // current and exact-lookahead target queries.
     group_keys: [ObjectKey; MAX_GROUPS],
     group_count: u8,
+    // Observations belong to the original group incarnation, so removing a
+    // thread or moving it between CPUs cannot erase completed usage/history.
+    telemetry: [GroupTelemetry; MAX_GROUPS],
     // Derived indexes maintained under the same owner gate as the tables.
     // occupied is the disjoint union of all Cpu::home_slots. dispatch_cpus
     // includes outstanding business grants on brokers outside later layouts.
@@ -273,6 +285,7 @@ impl Scheduler {
             groups: [None; MAX_GROUPS],
             group_keys: [EMPTY_KEY; MAX_GROUPS],
             group_count: 0,
+            telemetry: [GroupTelemetry::EMPTY; MAX_GROUPS],
             occupied: 0,
             dispatch_cpus: 0,
             carry_slots: 0,
@@ -734,6 +747,7 @@ impl Scheduler {
             return Err(Error::Stale);
         }
         if ready && t.state != RunState::Runnable {
+            self.telemetry[t.group].record_wakeup();
             t.ready_since = now;
             if let Some(rt) = &mut t.realtime {
                 rt.wake();
@@ -1250,6 +1264,24 @@ impl Scheduler {
                     .saturating_sub(base.saturating_sub(t.spec.minimum_ns)),
             );
         t.actual = t.actual.saturating_add(actual_ns);
+        let observation = &mut self.telemetry[t.group];
+        observation.record_cpu((!ran_workload || actual_ns != 0).then_some(actual_ns));
+        if t.state == RunState::Blocked && state == RunState::Runnable {
+            observation.record_wakeup();
+        }
+        // A reservation/cancellation is not an executed queue-wait sample.
+        // Broker services are not runnable queue episodes. RT nominal release
+        // delay is likewise not queue pressure and must be clipped away.
+        if ran_workload && d.reason != DispatchReason::Service {
+            let ready_since = t.realtime.as_ref().map_or(Some(t.ready_since), |rt| {
+                rt.observation_release_ns()
+                    .map(|release| release.max(t.ready_since))
+            });
+            let wait = ready_since
+                .filter(|_| actual_ns != 0)
+                .and_then(|ready| d.started_ns.checked_sub(ready));
+            observation.record_wait(wait);
+        }
         // A failed or zero-work turn does not end a continuous runnable
         // episode. Charge its actual overhead, but keep its fairness age.
         // A genuine state transition or completed workload starts a new age.

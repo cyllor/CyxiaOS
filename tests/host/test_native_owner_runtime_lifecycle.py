@@ -89,6 +89,9 @@ def wake_source():
     scheduler = scheduler.replace("mod observation;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs")
         + '"] mod observation;', 1)
+    scheduler = scheduler.replace("mod telemetry;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/telemetry.rs")
+        + '"] mod telemetry;', 1)
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     business = (SERVICES.parent.parent / "signed_business.rs").read_text()
     pool = (SERVICES.parent / "task_vm/pool.rs").read_text()
@@ -398,7 +401,8 @@ class NativeRuntimeLifecycleTests(unittest.TestCase):
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
                                  capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("10 passed", ran.stdout)  # Eight wake cases and two shared-contract cases.
+            # Eight wake cases, two shared-contract cases, one owner-telemetry case.
+            self.assertIn("11 passed", ran.stdout)
 
     def test_actual_clone_discharges_only_an_admitted_unused_root(self):
         rustc = os.environ.get("RUSTC", "rustc")

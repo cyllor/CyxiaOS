@@ -239,6 +239,11 @@
         "drift_reason": "2026-12-10 PR298 rebind (89ca652a/1bd64458): add the separate revision-2 expanded capacity candidate; bounded_trial_v1 and this bound JSON remain revision 1. The default backend, bound revision-1 capacity and browser gates are unchanged. Previous digest 5075774a4d01479de7381ef14881ebb515b6bc0c934ab96b6e4f6124be52c313. 2026-12-10 PR298 shared three-process arena implementation: bind exact source bytes for scoped VM views, full process/address-space incarnations, canonical managed roots, fresh unlink/TLB retirement, bounded fork continuation and the independently signed 256-byte opt-in profile. The default revision-1 profile, 512 KiB KernelMetadata limit, nine CANDIDATE values, 29 UNBOUND entries and normal Chromium NOT_RUN gates remain unchanged. Previous digest db0ce010e11752f99a23dfdced7d44bb5fe5596d6671672efb804110ec651ea8. 2026-12-12 Rebind the optional V2 multi-library, VM and JIT trial, metered FILE service, paged ELF and isolated group IPC. Preserve existing profile values and browser admission gates. Previous digest d961e011f16878fbb60f8ff0cf96c7a15cb9e6fd3e5bdf53ba5a68b34d856875. 2026-12-12 Bind the opt-in V3 segmented FILE trial, CPU0 read polling changes, sparse resident metadata and signed group shared-page delivery. Browser admission and the reference layout remain unchanged. Previous digest a2ea5ab6e6888bd226dd4801e2d45a707d6402a87f4ea3a30683a309514f6b72. 2026-12-13 Bind the browser image implementation and the measured runtime paths to the merged source. No Chromium execution or approval claimed. Previous digest fa2008d807c8791d559ece85c6bfc75bc8fdad5f9301276383ac135c2a345bbe."
       },
       {
+        "path": "crates/kernel-core/src/security/network/entropy.rs",
+        "sha256": "4a2aec5886d344a4761fb8539b4bd151007ac07cb94b69f046216498da8b0f32",
+        "drift_reason": "2026-12-14: Bind the opt-in signed V4 browser root, address placement and measured limits, private discard and decommit, role checks and JIT ticket checks. Preserve the default grant and existing gate status."
+      },
+      {
         "path": "crates/kernel-core/src/security/realtime.rs",
         "sha256": "a8817cd1bcbe9526fc13ecacb854b40ec52314c38f14e45fc3fa36731f07f4b3",
         "drift_reason": "2026-12-13 RT_SOFT default integration binds the normal signed task catalog, shared scheduler and native execution path. Chromium profile values and qualification gates remain unchanged."
@@ -423,8 +428,8 @@
       },
       {
         "path": "crates/prototype/src/domains/tasks/scheduler.rs",
-        "sha256": "0cbc5d6ebfe50edab51945e73bf0927d5cd2d459f5941a7f0a8a2d5c269fd9f4",
-        "drift_reason": "2026-12-12: first explicit dependency binding for optional 128-byte worker retirement observations and pure scheduler diagnostic getters. Parent module hashes do not bind child bytes. No authority, budget, acceptance or browser qualification change. Checkpoint intact capacity snapshots, avoid unused ACK digests, and isolate extended startup diagnosis from the unchanged standard native deadline 2026-12-12 CyxDiag. Bind CPU1 and CPU3 first-stop records, bounded scheduler scans, immutable FILE lookahead and page-sized mapping requests. Preserve each 256-byte READ, budget limits, profile values and browser gate states. Previous digest 787fe62b37dc1b4ecbbbd127e78be73f08e6715026fe6230847de2e4d6ec0411. 2026-12-12 CyxDiag. Bound active dispatch scans by the greatest CPU index ever used, including delegated work. Share the settlement gate acquisition and timestamp FILE wake transitions under the gate. In the dynamic trial keep IRQs masked and request a private timer wake after 64 contended WFE retries. No changes to profile values, scheduling budgets, or Chromium gate states. Previous digest 04e6578962e3af9f8250a149698e9e7864c2c3ca5a1e27cd381f3e25672f970e. 2026-12-13: Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements. Previous digest 388f227e600f8b8bf8b0e8127f926da5b0f9de8542e5f33f46c60642c77a4d2a. 2026-12-13: Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements. Previous digest e6c6263590583fb24925614142b3fd3612a4595fc7c3249a16c9fb9b07c27cd2. 2026-12-13 PR350 R1 host repair: bind the reviewed OFD retain validation, read-only scheduler projections, one-shot runtime wait settlement, extracted RT observations, compact arena pending custody, aggregate metadata guard and typed native decision registration. This source rebinding does not change candidate capacities, authority, ABI, acceptance thresholds or runtime/gate status. Previous digest 23280ed074d70451b0c1a4d61f9a6a19de645da7612ddf1d8f8c455ff4ba918a. 2026-12-13 PR350 R1 gap closure: bind original FD/OFD runtime FILE ownership, actor-bound reads, protected temporary wait masks, read-only original-owner application observations and lossless bounded metadata representations. Existing signed FD/page capacities, native IPC allocation/watch limits, generation/address widths, 512 KiB total budget, authority, ABI, acceptance thresholds and formal gates are preserved. This source record is not runtime qualification. Previous digest 0cd5586007044e2cbeb2a9c8ef8c17d78a199018ba4491cf13cf2cb922d00607."
+        "sha256": "7e21c42d06064eb9b41dffa9ea8fb329ab7d0a1eda1396bd927bca3b4fd6468f",
+        "drift_reason": "2026-12-12: first explicit dependency binding for optional 128-byte worker retirement observations and pure scheduler diagnostic getters. Parent module hashes do not bind child bytes. No authority, budget, acceptance or browser qualification change. Checkpoint intact capacity snapshots, avoid unused ACK digests, and isolate extended startup diagnosis from the unchanged standard native deadline 2026-12-12 CyxDiag. Bind CPU1 and CPU3 first-stop records, bounded scheduler scans, immutable FILE lookahead and page-sized mapping requests. Preserve each 256-byte READ, budget limits, profile values and browser gate states. Previous digest 787fe62b37dc1b4ecbbbd127e78be73f08e6715026fe6230847de2e4d6ec0411. 2026-12-12 CyxDiag. Bound active dispatch scans by the greatest CPU index ever used, including delegated work. Share the settlement gate acquisition and timestamp FILE wake transitions under the gate. In the dynamic trial keep IRQs masked and request a private timer wake after 64 contended WFE retries. No changes to profile values, scheduling budgets, or Chromium gate states. Previous digest 04e6578962e3af9f8250a149698e9e7864c2c3ca5a1e27cd381f3e25672f970e. 2026-12-13: Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements. Previous digest 388f227e600f8b8bf8b0e8127f926da5b0f9de8542e5f33f46c60642c77a4d2a. 2026-12-13: Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements. Previous digest e6c6263590583fb24925614142b3fd3612a4595fc7c3249a16c9fb9b07c27cd2. 2026-12-13 PR350 R1 host repair: bind the reviewed OFD retain validation, read-only scheduler projections, one-shot runtime wait settlement, extracted RT observations, compact arena pending custody, aggregate metadata guard and typed native decision registration. This source rebinding does not change candidate capacities, authority, ABI, acceptance thresholds or runtime/gate status. Previous digest 23280ed074d70451b0c1a4d61f9a6a19de645da7612ddf1d8f8c455ff4ba918a. 2026-12-13 PR350 R1 gap closure: bind original FD/OFD runtime FILE ownership, actor-bound reads, protected temporary wait masks, read-only original-owner application observations and lossless bounded metadata representations. Existing signed FD/page capacities, native IPC allocation/watch limits, generation/address widths, 512 KiB total budget, authority, ABI, acceptance thresholds and formal gates are preserved. This source record is not runtime qualification. Previous digest 0cd5586007044e2cbeb2a9c8ef8c17d78a199018ba4491cf13cf2cb922d00607. 2026-12-14 F02-04: bind measured group scheduling observations; previous digest 0cbc5d6ebfe50edab51945e73bf0927d5cd2d459f5941a7f0a8a2d5c269fd9f4. Runtime acceptance is unchanged."
       },
       {
         "path": "crates/prototype/src/domains/tasks/scheduler/observation.rs",
@@ -433,8 +438,13 @@
       },
       {
         "path": "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
-        "sha256": "e961dfa5234c86a4f58655081b4e9761f3366f739dba570eb36228b6e87a7863",
-        "drift_reason": "2026-12-13 RT_SOFT default integration binds the normal signed task catalog, shared scheduler and native execution path. Chromium profile values and qualification gates remain unchanged. 2026-12-13: Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements. Previous digest aa9e4e7aa02829385e24bfc9d7bd6eea3667ebd0e40df11abd120ce988f85997."
+        "sha256": "b89cdca529c15491215c4cc625df0f08229b365f4c1b776ceb0f4622a26cd443",
+        "drift_reason": "2026-12-13 RT_SOFT default integration binds the normal signed task catalog, shared scheduler and native execution path. Chromium profile values and qualification gates remain unchanged. 2026-12-13: Reconcile the V0.30.3 scheduler, runtime, storage and browser trial sources at integration. Preserve profile limits, gate status and test requirements. Previous digest aa9e4e7aa02829385e24bfc9d7bd6eea3667ebd0e40df11abd120ce988f85997. 2026-12-14 F02-04: bind measured group scheduling observations; previous digest e961dfa5234c86a4f58655081b4e9761f3366f739dba570eb36228b6e87a7863. Runtime acceptance is unchanged."
+      },
+      {
+        "path": "crates/prototype/src/domains/tasks/scheduler/telemetry.rs",
+        "sha256": "0df5e5df3e54acbea76ee9c29e573d94ae1a8856d410cc15353ed85a17adc073",
+        "drift_reason": "2026-12-14 F02-04: bounded D01 scheduling telemetry is an explicit native dependency; no runtime gate is promoted."
       },
       {
         "path": "kernel/Cargo.toml",
@@ -483,6 +493,11 @@
       {
         "path": "kernel/src/arch/aarch64/production/frames/dense.rs",
         "sha256": "9483bd68fb548d2f47dc7f8df81184fb3daa2c568eb566d156ff48594f9d8d27"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/net_entropy.rs",
+        "sha256": "6898d6c0e3d1376739fa8e9e5653f68dda63564a88d3c241d114814090516564",
+        "drift_reason": "2026-12-14: Bind the opt-in signed V4 browser root, address placement and measured limits, private discard and decommit, role checks and JIT ticket checks. Preserve the default grant and existing gate status."
       },
       {
         "path": "kernel/src/arch/aarch64/production/network_worker.rs",
@@ -548,6 +563,11 @@
         "path": "kernel/src/arch/aarch64/production/signed_business/task_services/application_observation.rs",
         "sha256": "431bc0d46de717bccef507be2695fb52083dcb8838208298eb322e74a8007d92",
         "drift_reason": "2026-12-13 PR350 R1 gap closure: bind original FD/OFD runtime FILE ownership, actor-bound reads, protected temporary wait masks, read-only original-owner application observations and lossless bounded metadata representations. Existing signed FD/page capacities, native IPC allocation/watch limits, generation/address widths, 512 KiB total budget, authority, ABI, acceptance thresholds and formal gates are preserved. This source record is not runtime qualification. First explicit binding of this dependency; a parent hash does not cover child implementation bytes."
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_services/browser_profile.rs",
+        "sha256": "36be0f3a7f20b678b5794b5e6bed6c9a5347e660fc6ae8b2bc4aaeed1d8b225f",
+        "drift_reason": "2026-12-14: Bind the opt-in signed V4 browser root, address placement and measured limits, private discard and decommit, role checks and JIT ticket checks. Preserve the default grant and existing gate status."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_image.rs",
@@ -711,13 +731,13 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_control/native.rs",
-        "sha256": "2fee04de09ba260b9e9d696de01218b8b7069883a04749d3e5215f897a541933",
-        "drift_reason": "2026-12-13 PR350 R1 host repair: bind the reviewed OFD retain validation, read-only scheduler projections, one-shot runtime wait settlement, extracted RT observations, compact arena pending custody, aggregate metadata guard and typed native decision registration. This source rebinding does not change candidate capacities, authority, ABI, acceptance thresholds or runtime/gate status. First explicit binding of this compiled dependency; parent hashes do not cover child or caller bytes."
+        "sha256": "48f86553de373acc09f8cd202663b7546c9f708f851153e6026e71e4a7bc7a90",
+        "drift_reason": "2026-12-13 PR350 R1 host repair: bind the reviewed OFD retain validation, read-only scheduler projections, one-shot runtime wait settlement, extracted RT observations, compact arena pending custody, aggregate metadata guard and typed native decision registration. This source rebinding does not change candidate capacities, authority, ABI, acceptance thresholds or runtime/gate status. First explicit binding of this compiled dependency; parent hashes do not cover child or caller bytes. 2026-12-14 F02-04: bind measured group scheduling observations; previous digest 2fee04de09ba260b9e9d696de01218b8b7069883a04749d3e5215f897a541933. Runtime acceptance is unchanged."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_d01.rs",
-        "sha256": "ddfa44354d914b48ec2d9da9d5c787b1480cd03785afe7d0b7e2689a88ac191a",
-        "drift_reason": "2026-12-13 PR350 R1 host repair: bind the reviewed OFD retain validation, read-only scheduler projections, one-shot runtime wait settlement, extracted RT observations, compact arena pending custody, aggregate metadata guard and typed native decision registration. This source rebinding does not change candidate capacities, authority, ABI, acceptance thresholds or runtime/gate status. First explicit binding of this compiled dependency; parent hashes do not cover child or caller bytes."
+        "sha256": "6161fe16a530d6e3d3fd6747eb1feb3589db52b77a20e94a13c25d37ca9218f3",
+        "drift_reason": "2026-12-13 PR350 R1 host repair: bind the reviewed OFD retain validation, read-only scheduler projections, one-shot runtime wait settlement, extracted RT observations, compact arena pending custody, aggregate metadata guard and typed native decision registration. This source rebinding does not change candidate capacities, authority, ABI, acceptance thresholds or runtime/gate status. First explicit binding of this compiled dependency; parent hashes do not cover child or caller bytes. 2026-12-14 F02-04: bind measured group scheduling observations; previous digest ddfa44354d914b48ec2d9da9d5c787b1480cd03785afe7d0b7e2689a88ac191a. Runtime acceptance is unchanged."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
@@ -769,21 +789,6 @@
         "path": "kernel/src/platform/virt/virtio_platform.rs",
         "sha256": "1e57761148ae8036e5a0a3347ef560821fa7fd16effa56089ea16b1ef4d843a8",
         "drift_reason": "2026-12-13 R1 SDK storage follow-up: apply the existing lossless StoredHandle, PendingFrame and StoredMapping representations to the original dynamic-runtime-only SDK profile as well as existing browser/arena gates; meter the original block begin at bounded capacity/private-preparation points while retaining original publication ordering, operation start/deadline and unresolved DMA custody. Preserve full SDK page keys, addresses, generation widths, original owner effects, signed capacities, 512 KiB metadata limit and all runtime thresholds. The preceding source record and its startup failures are preserved; source rebinding is not runtime qualification. First explicit binding of this dependency; a parent hash does not cover child implementation bytes."
-      },
-      {
-        "path": "crates/kernel-core/src/security/network/entropy.rs",
-        "sha256": "4a2aec5886d344a4761fb8539b4bd151007ac07cb94b69f046216498da8b0f32",
-        "drift_reason": "2026-12-14: Bind the opt-in signed V4 browser root, address placement and measured limits, private discard and decommit, role checks and JIT ticket checks. Preserve the default grant and existing gate status."
-      },
-      {
-        "path": "kernel/src/arch/aarch64/production/net_entropy.rs",
-        "sha256": "6898d6c0e3d1376739fa8e9e5653f68dda63564a88d3c241d114814090516564",
-        "drift_reason": "2026-12-14: Bind the opt-in signed V4 browser root, address placement and measured limits, private discard and decommit, role checks and JIT ticket checks. Preserve the default grant and existing gate status."
-      },
-      {
-        "path": "kernel/src/arch/aarch64/production/signed_business/task_services/browser_profile.rs",
-        "sha256": "36be0f3a7f20b678b5794b5e6bed6c9a5347e660fc6ae8b2bc4aaeed1d8b225f",
-        "drift_reason": "2026-12-14: Bind the opt-in signed V4 browser root, address placement and measured limits, private discard and decommit, role checks and JIT ticket checks. Preserve the default grant and existing gate status."
       }
     ],
     "notes": [

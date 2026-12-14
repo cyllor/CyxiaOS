@@ -146,6 +146,12 @@ impl RealtimeState {
         }
     }
 
+    /// Observation only: a dormant phase is not time spent waiting in the
+    /// runnable queue. The original job remains authoritative for release.
+    pub(super) fn observation_release_ns(&self) -> Option<u64> {
+        self.job.map(|job| job.nominal_ns)
+    }
+
     fn event(&self, runnable: bool) -> Option<u64> {
         if self.pending_activation || self.failure.is_some() {
             return None;

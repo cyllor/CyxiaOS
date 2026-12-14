@@ -30,6 +30,9 @@ def source(historical=False):
     scheduler = scheduler.replace("mod observation;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs")
         + '"] mod observation;', 1)
+    scheduler = scheduler.replace("mod telemetry;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/telemetry.rs")
+        + '"] mod telemetry;', 1)
     window = declaration((ROOT / "crates/contracts/src/resource.rs").read_text(),
                          "CPU_ACCOUNTING_WINDOW_NS")
     support = "\n".join(declaration(tasks, name) for name in

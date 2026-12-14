@@ -54,6 +54,7 @@ REFERENCE_SOURCES = frozenset((
     "crates/prototype/src/domains/tasks/scheduler.rs",
     "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
     "crates/prototype/src/domains/tasks/scheduler/observation.rs",
+    "crates/prototype/src/domains/tasks/scheduler/telemetry.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
