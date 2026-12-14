@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "kind": "COMPLETED_CI_SNAPSHOT",
+  "requested_head_sha": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+  "observed_at_utc": "2026-12-14 20:43:40 UTC",
+  "observed_at_asia_shanghai": "2026-12-15 04:43:40 +08:00",
+  "scope": "Run-level snapshot for the implementation commit. Individual CI checkout identities remain in each original job/artifact. No merge and no reruns requested.",
+  "runs": [
+    {
+      "id": 49384996197,
+      "name": "Linux process native trial",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "id": 49384996310,
+      "name": "Chromium target SDK and runtime closure",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 49384996237,
+      "name": "V0.30.3 opt-in LAC security host checks",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 49384996488,
+      "name": "Native dynamic SDK",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "id": 49384996213,
+      "name": "Chromium port foundation",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 49384996420,
+      "name": "V0.30.2 development checks",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 49384996291,
+      "name": "Native owner executors",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "id": 49384996473,
+      "name": "V0.30.3 default realtime integration and isolated trial",
+      "status": "completed",
+      "conclusion": "failure"
+    }
+  ]
+}
