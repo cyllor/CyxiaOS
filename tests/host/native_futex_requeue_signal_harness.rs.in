@@ -1,0 +1,157 @@
+// External host seams: monotonically controlled time, address translations,
+// and D01 wake notification. The production queue/signal/resume functions
+// above are unchanged. No native page-table or atomic-load proof is inferred.
+extern crate self as cyxia_kernel_core;
+mod frame_meta_v0199 {
+    #[derive(Clone,Copy,Debug,PartialEq,Eq)]
+    pub struct Handle { pub slot:u32,pub generation:u64 }
+}
+use std::cell::Cell;
+thread_local! {
+    static CLOCK:Cell<u64>=const{Cell::new(1)};
+    static TARGET_GENERATION:Cell<u64>=const{Cell::new(11)};
+    static TARGET_PHYSICAL:Cell<u64>=const{Cell::new(0x10_0204)};
+    static TARGET_UNMAPPED:Cell<bool>=const{Cell::new(false)};
+    static TARGET_BUSY:Cell<bool>=const{Cell::new(false)};
+    static D01_WAKE_ATTEMPTS:Cell<u64>=const{Cell::new(0)};
+}
+const SOURCE:u64=512;
+const TARGET:u64=516;
+const GROUP_CPU:usize=2;
+fn thread(cpu:usize,generation:u64)->Identity{Identity{id:0x100+cpu as u64,generation}}
+struct Fragment { physical:u64,managed:Option<frame_meta_v0199::Handle> }
+impl Space {
+    fn fragment(self,_:Option<()>,address:u64,length:usize,write:bool)->Result<Fragment,RuntimeError>{
+        assert_eq!(length,4);assert!(!write);
+        if address>=32768{return Err(RuntimeError::Rejected(-14));}
+        if address==TARGET&&TARGET_BUSY.get(){return Err(RuntimeError::Rejected(-11));}
+        if address==TARGET&&TARGET_UNMAPPED.get(){return Err(RuntimeError::Rejected(-14));}
+        Ok(Fragment{physical:if address==TARGET{TARGET_PHYSICAL.get()}else{0x10_0000+address},
+            managed:Some(frame_meta_v0199::Handle{slot:1,generation:if address==TARGET{TARGET_GENERATION.get()}else{11}})})
+    }
+}
+impl Group {
+    fn runtime_memory_call<T>(&mut self,_:Space,call:impl FnOnce(Option<()>)->Result<T,RuntimeError>)->Result<T,RuntimeError>{call(None)}
+    fn child_key(&self)->Identity{self.child.actor}
+    fn wake_retained(&mut self,_:Identity){D01_WAKE_ATTEMPTS.set(D01_WAKE_ATTEMPTS.get()+1);}
+}
+
+fn reset_mapping(){
+    CLOCK.set(1);TARGET_GENERATION.set(11);TARGET_PHYSICAL.set(0x10_0204);
+    TARGET_UNMAPPED.set(false);TARGET_BUSY.set(false);D01_WAKE_ATTEMPTS.set(0);
+}
+fn waiting(flags:u64,timeout:u64,operation:u64)->(Group,user::Context){
+    reset_mapping();let(mut g,mut c)=start(flags);
+    g.runtime.child=Some(Child{mode:Mode::Thread,released:true,reaped:false});
+    g.receipt=Some(Receipt{terminal:None});
+    g.memory[128..136].copy_from_slice(&1u64.to_le_bytes());
+    c.regs[..6].copy_from_slice(&[SOURCE,operation,0,timeout,0,2]);c.regs[8]=98;c.pc=0x3004;
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    assert!(matches!(g.runtime.contexts[0].wait,Some(Wait::Futex{address:SOURCE,..})));
+    (g,c)
+}
+fn peer_call(g:&mut Group,c:&user::Context,nr:u64,args:[u64;6])->i64{
+    let mut peer=c.clone();peer.regs[..6].copy_from_slice(&args);peer.regs[8]=nr;peer.esr=0x5600_0000;
+    let selected=g.runtime.current;g.runtime.current=1;
+    assert_eq!(g.runtime_syscall(&mut peer,0x1000,u64::MAX),Some(RunState::Runnable));
+    g.runtime.current=selected;peer.regs[0] as i64
+}
+fn requeue(g:&mut Group,c:&user::Context){
+    assert_eq!(peer_call(g,c,98,[SOURCE,132,0,1,TARGET,0]),1);
+    assert!(matches!(g.runtime.contexts[0].wait,Some(Wait::Futex{address:TARGET,..})));
+    assert_eq!(g.runtime.contexts[0].wake_result,None);
+}
+fn send(g:&mut Group,c:&user::Context){
+    let pid=g.owner.actor.id;
+    assert_eq!(peer_call(g,c,131,[pid,pid,USR as u64,0,0,0]),0);
+}
+fn target_wake(g:&mut Group,c:&user::Context)->i64{peer_call(g,c,98,[TARGET,129,1,0,0,0])}
+fn check_drained(g:&mut Group,c:&mut user::Context,result:i64){
+    assert_eq!(g.runtime_resume_wait(c,u64::MAX),Some(RunState::Runnable));
+    assert_eq!(c.regs[0] as i64,result);assert!(g.runtime.contexts[0].wait.is_none());
+    assert_eq!(g.runtime.contexts[0].wake_result,None);
+    assert_eq!(g.runtime_resume_wait(c,u64::MAX),None);
+}
+
+#[test]
+fn requeued_signal_cancellation_restarts_only_untimed_sa_restart(){
+    for flags in [0,signal::SA_RESTART]{for timeout in [0,128]{for operation in [128,137]{
+        let(mut g,mut c)=waiting(flags,timeout,operation);let original=c.clone();
+        requeue(&mut g,&c);send(&mut g,&c);
+        assert!(g.runtime.contexts[0].wait.is_none());assert_eq!(g.runtime.contexts[0].wake_result,Some(-4));
+        assert!(!g.runtime_cancel_wait(0,-110));assert_eq!(target_wake(&mut g,&c),0);
+        assert_eq!(peer_call(&mut g,&c,98,[TARGET,131,0,1,SOURCE,0]),0);
+        check_drained(&mut g,&mut c,-4);handler(&mut g,&mut c);sigreturn(&mut g,&mut c);
+        let restart=flags==signal::SA_RESTART&&timeout==0;
+        assert_eq!(c.pc,original.pc-if restart{4}else{0});
+        assert_eq!(c.regs[0],if restart{SOURCE}else{(-4i64)as u64});
+        if restart{assert_eq!(&c.regs[..9],&original.regs[..9]);}
+        assert!(g.runtime.contexts[0].interrupted_syscall.is_none());clean(&mut g);
+    }}}
+}
+
+#[test]
+fn requeued_timeout_publishes_once_and_survives_late_signal(){
+    for operation in [128,137]{
+        let(mut g,mut c)=waiting(signal::SA_RESTART,128,operation);let original=c.clone();
+        let Some(Wait::Futex{deadline:Some(original_deadline),..})=g.runtime.contexts[0].wait else{panic!("missing original deadline")};
+        requeue(&mut g,&c);
+        assert!(matches!(g.runtime.contexts[0].wait,Some(Wait::Futex{deadline:Some(d),..})if d==original_deadline));
+        CLOCK.set(original_deadline-1);g.runtime_wake();assert_eq!(g.runtime.contexts[0].wake_result,None);
+        CLOCK.set(original_deadline);g.runtime_wake();assert!(g.runtime.contexts[0].wait.is_none());
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(-110));assert!(D01_WAKE_ATTEMPTS.get()>0);
+        assert_eq!(target_wake(&mut g,&c),0);send(&mut g,&c);g.runtime_wake();
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(-110));check_drained(&mut g,&mut c,-110);
+        handler(&mut g,&mut c);sigreturn(&mut g,&mut c);
+        assert_eq!(c.pc,original.pc);assert_eq!(c.regs[0]as i64,-110);
+        assert!(g.runtime.contexts[0].interrupted_syscall.is_none());clean(&mut g);
+    }
+}
+
+#[test]
+fn requeued_successful_wake_survives_signal_timeout_and_repeated_wake(){
+    let(mut g,mut c)=waiting(signal::SA_RESTART,128,137);let pc=c.pc;
+    requeue(&mut g,&c);assert_eq!(target_wake(&mut g,&c),1);
+    assert_eq!(g.runtime.contexts[0].wake_result,Some(0));assert_eq!(target_wake(&mut g,&c),0);
+    CLOCK.set(2_000_000_000);g.runtime_wake();send(&mut g,&c);
+    assert_eq!(g.runtime.contexts[0].wake_result,Some(0));check_drained(&mut g,&mut c,0);
+    handler(&mut g,&mut c);sigreturn(&mut g,&mut c);
+    assert_eq!(c.pc,pc);assert_eq!(c.regs[0],0);assert_eq!(target_wake(&mut g,&c),0);clean(&mut g);
+}
+
+#[test]
+fn remapped_target_cannot_wake_old_key_and_resumes_efault_once(){
+    // Same physical page with a new FrameMeta generation, different physical
+    // page, and unmapped address each retire the original enrollment as EFAULT.
+    for changed in 0..3{
+        let(mut g,mut c)=waiting(signal::SA_RESTART,0,128);let pc=c.pc;requeue(&mut g,&c);
+        match changed{0=>TARGET_GENERATION.set(12),1=>TARGET_PHYSICAL.set(0x20_0204),_=>TARGET_UNMAPPED.set(true)}
+        assert_eq!(target_wake(&mut g,&c),if changed==2{-14}else{0});
+        assert_eq!(g.runtime.contexts[0].wake_result,None);
+        g.runtime_wake();assert!(g.runtime.contexts[0].wait.is_none());
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(-14));
+        assert!(!g.runtime_cancel_wait(0,-4));g.runtime_wake();check_drained(&mut g,&mut c,-14);
+        assert_eq!(c.pc,pc);assert!(g.runtime.contexts[0].interrupted_syscall.is_none());clean(&mut g);
+    }
+}
+
+#[test]
+fn unavailable_target_keeps_original_deadline_until_checked_again(){
+    let(mut g,mut c)=waiting(signal::SA_RESTART,128,137);requeue(&mut g,&c);
+    TARGET_BUSY.set(true);CLOCK.set(2_000_000_000);
+    for _ in 0..3{g.runtime_wake();assert_eq!(g.runtime.contexts[0].wake_result,None);}
+    assert!(matches!(g.runtime.contexts[0].wait,Some(Wait::Futex{address:TARGET,deadline:Some(1_000_000_000),..})));
+    TARGET_BUSY.set(false);g.runtime_wake();check_drained(&mut g,&mut c,-110);
+    assert_eq!(target_wake(&mut g,&c),0);clean(&mut g);
+}
+
+#[test]
+fn requeued_first_terminal_rejects_late_publications(){
+    let(mut g,mut c)=waiting(0,0,128);requeue(&mut g,&c);send(&mut g,&c);
+    for late in [0,-110,-14]{
+        assert!(!g.runtime_publish_wait(0,late),"a late completion replaced the original terminal reply");
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(-4));
+    }
+    assert_eq!(target_wake(&mut g,&c),0);check_drained(&mut g,&mut c,-4);
+    assert!(!g.runtime_publish_wait(0,0));assert_eq!(g.runtime.contexts[0].wake_result,None);clean(&mut g);
+}

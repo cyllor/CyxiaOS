@@ -42,6 +42,8 @@ def source(mutation=None):
         "Ok(FutexKey{address,private})}\n"
         "fn runtime_read_u32(&self,space:Space,address:u64)->Result<u32,RuntimeError>{"
         "let mut bytes=[0;4];self.runtime_user_read(space,address,&mut bytes)?;Ok(u32::from_le_bytes(bytes))}")
+    common += "\nimpl Group { fn runtime_futex_probe(&mut self,space:Space,address:u64,private:bool)->Result<(FutexKey,u32),RuntimeError>{"
+    common += "Ok((self.runtime_futex_key(space,address,private)?,self.runtime_read_u32(space,address)?))} }\n"
     common = replace_once(common,
         "fn runtime_signal_state(&mut self,_:&mut user::Context)->Result<i64,RuntimeError>{Err(RuntimeError::Rejected(-14))}", "")
     common = common.replace("memory:[u8;PAGE]", "memory:[u8;32768]").replace("memory:[0;PAGE]", "memory:[0;32768]")
@@ -53,7 +55,7 @@ def source(mutation=None):
     records += '\n#[path="' + str(RUNTIME.with_suffix("") / "signal_restart.rs") + '"] mod signal_restart;\nuse signal_restart::InterruptedSyscall;\n'
     methods = "\n".join(block(runtime, item) for item in (
         "fn runtime_pipe_io(", "fn runtime_cancel_wait(", "fn runtime_publish_wait(",
-        "fn runtime_complete_wait(", "fn runtime_futex(", "fn runtime_wake_futex(",
+        "fn runtime_complete_wait(", "fn runtime_futex(", "fn runtime_wake_futex(", "fn runtime_requeue_futex(",
         "pub(super) fn runtime_resume_wait(", "pub(super) fn runtime_deliver_signal(",
         "fn runtime_signal_state(", "fn runtime_finish_exit(", "fn runtime_thread_exit(",
         "pub(super) fn runtime_syscall("))

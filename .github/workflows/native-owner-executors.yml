@@ -53,6 +53,7 @@ on:
       - 'tests/host/native_wait_sigreturn_harness.rs.in'
       - 'tests/host/test_native_boot_poll_gate.py'
       - 'tests/host/test_native_thread_signal_fixture.py'
+      - 'tests/host/*native_futex_requeue*'
       - 'tests/host/*native_receipt_retirement*'
       - 'tests/host/*native_legacy*'
       - 'tests/host/native_epoll_phase10.py'
@@ -131,6 +132,7 @@ on:
       - 'tests/host/native_wait_sigreturn_harness.rs.in'
       - 'tests/host/test_native_boot_poll_gate.py'
       - 'tests/host/test_native_thread_signal_fixture.py'
+      - 'tests/host/*native_futex_requeue*'
       - 'tests/host/*native_receipt_retirement*'
       - 'tests/host/*native_legacy*'
       - 'tests/host/native_epoll_phase10.py'
@@ -258,6 +260,7 @@ jobs:
               tests.host.test_native_epoll_close \
               tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
               tests.host.test_native_thread_signal_fixture \
+              tests.host.test_native_futex_requeue tests.host.test_native_futex_requeue_signal \
               tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \
               tests.host.test_native_fork_observation \
               tests.host.test_native_fork_drain tests.host.test_stopped_worker_registers \

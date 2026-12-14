@@ -1609,9 +1609,21 @@ impl Group {
     fn runtime_futex_key(&mut self, space:Space, address:u64, private:bool)->Result<FutexKey,RuntimeError> {
         if address & 3 != 0 {return Err(RuntimeError::Rejected(-22));}
         let fragment=self.runtime_memory_call(space, |view|
-            space.fragment(view,address,4,true))?;
+            space.fragment(view,address,4,false))?;
         Ok(FutexKey {root:if private{space.root()}else{0}, address:if private{address}else{0},
             physical:fragment.physical,frame:fragment.managed})
+    }
+    fn runtime_futex_probe(&mut self,space:Space,address:u64,private:bool)->Result<(FutexKey,u32),RuntimeError>{
+        if address & 3 != 0{return Err(RuntimeError::Rejected(-22));}
+        self.runtime_memory_call(space,|view|{
+            let fragment=space.fragment(view,address,4,false)?;
+            let key=FutexKey{root:if private{space.root()}else{0},address:if private{address}else{0},
+                physical:fragment.physical,frame:fragment.managed};
+            let value=vm::pinned(fragment,|physical|unsafe{
+                copy_window::load_futex_word(physical,space.actor,space.asid)
+            })?;
+            Ok((key,value))
+        })
     }
     fn runtime_read_u32(&mut self,space:Space,address:u64)->Result<u32,RuntimeError> {
         let mut bytes=[0u8;4];self.runtime_user_read(space,address,&mut bytes)?;Ok(u32::from_le_bytes(bytes))
@@ -1704,16 +1716,58 @@ impl Group {
         count
     }
 
+    /// The existing Group metadata owner makes this one finite queue commit.
+    /// All keys and optional comparison were checked before the first wake.
+    /// Only PRIVATE keys are admitted: their shared root gives every moved
+    /// waiter the same target virtual address and exact backing incarnation.
+    fn runtime_requeue_futex(&mut self,source:FutexKey,target:FutexKey,target_address:u64,
+        wake_max:u64,requeue_max:u64)->u64{
+        let woken=self.runtime_wake_futex(source,wake_max,u32::MAX);
+        let mut requeued=0;
+        for index in 0..RUNTIME_CONTEXT_SLOTS{
+            if requeued==requeue_max{break;}
+            #[cfg(feature="v0303-group-arena-trial")]
+            if self.runtime_arena()&&self.runtime_checked_context(index).and_then(|r|r.key()).is_none_or(|key|!self.runtime_context_live(key)){continue;}
+            let row=&mut self.runtime.contexts[index];
+            if row.wake_result.is_some(){continue;}
+            let Some(Wait::Futex{key,bitset,deadline,..})=row.wait else{continue;};
+            if key!=source{continue;}
+            row.wait=Some(Wait::Futex{address:target_address,key:target,bitset,deadline});
+            requeued+=1;
+        }
+        woken+requeued
+    }
+
     fn runtime_futex(&mut self,regs:&[u64;31])->Result<Option<i64>,RuntimeError> {
         let address=regs[0];let operation=regs[1];let value=regs[2];let timeout=regs[3];
         if operation & !0x1ff != 0 {return Err(RuntimeError::Rejected(-38));}
         let command=operation & 0x7f;
-        if !matches!(command,0|1|9|10) || operation & 0x100 != 0 {return Err(RuntimeError::Rejected(-38));}
+        if !matches!(command,0|1|3|4|9|10) || operation & 0x100 != 0 {return Err(RuntimeError::Rejected(-38));}
+        let private=operation & 0x80 != 0;
+        let space=self.runtime_current_space();
+        if command==3 || command==4{
+            // Shared requeue needs a per-waiter alias/offset owner protocol;
+            // PI requeue has independent owner-transfer and blocking duties.
+            if !private{return Err(RuntimeError::Rejected(-38));}
+            // Linux's val/val2 syscall words are u32, consumed as signed
+            // nonnegative queue counts. The fourth argument is not a pointer.
+            let wake_max=value as u32 as i32;let requeue_max=timeout as u32 as i32;
+            if wake_max<0 || requeue_max<0{return Err(RuntimeError::Rejected(-22));}
+            let source=self.runtime_futex_key(space,address,true)?;
+            let target=self.runtime_futex_key(space,regs[4],true)?;
+            if command==4{
+                let (observed_key,observed)=self.runtime_futex_probe(space,address,true)?;
+                if observed_key!=source{return Err(RuntimeError::Retained);}
+                if observed!=regs[5] as u32{return Err(RuntimeError::Rejected(-11));}
+            }
+            return Ok(Some(self.runtime_requeue_futex(source,target,regs[4],wake_max as u64,requeue_max as u64)as i64));
+        }
         let bitset=if command==9 || command==10 {u32::try_from(regs[5]).map_err(|_|RuntimeError::Rejected(-22))?}else{u32::MAX};
         if bitset==0 {return Err(RuntimeError::Rejected(-22));}
-        let space=self.runtime_current_space();
-        let key=self.runtime_futex_key(space,address,operation & 0x80 != 0)?;
-        if command==1 || command==10 {return Ok(Some(self.runtime_wake_futex(key,value,bitset) as i64));}
+        if command==1 || command==10 {
+            let key=self.runtime_futex_key(space,address,private)?;
+            return Ok(Some(self.runtime_wake_futex(key,value,bitset) as i64));
+        }
         let expected=u32::try_from(value).map_err(|_|RuntimeError::Rejected(-22))?;
         let deadline=if timeout==0 {None}else{
             let mut bytes=[0u8;16];self.runtime_user_read(space,timeout,&mut bytes)?;
@@ -1723,10 +1777,11 @@ impl Group {
             let duration=(sec as u64).checked_mul(1_000_000_000).and_then(|n|n.checked_add(nanos as u64)).ok_or(RuntimeError::Rejected(-22))?;
             Some(if command==9 {duration}else{now_ns().checked_add(duration).ok_or(RuntimeError::Rejected(-22))?})
         };
-        // All actual contexts share one Group foreground. A wake syscall and
-        // this read/enqueue cannot interleave with another EL0 entry. The key
-        // retains the exact physical FrameMeta generation for address reuse.
-        if self.runtime_read_u32(space,address)?!=expected {return Err(RuntimeError::Rejected(-11));}
+        // EL0 peers can run concurrently. Their aligned word is read once
+        // through a pinned window; the same Group metadata owner serializes
+        // this compare/enqueue with every actual wake/requeue queue commit.
+        let (key,observed)=self.runtime_futex_probe(space,address,private)?;
+        if observed!=expected {return Err(RuntimeError::Rejected(-11));}
         if deadline.is_some_and(|deadline|deadline<=now_ns()) {return Err(RuntimeError::Rejected(-110));}
         self.runtime.contexts[self.runtime.current].wait=Some(Wait::Futex {address,key,bitset,deadline});
         count(7,1);

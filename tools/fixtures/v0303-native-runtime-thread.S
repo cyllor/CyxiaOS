@@ -159,7 +159,7 @@ _start:
     mov x1, #128
     mov x2, xzr
     mov x3, xzr
-    call 98                 // Child requires WAKE==1: a real kernel waiter.
+    call 98                 // Child must move this real waiter, then wake it.
     cbz x0, .Lawait_child
     cmn x0, #11
     b.eq .Lawait_child
@@ -338,21 +338,33 @@ _start:
     phase 14
 .Lwake_parent:
     add x0, x20, #16
-    mov x1, #129
-    mov x2, #1
+    mov x1, #132            // CMP_REQUEUE | PRIVATE, not a timeout pointer.
+    mov x2, xzr
+    mov x3, #1
+    add x4, x20, #24
+    mov x5, #1              // Source remains zero until actual requeue.
+    call 98
+    cmn x0, #11
+    b.ne .Lfailed           // Mismatch must have no wake or queue effect.
+    add x0, x20, #16
+    mov x5, xzr
     call 98
     cmp x0, #1
-    b.eq .Lwoke_parent
+    b.eq .Lrequeued_parent
     cbnz x0, .Lfailed
     call 124
     b .Lwake_parent
-.Lwoke_parent:
+.Lrequeued_parent:
     mov w9, #1
     str w9, [x20, #16]
     add x0, x20, #16
     mov x1, #129
     mov x2, #1
     call 98
+    expect 0               // The source queue no longer owns this waiter.
+    add x0, x20, #24
+    call 98
+    expect 1               // Requeue itself never fabricated a wake reply.
 .Lawait_parent:
     ldr w9, [x20, #20]
     cbnz w9, .Lthread_done
