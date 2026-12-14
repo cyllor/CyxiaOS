@@ -1,0 +1,39 @@
+test_red_original_wrapper_waits_inside_metadata (tests.host.test_native_legacy_recovery.NativeLegacyRecoveryTests.test_red_original_wrapper_waits_inside_metadata) ... 
+running 1 test
+test native::tests::publication_never_waits_with_metadata_held ... FAILED
+
+failures:
+
+failures:
+    native::tests::publication_never_waits_with_metadata_held
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.01s
+
+
+thread 'native::tests::publication_never_waits_with_metadata_held' (42) panicked at /tmp/cyx-legacy-recovery-ytcg9wp7/recovery.rs:2665:5:
+metadata guard crossed a wait
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+ok
+test_red_original_group_publisher_spends_no_recovery_grant (tests.host.test_native_legacy_recovery.NativeLegacyRecoveryTests.test_red_original_group_publisher_spends_no_recovery_grant) ... 
+running 1 test
+test native::tests::original_group_publication_has_no_recovery_grant ... FAILED
+
+failures:
+
+failures:
+    native::tests::original_group_publication_has_no_recovery_grant
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.00s
+
+
+thread 'native::tests::original_group_publication_has_no_recovery_grant' (78) panicked at /tmp/cyx-legacy-recovery-75pd1krr/recovery.rs:2774:9:
+terminal publication must spend its own Recovery grant
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 3.896s
+
+OK

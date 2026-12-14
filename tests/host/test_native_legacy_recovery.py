@@ -6,12 +6,30 @@ D01/D02/FD cleanup is exercised separately by test_native_legacy_drain. Each
 case gets a fresh process because boot-owned state has no reset API.
 """
 import os
+from hashlib import sha256
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 from tests.host.test_chromium_native_vm import ROOT, block, declaration
 from tests.host.test_native_arena_recovery import scheduler_source
+
+
+def historical_block(name):
+    # Frozen original functions, extracted with this harness's existing block
+    # helper. CI checkouts need no historical Git objects or network access.
+    # Full commit, source path/blob and whole-source hashes are in manifest.json.
+    originals = {
+        "retire_child": ("retire_child-4cbf7c5a.rs",
+            "3c1715a40e901eccd9338b85757b835015581f47e3cb0444d370bdf224032afc"),
+        "retirement_complete": ("retirement_complete-aab2b912.rs",
+            "5267f16684267d16bd7e3dc2d7739845673e8bbe68276cc9642301f38488f24c"),
+    }
+    filename, expected = originals[name]
+    raw = (Path(__file__).with_name("native_legacy_history") / filename).read_bytes()
+    if sha256(raw).hexdigest() != expected:
+        raise AssertionError("original retirement control changed: " + filename)
+    return raw.decode()
 
 
 def source():
@@ -168,9 +186,7 @@ class NativeLegacyRecoveryTests(unittest.TestCase):
 
     def test_red_original_wrapper_waits_inside_metadata(self):
         actual = source()
-        prior = subprocess.run(["git", "show", "4cbf7c5a:kernel/src/arch/aarch64/production/"
-            "signed_business/task_services/parallel.rs"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-        wrapper = block(prior, "pub(in super::super) fn retire_child(")
+        wrapper = historical_block("retire_child")
         # The old wrapper is inserted unchanged in its original ancestry. Its
         # contested backend seam calls poll_later, whose assertion requires a
         # released metadata guard. The new mailbox wrapper does zero work.
@@ -182,10 +198,8 @@ class NativeLegacyRecoveryTests(unittest.TestCase):
     def test_red_original_group_publisher_spends_no_recovery_grant(self):
         actual = source()
         relative = "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs"
-        prior = subprocess.run(["git", "show", "aab2b912d731d31912cbef6167b1443ad09c1dfe:" + relative], cwd=ROOT,
-            capture_output=True, text=True, check=True).stdout
         marker = "pub(in super::super) fn retirement_complete("
-        original = block(prior, marker)
+        original = historical_block("retirement_complete")
         current = block((ROOT / relative).read_text(), marker)
         self.assertIn(current, actual)
         replay = actual.replace(current, original, 1)
