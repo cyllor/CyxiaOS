@@ -50,7 +50,48 @@ mod native_turn;
 #[path = "signed_business/realtime.rs"]
 mod realtime;
 #[cfg(cyxia_business_realtime)]
-pub(super) const REALTIME_TRACE_BYTES: usize = realtime::TRACE_BYTES;
+pub(super) const REALTIME_METADATA_BYTES: usize =
+    realtime::TRACE_BYTES + core::mem::size_of::<cyxia_driver_gicv2::CpuTargets>();
+
+// SGI0 belongs to domain wake, 13/14 to VM stop/TLB and 15 to terminal
+// stop. SGI12 is a one-shot release hint, with no receipt or grant.
+#[cfg(cyxia_business_realtime)]
+pub(in super::super) const REALTIME_WAKE_IRQ: u32 = 12;
+#[cfg(cyxia_business_realtime)]
+static WAKE_TARGETS: cyxia_driver_gicv2::CpuTargets = cyxia_driver_gicv2::CpuTargets::new();
+
+#[cfg(cyxia_business_realtime)]
+pub(in super::super) fn register_realtime_wake(gic: &cyxia_driver_gicv2::Gic, slot: usize) {
+    if slot > BUSINESS_CORES || cpu::registered_slot() != Some(slot) {
+        fatal(BUSINESS_FAULT);
+    }
+    let target = gic.local_target_mask().unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    if slot != 0 {
+        gic.enable(REALTIME_WAKE_IRQ).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    }
+    WAKE_TARGETS.register(slot, target).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+}
+
+#[cfg(cyxia_business_realtime)]
+fn realtime_routes() -> Result<[u8; BUSINESS_CORES], Error> {
+    if cpu::exception_admission_closed() || WAKE_TARGETS.target(0).is_none() {
+        return Err(Error::NotReady);
+    }
+    let mut routes = [0; BUSINESS_CORES];
+    for (index, target) in routes.iter_mut().enumerate() {
+        *target = WAKE_TARGETS.target(index + 1).ok_or(Error::NotReady)?;
+    }
+    Ok(routes)
+}
+
+#[cfg(cyxia_business_realtime)]
+pub(in super::super) fn valid_realtime_wake(slot: usize, token: u32) -> bool {
+    // GICC_IAR[12:10] identifies the sending interface, not its logical slot.
+    (1..=BUSINESS_CORES).contains(&slot)
+        && on_signed_cpu(slot)
+        && WAKE_TARGETS.target(0) == Some(1u8 << ((token >> 10) & 7))
+}
+
 #[cfg(cyxia_business_realtime)]
 pub(super) fn realtime_trace_pending() -> bool {
     realtime::trace_pending()
@@ -1156,6 +1197,8 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     {
         return Err(Error::NotReady);
     }
+    #[cfg(cyxia_business_realtime)]
+    let routes = realtime_routes()?;
     let token = Token {
         generation: epoch,
         plane: Plane::Business,
@@ -1179,23 +1222,27 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
         return Err(error);
     }
     #[cfg(cyxia_business_realtime)]
-    {
-        let activated = try_scheduler(|scheduler| realtime::activate(scheduler, epoch, now_ns()))
-            .ok_or(Error::Busy)
-            .and_then(|result| result.map_err(|_| Error::Denied));
-        if let Err(error) = activated {
+    let wake = try_scheduler(|scheduler| realtime::activate(scheduler, epoch, now_ns(), routes))
+        .ok_or(Error::Busy)
+        .and_then(|result| result.map_err(|_| Error::Denied))
+        .inspect_err(|_| {
             #[cfg(cyxia_business_task_services)]
             task_services::fence_vm_admission();
             close_unpublished(gates.len());
-            return Err(error);
-        }
-    }
+        })?;
     // The shared handoff is after all roots, scheduler admissions and target
     // gates have been published. No secondary can observe a partial roster.
     #[cfg(cyxia_resident_net)]
     network_worker::publish(epoch);
     PUBLISHED.store(epoch, Ordering::Relaxed);
     EPOCH.store(epoch, Ordering::Release);
+    // The GIC orders SGIR after publication. A secondary that saw zero
+    // keeps IRQs masked through WFI, so a notification issued before WFI
+    // remains pending. The acquire in worker(), never the IRQ, admits work.
+    #[cfg(cyxia_business_realtime)]
+    super::super::gic()
+        .send_sgi(REALTIME_WAKE_IRQ as u8, wake)
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     Ok(BUSINESS_MASK)
 }
 

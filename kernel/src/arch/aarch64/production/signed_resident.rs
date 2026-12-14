@@ -93,7 +93,7 @@ const fn kernel_metadata_charge() -> usize {
     let bytes = bytes + core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
         + signed_business::SETTLEMENT_METADATA_BYTES;
     #[cfg(cyxia_business_realtime)]
-    let bytes = bytes + signed_business::REALTIME_TRACE_BYTES;
+    let bytes = bytes + signed_business::REALTIME_METADATA_BYTES;
     #[cfg(cyxia_startup_catalog)]
     let bytes = bytes + budget_trace::WAIT_TRACE_BYTES;
     #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]

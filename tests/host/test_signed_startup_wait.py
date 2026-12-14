@@ -69,7 +69,7 @@ static IRQS: [AtomicU64; 1] = [AtomicU64::new(0)];
 mod host {
     use std::cell::RefCell;
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Wake { Timer, Sgi, TimerAndSgi, Spurious, SoftwareTimer }
+    pub enum Wake { Timer, Sgi, SgiBeforeWfi, TimerAndSgi, Spurious, SoftwareTimer }
     #[derive(Debug)]
     pub struct State {
         pub now: u64, pub deadline: u64, pub armed: bool, pub masked: bool,
@@ -116,6 +116,9 @@ mod host {
             match s.wake {
                 Wake::Timer => { s.now = s.deadline; s.level = true; }
                 Wake::Sgi => { s.now = s.deadline - 1; s.sgi = true; }
+                Wake::SgiBeforeWfi => {
+                    assert!(s.sgi && s.masked, "publication IRQ consumed before WFI");
+                }
                 Wake::TimerAndSgi => { s.now = s.deadline; s.level = true; s.sgi = true; }
                 Wake::Spurious => { s.now += 1; }
                 Wake::SoftwareTimer => { s.now = s.deadline; s.level = true; s.software_timer = true; }
@@ -139,7 +142,10 @@ mod production {
         pub fn ticks() -> u64 { host::with(|s| s.now) }
         pub fn cpu_ticks() -> u64 { 0 }
         pub unsafe fn arm(deadline: u64) {
-            host::with(|s| { assert!(s.masked); s.events.push("arm"); s.armed = true; s.deadline = deadline; });
+            host::with(|s| {
+                assert!(s.masked); s.events.push("arm"); s.armed = true; s.deadline = deadline;
+                if s.wake == host::Wake::SgiBeforeWfi { s.sgi = true; }
+            });
         }
         pub unsafe fn enable_irqs() { host::enable_irqs(); }
         pub fn idle() { host::idle(); }
@@ -223,7 +229,8 @@ mod production {
     #[test]
     fn unpublished_secondary_avoids_the_timer_irq_and_preserves_other_wakes() {
         for (wake, sgis, timers) in [(host::Wake::Timer, 0, 0), (host::Wake::Sgi, 1, 0),
-            (host::Wake::TimerAndSgi, 1, 0), (host::Wake::Spurious, 0, 0),
+            (host::Wake::SgiBeforeWfi, 1, 0), (host::Wake::TimerAndSgi, 1, 0),
+            (host::Wake::Spurious, 0, 0),
             (host::Wake::SoftwareTimer, 0, 1)] {
             host::reset(wake);
             secondary_wait(true);
