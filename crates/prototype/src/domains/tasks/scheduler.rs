@@ -2154,10 +2154,17 @@ impl Scheduler {
         self.last_now = self.last_now.max(finished);
         self.cpus[cpu].spent = self.cpus[cpu].spent.saturating_add(actual);
         self.cpus[cpu].control_spent = self.cpus[cpu].control_spent.saturating_add(actual);
-        if self.cpus[cpu].spent > CPU_BUDGET_NS
+        let overrun = self.cpus[cpu].spent > CPU_BUDGET_NS
             || self.cpus[cpu].control_spent > CONTROL_BUDGET_NS
-            || finished > end
-        {
+            || finished > end;
+        // Preserve the same conservative occupied-window debit used by
+        // complete_control; this does not authorize any replacement work.
+        let charged_through = finished.saturating_sub(1).max(started);
+        let carry_failed = charged_through >= end
+            && self
+                .carry_control_completion(cpu, actual, charged_through)
+                .is_err();
+        if overrun || carry_failed {
             self.cpus[cpu].quarantine_generation =
                 self.cpus[cpu].quarantine_generation.max(generation);
             self.cpus[cpu].recovery_after = if finished.is_multiple_of(WINDOW_NS) {
