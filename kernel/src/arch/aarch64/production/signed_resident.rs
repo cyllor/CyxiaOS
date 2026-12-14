@@ -114,10 +114,22 @@ const fn kernel_metadata_charge() -> usize {
     bytes
 }
 
-// This arena composition has a fixed aggregate allocation. Reject an image
+// These compositions have a fixed aggregate allocation. Reject an image
 // that cannot pass the existing runtime charge gate before it can be signed
 // or booted; individual VM and runtime bounds do not prove the sum fits.
-#[cfg(all(cyxia_business_task_services, feature = "v0303-group-arena-trial"))]
+#[cfg(all(
+    cyxia_business_task_services,
+    any(
+        feature = "v0303-group-arena-trial",
+        all(
+            feature = "v0303-browser-runtime-trial",
+            not(any(
+                feature = "v0303-browser-image-trial",
+                feature = "v0303-native-fork-vm-trial"
+            ))
+        )
+    )
+))]
 const _: () = assert!(kernel_metadata_charge() <= Row::KernelMetadata.limit_bytes());
 
 // Immutable compiled-size observation. Admission below consumes this same

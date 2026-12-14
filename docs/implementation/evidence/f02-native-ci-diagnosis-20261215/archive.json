@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "scope": "Original 19f6 native failures; no new Guest execution",
+  "diagnosis_sha256": "06ced60eb1e05842c8ea2958f82c3b1dba0f3a2b10c35e88b7265cf04bc4900e",
+  "archive": {
+    "path": "raw.zip",
+    "bytes": 77866,
+    "sha256": "9cdad19371d00f7934bae9e57601689869dff7b59f46900ccbd7db59bbc9975e",
+    "entries": 94
+  },
+  "entry_manifest": "diagnosis.json:retained_files",
+  "verification": "Each original byte length and SHA-256 verified before packing and after extraction; ZIP CRC checked."
+}

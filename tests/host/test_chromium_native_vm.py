@@ -447,7 +447,7 @@ class ChromiumNativeVmTests(unittest.TestCase):
     def test_negative_control_abandoned_fault_row_is_detected(self):
         source = harness_source()
         original = (
-            "if state.reserved.is_none() && state.mapping().is_none() {\n"
+            "if !state.has_reserved() && state.mapping().is_none() {\n"
             "            self.states.remove(slot, offset);\n"
             "        }"
         )

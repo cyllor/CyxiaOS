@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "scope": "Separate b65c460 continuation CI observation; does not replace original 19f6 failures",
+  "head_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+  "ci_merge_commit": "c6df644378d20eeb1877020217d73ddce02d186b",
+  "run_id": 49377678050,
+  "job_id": 151967426395,
+  "artifact_id": 16804000082,
+  "artifact_sha256": "5978c77df1c1f16de78a2c2ffa1c27ff7a8d969332b6b8be27222881c74938e2",
+  "workflow_status": "FAIL",
+  "case": "bridge-fault-4cpu",
+  "error": "owner emergency UART exceeded 10 ms",
+  "matrix_passed_before_failure": 11,
+  "matrix_failed": 1,
+  "matrix_expected_runs": 16,
+  "remaining_cases": "NOT_RUN_AFTER_FAIL_FAST",
+  "terminal_ack": {
+    "confirmed_mask": 15,
+    "unknown_mask": 0,
+    "elapsed_ns": 4202352,
+    "limit_ns": 100000000
+  },
+  "uart": {
+    "began_ticks": 3423385,
+    "ended_ticks": 5733160,
+    "frequency_hz": 62500000,
+    "elapsed_ns": 36956400,
+    "limit_ns": 10000000,
+    "sequence": 12,
+    "written_bytes": 0,
+    "status": 4
+  },
+  "elf_sha256": "08b18dcf59b9e40381d0dba38dd35122beeef21d8a35953053ceb13e0bd89114",
+  "qemu_sha256": "21159ab47ecb9e265331cedcbc0e1e705a8805ad03f0e4964ac27601a3ce1320",
+  "notes": [
+    "Stop ACK evidence and emergency UART timing are separate gates.",
+    "No production fix, acceptance change or retry performed for this observation.",
+    "The cause of this UART timing miss is not established by the retained record."
+  ],
+  "archive": {
+    "path": "records.zip",
+    "sha256": "316d17f046a1cf5d74eb293dedb2fabe37420d71e7ba8a8159de27db40fceac4",
+    "entries": [
+      {
+        "path": "summary.json",
+        "sha256": "b769d145cd9a33a8d4e020890ce9d24adfa81f778f8ee6b685c3dc1c00ded7dc",
+        "bytes": 15030
+      },
+      {
+        "path": "bridge-fault-4cpu/summary.json",
+        "sha256": "70b74934a1357856f58b66c70fcedc9b0d3709b3a1c85f77cdb4824962e01a1c",
+        "bytes": 7971
+      },
+      {
+        "path": "bridge-fault-4cpu/cpu-stop.bin",
+        "sha256": "b01af4da325dc877d537b25e69af4695c0b5d2ec82fcf0f906667ba45a01e861",
+        "bytes": 4096
+      },
+      {
+        "path": "bridge-fault-4cpu/cpu-stop-stable.bin",
+        "sha256": "b01af4da325dc877d537b25e69af4695c0b5d2ec82fcf0f906667ba45a01e861",
+        "bytes": 4096
+      },
+      {
+        "path": "bridge-fault-4cpu/serial-wire.bin",
+        "sha256": "27b83eab142536e8c4e7e91815c12f66302ee30ae0801e6eee5bf3bc655369fa",
+        "bytes": 642
+      },
+      {
+        "path": "bridge-fault-4cpu/serial.txt",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0
+      }
+    ]
+  }
+}

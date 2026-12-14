@@ -939,7 +939,7 @@ mod production {
                         "Vm must pass its authoritative owner to the ledger"
                     );
                     let state = v.states.get(0, offset as u64).unwrap();
-                    assert_eq!(v.header.pending_frames.handle(state.reserved.unwrap()).unwrap(), *handle);
+                    assert_eq!(state.reserved_handle(&v.header.pending_frames).unwrap().unwrap(), *handle);
                     assert!(state.mapping().is_none());
                 }
                 assert!(ledger.retained.is_empty());
@@ -1075,14 +1075,14 @@ mod production {
         fn eager_reserve_and_owned_map_retain_both_obligations() {
             let mut v = vm();
             assert_eq!(v.reserve(SPACE, 123, request(1, 2, 1)), Ok(()));
-            let first = v.header.pending_frames.handle(v.states.get(0, 0).unwrap().reserved.unwrap()).unwrap();
-            let second = v.header.pending_frames.handle(v.states.get(0, 1).unwrap().reserved.unwrap()).unwrap();
+            let first = v.states.get(0, 0).unwrap().reserved_handle(&v.header.pending_frames).unwrap().unwrap();
+            let second = v.states.get(0, 1).unwrap().reserved_handle(&v.header.pending_frames).unwrap().unwrap();
             let args = mapping(&v, 2);
             assert_eq!(v.map(124, args), Ok(()));
             for (offset, reserved) in [first, second].into_iter().enumerate() {
                 let state = v.states.get(0, offset as u64).unwrap();
                 assert_eq!(
-                    state.reserved.map(|frame| v.header.pending_frames.handle(frame).unwrap()),
+                    state.reserved_handle(&v.header.pending_frames).unwrap(),
                     Some(reserved),
                     "owned mapping discarded the eager reserved frame"
                 );
@@ -1117,7 +1117,7 @@ mod production {
             assert!(v.states.get(0, 1).is_none());
             for offset in 2..4 {
                 let state = v.states.get(0, offset).unwrap();
-                assert!(state.reserved.is_none());
+                assert!(!state.has_reserved());
                 assert!(state.mapping().unwrap().owned);
             }
             LEDGER.with(|ledger| assert!(ledger.borrow().reserved.is_empty()));
@@ -1250,16 +1250,16 @@ mod production {
                 let state = v.states.get(0, 0).unwrap();
                 assert!(state.mapping().is_none());
                 let retained = state
-                    .reserved
+                    .reserved_handle(&v.header.pending_frames).unwrap()
                     .expect("acquired frame was lost before owner retirement");
                 LEDGER.with(|ledger| {
                     let ledger = ledger.borrow();
-                    assert_eq!(ledger.reserved, [v.header.pending_frames.handle(retained).unwrap()]);
-                    assert_eq!(v.header.pending_frames.handle(retained).unwrap().owner, v.owner);
+                    assert_eq!(ledger.reserved, [retained]);
+                    assert_eq!(retained.owner, v.owner);
                     assert!(ledger.retained.is_empty());
                 });
                 EFFECTS.with(|e| {
-                    assert_eq!(e.borrow().commits, [v.header.pending_frames.handle(retained).unwrap()]);
+                    assert_eq!(e.borrow().commits, [retained]);
                     assert_eq!(e.borrow().publications, 0);
                 });
                 assert_eq!(unsafe { page_entry(0).read_volatile() }, 0);
@@ -1278,7 +1278,7 @@ mod production {
             assert_eq!(v.states.len(), 1);
             assert!(v.states.get(0, 5).is_none());
             let state = v.states.get(0, 3).unwrap();
-            assert!(state.reserved.is_none());
+            assert!(!state.has_reserved());
             let mapped = state.mapping().unwrap();
             assert!(!mapped.owned && mapped.write);
             assert_eq!(v.mapping(5).unwrap().frame.handle, mapped.frame.handle);
@@ -1359,7 +1359,7 @@ mod production {
             assert_eq!(v.reserve(SPACE, 123, args), Ok(()));
             assert_eq!(v.used, 1); assert_eq!(v.states.len(), 2);
             EFFECTS.with(|e| assert_eq!(e.borrow().paths, [(262_143, 2, 2, 0), (262_143, 2, 2, 0)]));
-            assert!(v.states.iter().all(|(_, _, s)| s.reserved.is_some() && s.mapping().is_none()));
+            assert!(v.states.iter().all(|(_, _, s)| s.has_reserved() && s.mapping().is_none()));
             LEDGER.with(|ledger| assert_eq!(ledger.borrow().reserved.len(), 2));
         }
 
@@ -1406,7 +1406,7 @@ mod production {
         #[test]
         fn eager_fault_reuses_reserved_path_and_rejects_missing_parent_level() {
             let mut v = vm(); assert_eq!(v.reserve(SPACE, 123, request(1, 1, 1)), Ok(()));
-            let saved = v.header.pending_frames.handle(v.states.get(0, 0).unwrap().reserved.unwrap()).unwrap();
+            let saved = v.states.get(0, 0).unwrap().reserved_handle(&v.header.pending_frames).unwrap().unwrap();
             assert!(!v.fault(SPACE, &translation_fault(v.base)));
             let proper = user::Context { esr: (0x24 << 26) | 7, far: v.base };
             assert!(v.fault(SPACE, &proper));
@@ -1425,7 +1425,7 @@ mod production {
             assert!(v.fault(SPACE, &user::Context { esr: (0x24 << 26) | 5, far: lazy[0] }));
             let (pages, count) = v.retained_table_pages(); let mut actual = pages[..count].to_vec(); actual.sort();
             assert_eq!(actual, [512, 513, 262_144]);
-            assert!(v.states.get(0, 0).unwrap().reserved.is_some() && v.states.get(0, 0).unwrap().mapping().is_some());
+            assert!(v.states.get(0, 0).unwrap().has_reserved() && v.states.get(0, 0).unwrap().mapping().is_some());
         }
 
         #[test]

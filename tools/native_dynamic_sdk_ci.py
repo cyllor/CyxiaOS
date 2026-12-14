@@ -306,6 +306,13 @@ def run(args):
         report["task_service_supply"] = prepared["task_service_supply"]
         shutil.copy2(kernel, output / "kernel.elf")
         require(source_inputs() == before, "dynamic source changed during the signed builds")
+        if case == "dynamic-epoll":
+            charge_env = {**env, "CYX_DYNAMIC_METADATA_ELF": str(output / "kernel.elf"),
+                          "CYX_DYNAMIC_METADATA_EVIDENCE_DIR": str(output / "metadata-charge")}
+            invoke("signed-metadata-charge", [sys.executable, "-B", "-m", "unittest", "-v",
+                "tests.host.test_dynamic_vm_metadata.DynamicVmMetadataTests."
+                "test_signed_elf_passes_actual_startup_charge_gate"], charge_env, timeout=180)
+            require(source_inputs() == before, "dynamic source changed during the metadata charge check")
         timing = ["--timeout", "120"] if case == "dynamic-sdk" else []
         invoke("guest", [sys.executable, "-B", driver, "run", "--qemu", args.qemu.resolve(),
                          "--qemu-source", args.qemu_source.resolve(), "--kernel", output / "kernel.elf",
