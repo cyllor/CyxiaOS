@@ -277,7 +277,11 @@ impl Scheduler {
         }
         // Include CPUs that have only control receipts and therefore need
         // not occur in the business dispatch index.
-        if self.cpus.iter().any(|cpu| cpu.credit.is_some()) {
+        if self
+            .cpus
+            .iter()
+            .any(|cpu| cpu.credit.is_some() || cpu.completion.is_some())
+        {
             return Err(Error::Busy);
         }
         let mut count = 0;
@@ -389,6 +393,7 @@ impl Scheduler {
             return Err(Error::NotReady);
         }
         if self.cpus[cpu].credit.is_some()
+            || self.cpus[cpu].completion.is_some()
             || self
                 .active_dispatches()
                 .any(|a| usize::from(a.home_cpu) == cpu)
