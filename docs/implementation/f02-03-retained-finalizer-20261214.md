@@ -127,3 +127,8 @@ F02-03 可关闭还需要：在原启动门槛通过的当前合成镜像上，�
 - 实现：[parallel retained coordinator](../../kernel/src/arch/aarch64/production/signed_business/task_services/parallel/legacy_retirement.rs)、[有限 backend](../../kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/legacy_retirement.rs)、[console turn](../../kernel/src/arch/aarch64/production/signed_resident/console_turn.rs)。
 - 原始证据与命令：[index.json](evidence/f02-03-retained-finalizer-20261214/index.json)、[commands.json](evidence/f02-03-retained-finalizer-20261214/commands.json)。
 - 失败解码：[decode_failure.py](evidence/f02-03-retained-finalizer-20261214/decode_failure.py)，只读解析，必须显式提供锁定 QEMU CPU frequency；不修改原 run/summary，不接入 PASS oracle。
+
+
+### 整组发布供给后续状态
+
+上述历史集成记录中的整组终态发布供给待办，已由 [paid group publication](f02-03-paid-group-publication-20261214.md) 的独立后续实现补齐：原 worker 返回后使用新的原 Recovery turn，成功 debit 才发布墓碑。完整源匹配 Guest 退出验收仍未关闭。

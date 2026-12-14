@@ -60,12 +60,15 @@ static POLL_OBSERVER:Mutex<Option<std::sync::mpsc::Sender<&'static str>>>=Mutex:
 static SHUTDOWN_CALLS:AtomicU64=AtomicU64::new(0);
 static NORMAL_CALLS:AtomicU64=AtomicU64::new(0);
 static TERMINAL_CALLS:AtomicU64=AtomicU64::new(0);
+static FINISH_CALLS:AtomicU64=AtomicU64::new(0);
+static INTERRUPT_FINISH:AtomicBool=AtomicBool::new(false);
 static SETTLEMENTS:AtomicU64=AtomicU64::new(0);
 static RESERVE_CPU_ADVANCE:AtomicU64=AtomicU64::new(0);
 static RESERVE_WALL_ADVANCE:AtomicU64=AtomicU64::new(0);
 static LATCH_PAUSE:Pause=Pause::new();
 static NORMAL_PAUSE:Pause=Pause::new();
 static POLL_PAUSE:Pause=Pause::new();
+static PUBLICATION_DEBIT_PAUSE:Pause=Pause::new();
 thread_local!{
     static CPU:Cell<usize>=const{Cell::new(0)};
     static NOW:Cell<u64>=const{Cell::new(3_000_001)};
@@ -101,6 +104,7 @@ fn layout()->CpuLayout{CpuLayout{business_mask:14,healthy_mask:15,generation:epo
 fn fatal(_:u32)->!{panic!("native invariant failure")}
 fn poll_later(){
     assert!(task_services::parallel::metadata_available(),"metadata guard crossed a wait");
+    assert!(!ACTIVE_OWNER.get(),"owner activation crossed a wait");
     POLLS.fetch_add(1,Ordering::AcqRel);
     if let Some(sender)=POLL_OBSERVER.lock().unwrap().as_ref(){let _=sender.send("poll");}
     POLL_PAUSE.point();std::thread::yield_now();
@@ -171,13 +175,21 @@ impl Group{
     fn runtime_legacy_effects_retired(&self)->bool{self.effects_retired}
     fn runtime_select(&mut self,index:usize,slot:usize){assert!(index<2);assert_eq!(slot,0);}
     fn runtime_legacy_publish_retirement(&mut self){
+        assert!(PAID.get(),"terminal publication must spend its own Recovery grant");
         assert!(self.child_done&&SETTLEMENTS.load(Ordering::Acquire)>0);
         let (group,_,code)=self.pending.take().unwrap();
         if !group{self.child_live=false;self.child_code=Some(code);}
         else{assert!(task_services::parallel::retirement_settled(epoch()));}
         TERMINAL_CALLS.fetch_add(1,Ordering::AcqRel);
     }
-    fn finish_linux_retirement(&mut self){assert!(self.effects_retired);task_services::linux_process::normal_zero();}
+    fn finish_linux_retirement(&mut self){
+        assert!(PAID.get(),"Linux finish must spend the publication Recovery grant");
+        assert!(ROOT_CLEARED.load(Ordering::Acquire)&&CONTEXT_CLEARED.load(Ordering::Acquire),
+            "the original worker must first return its physical root and local Context");
+        assert!(self.effects_retired);
+        assert!(!INTERRUPT_FINISH.load(Ordering::Acquire),"interrupted after publication before finish");
+        FINISH_CALLS.fetch_add(1,Ordering::AcqRel);task_services::linux_process::normal_zero();
+    }
     fn release_foreground(&mut self){panic!("parallel worker must not hold a permanent Group reference")}
 }
 
@@ -223,6 +235,8 @@ pub mod parallel{
     pub fn outstanding()->u64{CUSTODY.outstanding()}
     pub fn group<T>(f:impl FnOnce(&mut Group)->T)->T{access(f).unwrap()}
     pub fn charged_bytes()->usize{legacy_retirement::METADATA_BYTES}
+    pub fn published()->bool{legacy_retirement::retirement_published(epoch())}
+    pub fn acknowledge_tail(generation:u64){legacy_retirement::acknowledge_worker_tail(generation);}
 }
 }
 // ACTUAL_REMOVE_WORKER
@@ -256,7 +270,12 @@ impl Budget{
     fn sample_gap(&mut self)->Result<Sample,Fault>{assert!(!PAID.get());Ok(Sample{wall:now_ns(),cpu_tick:CPU_TICKS.get()})}
     fn settle(&mut self,grant:Grant,_:Sample,_:u64)->Result<u64,Fault>{
         assert_eq!(grant.serial,self.ledger.issued);assert!(PAID.replace(false));self.settlements+=1;
-        assert!(!task_services::parallel::retirement_settled(epoch()),"SETTLED published before debit");
+        if CONTEXT_CLEARED.load(Ordering::Acquire){
+            assert!(!task_services::parallel::published(),"PUBLISHED tombstone escaped before publication debit");
+            PUBLICATION_DEBIT_PAUSE.point();
+        }else{
+            assert!(!task_services::parallel::retirement_settled(epoch()),"physical SETTLED published before debit");
+        }
         if self.fail_settle{Err(Fault::Settlement)}else{SETTLEMENTS.fetch_add(1,Ordering::AcqRel);Ok(1)}
     }
 }
@@ -326,10 +345,109 @@ fn finish_outer_owner(){
     assert_eq!(remove_retiring_worker(2,key(258)),Some(Ok(())));
     task_services::parallel::retirement_complete(epoch());
 }
+fn acknowledge_outer_owner(){
+    ROOT_CLEARED.store(true,Ordering::Release);CONTEXT_CLEARED.store(true,Ordering::Release);
+    assert_eq!(remove_retiring_worker(2,key(258)),Some(Ok(())));
+    CPU.set(2);task_services::parallel::acknowledge_tail(epoch());CPU.set(0);
+}
 
 #[cfg(test)]mod tests{
 use super::*;
 fn child_request(code:i32){CPU.set(3);task_services::parallel::retire_child(key(288),code);CPU.set(0);}
+#[test]fn original_group_publication_has_no_recovery_grant(){
+    setup();request();paid_turn(&mut fixture_budget()).unwrap();
+    CPU.set(2);finish_outer_owner();
+}
+#[test]fn group_worker_confirms_only_after_paid_publication_debit(){
+    setup();request();paid_turn(&mut fixture_budget()).unwrap();
+    assert!(task_services::parallel::retirement_settled(epoch()));
+    assert!(!task_services::parallel::published());assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);
+    POLL_PAUSE.arm();let owner=std::thread::spawn(||{CPU.set(2);finish_outer_owner();});
+    POLL_PAUSE.entered();assert!(task_services::parallel::metadata_available());
+    assert!(arena_recovery_pending());assert_eq!(calls(),1);
+    PUBLICATION_DEBIT_PAUSE.arm();let recovery=std::thread::spawn(||paid_turn(&mut fixture_budget()));
+    PUBLICATION_DEBIT_PAUSE.entered();
+    assert!(task_services::parallel::retirement_settled(epoch()));
+    assert!(!task_services::parallel::published());assert!(!arena_recovery_pending());
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),1);
+    assert!(task_services::parallel::metadata_available());assert_eq!(calls(),1);
+    PUBLICATION_DEBIT_PAUSE.release();recovery.join().unwrap().unwrap();
+    assert!(task_services::parallel::published());POLL_PAUSE.release();owner.join().unwrap();
+    let registered=REGISTRATION_COUNT.load(Ordering::Acquire);
+    CPU.set(2);task_services::parallel::retirement_complete(epoch());CPU.set(0);
+    assert_eq!(REGISTRATION_COUNT.load(Ordering::Acquire),registered,"worker confirmation must not activate a Group");
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),1);
+    assert!(!arena_recovery_pending());
+}
+#[test]fn physical_receipt_survives_worker_stopping_before_acknowledgement(){
+    setup();request();let mut budget=fixture_budget();paid_turn(&mut budget).unwrap();
+    assert!(task_services::parallel::root_retirement_complete(key(258)));
+    ROOT_CLEARED.store(true,Ordering::Release);CONTEXT_CLEARED.store(true,Ordering::Release);
+    // The worker may stop between clearing Context and its tail handoff. A
+    // true Context flag alone gives Recovery neither authority nor completion.
+    let issued=budget.ledger.issued;paid_turn(&mut budget).unwrap();
+    assert_eq!(budget.ledger.issued,issued);assert_eq!(calls(),1);
+    assert!(task_services::parallel::retirement_settled(epoch()));assert!(!task_services::parallel::published());
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),0);
+    acknowledge_outer_owner();paid_turn(&mut budget).unwrap();
+    assert!(task_services::parallel::published());assert_eq!(calls(),1);
+}
+#[test]fn publication_waits_for_its_own_budget_and_free_metadata(){
+    setup();request();let mut budget=fixture_budget();paid_turn(&mut budget).unwrap();acknowledge_outer_owner();
+    budget.ledger.exhausted=true;paid_turn(&mut budget).unwrap();assert_eq!(budget.settlements,1);
+    assert!(arena_recovery_pending());assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);
+    budget.ledger.exhausted=false;let metadata=task_services::parallel::metadata();
+    paid_turn(&mut budget).unwrap();assert_eq!(budget.settlements,2);drop(metadata);
+    assert!(arena_recovery_pending());assert!(!task_services::parallel::published());
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);assert_eq!(calls(),1);
+    paid_turn(&mut budget).unwrap();assert!(task_services::parallel::published());
+    assert_eq!(budget.settlements,3);assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);
+}
+#[test]fn publication_debit_failure_preserves_physical_receipt_without_retry(){
+    setup();request();let mut budget=fixture_budget();paid_turn(&mut budget).unwrap();acknowledge_outer_owner();
+    budget.fail_settle=true;assert_eq!(paid_turn(&mut budget),Err(Fault::Settlement));
+    assert!(task_services::parallel::retirement_settled(epoch()));
+    assert!(task_services::parallel::root_retirement_complete(key(258)));
+    assert!(!task_services::parallel::published());assert!(!arena_recovery_pending());
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),1);
+    budget.fail_settle=false;let issued=budget.ledger.issued;
+    acknowledge_outer_owner();paid_turn(&mut budget).unwrap();
+    assert_eq!(budget.ledger.issued,issued);assert_eq!(calls(),1);
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),1);
+    assert!(!task_services::parallel::published());
+}
+#[test]fn group_publication_ready_state_is_not_a_settled_tombstone(){
+    setup();request();paid_turn(&mut fixture_budget()).unwrap();acknowledge_outer_owner();
+    assert_eq!(manual_step(40_000_000),Ok(true));
+    assert!(task_services::parallel::retirement_settled(epoch()));assert!(!task_services::parallel::published());
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),1);
+    assert_eq!(manual_step(40_000_000),Ok(false));
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),1);
+    SETTLEMENTS.fetch_add(1,Ordering::AcqRel);task_services::parallel::complete_retirement(epoch());
+    assert!(task_services::parallel::published());
+}
+#[test]fn interrupted_publication_is_retained_without_repeating_finish(){
+    setup();request();let mut budget=fixture_budget();paid_turn(&mut budget).unwrap();acknowledge_outer_owner();
+    INTERRUPT_FINISH.store(true,Ordering::Release);
+    assert!(std::panic::catch_unwind(||manual_step(40_000_000)).is_err());
+    assert!(PAID.replace(false)); // restore only the host clock/ledger seam
+    assert!(task_services::parallel::metadata_available());assert!(!ACTIVE_OWNER.get());
+    assert!(task_services::parallel::retirement_settled(epoch()));assert!(!task_services::parallel::published());
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),0);
+    assert!(!arena_recovery_pending());let issued=budget.ledger.issued;
+    INTERRUPT_FINISH.store(false,Ordering::Release);paid_turn(&mut budget).unwrap();
+    assert_eq!(budget.ledger.issued,issued);assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);
+    assert_eq!(FINISH_CALLS.load(Ordering::Acquire),0);assert_eq!(calls(),1);
+}
+#[test]fn worker_acknowledgement_requires_original_cpu_epoch_and_physical_receipt(){
+    setup();CPU.set(2);
+    assert!(std::panic::catch_unwind(||task_services::parallel::acknowledge_tail(epoch())).is_err());CPU.set(0);
+    request();paid_turn(&mut fixture_budget()).unwrap();
+    assert!(std::panic::catch_unwind(||task_services::parallel::acknowledge_tail(epoch())).is_err());
+    CPU.set(2);assert!(std::panic::catch_unwind(||task_services::parallel::acknowledge_tail(8)).is_err());CPU.set(0);
+    assert!(!arena_recovery_pending());assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);
+    acknowledge_outer_owner();assert!(arena_recovery_pending());
+}
 #[test]fn publication_never_waits_with_metadata_held(){
     setup();child_request(23);assert_eq!(calls(),0);assert_eq!(POLLS.load(Ordering::Acquire),0);
     assert!(task_services::parallel::metadata_available());assert!(arena_recovery_pending());

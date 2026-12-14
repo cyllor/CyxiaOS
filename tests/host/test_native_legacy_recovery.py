@@ -81,6 +81,13 @@ def source():
 
 
 CASES = (
+    "group_worker_confirms_only_after_paid_publication_debit",
+    "physical_receipt_survives_worker_stopping_before_acknowledgement",
+    "publication_waits_for_its_own_budget_and_free_metadata",
+    "publication_debit_failure_preserves_physical_receipt_without_retry",
+    "group_publication_ready_state_is_not_a_settled_tombstone",
+    "interrupted_publication_is_retained_without_repeating_finish",
+    "worker_acknowledgement_requires_original_cpu_epoch_and_physical_receipt",
     "publication_never_waits_with_metadata_held",
     "child_finalizer_releases_metadata_and_keeps_parent_progress",
     "child_loan_and_exact_dispatch_each_block_cleanup",
@@ -125,7 +132,8 @@ class NativeLegacyRecoveryTests(unittest.TestCase):
     def test_negative_controls_detect_missing_custody_and_run_authority(self):
         actual = source()
         for before, after, case in (
-            ("CUSTODY.outstanding() != 0 || !ready()?", "!ready()?",
+            ("if shutting_down && (!CUSTODY.closed() || CUSTODY.outstanding() != 0 || !ready()?)",
+             "if shutting_down && (!CUSTODY.closed() || !ready()?)",
              "closed_group_waits_for_real_gates_loans_and_scheduler"),
             ("signed_business::legacy_recovery_settlement_failed();", "",
              "failed_final_or_partial_debit_fences_the_original_cleanup"),
@@ -135,6 +143,24 @@ class NativeLegacyRecoveryTests(unittest.TestCase):
             ('// an already accepted Exited(code) after the Permit is released.\n            return;',
              '// an already accepted Exited(code) after the Permit is released.\n            task_services::parallel::retire_child(dispatch.thread,125); return;',
              "failed_child_settlement_preserves_accepted_exit_and_independent_error"),
+        ):
+            with self.subTest(case=case):
+                self.assertIn(before, actual)
+                self.compile_run(actual.replace(before, after, 1), (case,), expected=101)
+
+    def test_negative_controls_detect_skipped_tail_and_early_publication_receipt(self):
+        actual = source()
+        before = "DRAINED => (DRAINED, SETTLED),"
+        self.assertIn(before, actual)
+        self.compile_run(actual.replace(before, "DRAINED => (DRAINED, WORKER_RETURNED),", 1),
+            ("physical_receipt_survives_worker_stopping_before_acknowledgement",), expected=101)
+        for before, after, case in (
+            ("GROUP_STATE.compare_exchange(WORKER_RETURNED, PUBLISHING,",
+             "GROUP_STATE.compare_exchange(WORKER_RETURNED, PUBLISHED,",
+             "group_publication_ready_state_is_not_a_settled_tombstone"),
+            ("GROUP_STATE.fetch_or(FENCED, Ordering::AcqRel);",
+             "GROUP_STATE.store(FENCED, Ordering::Release);",
+             "publication_debit_failure_preserves_physical_receipt_without_retry"),
         ):
             with self.subTest(case=case):
                 self.assertIn(before, actual)
@@ -152,6 +178,19 @@ class NativeLegacyRecoveryTests(unittest.TestCase):
             "root_retirement_complete,fixed_child_finalizer};\n" + wrapper)
         self.assertNotEqual(replay, actual)
         self.compile_run(replay, ("publication_never_waits_with_metadata_held",), expected=101)
+
+    def test_red_original_group_publisher_spends_no_recovery_grant(self):
+        actual = source()
+        relative = "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs"
+        prior = subprocess.run(["git", "show", "aab2b912d731d31912cbef6167b1443ad09c1dfe:" + relative], cwd=ROOT,
+            capture_output=True, text=True, check=True).stdout
+        marker = "pub(in super::super) fn retirement_complete("
+        original = block(prior, marker)
+        current = block((ROOT / relative).read_text(), marker)
+        self.assertIn(current, actual)
+        replay = actual.replace(current, original, 1)
+        self.assertNotEqual(replay, actual)
+        self.compile_run(replay, ("original_group_publication_has_no_recovery_grant",), expected=101)
 
 
 if __name__ == "__main__":

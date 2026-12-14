@@ -10,8 +10,13 @@ const WRITING: u64 = 1;
 const REQUESTED: u64 = 2;
 const DRAINED: u64 = 3;
 const SETTLED: u64 = 4;
-const FENCED: u64 = 5;
 const PUBLISHED: u64 = 6;
+const WORKER_RETURNED: u64 = 7;
+const PUBLISHING: u64 = 8;
+// Keep the exact unsettled phase when a debit fails. In particular, a failed
+// publication debit must retain the earlier successful physical-drain receipt
+// and must never make its non-idempotent finish eligible for another grant.
+const FENCED: u64 = 1 << 63;
 static GROUP_STATE: AtomicU64 = AtomicU64::new(OPEN);
 static CHILD_STATE: AtomicU64 = AtomicU64::new(OPEN);
 static CHILD_ID: AtomicU64 = AtomicU64::new(0);
@@ -27,7 +32,9 @@ pub(super) fn request_owner_retirement(epoch: u64) {
     if !authentic(epoch) { fatal(BUSINESS_FAULT); }
     CUSTODY.close();
     match GROUP_STATE.compare_exchange(OPEN, REQUESTED, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) | Err(REQUESTED | DRAINED | SETTLED | FENCED) => (),
+        Ok(_) => (),
+        Err(state) if state & FENCED != 0
+            || matches!(state, REQUESTED | DRAINED | SETTLED | WORKER_RETURNED | PUBLISHING | PUBLISHED) => (),
         _ => fatal(BUSINESS_FAULT),
     }
 }
@@ -63,11 +70,29 @@ pub(in super::super::super) fn retirement_requested(epoch: u64) -> bool {
     authentic(epoch) && GROUP_STATE.load(Ordering::Acquire) != OPEN
 }
 pub(in super::super::super) fn retirement_settled(epoch: u64) -> bool {
-    authentic(epoch) && GROUP_STATE.load(Ordering::Acquire) == SETTLED
+    authentic(epoch) && matches!(GROUP_STATE.load(Ordering::Acquire) & !FENCED,
+        SETTLED | WORKER_RETURNED | PUBLISHING | PUBLISHED)
+}
+
+pub(super) fn retirement_published(epoch: u64) -> bool {
+    authentic(epoch) && GROUP_STATE.load(Ordering::Acquire) == PUBLISHED
+}
+
+/// The sole original worker calls this after its fixed root has been proved
+/// retired, its local Context cleared and its D01 removal confirmed. This is
+/// only that worker-tail acknowledgement; the paid backend still checks all
+/// retained VM/root/FD/continuation obligations before publishing anything.
+pub(super) fn acknowledge_worker_tail(epoch: u64) {
+    if cpu::registered_slot() != Some(GROUP_CPU) || !authentic(epoch) { fatal(BUSINESS_FAULT); }
+    match GROUP_STATE.compare_exchange(SETTLED, WORKER_RETURNED, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) | Err(WORKER_RETURNED | PUBLISHING | PUBLISHED) => (),
+        Err(state) if state & FENCED != 0 && retirement_settled(epoch) => (),
+        _ => fatal(BUSINESS_FAULT),
+    }
 }
 pub(in super::super::super) fn recovery_pending(epoch: u64) -> bool {
-    authentic(epoch) && GROUP_STATE.load(Ordering::Acquire) != FENCED
-        && (matches!(GROUP_STATE.load(Ordering::Acquire), REQUESTED | DRAINED)
+    authentic(epoch) && GROUP_STATE.load(Ordering::Acquire) & FENCED == 0
+        && (matches!(GROUP_STATE.load(Ordering::Acquire), REQUESTED | DRAINED | WORKER_RETURNED)
             || matches!(CHILD_STATE.load(Ordering::Acquire), REQUESTED | DRAINED | SETTLED))
 }
 
@@ -166,6 +191,22 @@ pub(in super::super::super) fn recover_retirement(
             CHILD_STATE.store(PUBLISHED, Ordering::Release);
             return Ok(false);
         }
+        if GROUP_STATE.load(Ordering::Acquire) == WORKER_RETURNED {
+            // Physical completion and the local Context return are separate
+            // obligations. Recheck the real stopped gates/loans and retained
+            // backend effects under this new, prepaid publication turn.
+            if !CUSTODY.closed() || CUSTODY.outstanding() != 0 || !ready()? {
+                return Ok(false);
+            }
+            if !group.runtime_legacy_effects_retired() { return Err(SvcError::Stale); }
+            GROUP_STATE.compare_exchange(WORKER_RETURNED, PUBLISHING, Ordering::AcqRel, Ordering::Acquire)
+                .map_err(|_| SvcError::Stale)?;
+            // PUBLISHING cannot be retried. A failed/faulted finish or debit
+            // retains this phase without issuing a completed tombstone.
+            group.runtime_legacy_publish_retirement();
+            group.finish_linux_retirement();
+            return Ok(true);
+        }
         let child = child_state == REQUESTED;
         let shutting_down = GROUP_STATE.load(Ordering::Acquire) == REQUESTED;
         if !child && !shutting_down { return Ok(false); }
@@ -200,13 +241,18 @@ pub(in super::super::super) fn complete_retirement(epoch: u64) {
     if CHILD_STATE.compare_exchange(DRAINED, SETTLED, Ordering::AcqRel, Ordering::Acquire).is_ok() {
         return;
     }
-    GROUP_STATE.compare_exchange(DRAINED, SETTLED, Ordering::AcqRel, Ordering::Acquire)
+    let (before, after) = match GROUP_STATE.load(Ordering::Acquire) {
+        DRAINED => (DRAINED, SETTLED),
+        PUBLISHING => (PUBLISHING, PUBLISHED),
+        _ => fatal(BUSINESS_FAULT),
+    };
+    GROUP_STATE.compare_exchange(before, after, Ordering::AcqRel, Ordering::Acquire)
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
 }
 
 pub(in super::super::super) fn retirement_settlement_failed(epoch: u64) {
     if cpu::registered_slot() != Some(0) || !authentic(epoch) { fatal(BUSINESS_FAULT); }
-    GROUP_STATE.store(FENCED, Ordering::Release);
+    GROUP_STATE.fetch_or(FENCED, Ordering::AcqRel);
     CUSTODY.close();
 }
 

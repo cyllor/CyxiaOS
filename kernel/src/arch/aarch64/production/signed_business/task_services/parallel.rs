@@ -623,20 +623,19 @@ pub(in super::super) fn root_retirement_complete(task: ObjectKey) -> bool {
 pub(in super::super) fn retirement_complete(epoch: u64) {
     #[cfg(feature = "v0303-group-arena-trial")]
     { let _ = epoch; return; }
-    #[cfg(not(feature = "v0303-group-arena-trial"))]
+    #[cfg(all(not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
     {
-    let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-    let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-    #[cfg(any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial"))]
-    {
-        if !retirement_settled(epoch) { fatal(BUSINESS_FAULT); }
-        finish(|group| {
-            group.runtime_legacy_publish_retirement();
-            group.finish_linux_retirement();
-        });
+        legacy_retirement::acknowledge_worker_tail(epoch);
+        // The original root/Context/D01 tail is now returned. Terminal record
+        // publication and its own debit belong to CPU0's retained finalizer.
+        // No Group metadata or owner activation crosses this worker wait.
+        while !legacy_retirement::retirement_published(epoch) { poll_later(); }
         return;
     }
     #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+    {
+    let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     if retirement_requested(epoch) {
         if !retirement_settled(epoch) { fatal(BUSINESS_FAULT); }
         finish(|group| {
@@ -645,7 +644,6 @@ pub(in super::super) fn retirement_complete(epoch: u64) {
         });
         return;
     }
-    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
     fork_retirement::finish_owner_drain(epoch);
     finish(|group| group.finish_linux_retirement());
     }
