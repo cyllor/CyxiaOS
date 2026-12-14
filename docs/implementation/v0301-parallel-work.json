@@ -7942,5 +7942,210 @@
       }
     ],
     "unchanged": "All 102 packages and every prior key unchanged; no activation, normative freeze, ABI change, default capability enablement or formal verdict."
+  },
+  "r371_validation_and_dependency_checkpoint": {
+    "record_kind": "PUBLIC_VALIDATION_READBACK_AND_DEPENDENCIES_ONLY",
+    "state": "CANDIDATE_NO_ACTIVATION",
+    "date": "2026-12-14",
+    "main_task": "6b0b307e819c8191af851dec7a234717",
+    "automation_run": "446864cc-dee0-832f-9eca-aca28e141bce",
+    "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+    "source_head": "f7b842106754e765b943a96fc5090190893b53ee",
+    "source_tree": "60626aba80eacdd1109fca04107ee1e979ca58b6",
+    "source_ledger_blob": "28d0525d7dfdbaa92d909b3458b728b35456d072",
+    "validation_results": [
+      {
+        "request_id": "R341-PHYS-PR333-STORED-DMA-01",
+        "proof_class": "HOST_TEST",
+        "source_repo": "cyllor/CyxiaOS",
+        "base_sha": "e40d14d98e9ec553f2bf319279fca8df53add841",
+        "head_sha": "2fb30b45ace81719c05b387bf0e586483e20c58b",
+        "checkout_sha": "0b0fa32a8491e2213b3b5228b1f939f3c3a2553b",
+        "checkout_tree": "d0acdd5e1a4c9aa0d2fb1a185a05785c3733c844",
+        "validation_repo": "cyllor/CyxiaOS-integration-private",
+        "historical_replay": {
+          "run_id": 49216655962,
+          "attempt": 1,
+          "stored": {
+            "job_id": 151408546036,
+            "passed": 1,
+            "exit_code": 0,
+            "features": [
+              "v0303-segmented-runtime-trial"
+            ],
+            "artifact": {
+              "id": 16718667777,
+              "bytes": 4417,
+              "sha256": "b815b07e848d2a7079904d748f3759cdca3668c1fa837b32adc045c5020bfb97"
+            }
+          },
+          "scratch": {
+            "job_id": 151408545751,
+            "outer_pass": 1,
+            "inner_pass": [
+              12,
+              10
+            ],
+            "exit_code": 0,
+            "artifact": {
+              "id": 16719096840,
+              "bytes": 3726,
+              "sha256": "b72e43baafe44bb30c81e0d88995075653c8271a3019365dfb8be8c1ede2d205"
+            },
+            "scope": "HOST_REPLAY; original wrapper and 240s deadline differ; no physical DMA proof"
+          }
+        },
+        "exact_stored_replay": {
+          "execution_id": "R371-R341-EXACT-FEATURE-REPLAY-01",
+          "validation_commit": "5823fdd07a91022753921b3acd3f2b7837e71c8a",
+          "validation_tree": "216c6747f36db3414dc1b9c523e8ea802678726b",
+          "run_id": 49223585967,
+          "attempt": 1,
+          "job_id": 151430630858,
+          "step": 5,
+          "exit_code": 0,
+          "passed": 1,
+          "failed": 0,
+          "filtered_out": 1057,
+          "toolchain": "1.95.0",
+          "target": "x86_64-unknown-linux-gnu",
+          "features": [
+            "v0302-candidate",
+            "v0303-segmented-runtime-trial"
+          ],
+          "timeout_seconds": 1200,
+          "command": "cargo +1.95.0 test --locked --offline --target x86_64-unknown-linux-gnu -p cyxia-kernel-core --features v0302-candidate,v0303-segmented-runtime-trial --lib pending_frame_preserves_every_generation_and_owner_bit -- --test-threads=1 --nocapture",
+          "artifact": {
+            "id": 16720804904,
+            "bytes": 4575,
+            "sha256": "3b1eb6aae0c384d9f918c1ecd62ee9628d50cb2aae5e74746bcc685b2dd25e9b"
+          },
+          "artifact_digest_scope": "GitHub registry digest; main read raw job log, not independent ZIP hash"
+        },
+        "status": "PASS_HISTORICAL_EXACT_STORED_FEATURE_HOST; prior scratch finite replay PASS",
+        "remaining": "Original complete request/schema and independent F15 closure, current mainline differing dependencies, real DMA/TLB/physical proof remain open. No current PASS migration."
+      },
+      {
+        "request_id": "R342-HAL-GIC-SINGLE-ISOLATED-01",
+        "execution_id": "R371-R342-PUBLIC-ISOLATED-PAIR-01",
+        "validation_repo": "cyllor/CyxiaOS-integration-private",
+        "validation_commit": "26f532637306dfdd84a559982a04cbaad9cc726f",
+        "validation_tree": "5c7df323cd42bd1cedc4c6e42650ac474556f8d6",
+        "base_sha": "3ec0b468734c52a8f3b93be48130c4d9c2f649af",
+        "base_tree": "d1a1417cb79a5a1f046dae23ccf25a51b875f1e4",
+        "head_sha": "601a39564919c7175f5e0227bf8a26111e31df22",
+        "head_tree": "2efece4fc0df52a2ed5541a302773731a3347c7c",
+        "run_id": 49223911322,
+        "attempt": 1,
+        "job_id": 151431626177,
+        "status": "IN_PROGRESS",
+        "exit_code": null,
+        "scope": "public historical comparison, one pinned stock QEMU 10.2.2 source f8ed81651e61d9c2166df6121ce2af0f44f06b3e, Rust 1.95.0, actual 1-vCPU guest not yet observed; preserve both outcomes, do not manufacture RED"
+      },
+      {
+        "request_id": "R369-NET-V303-RESET-COMPLETION-01",
+        "package_id": "R269-NET-V303-TCP-RETIREMENT-01",
+        "validation_repo": "cyllor/CyxiaOS-integration-private",
+        "validation_commit": "ea4319f57556ef4c8f34ba09e277c79bf1d72b0c",
+        "source_checkout": "f7b842106754e765b943a96fc5090190893b53ee",
+        "source_tree": "60626aba80eacdd1109fca04107ee1e979ca58b6",
+        "overlay_tree": "af230ef68d1a041b1d98abefcef0c07f50a72a28",
+        "run_id": 49208828744,
+        "attempt": 1,
+        "job_id": 151383459410,
+        "proof_class": "HOST_TEST",
+        "exit_code": 101,
+        "passed": 1,
+        "failed": 1,
+        "artifact": {
+          "id": 16715866321,
+          "bytes": 10013,
+          "sha256": "570d69f162c224c22c2dc9e1e88f89beaf589b8cbc39b43bfd9a9ab6f8150ac8"
+        },
+        "scope": "synthetic device completion; old slot Free before completion, new connection admitted; not real physical DMA violation",
+        "state": "HOLD_SHARED_CONTRACT"
+      }
+    ],
+    "shared_contract_intake": [
+      {
+        "id": "R269-R369-TX-PREPUBLICATION-CUSTODY",
+        "state": "REVIEW_REQUIRED_NO_GRANT",
+        "sources": {
+          "crates/driver-virtio/src/queue.rs": "4612680f464ab0d941e64a484d4fa1577d4f44f9",
+          "crates/driver-virtio/src/net/batched.rs": "44ee8f019767235451f9256155f16b1d2f5dc175"
+        },
+        "direct_dependency": "reserve bounded original-connection association before accepting new TX; queue record(token) precedes publication and possible error. Returning token after success alone is insufficient. Distinguish pre-acceptance refusal from accepted Private/Published obligation; do not erase token on error. Exact late/duplicate/wrong-generation receipt and ACK, unknown custody, association-capacity rejection, unrelated connection progress. HAL owns queue/receipt; network owns connection generation association; F12 owns settlement; physical pages own DMA/pin retirement. Main serializes shared ABI; no field encoding freeze."
+      },
+      {
+        "id": "DYNAMIC-EXIT-RECOVERY-SUPPLY",
+        "state": "REVIEW_REQUIRED_NO_GRANT",
+        "sources": {
+          "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "4baf2384289000d7b2eb451eefd134cd5ca5213b",
+          "kernel/src/arch/aarch64/production/signed_business.rs": "2ba7c461dbafdec0e482cdef76b629f555c8c785"
+        },
+        "direct_dependency": "runtime_finish_exit receives deadline but dynamic_exit_step call does not; after failed settlement drop(permit) then retire. Separate normal paid continuation, recovery supply and post-settlement bounded work. CPU/F12/IPC/service/physical pages coordinate actual original-account and stop/retirement evidence; no conclusion of uncharged execution or root cause without proof."
+      }
+    ],
+    "design_review": {
+      "linux_plan_blob": "9e3f68f98aef59cc50963b620d7dec606735483d",
+      "profile_required_counts": {
+        "LA64-STATIC-v1": 7,
+        "LA64-CLI-v1": 16,
+        "LA64-NET-v1": 17,
+        "LA64-DESKTOP-v1": 17,
+        "LX64-CLI-v1": 16
+      },
+      "conditional_counts": [
+        0,
+        1,
+        1,
+        2,
+        1
+      ],
+      "scope": "count actual design arrays; Proposed, no acceptance denominator freeze or PASS"
+    },
+    "unresolved": [
+      {
+        "id": "R252",
+        "next": "PR343 already merged via PR354, remaining proof and binding HOLD"
+      },
+      {
+        "id": "R255",
+        "next": "local sequence and completion headroom PARKED; #250 independent recovery supply"
+      },
+      {
+        "id": "R269",
+        "next": "9/10 preimages, Cargo.lock drift; shared contract review above, no grant"
+      },
+      {
+        "id": "R281",
+        "next": "8/10 preimages; effect contract and Cargo dependency HOLD"
+      },
+      {
+        "id": "R301",
+        "next": "PR308 merged via PR354; 37/37 component history, no repeat implementation; 0/4 current match, remaining native proofs"
+      },
+      {
+        "id": "R312",
+        "next": "PR313 merged via PR354; root-only component history 4 PASS, 5/8 current match, local headroom separate"
+      },
+      {
+        "id": "R327-HAL",
+        "next": "6/8 match; #274 active mappings, TLB and permission proof"
+      },
+      {
+        "id": "R327-AI",
+        "next": "3/6 match; SnapshotHolder and current control identity, cold OFF and ON"
+      },
+      {
+        "id": "R345-SINGLE-V303-D16-REGISTRY-PROBE-01",
+        "next": "REQUESTED_NOT_RUN; obtain lawful complete fixture and exact registry baseline"
+      },
+      {
+        "id": "R350-SINGLE-V303-D4-NONEMPTY-CUSTODY-01",
+        "next": "REQUESTED_NOT_RUN; obtain lawful complete fixture and exact baseline"
+      }
+    ],
+    "unchanged": "All prior keys and 102 packages unchanged; no package activation, write grant, machine ABI freeze, default capability enablement, production acceptance or formal verdict. Current L1 failures retained. Checkpoint candidate only until standard PR and applicable CI/readback."
   }
 }
