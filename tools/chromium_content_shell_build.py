@@ -339,6 +339,9 @@ def configure_ozone(args, *, apple, wayland):
         args["ozone_platform_wayland"] = True
     if wayland:
         args["ozone_platform"] = "wayland"
+        # This COSMIC target uses the native Wayland backend.
+        # Optional Qt shims require a separate runtime closure.
+        args.update(use_qt5=False, use_qt6=False)
 
 
 def check_wayland(gn, root, out_path, env):
@@ -348,7 +351,9 @@ def check_wayland(gn, root, out_path, env):
     native = "//ui/ozone/platform/wayland:wayland"
     port.require(native in labels, "content_shell does not depend on native Ozone Wayland")
     port.require("//ui/ozone/platform/headless:headless" not in labels, "Unexpected headless Ozone backend")
-    return {"target": native, "deps_sha256": port.sha256(deps.encode())}
+    port.require(not any(label == "//ui/qt" or label.startswith(("//ui/qt:", "//ui/qt/"))
+                         for label in labels), "Unexpected Qt UI dependency in the COSMIC Wayland target")
+    return {"target": native, "deps_sha256": port.sha256(deps.encode()), "qt_ui_disabled": True}
 
 
 def compile_target(contract, report, root, output, out_path, sdk_root, gn, ninja, profile_args, jobs,

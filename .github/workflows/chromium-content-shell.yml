@@ -152,9 +152,10 @@ jobs:
           done
           mkdir artifacts/start
           cp artifacts/content-shell/summary.json "$records/build-receipt.json" artifacts/start/
+          cp "$RUNNER_TEMP/chromium-content-shell/build/src/out/CyxiaOSWaylandArm64/content_shell.runtime_deps" artifacts/start/
           head -n 20 "$records/ninja.log" | tee artifacts/start/ninja-start.log
           python3 -B - <<'PY'
-          import json, os
+          import hashlib, json, os
           from pathlib import Path
           folder = Path('artifacts/start')
           summary = json.loads((folder/'summary.json').read_text())
@@ -167,7 +168,11 @@ jobs:
                   and args['ozone_platform'] == 'wayland'
                   and args['ozone_platform_wayland'] is True
                   and args['ozone_platform_headless'] is False
+                  and args['use_qt5'] is False and args['use_qt6'] is False
                   and receipt['ozone_wayland']['target'] == '//ui/ozone/platform/wayland:wayland'
+                  and receipt['ozone_wayland']['qt_ui_disabled'] is True
+                  and hashlib.sha256((folder/'content_shell.runtime_deps').read_bytes()).hexdigest()
+                      == receipt['runtime_deps']['sha256']
                   and cmd[-3:] == ['-j', '10', 'content_shell']
                   and json.dumps(cmd) in (folder/'ninja-start.log').read_text()):
               raise SystemExit('Missing native COSMIC Wayland build evidence')

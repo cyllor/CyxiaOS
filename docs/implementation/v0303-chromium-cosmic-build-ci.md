@@ -13,6 +13,10 @@
 - GN 输出：`out/CyxiaOSWaylandArm64`；构建回执和主要日志：`build/wayland`。
 - 开始回执必须确认 `ozone_platform=wayland`、Wayland 编译开关、
   `ozone_platform_headless=false` 和 `//ui/ozone/platform/wayland:wayland` 依赖。
+- COSMIC 配置显式设置 `use_qt5=false`、`use_qt6=false`，关闭可选的 Qt 桌面适配。
+  原生 Ozone Wayland 仍启用；GN 依赖检查拒绝残留 Qt UI 目标，避免默认 Qt shim
+  引入现有冻结运行库未包含的 Qt 依赖。打包器继续验证完整 GN 运行清单，
+  不替换为早期离线试验的有限文件集。开始回执同时保存 GN 运行清单及其摘要。
 - 成功产物包含实际 AArch64 ELF、运行资料及验证过的依赖包；最终成功状态为
   `CONTENT_SHELL_PACKAGED_NOT_RUN`。后续使用相同产物进行 COSMIC 会话验证。
 
