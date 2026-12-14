@@ -557,9 +557,13 @@ impl Scheduler {
         self.last_now = self.last_now.max(finished_ns);
         // As for business accounting, preserve real late-window cost even
         // when the original interval also exceeded its own reservation.
-        let carry_failed = finished_ns > end
+        // A measured interval is half-open: an exact end boundary belongs
+        // to the preceding window. Equal wall samples can still measure
+        // real CPU cost, so never place that cost before the start sample.
+        let charged_through = finished_ns.saturating_sub(1).max(turn.started_ns);
+        let carry_failed = charged_through >= end
             && self
-                .carry_control_completion(cpu, actual_ns, finished_ns)
+                .carry_control_completion(cpu, actual_ns, charged_through)
                 .is_err();
         if overrun || carry_failed {
             let c = &mut self.cpus[cpu];
