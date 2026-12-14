@@ -17,7 +17,7 @@ const BUSINESS_FAULT: u32 = 1;
 static mut SCHEDULER: Scheduler = Scheduler::new();
 static mut D02: d02::Owner = d02::Owner::empty();
 static mut OBJECTS: OpenDescriptions = OpenDescriptions::new();
-static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(288);
+static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(0);
 static CONTINUATION_REPORT: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 static RUNTIME_REPORT: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
 static CLOSED: AtomicBool = AtomicBool::new(false);
@@ -187,7 +187,7 @@ fn setup(admitted:bool) -> (Group,d02::Request) {
     ACTIVE.set(0); EVENTS.with(|events|events.borrow_mut().clear()); MEMORY.with(|memory|memory.borrow_mut().clear());
     for value in &RUNTIME_REPORT { value.store(0,Ordering::Release); }
     for value in &CONTINUATION_REPORT { value.store(0,Ordering::Release); }
-    NATIVE_CHILD_ID.store(288,Ordering::Release);
+    NATIVE_CHILD_ID.store(0,Ordering::Release);
     scheduler().register_group(key(0x2000)).unwrap(); scheduler().admit(spec(258,2),layout(7),7).unwrap(); scheduler().set_runnable(key(258),false,7).unwrap();
     d02_owner().bind(7,7,||Ok(())).unwrap(); d02_owner().register_group(actor(0x2000),||Ok(())).unwrap();
     let request = d02::Request { caller:actor(258),request_id:9,package:actor(31),group:actor(0x2000),digest:[0x42;32] };
@@ -366,10 +366,11 @@ fn thread_admission_drain_publication_and_history_across_all_serial_ids() {
         group.runtime.child = Some(Child { request:id, digest, mode:Mode::Thread,
             registration:Registration{live:true}, released:false,
             sandbox:Sandbox{root_asid:0xb2, identity:child} });
-        NATIVE_CHILD_ID.store(child.id,Ordering::Release);
         group.native_owner.actors[1] = Some(child);
         group.runtime_admit(id,digest).unwrap();
+        assert_eq!(NATIVE_CHILD_ID.load(Ordering::Acquire),0);
         group.runtime_release_child(id).unwrap();
+        assert_eq!(NATIVE_CHILD_ID.load(Ordering::Acquire),child.id);
         assert_eq!(scheduler().thread_count(),2);
         assert_eq!(d02_owner().counts(), (0,1,0));
         group.runtime_legacy_begin_retirement(false,child,0).unwrap();

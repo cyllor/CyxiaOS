@@ -107,7 +107,7 @@ pub(super) const CHILD_LIFETIMES: u64 =
     cyxia_kernel_core::security::startup_catalog_v0199::native_owner::NATIVE_LIFECYCLE_LIMITS
         .child_identities_per_group_boot;
 #[cfg(feature = "v0303-native-owner-trial")]
-static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(CHILD_ID);
+static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(0);
 // These protected slots name the signed owner's SPAWN_GROUP/bit 0 grant,
 // its child's TASK/QUERY+JOIN grant, and its own rights-zero page set.
 const SPAWN_SLOT: u32 = 0x400;

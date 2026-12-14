@@ -158,6 +158,7 @@ impl Group {
         Ok(())
     }
     fn runtime_admit(&mut self, request: u64, digest: [u8; 32]) -> Result<(), RuntimeError> {
+        assert_eq!(NATIVE_CHILD_ID.load(Ordering::Acquire), 0, "private clone leaked into child routing");
         let child = self.runtime.child.as_ref().unwrap();
         assert_eq!((child.request, child.digest), (request, digest));
         match self.admission {
@@ -361,6 +362,7 @@ fn rejection_keeps_independent_root_available_for_the_same_signed_profile() {
     assert_eq!(group.runtime_clone(&context), Err(RuntimeError::Rejected(-11)));
     assert!(group.child.tables.is_some(), "NoEffect must preserve the staged independent-process root");
     assert!(group.runtime.child.is_none() && group.receipt.is_none());
+    assert_eq!(NATIVE_CHILD_ID.load(Ordering::Acquire), 0);
     assert_eq!(events(), ["construct", "rejected"]);
 }
 #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-native-fork-vm-trial")))]

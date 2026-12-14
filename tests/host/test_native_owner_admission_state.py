@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_chromium_native_vm import ROOT, block
+from test_chromium_native_vm import ROOT, block, declaration
 
 RUNTIME = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs"
 
@@ -26,6 +26,9 @@ use cyxia_kernel_core::control_plane::{Error,Identity,d02_owner_v0199 as d02};
 use cyxia_prototype::domains::{Error as SchedulerError,ObjectKey,WINDOW_NS,
     tasks::{Scheduler,ThreadSpec,CpuLayout,RunState,CPU_BUDGET_NS}};
 const GROUP_CPU:usize=2;
+use cyxia_kernel_core::control_plane::cpu0_v0199::BUSINESS_THREAD_ID_BASE;
+fn prepared(epoch:u64)->bool { epoch==7 }
+// ACTUAL_CHILD_ROUTING
 const BUSINESS_FAULT:u32=1;
 static NOW:AtomicU64=AtomicU64::new(7);
 static LOCK_AVAILABLE:AtomicBool=AtomicBool::new(true);
@@ -67,7 +70,12 @@ impl Registration {
     fn retire(&mut self){self.0=false;}
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-struct Child{request:u64,digest:[u8;32],mode:Mode,registration:Registration,released:bool}
+struct Sandbox{root_asid:u64}
+impl Sandbox{
+    fn authentic(self,_:(),identity:Identity,root:u64)->bool{identity==actor(0x120)&&root==self.root_asid}
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct Child{request:u64,digest:[u8;32],mode:Mode,registration:Registration,released:bool,sandbox:Sandbox}
 mod user {
     pub struct Context(pub bool);
     impl Context {pub fn empty()->Self{Self(false)}}
@@ -93,6 +101,7 @@ struct Group{child_context:user::Context,join:Option<()>,current:Identity,endpoi
 impl Group{
     fn child_key(&self)->ObjectKey{ObjectKey{id:self.child.actor.id,generation:self.child.actor.generation}}
     fn runtime_current_actor(&self)->Identity{self.current}
+    fn runtime_profile(&self){}
     fn native_owner_pending(&self,actor:Identity)->bool{self.endpoint==Some(actor)}
     // ACTUAL_METHODS
 }
@@ -114,7 +123,7 @@ fn setup()->(Group,d02::Request){
         owner:Space{actor:req.caller,asid:0xb2},child:Space{actor:actor(0x120),asid:0xb4},
         grant:Grant{package_id:31,child_budget_ns:20_000_000},pending:None,receipt:None,
         runtime:State{contexts:Default::default(),child_retired:None,exec:None,launch:None,admission:None,processes:[ProcessRuntime{descriptors:None},ProcessRuntime{descriptors:Some(Descriptors)}],
-            child:Some(Child{mode:Mode::Fork,registration:Registration(true),request:req.request_id,digest:req.digest,released:false}),pipes:Pipes{closed:0}}},req)
+            child:Some(Child{mode:Mode::Fork,registration:Registration(true),sandbox:Sandbox{root_asid:0xb4},request:req.request_id,digest:req.digest,released:false}),pipes:Pipes{closed:0}}},req)
 }
 fn spent_old_child()->(Group,d02::Request){
     let(g,req)=setup();
@@ -300,10 +309,39 @@ fn completion_error_preserves_original_native_error_and_exact_created_ticket(){
 }
 
 fn fresh_thread(g:&mut Group,req:d02::Request) {
-    g.runtime.child=Some(Child{mode:Mode::Thread,registration:Registration(true),
+    g.runtime.child=Some(Child{mode:Mode::Thread,registration:Registration(true),sandbox:Sandbox{root_asid:0xb2},
         request:req.request_id,digest:req.digest,released:false});
     g.runtime.processes[1].descriptors=None;
     g.child_context=user::Context(true);
+}
+#[test]
+fn rejected_clone_leaves_no_route_and_the_next_fork_publishes_only_at_release(){
+    let(mut g,req)=setup();
+    let staged=g.runtime.child.unwrap();
+    let id=g.child.actor;
+    assert!(!is_child(id),"staging a fixed root must not publish a child");
+    fresh_thread(&mut g,req);
+    DENY_AFTER.store(0,Ordering::Relaxed);
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
+    assert_eq!(d02().query(req.caller,req.request_id),Err(Error::Stale));
+    assert_eq!(scheduler().thread_count(),0);
+    assert!(g.runtime.child.is_none() && !is_child(id));
+    DENY_AFTER.store(u64::MAX,Ordering::Relaxed);
+    // Stage the independent process in the same unused slot. Its first
+    // scheduler turn remains blocked until the reply and release succeed.
+    let next=req.request_id+1;
+    g.runtime.child=Some(Child{request:next,digest:[0x43;32],..staged});
+    g.runtime.processes[1].descriptors=Some(Descriptors);
+    assert_eq!(g.runtime_admit(next,[0x43;32]),Ok(()));
+    assert!(!is_child(id));
+    LOCK_AVAILABLE.store(false,Ordering::Relaxed);
+    assert_eq!(g.runtime_release_child(next),Err(RuntimeError::Retained));
+    assert!(!is_child(id));
+    LOCK_AVAILABLE.store(true,Ordering::Relaxed);
+    assert_eq!(g.runtime_release_child(next),Ok(()));
+    assert!(is_child(id));
+    assert!(!is_child(Identity{generation:8,..id}));
+    assert_eq!(scheduler().dispatch(GROUP_CPU,layout(7),now_ns(),2_000_000).unwrap().unwrap().thread,g.child_key());
 }
 #[test]
 fn repeated_thread_noeffect_cannot_fill_receipts_or_consume_a_new_tid(){
@@ -477,12 +515,18 @@ class NativeAdmissionStateTests(unittest.TestCase):
         raw = RUNTIME.read_text()
         methods = "\n".join(block(raw, item) for item in ("fn runtime_admission_diagnostic(", "fn runtime_admit(", "fn runtime_drain_creation_step(", "fn runtime_drain_creation("))
         methods += "\n" + block(raw, "fn runtime_acknowledge_rejected_thread(")
+        methods += "\n" + block(raw, "pub(super) fn runtime_release_child(").replace("pub(super)", "pub")
+        services = RUNTIME.parent.with_suffix(".rs").read_text()
+        routing = "\n".join((declaration(services, "CHILD_ID"), declaration(services, "NATIVE_CHILD_ID", "static"),
+                             block(services, "pub(super) fn is_child(")))
         source = HARNESS.replace("// ACTUAL_METHODS", methods).replace("// ACTUAL_ADMISSION", block(raw, "struct Admission {", True))
+        source = source.replace("// ACTUAL_CHILD_ROUTING", routing.replace("pub(super)", "pub"))
         source = source.replace("// ACTUAL_DIAGNOSTIC", raw[raw.index("const ADMISSION_DIAGNOSTIC_MAGIC:"):raw.index("\nfn report(")])
         with tempfile.TemporaryDirectory(prefix="cyx-native-admission-state-") as directory:
             source_path, binary = Path(directory) / "state.rs", Path(directory) / "state"
             source_path.write_text(source)
             command = [rustc, "--edition=2024", "--test", str(source_path), "-o", str(binary),
+                       "--cfg", 'feature="v0303-native-owner-trial"',
                        "--cfg", 'feature="v0303-dynamic-channel-trial"']
             for name, path in sorted(libraries.items()):
                 command += ["--extern", f"{name}={path}"]
@@ -492,7 +536,7 @@ class NativeAdmissionStateTests(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True, capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("18 passed", ran.stdout)
+            self.assertIn("19 passed", ran.stdout)
 
 
 if __name__ == "__main__":

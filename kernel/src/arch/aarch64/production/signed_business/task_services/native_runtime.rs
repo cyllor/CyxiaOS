@@ -1561,6 +1561,10 @@ impl Group {
             if !is_live_epoch(self.owner.actor.generation) {return Err(RuntimeError::Retained);}
             scheduler.set_runnable(key,true,now_ns()).map_err(|_|RuntimeError::Retained)?;
             self.runtime.child.as_mut().unwrap().released=true;
+            // The fixed root and a blocked D02 receipt are still private.
+            // Publish either a thread or an independent process while the
+            // scheduler gate still excludes the first dispatch.
+            NATIVE_CHILD_ID.store(key.id,Ordering::Release);
             Ok(())
         }).unwrap_or(Err(RuntimeError::Retained))
     }
@@ -1773,7 +1777,6 @@ impl Group {
                 self.owner.root()|u64::from(self.owner.asid)<<48,self.runtime_profile().role(),true,false)?;
             self.runtime.child=Some(Child {mode:Mode::Thread,role:self.runtime_profile().role(),registration,
                 request,digest,sandbox,released:false,reaped:false,tid_bytes:[0;2]});
-            NATIVE_CHILD_ID.store(self.child.actor.id,Ordering::Release);
             self.runtime.contexts[1].signals=self.runtime.contexts[0].signals.for_fork();
             self.runtime.contexts[1].altstack=AltStack::DISABLED;
             count(4,1);
