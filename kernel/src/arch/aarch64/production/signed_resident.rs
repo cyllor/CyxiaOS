@@ -1057,6 +1057,54 @@ impl Sample {
         Ok(receipt)
     }
 
+    // A wait can straddle a window while timer programming and post-wake
+    // cleanup each run in just one. Keep the normal PMU bracket discipline.
+    // These observations are optional and never retry with the timer armed.
+    #[cfg(cyxia_startup_catalog)]
+    fn wait_edge(before: u64, cpu_tick: u64) -> Option<Self> {
+        let frequency = core::num::NonZeroU64::new(timer::frequency())?;
+        let quantum = 1_000_000_000u64.div_ceil(frequency.get());
+        let wall = now_ns().checked_add(quantum)?;
+        (before < wall && before / WINDOW_NS == wall / WINDOW_NS)
+            .then_some(Self { wall, cpu_tick, before })
+    }
+
+    #[cfg(cyxia_startup_catalog)]
+    fn account_idle(
+        &mut self,
+        ledger: &mut Cpu0BudgetLedger,
+        edges: [Option<Self>; 2],
+        mut record: impl FnMut(Self),
+    ) -> Result<Settlement, Error> {
+        let end = Self::now()?;
+        let actual_ns = end.cpu_since(self.cpu_tick)?;
+        let crossed_window = self.wall / WINDOW_NS != end.wall.saturating_sub(1).max(self.wall) / WINDOW_NS;
+        let pair = edges[0].zip(edges[1]).filter(|(arm, wake)| {
+            crossed_window
+                && self.wall <= arm.before && arm.before < arm.wall
+                && arm.wall <= wake.before && wake.before < wake.wall
+                && wake.wall <= end.before
+                && self.wall / WINDOW_NS == arm.wall / WINDOW_NS
+                && wake.before / WINDOW_NS == end.wall / WINDOW_NS
+                && self.cpu_tick <= arm.cpu_tick && arm.cpu_tick <= wake.cpu_tick
+                && wake.cpu_tick <= end.cpu_tick
+        });
+        // Without both brackets, keep the original conservative whole gap.
+        // The middle interval is always bounded against BOTH windows. No
+        // boundary counter is inferred from the wall clock or wake deadline.
+        let mut overrun = false;
+        for point in pair.into_iter().flat_map(|(a, b)| [a, b]).chain([end]) {
+            let debit = point.cpu_since(self.cpu_tick)?;
+            let receipt = ledger.account_coordination_gap(cpu::slot(), self.wall, point.wall, debit)?;
+            // Even an overrun on the first segment must account for the
+            // rest of the measured interval and leave the ledger closed.
+            overrun |= receipt.overrun;
+            *self = point;
+            record(point);
+        }
+        Ok(Settlement { actual_ns, crossed_window, overrun })
+    }
+
     pub(super) fn settle(
         &mut self,
         ledger: &mut Cpu0BudgetLedger,
@@ -1251,8 +1299,34 @@ impl Budget {
         let mut probe = budget_trace::WaitProbe::new(
             deadline_ns, start, super::IRQS[0].load(Ordering::Relaxed),
         );
-        if wait_until(deadline_ns, self.quiescent_boot, #[cfg(cyxia_startup_catalog)] &mut probe)? {
+        #[cfg(cyxia_startup_catalog)]
+        let mut edges = [None; 2];
+        if wait_until(
+            deadline_ns, self.quiescent_boot,
+            #[cfg(cyxia_startup_catalog)] &mut probe,
+            #[cfg(cyxia_startup_catalog)] |i, before, tick| edges[i] = Sample::wait_edge(before, tick),
+        )? {
+            #[cfg(not(cyxia_startup_catalog))]
             let observed = self.sample_gap();
+            #[cfg(cyxia_startup_catalog)]
+            let observed = if let Some(c) = self.continuous.as_mut()
+                && self.quiescent_boot
+            {
+                let receipt = c.cursor.account_idle(&mut self.ledger, edges, |row| {
+                    c.trace.record(row, None, 0);
+                })?;
+                if receipt.overrun {
+                    Err(Fault::Coordination {
+                        used: receipt.actual_ns,
+                        ended: c.cursor.wall,
+                        crossed: receipt.crossed_window,
+                    })
+                } else {
+                    Ok(c.cursor)
+                }
+            } else {
+                self.sample_gap()
+            };
             #[cfg(cyxia_startup_catalog)]
             if let Some(continuous) = self.continuous.as_ref() {
                 probe.finish(continuous.cursor, super::IRQS[0].load(Ordering::Relaxed), observed.is_err());
@@ -3537,7 +3611,7 @@ pub(in super::super) fn pause_scratch_read(
     let mut probe = budget_trace::WaitProbe::new(
         deadline, start, super::IRQS[0].load(Ordering::Relaxed),
     );
-    let _ = wait_until(deadline, quiescent_boot, &mut probe);
+    let _ = wait_until(deadline, quiescent_boot, &mut probe, |_, _, _| {});
     Ok(())
 }
 
@@ -3545,6 +3619,7 @@ fn wait_until(
     deadline_ns: u64,
     quiescent_boot: bool,
     #[cfg(cyxia_startup_catalog)] probe: &mut budget_trace::WaitProbe,
+    #[cfg(cyxia_startup_catalog)] mut observe: impl FnMut(usize, u64, u64),
 ) -> Result<bool, Error> {
     let deadline = u64::try_from(
         (u128::from(deadline_ns) * u128::from(timer::frequency())).div_ceil(1_000_000_000),
@@ -3560,11 +3635,21 @@ fn wait_until(
         timer::arm(deadline);
     }
     #[cfg(cyxia_startup_catalog)]
-    probe.phase(0, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
+    {
+        let (wall, tick) = (now_ns(), timer::cpu_ticks());
+        if quiescent_boot {
+            observe(0, wall, tick);
+        }
+        probe.phase(0, wall, tick, super::IRQS[0].load(Ordering::Relaxed));
+    }
     if quiescent_boot {
         timer::idle();
         #[cfg(cyxia_startup_catalog)]
-        probe.phase(3, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
+        {
+            let (wall, tick) = (now_ns(), timer::cpu_ticks());
+            observe(1, wall, tick);
+            probe.phase(3, wall, tick, super::IRQS[0].load(Ordering::Relaxed));
+        }
         // Deassert the level-triggered PPI before unmasking. Software
         // pending IRQs (including terminal SGIs) are not cleared by this;
         // the ordinary vector below still services them after an early or

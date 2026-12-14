@@ -37,7 +37,25 @@ def wait_source():
     wait = model_mask(function(RESIDENT.read_text(), "fn wait_until("))
     # Execute the pre-fix implementation too, so its failure is behavioral
     # (an unnecessary timer IRQ), rather than an incompatible test signature.
-    call = "wait_until(deadline, quiescent, &mut probe)" if "quiescent_boot: bool" in wait else "wait_until(deadline, &mut probe)"
+    if "mut observe:" in wait:
+        call = r"""
+        let mut count = 0;
+        let result = wait_until(deadline, quiescent, &mut probe, |i, wall, _| {
+            assert_eq!(i, count);
+            host::with(|s| {
+                assert!(s.armed && s.masked);
+                assert_eq!(s.now, wall);
+                assert_eq!(s.events.last(), Some(if i == 0 { &"arm" } else { &"wfi" }));
+            });
+            count += 1;
+        });
+        assert_eq!(count, if quiescent && result == Ok(true) { 2 } else { 0 });
+        result
+        """
+    elif "quiescent_boot: bool" in wait:
+        call = "wait_until(deadline, quiescent, &mut probe)"
+    else:
+        call = "wait_until(deadline, &mut probe)"
     return wait, call
 
 
