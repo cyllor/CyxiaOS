@@ -4,8 +4,19 @@
 //! consumers. This module owns no scheduler, VM, capability or filesystem.
 //! The kernel keeps prepared descriptors private until its sandbox and native
 //! scheduler transaction commit. Linux FD integers are lookup inputs only.
+#[cfg(feature = "native-ipc-trial")]
+pub mod epoll;
+#[cfg(feature = "native-ipc-trial")]
+pub mod ipc;
+pub mod runtime_file;
+#[cfg(feature = "native-ipc-trial")]
+mod stream;
+#[cfg(feature = "native-ipc-trial")]
+pub(crate) use stream::Streams;
+
 use crate::open_description::Handle;
 use crate::pipe::Pipes;
+use crate::resource_limits::{Limit, NOFILE};
 use crate::{Errno, OPEN_MAX, Object, OpenDescriptions, Process, Released};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,6 +30,8 @@ pub struct Mapping {
 
 pub struct Descriptors<'a> {
     process: Process<'a>,
+    #[cfg(feature = "native-ipc-trial")]
+    page: Option<stream::GroupPage>,
 }
 
 /// One non-copyable native operation reference. A close/reuse of the original
@@ -58,7 +71,10 @@ impl PipeLease<'_> {
             return Err(Errno::Badf);
         }
         let (owner, pipe) = self.endpoint()?;
-        pipes.read(owner, pipe, bytes)
+        let result = pipes.read(owner, pipe, bytes);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.objects, pipes);
+        result
     }
 
     pub fn write(&self, pipes: &mut Pipes, bytes: &[u8], requested: usize) -> Result<usize, Errno> {
@@ -66,7 +82,10 @@ impl PipeLease<'_> {
             return Err(Errno::Badf);
         }
         let (owner, pipe) = self.endpoint()?;
-        pipes.write_prefix(owner, pipe, bytes, requested)
+        let result = pipes.write_prefix(owner, pipe, bytes, requested);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.objects, pipes);
+        result
     }
 
     /// OFD release and backend close are distinct obligations. If the latter
@@ -86,6 +105,8 @@ impl PipeLease<'_> {
             pipes.close(owner, handle)?;
             self.release = None;
         }
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.objects, pipes);
         Ok(())
     }
 }
@@ -94,7 +115,20 @@ impl<'a> Descriptors<'a> {
     pub const fn empty(objects: &'a OpenDescriptions, owner: u32) -> Self {
         Self {
             process: Process::empty(objects, owner),
+            #[cfg(feature = "native-ipc-trial")]
+            page: None,
         }
+    }
+
+    /// Apply the signed role ceiling to every allocation, including dup,
+    /// SCM_RIGHTS and subsequent exec. Inherited limits may only shrink.
+    pub fn restrict_fds(&mut self, limit: usize) -> Result<(), Errno> {
+        let limit = self.process.fd_limit().min(limit);
+        if limit < 3 || self.process.fds[limit..].iter().any(Option::is_some) {
+            return Err(Errno::Access);
+        }
+        self.process
+            .set_resource_limit(NOFILE, Limit::fixed(limit as u64))
     }
 
     pub fn identity(&self, fd: i32) -> Result<u64, Errno> {
@@ -163,7 +197,10 @@ impl<'a> Descriptors<'a> {
             return Err(Errno::Badf);
         }
         let handle = self.process.pipe(fd)?.ok_or(Errno::Badf)?;
-        pipes.read(self.process.backend_owner(fd)?, handle, bytes)
+        let result = pipes.read(self.process.backend_owner(fd)?, handle, bytes);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.process.objects, pipes);
+        result
     }
 
     pub fn write(
@@ -177,7 +214,10 @@ impl<'a> Descriptors<'a> {
             return Err(Errno::Badf);
         }
         let handle = self.process.pipe(fd)?.ok_or(Errno::Badf)?;
-        pipes.write_prefix(self.process.backend_owner(fd)?, handle, bytes, requested)
+        let result = pipes.write_prefix(self.process.backend_owner(fd)?, handle, bytes, requested);
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.process.objects, pipes);
+        result
     }
 
     pub fn ready(&self, pipes: &Pipes, fd: i32, write: bool) -> Result<bool, Errno> {
@@ -186,21 +226,45 @@ impl<'a> Descriptors<'a> {
         Ok(flags & if write { 0x4 | 0x8 } else { 0x1 | 0x10 } != 0)
     }
 
-    /// This trial exposes only pipe IPC. It must never drop a file pin against
-    /// an invented filesystem or silently discard a different backend release.
+    fn native_object(object: Object) -> bool {
+        match object {
+            Object::Pipe(_) => true,
+            Object::Runtime(_) => true,
+            #[cfg(feature = "native-ipc-trial")]
+            Object::Socket(_) | Object::Epoll(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Never drop a file pin against an invented filesystem or silently
+    /// discard a different backend release.
     pub fn close(&mut self, pipes: &mut Pipes, fd: i32) -> Result<(), Errno> {
         let handle = self.process.description(fd)?;
-        if !matches!(self.process.objects.get(handle)?.object, Object::Pipe(_)) {
+        let native = Self::native_object(self.process.objects.get(handle)?.object);
+        #[cfg(feature = "native-ipc-trial")]
+        let native = native || self.shared_page(fd).is_ok();
+        if !native {
             return Err(Errno::Access);
         }
         let release = self.process.objects.release_without_filesystem(handle)?;
         self.process.fds[fd as usize] = None;
         self.process.cloexec[fd as usize] = false;
-        match release {
+        let result = match release {
+            #[cfg(feature = "native-ipc-trial")]
+            Some(Released::Socket { owner, handle }) => self.close_stream(pipes, owner, handle),
+            // This OFD names a VM-owned group page. The source and borrowed
+            // Shares remain charged to their VM until native retirement.
+            #[cfg(feature = "native-ipc-trial")]
+            Some(Released::Memfd { handle }) if self.page.is_some_and(|p| p.epoch == handle) => {
+                Ok(())
+            }
             Some(Released::Pipe { owner, handle }) => pipes.close(owner, handle),
             None => Ok(()),
             _ => Err(Errno::Io),
-        }
+        };
+        #[cfg(feature = "native-ipc-trial")]
+        epoll::observe(self.process.objects, pipes);
+        result
     }
 
     pub fn close_all(&mut self, pipes: &mut Pipes) -> Result<(), Errno> {
@@ -238,7 +302,7 @@ impl<'a> Descriptors<'a> {
             self.process
                 .validate_description_identity(map.source, map.description)?;
             let handle = self.process.description(map.source)?;
-            if !matches!(self.process.objects.get(handle)?.object, Object::Pipe(_)) {
+            if !Self::native_object(self.process.objects.get(handle)?.object) {
                 return Err(Errno::Access);
             }
             fds[target] = Some(handle);
@@ -254,7 +318,11 @@ impl<'a> Descriptors<'a> {
         process.resource_limits = self.process.resource_limits;
         process.seccomp = self.process.seccomp.clone();
         process.mask = self.process.mask;
-        Ok(Self { process })
+        Ok(Self {
+            process,
+            #[cfg(feature = "native-ipc-trial")]
+            page: None,
+        })
     }
 
     /// Exec unshares the table and closes CLOEXEC using actual OFD references.
@@ -263,6 +331,8 @@ impl<'a> Descriptors<'a> {
     pub fn prepare_exec(&self) -> Result<Self, Errno> {
         Ok(Self {
             process: self.process.prepare_exec_descriptors()?,
+            #[cfg(feature = "native-ipc-trial")]
+            page: self.page,
         })
     }
 

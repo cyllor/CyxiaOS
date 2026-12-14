@@ -1,0 +1,695 @@
+{
+  "schema_version": 1,
+  "kind": "INDEPENDENT_READ_ONLY_R10_FAILURE_REVIEW",
+  "authoritative": false,
+  "source_commit": "8ea223ae9d74915aadf060a701a6c7b156a19afc",
+  "source_tree": "6e903dc143ad0f72eafba391e81f6716cfa896ab",
+  "reviewed_source_manifest_matches": {
+    "kernel/src/arch/aarch64/production/signed_business.rs": {
+      "sha256": "3cf7828b2170080a3eba3ab860728f92a27f8f3e5ca657e8c9a9335fb890b522",
+      "manifest_sha256": "3cf7828b2170080a3eba3ab860728f92a27f8f3e5ca657e8c9a9335fb890b522"
+    },
+    "kernel/src/arch/aarch64/production/signed_resident.rs": {
+      "sha256": "b79618a99623f1d592181824047c96e602bc63ce0cfce19a31f99beb3764386b",
+      "manifest_sha256": "b79618a99623f1d592181824047c96e602bc63ce0cfce19a31f99beb3764386b"
+    },
+    "kernel/src/arch/aarch64/production/signed_budget_trace.rs": {
+      "sha256": "e1374dc255825686f4d6114b2421220fb4aa9e38c22d6c30e8960e9acc8b92d8",
+      "manifest_sha256": "e1374dc255825686f4d6114b2421220fb4aa9e38c22d6c30e8960e9acc8b92d8"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+      "sha256": "c19123595161db6ecd6dd2a7b41278f10f41de7f5bd5b90ee42e3a488a184297",
+      "manifest_sha256": "c19123595161db6ecd6dd2a7b41278f10f41de7f5bd5b90ee42e3a488a184297"
+    },
+    "kernel/src/arch/aarch64/production/startup_catalog.rs": {
+      "sha256": "ba11944219b127d4e480e3d0f2bb3a043b3cc8a0e726fa9d09be069c954a2c90",
+      "manifest_sha256": "ba11944219b127d4e480e3d0f2bb3a043b3cc8a0e726fa9d09be069c954a2c90"
+    },
+    "crates/kernel-core/src/security/dynamic_runtime.rs": {
+      "sha256": "1c425ff6d6a497aa5063908e9fdc5153bcf987e33bfb554b6175228efbbb5c64",
+      "manifest_sha256": "1c425ff6d6a497aa5063908e9fdc5153bcf987e33bfb554b6175228efbbb5c64"
+    },
+    "crates/arch-aarch64/src/timer.rs": {
+      "sha256": "817721364c6866307341722c5eebc4b97cbf81d23764d4e49fd88be01099d447",
+      "manifest_sha256": "817721364c6866307341722c5eebc4b97cbf81d23764d4e49fd88be01099d447"
+    },
+    "kernel/src/arch/aarch64/smp/irq_timing.rs": {
+      "sha256": "4dc19066efb66e317f4870e8025f69455442e3b7ee19caf5fea23388fc3bc43b",
+      "manifest_sha256": "4dc19066efb66e317f4870e8025f69455442e3b7ee19caf5fea23388fc3bc43b"
+    },
+    "kernel/src/arch/aarch64/scratch_blk.rs": {
+      "sha256": "64fce332fc5d63d6dc1683043dae2952d6733350ab1497ef676c082d52d06999",
+      "manifest_sha256": "64fce332fc5d63d6dc1683043dae2952d6733350ab1497ef676c082d52d06999"
+    },
+    "kernel/src/platform/virt/virtio_platform.rs": {
+      "sha256": "27eff8573d029172c1db9751f290c7891487f4337da34284df523a29c63a45bf",
+      "manifest_sha256": "27eff8573d029172c1db9751f290c7891487f4337da34284df523a29c63a45bf"
+    }
+  },
+  "build_cfgs": [
+    "cyxia_control_plane_disabled",
+    "cyxia_startup_catalog",
+    "cyxia_signed_resident",
+    "cyxia_lifecycle_package_signature",
+    "cyxia_business_package",
+    "cyxia_file_owner_package",
+    "cyxia_file_read_client",
+    "cyxia_business_task_services"
+  ],
+  "build_features": [
+    "default",
+    "legacy-desktop",
+    "prototype-memory",
+    "selftest",
+    "smp-selftest",
+    "v0199-local-native",
+    "v020-production",
+    "v0302-candidate",
+    "v0303-browser-capacity-trial",
+    "v0303-browser-vm-trial",
+    "v0303-dynamic-runtime-trial",
+    "v0303-linux-process-trial",
+    "v0303-linux-vm-trial",
+    "v0303-native-owner-trial",
+    "v0303-vm-table-trial"
+  ],
+  "status": "EARLY_CPU0_RECOVERY_QUALIFICATION_OVERRUN",
+  "root_cause_confirmed": false,
+  "CPU3_R9_stall_exercised": false,
+  "frozen_source_modified": false,
+  "remote_write_performed": false,
+  "input_files": {
+    "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/kernel.elf": {
+      "bytes": 3065696,
+      "sha256": "33d16d70f99604a2c13d7f2e6d9f3d35702034d063dfba4dcb9dde79ebc71872"
+    },
+    "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/run.json": {
+      "sha256": "51d7373dd630d2426fd88d53e8bbf829a87b1398d3e36b1e8625287c690f4e30"
+    },
+    "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/qmp.jsonl": {
+      "sha256": "92282196c6bdd5d360b641a9ec96a247bfced00ba6ace785e888281847cecf42"
+    },
+    "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/source-inputs.json": {
+      "sha256": "32ae96b845713df379134f55f79c21da13b25778da4802b36e0982f35f04c7ea"
+    },
+    "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/signed-build.jsonl": {
+      "sha256": "f7335ebd35190e21b9ed4738df1109e13d4fe2c3868afa0633a52a95fcb52222"
+    }
+  },
+  "qmp": {
+    "stop_command_id": 55,
+    "stop_confirmed": true,
+    "all_reviewed_pmemsave_after_stop": true,
+    "status_command_id": 79,
+    "status": "paused",
+    "running": false,
+    "register_command_id": 80,
+    "register_cpu": 3,
+    "no_resume_after_stop": true,
+    "register_bytes_match_qmp_return": true
+  },
+  "new_six_captures": [
+    {
+      "name": "file-worker-observation",
+      "symbol": "V0303_FILE_WORKER_OBSERVATION",
+      "location": {
+        "va": 18446743799914963968,
+        "pa": 1083319296,
+        "size": 256
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/native-file-worker-observation.bin",
+      "bytes": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "all_zero": true,
+      "qmp_command_id": 63,
+      "qmp_jsonl_zero_based_index": 126,
+      "qmp_success": true
+    },
+    {
+      "name": "business-retired",
+      "symbol": "V020_SIGNED_BUSINESS_RETIRED",
+      "location": {
+        "va": 18446743799913807336,
+        "pa": 1082162664,
+        "size": 8
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/native-business-retired.bin",
+      "bytes": 8,
+      "sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+      "all_zero": true,
+      "qmp_command_id": 64,
+      "qmp_jsonl_zero_based_index": 128,
+      "qmp_success": true
+    },
+    {
+      "name": "file-owner-evidence",
+      "symbol": "V020_SIGNED_FILE_OWNER_EVIDENCE",
+      "location": {
+        "va": 18446743799916336672,
+        "pa": 1084692000,
+        "size": 72
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/native-file-owner-evidence.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "all_zero": true,
+      "qmp_command_id": 65,
+      "qmp_jsonl_zero_based_index": 130,
+      "qmp_success": true
+    },
+    {
+      "name": "file-read-custody",
+      "symbol": "V020_SIGNED_FILE_READ_CUSTODY",
+      "location": {
+        "va": 18446743799916335856,
+        "pa": 1084691184,
+        "size": 32
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/native-file-read-custody.bin",
+      "bytes": 32,
+      "sha256": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925",
+      "all_zero": true,
+      "qmp_command_id": 66,
+      "qmp_jsonl_zero_based_index": 132,
+      "qmp_success": true
+    },
+    {
+      "name": "file-owner-budget",
+      "symbol": "V020_G1_FILE_OWNER_BUDGET",
+      "location": {
+        "va": 18446743799913795584,
+        "pa": 1082150912,
+        "size": 9280
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/native-file-owner-budget.bin",
+      "bytes": 9280,
+      "sha256": "61188447d78f993ff3d9ff57be537445c00a8509ef9a02e4d710f3bb653821f3",
+      "all_zero": true,
+      "qmp_command_id": 67,
+      "qmp_jsonl_zero_based_index": 134,
+      "qmp_success": true
+    },
+    {
+      "name": "file-owner-windows",
+      "symbol": "V020_G1_FILE_OWNER_WINDOWS",
+      "location": {
+        "va": 18446743799913804864,
+        "pa": 1082160192,
+        "size": 2440
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/native-file-owner-windows.bin",
+      "bytes": 2440,
+      "sha256": "e3341c3186e13ce5b81511d3aa442c73c704a38f108b73cb41e1ae3490ceb346",
+      "all_zero": true,
+      "qmp_command_id": 68,
+      "qmp_jsonl_zero_based_index": 136,
+      "qmp_success": true
+    }
+  ],
+  "new_six_total_bytes": 12088,
+  "other_raw_captures": [
+    {
+      "symbol": "V020_SIGNED_CPU_BUDGET_TRACE",
+      "location": {
+        "va": 18446743799913807872,
+        "pa": 1082163200,
+        "size": 266240
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/failure-cpu0-budget-trace.bin",
+      "bytes": 266240,
+      "sha256": "13ba8d44a453675557c647b46dfcdebb49d01325b08c894660a76c606300c71d",
+      "qmp_command_id": 75,
+      "qmp_success": true
+    },
+    {
+      "symbol": "V020_SIGNED_STARTUP_WAIT_TRACE",
+      "location": {
+        "va": 18446743799916338384,
+        "pa": 1084693712,
+        "size": 424
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "240446b07c901a87b23556a532458c991afed223695e71bba4786a6a8f59709e",
+      "qmp_command_id": 76,
+      "qmp_success": true
+    },
+    {
+      "symbol": "V020_IRQ_TIMING",
+      "location": {
+        "va": 18446743799916344192,
+        "pa": 1084699520,
+        "size": 1536
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/failure-irq-timing.bin",
+      "bytes": 1536,
+      "sha256": "6bb987a96ca885206009dfd6165f79c382a5d4039e5d408bac941a2ce3741405",
+      "qmp_command_id": 77,
+      "qmp_success": true
+    },
+    {
+      "symbol": "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION",
+      "location": {
+        "va": 18446743799916336952,
+        "pa": 1084692280,
+        "size": 256
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "qmp_command_id": 78,
+      "qmp_success": true
+    },
+    {
+      "symbol": "V0303_RESIDENT_FENCE_OBSERVATION",
+      "location": {
+        "va": 18446743799914965752,
+        "pa": 1083321080,
+        "size": 80
+      },
+      "file": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/native-resident-fence-observation.bin",
+      "bytes": 80,
+      "sha256": "c639563064ac94b029afef046c09c76b722ca98207661bc7109e2e728f5a06fc",
+      "qmp_command_id": 61,
+      "qmp_success": true
+    }
+  ],
+  "CPU3_registers": {
+    "path": "/workspace/scratch/dab3c6bfbb1d/evidence/native-cpu3-observation-r10/trial/guest/failure-cpu-3-registers.txt",
+    "bytes": 764,
+    "sha256": "4ee51f99c46ab92a9f0ecfa32d7aeff364baf56d5f61c41b1f6a74f2e6f944a0",
+    "pc": "0xffffffc0404e1240",
+    "lr": "0xffffffc0404e11d4",
+    "sp": "0xffffffc040a1bf30",
+    "symbol": "cyxia_kernel::smp::production::signed_business::worker::h432ae7f7377c4099",
+    "pc_instruction": "msr DAIFSet, #2",
+    "previous_instruction": {
+      "address": "0xffffffc0404e123c",
+      "instruction": "wfi"
+    },
+    "source_inference": "worker initial EPOCH==0 branch, inlined sleep_until(now+STARTUP_POLL_NS=100000000)",
+    "limits": [
+      "ELF has debuginfo=0; function symbol and instruction sequence map to source, no precise DWARF line",
+      "PC is WFI continuation address and does not prove WFI already returned",
+      "loaded X20=0 is old EPOCH branch input, not a fresh current EPOCH read",
+      "one post-failure stopped snapshot is not a liveness history"
+    ]
+  },
+  "budget_trace": {
+    "unsealed": true,
+    "magic_version_count_zero": true,
+    "header_raw": [
+      0,
+      0,
+      0,
+      25762912,
+      14229,
+      25674432,
+      0,
+      31,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      26
+    ],
+    "schema_from_exact_source": {
+      "version": 3,
+      "header_u64": 22,
+      "row_u64": 8,
+      "capacity_rows": 4096,
+      "extent_bytes": 266240
+    },
+    "observed_nonzero_contiguous_prefix_rows": 66,
+    "inferred_media_start_row": 31,
+    "media_finish_row": 0,
+    "frame_start_row": 1,
+    "frame_finish_row": 26,
+    "media_grants": [
+      {
+        "media_grant_ordinal_one_based": 1,
+        "source_phase": "lifecycle package qualification",
+        "mapping_kind": "inference_from_exact_build_cfg_and_forced_separate_prepay_order",
+        "row_index_zero_based": 35,
+        "raw_byte_offset": 2416,
+        "previous_gap_row_index": 34,
+        "raw_row": {
+          "end_wall_ns": 701907248,
+          "end_cpu_ns": 30981158,
+          "reserved_ns": 8000000,
+          "deadline_ns": 750367408,
+          "scope": 5,
+          "end_before_wall_ns": 701904768,
+          "actor_id": 0,
+          "actor_generation": 0
+        },
+        "start_wall_ns": 700367408,
+        "start_cpu_ns": 30475609,
+        "used_ns": 505549,
+        "wall_elapsed_ns": 1539840,
+        "cpu_over_budget": false,
+        "wall_after_deadline": false,
+        "crossed_aligned_100ms_window": false
+      },
+      {
+        "media_grant_ordinal_one_based": 2,
+        "source_phase": "business package digest and qualification",
+        "mapping_kind": "inference_from_exact_build_cfg_and_forced_separate_prepay_order",
+        "row_index_zero_based": 40,
+        "raw_byte_offset": 2736,
+        "previous_gap_row_index": 39,
+        "raw_row": {
+          "end_wall_ns": 801164160,
+          "end_cpu_ns": 31545471,
+          "reserved_ns": 8000000,
+          "deadline_ns": 850154816,
+          "scope": 5,
+          "end_before_wall_ns": 801162288,
+          "actor_id": 0,
+          "actor_generation": 0
+        },
+        "start_wall_ns": 800154816,
+        "start_cpu_ns": 31028364,
+        "used_ns": 517107,
+        "wall_elapsed_ns": 1009344,
+        "cpu_over_budget": false,
+        "wall_after_deadline": false,
+        "crossed_aligned_100ms_window": false
+      },
+      {
+        "media_grant_ordinal_one_based": 3,
+        "source_phase": "Linux package digest and qualification",
+        "mapping_kind": "inference_from_exact_build_cfg_and_forced_separate_prepay_order",
+        "row_index_zero_based": 45,
+        "raw_byte_offset": 3056,
+        "previous_gap_row_index": 44,
+        "raw_row": {
+          "end_wall_ns": 901614640,
+          "end_cpu_ns": 32275524,
+          "reserved_ns": 8000000,
+          "deadline_ns": 950163184,
+          "scope": 5,
+          "end_before_wall_ns": 901612288,
+          "actor_id": 0,
+          "actor_generation": 0
+        },
+        "start_wall_ns": 900163184,
+        "start_cpu_ns": 31591042,
+        "used_ns": 684482,
+        "wall_elapsed_ns": 1451456,
+        "cpu_over_budget": false,
+        "wall_after_deadline": false,
+        "crossed_aligned_100ms_window": false
+      },
+      {
+        "media_grant_ordinal_one_based": 4,
+        "source_phase": "FILE owner qualification",
+        "mapping_kind": "inference_from_exact_build_cfg_and_forced_separate_prepay_order",
+        "row_index_zero_based": 50,
+        "raw_byte_offset": 3376,
+        "previous_gap_row_index": 49,
+        "raw_row": {
+          "end_wall_ns": 1008602864,
+          "end_cpu_ns": 35627100,
+          "reserved_ns": 8000000,
+          "deadline_ns": 1051464768,
+          "scope": 5,
+          "end_before_wall_ns": 1008595936,
+          "actor_id": 0,
+          "actor_generation": 0
+        },
+        "start_wall_ns": 1001464768,
+        "start_cpu_ns": 32737695,
+        "used_ns": 2889405,
+        "wall_elapsed_ns": 7138096,
+        "cpu_over_budget": false,
+        "wall_after_deadline": false,
+        "crossed_aligned_100ms_window": false
+      },
+      {
+        "media_grant_ordinal_one_based": 5,
+        "source_phase": "FILE client qualification",
+        "mapping_kind": "inference_from_exact_build_cfg_and_forced_separate_prepay_order",
+        "row_index_zero_based": 55,
+        "raw_byte_offset": 3696,
+        "previous_gap_row_index": 54,
+        "raw_row": {
+          "end_wall_ns": 1105767568,
+          "end_cpu_ns": 37800291,
+          "reserved_ns": 8000000,
+          "deadline_ns": 1150504000,
+          "scope": 5,
+          "end_before_wall_ns": 1105765008,
+          "actor_id": 0,
+          "actor_generation": 0
+        },
+        "start_wall_ns": 1100504000,
+        "start_cpu_ns": 36086776,
+        "used_ns": 1713515,
+        "wall_elapsed_ns": 5263568,
+        "cpu_over_budget": false,
+        "wall_after_deadline": false,
+        "crossed_aligned_100ms_window": false
+      },
+      {
+        "media_grant_ordinal_one_based": 6,
+        "source_phase": "task services plus native-owner qualification",
+        "mapping_kind": "inference_from_exact_build_cfg_and_forced_separate_prepay_order",
+        "row_index_zero_based": 60,
+        "raw_byte_offset": 4016,
+        "previous_gap_row_index": 59,
+        "raw_row": {
+          "end_wall_ns": 1204583952,
+          "end_cpu_ns": 39255767,
+          "reserved_ns": 8000000,
+          "deadline_ns": 1250189776,
+          "scope": 5,
+          "end_before_wall_ns": 1204581440,
+          "actor_id": 0,
+          "actor_generation": 0
+        },
+        "start_wall_ns": 1200189776,
+        "start_cpu_ns": 37847960,
+        "used_ns": 1407807,
+        "wall_elapsed_ns": 4394176,
+        "cpu_over_budget": false,
+        "wall_after_deadline": false,
+        "crossed_aligned_100ms_window": false
+      },
+      {
+        "media_grant_ordinal_one_based": 7,
+        "source_phase": "dynamic runtime bundle qualification and return to media settlement",
+        "mapping_kind": "inference_from_exact_build_cfg_and_forced_separate_prepay_order",
+        "row_index_zero_based": 65,
+        "raw_byte_offset": 4336,
+        "previous_gap_row_index": 64,
+        "raw_row": {
+          "end_wall_ns": 1377583984,
+          "end_cpu_ns": 49920512,
+          "reserved_ns": 8000000,
+          "deadline_ns": 1398900624,
+          "scope": 5,
+          "end_before_wall_ns": 1377580272,
+          "actor_id": 0,
+          "actor_generation": 0
+        },
+        "start_wall_ns": 1348900624,
+        "start_cpu_ns": 39449481,
+        "used_ns": 10471031,
+        "wall_elapsed_ns": 28683360,
+        "cpu_over_budget": true,
+        "wall_after_deadline": false,
+        "crossed_aligned_100ms_window": false
+      }
+    ],
+    "fault_row_agrees_with_fence": true,
+    "interpretation_limit": "Raw diagnostic prefix inferred from source and stopped snapshot; not a sealed success trace or accepted budget proof."
+  },
+  "fence": {
+    "authoritative": false,
+    "recorded": true,
+    "publication_complete": true,
+    "state": 2,
+    "magic": 4853007183858516785,
+    "version": 1,
+    "origin": 1,
+    "kind": 2,
+    "a": 0,
+    "b": 10471031,
+    "c": 8000000,
+    "d": 0,
+    "last_accounted_wall_ns": 1377583984,
+    "state_name": "frozen",
+    "origin_name": "fence",
+    "kind_name": "budget",
+    "raw_error_name": null,
+    "payload": {
+      "actor": 0,
+      "used": 10471031,
+      "prepaid": 8000000
+    },
+    "accounted_wall_observed": true,
+    "interpretation": "FIRST_CPU0_CONTAINMENT_OBSERVATION_NOT_A_VERDICT"
+  },
+  "wait_trace": {
+    "magic": 4853007205249143857,
+    "version": 2,
+    "sequence": 26,
+    "published_even": true,
+    "wait_count": 13,
+    "worst_sample_ordinal": 10,
+    "latest": {
+      "raw_words": [
+        1300000000,
+        1204729200,
+        39399533,
+        0,
+        1204737072,
+        39407434,
+        0,
+        1348873200,
+        39428252,
+        0,
+        1348877120,
+        39431535,
+        0,
+        1348884512,
+        39434532,
+        0,
+        0,
+        34999,
+        1348853248,
+        39416242,
+        0,
+        1348868832,
+        39425140,
+        0
+      ],
+      "deadline_ns": 1300000000,
+      "start_wall_ns": 1204729200,
+      "start_cpu_ns": 39399533,
+      "start_irq_count": 0,
+      "end_wall_ns": 1348884512,
+      "end_cpu_ns": 39434532,
+      "end_irq_count": 0,
+      "fault": 0,
+      "cpu_delta_ns": 34999,
+      "wall_delta_ns": 144155312
+    },
+    "worst_by_cpu_delta": {
+      "raw_words": [
+        1000000000,
+        901627408,
+        32287046,
+        0,
+        901634784,
+        32294340,
+        0,
+        1001379184,
+        32657673,
+        0,
+        1001381776,
+        32672043,
+        0,
+        1001399968,
+        32674397,
+        0,
+        0,
+        387351,
+        1000998912,
+        32590083,
+        0,
+        1001375856,
+        32655547,
+        0
+      ],
+      "deadline_ns": 1000000000,
+      "start_wall_ns": 901627408,
+      "start_cpu_ns": 32287046,
+      "start_irq_count": 0,
+      "end_wall_ns": 1001399968,
+      "end_cpu_ns": 32674397,
+      "end_irq_count": 0,
+      "fault": 0,
+      "cpu_delta_ns": 387351,
+      "wall_delta_ns": 99772560
+    },
+    "relationship_to_failure": "Latest wait ends at row63, before row64 grant-start gap; neither wall nor CPU duration is part of row64->65 actual grant delta."
+  },
+  "block_observer": {
+    "all_zero": true,
+    "scope": "drive_metered transfer/flush only; excludes attach and finish_io recovery",
+    "conclusion": "No published record of instrumented block work; fixed qualification mapping independently places the overrun before media staging."
+  },
+  "CPU0_IRQ_summary": {
+    "raw_words": [
+      70,
+      62500000,
+      88511820,
+      88512261,
+      88514854,
+      88507053,
+      30,
+      1,
+      9,
+      0,
+      4380,
+      5401,
+      10063,
+      35,
+      0,
+      0,
+      88511984,
+      271,
+      4222,
+      3559,
+      8280,
+      0,
+      1,
+      3
+    ],
+    "sequence": 70,
+    "frequency": 62500000,
+    "timer_samples": 35,
+    "ack_overruns": 1,
+    "handler_overruns": 9,
+    "invalid": 0,
+    "last_completed_wall_ns": 1416237664,
+    "limitation": "Cumulative row includes post-fence activity; latest completion follows fence accounting cursor. Cannot charge counts/maxima to the failing grant."
+  },
+  "next_most_useful_sub_boundary": {
+    "location": "crates/kernel-core/src/security/dynamic_runtime.rs::verify_payload, immediately after VerifyingKey::from_bytes(...).and_then(verify_strict) returns",
+    "record": "Bounded CPU0 diagnostic phase plus same-backend CPU/wall sample and signature result, bound to the existing Recovery grant; preserve original error propagation and settlement",
+    "reason": "A single signature-return boundary separates preamble plus signature work from post-signature manifest/object checks, copies, grant policy checks, and return/settlement tail. Compare its delta from the existing start sample with 8ms and final10.471031ms. It does not isolate pure Ed25519 without a separate signature-entry sample.",
+    "constraints": [
+      "No extra prepay/checkpoint or grant splitting",
+      "No budget/deadline increase",
+      "No retries, blocking I/O, strings, allocator, or unbounded log on the hot path",
+      "Observation overhead must be acknowledged and separately reviewed; no production edit in this review"
+    ]
+  },
+  "cannot_conclude": [
+    "Which internal qualifier operation accounts for the excess",
+    "Whether qualification returned Ok before the budget fault took precedence",
+    "A failure in ld.so or FILE transfer during this run",
+    "A confirmed fix, reproduction, or disproof of R9 CPU3 stall",
+    "That cumulative IRQ maxima caused the grant overrun",
+    "That hardware CPU cost equals the patched-QEMU per-vCPU TB execution CPU-time counter",
+    "A dynamic qualification logic regression caused by the new CPU3 observer based on one run"
+  ],
+  "excluded_for_this_failure_boundary": [
+    "Deadline/window-late classification: raw grant finished within deadline and same aligned window",
+    "Previous startup wait directly included in the measured10.471031ms grant: separate trace rows prove exclusion",
+    "Active CPU3 FILE-worker retire as the first failure path: PC still in startup wait and execution observations uninitialized",
+    "Instrumented transfer/flush refusal as this fault site: block record empty and source-order grant mapping precedes media staging"
+  ]
+}

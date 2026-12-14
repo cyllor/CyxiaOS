@@ -14,6 +14,17 @@ pub(in super::super) use arena::{
     complete_retirement, drive, observe, recover_retirement, recovery_pending,
     request_retirement, retirement_requested, retirement_settled, retire_child, wake,
 };
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+#[path = "parallel/fork_retirement.rs"]
+mod fork_retirement;
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+#[path = "parallel/fork_observation.rs"]
+pub(in super::super) mod fork_observation;
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+pub(in super::super) use fork_retirement::{
+    complete_retirement, recover_retirement, recovery_pending, request_retirement,
+    retirement_requested, retirement_settled, retirement_settlement_failed,
+};
 #[cfg(feature = "v0303-group-arena-trial")]
 pub(super) const CONTEXT_SLOTS: usize = 3;
 #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -29,11 +40,18 @@ pub(in super::super) const METADATA_BYTES: usize = core::mem::size_of::<Custody>
     + core::mem::size_of_val(&REPORT)
     + child_failure::METADATA_BYTES
     + ARENA_METADATA_BYTES
+    + FORK_RETIREMENT_BYTES
     + core::mem::size_of::<[Option<u64>; CONTEXT_SLOTS]>();
 #[cfg(feature = "v0303-group-arena-trial")]
 const ARENA_METADATA_BYTES: usize = arena::METADATA_BYTES;
 #[cfg(not(feature = "v0303-group-arena-trial"))]
 const ARENA_METADATA_BYTES: usize = 0;
+
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+const FORK_RETIREMENT_BYTES: usize = fork_retirement::METADATA_BYTES
+    + fork_observation::METADATA_BYTES;
+#[cfg(not(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
+const FORK_RETIREMENT_BYTES: usize = 0;
 
 fn actor(epoch: u64) -> Identity {
     let key = thread(GROUP_CPU, epoch);
@@ -175,12 +193,8 @@ pub(in super::super) fn drive(
             deadline_ns,
         );
     }
-    let Some(mut context) =
-        access(|group| core::mem::replace(&mut group.child_context, user::Context::empty()))
-    else {
-        return Turn::pending();
-    };
-    let turn = drive_context(
+    let mut context = user::Context::empty();
+    drive_context(
         index,
         slot,
         key.generation,
@@ -189,12 +203,7 @@ pub(in super::super) fn drive(
         exec,
         deadline,
         deadline_ns,
-    );
-    finish(|group| {
-        group.child_context = core::mem::replace(&mut context, user::Context::empty());
-        group.runtime_select(0, 0);
-    });
-    turn
+    )
 }
 
 #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -208,10 +217,17 @@ fn drive_context(
     deadline: u64,
     deadline_ns: u64,
 ) -> Turn {
+    // Keep the child's loan until its Context is back in Group. The caller
+    // provides an empty local slot for the child and the real slot for CPU2.
+    fn restore_child(group: &mut Group, context: &mut user::Context) {
+        core::mem::swap(&mut group.child_context, context);
+        group.runtime_select(0, 0);
+    }
+
     let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let prepared = {
         let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        access(|group| {
+        let prepare = |group: &mut Group, context: &mut user::Context| {
             group.runtime_select(index, core::ptr::from_ref(context) as usize);
             if CUSTODY.closed() {
                 return Preparation::Complete(Turn::pending());
@@ -307,6 +323,18 @@ fn drive_context(
                 registration,
                 tracked,
             }
+        };
+        access(|group| {
+            // A missed borrow must leave the slot intact. A continuation that
+            // stays in EL1 needs no second wait within this paid dispatch.
+            if index != 0 {
+                core::mem::swap(&mut group.child_context, context);
+            }
+            let result = prepare(group, context);
+            if index != 0 && matches!(result, Preparation::Complete(_)) {
+                restore_child(group, context);
+            }
+            result
         })
     };
     let Some(prepared) = prepared else {
@@ -354,19 +382,21 @@ fn drive_context(
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             REPORT[5].fetch_or(1u64 << slot, Ordering::Release);
         }
-        if CUSTODY.closed() {
-            return Turn {
-                entered: true,
-                ..Turn::pending()
-            };
-        }
+        let closed = CUSTODY.closed();
+        let stopped_turn = Turn { entered: true, ..Turn::pending() };
         if index != 0 {
-            return group.runtime_complete_child(
-                context,
-                stopped.event,
-                stopped.root_asid,
-                deadline_ns,
-            );
+            let turn = if closed {
+                stopped_turn
+            } else {
+                group.runtime_complete_child(context, stopped.event, stopped.root_asid, deadline_ns)
+            };
+            // Publish under the same guard as stop capture, even if the
+            // parent closed while EL0 was running. No second finish() poll.
+            restore_child(group, context);
+            return turn;
+        }
+        if closed {
+            return stopped_turn;
         }
         group.authenticate_linux_stop(stopped.root_asid);
         let code = context.regs[0] as i32;
@@ -460,6 +490,7 @@ pub(in super::super) fn observe(
             [0, cost, u64::from(continued)],
         )
     });
+    application_observation::sample_retirement_cpu(epoch);
 }
 
 fn child_failure_context(context: &user::Context, root: u64) -> [u64; 8] {
@@ -513,6 +544,11 @@ pub(in super::super) fn retire_child(key: ObjectKey, code: i32) {
 }
 
 pub(in super::super) fn retire(epoch: u64) {
+    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+    if !fork_retirement::claim_owner_drain(epoch) {
+        while !retirement_settled(epoch) { poll_later(); }
+        return;
+    }
     #[cfg(feature = "v0303-group-arena-trial")]
     {
         request_retirement(epoch);
@@ -537,6 +573,11 @@ pub(in super::super) fn retire(epoch: u64) {
     }
 }
 
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+pub(in super::super) fn root_retirement_complete(task: ObjectKey) -> bool {
+    fork_retirement::root_retirement_complete(task)
+}
+
 #[cfg(feature = "v0303-group-arena-trial")]
 pub(in super::super) fn root_retirement_complete(task: ObjectKey) -> bool {
     if !CUSTODY.closed() || CUSTODY.outstanding() != 0 { return false; }
@@ -552,6 +593,17 @@ pub(in super::super) fn retirement_complete(epoch: u64) {
     {
     let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+    if retirement_requested(epoch) {
+        if !retirement_settled(epoch) { fatal(BUSINESS_FAULT); }
+        finish(|group| {
+            group.runtime_fork_publish_retirement();
+            group.finish_linux_retirement();
+        });
+        return;
+    }
+    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+    fork_retirement::finish_owner_drain(epoch);
     finish(|group| group.finish_linux_retirement());
     }
 }
@@ -560,6 +612,12 @@ pub(in super::super) fn retirement_complete(epoch: u64) {
 /// the fixed parent root. Reacquire that exact registered owner only for
 /// this final clear; scheduler removal remains outside this scope.
 pub(in super::super) fn clear_parent_root(holder: Identity, tables: fixed_tables::Root) {
+    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+    if retirement_requested(holder.generation) {
+        let task = ObjectKey { id: holder.id, generation: holder.generation };
+        if !root_retirement_complete(task) { fatal(BUSINESS_FAULT); }
+        return;
+    }
     let token = owner_context::registration(holder).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     #[cfg(feature = "v0303-group-arena-trial")]

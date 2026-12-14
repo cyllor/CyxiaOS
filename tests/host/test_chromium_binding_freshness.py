@@ -34,7 +34,10 @@ NATIVE_GROUP_CAPACITY_SOURCES = (
     "kernel/build/startup_catalog.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/fork_retirement.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_observation.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/child_failure.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/root_provenance.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/runtime_registry.rs",
@@ -45,6 +48,30 @@ PAGED_STARTUP_SOURCES = (
     "crates/posix/src/executable.rs",
     "crates/posix/src/executable/paged.rs",
     "crates/posix/src/auxv.rs",
+)
+NATIVE_EPOLL_SOURCES = (
+    "crates/posix/src/native_process/epoll.rs",
+)
+NATIVE_FILE_CUSTODY_SOURCES = (
+    "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs",
+    "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_bridge.rs",
+    "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_lease.rs",
+)
+DYNAMIC_STARTUP_SOURCES = (
+    "crates/contracts/src/lib.rs",
+    "crates/contracts/src/realtime.rs",
+    "crates/prototype/src/domains/tasks/scheduler.rs",
+    "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
+    "crates/kernel-core/src/security/realtime.rs",
+    "kernel/build/business_realtime.rs",
+    "kernel/src/arch/aarch64/production/signed_business/native_turn.rs",
+    "kernel/src/arch/aarch64/production/signed_business/realtime.rs",
+    "kernel/src/arch/aarch64/production/startup_catalog.rs",
+    "kernel/src/arch/aarch64/production/network_worker.rs",
+    "kernel/src/arch/aarch64/production/signed_business/worker_observation.rs",
+    "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs",
+    "kernel/src/arch/aarch64/production/signed_resident.rs",
+    "kernel/src/arch/aarch64/production/signed_resident/fence_observation.rs",
 )
 
 
@@ -63,8 +90,11 @@ class BindingFreshnessTests(unittest.TestCase):
         contract = port.load_contract()
         document = layout.load_profiles(contract)
         evidence = document["reference_backend"]["source_evidence"]
-        self.assertEqual(len(evidence), 98)
+        self.assertEqual(len(evidence), len(layout.REFERENCE_SOURCES))
         self.assertEqual({item["path"] for item in evidence}, set(layout.REFERENCE_SOURCES))
+        self.assertTrue(set((*NATIVE_GROUP_CAPACITY_SOURCES, *PAGED_STARTUP_SOURCES, *NATIVE_EPOLL_SOURCES,
+                             *NATIVE_FILE_CUSTODY_SOURCES,
+                             *DYNAMIC_STARTUP_SOURCES)) <= layout.REFERENCE_SOURCES)
         for item in evidence:
             with self.subTest(path=item["path"]):
                 self.assertLessEqual(set(item), {"path", "sha256", "drift_reason"})
@@ -124,7 +154,8 @@ class BindingFreshnessTests(unittest.TestCase):
                    "kernel/src/arch/aarch64/production/signed_business/task_services/stop_requests.rs",
                    "crates/posix/src/native_process.rs",
                    "crates/posix/src/limits.rs", *NATIVE_GROUP_CAPACITY_SOURCES,
-                   *PAGED_STARTUP_SOURCES)
+                   *PAGED_STARTUP_SOURCES, *NATIVE_EPOLL_SOURCES, *NATIVE_FILE_CUSTODY_SOURCES,
+                   *DYNAMIC_STARTUP_SOURCES)
         for target in targets:
             with self.subTest(path=target), tempfile.TemporaryDirectory() as directory:
                 changed = deepcopy(document)
@@ -143,7 +174,7 @@ class BindingFreshnessTests(unittest.TestCase):
 
     def test_artificial_native_source_change_is_rejected(self):
         # The exact SG-1 failure mode: a real bound file changes while the
-        # recorded digest stays stale. Materialize a private copy of all 98
+        # recorded digest stays stale. Materialize a private copy of all bound
         # sources and mutate each new child independently: an unchanged
         # parent module cannot hide drift in its concrete implementation.
         original = port.load_contract()
@@ -155,7 +186,8 @@ class BindingFreshnessTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes((port.ROOT / item["path"]).read_bytes())
             for target in (DRIFTED_INTEGRATION_SOURCE, *NATIVE_GROUP_CAPACITY_SOURCES,
-                           *PAGED_STARTUP_SOURCES):
+                           *PAGED_STARTUP_SOURCES, *NATIVE_EPOLL_SOURCES, *NATIVE_FILE_CUSTODY_SOURCES,
+                           *DYNAMIC_STARTUP_SOURCES):
                 with self.subTest(path=target):
                     changed = root / target
                     raw = changed.read_bytes()

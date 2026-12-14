@@ -1,5 +1,29 @@
 // Feature/profile registration for the ARM integration. No runtime behavior lives here.
 #[cfg(all(
+    feature = "v0303-browser-wayland-selftest",
+    any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "selftest",
+        feature = "large-memory",
+        feature = "full-os",
+        feature = "openssh-server"
+    )
+))]
+compile_error!("the browser Wayland trial requires its isolated CPU0 desktop layout");
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "../desktop/wayland_session.rs"]
+mod wayland_session;
+#[cfg(all(
+    feature = "v0303-browser-x11-selftest",
+    any(
+        feature = "selftest",
+        feature = "large-memory",
+        feature = "full-os",
+        feature = "openssh-server"
+    )
+))]
+compile_error!("the browser X11 trial requires the dedicated CPU0 guest layout");
+#[cfg(all(
     feature = "v0199-cpu0-role-selftest",
     any(
         feature = "ai-control-selftest",

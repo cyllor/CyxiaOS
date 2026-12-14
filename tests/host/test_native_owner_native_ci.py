@@ -100,6 +100,91 @@ class NativeVerdictTests(unittest.TestCase):
             self.workload.instruction_contract(struct.pack("<" + "I" * len(changed), *changed))
 
 
+class NativeApplicationObservationTests(unittest.TestCase):
+    def reports(self):
+        import native_application_observation as application
+        native = [0] * 80
+        native[:10] = [2, application.MAGIC, 1, 7, 42, 7, 100, 101, 1, 4]
+        native[21:25] = [1, 1, 0, 0]
+        native[33:37] = [application.UNKNOWN] * 4
+        native[40:76] = [application.UNKNOWN] * 36
+        native[-1] = 2
+        cpu = [0] * 24
+        cpu[:9] = [2, application.MAGIC, 1, 42, 7, 110, 105, 1, 1]
+        cpu[-1] = 2
+        return {"application-observation": struct.pack("<160Q", *(native * 2)),
+                "application-cpu-observation": struct.pack("<24Q", *cpu)}
+
+    def fixtures(self):
+        import native_owner_ipc_fixture as ipc
+        import native_owner_epoll_fixture as epoll
+        from tests.host import test_native_owner_arena_fixture as arena
+        work = ci.NativeWorkload("jit")
+        yield work, work.verify_report(report_bytes()), jit_captures(), {"jit": jit_bytes(end_completed=0)}
+        for work in (ci.workload_for("runtime-arena"), ipc.IpcWorkload(), ci.workload_for("runtime-epoll")):
+            captures = {"arena": arena.capture(), "runtime": arena.runtime()}
+            if "ipc" in work.extra_reports:
+                captures["ipc"] = struct.pack(f"<{len(ipc.FIELDS)}Q", *ipc.EXPECTED)
+            if "epoll" in work.extra_reports:
+                captures["epoll"] = struct.pack("<8Q", epoll.EPOLL_MAGIC, 1,
+                    epoll.EPOLL_CALLS, 0, 0, 1, epoll.EPOLL_CALLS, 1)
+            yield work, work.verify_report(arena.protected()), captures, {"runtime": arena.runtime(live_ofd_refs=1)}
+
+    def test_every_native_source_closure_captures_both_optional_owner_views(self):
+        import native_owner_ipc_fixture as ipc
+        import native_application_observation as application
+        reports = {"application-observation": ("V0303_NATIVE_APPLICATION_OBSERVATION", application.APPLICATION_BYTES),
+                   "application-cpu-observation": ("V0303_NATIVE_APPLICATION_CPU_OBSERVATION", application.CPU_BYTES)}
+        for work in (*map(ci.workload_for, ci.CASES), ipc.IpcWorkload()):
+            with self.subTest(case=work.case):
+                self.assertIn(ROOT / "tools/native_application_observation.py", work.extra_sources)
+                for name, location in reports.items():
+                    self.assertEqual(work.extra_reports[name], location)
+                    self.assertIn(name, work.optional_observation_reports)
+
+    def test_missing_or_torn_application_views_never_change_original_verdict(self):
+        reports = self.reports()
+        torn = {name: struct.pack("<Q", 3) + raw[8:] for name, raw in reports.items()}
+        variants = ({}, {name: b"bad" for name in reports},
+                    {name: bytes(len(raw)) for name, raw in reports.items()}, reports, torn)
+        for work, protected, captures, rejected in self.fixtures():
+            expected = work.verify_extra(captures, protected)
+            for optional in variants:
+                with self.subTest(case=work.case, lengths={k: len(v) for k, v in optional.items()}):
+                    supplied = {**captures, **optional}
+                    self.assertEqual(work.verify_extra(supplied, protected), expected)
+                    observed = work.observations(supplied)
+                    for name in reports:
+                        self.assertFalse(observed[name]["authoritative"])
+                    with self.assertRaises(ValueError):
+                        work.verify_extra({**supplied, **rejected}, protected)
+                    with self.assertRaises(ValueError):
+                        work.verify_extra(supplied, {**protected, "status": "FAIL"})
+            decoded = work.observations(reports)
+            self.assertEqual(decoded["application-observation"]["observation"]["first"]["group"],
+                             {"id": 42, "generation": 7})
+            self.assertFalse(decoded["application-observation"]["observation"]["formal_verdict"])
+            self.assertEqual(decoded["application-cpu-observation"]["observation"]["sampled_ns"], 110)
+            for name in reports:
+                self.assertIn("decode_error", work.observations(torn)[name])
+
+    def test_missing_application_files_remain_optional_at_capture_readback(self):
+        for work, protected, captures, _ in self.fixtures():
+            with self.subTest(case=work.case), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory)
+                for name, raw in captures.items():
+                    (path / ("native-" + name + ".bin")).write_bytes(raw)
+                loaded = work.read_extra_captures(path)
+                self.assertEqual(work.verify_extra(loaded, protected), work.verify_extra(captures, protected))
+                for name, raw in self.reports().items():
+                    (path / ("native-" + name + ".bin")).write_bytes(raw)
+                observed = work.observations(work.read_extra_captures(path))
+                self.assertEqual(observed["application-cpu-observation"]["observation"]["group"]["id"], 42)
+                (path / ("native-" + next(iter(captures)) + ".bin")).unlink()
+                with self.assertRaises(FileNotFoundError):
+                    work.read_extra_captures(path)
+
+
 class NativeRunIdentityTests(unittest.TestCase):
     def data(self):
         workload = ci.NativeWorkload("jit")
@@ -154,6 +239,31 @@ class NativeRunIdentityTests(unittest.TestCase):
 
 
 class NativeTerminalSummaryTests(unittest.TestCase):
+    def test_parallel_summary_keeps_last_parent_debit_separate_from_the_child(self):
+        # The child failed first in job 150893535848. The final parent debit
+        # is a later sample and must not replace the child's charge.
+        raw = struct.pack("<32Q", ci.CHILD_FAILURE_MAGIC, 1, 2, 1, 3, 288, 1,
+            44_897_237_616, 125, 0x7b2201480, 0x56000000, 0, 220, 18, 9,
+            33053229120, 0, 1, 2_000_000, 3_871_477, 44_897_237_616,
+            2, 5, 0, 1, 44_856_671_280, 448, 2, 0, 0, 0, 2)
+        child = ci.decode_child_failure_diagnostic(raw)
+        parent = {"reserved_ns": 1_937_396, "actual_ns": 1_981_952,
+                  "finished_ns": 48_073_040_416, "settled": 2}
+        captured = {"status": "FAIL", "guest_execution": True,
+                    "diagnostic": {**parent, "vm_stage": 2, "vm_result": 1},
+                    "native_observations": {"child_failure": child},
+                    "error": "native EL0 assertion or conservative close: 125"}
+        report = self.failure_summary("runtime-parallel", captured)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertEqual(report["guest_error"], captured["error"])
+        self.assertEqual(report["native_observations"]["child_failure"], child)
+        self.assertIn("last_parent_dispatch", report)
+        self.assertFalse(report["last_parent_dispatch"]["authoritative"])
+        self.assertEqual(report["last_parent_dispatch"]["raw_fields"], parent)
+        self.assertEqual(child["d01"]["excess_cpu_ns"], 1_871_477)
+        self.assertEqual(child["d01"]["elapsed_wall_ns"], 40_566_336)
+        self.assertNotIn("last_parent_dispatch", self.failure_summary("jit", captured))
+
     def test_failure_receipt_preserves_terminal_observations_and_capture_errors(self):
         # The early failure injects a synthetic receipt to exercise the real
         # finally block without building or executing a kernel.
@@ -173,9 +283,22 @@ class NativeTerminalSummaryTests(unittest.TestCase):
                 "file": "terminal-stack-cpu-2.bin", "sha256": "synthetic",
                 "interpretation": "RAW_STACK_BYTES_NOT_A_BACKTRACE", "complete": True}},
             "terminal_stack_capture_errors": {"cpu_3": "software stop SP outside normal stack"}}
+        report = self.failure_summary("jit", captured)
+        for name, value in captured.items():
+            if name.startswith("terminal_"):
+                self.assertEqual(report[name], value)
+        self.assertEqual(report["guest_error"], captured["error"])
+        self.assertEqual(report["status"], "FAIL")
+        self.assertEqual(report["guest_result_status"], "FAIL")
+        self.assertTrue(report["guest_execution"])
+        self.assertEqual(report["browser_execution"], "NOT_RUN")
+        self.assertFalse(report["native_ready"])
+        self.assertFalse(report["formal_gate_status_changed"])
+
+    def failure_summary(self, case, captured):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            args = SimpleNamespace(case="jit", target_sdk=None, cxx_sources=None,
+            args = SimpleNamespace(case=case, target_sdk=None, cxx_sources=None,
                 output=root / "output", target_dir=root / "target", expected_commit="a" * 40)
 
             def fail_with_receipt():
@@ -189,16 +312,7 @@ class NativeTerminalSummaryTests(unittest.TestCase):
                     patch.object(ci, "source_inputs", side_effect=fail_with_receipt):
                 report = ci.run(args)
             self.assertEqual(json.loads((args.output / "summary.json").read_text()), report)
-        for name, value in captured.items():
-            if name.startswith("terminal_"):
-                self.assertEqual(report[name], value)
-        self.assertEqual(report["guest_error"], captured["error"])
-        self.assertEqual(report["status"], "FAIL")
-        self.assertEqual(report["guest_result_status"], "FAIL")
-        self.assertTrue(report["guest_execution"])
-        self.assertEqual(report["browser_execution"], "NOT_RUN")
-        self.assertFalse(report["native_ready"])
-        self.assertFalse(report["formal_gate_status_changed"])
+        return report
 
 
 class NativeRuntimeVerdictTests(unittest.TestCase):
@@ -508,6 +622,22 @@ class NativeAdmissionDiagnosticTests(unittest.TestCase):
                                                private_child=True, released=False))
         self.assertEqual(result["unknown_custody_bits"], 0)
         self.assertNotIn("native_errno", result)
+
+    def test_arena_admission_diagnostic_does_not_claim_construction_custody(self):
+        for stage, domain in ((0x200, 4), (0x220, 3), (0x222, 3)):
+            for mask in (0, 31, 63):
+                with self.subTest(stage=stage, mask=mask):
+                    result = ci.decode_admission_diagnostic(self.diagnostic(
+                        stage=stage, error_domain=domain, raw_error=5, custody_mask=mask))
+                    self.assertFalse(result["authoritative"])
+                    self.assertEqual(result["custody_mask"], mask)
+                    self.assertEqual(result["unknown_custody_bits"], mask & ~31)
+                    self.assertEqual(result["custody_scope"], "LEGACY_RUNTIME_CONTROL_FIELDS_ONLY")
+                    self.assertEqual(result["arena_construction_custody"], "UNKNOWN")
+                    if stage == 0x200:
+                        self.assertEqual(result["root_prepare_error_origin"], "UNKNOWN")
+                    else:
+                        self.assertNotIn("root_prepare_error_origin", result)
 
     def test_zero_control_error_and_no_reservation_have_distinct_domains(self):
         invalid = ci.decode_admission_diagnostic(self.diagnostic(raw_error=0))
@@ -895,7 +1025,8 @@ class NativeTaskSupplySelectionTests(unittest.TestCase):
         expected = {"jit": 4, "jit-tombstone": 10, "runtime-fork": 4,
                     "runtime-fork-vm": 5, "runtime-thread": 4,
                     "runtime-continuation": 4, "runtime-parallel": 4,
-                    "provider": 4, "provider-dynamic": 4, "runtime-arena": 56}
+                    "provider": 4, "provider-dynamic": 4, "runtime-arena": 56,
+                    "runtime-epoll": 56}
         self.assertEqual(set(expected), set(ci.CASES))
         default = original.native_fixture.TASK_GRANT
         self.assertEqual(struct.unpack("<IIQQHHI", default),

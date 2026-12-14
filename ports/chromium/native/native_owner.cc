@@ -241,7 +241,7 @@ class NativeJitOwner final : public JitOwner {
     message[26] = static_cast<std::uint64_t>(request.shared_handle);
     message[27] = request.shared_offset;
     message[28] = (request.shared ? 1U : 0U) | (request.fixed ? 2U : 0U);
-    const auto completion = Call(message, &session);
+    const auto completion = CallRange(message, session, writer);
     if (completion == Completion::kComplete) *result = message[21];
     return JitResult(completion);
   }
@@ -253,7 +253,7 @@ class NativeJitOwner final : public JitOwner {
       return JitStatus::kRejected;
     const auto completion = Call(message, &session);
     if (completion != Completion::kComplete) return JitResult(completion);
-    if (!message[16] || !message[17] || message[18] != session.session_id)
+    if (message[16] != message[3] || !message[17] || message[18] != session.session_id)
       return JitStatus::kRetained;
     *ticket = {message[16], message[17], message[18]};
     return JitStatus::kComplete;
@@ -278,6 +278,21 @@ class NativeJitOwner final : public JitOwner {
     return Range(Operation::kRetireRange, session, ticket, address, length);
   }
  private:
+  static Completion CallRange(Message& message, const OwnerSession& session,
+                              const JitWriteTicket* ticket) noexcept {
+    const auto address = message[19], length = message[20];
+    const auto completion = Call(message, &session);
+    if (completion != Completion::kComplete) return completion;
+    // The outer ioctl key and the writer's BeginWrite key have different
+    // lifetimes. A completed operation must still name the exact generation
+    // and input range. Outside a writer the owner may echo its last ticket.
+    if (message[19] != address || message[20] != length ||
+        (ticket && (message[16] != ticket->request_id ||
+                    message[17] != ticket->content_generation ||
+                    message[18] != ticket->session_id)))
+      return Completion::kRetained;
+    return completion;
+  }
   JitStatus Range(Operation operation, const OwnerSession& session,
                   const JitWriteTicket* ticket, std::uintptr_t address, std::size_t length) noexcept {
     Message message{};
@@ -286,7 +301,7 @@ class NativeJitOwner final : public JitOwner {
         !Initialize(message, operation) || !Writer(message, session, ticket))
       return JitStatus::kRejected;
     message[19] = address; message[20] = length;
-    return JitResult(Call(message, &session));
+    return JitResult(CallRange(message, session, ticket));
   }
 };
 NativeRuntimeOwner runtime;

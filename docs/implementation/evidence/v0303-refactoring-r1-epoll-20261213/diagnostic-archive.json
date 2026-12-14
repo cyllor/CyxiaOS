@@ -1,0 +1,16 @@
+{
+  "archive": "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01-records/epoll-prewfi-diag-587-01.tar.xz",
+  "archive_bytes": 963748,
+  "archive_sha256": "3c0ba47cb3deeab696d0f62dec81ae0b15cb5dfd58c5d2e017361a2b89f23753",
+  "members": 105,
+  "uncompressed_bytes": 541284619,
+  "payload_manifest_sha256": "407978a67b6abe7b8bfde6672e8231d1c013ec6d5b2fdc1e690c765b44f5a4ec",
+  "member_manifest_sha256": "9a9ba28a1bf04c4206f46939beb53299180fbc62ee00d8330967095e19fda74e",
+  "includes_signed_kernel": true,
+  "includes_failed_disk": true,
+  "failed_disk_bytes": 536870912,
+  "failed_disk_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+  "qemu_binary_included": false,
+  "build_cache_included": false,
+  "pristine_seed_duplicate_included": false
+}

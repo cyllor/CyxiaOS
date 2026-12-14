@@ -91,7 +91,7 @@ static METADATA_HELD: AtomicBool = AtomicBool::new(false);
 static TRANSITIONS_HELD: AtomicBool = AtomicBool::new(false);
 
 #[unsafe(no_mangle)]
-#[unsafe(link_section = ".bss.sec_n")]
+#[cfg_attr(target_os = "none", unsafe(link_section = ".bss.sec_n"))]
 static mut V020_TASK_VM_LOCK_TICKETS: MetadataTickets = MetadataTickets::EMPTY;
 const _: () = assert!(core::mem::size_of::<MetadataTickets>() == LOCK_TICKET_PAGE_BYTES);
 
@@ -123,6 +123,14 @@ fn registered(slot: usize) -> Result<RegisteredRead, SvcError> {
     })
 }
 
+fn registered_for_scan(slot: usize) -> Result<RegisteredRead, SvcError> {
+    #[cfg(feature = "v0303-group-arena-trial")]
+    if slot >= super::runtime_registry::FIRST {
+        return super::runtime_registry::read_masked(slot);
+    }
+    registered(slot)
+}
+
 /// Immutable identity lookup for the bounded IRQ mailbox. It grants no
 /// foreground/VM authority and performs no activation in interrupt context.
 pub(super) fn registered_at(slot: usize) -> Result<RegisteredRead, SvcError> {
@@ -151,7 +159,7 @@ pub(in super::super) fn staged_binding(
 pub(super) fn registered_index(binding: OwnerBinding) -> Result<usize, SvcError> {
     let mask = registered_mask();
     for slot in 0..OWNER_SLOTS {
-        if mask & (1u64 << slot) != 0 && registered(slot)?.binding == binding {
+        if mask & (1u64 << slot) != 0 && registered_for_scan(slot)?.binding == binding {
             return Ok(slot);
         }
     }
@@ -240,7 +248,7 @@ pub(in super::super) fn registered_binding(
         if mask & (1u64 << slot) == 0 {
             continue;
         }
-        let record = registered(slot)?;
+        let record = registered_for_scan(slot)?;
         if record.binding.subject().id == holder.id {
             if record.binding.subject() != holder {
                 return Err(SvcError::Stale);
@@ -263,7 +271,7 @@ pub(in super::super) fn registered_root(
         if mask & (1u64 << slot) == 0 {
             continue;
         }
-        let record = registered(slot)?;
+        let record = registered_for_scan(slot)?;
         if record.binding.root_pa() == root_pa || record.binding.asid() == asid {
             if record.binding.root_pa() != root_pa || record.binding.asid() != asid {
                 return Err(SvcError::Stale);

@@ -301,7 +301,9 @@ impl Group {
             |(u64::from(row.forced_exit.is_some())<<3)|(u64::from(row.signal_resume)<<4)
             |(u64::from(row.signal_stopped)<<5)|(u64::from(self.native_owner_pending(actor))<<6)
             |(u64::from(row.pipe_operation.is_some())<<7)|(u64::from(row.wake_result.is_some())<<8);
-        let wait=match row.wait{None=>0,Some(Wait::Futex{..})=>1,Some(Wait::Pipe)=>2,Some(Wait::Child{..})=>3,Some(Wait::ArenaChild{..})=>4};
+        let wait=match row.wait{None=>0,Some(Wait::Futex{..})=>1,Some(Wait::Pipe)=>2,Some(Wait::Child{..})=>3,Some(Wait::ArenaChild{..})=>4,
+            #[cfg(feature="v0303-native-ipc-trial")]
+            Some(Wait::Poll)=>5};
         let state=[key.generation(),actor.id,actor.generation,process_key.slot() as u64,process_key.generation(),
             row.record.phase() as u64,process.record.phase() as u64,flags,wait];
         for (slot,value) in ARENA_PROGRESS[start..start+9].iter().zip(state){slot.store(value,Ordering::Relaxed);}
@@ -419,12 +421,36 @@ impl Group {
         Ok(())
     }
     pub(super) fn runtime_arena_authenticate(&self, root: u64) -> bool {
-        let Some(key)=self.runtime.current_key else { return false; };
-        if !self.runtime_context_live(key) { return false; }
-        let Ok(space)=self.runtime_context_space(key) else { return false; };
-        let process=self.runtime_selected_process();
-        process.sandbox.is_some_and(|sandbox| sandbox.authentic(self.runtime_profile(),space.actor,root))
-            && self.runtime_linux().authenticate_stop(space,root)
+        // The Group guard holds the entire selection stable. Check the
+        // context/process/VM incarnations together once on each EL0 turn.
+        let Some(key) = self.runtime.current_key else { return false };
+        let Some(record) = self.runtime_checked_context(key.slot()) else { return false };
+        if key.slot() != self.runtime.current || !record.matches(key) || record.phase() != Phase::Live {
+            return false;
+        }
+        let Some(process_key) = record.process() else { return false };
+        let process = &self.runtime.processes[process_key.slot()];
+        let (Some(space_key), Some(sandbox)) = (process.record.space(), process.sandbox) else { return false };
+        let Ok(space) = self.vm.space(space_key) else { return false };
+        let profile = self.runtime_profile();
+        if process.record.phase() != Phase::Live || process.record.role() != sandbox.role
+            || !sandbox.authentic(profile, space.actor, root)
+        {
+            return false;
+        }
+        // A busy scheduler can leave a live record with an unpublished birth.
+        // Only the signed initial process has no constructor receipt.
+        let linux = match (process.record.parent(), self.runtime.contexts[key.slot()].birth.as_ref()) {
+            (None, None) if process_key.slot() == 0 && space.actor == self.owner.actor
+                && sandbox.role == profile.initial_role() => &self.linux,
+            (Some(_), Some(birth)) if process_key.slot() != 0 && birth.released && !birth.reaped
+                && birth.sandbox == sandbox && birth.role == sandbox.role => {
+                let Some(linux) = process.linux.as_ref() else { return false };
+                linux
+            }
+            _ => return false,
+        };
+        linux.authenticate_stop(space, root)
     }
     pub(in super::super) fn runtime_context_object(&self, key: ContextKey) -> Result<ObjectKey,RuntimeError> {
         let actor=self.runtime_context_actor(key)?;
@@ -473,6 +499,7 @@ impl Group {
             hash.update(identity.to_le_bytes());
             if descriptor.kind==4{continue;}
             let destination=if fork||descriptor.kind!=0{descriptor.source}else{i32::try_from(descriptor.destination).map_err(|_|RuntimeError::Rejected(-9))?};
+            if !(0..i32::from(child_role.max_fds())).contains(&destination){return Err(RuntimeError::Rejected(-9));}
             mappings[mapped]=Mapping{source:descriptor.source,destination,description:identity};mapped+=1;
         }
         let digest:[u8;32]=hash.finalize().into();
@@ -508,7 +535,13 @@ impl Group {
                 reservation:None,lease:None,prepared:None,registration:None,charge:None,phase:ConstructionPhase::Root,
                 page:0,pending:None,admission:None,receipt:None,failure:-12};
             match self.runtime.processes[table].descriptors.as_ref().unwrap().prepare_child(actor.id as u32,&mappings[..mapped],fork){
-                Ok(descriptors)=>self.runtime.processes[process_slot].descriptors=Some(descriptors),
+                Ok(descriptors)=>{
+                    self.runtime.processes[process_slot].descriptors=Some(descriptors);
+                    if self.runtime.processes[process_slot].descriptors.as_mut().unwrap()
+                        .restrict_fds(usize::from(child_role.max_fds())).is_err(){
+                        txn.failure=-13;txn.phase=ConstructionPhase::Abort;
+                    }
+                },
                 Err(error)=>{txn.failure=match RuntimeError::from(error){RuntimeError::Rejected(code)=>code,_=>-11};txn.phase=ConstructionPhase::Abort;}
             }
             self.runtime.processes[process_slot].actions=if fork{self.runtime.processes[table].actions.for_fork()}else{Actions::new()};
@@ -579,7 +612,11 @@ impl Group {
                     let registration=Registration::new(package,txn.actor,space.root()|u64::from(space.asid)<<48).map_err(|_|RuntimeError::Retained)?;
                     if !txn.fork{self.runtime.contexts[txn.context.slot()].saved=Some(txn.lease.as_ref().unwrap().initial_context(&image).map_err(|_|RuntimeError::Retained)?);}
                     self.runtime.contexts[txn.context.slot()].saved.as_mut().unwrap().regs[0]=0;
-                    self.vm.install_space(txn.destination,space,None,&mut txn.lease,self.grant.owned_pages).map_err(RuntimeError::from)?;
+                    self.vm.install_space(txn.destination,space,None,&mut txn.lease,self.grant.owned_pages,
+                        #[cfg(feature = "v0303-browser-runtime-trial")]
+                        cyxia_kernel_core::security::memory::browser_layout::ProcessClass::for_runtime_role(txn.role)
+                            .map_err(|_|RuntimeError::Rejected(-13))?,
+                    ).map_err(RuntimeError::from)?;
                     self.runtime.processes[txn.process.slot()].record.attach_space(txn.process,txn.destination).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
                     self.runtime.processes[txn.process.slot()].linux=Some(linux);
                     self.runtime.processes[txn.process.slot()].sandbox=Some(sandbox);
@@ -587,6 +624,19 @@ impl Group {
                         registration,request:txn.request,digest:txn.digest,sandbox,released:false,reaped:false});
                     Ok(())
                 }).map_err(|_|RuntimeError::Retained)??;
+                // An existing constructor owns every resource on failure,
+                // including the installed but still-unpublished root and any
+                // partial imported Share. Never retry Install after moving it.
+                #[cfg(feature="v0303-native-ipc-trial")]
+                if txn.role == 2 && txn.fork {
+                    if let Err(error) = self.runtime_stage_ipc_page(
+                        txn.request, txn.process, txn.destination, txn.prepared.as_ref().unwrap(),
+                    ) {
+                        txn.failure=match error {RuntimeError::Rejected(code)=>code,_=>-11};
+                        txn.phase=ConstructionPhase::Abort;
+                        return Err(RuntimeError::Retained);
+                    }
+                }
                 txn.phase=ConstructionPhase::Memory;Err(RuntimeError::Retained)
             },
             ConstructionPhase::Memory=>{
@@ -710,6 +760,65 @@ impl Group {
         })();
         self.runtime.constructor=Some(txn);result
     }
+    /// Called under the Group guard and scheduler lock, including on retries.
+    /// Re-read the actual stopped parent, the staged child and the original
+    /// D02 result before publishing a root or making its context runnable.
+    /// A mismatch retains the constructor for the existing recovery owner.
+    fn runtime_sandbox_release_allowed(&self, txn: &Construction) -> bool {
+        let Some(receipt) = txn.receipt else { return false };
+        if receipt.request_id != txn.request || receipt.digest != txn.digest || receipt.terminal.is_some()
+            || txn.source == txn.destination || txn.parent == txn.process || txn.caller == txn.context
+        {
+            return false;
+        }
+        let Ok(source) = self.vm.space(txn.source) else { return false };
+        let source_root = source.root() | u64::from(source.asid) << 48;
+        if !self.runtime_arena_authenticate(source_root) || source.actor.generation != txn.actor.generation
+            || source.actor == txn.actor
+        {
+            return false;
+        }
+        let parent = self.runtime_selected_process();
+        let profile = self.runtime_profile();
+        let Some(policy) = profile.group_policy() else { return false };
+        if !parent.record.matches(txn.parent) || parent.record.space() != Some(txn.source)
+            || !parent.sandbox.is_some_and(|s| s.may_derive)
+            || !policy.role(parent.record.role()).is_some_and(|r| r.allows_child(txn.role, txn.fork))
+        {
+            return false;
+        }
+        let Some(record) = self.runtime_checked_context(txn.context.slot()) else { return false };
+        if !record.matches(txn.context) || record.process() != Some(txn.process)
+            || record.actor() != txn.actor || record.loaned()
+            || !matches!(record.phase(), Phase::Prepared | Phase::Live)
+        {
+            return false;
+        }
+        let context = &self.runtime.contexts[txn.context.slot()];
+        let child = &self.runtime.processes[txn.process.slot()];
+        let (Some(birth), Some(sandbox), Some(linux)) = (context.birth.as_ref(), child.sandbox, child.linux.as_ref())
+            else { return false };
+        if !matches!(child.record.phase(), Phase::Prepared | Phase::Live)
+            || child.record.parent() != Some(txn.parent) || child.record.space() != Some(txn.destination)
+            || child.record.role() != txn.role || sandbox.role != txn.role || birth.role != txn.role
+            || birth.sandbox != sandbox || birth.mode != (if txn.fork { Mode::Fork } else { Mode::Exec })
+            || birth.request != txn.request || birth.digest != txn.digest || birth.released || birth.reaped
+            || context.saved.is_none() || child.descriptors.is_none()
+        {
+            return false;
+        }
+        let Ok(space) = self.vm.space(txn.destination) else { return false };
+        let root = space.root() | u64::from(space.asid) << 48;
+        let package = linux.qualified_package();
+        package == self.runtime_linux().qualified_package()
+            && package.digest() == profile.package_digest()
+            && package.config_digest() == profile.config_digest()
+            && birth.registration.qualified_package() == package
+            && birth.registration.authenticate(txn.actor, root).is_some()
+            && linux.authenticate_stop(space, root)
+            && sandbox.authentic(profile, txn.actor, root)
+    }
+
     pub(super) fn runtime_arena_release_child(&mut self,request:u64)->Result<(),RuntimeError>{
         let mut txn=self.runtime.constructor.take().ok_or(RuntimeError::Rejected(-3))?;
         let result=(||{
@@ -718,7 +827,11 @@ impl Group {
             let key=ObjectKey{id:txn.actor.id,generation:txn.actor.generation};
             try_scheduler(|scheduler|{
                 if !is_live_epoch(txn.actor.generation)||recovery::audit_degraded(){return Err(RuntimeError::Retained);}
-                if scheduler.thread_affinity(key)!=Ok(1<<(GROUP_CPU+1)){return Err(RuntimeError::Retained);}
+                if scheduler.thread_affinity(key)!=Ok(1<<(GROUP_CPU+1))
+                    || !self.runtime_sandbox_release_allowed(&txn)
+                {
+                    return Err(RuntimeError::Retained);
+                }
                 if txn.registration.is_none(){
                     match owner_context::publish_runtime(txn.prepared.take().ok_or(RuntimeError::Retained)?){
                         Ok(registration)=>txn.registration=Some(registration),
@@ -750,7 +863,10 @@ impl Group {
         let space=txn.lease.as_ref().ok_or(RuntimeError::Retained)?.space().map_err(|_|RuntimeError::Retained)?;
         if space.actor!=txn.actor{return Err(RuntimeError::Retained);}
         owner_context::with_prepared(txn.prepared.as_ref().unwrap(),||{
-            self.vm.install_space(txn.destination,space,None,&mut txn.lease,0)
+            self.vm.install_space(txn.destination,space,None,&mut txn.lease,0,
+                #[cfg(feature = "v0303-browser-runtime-trial")]
+                cyxia_kernel_core::security::memory::browser_layout::ProcessClass::Service,
+            )
         }).map_err(|_|RuntimeError::Retained)?.map_err(|_|RuntimeError::Retained)?;
         self.runtime.processes[txn.process.slot()].record.attach_space(txn.process,txn.destination)
             .unwrap_or_else(|_|fatal(BUSINESS_FAULT));
@@ -898,6 +1014,10 @@ impl Group {
         if !self.runtime_authenticate(space.root()|u64::from(space.asid)<<48){
             context.regs[0]=125;context.regs[8]=93;return Some(self.runtime_arena_finish_exit(context,deadline));
         }
+        #[cfg(feature="v0303-native-ipc-trial")]
+        if self.runtime.contexts[key.slot()].ipc_input.is_some() {
+            return Some(self.runtime_ipc_call(context,space.root()|u64::from(space.asid)<<48));
+        }
         if let Some(state)=self.runtime_linux_resume(context,deadline){return Some(state);}
         if let Some(state)=self.resume_native_owner(context,deadline){return Some(state);}
         if let Some(state)=self.runtime_resume_wait(context,deadline){return Some(state);}
@@ -941,6 +1061,8 @@ impl Group {
         // Retain the stopped Context before checking the remaining dispatch.
         // An expired syscall turn must wake this same exit, never reenter EL0.
         self.runtime.contexts[key.slot()].exit_pending=true;
+        // Accepted IPC/epoll operation references remain in this context
+        // until runtime_thread_exit runs in the actual paid cleanup turn.
         if expired(){return RunState::Blocked;}
         if self.runtime.processes[slot].record.phase()==Phase::Live{
             if !self.runtime_thread_exit(key.slot()){
@@ -954,6 +1076,7 @@ impl Group {
             context.regs[0]=u64::from(terminal);
             self.runtime.processes[slot].record.close(process,i32::from(terminal)).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
             self.runtime.contexts[key.slot()].record.close(key).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+            self.publish_application_retirement(1);
             // Thread/FD closure follows the user's EL0 work in this dispatch.
             // VM retirement gets a fresh paid turn; Closing plus exit_pending
             // preserves the first terminal code and the existing wake path.
@@ -1047,7 +1170,12 @@ impl Group {
         ARENA_REPORT[13].fetch_or(self.runtime.processes[slot].record.exit_code as u64,Ordering::AcqRel);
         ARENA_REPORT[14].fetch_add(1,Ordering::AcqRel);
         observe_child_terminal(actor,self.runtime.processes[slot].record.exit_code,now_ns());
+        self.publish_application_retirement(1);
         if self.runtime.processes.iter().all(|p|matches!(p.record.phase(),Phase::Vacant|Phase::Zombie)){
+            // All original context/VM retirements are complete. Publish this
+            // diagnostic before the protected terminal sentinel can stop a
+            // capture reader; the observation does not grant completion.
+            self.publish_application_retirement(2);
             self.linux.finish_retirement(self.owner);
             let objects=unsafe{&*addr_of!(OBJECTS)};report(12,objects.snapshot().references as u64);
             report(13,self.runtime.contexts.iter().filter(|c|c.wait.is_some()).count() as u64);report(2,4);
@@ -1073,24 +1201,20 @@ impl Group {
             if let Some(wait)=self.runtime.contexts[index].wait{
                 let space=self.runtime_current_space();
                 let result=match wait{
-                    Wait::Futex{address,key,deadline,..}=>match self.runtime_futex_key(space,address,key.root!=0){
-                        Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>None,
-                        Ok(current) if current==key=>deadline.filter(|deadline|now_ns()>=*deadline).map(|_|-110),
-                        _=>Some(-14),
-                    },
-                    Wait::Pipe=>match self.runtime.contexts[index].pipe_operation.as_ref().map(|p|p.lease.ready(&self.runtime.pipes)){
-                        Some(Ok(true))=>Some(i64::MIN),Some(Ok(false))=>None,Some(Err(error))=>Some(-(error as i32 as i64)),None=>Some(-9),
-                    },
+                    Wait::Futex{address,key,deadline,..}=>self.runtime_futex_wait_result(space,address,key,deadline),
+                    Wait::Pipe=>self.runtime_pipe_wait_result(index),
                     Wait::ArenaChild{status,parent,target}=>match self.runtime_wait_status(parent,target,status){
                         Ok(value)=>value,Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>None,
                         Err(RuntimeError::Rejected(error))=>Some(error),
                     },
                     Wait::Child{..}=>Some(-10),
+                    #[cfg(feature="v0303-native-ipc-trial")]
+                    Wait::Poll=>None,
                 };
                 if let Some(result)=result{
-                    if matches!(wait,Wait::ArenaChild{..}){wait_diagnostic::wake_result(result);}
-                    if matches!(wait,Wait::Pipe)&&result!=i64::MIN{self.runtime_cancel_wait(index,result);}
-                    else{self.runtime.contexts[index].wait=None;self.runtime.contexts[index].wake_result=Some(result);}
+                    let resolved=if matches!(wait,Wait::Pipe)&&result!=i64::MIN{self.runtime_cancel_wait(index,result)}
+                        else{self.runtime_publish_wait(index,result)};
+                    if resolved&&matches!(wait,Wait::ArenaChild{..}){wait_diagnostic::wake_result(result);}
                 }
             }
             let row=&self.runtime.contexts[index];
@@ -1102,6 +1226,8 @@ impl Group {
                 ||row.signals.ready()&&!row.signal_stopped||row.pipe_operation.is_some()&&row.wait.is_none()
                 ||self.runtime.exec.as_ref().is_some_and(|exec|exec.caller==index)
                 ||self.native_owner_pending(row.record.actor());
+            #[cfg(feature="v0303-native-ipc-trial")]
+            let ready=ready || matches!(row.wait,Some(Wait::Poll)) && self.runtime_poll_ready();
             if ready{if let Ok(object)=self.runtime_context_object(key){self.wake_retained(object);}}
         }
         // A dead parent cannot consume another wait. The Group supervisor

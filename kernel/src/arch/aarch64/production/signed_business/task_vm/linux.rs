@@ -256,7 +256,8 @@ impl Vm<'_> {
                     return Err(LinuxError::Invalid);
                 }
                 let pages = length / PAGE as u64;
-                let address = self.linux_choose(hint, pages, protection, fixed_noreplace)?;
+                let address =
+                    self.linux_choose(hint, pages, protection, fixed_noreplace, backing)?;
                 let permissions = Permissions::new(pages, protection)?;
                 let slot = try_metadata(space.actor, deadline_ns, || {
                     if !self.live() || self.header.retiring {
@@ -265,6 +266,9 @@ impl Vm<'_> {
                     let subject = self.subject();
                     let lease = match backing {
                         linux_vm::Backing::Anonymous => None,
+                        #[cfg(feature = "v0303-browser-runtime-trial")]
+                        linux_vm::Backing::ProcessPrivate { .. }
+                        | linux_vm::Backing::RuntimePadding => None,
                         linux_vm::Backing::File { fd, offset, shared } => Some(
                             self.header
                                 .backings
@@ -383,6 +387,69 @@ impl Vm<'_> {
                     Err(error) => Err(errno(error)),
                 }
             }
+            #[cfg(feature = "v0303-browser-image-trial")]
+            linux_vm::Call::ReclaimPrivate {
+                address,
+                length,
+                decommit,
+            } => {
+                let result = (|| {
+                    let (slot, offset) = self
+                        .linux_live_range(address, length)?
+                        .ok_or(LinuxError::NoMemory)?;
+                    let layout = self.process_layout().ok_or(LinuxError::Access)?;
+                    // Reject non-private objects even before their first fault.
+                    // A V8 reservation includes guards. Only the sandbox
+                    // subrange or ordinary anonymous data may be discarded.
+                    if self.regions.backing(slot).is_some()
+                        || self.jit_overlaps(address, length)
+                        || ![Purpose::V8Reservation, Purpose::Anonymous]
+                            .iter()
+                            .any(|&purpose| layout.check_mapping(purpose, address, length).is_ok())
+                    {
+                        return Err(LinuxError::Access);
+                    }
+                    let first = offset / PAGE as u64;
+                    let range = first..first + length / PAGE as u64;
+                    if self.states.iter().any(|(row, page, state)| {
+                        row == slot
+                            && range.contains(&page)
+                            && state
+                                .mapping()
+                                .is_some_and(|m| m.owned || m.shared || m.execute)
+                    }) {
+                        return Err(LinuxError::Access);
+                    }
+                    if decommit {
+                        // Prove the final split fits before breaking any leaf.
+                        // PendingUnmap excludes edits to these intervals.
+                        self.regions
+                            .permissions(slot)
+                            .as_ref()
+                            .ok_or(LinuxError::Access)?
+                            .changed(range, Protection::None)?;
+                    }
+                    self.unmap_owned(
+                        space.actor,
+                        deadline_ns,
+                        selector(self.subject().generation, REGION_CAP + slot as u32),
+                        offset,
+                        length,
+                        request_id,
+                        operation,
+                    )
+                    .map_err(errno)
+                })();
+                match result {
+                    Ok(()) => Ok(Outcome::Complete(0)),
+                    Err(LinuxError::Again) if self.header.pending_unmap.is_some() => {
+                        Ok(Outcome::Pending)
+                    }
+                    Err(error) if self.header.pending_unmap.is_some() => Err(error),
+                    Err(LinuxError::Again) => Err(LinuxError::Again),
+                    Err(error) => Ok(Outcome::Refused(error)),
+                }
+            }
             linux_vm::Call::Mprotect {
                 address,
                 length,
@@ -455,12 +522,19 @@ impl Vm<'_> {
     }
 
     fn linux_choose(
-        &self,
+        &mut self,
         hint: u64,
         pages: u64,
         protection: Protection,
         fixed: bool,
+        backing: linux_vm::Backing,
     ) -> Result<u64, LinuxError> {
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if self.process_layout().is_some() {
+            return self.process_choose(hint, pages, protection, fixed, backing);
+        }
+        #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+        let _ = backing;
         let length = pages.checked_mul(PAGE as u64).ok_or(LinuxError::NoMemory)?;
         if fixed {
             if hint == 0 || !hint.is_multiple_of(PAGE as u64) {
@@ -550,5 +624,147 @@ impl Vm<'_> {
             found = Some((slot, offset));
         }
         Ok(found)
+    }
+}
+
+#[cfg(feature = "v0303-browser-runtime-trial")]
+impl Vm<'_> {
+    pub(super) fn process_layout(&self) -> Option<ProcessLayout> {
+        (self.header.region.geometry() == placement::AnonymousGeometry::BrowserProcess352GiBV2)
+            .then(|| ProcessLayout::candidate(self.header.browser_class))
+    }
+
+    pub(super) fn process_reserve_address(
+        &mut self,
+        hint: u64,
+        pages: u64,
+        flags: u64,
+    ) -> Result<u64, Errno> {
+        let protection = if flags == 0 {
+            Protection::None
+        } else {
+            Protection::ReadWrite
+        };
+        self.process_choose(
+            hint,
+            pages,
+            protection,
+            hint != 0,
+            linux_vm::Backing::Anonymous,
+        )
+        .map_err(backing_errno)
+    }
+
+    fn process_choose(
+        &mut self,
+        hint: u64,
+        pages: u64,
+        protection: Protection,
+        fixed: bool,
+        backing: linux_vm::Backing,
+    ) -> Result<u64, LinuxError> {
+        use cyxia_kernel_core::security::memory::virtual_ranges::first_fit_aligned_regions;
+        use linux_vm::Backing;
+        let layout = self.process_layout().ok_or(LinuxError::Access)?;
+        let bytes = pages.checked_mul(PAGE as u64).ok_or(LinuxError::NoMemory)?;
+        let (purpose, alignment) = match backing {
+            Backing::File { .. } => (Purpose::File, PAGE as u64),
+            Backing::AnonymousShared => (Purpose::SharedIpc, PAGE as u64),
+            Backing::RuntimePadding => {
+                if !fixed || bytes != 65536 || protection != Protection::None {
+                    return Err(LinuxError::Access);
+                }
+                (Purpose::File, PAGE as u64)
+            }
+            Backing::ProcessPrivate {
+                alignment,
+                jit: true,
+            } => (Purpose::JitCode, alignment),
+            Backing::Anonymous | Backing::ProcessPrivate { jit: false, .. } => {
+                let alignment = match backing {
+                    Backing::ProcessPrivate { alignment, .. } => alignment,
+                    _ => PAGE as u64,
+                };
+                let purpose = if bytes == V8_RESERVATION_BYTES {
+                    if protection != Protection::None {
+                        return Err(LinuxError::Access);
+                    }
+                    Purpose::V8Reservation
+                } else if fixed
+                    && layout
+                        .check_mapping(Purpose::PointerTables, hint, bytes)
+                        .is_ok()
+                {
+                    Purpose::PointerTables
+                } else {
+                    Purpose::Anonymous
+                };
+                (purpose, alignment)
+            }
+        };
+        if alignment < PAGE as u64
+            || !alignment.is_power_of_two()
+            || !self.header.base.is_multiple_of(alignment)
+            || fixed && (hint == 0 || !hint.is_multiple_of(alignment))
+        {
+            return Err(LinuxError::Invalid);
+        }
+        let mut window = managed(layout.reservation_window(purpose)).map_err(errno)?;
+        if !fixed && purpose == Purpose::Anonymous {
+            // brk grows at a fixed address. Neither first-fit allocation nor
+            // an ordinary placement hint should steal its future headroom.
+            window.start += cyxia_kernel_core::security::memory::browser_layout::PROCESS_BRK_BYTES;
+        }
+        if window.start < self.header.base || window.end > self.header.region.end() {
+            return Err(LinuxError::Access);
+        }
+        // The V8 envelope and signed loader have fixed placement. Fresh
+        // anonymous/file/IPC mappings never fall back to a predictable hint.
+        #[cfg(feature = "v0303-browser-profile")]
+        if !fixed && layout.aslr_window(purpose).is_some() {
+            use cyxia_kernel_core::security::memory::virtual_ranges::randomized_fit_regions;
+            let first = (window.start - self.header.base) / PAGE as u64;
+            let end = (window.end - self.header.base) / PAGE as u64;
+            let draws = browser_profile::draws(&mut self.header.placement_rng)?;
+            let start = randomized_fit_regions(
+                self.header.region.pages(),
+                first..end,
+                pages,
+                alignment / PAGE as u64,
+                &draws[..],
+                self.regions.iter().flatten(),
+            )
+            .map_err(|_| LinuxError::NoMemory)?;
+            let base = self.header.region.page_address(start).ok_or(LinuxError::NoMemory)?;
+            layout.check_random_candidate(purpose, base, bytes).map_err(|_| LinuxError::Access)?;
+            browser_profile::observe_placement(purpose);
+            return Ok(base);
+        }
+        if hint >= window.start
+            && hint.is_multiple_of(alignment)
+            && hint.checked_add(bytes).is_some_and(|end| end <= window.end)
+        {
+            match self.choose(hint, pages) {
+                Ok(_) => return Ok(hint),
+                Err(error) if fixed => return Err(errno(error)),
+                Err(_) => (),
+            }
+        } else if fixed {
+            return Err(LinuxError::Access);
+        }
+        let first = (window.start - self.header.base) / PAGE as u64;
+        let end = (window.end - self.header.base) / PAGE as u64;
+        let start = managed(first_fit_aligned_regions(
+            self.header.region.pages(),
+            first..end,
+            pages,
+            alignment / PAGE as u64,
+            self.regions.iter().flatten(),
+        ))
+        .map_err(errno)?;
+        self.header
+            .region
+            .page_address(start)
+            .ok_or(LinuxError::NoMemory)
     }
 }

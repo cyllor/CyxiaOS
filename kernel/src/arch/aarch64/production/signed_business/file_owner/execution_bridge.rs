@@ -33,6 +33,7 @@ struct Registration {
 enum Command {
     Open(VerifiedRuntimeObject),
     Read(Reference, u64, usize),
+    Page(Reference, u64, usize),
     Retain(Reference),
     Release(Reference),
     Close(Reference),
@@ -43,6 +44,7 @@ enum Command {
 enum Reply {
     Open(ExecutableToken),
     Read([u8; READ_BYTES], usize),
+    Page(usize),
     Retain(ExecutionMapping),
     Done,
 }
@@ -52,6 +54,7 @@ struct Mail {
     command: Command,
     verifier: Option<VerificationToken>,
     read_id: Option<u64>,
+    copied: usize,
     failure: Option<i64>,
     reply: Option<Result<Reply, i64>>,
 }
@@ -59,10 +62,19 @@ struct Mail {
 static REGISTERED: AtomicBool = AtomicBool::new(false);
 static PHASE: AtomicU8 = AtomicU8::new(EMPTY);
 static CANCEL: AtomicBool = AtomicBool::new(false);
-static ACTIVE: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+static ACTIVE: [AtomicU64; execution_lease::SLOTS] =
+    [const { AtomicU64::new(0) }; execution_lease::SLOTS];
+const _: () =
+    assert!(execution_lease::SLOTS == cyxia_kernel_core::security::dynamic_runtime::ACTIVE_OBJECTS);
+const _: () =
+    assert!(READ_BYTES == cyxia_kernel_core::security::dynamic_runtime::ACTIVE_READ_BYTES as usize);
 static mut REGISTRATION: MaybeUninit<Registration> = MaybeUninit::uninit();
 #[unsafe(link_section = ".bss.sec_n")]
 static mut MAILBOX: MaybeUninit<Mail> = MaybeUninit::uninit();
+// Same SPSC custody as MAILBOX. The page is never carried by value in Mail,
+// Reply, or on either CPU's stack. Only the completed prefix may be copied.
+#[unsafe(link_section = ".bss.sec_n")]
+static mut PAGE_STAGING: [u8; BLOCK] = [0; BLOCK];
 /// Non-authoritative native diagnostics. CPU3 is the sole writer. Layout:
 /// magic, phase, command, pins, mappings, verified bytes, read ID, fetching,
 /// job ID, terminal present, work credit, last error, issued, admitted,
@@ -74,10 +86,11 @@ static REPORT: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
 /// Sum every new bridge static allocation, including alignment inside its
 /// concrete type. The FILE ReadState itself keeps its separate 16 KiB grant.
 pub(super) const METADATA_BYTES: usize = core::mem::size_of::<MaybeUninit<Mail>>()
+    + core::mem::size_of::<[u8; BLOCK]>()
     + core::mem::size_of::<MaybeUninit<Registration>>()
     + core::mem::size_of::<AtomicBool>() * 2
     + core::mem::size_of::<AtomicU8>()
-    + core::mem::size_of::<[AtomicU64; 3]>()
+    + core::mem::size_of::<[AtomicU64; execution_lease::SLOTS]>()
     + core::mem::size_of::<[AtomicU64; 16]>();
 const _: () = assert!(core::mem::size_of::<Mail>() <= BLOCK);
 
@@ -116,12 +129,16 @@ pub(in super::super::super) fn bind_runtime_client(
     }
     // SAFETY: CPU0 still owns boot preparation; neither task has run yet.
     let state = unsafe { (*addr_of_mut!(STATE)).assume_init_mut() };
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    let container_bytes = state.layout.bytes();
+    #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
+    let container_bytes = state.view.committed.size;
     if state.epoch != epoch
         || state.client.is_some()
         || state.grant.directory
         || state.grant.writable
         || stack.actor.generation != epoch
-        || state.view.committed.size != bundle.container_bytes()
+        || container_bytes != bundle.container_bytes()
         || state.view.dirty()
         || !state.execution.is_empty()
         || LIVE_VIEW.load(Ordering::Relaxed) & UNIFIED == 0
@@ -203,6 +220,7 @@ fn poll(caller: Caller, command: Command) -> Result<Option<Reply>, i64> {
                 command,
                 verifier: None,
                 read_id: None,
+                copied: 0,
                 failure: None,
                 reply: None,
             };
@@ -255,6 +273,7 @@ fn drain_completed(mail: &mut Mail) -> Result<DrainAction, i64> {
         }
         (Command::Open(_), Ok(Reply::Done) | Err(_))
         | (Command::Read(_, _, _), Ok(Reply::Read(_, _)) | Err(_))
+        | (Command::Page(_, _, _), Ok(Reply::Page(_)) | Err(_))
         | (Command::Retain(_), Err(_))
         | (Command::AbandonOpen(_) | Command::AbandonRetain(_), Ok(Reply::Done)) => {
             Ok(DrainAction::Done)
@@ -323,7 +342,7 @@ fn report(state: &ReadState, mail: &Mail, error: Option<i64>) {
     let counts = state.execution.diagnostic_counts();
     let command = match mail.command {
         Command::Open(_) => 1,
-        Command::Read(_, _, _) => 2,
+        Command::Read(_, _, _) | Command::Page(_, _, _) => 2,
         Command::Retain(_) => 3,
         Command::Release(_) => 4,
         Command::Close(_) => 5,
@@ -477,6 +496,44 @@ pub(in super::super::super) fn poll_read_execution(
     }
 }
 
+fn valid_page(object_bytes: u64, offset: u64, len: usize) -> bool {
+    offset.is_multiple_of(BLOCK as u64)
+        && len != 0
+        && len == object_bytes.saturating_sub(offset).min(BLOCK as u64) as usize
+}
+
+/// Submit one page to CPU3. The READ wire protocol and payload remain unchanged.
+pub(in super::super::super) fn poll_read_execution_page(
+    epoch: u64,
+    actor: Identity,
+    root: u64,
+    asid: u8,
+    token: &ExecutableToken,
+    offset: u64,
+    bytes: &mut [u8],
+) -> Result<bool, i64> {
+    let caller = caller(epoch, actor, root, asid)?;
+    let (_, identity) = token.snapshot();
+    if !valid_page(identity.bytes(), offset, bytes.len()) {
+        return Err(E_FORMAT);
+    }
+    match poll(
+        caller,
+        Command::Page(token.reference(), offset, bytes.len()),
+    )? {
+        None => Ok(false),
+        Some(Reply::Page(len)) if len == bytes.len() => {
+            // SAFETY: poll acquired the matching READY publication. CPU3 may
+            // touch the staging page again only after this sole CPU2 producer
+            // submits another request, which cannot happen during this copy.
+            let page = unsafe { &*addr_of_mut!(PAGE_STAGING) };
+            bytes.copy_from_slice(&page[..len]);
+            Ok(true)
+        }
+        _ => Err(E_CONFLICT),
+    }
+}
+
 pub(in super::super::super) fn poll_retain_execution_mapping(
     epoch: u64,
     actor: Identity,
@@ -570,6 +627,11 @@ pub(super) fn drive(state: &mut ReadState) {
                     .filter(|job| job.request_id == id)
                     .ok_or(E_STALE)?;
                 let offset = word(&job.frame, REQUEST_HEADER);
+                #[cfg(feature = "v0303-segmented-runtime-trial")]
+                let offset = state
+                    .layout
+                    .logical(state.view.committed.inode, offset)
+                    .ok_or(E_STALE)?;
                 let len = u32::from_le_bytes(
                     job.frame[REQUEST_HEADER + 8..IO_PREFIX].try_into().unwrap(),
                 ) as usize;
@@ -657,8 +719,13 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 );
             }
             let verifier = mail.verifier.as_ref().ok_or(E_CONFLICT)?;
-            if CANCEL.load(Ordering::Acquire) && mail.read_id.is_none() && state.fetching.is_none()
-            {
+            if CANCEL.load(Ordering::Acquire) && mail.read_id.is_none() {
+                if state.fetching.is_some() {
+                    // Unknown retains the grant, staging and verifier. A
+                    // terminal fetch is discarded without publishing bytes.
+                    let _terminal = durable::receive_fetch().ok_or(EAGAIN)?;
+                    state.fetching = None;
+                }
                 state
                     .execution
                     .cancel(verifier, binding, false)
@@ -679,6 +746,9 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 Err(error) => return Err(lease_errno(error)),
             };
             if cursor.len == 0 {
+                if state.fetching.is_some() {
+                    return Err(E_CONFLICT);
+                }
                 let token = state
                     .execution
                     .finish(verifier, binding)
@@ -688,17 +758,38 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 mail.verifier = None;
                 return Ok(Some(Reply::Open(token)));
             }
-            if drive_read(state, binding, cursor.offset, cursor.len, &mut mail.read_id)?.is_none() {
+            let read = |state: &mut ReadState, offset: u64, len: usize, id: &mut Option<u64>| {
+                let starting = id.is_none();
+                let data = drive_read(state, binding, offset, len, id)?;
+                if starting
+                    && id.is_some()
+                    && offset.is_multiple_of(BLOCK as u64)
+                    && !CANCEL.load(Ordering::Acquire)
+                {
+                    let end = object
+                        .file_offset()
+                        .checked_add(object.object_bytes())
+                        .ok_or(E_FORMAT)?;
+                    state.prefetch_open(binding, offset, end);
+                }
+                Ok::<_, i64>(data)
+            };
+            if read(state, cursor.offset, cursor.len, &mut mail.read_id)?.is_none() {
                 return Ok(None);
             }
             // The actual client ACK has retired this READ and advanced SHA.
             // Enqueue at most one successor before the owner polls its queue,
-            // avoiding an artificial empty-queue sleep after every 256 bytes.
+            // avoiding an artificial empty-queue sleep between receipts.
             // No second receipt can exist: CPU3 has not re-entered its owner.
-            if mail.read_id.is_some() || state.fetching.is_some() {
+            if mail.read_id.is_some() {
                 return Err(E_CONFLICT);
             }
             if CANCEL.load(Ordering::Acquire) {
+                if state.fetching.is_some() {
+                    // The next poll drains the pending prefetch before
+                    // releasing the pin. Do not admit a successor READ.
+                    return Ok(None);
+                }
                 state
                     .execution
                     .cancel(verifier, binding, false)
@@ -719,6 +810,9 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 Err(error) => return Err(lease_errno(error)),
             };
             if next.len == 0 {
+                if state.fetching.is_some() {
+                    return Err(E_CONFLICT);
+                }
                 let token = state
                     .execution
                     .finish(verifier, binding)
@@ -728,7 +822,7 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 mail.verifier = None;
                 return Ok(Some(Reply::Open(token)));
             }
-            let _ = drive_read(state, binding, next.offset, next.len, &mut mail.read_id)?;
+            let _ = read(state, next.offset, next.len, &mut mail.read_id)?;
             Ok(None)
         }
         Command::Read(reference, offset, len) => {
@@ -742,14 +836,98 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
             {
                 return Err(E_FORMAT);
             }
-            drive_read(
+            let start = identity.offset().checked_add(offset).ok_or(E_FORMAT)?;
+            #[cfg(feature = "v0303-segmented-runtime-trial")]
+            {
+                // Unlike aligned page/verification cursors a pread can straddle
+                // two inodes. ACK each piece before exposing the single reply.
+                if mail.copied >= len || len > READ_BYTES {
+                    return Err(E_FORMAT);
+                }
+                let at = start.checked_add(mail.copied as u64).ok_or(E_FORMAT)?;
+                let (_, _, count) = state.layout.locate(at, len - mail.copied).ok_or(E_FORMAT)?;
+                if count != len {
+                    if CANCEL.load(Ordering::Acquire) && mail.read_id.is_none() {
+                        return Err(E_CONFLICT);
+                    }
+                    let Some(data) = drive_read(state, binding, at, count, &mut mail.read_id)?
+                    else {
+                        return Ok(None);
+                    };
+                    if CANCEL.load(Ordering::Acquire) {
+                        return Err(E_CONFLICT);
+                    }
+                    // SAFETY: CPU3 exclusively owns the staging array until
+                    // QUEUED ends. CPU2 receives only completed Reply::Read.
+                    let staging = unsafe { &mut *addr_of_mut!(PAGE_STAGING) };
+                    staging[mail.copied..mail.copied + count].copy_from_slice(&data[..count]);
+                    mail.copied += count;
+                    if mail.copied < len {
+                        return Ok(None);
+                    }
+                    let mut bytes = [0; READ_BYTES];
+                    bytes[..len].copy_from_slice(&staging[..len]);
+                    return Ok(Some(Reply::Read(bytes, len)));
+                }
+            }
+            drive_read(state, binding, start, len, &mut mail.read_id)
+                .map(|read| read.map(|data| Reply::Read(data, len)))
+        }
+        Command::Page(reference, offset, len) => {
+            let identity = state
+                .execution
+                .identity_reference(reference, binding)
+                .map_err(lease_errno)?;
+            if !valid_page(identity.bytes(), offset, len)
+                || mail.copied >= len
+                || !mail.copied.is_multiple_of(READ_BYTES)
+            {
+                return Err(E_FORMAT);
+            }
+            // Leave a pending job in ordinary receipt custody. drive() drains
+            // an outstanding durable fetch before publishing a failed reply.
+            if CANCEL.load(Ordering::Acquire) && mail.read_id.is_none() {
+                return Err(E_CONFLICT);
+            }
+            let base = identity.offset().checked_add(offset).ok_or(E_FORMAT)?;
+            let count = (len - mail.copied).min(READ_BYTES);
+            let Some(data) = drive_read(
                 state,
                 binding,
-                identity.offset() + offset,
-                len,
+                base.checked_add(mail.copied as u64).ok_or(E_FORMAT)?,
+                count,
                 &mut mail.read_id,
-            )
-            .map(|read| read.map(|data| Reply::Read(data, len)))
+            )?
+            else {
+                return Ok(None);
+            };
+            if mail.read_id.is_some() || state.fetching.is_some() || CANCEL.load(Ordering::Acquire)
+            {
+                return Err(E_CONFLICT);
+            }
+            // SAFETY: only CPU3 accesses the page during QUEUED. The current
+            // chunk has both ACKs. No partial page is published on failure.
+            let page = unsafe { &mut *addr_of_mut!(PAGE_STAGING) };
+            page[mail.copied..mail.copied + count].copy_from_slice(&data[..count]);
+            mail.copied += count;
+            if mail.copied == len {
+                return Ok(Some(Reply::Page(len)));
+            }
+            // Revalidate before admitting at most one successor, as in Open.
+            // The mailbox command stays immutable for the CPU2 receipt check.
+            let next = live_binding(state, mail.caller)?;
+            state
+                .execution
+                .identity_reference(reference, next)
+                .map_err(lease_errno)?;
+            let _ = drive_read(
+                state,
+                next,
+                base.checked_add(mail.copied as u64).ok_or(E_FORMAT)?,
+                (len - mail.copied).min(READ_BYTES),
+                &mut mail.read_id,
+            )?;
+            Ok(None)
         }
         Command::Retain(reference) => state
             .execution
@@ -795,6 +973,8 @@ fn drive_read(
     {
         return Err(E_FORMAT);
     }
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    let offset = state.select_part(binding, offset, len)?;
     if let Some(id) = *read_id {
         let job = state
             .job

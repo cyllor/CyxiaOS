@@ -1,10 +1,13 @@
 """Runtime adapters are source preparations, never execution/authority receipts."""
 import hashlib
+import io
 import json
 from pathlib import Path
 import tempfile
 import types
 import unittest
+from unittest.mock import call, patch
+from urllib.error import HTTPError
 
 from tools import chromium_runtime as runtime
 
@@ -13,7 +16,7 @@ class RuntimeAdapterTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         self.contract = types.SimpleNamespace(
             lock={'chromium': {'commit': '1' * 40}, 'v8': {'commit': '2' * 40}},
             path=self.root / 'upstream.lock.json')
@@ -36,6 +39,72 @@ class RuntimeAdapterTests(unittest.TestCase):
         path = self.root / 'adapter.json'
         path.write_text(json.dumps(self.data))
         return runtime.load_adapter(path, self.contract)
+
+    def fetch_with_responses(self, responses):
+        self.contract.entries = {}
+        self.contract.lock_sha256 = '3' * 64
+        self.contract.inventory_sha256 = '4' * 64
+        self.contract.jit_inventory = None
+        self.output = self.root / 'fetched'
+        with patch.object(runtime.port, 'build_opener') as opener, patch('time.sleep') as self.sleep:
+            self.request = opener.return_value.open
+            self.request.side_effect = responses
+            return runtime.fetch(self.contract, [self.load()], self.output, origin='github-mirror')
+
+    def test_throttled_fetch_waits_and_validates_the_same_source(self):
+        busy = HTTPError('url', 429, 'busy', {'Retry-After': '37'}, io.BytesIO())
+        report = self.fetch_with_responses([busy, io.BytesIO(self.raw)])
+        self.sleep.assert_called_once_with(37)
+        self.assertTrue(busy.closed)
+        urls = [entry.args[0].full_url for entry in self.request.call_args_list]
+        self.assertEqual(len(urls), 2)
+        self.assertEqual(urls[0], urls[1])
+        self.assertEqual(report['source_origin'], 'github-mirror')
+        self.assertEqual((self.output / 'source/chromium/a.cc').read_bytes(), self.raw)
+
+    def test_temporary_source_outages_share_the_same_retry_budget(self):
+        errors = [HTTPError('url', status, 'unavailable', headers, io.BytesIO())
+                  for status, headers in [(503, {'Retry-After': '8'}), (502, {}), (504, {})]]
+        self.fetch_with_responses([*errors, io.BytesIO(self.raw)])
+        self.assertEqual(self.sleep.call_args_list, [call(8), call(2), call(4)])
+        self.assertTrue(all(error.closed for error in errors))
+        self.assertEqual((self.output / 'source/chromium/a.cc').read_bytes(), self.raw)
+
+    def test_repeated_throttling_exhausts_retries_without_publishing(self):
+        errors = [HTTPError('url', 429, 'busy', {}, io.BytesIO()) for _ in range(4)]
+        with self.assertRaises(HTTPError):
+            self.fetch_with_responses(errors)
+        self.assertEqual(self.sleep.call_args_list, [call(15), call(30), call(60)])
+        self.assertEqual(self.request.call_count, 4)
+        self.assertFalse(self.output.exists())
+
+    def test_retry_budget_is_shared_across_files_and_cleans_the_partial_tree(self):
+        self.data['inputs'].append({**self.data['inputs'][0], 'path': 'b.cc'})
+        busy = [HTTPError('url', 429, 'busy', {'Retry-After': '100'}, io.BytesIO()) for _ in range(2)]
+        with self.assertRaises(HTTPError):
+            self.fetch_with_responses([busy[0], io.BytesIO(self.raw), busy[1]])
+        self.sleep.assert_called_once_with(100)
+        self.assertEqual(self.request.call_count, 3)
+        self.assertFalse(self.output.exists())
+        self.assertEqual({p.name for p in self.root.iterdir()}, {'adapter.json', 'adapter.patch'})
+
+    def test_response_past_the_slice_deadline_is_not_published(self):
+        with patch('time.monotonic', side_effect=[0, 595, 601]), self.assertRaisesRegex(
+                runtime.RuntimeError, 'deadline'):
+            self.fetch_with_responses([io.BytesIO(self.raw)])
+        self.assertEqual(self.request.call_args.kwargs['timeout'], 5)
+        self.assertFalse(self.output.exists())
+
+    def test_long_cooldown_permanent_error_and_changed_bytes_do_not_retry(self):
+        for status in (429, 404):
+            with self.subTest(status=status), self.assertRaises(HTTPError):
+                self.fetch_with_responses([HTTPError('url', status, 'stop', {'Retry-After': '3600'}, io.BytesIO())])
+            self.sleep.assert_not_called()
+            self.assertFalse(self.output.exists())
+        with self.assertRaisesRegex(runtime.RuntimeError, 'SHA256 mismatch'):
+            self.fetch_with_responses([HTTPError('url', 429, 'busy', {}, io.BytesIO()), io.BytesIO(b'bad\n')])
+        self.assertEqual(self.request.call_count, 2)
+        self.assertFalse(self.output.exists())
 
     def test_bound_patch_loads_without_runtime_claim(self):
         got = self.load()

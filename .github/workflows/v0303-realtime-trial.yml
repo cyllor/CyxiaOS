@@ -1,0 +1,546 @@
+name: V0.30.3 default realtime integration and isolated trial
+on:
+  pull_request:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - '.github/actions/cargo-cache/action.yml'
+      - '.github/workflows/v0303-realtime-trial.yml'
+      - 'tools/realtime_ci_inputs.py'
+      - 'tests/host/test_realtime_parallel_ci.py'
+      - 'tools/native_owner_qemu_deps.sh'
+      - 'crates/kernel-core/src/v0302/scheduling/**'
+      - 'crates/kernel-core/src/v0302/budget/**'
+      - 'crates/kernel-core/src/v0302/scheduling.rs'
+      - 'crates/kernel-core/src/v0302/budget.rs'
+      - 'crates/kernel-core/tests/realtime.rs'
+      - 'crates/kernel-core/tests/realtime_strict.rs'
+      - 'kernel/src/arch/aarch64/smp/realtime.rs'
+      - 'kernel/src/arch/aarch64/smp/realtime/**'
+      - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/smp_user.S'
+      - 'tools/verify_v0303_realtime.py'
+      - 'tools/summarize_control_plane_runtime.py'
+      - 'tools/test_summarize_control_plane_runtime.py'
+      - 'tools/verify_v0303_realtime_strict.py'
+      - 'tools/verify_qemu_attestation.py'
+      - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
+      - 'tests/host/test_v0303_realtime.py'
+      - 'tests/host/test_v0303_realtime_strict.py'
+      - 'Cargo.lock'
+      - 'crates/kernel-core/Cargo.toml'
+      - 'kernel/Cargo.toml'
+      - 'crates/contracts/src/realtime.rs'
+      - 'crates/contracts/src/lib.rs'
+      - 'crates/prototype/src/domains/tasks/scheduler.rs'
+      - 'crates/prototype/src/domains/tasks/scheduler/**'
+      - 'crates/prototype/tests/realtime_scheduler.rs'
+      - 'crates/kernel-core/src/security/realtime.rs'
+      - 'crates/kernel-core/src/control_plane/plan_wire_v2.rs'
+      - 'crates/kernel-core/src/control_plane/svc_bridge_v3.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199/realtime_tests.rs'
+      - 'kernel/build/business_package.rs'
+      - 'kernel/build/business_realtime.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/native_turn.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/realtime/**'
+      - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/signed_control/native.rs'
+      - 'kernel/src/arch/aarch64/production/signed_d01.rs'
+      - 'kernel/src/arch/aarch64/window_path.rs'
+      - 'tests/host/test_chromium_window_maintenance.py'
+      - 'tests/host/chromium_window_maintenance_harness.rs.in'
+      - 'kernel/src/arch/aarch64/production/startup_catalog.rs'
+      - 'kernel/src/arch/aarch64/production/network_worker.rs'
+      - 'tools/v0303_realtime_catalog.py'
+      - 'tools/verify_v0303_realtime_default.py'
+      - 'tests/host/test_realtime_catalog_inputs.py'
+      - 'tests/host/test_realtime_worker_settlement.py'
+      - 'tests/host/test_realtime_observation.py'
+      - 'tests/host/test_v0303_realtime_default.py'
+      - 'crates/kernel-core/src/lib.rs'
+      - 'crates/kernel-core/src/v0302/mod.rs'
+      - 'crates/kernel-core/src/security/mod.rs'
+      - 'tools/qemu/cyxia-mttcg-cntpct.patch'
+      - 'tools/linux_process_native_ci.py'
+      - 'tools/verify_v13_storage_faults.py'
+      - 'crates/kernel-core/src/v0302/time.rs'
+      - 'crates/kernel-core/src/v0302/topology.rs'
+      - 'crates/arch-aarch64/src/timer.rs'
+      - 'tools/transport.py'
+      - 'docs/design/v0.30.3/包清单.json'
+  push:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - '.github/actions/cargo-cache/action.yml'
+      - '.github/workflows/v0303-realtime-trial.yml'
+      - 'tools/realtime_ci_inputs.py'
+      - 'tests/host/test_realtime_parallel_ci.py'
+      - 'tools/native_owner_qemu_deps.sh'
+      - 'crates/kernel-core/src/v0302/scheduling/**'
+      - 'crates/kernel-core/src/v0302/budget/**'
+      - 'crates/kernel-core/src/v0302/scheduling.rs'
+      - 'crates/kernel-core/src/v0302/budget.rs'
+      - 'crates/kernel-core/tests/realtime.rs'
+      - 'crates/kernel-core/tests/realtime_strict.rs'
+      - 'kernel/src/arch/aarch64/smp/realtime.rs'
+      - 'kernel/src/arch/aarch64/smp/realtime/**'
+      - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/smp_user.S'
+      - 'tools/verify_v0303_realtime.py'
+      - 'tools/summarize_control_plane_runtime.py'
+      - 'tools/test_summarize_control_plane_runtime.py'
+      - 'tools/verify_v0303_realtime_strict.py'
+      - 'tools/verify_qemu_attestation.py'
+      - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
+      - 'tests/host/test_v0303_realtime.py'
+      - 'tests/host/test_v0303_realtime_strict.py'
+      - 'Cargo.lock'
+      - 'crates/kernel-core/Cargo.toml'
+      - 'kernel/Cargo.toml'
+      - 'crates/contracts/src/realtime.rs'
+      - 'crates/contracts/src/lib.rs'
+      - 'crates/prototype/src/domains/tasks/scheduler.rs'
+      - 'crates/prototype/src/domains/tasks/scheduler/**'
+      - 'crates/prototype/tests/realtime_scheduler.rs'
+      - 'crates/kernel-core/src/security/realtime.rs'
+      - 'crates/kernel-core/src/control_plane/plan_wire_v2.rs'
+      - 'crates/kernel-core/src/control_plane/svc_bridge_v3.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199/realtime_tests.rs'
+      - 'kernel/build/business_package.rs'
+      - 'kernel/build/business_realtime.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/native_turn.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/realtime/**'
+      - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/signed_control/native.rs'
+      - 'kernel/src/arch/aarch64/production/signed_d01.rs'
+      - 'kernel/src/arch/aarch64/window_path.rs'
+      - 'tests/host/test_chromium_window_maintenance.py'
+      - 'tests/host/chromium_window_maintenance_harness.rs.in'
+      - 'kernel/src/arch/aarch64/production/startup_catalog.rs'
+      - 'kernel/src/arch/aarch64/production/network_worker.rs'
+      - 'tools/v0303_realtime_catalog.py'
+      - 'tools/verify_v0303_realtime_default.py'
+      - 'tests/host/test_realtime_catalog_inputs.py'
+      - 'tests/host/test_realtime_worker_settlement.py'
+      - 'tests/host/test_realtime_observation.py'
+      - 'tests/host/test_v0303_realtime_default.py'
+      - 'crates/kernel-core/src/lib.rs'
+      - 'crates/kernel-core/src/v0302/mod.rs'
+      - 'crates/kernel-core/src/security/mod.rs'
+      - 'tools/qemu/cyxia-mttcg-cntpct.patch'
+      - 'tools/linux_process_native_ci.py'
+      - 'tools/verify_v13_storage_faults.py'
+      - 'crates/kernel-core/src/v0302/time.rs'
+      - 'crates/kernel-core/src/v0302/topology.rs'
+      - 'crates/arch-aarch64/src/timer.rs'
+      - 'tools/transport.py'
+      - 'docs/design/v0.30.3/包清单.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: v0303-realtime-trial-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CYXIA_CONTROL_PLANE: 'off'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  rt-inputs:
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name != 'pull_request' && github.ref == 'refs/heads/work/v0303-unified-integration') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      pmu_artifact: ${{ steps.source.outputs.pmu_artifact }}
+      production_artifact: ${{ steps.source.outputs.production_artifact }}
+      pmu_manifest: ${{ steps.pmu.outputs.manifest }}
+      production_manifest: ${{ steps.production.outputs.manifest }}
+      attempt: ${{ steps.source.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind the exact source and producer attempt
+        id: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p artifacts/realtime-inputs/tools
+          git rev-parse HEAD HEAD^{tree} > artifacts/realtime-inputs/tools/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/realtime-inputs/tools/run.txt
+          echo "pmu_artifact=v0303-rt-pmu-inputs-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "production_artifact=v0303-rt-production-inputs-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Bind inherited R2 and historical R1.2 design sources separately
+        run: |
+          set -euo pipefail
+          main_design=af39191ee6028e7fddd29835e881681ea7e6ca1f
+          rt_design=9277fc98139ba4196b86e775a112e63625ab9830
+          manifest='docs/design/v0.30.3/包清单.json'
+          rt_dir=docs/design/v0.30.3-realtime/r1.2
+          test "$(python3 -c 'import json; print(json.load(open("docs/implementation/v0301-parallel-work.json"))["design_commit"])')" = "$main_design"
+          test "$(git rev-parse "HEAD:$manifest")" = 4af343225e6174daeebd22ea4327a6ec8458a402
+          git fetch --no-tags --depth=1 origin "$main_design" "$rt_design"
+          test "$(git rev-parse "$main_design:$manifest")" = "$(git rev-parse "HEAD:$manifest")"
+          test "$(git rev-parse "$rt_design:$rt_dir/SHA256SUMS.txt")" = bd9764c08de820b429eb941b744c0d4cf7283bfe
+          test "$(git rev-parse "$rt_design:$rt_dir/manifest.json")" = 697fcc86bee1f9a76495cb037ed72f556775da12
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          git archive "$rt_design" "$rt_dir" | tar -x -C "$tmp"
+          (cd "$tmp/$rt_dir"; sha256sum --strict -c SHA256SUMS.txt) | tee artifacts/realtime-inputs/tools/rt-design-check.log
+          python3 -c 'from tools.verify_v0303_realtime import PROFILE; import sys; assert PROFILE["design_commit"] == sys.argv[1]' "$rt_design"
+          {
+            printf 'main_design_commit=%s\n' "$main_design"
+            printf 'main_manifest_blob=%s\n' "$(git rev-parse "HEAD:$manifest")"
+            printf 'main_manifest_sha256=%s\n' "$(sha256sum "$manifest" | cut -d' ' -f1)"
+            printf 'rt_design_commit=%s\n' "$rt_design"
+            printf 'rt_manifest_blob=%s\n' "$(git rev-parse "$rt_design:$rt_dir/manifest.json")"
+            printf 'rt_manifest_sha256=%s\n' "$(sha256sum "$tmp/$rt_dir/manifest.json" | cut -d' ' -f1)"
+            printf 'rt_checksum_blob=%s\n' "$(git rev-parse "$rt_design:$rt_dir/SHA256SUMS.txt")"
+            printf 'formal_verdict=false\n'
+          } | tee artifacts/realtime-inputs/tools/design-source.txt
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify the independent RT input handoff and rejection paths
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_realtime_parallel_ci \
+            2>&1 | tee artifacts/realtime-inputs/tools/handoff-tests.log
+      - name: Build and seal the exact PMU-only QEMU input
+        id: pmu
+        run: |
+          set -euo pipefail
+          bash tools/native_owner_qemu_deps.sh build
+          q="$RUNNER_TEMP/rt-qemu-build"
+          dist="$RUNNER_TEMP/rt-qemu-inputs/pmu"
+          mkdir -p "$dist"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$q"
+          test "$(git -C "$q" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$q" apply --check "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
+          git -C "$q" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
+          git -C "$q" diff --check
+          (
+            cd "$q"
+            ./configure --target-list=aarch64-softmmu --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror \
+              2>&1 | tee "$dist/qemu-configure.log"
+            ninja -C build qemu-system-aarch64 2>&1 | tee "$dist/qemu-build.log"
+          )
+          python3 -B tools/realtime_ci_inputs.py package --variant pmu --source "$q" --dist "$dist" \
+            --evidence artifacts/realtime-inputs/tools
+          manifest=$(python3 -B tools/realtime_ci_inputs.py verify --variant pmu --source "$q" --dist "$dist" \
+            --evidence artifacts/realtime-inputs/tools)
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+      - name: Build and seal the independent PMU and CNTPCT QEMU input
+        id: production
+        run: |
+          set -euo pipefail
+          q="$RUNNER_TEMP/rt-qemu-build"
+          dist="$RUNNER_TEMP/rt-qemu-inputs/production"
+          mkdir -p "$dist"
+          cp "$RUNNER_TEMP/rt-qemu-inputs/pmu/qemu-configure.log" "$dist/qemu-configure.log"
+          git -C "$q" apply --check "$GITHUB_WORKSPACE/tools/qemu/cyxia-mttcg-cntpct.patch"
+          git -C "$q" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-mttcg-cntpct.patch"
+          git -C "$q" diff --check
+          ninja -C "$q/build" qemu-system-aarch64 2>&1 | tee "$dist/qemu-build.log"
+          python3 -B tools/realtime_ci_inputs.py package --variant production --source "$q" --dist "$dist" \
+            --evidence artifacts/realtime-inputs/tools
+          manifest=$(python3 -B tools/realtime_ci_inputs.py verify --variant production --source "$q" --dist "$dist" \
+            --evidence artifacts/realtime-inputs/tools)
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.pmu.outcome == 'success' }}
+        with:
+          name: ${{ steps.source.outputs.pmu_artifact }}
+          path: ${{ runner.temp }}/rt-qemu-inputs/pmu/
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.production.outcome == 'success' }}
+        with:
+          name: ${{ steps.source.outputs.production_artifact }}
+          path: ${{ runner.temp }}/rt-qemu-inputs/production/
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0303-rt-input-preparation-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            artifacts/realtime-inputs/
+            ${{ runner.temp }}/rt-qemu-inputs/**/qemu-*.log
+            ${{ runner.temp }}/rt-qemu-inputs/**/qemu-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+  rt-soft:
+    needs: rt-inputs
+    if: ${{ always() && !cancelled() && needs.rt-inputs.outputs.pmu_manifest != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RT_QEMU_MANIFEST_SHA256: ${{ needs.rt-inputs.outputs.pmu_manifest }}
+      RT_INPUTS_ATTEMPT: ${{ needs.rt-inputs.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cargo-cache
+      - name: Bind exact source and locked toolchain
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p artifacts/realtime-trial/tools
+          git rev-parse HEAD HEAD^{tree} > artifacts/realtime-trial/tools/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/realtime-trial/tools/run.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat
+          rustc -vV > artifacts/realtime-trial/tools/rustc.txt
+          cargo fetch --locked
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.rt-inputs.outputs.pmu_artifact }}
+          path: ${{ runner.temp }}/rt-qemu-inputs/pmu/
+      - name: Verify and restore the exact pmu QEMU source and binary
+        id: qemu
+        run: |
+          set -euo pipefail
+          bash tools/native_owner_qemu_deps.sh runtime
+          python3 -B tools/realtime_ci_inputs.py restore --variant pmu \
+            --source "$RUNNER_TEMP/rt-qemu" --dist "$RUNNER_TEMP/rt-qemu-inputs/pmu" \
+            --evidence artifacts/realtime-trial/tools
+      - name: Run the actual opt-in Rust tests and independent verifier controls
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-kernel-core --features v0303-realtime-trial --test realtime \
+            2>&1 | tee artifacts/realtime-trial/tools/realtime-rust.log
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed;' artifacts/realtime-trial/tools/realtime-rust.log
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_v0303_realtime \
+            tools.test_summarize_control_plane_runtime \
+            2>&1 | tee artifacts/realtime-trial/tools/verifier-tests.log
+      - name: Build the isolated cold-OFF AArch64 image
+        run: |
+          set -euo pipefail
+          CARGO_TARGET_DIR="$RUNNER_TEMP/rt-target" cargo build --locked --offline --release \
+            --target aarch64-unknown-none-softfloat -p cyxia-kernel --no-default-features \
+            --features v0303-realtime-selftest 2>&1 | tee artifacts/realtime-trial/tools/build.log
+          cp "$RUNNER_TEMP/rt-target/aarch64-unknown-none-softfloat/release/cyxia-kernel" artifacts/realtime-trial/rt.elf
+          sha256sum artifacts/realtime-trial/rt.elf > artifacts/realtime-trial/tools/elf.sha256
+      - name: Five predetermined cold starts, preserve every result
+        id: cold-starts
+        run: |
+          set -euo pipefail
+          out=artifacts/realtime-trial
+          failed=0
+          for i in 1 2 3 4 5; do
+            if python3 -B tools/verify_v0303_realtime.py --elf "$out/rt.elf" \
+              --qemu-source "$RUNNER_TEMP/rt-qemu" --output "$out/run-$i" \
+              > "$out/run-$i.log" 2>&1; then
+              rc=0
+            else
+              rc=$?
+              failed=1
+            fi
+            printf '%s %s\n' "$i" "$rc" >> "$out/exit-status.txt"
+            cat "$out/run-$i.log"
+          done
+          sha256sum -c "$out/tools/elf.sha256"
+          sha256sum -c "$out/tools/qemu.sha256"
+          test "$failed" = 0
+      - name: Summarize cold OFF execution and formal acceptance separately
+        if: always()
+        env:
+          NATIVE_JOB_RESULT: ${{ steps.cold-starts.outcome }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B tools/summarize_control_plane_runtime.py \
+            --suite realtime --evidence-root artifacts/realtime-trial \
+            --source-sha "$GITHUB_SHA" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" --job-result "${NATIVE_JOB_RESULT:-unknown}" \
+            --json artifacts/realtime-trial/control-plane-runtime-summary.json \
+            --markdown artifacts/realtime-trial/control-plane-runtime-summary.md
+          cat artifacts/realtime-trial/control-plane-runtime-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0303-rt-soft-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/realtime-trial
+          if-no-files-found: error
+          retention-days: 14
+  rt-strict:
+    needs: rt-inputs
+    if: ${{ always() && !cancelled() && needs.rt-inputs.outputs.pmu_manifest != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RT_QEMU_MANIFEST_SHA256: ${{ needs.rt-inputs.outputs.pmu_manifest }}
+      RT_INPUTS_ATTEMPT: ${{ needs.rt-inputs.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cargo-cache
+      - name: Bind exact source and locked toolchain
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p artifacts/realtime-strict
+          git rev-parse HEAD HEAD^{tree} > artifacts/realtime-strict/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/realtime-strict/run.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat
+          rustc -vV > artifacts/realtime-strict/rustc.txt
+          cargo fetch --locked
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.rt-inputs.outputs.pmu_artifact }}
+          path: ${{ runner.temp }}/rt-qemu-inputs/pmu/
+      - name: Verify and restore the exact pmu QEMU source and binary
+        id: qemu
+        run: |
+          set -euo pipefail
+          bash tools/native_owner_qemu_deps.sh runtime
+          python3 -B tools/realtime_ci_inputs.py restore --variant pmu \
+            --source "$RUNNER_TEMP/rt-qemu" --dist "$RUNNER_TEMP/rt-qemu-inputs/pmu" \
+            --evidence artifacts/realtime-strict
+      - name: Test strict admission, build the ten-task trial and replay five cold boots
+        run: |
+          set -euo pipefail
+          out=artifacts/realtime-strict
+          mkdir -p "$out"
+          cargo test --locked --offline -p cyxia-kernel-core --features v0303-realtime-trial --test realtime_strict \
+            2>&1 | tee "$out/rust.log"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed;' "$out/rust.log"
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_v0303_realtime_strict \
+            2>&1 | tee "$out/verifier-tests.log"
+          CARGO_TARGET_DIR="$RUNNER_TEMP/rt-target" cargo build --locked --offline --release \
+            --target aarch64-unknown-none-softfloat -p cyxia-kernel --no-default-features \
+            --features v0303-realtime-strict-selftest 2>&1 | tee "$out/build.log"
+          cp "$RUNNER_TEMP/rt-target/aarch64-unknown-none-softfloat/release/cyxia-kernel" "$out/strict.elf"
+          sha256sum "$out/strict.elf" > "$out/elf.sha256"
+          failed=0
+          for i in 1 2 3 4 5; do
+            if python3 -B tools/verify_v0303_realtime_strict.py --elf "$out/strict.elf" \
+              --qemu-source "$RUNNER_TEMP/rt-qemu" --output "$out/run-$i" \
+              > "$out/run-$i.log" 2>&1; then
+              rc=0
+            else
+              rc=$?
+              failed=1
+            fi
+            printf '%s %s\n' "$i" "$rc" >> "$out/exit-status.txt"
+            cat "$out/run-$i.log"
+          done
+          sha256sum -c "$out/elf.sha256"
+          sha256sum -c "$out/qemu.sha256"
+          test "$failed" = 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0303-rt-strict-trial-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/realtime-strict
+          if-no-files-found: error
+          retention-days: 14
+  rt-default:
+    needs: rt-inputs
+    if: ${{ always() && !cancelled() && needs.rt-inputs.outputs.production_manifest != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RT_QEMU_MANIFEST_SHA256: ${{ needs.rt-inputs.outputs.production_manifest }}
+      RT_INPUTS_ATTEMPT: ${{ needs.rt-inputs.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cargo-cache
+      - name: Bind exact source and locked toolchain
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p artifacts/realtime-default-host
+          git rev-parse HEAD HEAD^{tree} > artifacts/realtime-default-host/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/realtime-default-host/run.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat
+          rustc -vV > artifacts/realtime-default-host/rustc.txt
+          cargo fetch --locked
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.rt-inputs.outputs.production_artifact }}
+          path: ${{ runner.temp }}/rt-qemu-inputs/production/
+      - name: Verify and restore the exact production QEMU source and binary
+        id: qemu
+        run: |
+          set -euo pipefail
+          bash tools/native_owner_qemu_deps.sh runtime
+          python3 -B tools/realtime_ci_inputs.py restore --variant production \
+            --source "$RUNNER_TEMP/rt-qemu" --dist "$RUNNER_TEMP/rt-qemu-inputs/production" \
+            --evidence artifacts/realtime-default-host
+      - name: Verify the default signed-task RT path with control ON, OFF and a budget stop
+        id: normal-default
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/realtime-default-host
+          cargo test --locked --offline -p cyxia-kernel-core -p cyxia-prototype -p cyxia-contracts \
+            2>&1 | tee artifacts/realtime-default-host/rust.log
+          RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_window_maintenance \
+            tests.host.test_realtime_catalog_inputs \
+            tests.host.test_realtime_worker_settlement \
+            tests.host.test_realtime_observation \
+            tests.host.test_v0303_realtime_default \
+            tests.host.test_signed_worker_dispatch \
+            tests.host.test_signed_scheduler_settlement \
+            tests.host.test_native_arena_recovery \
+            tests.host.test_signed_startup_packages \
+            2>&1 | tee artifacts/realtime-default-host/host.log
+          python3 -B tools/verify_v0303_realtime_default.py run \
+            --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
+            --qemu-source "$RUNNER_TEMP/rt-qemu" \
+            --output "$RUNNER_TEMP/rt-default-evidence" \
+            > artifacts/realtime-default-host/native-run.json
+          sha256sum -c artifacts/realtime-default-host/qemu.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0303-rt-default-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            artifacts/realtime-default-host
+            ${{ runner.temp }}/rt-default-evidence
+            !${{ runner.temp }}/rt-default-evidence/**/target/**
+          if-no-files-found: error
+          retention-days: 14
+  rt-soft-reference:
+    needs:
+      - rt-inputs
+      - rt-soft
+      - rt-strict
+      - rt-default
+    if: ${{ always() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name != 'pull_request' && github.ref == 'refs/heads/work/v0303-unified-integration')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every independent RT validation and its verified inputs
+        env:
+          RT_JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PYGATE'
+          import json, os
+          jobs = json.loads(os.environ['RT_JOB_RESULTS'])
+          required = {'rt-inputs', 'rt-soft', 'rt-strict', 'rt-default'}
+          if set(jobs) != required:
+              raise SystemExit('RT gate is missing a required validation')
+          failed = {name: row['result'] for name, row in jobs.items() if row['result'] != 'success'}
+          if failed:
+              raise SystemExit('RT validation did not succeed: ' + json.dumps(failed, sort_keys=True))
+          print('All independent RT validations passed; formal acceptance remains separate.')
+          PYGATE

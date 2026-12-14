@@ -455,13 +455,35 @@ impl BatchQueue {
             .filter(|s| s.state != State::Free && s.generation == t.generation)
             .ok_or(Error::Response)
     }
-    fn validate_returned(&mut self, t: &mut Transport, p: &impl Platform) -> Result<(), Error> {
+    fn acquire_used_index(&self, p: &impl Platform) -> u16 {
+        // SAFETY: the queue owns the pinned used ring. Acquire its header
+        // before the volatile index read, including on noncoherent boards.
         unsafe {
             self.dma
                 .sync(self.memory.used.address(), 4, DmaSync::Acquire, p)
         };
         p.barrier();
-        let end = self.memory.used.get16(2);
+        self.memory.used.get16(2)
+    }
+
+    /// A hint between full polls only. Never inspect an element, consume
+    /// a completion, publish a private batch or acknowledge an interrupt.
+    pub(crate) fn wait_for_used_hint(&self, p: &impl Platform, now_ms: u64) {
+        if self.poisoned || self.count != 0 || self.available == self.used {
+            return;
+        }
+        // Bound the pause even with a frozen clock. A changed index (also
+        // a malformed one) must go straight back through the full poll.
+        for _ in 0..16 {
+            if self.acquire_used_index(p) != self.used || p.now_ms() != now_ms {
+                break;
+            }
+            core::hint::spin_loop();
+        }
+    }
+
+    fn validate_returned(&mut self, t: &mut Transport, p: &impl Platform) -> Result<(), Error> {
+        let end = self.acquire_used_index(p);
         let delta = end.wrapping_sub(self.used);
         if delta == 0 {
             return Ok(());
@@ -504,6 +526,18 @@ impl BatchQueue {
         }
         Ok(())
     }
+
+    fn recheck_submission(&mut self, t: &mut Transport, p: &impl Platform) -> Result<(), Error> {
+        t.check_queue(self.notification)?;
+        if self.poisoned {
+            return Err(Error::Device);
+        }
+        if t.status() != 15 {
+            self.poison(t, p);
+            return Err(Error::Device);
+        }
+        self.validate_returned(t, p)
+    }
     pub fn enqueue(
         &mut self,
         t: &mut Transport,
@@ -536,14 +570,39 @@ impl BatchQueue {
         p: &impl Platform,
         record: impl FnOnce(Token),
     ) -> Result<Token, Error> {
+        self.enqueue_parts_with_checkpoint::<_, false>(
+            t,
+            request,
+            response,
+            force_publish,
+            p,
+            record,
+            &mut || Ok::<(), core::convert::Infallible>(()),
+        )
+        .map_err(PollError::into_driver)
+    }
+
+    /// Refusal never gives DMA custody back to the caller. The block owner
+    /// fences the queue; record must retain the exact token before the final
+    /// checkpoint can refuse or an implicit drain can publish it.
+    pub(crate) fn enqueue_parts_with_checkpoint<E, const METERED: bool>(
+        &mut self,
+        t: &mut Transport,
+        request: (&[u8], &[u8]),
+        response: (usize, Option<u8>),
+        force_publish: bool,
+        p: &impl Platform,
+        record: impl FnOnce(Token),
+        checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+    ) -> Result<Token, PollError<E>> {
         let (writable, tail) = response;
         t.check_queue(self.notification)?;
         if self.poisoned {
-            return Err(Error::Device);
+            return Err(Error::Device.into());
         }
         if t.status() != 15 {
             self.poison(t, p);
-            return Err(Error::Device);
+            return Err(Error::Device.into());
         }
         let (header, payload) = request;
         let readable = header.len().saturating_add(payload.len());
@@ -552,12 +611,24 @@ impl BatchQueue {
             || (readable == 0 && writable == 0)
             || (tail.is_some() && writable == 0)
         {
-            return Err(Error::Address);
+            return Err(Error::Address.into());
         }
         // A stale used head must be rejected before its descriptor can become
         // live again under a new generation, including across partial drains.
         self.validate_returned(t, p)?;
+        if METERED {
+            p.diagnostic_stage(Stage::QueueSubmitValidated as u64);
+            checkpoint().map_err(PollError::Checkpoint)?;
+            self.recheck_submission(t, p)?;
+        }
         self.flush_due(t, p)?;
+        // flush_due can publish older private requests. A refusal here keeps
+        // those requests published and leaves the new request unaccepted.
+        if METERED {
+            p.diagnostic_stage(Stage::QueueSubmitPriorBatchSettled as u64);
+            checkpoint().map_err(PollError::Checkpoint)?;
+            self.recheck_submission(t, p)?;
+        }
         let at = self.slots[..self.capacity()]
             .iter()
             .position(|s| s.state == State::Free && s.generation != u64::MAX)
@@ -614,9 +685,23 @@ impl BatchQueue {
         self.private[self.count] = Some(token);
         self.count += 1;
         record(token);
+        // DMA pages are no longer clean Free storage. Establish the original
+        // Private/token/owner record first so a refused grant cannot expose a
+        // dirty slot to reuse or lose a token not yet returned to the caller.
+        let publication_now = if METERED {
+            p.diagnostic_stage(Stage::QueueSubmitPrepared as u64);
+            checkpoint().map_err(PollError::Checkpoint)?;
+            self.recheck_submission(t, p)?;
+            // Renewal can cross the publication-age cap. Re-sample only the
+            // flush decision; slot.started and the owner's request start
+            // remain the values captured before the callback.
+            p.now_ns()
+        } else {
+            now
+        };
         if force_publish
             || self.count >= usize::from(self.frozen_batch)
-            || now.saturating_sub(self.first) >= MAX_DELAY_NS
+            || publication_now.saturating_sub(self.first) >= MAX_DELAY_NS
         {
             self.drain(t, p)?;
         }
@@ -754,12 +839,7 @@ impl BatchQueue {
         self.flush_due(t, p)?;
         checkpoint().map_err(PollError::Checkpoint)?;
         p.diagnostic_stage(Stage::QueueUsedSync as u64);
-        unsafe {
-            self.dma
-                .sync(self.memory.used.address(), 4, DmaSync::Acquire, p)
-        };
-        p.barrier();
-        let end = self.memory.used.get16(2);
+        let end = self.acquire_used_index(p);
         checkpoint().map_err(PollError::Checkpoint)?;
         if end == self.used {
             p.diagnostic_stage(Stage::QueueIdleAck as u64);
@@ -815,6 +895,8 @@ impl BatchQueue {
                 )
             };
             p.barrier();
+        } else {
+            p.diagnostic_stage(Stage::QueuePayloadSkipped as u64);
         }
         // DMA cache acquisition can be the cold part of a native QEMU turn.
         // Settle it before publishing completion, while the chain is owned.

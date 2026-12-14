@@ -59,6 +59,15 @@ pub enum DiagnosticStage {
     BlockDrainStatusChecked,
     BlockDrainCapacitySnapshot,
     BlockDrainCapacityMatched,
+    BlockPollStatusChecked,
+    BlockPollCapacitySnapshot,
+    BlockResponseValidated,
+    QueuePayloadSkipped,
+    BlockBeginStatusChecked,
+    BlockBeginCapacitySnapshot,
+    QueueSubmitValidated,
+    QueueSubmitPriorBatchSettled,
+    QueueSubmitPrepared,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,13 +187,24 @@ impl Page {
         }
         let address = address + prefix;
         let wide = rest.len() & !7;
+        let dest = rest.as_mut_ptr().cast::<u64>();
+        let aligned = dest.is_aligned();
         for i in (0..wide).step_by(8) {
             // DMA ownership has already transferred to the CPU. Preserve
-            // volatile device-memory reads while avoiding one translated
-            // helper per byte for maximum-MTU responses. The destination may
-            // be unaligned, hence the explicit unaligned ordinary store.
+            // volatile device-memory reads. The completion buffer can be
+            // unaligned, but strict-align targets otherwise split even
+            // aligned ordinary stores into eight separate byte stores.
             let value = unsafe { read_volatile((address + i) as *const u64) };
-            unsafe { core::ptr::write_unaligned(rest.as_mut_ptr().add(i).cast::<u64>(), value) };
+            // SAFETY: every whole word lies in the exclusive output slice.
+            // Stepping by eight preserves the alignment checked after head.
+            unsafe {
+                let word = dest.add(i / 8);
+                if aligned {
+                    word.write(value);
+                } else {
+                    core::ptr::write_unaligned(word, value);
+                }
+            }
         }
         for (i, byte) in rest[wide..].iter_mut().enumerate() {
             *byte = unsafe { read_volatile((address + wide + i) as *const u8) };
@@ -674,7 +694,7 @@ extern crate std;
 mod tests {
     use super::*;
     use std::boxed::Box;
-    struct Host;
+    pub(super) struct Host;
     // SAFETY: tests use stable boxed storage and manually emulate device writes;
     // no DMA hardware or concurrent accesses exist in these tests.
     unsafe impl Platform for Host {
@@ -692,7 +712,8 @@ mod tests {
     fn queue_dma_denial_leaves_device_addresses_unpublished() {
         use core::cell::Cell;
 
-        struct RejectDma(Cell<Option<(usize, u32, u32, u64, usize)>>);
+        type QueueDmaRequest = (usize, u32, u32, u64, usize);
+        struct RejectDma(Cell<Option<QueueDmaRequest>>);
         // SAFETY: the test uses pinned boxed memory and no DMA hardware.
         unsafe impl Platform for RejectDma {
             fn physical(&self, address: usize, _: usize) -> Result<u64, Error> {
@@ -870,6 +891,26 @@ mod tests {
                     back[offset + len..].iter().all(|v| *v == 0),
                     "wrote past the prefix"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn response_copy_preserves_each_alignment_and_guard_bytes() {
+        #[repr(align(8))]
+        struct Output([u8; 2048 + 16]);
+        let page = Page::zeroed();
+        let source: [u8; 4096] = core::array::from_fn(|i| (i as u8).wrapping_mul(37));
+        page.copy_prefix_from(0, &source);
+        for offset in [0, 1, 7, 12, 2048] {
+            for start in 1..=8 {
+                for len in [0, 1, 7, 8, 9, 15, 16, 2047, 2048] {
+                    let mut out = Output([0xad; 2048 + 16]);
+                    page.copy_range_to(offset, &mut out.0[start..start + len]);
+                    assert_eq!(&out.0[start..start + len], &source[offset..offset + len]);
+                    assert!(out.0[..start].iter().all(|b| *b == 0xad));
+                    assert!(out.0[start + len..].iter().all(|b| *b == 0xad));
+                }
             }
         }
     }
@@ -1386,6 +1427,7 @@ mod failure_tests {
         ));
         mmio.put32(4, 2);
         let mut t = unsafe { Transport::attach(mmio.address(), 4096).unwrap() };
-        assert_eq!(t.negotiate(&Clock(Cell::new(0))), Err(Error::Features));
+        // Keep this feature-rejection case inside the cold-reset deadline.
+        assert_eq!(t.negotiate(&super::tests::Host), Err(Error::Features));
     }
 }

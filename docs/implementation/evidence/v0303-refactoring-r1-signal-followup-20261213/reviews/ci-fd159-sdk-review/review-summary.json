@@ -1,0 +1,89 @@
+{
+  "status": "PASS",
+  "kind": "FD159_STANDARD_SDK_ARCHIVE_REVIEW_WITH_ABSENT_SEED_LIMITATION",
+  "archived_ci_commit": "fd159b9da24c4b2e7c2bd1c27a6493f66461ff88",
+  "archived_tree": "1771ec05a1ff62a3a748475e4e2db249de904957",
+  "actual_archive_sha256": "4f0cdc0478ace330fb5442b297d0be276ecfdccd154badf656d898c8c3bcb390",
+  "catalog_and_original_raw_judge_replay": {
+    "dynamic-sdk": {
+      "status": "PASS",
+      "actual_kernel": {
+        "bytes": 3123872,
+        "sha256": "825de3d540551da44f955c3da36f51f9341c32b82f131074c6609370286a0d80"
+      },
+      "standard_timeout_seconds": 120.0,
+      "old_validate_inputs_passed": true,
+      "old_check_run_passed": true,
+      "raw_oracle_equals_archived_recheck": true,
+      "full_verify_capture_rerun": false,
+      "seed_raw_available": false,
+      "uart": {
+        "frames": 806,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0,
+        "qmp_reconstructed_bytes_match": true,
+        "decoded_text_matches": true,
+        "serial_sha256": "a8c587da9c4e8459095a964e0aa86324d0edca267cf92f56a3113bbdaad0e902",
+        "no_guest_failure_marker": true
+      }
+    },
+    "dynamic-epoll": {
+      "status": "PASS",
+      "actual_kernel": {
+        "bytes": 3221840,
+        "sha256": "2a9b6e76c982b1d31a74b6fc6869d11c165021f0dea52f99832791ce523780ae"
+      },
+      "standard_timeout_seconds": 120,
+      "old_validate_inputs_passed": true,
+      "old_check_run_passed": true,
+      "raw_oracle_equals_archived_recheck": true,
+      "full_verify_capture_rerun": false,
+      "seed_raw_available": false,
+      "uart": {
+        "frames": 145,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0,
+        "qmp_reconstructed_bytes_match": true,
+        "decoded_text_matches": true,
+        "serial_sha256": "60dbf4b0c5d9ae42c4be949dcae53f81cd050db2e9501566e59483cebb273768",
+        "no_guest_failure_marker": true
+      }
+    }
+  },
+  "source_and_capture_checks": {
+    "archive_integrity": true,
+    "all_3498_source_inputs_match": true,
+    "all_kernel_and_capture_bindings_match": true,
+    "both_original_run_timeout_fields_are_120": true,
+    "new_runtime_acceptance": "NOT_PERFORMED",
+    "original_boot_frame_gate_preserved_in_both_cases": true,
+    "all_pmemsave_follow_stop_acknowledgement": true,
+    "all_active_reads_use_original_exact_96_byte_report_command": true
+  },
+  "source_inputs_verified": {
+    "total": 3498,
+    "frozen_files": 3497,
+    "exact_git_blobs": 1
+  },
+  "guest_executed_by_review": false,
+  "full_verify_capture_rerun": false,
+  "seed_bytes_available": false,
+  "seed_bytes_rebuilt": false,
+  "seed_scope": "Original CI successful verify-capture is retained as archived evidence; this review checks signed catalog and raw capture, not absent seed bytes.",
+  "precise_host_wall_elapsed_independently_reconstructed": false,
+  "production_acceptance": false,
+  "browser_execution": "NOT_RUN",
+  "whole_r1_package_complete": false,
+  "evidence": {
+    "README.md": "0aa3debb9983962064ce08c41b2cb5ed510495c87f0ebb4c5f16b2e7badd27b5",
+    "catalog-raw-review-summary.json": "d45e74cfe282afc95e03e00837b86b54ae46fbab2f0c0a5cce1f5c99c8062844",
+    "epoll-raw-oracle.json": "1869380c31c168a837d29bb9e9d573ee5d8b62dbf41df78eb109ebe2b1e060d7",
+    "epoll-review.json": "a9263c532b461209dedf239281305f1f7d0011347d84793777a6fab448a10e20",
+    "recheck.py": "9ba6fcc05395a47712e968a9bf6dc8af87cf727aada206fc3f5398f2b110e94e",
+    "source-capture-review.json": "ed2dc6922a8b74c0a53b8d88a8ca3938231529d589729d8c65a9e17ce5292247",
+    "trial-raw-oracle.json": "81b95092d661ba50544d990224f46eb3bb09731737fdbf4523c06c115ef9ccaa",
+    "trial-review.json": "9c5d46c8b30f6ce85a42ea90d65c94ebb4d8de1b4eeb229a6fd68d14ca5650b7"
+  }
+}

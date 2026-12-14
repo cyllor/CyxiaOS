@@ -209,8 +209,13 @@ impl ReceiptView<'_> {
                 _ => None,
             })
     }
+    // Capacity is shared by all spaces. Staging a backing before first
+    // entry instead requires this exact space to have no accepted work.
     pub(super) fn allocated(&self) -> usize {
         self.rows.iter().flatten().count()
+    }
+    pub(super) fn has_local_receipts(&self) -> bool {
+        self.rows.iter().flatten().any(|(key, _)| *key == self.key)
     }
     pub(super) fn prepare(&mut self, id: u64, operation: Operation) -> Result<(), Errno> {
         if let Some((_, state)) = self
@@ -397,12 +402,24 @@ impl RootDataCharge {
 }
 
 impl VmPool {
+    pub(super) const fn implementation_profile() -> DeploymentProfile {
+        if cfg!(all(
+            feature = "v0303-browser-runtime-trial",
+            feature = "v0303-group-arena-trial"
+        )) {
+            DeploymentProfile::browser_process_trial_v4(true)
+        } else {
+            CAPACITY_PROFILE
+        }
+    }
+
     fn initialize_header(
         &mut self,
         key: AddressSpaceKey,
         space: Space,
         registration: Option<owner_context::Registration>,
         owned_pages: u16,
+        #[cfg(feature = "v0303-browser-runtime-trial")] browser_class: ProcessClass,
     ) -> Result<(), Errno> {
         if owned_pages as usize > MAX_PAGES {
             return Err(Errno::Capacity);
@@ -410,6 +427,8 @@ impl VmPool {
         let region = space.layout.anonymous.ok_or(Errno::Auth)?;
         let binding = managed(owner_context::binding(space))?;
         let execution = managed(ExecutionSet::new(binding))?;
+        #[cfg(feature = "v0303-browser-profile")]
+        let placement_rng = browser_profile::take(self.boot_epoch)?;
         let account = managed(self.table_budget.account(space.actor))?;
         let (owned, tables) = managed(with_business_ledger(|ledger| {
             let tables = tables::Header::prepare(
@@ -451,6 +470,10 @@ impl VmPool {
             field!(last_memory_request, 0);
             field!(base, region.base());
             field!(region, region);
+            #[cfg(feature = "v0303-browser-runtime-trial")]
+            field!(browser_class, browser_class);
+            #[cfg(feature = "v0303-browser-profile")]
+            field!(placement_rng, placement_rng);
             field!(owner, binding.frames());
             field!(owner_binding, binding);
             field!(execution, execution);
@@ -461,6 +484,7 @@ impl VmPool {
             field!(page_count, owned_pages as usize);
             field!(owned, owned);
             field!(owned_mapped, false);
+            field!(pending_frames, PendingFrames::empty());
             field!(backings, backing::NativeBackings::new());
             field!(mapping_authority, binding.asid_generation());
             field!(next_backing_object, 1);
@@ -542,6 +566,7 @@ impl VmPool {
         registration: Option<owner_context::Registration>,
         #[cfg(feature = "v0303-group-arena-trial")] lease: &mut Option<managed_roots::RootLease>,
         owned_pages: u16,
+        #[cfg(feature = "v0303-browser-runtime-trial")] browser_class: ProcessClass,
     ) -> Result<(), Errno> {
         let index = self.index(key, false)?;
         if self.initialized[index] {
@@ -565,7 +590,14 @@ impl VmPool {
             },
         ))?;
         let account = managed(self.table_budget.bind(index, space.actor))?;
-        if let Err(error) = self.initialize_header(key, space, registration, owned_pages) {
+        if let Err(error) = self.initialize_header(
+            key,
+            space,
+            registration,
+            owned_pages,
+            #[cfg(feature = "v0303-browser-runtime-trial")]
+            browser_class,
+        ) {
             managed(self.table_budget.unbind(account))?;
             return Err(error);
         }
@@ -718,7 +750,7 @@ impl VmPool {
                 pool_pages: managed(super::super::super::super::frames::business_pool_capacity())?,
             },
             ImplementationLimits {
-                vm: CAPACITY_PROFILE.vm,
+                vm: Self::implementation_profile().vm,
                 region_slots: REGION_SLOTS as u16,
                 sparse_pages: SPARSE_PAGE_SLOTS as u16,
                 receipt_slots: RECEIPTS as u16,
@@ -783,7 +815,7 @@ impl VmPool {
             add(
                 &mut usage.committed_pages,
                 u64::from(state.reserved.is_some())
-                    + u64::from(state.mapping.is_some_and(|m| !m.owned && !m.shared)),
+                    + u64::from(state.mapping().is_some_and(|m| !m.owned && !m.shared)),
             )?;
         }
         let _ = excluded;
@@ -795,7 +827,7 @@ impl VmPool {
                     .iter()
                     .filter(|(r, _, s)| {
                         *r / REGION_SLOTS == target.slot()
-                            && (s.reserved.is_some() || s.mapping.is_some())
+                            && (s.reserved.is_some() || s.mapping().is_some())
                     })
                     .count() as u64;
                 let active: u64 = self
@@ -815,6 +847,48 @@ impl VmPool {
         }
         Ok(usage)
     }
+    /// Diagnostic sample while the single signed root is stopped at EL1.
+    /// Count present private sparse mappings, excluding reservations and
+    /// shared aliases. Only writable, non-executable pages in the fixture's
+    /// V8 probe interval contribute to the second counter.
+    #[cfg(feature = "v0303-segmented-runtime-trial")]
+    pub(in super::super) fn browser_resident_sample(&self) -> Option<(u64, u64)> {
+        let base = self.header(self.root).ok()?.state.base;
+        let mut present = 0;
+        let mut probe = 0;
+        const START: u64 = 128 << 30;
+        for (region, page, state) in self.pages.iter() {
+            let Some(mapping) = state.mapping().filter(|m| m.present && !m.shared) else {
+                continue;
+            };
+            if region / REGION_SLOTS != self.root.slot() {
+                continue;
+            }
+            let row = self.regions.rows.get(region % REGION_SLOTS)?;
+            if row.owner != Some(self.root) {
+                return None;
+            }
+            let address = base.checked_add(
+                row.region?
+                    .start()
+                    .checked_add(page)?
+                    .checked_mul(PAGE as u64)?,
+            )?;
+            present += 1;
+            if mapping.write
+                && !mapping.execute
+                && (START..START + SPARSE_PAGE_SLOTS as u64 * PAGE as u64).contains(&address)
+            {
+                probe += 1;
+            }
+        }
+        #[cfg(feature = "v0303-browser-profile")]
+        if probe > 0 && browser_profile::needs_sample() {
+            browser_profile::observe_usage(self.usage().ok()?);
+        }
+        Some((present, probe))
+    }
+
     pub(in super::super) fn usage(&self) -> Result<VmUsage, Errno> {
         let mut usage = self.stored_usage(None)?;
         usage.page_table_pages = u64::from(self.table_budget.group_pages());
@@ -894,10 +968,25 @@ impl VmPool {
             return Err(Errno::Stale);
         }
         let region = space.layout.anonymous.ok_or(Errno::Auth)?;
-        let trial = region.geometry() == placement::AnonymousGeometry::BrowserTrial256GiBV1;
-        if trial && !cfg!(feature = "v0303-browser-vm-trial") {
+        let trial = region.geometry().sparse_browser();
+        if (region.geometry() == placement::AnonymousGeometry::BrowserProcess352GiBV2)
+            != cfg!(feature = "v0303-browser-runtime-trial")
+            || (trial && !cfg!(feature = "v0303-browser-vm-trial"))
+        {
             return Err(Errno::Auth);
         }
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        let browser_class = {
+            let class = managed(ProcessClass::for_runtime_role(
+                grant.native_owner_profile().role(),
+            ))?;
+            managed(ProcessLayout::candidate(class).check_vm_aperture(
+                region.base(),
+                region.end(),
+                Self::implementation_profile().required_reservation_bytes,
+            ))?;
+            class
+        };
         managed(owner_context::binding(space))?;
         let key = AddressSpaceKey {
             slot: 0,
@@ -942,21 +1031,22 @@ impl VmPool {
             },
             metadata_bytes: VM_METADATA_LIMIT_BYTES,
         };
-        let mut profile = CAPACITY_PROFILE;
+        #[cfg(feature = "v0303-browser-profile")]
+        browser_profile::check_root(space, grant, limits)?;
+        let mut profile = Self::implementation_profile();
         profile.vm = limits;
-        profile.required_reservation_bytes = if trial {
-            region.pages()
-        } else {
-            limits.virtual_pages
-        } * PAGE as u64;
+        if !trial {
+            profile.required_reservation_bytes = limits.virtual_pages * PAGE as u64;
+        }
+        let pool_pages = managed(super::super::super::super::frames::business_pool_capacity())?;
         let capacity = managed(BoundVmCapacity::bind_for_spaces(
             HardwareCapabilities {
                 user_va_bits: 39,
                 page_bytes: PAGE as u64,
-                pool_pages: managed(super::super::super::super::frames::business_pool_capacity())?,
+                pool_pages,
             },
             ImplementationLimits {
-                vm: CAPACITY_PROFILE.vm,
+                vm: Self::implementation_profile().vm,
                 region_slots: REGION_SLOTS as u16,
                 sparse_pages: SPARSE_PAGE_SLOTS as u16,
                 receipt_slots: RECEIPTS as u16,
@@ -978,6 +1068,8 @@ impl VmPool {
                 ..VmUsage::ZERO
             },
         ))?;
+        #[cfg(feature = "v0303-browser-profile")]
+        browser_profile::observe_capacity(capacity, pool_pages);
         let out = storage.as_mut_ptr();
         // Initialize real representations at their final address, row by row.
         unsafe {
@@ -1029,7 +1121,14 @@ impl VmPool {
             let pool = storage.assume_init_mut();
             pool.keys[0] = Some(key);
             pool.serials[0] = 1;
-            pool.initialize_header(key, space, None, grant.owned_pages)?;
+            pool.initialize_header(
+                key,
+                space,
+                None,
+                grant.owned_pages,
+                #[cfg(feature = "v0303-browser-runtime-trial")]
+                browser_class,
+            )?;
             Ok(pool)
         }
     }
@@ -1085,8 +1184,7 @@ impl VmPool {
             if row.owner.is_some() && row.owner != except {
                 if let Some(region) = row.region {
                     let owner = row.owner.unwrap();
-                    let by_runs = self.header(owner)?.state.region.geometry()
-                        == placement::AnonymousGeometry::BrowserTrial256GiBV1;
+                    let by_runs = self.header(owner)?.state.region.geometry().sparse_browser();
                     total = total
                         .checked_add(if by_runs {
                             region.live_runs() as u64
@@ -1104,8 +1202,12 @@ impl VmPool {
             .flatten()
             .filter(|j| j.reservation().is_some())
         {
-            let by_runs = self.header(job.destination)?.state.region.geometry()
-                == placement::AnonymousGeometry::BrowserTrial256GiBV1;
+            let by_runs = self
+                .header(job.destination)?
+                .state
+                .region
+                .geometry()
+                .sparse_browser();
             let promised = if by_runs {
                 job.completion_runs
             } else {
@@ -1189,7 +1291,15 @@ impl VmPool {
         }
         let key = self.reserve_key()?;
         let registration = managed(owner_context::register_child(parent, child))?;
-        self.install_space(key, child, Some(registration), 0)?;
+        self.install_space(
+            key,
+            child,
+            Some(registration),
+            0,
+            // A static child has no authenticated per-role memory policy.
+            #[cfg(feature = "v0303-browser-runtime-trial")]
+            ProcessClass::Service,
+        )?;
         Ok(key)
     }
     pub(in super::super) fn legacy_child_key(&self) -> Option<AddressSpaceKey> {
@@ -1287,8 +1397,12 @@ impl VmPool {
                 },
             ))?;
             let existing_debt = self.completion_debt(None)?;
-            let extra = if self.header(source)?.state.region.geometry()
-                == placement::AnonymousGeometry::BrowserTrial256GiBV1
+            let extra = if self
+                .header(source)?
+                .state
+                .region
+                .geometry()
+                .sparse_browser()
             {
                 completion_runs
             } else {
@@ -1573,7 +1687,7 @@ impl VmPool {
         let mapping = self
             .pages
             .get(namespace, page - region.start())
-            .and_then(|s| s.mapping)
+            .and_then(|s| s.mapping())
             .ok_or(Errno::Fault)?;
         let entry = header
             .tables

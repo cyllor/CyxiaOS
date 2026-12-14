@@ -1,0 +1,170 @@
+// Actual first-trigger producer and worker adapter; no native cost claim.
+#![allow(dead_code, unused_imports)]
+// ACTUAL_SCHEDULER
+mod native {
+use crate::domains::{Error, ObjectKey, tasks::{CpuLayout, Dispatch, RunState, Scheduler, ThreadSpec}};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
+const GROUP_CPU:usize=2;
+const BUSINESS_THREAD_ID_BASE:u64=256;
+static EPOCH:AtomicU64=AtomicU64::new(7);
+thread_local!{static CPU:Cell<Option<usize>>=const{Cell::new(Some(3))};}
+mod cpu{pub fn registered_slot()->Option<usize>{super::CPU.get()}}
+// Explicit Context/CPU seams. No Group, VM, owner or scheduler lookups exist
+// in the observation path; every dispatch is made by the real Scheduler.
+mod user{
+    #[derive(Clone,Default)]pub struct Context{
+        pub pc:u64,pub esr:u64,pub regs:[u64;31],pub kind:u64,
+    }
+}
+// ACTUAL_THREAD
+mod task_services{
+use super::*;
+pub mod parallel{
+    use super::*;
+    pub(in super::super) mod fork_observation{
+        // ACTUAL_OBSERVATION
+        pub(in super::super::super) fn snapshot()->[u64;24]{
+            core::array::from_fn(|i|REPORT[i].load(Ordering::Acquire))
+        }
+        pub(in super::super::super) fn leave_unfinished(){
+            assert_eq!(REPORT[0].compare_exchange(0,1,Ordering::AcqRel,Ordering::Acquire),Ok(0));
+        }
+    }
+    pub fn charged_bytes()->usize{fork_observation::METADATA_BYTES}
+}
+}
+// ACTUAL_ADAPTER
+use task_services::parallel::fork_observation::{self,Origin};
+fn rejection(result:Result<Option<Dispatch>,Error>,rejected_sequence:u64,
+    rejected_dispatch:Option<Dispatch>,slot:usize,epoch:u64,context:&user::Context){
+    let operation_now_ns=40;
+    // ACTUAL_DISPATCH_OBSERVATION
+}
+fn settlement(settled:Result<(),Error>,dispatch:Dispatch,cost:u64,
+    finished_ns:u64,slot:usize,epoch:u64,context:&user::Context){
+    // ACTUAL_SETTLEMENT_OBSERVATION
+}
+fn context()->user::Context{
+    let mut value=user::Context{pc:0x1234,esr:0x5600_0000,kind:9,..Default::default()};
+    value.regs[8]=64;value.regs[19]=6;value
+}
+fn grant(slot:usize,actor:u64,epoch:u64)->(Scheduler,Dispatch){
+    let mut scheduler=Scheduler::new();
+    let layout=CpuLayout{business_mask:14,healthy_mask:15,generation:epoch};
+    scheduler.register_group(ObjectKey{id:900,generation:epoch}).unwrap();
+    scheduler.admit(ThreadSpec{key:ObjectKey{id:actor,generation:epoch},
+        group:ObjectKey{id:900,generation:epoch},cpu:slot as u16,allowed_mask:1<<slot,
+        minimum_ns:0,budget_ns:20_000_000},layout,1).unwrap();
+    let dispatch=scheduler.dispatch(slot,layout,2,2_000_000).unwrap().unwrap();
+    (scheduler,dispatch)
+}
+fn sample(slot:usize,origin:Origin,dispatch:Option<Dispatch>,actual:Option<u64>,context:&user::Context){
+    observe_fork_retirement(slot,origin,Some(Error::Budget),7,
+        EPOCH.load(Ordering::Acquire),3_000_000,dispatch,actual,Some(context));
+}
+
+#[cfg(test)]mod tests{
+use super::*;
+#[test]fn actual_budget_refusal_retains_original_debit_quarantine_and_first_reason(){
+    let (mut scheduler,dispatch)=grant(3,259,7);
+    let cost=2_508_827;
+    let result=scheduler.settle_dispatch(dispatch,cost,RunState::Runnable,3_000_000,true);
+    assert_eq!(result,Err(Error::Budget));
+    settlement(result,dispatch,cost,3_000_000,3,7,&context());
+    let observed=fork_observation::snapshot();
+    assert_eq!(task_services::parallel::charged_bytes(),192);
+    assert_eq!(&observed[..12],&[2,0x4359_5846_5254_4f31,1,5,3,259,7,7,7,3_000_000,5,1]);
+    assert_eq!(&observed[12..18],&[dispatch.sequence,2_000_000,cost,2,3_000_000,dispatch.window]);
+    assert_eq!(&observed[18..],&[1,0x1234,0x5600_0000,64,6,9]);
+    assert_eq!(scheduler.cpu_spent_ns(3),Ok(cost));
+    assert_eq!(scheduler.quarantine_mask(),8);
+    assert!(scheduler.active(3).is_none());
+    observe_fork_retirement(3,Origin::RetireFallback,None,7,0,4_000_000,None,None,Some(&context()));
+    assert_eq!(fork_observation::snapshot(),observed);
+    assert_eq!(scheduler.cpu_spent_ns(3),Ok(cost),"observation must not settle a dispatch twice");
+}
+#[test]fn actual_dispatch_branch_preserves_error_zero_and_ignores_busy_or_success(){
+    rejection(Ok(None),0,None,3,7,&context());
+    rejection(Err(Error::Busy),0,None,3,7,&context());
+    assert_eq!(fork_observation::snapshot(),[0;24]);
+    rejection(Err(Error::Format),0,None,3,7,&context());
+    let observed=fork_observation::snapshot();
+    assert_eq!((observed[3],observed[10],observed[11],observed[14],observed[16]),
+        (4,0,0,u64::MAX,u64::MAX));
+    assert_eq!(&observed[18..],&[1,0x1234,0x5600_0000,64,6,9]);
+}
+#[test]fn cancelled_unstarted_dispatch_has_identity_but_no_invented_charge(){
+    let (_,dispatch)=grant(3,259,7);
+    rejection(Err(Error::Stale),dispatch.sequence,Some(dispatch),3,7,&context());
+    let observed=fork_observation::snapshot();
+    assert_eq!((observed[3],observed[5],observed[10],observed[11],observed[12]),
+        (6,259,3,1,dispatch.sequence));
+    assert_eq!((observed[14],observed[16]),(u64::MAX,u64::MAX));
+}
+#[test]fn child_dispatch_cannot_borrow_outer_worker_context(){
+    let (_,dispatch)=grant(3,288,7);
+    sample(3,Origin::ParallelSettlementFailed,Some(dispatch),Some(2_500_000),&context());
+    let observed=fork_observation::snapshot();
+    assert_eq!((observed[3],observed[4],observed[5],observed[14]),(10,3,288,2_500_000));
+    assert_eq!(&observed[18..],&[0;6]);
+}
+#[test]fn parent_parallel_failure_is_recorded_but_normal_parent_retirement_is_not(){
+    CPU.set(Some(2));
+    sample(2,Origin::RetireFallback,None,None,&context());
+    sample(2,Origin::BaseExited,None,None,&context());
+    assert_eq!(fork_observation::snapshot(),[0;24]);
+    let (_,dispatch)=grant(2,258,7);
+    sample(2,Origin::ParallelSettlementFailed,Some(dispatch),Some(2_400_000),&context());
+    let observed=fork_observation::snapshot();
+    assert_eq!((observed[3],observed[4],observed[5],observed[18]),(10,2,258,1));
+}
+#[test]fn wrong_cpu_epoch_or_generation_cannot_claim_first_sample(){
+    for cpu in [None,Some(0),Some(2)]{
+        CPU.set(cpu);sample(3,Origin::RetireFallback,None,None,&context());
+    }
+    CPU.set(Some(3));
+    observe_fork_retirement(3,Origin::RetireFallback,None,0,7,3,None,None,Some(&context()));
+    let (_,dispatch)=grant(3,259,8);
+    observe_fork_retirement(3,Origin::SettlementFailed,Some(Error::Budget),7,7,3,
+        Some(dispatch),Some(4),Some(&context()));
+    assert_eq!(fork_observation::snapshot(),[0;24]);
+    sample(3,Origin::RetireFallback,None,None,&context());
+    assert_eq!(fork_observation::snapshot()[0],2);
+}
+#[test]fn full_epoch_and_raw_clock_regression_are_preserved(){
+    let epoch=u64::MAX-1;
+    let (_,dispatch)=grant(3,259,epoch);
+    observe_fork_retirement(3,Origin::SettlementFailed,Some(Error::Range),epoch,epoch-1,
+        1,Some(dispatch),Some(0),Some(&context()));
+    let observed=fork_observation::snapshot();
+    assert_eq!(&observed[6..10],&[epoch,epoch,epoch-1,1]);
+    assert_eq!(&observed[14..17],&[0,2,1]);
+}
+#[test]fn incomplete_first_writer_is_not_reclaimed_or_overwritten(){
+    fork_observation::leave_unfinished();
+    sample(3,Origin::RetireFallback,None,None,&context());
+    let mut expected=[0;24];expected[0]=1;
+    assert_eq!(fork_observation::snapshot(),expected);
+}
+#[test]fn concurrent_terminal_triggers_publish_only_one_complete_sample(){
+    let barrier=std::sync::Arc::new(std::sync::Barrier::new(3));
+    let handles:[_;2]=core::array::from_fn(|index|{
+        let barrier=barrier.clone();
+        std::thread::spawn(move||{
+            let slot=index+2;CPU.set(Some(slot));
+            let (_,dispatch)=grant(slot,256+slot as u64,7);
+            let mut saved=context();saved.pc=slot as u64;
+            barrier.wait();
+            sample(slot,Origin::ParallelSettlementFailed,Some(dispatch),Some(100+slot as u64),&saved);
+        })
+    });
+    barrier.wait();for handle in handles{handle.join().unwrap();}
+    let observed=fork_observation::snapshot();
+    let slot=observed[4];assert!((2..=3).contains(&slot));
+    assert_eq!(observed[0],2);assert_eq!(observed[5],256+slot);
+    assert_eq!((observed[14],observed[18],observed[19]),(100+slot,1,slot));
+    assert_eq!(&observed[20..],&[0x5600_0000,64,6,9]);
+}
+}
+}

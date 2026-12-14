@@ -181,12 +181,64 @@ unsafe fn matches_reply(mapped: *const u8, input: &[u8]) -> bool {
             .all(|(i, &byte)| unsafe { mapped.add(tail_at + i).read_volatile() == byte })
 }
 
+/// Copy a request and publish its verified response in one stack-page
+/// lease. The two spans are independently authorized before either copy.
+///
+/// # Safety
+/// The caller pins this exclusively owned, checked writable user stack page
+/// for the entire operation. Both EL1 buffers are disjoint from that page.
+/// The bounded handler must not block, enter EL0, change mappings or CPU,
+/// or borrow any copy/table window. It sees only the detached EL1 buffers.
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub(crate) unsafe fn exchange_and_check<E>(
+    owner: Identity,
+    user_asid: u8,
+    (input, request): (u64, &mut [u8]),
+    (output, reply): (u64, &mut [u8]),
+    handle: impl FnOnce(&[u8], &mut [u8]) -> Result<(), E>,
+) -> Result<Result<bool, E>, Error> {
+    copy_fragments(
+        input,
+        owner,
+        user_asid,
+        request.len(),
+        true,
+        Some((output, reply.len())),
+        |mapped| {
+            // SAFETY: the common page, both physical spans and their
+            // disjointness have all been verified before the mapping opens.
+            unsafe { ptr::copy_nonoverlapping(mapped, request.as_mut_ptr(), request.len()) };
+            handle(request, reply)?;
+            let target = mapped
+                .wrapping_sub((input & PAGE_MASK) as usize)
+                .wrapping_add((output & PAGE_MASK) as usize);
+            // SAFETY: the same stopped-page lease covers the reply span.
+            unsafe {
+                ptr::copy_nonoverlapping(reply.as_ptr(), target, reply.len());
+                Ok(matches_reply(target, reply))
+            }
+        },
+    )
+}
+
 fn copy_fragment<R>(
     physical: u64,
     owner: Identity,
     user_asid: u8,
     length: usize,
     write: bool,
+    transfer: impl FnOnce(*mut u8) -> R,
+) -> Result<R, Error> {
+    copy_fragments(physical, owner, user_asid, length, write, None, transfer)
+}
+
+fn copy_fragments<R>(
+    physical: u64,
+    owner: Identity,
+    user_asid: u8,
+    length: usize,
+    write: bool,
+    reply: Option<(u64, usize)>,
     transfer: impl FnOnce(*mut u8) -> R,
 ) -> Result<R, Error> {
     let offset = physical & PAGE_MASK;
@@ -233,16 +285,32 @@ fn copy_fragment<R>(
         user_asid,
         pan,
     )?;
+    let authorize = |offset: u64, length: usize| {
+        let start = WINDOW_VA + offset;
+        let aligned = start & !(COPY_SPAN_ALIGN - 1);
+        window.authorize_copy(
+            slot as u8,
+            owner.id,
+            owner.id,
+            owner.generation,
+            aligned,
+            (start - aligned) as usize + length,
+        )
+    };
+    authorize(offset, length)?;
+    if let Some((address, bytes)) = reply {
+        let target = address & PAGE_MASK;
+        if !write
+            || address & !PAGE_MASK != physical & !PAGE_MASK
+            || bytes == 0
+            || bytes as u64 > PAGE_SIZE - target
+            || (offset < target + bytes as u64 && target < offset + length as u64)
+        {
+            return Err(Error::Invalid);
+        }
+        authorize(target, bytes)?;
+    }
     let start = WINDOW_VA + offset;
-    let aligned = start & !(COPY_SPAN_ALIGN - 1);
-    window.authorize_copy(
-        slot as u8,
-        owner.id,
-        owner.id,
-        owner.generation,
-        aligned,
-        (start - aligned) as usize + length,
-    )?;
     // SAFETY: the checked copy authority and physical Pin stay live across
     // this lease. The maintenance owner closes its control alias before the
     // transfer, then revokes the copy slot before returning either value.

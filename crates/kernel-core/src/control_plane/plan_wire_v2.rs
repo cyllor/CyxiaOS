@@ -80,6 +80,24 @@ pub struct PlanV2<'a> {
     pub core_generation: u64,
 }
 
+/// A canonical single-action plan produced and checked by the owner encoder.
+/// The private decoded view cannot be changed independently of its immutable
+/// bytes. It proves only wire validity; live registration checks remain at
+/// the registered decision gate.
+pub struct EncodedSingleAction<'a> {
+    plan: PlanV2<'a>,
+}
+
+impl EncodedSingleAction<'_> {
+    pub fn bytes(&self) -> &[u8] {
+        self.plan.canonical_bytes()
+    }
+
+    pub(super) fn decoded(&self) -> &PlanV2<'_> {
+        &self.plan
+    }
+}
+
 /// Encode a single canonical plan action from independently selected values.
 /// The wire encoder adds no registration or publication authority.
 pub fn encode_single_action(
@@ -87,6 +105,19 @@ pub fn encode_single_action(
     action: PolicyActionV2<'_>,
     out: &mut [u8],
 ) -> Result<usize, Error> {
+    Ok(encode_single_action_validated(header, action, out)?
+        .bytes()
+        .len())
+}
+
+/// Retain the encoder's canonical parse for an immediately following native
+/// registration. This avoids parsing the same owner-created bytes twice;
+/// callers cannot construct this view from a mutable public PlanV2 header.
+pub fn encode_single_action_validated<'a>(
+    header: PlanHeaderV2,
+    action: PolicyActionV2<'_>,
+    out: &'a mut [u8],
+) -> Result<EncodedSingleAction<'a>, Error> {
     let payload_len = 2 + action.action_payload.len();
     if header.action_count != 1 || payload_len > MAX_PAYLOAD_BYTES {
         return Err(Error::Invalid);
@@ -133,8 +164,9 @@ pub fn encode_single_action(
     a[112..144].copy_from_slice(&action.candidate_set_hash);
     a[144..146].copy_from_slice(&action.candidate_index.to_le_bytes());
     a[146..].copy_from_slice(action.action_payload);
-    PlanV2::decode(frame)?;
-    Ok(n)
+    Ok(EncodedSingleAction {
+        plan: PlanV2::decode(frame)?,
+    })
 }
 
 fn action_at(frame: &[u8], at: usize) -> Result<(PolicyActionV2<'_>, usize), Error> {

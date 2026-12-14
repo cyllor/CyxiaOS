@@ -44,7 +44,11 @@ pub fn realtime_seconds() -> Result<u64, Errno> {
     seconds().ok_or(Errno::Nodev)
 }
 
-#[cfg(any(feature = "ported", cyxia_resident_net))]
+#[cfg(any(
+    feature = "ported",
+    cyxia_resident_net,
+    feature = "v0303-browser-start-selftest"
+))]
 pub(crate) fn seconds() -> Option<u64> {
     let base = RTC.load(Ordering::Acquire);
     if base == 0 {

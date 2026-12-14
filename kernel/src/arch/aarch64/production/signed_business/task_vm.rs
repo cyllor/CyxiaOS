@@ -7,6 +7,10 @@ use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::LOCK_TICKET_PA
 use cyxia_kernel_core::frame_meta_v0199::{Handle, Ledger, Owner, Reference};
 use cyxia_kernel_core::security::linux_vm::{self, Permissions, Protection};
 use cyxia_kernel_core::security::memory::browser_layout::{BrowserLayout, Purpose};
+#[cfg(feature = "v0303-browser-runtime-trial")]
+use cyxia_kernel_core::security::memory::browser_layout::{
+    ProcessClass, ProcessLayout, V8_RESERVATION_BYTES,
+};
 use cyxia_kernel_core::security::memory::mapped_backing::{Kind as BackingKind, MappingLease};
 use cyxia_kernel_core::security::memory::process_owner::{ExecutionSet, OwnerBinding};
 use cyxia_kernel_core::security::memory::table_budget::{SlotLimit, TableBudget};
@@ -32,6 +36,9 @@ pub(super) use pool::{AddressSpaceKey, RootDataCharge, VmPool};
 
 #[path = "task_vm/backing.rs"]
 mod backing;
+#[path = "task_vm/mapping_storage.rs"]
+mod mapping_storage;
+use mapping_storage::StoredMapping;
 #[cfg(feature = "v0303-native-fork-vm-trial")]
 #[path = "task_vm/fork.rs"]
 mod fork;
@@ -53,6 +60,13 @@ use crate::machine::table_window::Entry;
 pub(super) const MAX_PAGES: usize = 8;
 const CAPACITY_PROFILE: DeploymentProfile = if cfg!(feature = "v0303-group-arena-trial") {
     DeploymentProfile::browser_group_capacity_trial_v3()
+} else if cfg!(all(
+    feature = "v0303-browser-image-trial",
+    not(feature = "v0303-native-fork-vm-trial")
+)) {
+    DeploymentProfile::browser_image_v6()
+} else if cfg!(feature = "v0303-browser-runtime-trial") {
+    DeploymentProfile::browser_resident_trial_v5()
 } else if cfg!(feature = "v0303-browser-capacity-trial") {
     DeploymentProfile::browser_capacity_trial_v2()
 } else {
@@ -84,8 +98,9 @@ const VM_EXECUTION_CPUS: usize = 4;
 // Internal bounded owner-storage profile, including all preallocated slots.
 const VM_METADATA_LIMIT_BYTES: u64 = CAPACITY_PROFILE.vm.metadata_bytes;
 #[cfg(feature = "v0303-linux-process-trial")]
-const CONTINUATION_BYTES: u64 =
-    core::mem::size_of::<super::linux_process::Process>() as u64 + unmap_diagnostic::BYTES as u64;
+const CONTINUATION_BYTES: u64 = core::mem::size_of::<super::linux_process::Process>() as u64
+    + unmap_diagnostic::BYTES as u64
+    + unmap_preflight_diagnostic::BYTES as u64;
 #[cfg(not(feature = "v0303-linux-process-trial"))]
 const CONTINUATION_BYTES: u64 = 0;
 #[cfg(feature = "v0303-native-fork-vm-trial")]
@@ -156,17 +171,214 @@ impl Mapping {
     }
 }
 
+// Compact rows only store user frames from this board's ledger.
+// Neither the VA width nor the physical backing of another board is assumed.
+#[cfg(any(
+    feature = "v0303-browser-image-trial",
+    feature = "v0303-group-arena-trial"
+))]
+const _: () = assert!(cyxia_platform_virt::USER_RAM_END <= 1 << 32 && PAGE == 4096);
+
+// Pending reservations remain independent from any MapOwned alias. In the
+// single-root image path only the short-lived reservations need a second
+// handle. Store those handles once per address space, rather than embedding
+// a second frame identity in every resident page. Fork copies continue to
+// carry a self-contained handle, never an index into another root.
+#[cfg(all(
+    feature = "v0303-browser-image-trial",
+    not(feature = "v0303-native-fork-vm-trial")
+))]
+mod pending {
+    use super::*;
+    use core::num::NonZeroU16;
+    use cyxia_kernel_core::frame_meta_v0199::StoredHandle;
+
+    // One eager batch per region plus a batch of in-progress faults/copies.
+    const SLOTS: usize = (REGION_SLOTS + 1) * MAX_PAGES;
+    const _: () = assert!(SLOTS < u16::MAX as usize);
+    pub(super) type PendingFrame = NonZeroU16;
+    pub(super) struct PendingFrames {
+        slots: [Option<StoredHandle>; SLOTS],
+    }
+    impl PendingFrames {
+        pub(super) const fn empty() -> Self {
+            Self {
+                slots: [None; SLOTS],
+            }
+        }
+        pub(super) fn check(&self, count: usize) -> Result<(), SvcError> {
+            if self
+                .slots
+                .iter()
+                .filter(|slot| slot.is_none())
+                .take(count)
+                .count()
+                < count
+            {
+                return Err(SvcError::Capacity);
+            }
+            Ok(())
+        }
+        pub(super) fn hold(&mut self, frame: Frame) -> PendingFrame {
+            // check() runs under the same exclusive VM borrow, before taking
+            // any FrameMeta ownership. A missing key here is an invariant fault.
+            let index = self
+                .slots
+                .iter()
+                .position(Option::is_none)
+                .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+            self.slots[index] = Some(frame.handle.into());
+            NonZeroU16::new(index as u16 + 1).unwrap()
+        }
+        pub(super) fn handle(&self, key: PendingFrame) -> Result<Handle, SvcError> {
+            self.slots
+                .get(usize::from(key.get()) - 1)
+                .copied()
+                .flatten()
+                .map(Handle::from)
+                .ok_or(SvcError::Stale)
+        }
+        pub(super) fn clear(&mut self, key: &mut Option<PendingFrame>) {
+            if let Some(key) = key.take() {
+                self.slots[usize::from(key.get()) - 1]
+                    .take()
+                    .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+            }
+        }
+    }
+}
+#[cfg(not(all(
+    feature = "v0303-browser-image-trial",
+    not(feature = "v0303-native-fork-vm-trial")
+)))]
+mod pending {
+    use super::*;
+    #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
+    pub(super) type PendingFrame = Frame;
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[derive(Clone, Copy)]
+    pub(super) struct PendingFrame {
+        // The SDK/browser/thread/channel profiles need the same compact
+        // full identity as segmented images and the multi-process arena. The
+        // representation keeps both generations and the exact ledger/owner;
+        // it does not reduce sparse capacity or borrow another root's slot.
+        pub(super) handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
+    }
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    impl From<Frame> for PendingFrame {
+        fn from(frame: Frame) -> Self {
+            Self {
+                handle: frame.handle.into(),
+            }
+        }
+    }
+    pub(super) struct PendingFrames;
+    impl PendingFrames {
+        pub(super) const fn empty() -> Self {
+            Self
+        }
+        pub(super) fn check(&self, _: usize) -> Result<(), SvcError> {
+            Ok(())
+        }
+        pub(super) fn hold(&mut self, frame: Frame) -> PendingFrame {
+            frame.into()
+        }
+        pub(super) fn handle(&self, frame: PendingFrame) -> Result<Handle, SvcError> {
+            Ok(frame.handle.into())
+        }
+        pub(super) fn clear(&mut self, key: &mut Option<PendingFrame>) {
+            *key = None;
+        }
+    }
+}
+use pending::{PendingFrame, PendingFrames};
+
+#[cfg(any(
+    feature = "v0303-browser-image-trial",
+    feature = "v0303-group-arena-trial"
+))]
+mod compact {
+    use super::*;
+    use cyxia_kernel_core::frame_meta_v0199::StoredHandle;
+
+    // Only the in-memory sparse rows use this form. Keep both full generation
+    // counters, the table, owner and frame index. The five independent bits
+    // use otherwise zero PA alignment bits, never a hardware PTE or wire field.
+    // The V4 row also carries a u16 pending slot. Keep two-byte alignment
+    // throughout the value. Both fields are copied by value, never borrowed.
+    #[cfg_attr(feature = "v0303-browser-image-trial", repr(C, packed(2)))]
+    #[derive(Clone, Copy)]
+    pub(super) struct StoredMapping {
+        handle: StoredHandle,
+        address_and_flags: u32,
+    }
+
+    impl From<Mapping> for StoredMapping {
+        fn from(mapping: Mapping) -> Self {
+            let address = u32::try_from(mapping.frame.address).expect("frame outside board RAM");
+            assert!(address.is_multiple_of(PAGE as u32));
+            Self {
+                handle: mapping.frame.handle.into(),
+                address_and_flags: address
+                    | u32::from(mapping.owned)
+                    | (u32::from(mapping.shared) << 1)
+                    | (u32::from(mapping.write) << 2)
+                    | (u32::from(mapping.execute) << 3)
+                    | (u32::from(mapping.present) << 4),
+            }
+        }
+    }
+
+    impl From<StoredMapping> for Mapping {
+        fn from(stored: StoredMapping) -> Self {
+            let word = stored.address_and_flags;
+            Self {
+                frame: Frame {
+                    handle: stored.handle.into(),
+                    address: u64::from(word & !31),
+                },
+                owned: word & 1 != 0,
+                shared: word & 2 != 0,
+                write: word & 4 != 0,
+                execute: word & 8 != 0,
+                present: word & 16 != 0,
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct PageState {
+    // A pending reservation needs its complete ledger identity, not a cached
+    // physical address. Resolve the address from that same ledger at use;
+    // fork copies retain the self-contained handle, never another root's slot.
+    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    reserved: Option<PendingFrame>,
+    #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
     reserved: Option<Frame>,
     reserved_committed: bool,
-    mapping: Option<Mapping>,
+    mapping_record: Option<StoredMapping>,
     retirement_pin: bool,
     // Completed cleanup phases survive Busy from external Share/Pin/DMA or
     // quarantine zeroing. A continuation never decrements a reference twice.
     cleanup_stage: u8,
 }
 
+#[cfg(all(
+    feature = "v0303-browser-image-trial",
+    not(feature = "v0303-native-fork-vm-trial")
+))]
+const _: () = {
+    assert!(REGION_SLOTS <= u16::MAX as usize);
+    assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 44);
+};
+
+#[cfg(feature = "v0303-browser-runtime-trial")]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
+#[cfg(all(feature = "v0303-dynamic-runtime-trial", not(feature = "v0303-browser-runtime-trial")))]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
+#[cfg(all(feature = "v0303-group-arena-trial", not(feature = "v0303-segmented-runtime-trial")))]
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
 type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 const PAGE_STATE_BYTES: u64 = core::mem::size_of::<PageStates>() as u64;
 /// Initialize storage at its final arena address, one actual Rust `None`
@@ -230,6 +442,10 @@ struct PendingUnmap {
     tickets: [Option<TransitionKey>; MAX_PAGES],
     // Actual sparse responsibilities, never an array sized by virtual length.
     offsets: [Option<u64>; MAX_PAGES],
+    // Immutable offsets and tickets stay with this fence. Only a completely
+    // finished transition and removal may advance the retired prefix.
+    #[cfg(feature = "v0303-browser-image-trial")]
+    retired_prefix: u8,
     data_retired: bool,
     released_backing: Option<Identity>,
 }
@@ -257,6 +473,10 @@ pub(super) struct VmState {
     last_memory_request: u64,
     base: u64,
     region: placement::AnonymousRegion,
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    browser_class: ProcessClass,
+    #[cfg(feature = "v0303-browser-profile")]
+    placement_rng: browser_profile::PlacementRng,
     owner: Owner,
     owner_binding: OwnerBinding,
     execution: ExecutionSet<VM_EXECUTION_CPUS>,
@@ -267,6 +487,7 @@ pub(super) struct VmState {
     page_count: usize,
     owned: [Option<Frame>; MAX_PAGES],
     owned_mapped: bool,
+    pending_frames: PendingFrames,
     // None preserves native RW anonymous behavior. Only the explicit Linux
     // candidate installs a bounded permission interval map in an enrolled slot.
     backings: backing::NativeBackings,
@@ -324,7 +545,7 @@ pub(super) const METADATA_BYTES: usize =
 #[unsafe(export_name = "V0303_VM_CAPACITY_REPORT")]
 static CAPACITY_REPORT: [u64; 13] = [
     0x4359_5856_4d43_4150,
-    CAPACITY_PROFILE.revision as u64,
+    VmPool::implementation_profile().revision as u64,
     MAX_PAGES as u64,
     SPARSE_PAGE_SLOTS as u64,
     REGION_SLOTS as u64,
@@ -515,6 +736,216 @@ mod unmap_diagnostic {
                     TRACE[36].store(self.words[36], Ordering::Release);
                 }
             }
+        }
+    }
+}
+
+// Preaccept work precedes the architectural continuation traced above. This
+// separate fixed record observes the first Linux munmap even when it returns
+// before accepting custody. All reads/publication remain in the paid turn;
+// neither this record nor its clocks participate in VM decisions.
+#[cfg(feature = "v0303-linux-process-trial")]
+mod unmap_preflight_diagnostic {
+    use super::*;
+    use core::sync::atomic::compiler_fence;
+
+    const WORDS: usize = 40;
+    pub(super) const BYTES: usize = WORDS * core::mem::size_of::<AtomicU64>();
+    const _: () = assert!(BYTES == 320);
+    #[used]
+    #[unsafe(export_name = "V0303_LINUX_UNMAP_PREFLIGHT")]
+    static TRACE: [AtomicU64; WORDS] = [const { AtomicU64::new(0) }; WORDS];
+
+    // Version 1: publication, magic, version, request, owner/frame/root/ASID,
+    // executing context, cap/native range, normalized Linux range, deadline,
+    // entry wall/PMU, four cumulative phase clocks, exit PMU delta/wall,
+    // native Errno, custody before/after, reached phase, returned, uncertain,
+    // observed/selected turn, batch wall clocks, uncertain/published returns.
+    // Publication 0 is empty, 1 is writing, 2 is a complete snapshot. A stable
+    // snapshot may describe a turn that has not returned (word 32 is zero).
+    const BEFORE_VALIDATE: usize = 22;
+    const AFTER_VALIDATE: usize = 23;
+    const BEFORE_BEGIN: usize = 24;
+    const AFTER_BEGIN: usize = 25;
+
+    pub(super) struct Turn {
+        words: [u64; WORDS],
+        active: bool,
+    }
+    const _: () = assert!(core::mem::size_of::<Turn>() == 328);
+
+    fn custody(vm: &Vm, id: u64) -> u64 {
+        let unmap = vm.header.pending_unmap.map(|pending| pending.receipt.id);
+        let protect = vm.header.pending_protect.map(|pending| pending.receipt.id);
+        // Execution keys belong to the internal fence namespace, not VM
+        // receipt IDs. Observe presence only; custody bits 8/9 are reserved.
+        let frozen = vm.header.execution.frozen_request();
+        let stopping = vm.header.execution.stopping_request();
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        let stop = vm.header.pending_vm_stop.map(|(request, _)| request);
+        #[cfg(not(feature = "v0303-group-parallel-trial"))]
+        let stop: Option<u64> = None;
+        u64::from(unmap.is_some())
+            | (u64::from(protect.is_some()) << 1)
+            | (u64::from(frozen.is_some()) << 2)
+            | (u64::from(stopping.is_some()) << 3)
+            | (u64::from(vm.header.retiring) << 4)
+            | (u64::from(stop.is_some()) << 5)
+            | (u64::from(unmap == Some(id)) << 6)
+            | (u64::from(protect == Some(id)) << 7)
+            | (u64::from(stop == Some(id)) << 10)
+    }
+
+    impl Turn {
+        #[allow(clippy::too_many_arguments)]
+        pub(super) fn begin(
+            vm: &Vm,
+            deadline_ns: u64,
+            cap: u64,
+            offset: u64,
+            len: u64,
+            id: u64,
+            operation: Operation,
+        ) -> Self {
+            let mut turn = Self { words: [0; WORDS], active: false };
+            let Operation::Linux(linux_vm::Call::Munmap { address, length }) = operation else {
+                return turn;
+            };
+            if vm.header.retiring {
+                return turn;
+            }
+            compiler_fence(Ordering::SeqCst);
+            turn.words[21] = timer::cpu_ticks();
+            compiler_fence(Ordering::SeqCst);
+            turn.words[20] = now_ns();
+            let binding = vm.header.owner_binding;
+            let subject = binding.subject();
+            let (executing_cpu, generation, context_matches) = owner_context::current()
+                .map(|(current, cpu, generation)| {
+                    (cpu as u64, generation, u64::from(current == binding))
+                })
+                .unwrap_or((u64::MAX, 0, 0));
+            turn.words[1..20].copy_from_slice(&[
+                0x4359_5855_4d50_5231, 1, id, subject.id, subject.generation,
+                u64::from(binding.frames().slot), binding.frames().generation,
+                binding.root_pa(), u64::from(binding.asid()), binding.asid_generation(),
+                executing_cpu, generation, context_matches, cap, offset, len,
+                address, length, deadline_ns,
+            ]);
+            turn.words[29] = custody(vm, id);
+            turn.words[31] = 1;
+            turn.words[33] = u64::from(executing_cpu == u64::MAX || generation == 0 || context_matches == 0);
+            // A single attempt never waits for an observer or alters the VM's
+            // result. Matching continuations are already serialized by Vm.
+            match TRACE[0].compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => {
+                    turn.words[34] = 1;
+                    turn.words[35] = 1;
+                    turn.publish();
+                }
+                Err(2) => {
+                    if TRACE[0].compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
+                        return turn;
+                    }
+                    if !(3..11).chain(14..19).all(|i| TRACE[i].load(Ordering::Relaxed) == turn.words[i]) {
+                        TRACE[0].store(2, Ordering::Release);
+                        return turn;
+                    }
+                    let sequence = TRACE[34].load(Ordering::Relaxed).saturating_add(1);
+                    turn.words[34] = sequence;
+                    turn.words[35] = sequence;
+                    TRACE[34].store(sequence, Ordering::Relaxed);
+                    TRACE[0].store(2, Ordering::Release);
+                }
+                Err(_) => return turn,
+            }
+            turn.active = true;
+            turn
+        }
+
+        fn publish(&self) {
+            for (i, value) in self.words.iter().copied().enumerate().skip(1) {
+                TRACE[i].store(value, Ordering::Relaxed);
+            }
+            TRACE[0].store(2, Ordering::Release);
+        }
+
+        fn elapsed(&mut self) -> u64 {
+            compiler_fence(Ordering::SeqCst);
+            let ticks = timer::cpu_ticks().checked_sub(self.words[21]);
+            compiler_fence(Ordering::SeqCst);
+            let elapsed = ticks.map(timer::cpu_ns).unwrap_or(u64::MAX);
+            if ticks.is_none()
+                || cpu::registered_slot().map(|slot| slot as u64) != Some(self.words[11])
+                || self.words[22..26].iter().any(|earlier| *earlier > elapsed)
+            {
+                self.words[33] = 1;
+            }
+            elapsed
+        }
+
+        fn phase(&mut self, cell: usize, wall_cell: Option<usize>) {
+            if !self.active {
+                return;
+            }
+            self.words[cell] = self.elapsed();
+            self.words[31] = (cell - BEFORE_VALIDATE + 2) as u64;
+            if let Some(wall) = wall_cell {
+                self.words[wall] = now_ns();
+            }
+            // Preserve a bounded partial first turn if containment interrupts
+            // it. A later turn never replaces an already returned sample here.
+            if TRACE[32].load(Ordering::Relaxed) == 0
+                && TRACE[35].load(Ordering::Relaxed) == self.words[35]
+                && TRACE[0].compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire).is_ok()
+            {
+                if TRACE[32].load(Ordering::Relaxed) == 0
+                    && TRACE[35].load(Ordering::Relaxed) == self.words[35]
+                {
+                    TRACE[cell].store(self.words[cell], Ordering::Relaxed);
+                    TRACE[31].store(self.words[31], Ordering::Relaxed);
+                    TRACE[33].store(self.words[33], Ordering::Relaxed);
+                    if let Some(wall) = wall_cell {
+                        TRACE[wall].store(self.words[wall], Ordering::Relaxed);
+                    }
+                }
+                TRACE[0].store(2, Ordering::Release);
+            }
+        }
+
+        pub(super) fn before_validate(&mut self) { self.phase(BEFORE_VALIDATE, None); }
+        pub(super) fn after_validate(&mut self) { self.phase(AFTER_VALIDATE, None); }
+        pub(super) fn before_begin(&mut self) { self.phase(BEFORE_BEGIN, Some(36)); }
+        pub(super) fn after_begin(&mut self) { self.phase(AFTER_BEGIN, Some(37)); }
+
+        pub(super) fn returned(&mut self, vm: &Vm, result: &Result<(), Errno>) {
+            if !self.active {
+                return;
+            }
+            self.words[28] = match result { Ok(()) => 0, Err(error) => *error as i64 as u64 };
+            self.words[30] = custody(vm, self.words[3]);
+            self.words[27] = now_ns();
+            self.words[26] = self.elapsed();
+            self.words[32] = 1;
+            if TRACE[0].compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
+                return;
+            }
+            self.words[34] = TRACE[34].load(Ordering::Relaxed);
+            self.words[38] = TRACE[38].load(Ordering::Relaxed).saturating_add(self.words[33]);
+            self.words[39] = TRACE[39].load(Ordering::Relaxed).saturating_add(1);
+            let previous_uncertain = TRACE[33].load(Ordering::Relaxed) != 0;
+            let select = TRACE[32].load(Ordering::Relaxed) == 0
+                || (self.words[33] == 0 && (previous_uncertain || self.words[26] > TRACE[26].load(Ordering::Relaxed)));
+            if select {
+                self.publish();
+            } else {
+                // An uncertain PMU interval is not evidence of a slower turn.
+                // Count it without discarding the slowest known valid sample.
+                TRACE[38].store(self.words[38], Ordering::Relaxed);
+                TRACE[39].store(self.words[39], Ordering::Relaxed);
+                TRACE[0].store(2, Ordering::Release);
+            }
+            self.active = false;
         }
     }
 }
@@ -986,7 +1417,7 @@ impl Vm<'_> {
     }
 
     fn browser_trial(&self) -> bool {
-        self.header.region.geometry() == placement::AnonymousGeometry::BrowserTrial256GiBV1
+        self.header.region.geometry().sparse_browser()
     }
 
     fn usage(&self) -> Result<VmUsage, Errno> {
@@ -1009,7 +1440,7 @@ impl Vm<'_> {
                 u64::from(state.reserved.is_some())
                     + u64::from(
                         state
-                            .mapping
+                            .mapping()
                             .is_some_and(|mapping| !mapping.owned && !mapping.shared),
                     )
             })
@@ -1051,6 +1482,10 @@ impl Vm<'_> {
     }
 
     fn check_mapping_range(&self, address: u64, length: u64) -> Result<(), Errno> {
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if let Some(layout) = self.process_layout() {
+            return managed(layout.check_process_mapping(address, length));
+        }
         if self.browser_trial() {
             managed(BrowserLayout::trial_v1().check_mapping(
                 Purpose::V8Reservation,
@@ -1201,11 +1636,20 @@ impl Vm<'_> {
                 ..VmUsage::ZERO
             })?;
             let region = self.regions.free_slot().ok_or(Errno::Capacity)?;
+            #[cfg(feature = "v0303-browser-runtime-trial")]
+            let hint = if self.process_layout().is_some() && permissions.is_none() {
+                // Native Reserve has no backing intent and cannot claim an
+                // executable or FILE class by supplying an arbitrary VA.
+                self.process_reserve_address(hint, pages, flags)?
+            } else {
+                hint
+            };
             let start = self.choose(hint, pages)?;
             let descriptor = managed(Region::new(start, pages))?;
             if flags == 1 {
                 self.check_mapping_range(self.header.base + start * PAGE as u64, len)?;
                 managed(self.states.can_insert_range(region, 0..pages))?;
+                managed(self.header.pending_frames.check(pages as usize))?;
             }
             managed(with_business_ledger(|ledger| {
                 // CPU2 owns both the VM quota (region occupancy) and the
@@ -1231,9 +1675,9 @@ impl Vm<'_> {
                                 region,
                                 offset as u64,
                                 PageState {
-                                    reserved: Some(frame),
+                                    reserved: Some(self.header.pending_frames.hold(frame)),
                                     reserved_committed: false,
-                                    mapping: None,
+                                    mapping_record: None,
                                     retirement_pin: false,
                                     cleanup_stage: 0,
                                 },
@@ -1294,7 +1738,7 @@ impl Vm<'_> {
             || range.clone().any(|i| {
                 self.states
                     .get(index, i)
-                    .is_some_and(|s| s.mapping.is_some())
+                    .is_some_and(|s| s.mapping().is_some())
             })
         {
             return Err(Errno::Conflict);
@@ -1343,7 +1787,7 @@ impl Vm<'_> {
                 let mut state = self.states.get(index, i).copied().unwrap_or_default();
                 // An eager anonymous commitment is independent of this owned
                 // mapping. Retain both obligations until native unmap completes.
-                state.mapping = Some(mapping);
+                state.set_mapping(Some(mapping));
                 self.states
                     .upsert(index, i, state)
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -1380,70 +1824,126 @@ impl Vm<'_> {
         id: u64,
         operation: Operation,
     ) -> Result<(), Errno> {
-        let index = self.region(cap)?;
-        if self.retry(id, operation)?.is_some() {
-            return Ok(());
-        }
-        if self.header.pending_protect.is_some() {
-            return Err(Errno::Again);
-        }
-        if let Some(pending) = self.header.pending_unmap {
-            return if pending.receipt.id != id {
-                Err(Errno::Again)
-            } else if pending.receipt.operation != operation {
-                Err(Errno::Conflict)
-            } else {
-                self.advance_unmap(Some(deadline_ns))
-            };
-        }
-        let pages = len / PAGE as u64;
-        if pages == 0 || !len.is_multiple_of(PAGE as u64) {
-            return Err(Errno::Format);
-        }
-        let region = self.regions[index].unwrap();
-        let range = managed(region.range(offset, pages, PAGE as u64))?;
-        #[cfg(feature = "v0303-native-owner-trial")]
-        if self.jit_overlaps(
-            self.header.base + (region.start() + range.start) * PAGE as u64,
-            len,
-        ) {
-            return Err(Errno::Auth);
-        }
-        // Reserve all extent-split metadata before any PTE is cleared. While
-        // this unmap is pending, no other operation may change VA ownership.
-        let remaining = managed(region.removed(range.clone()))?;
-        self.reserve_completion(
-            self.active_pages() - pages,
-            self.completion_runs() - region.live_runs() as u64 + remaining.live_runs() as u64,
-        )?;
-        self.validate_leaves()
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        self.receipts.prepare(id, operation)?;
-        let begin = self.begin_unmap_batch(
-            holder,
-            deadline_ns,
-            PendingUnmap {
-                receipt: Receipt {
-                    id,
-                    operation,
-                    region: index,
-                    error: None,
-                },
-                fence: 0,
-                first: range.start,
-                end: range.end,
-                remaining,
-                tickets: [None; MAX_PAGES],
-                offsets: [None; MAX_PAGES],
-                data_retired: false,
-                released_backing: None,
-            },
+        #[cfg(feature = "v0303-linux-process-trial")]
+        let mut diagnostic = unmap_preflight_diagnostic::Turn::begin(
+            self, deadline_ns, cap, offset, len, id, operation,
         );
-        if let Err(error) = begin {
-            self.cancel_memory_without_custody(id, operation);
-            return Err(error);
-        }
-        self.advance_unmap(Some(deadline_ns))
+        let result = (|| {
+            let index = self.region(cap)?;
+            if self.retry(id, operation)?.is_some() {
+                return Ok(());
+            }
+            if self.header.pending_protect.is_some() {
+                return Err(Errno::Again);
+            }
+            if let Some(pending) = self.header.pending_unmap {
+                return if pending.receipt.id != id {
+                    Err(Errno::Again)
+                } else if pending.receipt.operation != operation {
+                    Err(Errno::Conflict)
+                } else {
+                    self.advance_unmap(Some(deadline_ns))
+                };
+            }
+            let pages = len / PAGE as u64;
+            if pages == 0 || !len.is_multiple_of(PAGE as u64) {
+                return Err(Errno::Format);
+            }
+            let region = self.regions[index].unwrap();
+            let range = managed(region.range(offset, pages, PAGE as u64))?;
+            // Private discard and decommit retire backing, never VA. They
+            // retain every live run and its prepaid completion capacity.
+            #[cfg(feature = "v0303-browser-image-trial")]
+            let keep_va = matches!(
+                operation,
+                Operation::Linux(linux_vm::Call::ReclaimPrivate { .. })
+            );
+            #[cfg(not(feature = "v0303-browser-image-trial"))]
+            let keep_va = false;
+            // The signed V8 address space is one reservation with two
+            // non-mappable guards. A partial release must not punch a hole in
+            // the cage or surrender part of its VA charge to a second owner.
+            #[cfg(feature = "v0303-browser-image-trial")]
+            if let Some(v8) = self.process_layout().and_then(|layout| layout.v8()) {
+                let address = self.header.base + region.start() * PAGE as u64;
+                if !keep_va
+                    && address == v8.reservation.start
+                    && (offset != 0 || len != v8.reservation.bytes())
+                {
+                    return Err(Errno::Auth);
+                }
+            }
+            #[cfg(feature = "v0303-native-owner-trial")]
+            if self.jit_overlaps(
+                self.header.base + (region.start() + range.start) * PAGE as u64,
+                len,
+            ) {
+                return Err(Errno::Auth);
+            }
+            // Reserve all extent-split metadata before any PTE is cleared. While
+            // this unmap is pending, no other operation may change VA ownership.
+            let (remaining, released_pages) = if keep_va {
+                (region, 0)
+            } else {
+                (managed(region.removed(range.clone()))?, pages)
+            };
+            self.reserve_completion(
+                self.active_pages() - released_pages,
+                self.completion_runs() - region.live_runs() as u64 + remaining.live_runs() as u64,
+            )?;
+            #[cfg(feature = "v0303-linux-process-trial")]
+            diagnostic.before_validate();
+            self.validate_leaves()
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            #[cfg(feature = "v0303-linux-process-trial")]
+            diagnostic.after_validate();
+            self.receipts.prepare(id, operation)?;
+            #[cfg(feature = "v0303-linux-process-trial")]
+            diagnostic.before_begin();
+            let begin = self.begin_unmap_batch(
+                holder,
+                deadline_ns,
+                PendingUnmap {
+                    receipt: Receipt {
+                        id,
+                        operation,
+                        region: index,
+                        error: None,
+                    },
+                    fence: 0,
+                    first: range.start,
+                    end: range.end,
+                    remaining,
+                    tickets: [None; MAX_PAGES],
+                    offsets: [None; MAX_PAGES],
+                    #[cfg(feature = "v0303-browser-image-trial")]
+                    retired_prefix: 0,
+                    data_retired: false,
+                    released_backing: None,
+                },
+            );
+            #[cfg(feature = "v0303-linux-process-trial")]
+            diagnostic.after_begin();
+            if let Err(error) = begin {
+                self.cancel_memory_without_custody(id, operation);
+                return Err(error);
+            }
+            // A full sparse image check plus the first BBM invalidations
+            // can occupy a complete paid turn. Keep the installed request,
+            // tickets and closed execution fence. A fresh dispatch must
+            // acknowledge them before releasing the first resident frame.
+            #[cfg(feature = "v0303-browser-image-trial")]
+            if self.states.len() > tables::ENTRIES
+                && matches!(operation, Operation::Linux(_))
+                && self.header.pending_unmap.is_some_and(|pending| pending.offsets[0].is_some())
+            {
+                return Err(Errno::Again);
+            }
+            self.advance_unmap(Some(deadline_ns))
+        })();
+        #[cfg(feature = "v0303-linux-process-trial")]
+        diagnostic.returned(self, &result);
+        result
     }
 
     /// Start one architectural batch of the original immutable unmap request.
@@ -1474,6 +1974,17 @@ impl Vm<'_> {
             managed(with_business_ledger(|ledger| {
                 with_transitions(|transitions| {
                     let (_, cpu, _) = owner_context::authorize(self.subject())?;
+                    #[cfg(feature = "v0303-browser-image-trial")]
+                    if pending.fence == 0
+                        && matches!(
+                            pending.receipt.operation,
+                            Operation::Linux(linux_vm::Call::ReclaimPrivate { .. })
+                        )
+                    {
+                        // Authorize a new discard once. Later BBM batches and
+                        // retirement keep their original completion duty.
+                        admit_vm(holder, Some(deadline_ns))?;
+                    }
                     let (fence, targets) = if pending.fence == 0 {
                         self.begin_execution_fence()?
                     } else {
@@ -1515,6 +2026,8 @@ impl Vm<'_> {
                     next.fence = fence;
                     next.tickets = tickets;
                     next.offsets = offsets;
+                    #[cfg(feature = "v0303-browser-image-trial")]
+                    { next.retired_prefix = 0; }
                     next.data_retired = false;
                     self.header.pending_unmap = Some(next);
                     for (n, i) in offsets
@@ -1523,7 +2036,7 @@ impl Vm<'_> {
                         .filter_map(|(n, offset)| offset.map(|i| (n, i)))
                         .filter(|&(n, _)| tickets[n].is_some())
                     {
-                        let frame = self.states.get(index, i).unwrap().mapping.unwrap().frame;
+                        let frame = self.states.get(index, i).unwrap().mapping().unwrap().frame;
                         self.tables
                             .with_leaf(ledger, region_start + i, |ledger, entry| {
                                 ledger.retain(frame.handle, Reference::Pin, |pa| {
@@ -1573,7 +2086,7 @@ impl Vm<'_> {
         region: &Region,
         i: u64,
     ) -> Result<Option<TransitionRequest>, SvcError> {
-        let Some(mapping) = self.states.get(region_index, i).and_then(|s| s.mapping) else {
+        let Some(mapping) = self.states.get(region_index, i).and_then(|s| s.mapping()) else {
             return Ok(None);
         };
         if !mapping.present {
@@ -1594,10 +2107,9 @@ impl Vm<'_> {
         // its old request/fence remains in custody across bounded turns.
         // Native RPC and prepaid retirement retain their existing drain path.
         let bounded = !self.header.retiring
-            && self.header.pending_unmap.is_some_and(|pending| matches!(
-                pending.receipt.operation,
-                Operation::Linux(linux_vm::Call::Munmap { .. })
-            ));
+            && self.header.pending_unmap.is_some_and(|pending| {
+                matches!(pending.receipt.operation, Operation::Linux(_))
+            });
         self.advance_unmap_inner(deadline_ns, bounded)
     }
 
@@ -1621,9 +2133,15 @@ impl Vm<'_> {
         }
         let index = pending.receipt.region;
         let region = self.regions[index].unwrap();
+        // Every lookup of an already-removed sparse key scans the entire
+        // image. Resume at the first unsettled offset while preserving the
+        // original indices for all transition and acknowledgement checks.
+        #[cfg(feature = "v0303-browser-image-trial")]
+        let first_live = usize::from(pending.retired_prefix);
+        #[cfg(not(feature = "v0303-browser-image-trial"))]
+        let first_live = 0;
         if !pending.data_retired
-            && pending
-                .offsets
+            && pending.offsets[first_live..]
                 .iter()
                 .flatten()
                 .all(|offset| self.states.get(index, *offset).is_none())
@@ -1645,6 +2163,7 @@ impl Vm<'_> {
                         .offsets
                         .iter()
                         .enumerate()
+                        .skip(first_live)
                         .filter_map(|(n, p)| p.map(|p| (n, p)))
                     {
                         if let Some(ticket) =
@@ -1670,6 +2189,7 @@ impl Vm<'_> {
                         .offsets
                         .iter()
                         .enumerate()
+                        .skip(first_live)
                         .filter_map(|(n, offset)| offset.map(|i| (n, i)))
                     {
                         let Some(state) = self.states.get(index, i).copied() else {
@@ -1679,19 +2199,18 @@ impl Vm<'_> {
                         let page = region.start() + i;
                         let request = self.unmap_request(index, &region, i)?;
                         if self.tables.read_leaf(page)? != 0
-                            || (state.mapping.is_some_and(|m| m.present)
+                            || (state.mapping().is_some_and(|m| m.present)
                                 != pending.tickets[n].is_some())
                         {
                             return Err(SvcError::Conflict);
                         }
-                        let asid = self.asid();
                         Self::drop_page(
                             ledger,
                             &self.tables,
                             &region,
                             i,
                             self.states.get_mut(index, i).unwrap(),
-                            asid,
+                            &mut self.header.pending_frames,
                         )?;
                         if let Some(ticket) = pending.tickets[n] {
                             transitions.finish(
@@ -1700,7 +2219,11 @@ impl Vm<'_> {
                                 self.tables.read_leaf(page)?,
                             )?;
                         }
-                        self.states.remove(index, i);
+                        self.states.remove(index, i).ok_or(SvcError::Conflict)?;
+                        #[cfg(feature = "v0303-browser-image-trial")]
+                        {
+                            self.header.pending_unmap.as_mut().unwrap().retired_prefix = (n + 1) as u8;
+                        }
                         removed = true;
                         #[cfg(feature = "v0303-linux-process-trial")]
                         diagnostic.removed_page();
@@ -1796,6 +2319,22 @@ impl Vm<'_> {
             diagnostic.backing();
             Ok(())
         }))?;
+        // Discard retains the original permissions and faults in fresh
+        // anonymous pages. Decommit must first make the range inaccessible.
+        // The edit was preflighted while the intervals were still immutable.
+        #[cfg(feature = "v0303-browser-image-trial")]
+        if let Operation::Linux(linux_vm::Call::ReclaimPrivate { decommit: true, .. }) =
+            pending.receipt.operation
+        {
+            let permissions = self.regions.permissions_mut(index);
+            *permissions = Some(
+                permissions
+                    .as_ref()
+                    .unwrap_or_else(|| fatal(BUSINESS_FAULT))
+                    .changed(pending.first..pending.end, Protection::None)
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT)),
+            );
+        }
         // The stable descriptor remains, even when it now owns no live pages.
         // Publish the free hole only after all corresponding native obligations
         // reached their checked completion above.
@@ -1805,7 +2344,7 @@ impl Vm<'_> {
         self.header.owned_mapped = self
             .states
             .iter()
-            .any(|(_, _, state)| state.mapping.is_some_and(|m| m.owned));
+            .any(|(_, _, state)| state.mapping().is_some_and(|m| m.owned));
         self.record(pending.receipt.id, pending.receipt.operation, index);
         #[cfg(feature = "v0303-linux-process-trial")]
         diagnostic.finalized();
@@ -1819,7 +2358,7 @@ impl Vm<'_> {
         let mut pages = [0; TABLE_PATH_SLOTS];
         let mut count = 0;
         for (slot, offset, state) in self.states.iter() {
-            if state.reserved.is_some() || state.mapping.is_some() {
+            if state.reserved.is_some() || state.mapping().is_some() {
                 let region = self.regions[slot]
                     .as_ref()
                     .unwrap_or_else(|| fatal(BUSINESS_FAULT));
@@ -1848,10 +2387,10 @@ impl Vm<'_> {
         region: &Region,
         i: u64,
         state: &mut PageState,
-        _asid: u8,
+        pending_frames: &mut PendingFrames,
     ) -> Result<(), SvcError> {
         let page = region.start() + i;
-        if let Some(mapping) = state.mapping {
+        if let Some(mapping) = state.mapping() {
             if state.cleanup_stage == 0 {
                 tables.with_leaf(ledger, page, |ledger, entry| {
                     ledger.release_ref(mapping.frame.handle, Reference::Mapping, |pa| {
@@ -1888,7 +2427,8 @@ impl Vm<'_> {
         }
         if state.cleanup_stage == 3 {
             if let Some(frame) = state.reserved {
-                reclaim(ledger, frame)?;
+                reclaim(ledger, frame_for(ledger, pending_frames.handle(frame)?))?;
+                pending_frames.clear(&mut state.reserved);
             }
             state.cleanup_stage = 4;
         }
@@ -1904,34 +2444,119 @@ impl Vm<'_> {
             .find(|(_, region)| region.owns(index))?;
         self.states
             .get(slot, index - region.start())
-            .and_then(|state| state.mapping)
+            .and_then(|state| state.mapping())
+    }
+
+    fn expected_leaf_table(
+        &self,
+        base: u64,
+        expected: &mut [u64; tables::ENTRIES],
+    ) -> Result<(), SvcError> {
+        // A zero-descriptor PROT_NONE responsibility still owns its slot.
+        // Use a separate occupancy bit so two responsibilities cannot hide
+        // behind an equal descriptor, including two zero descriptors.
+        let mut seen = [0u64; tables::ENTRIES / u64::BITS as usize];
+        // One immutable scan may encounter thousands of consecutive pages
+        // from the same reservation. Reuse only a complete live run proved
+        // inside this aperture. Fragmented regions keep per-offset checks.
+        let mut contiguous = None;
+        for (slot, offset, state) in self.states.iter() {
+            let address = match contiguous {
+                Some((owner, first, pages)) if owner == slot && offset < pages => {
+                    first + offset * PAGE as u64
+                }
+                _ => {
+                    let region = self.regions[slot].as_ref().ok_or(SvcError::Conflict)?;
+                    let page = region
+                        .start()
+                        .checked_add(offset)
+                        .filter(|page| region.owns(*page))
+                        .ok_or(SvcError::Conflict)?;
+                    let vm = self.header.region;
+                    let address = vm.page_address(page).ok_or(SvcError::Conflict)?;
+                    if region.active_pages() == region.pages()
+                        && region.start().checked_add(region.pages()).is_some_and(|end| end <= vm.pages())
+                        && region.range(0, region.pages(), PAGE as u64).is_ok()
+                    {
+                        let first = vm.page_address(region.start()).ok_or(SvcError::Conflict)?;
+                        contiguous = Some((slot, first, region.pages()));
+                    }
+                    address
+                }
+            };
+            let Some(offset) = address
+                .checked_sub(base)
+                .filter(|offset| *offset < (tables::ENTRIES * PAGE) as u64)
+            else {
+                continue;
+            };
+            let index = (offset / PAGE as u64) as usize;
+            let word = index / u64::BITS as usize;
+            let mask = 1u64 << (index % u64::BITS as usize);
+            if seen[word] & mask != 0 {
+                return Err(SvcError::Conflict);
+            }
+            seen[word] |= mask;
+            expected[index] = state
+                .mapping()
+                .map_or(Ok(0), |mapping| mapping.descriptor())?;
+        }
+        Ok(())
     }
 
     fn validate_leaves(&self) -> Result<(), SvcError> {
+        // Sparse image addresses and physical table walks must use the same
+        // aperture. The table owner separately authenticates its own header.
+        if self.tables.anonymous_region() != Some(self.header.region) {
+            return Err(SvcError::Conflict);
+        }
+        let mut present = 0usize;
         for (slot, offset, state) in self.states.iter() {
             let region = self.regions[slot].as_ref().ok_or(SvcError::Conflict)?;
-            if !region.owns(region.start() + offset) {
-                return Err(SvcError::Conflict);
-            }
-            let expected = if let Some(mapping) = state.mapping {
+            let page = region
+                .start()
+                .checked_add(offset)
+                .filter(|page| region.owns(*page))
+                .ok_or(SvcError::Conflict)?;
+            self.header
+                .region
+                .page_address(page)
+                .ok_or(SvcError::Conflict)?;
+            let expected = if let Some(mapping) = state.mapping() {
                 mapping.descriptor()?
             } else {
                 0
             };
-            if self.tables.read_leaf(region.start() + offset)? != expected {
+            // Zero responsibilities may have no retained L3. Keep their exact
+            // read_leaf bounds and missing-path semantics; they cannot supply
+            // nonzero coverage to the complete-image check below.
+            if expected == 0 && self.tables.read_leaf(page)? != 0 {
                 return Err(SvcError::Conflict);
             }
+            present = present
+                .checked_add(usize::from(expected != 0))
+                .ok_or(SvcError::Conflict)?;
         }
-        // The forward check above detects missing PTEs and subtrees for every
-        // sparse responsibility, including a zero-descriptor PROT_NONE page.
-        // The reverse check authenticates all parent links and reads every
-        // allocated leaf word, resolving sparse owners only for nonzero PTEs.
-        // Together they also reject unexpected physical mappings without
-        // repeating a sparse-owner search for each empty hardware PTE slot.
-        self.tables.validate_present_leaves(|page| {
-            self.mapping(page)
-                .map_or(Ok(0), |mapping| mapping.descriptor())
-        })
+        // Each authenticated L3 has a unique VA range. Its complete image
+        // checks every physical word, and the image builder rejects duplicate
+        // sparse owners within each retained L3, including zero descriptors.
+        // Counting covered nonzero descriptors also detects a missing whole
+        // subtree without repeating an authenticated page-table walk for
+        // every sparse page.
+        // An absent subtree still reads as zero, matching read_leaf's existing
+        // semantics for a zero-descriptor responsibility outside retained L3s.
+        let mut covered = 0usize;
+        self.tables.validate_expected_leaves(|base, expected| {
+            self.expected_leaf_table(base, expected)?;
+            covered = covered
+                .checked_add(expected.iter().filter(|&&word| word != 0).count())
+                .ok_or(SvcError::Conflict)?;
+            Ok(())
+        })?;
+        if covered != present {
+            return Err(SvcError::Conflict);
+        }
+        Ok(())
     }
 
     pub(super) fn fragment(
@@ -1965,8 +2590,6 @@ impl Vm<'_> {
         // Require a classified lower-EL AArch64 translation abort matching
         // the first missing level in this exact root. Permission faults and fetches
         // still follow the ordinary task retirement path.
-        let subject = self.subject();
-        let asid = self.asid();
         let esr = context.esr;
         if !self.live()
             || esr >> 26 != 0x24
@@ -1976,8 +2599,30 @@ impl Vm<'_> {
         {
             return false;
         }
+        self.populate_data_page(
+            space,
+            context.far,
+            esr & (1 << 6) != 0,
+            (esr & 0x3f) as u8,
+            None,
+        )
+    }
+
+    // Both callers validate the live root and the actual missing level.
+    // Only the exception path may interpret an ESR. The stopped JIT owner
+    // supplies a fresh table walk and the deadline of its current dispatch.
+    fn populate_data_page(
+        &mut self,
+        space: Space,
+        address: u64,
+        write: bool,
+        level: u8,
+        deadline_ns: Option<u64>,
+    ) -> bool {
+        let subject = self.subject();
+        let asid = self.asid();
         #[cfg(feature = "v0303-jit-tombstone-trial")]
-        if self.jit_tombstone_overlaps(context.far, 1) {
+        if self.jit_tombstone_overlaps(address, 1) {
             return false;
         }
         // A translation fault may recur after the current entry stops. The
@@ -1986,7 +2631,7 @@ impl Vm<'_> {
         if self.header.execution.running_mask() != 0 {
             return true;
         }
-        let index = (context.far - self.header.base) / PAGE as u64;
+        let index = (address - self.header.base) / PAGE as u64;
         if self.header.pending_protect.is_some() {
             // The stopped owner cannot execute while a permission operation
             // retains its key, invalid descriptors and backing references.
@@ -2047,9 +2692,9 @@ impl Vm<'_> {
             None
         };
         if !protection.readable()
-            || (esr & (1 << 6) != 0 && !protection.writable())
+            || (write && !protection.writable())
             || self
-                .check_mapping_range(context.far & !(PAGE as u64 - 1), PAGE as u64)
+                .check_mapping_range(address & !(PAGE as u64 - 1), PAGE as u64)
                 .is_err()
         {
             return false;
@@ -2083,8 +2728,8 @@ impl Vm<'_> {
         {
             return false;
         }
-        if previous.is_some_and(|state| state.mapping.is_some())
-            || self.tables.leaf(space, context.far) != Ok(0)
+        if previous.is_some_and(|state| state.mapping().is_some())
+            || self.tables.leaf(space, address) != Ok(0)
         {
             return false;
         }
@@ -2107,35 +2752,35 @@ impl Vm<'_> {
                 // path, while the object retains its single physical charge.
                 self.tables
                     .prepare_range(ledger, &mut self.table_budget, index, 1, 0, || {
-                        admit_vm(subject, None)
+                        admit_vm(subject, deadline_ns)
                     })?;
                 frame
             } else if let Some(frame) = state.reserved {
                 // An eager or continued reservation already owns its path.
                 // A missing table here is an invariant failure, not a new
                 // allocation that could break its admitted commitment.
-                if esr & 0x3f != 0x07 {
+                if level != 0x07 {
                     return Err(SvcError::Conflict);
                 }
-                frame
+                frame_for(ledger, self.header.pending_frames.handle(frame)?)
             } else {
+                self.header.pending_frames.check(1)?;
                 let frames = self.tables.prepare_range(
                     ledger,
                     &mut self.table_budget,
                     index,
                     1,
                     1,
-                    || admit_vm(subject, None),
+                    || admit_vm(subject, deadline_ns),
                 )?;
                 let frame = frames[0].unwrap_or_else(|| fatal(BUSINESS_FAULT));
-                state.reserved = Some(frame);
+                state.reserved = Some(self.header.pending_frames.hold(frame));
                 if defer_anonymous {
                     // The large browser view has already paid for pool/usage
                     // scans and table preparation. Retain its canonical data
                     // reservation without committing or publishing it here.
-                    // The caller releases this completed stop and reenters the
-                    // same instruction on a later paid dispatch. Require that
-                    // new fault's actual L3 ESR; never replay the old level.
+                    // A retry must observe a fresh L3 walk, either through
+                    // the faulting instruction or the stopped JIT owner.
                     return Err(SvcError::Busy);
                 }
                 frame
@@ -2143,7 +2788,7 @@ impl Vm<'_> {
             if defer_anonymous {
                 // This recorded reservation may outlive the admission gate.
                 // Refusal keeps its exact frame for authoritative cleanup.
-                admit_vm(subject, None)?;
+                admit_vm(subject, deadline_ns)?;
             }
             if shared_frame.is_none() {
                 if !state.reserved_committed {
@@ -2163,7 +2808,7 @@ impl Vm<'_> {
                         )?;
                         // The source now owns this frame even if publication
                         // of an alias is interrupted. Never reclaim it twice.
-                        state.reserved = None;
+                        self.header.pending_frames.clear(&mut state.reserved);
                     } else {
                         self.header.backings.fill_snapshot(
                             ledger,
@@ -2194,16 +2839,16 @@ impl Vm<'_> {
                     })
                 })
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            state.mapping = Some(mapping);
-            state.reserved = None;
+            state.set_mapping(Some(mapping));
+            self.header.pending_frames.clear(&mut state.reserved);
             state.reserved_committed = false;
             Ok(())
         });
-        if state.reserved.is_none() && state.mapping.is_none() {
+        if state.reserved.is_none() && state.mapping().is_none() {
             self.states.remove(slot, offset);
         }
-        // A transient ledger turn on CPU0 is retried by reentering the same
-        // faulting instruction. No EL0 progress or unpublished PTE escapes.
+        // Busy leaves the original instruction or owner request to retry.
+        // The caller must check residency before claiming the data page.
         matches!(result, Ok(()) | Err(SvcError::Busy))
     }
 
@@ -2268,7 +2913,7 @@ impl Vm<'_> {
                 self.header.retirement_batch = live;
                 for (slot, offset) in live.into_iter().flatten() {
                     let state = *self.states.get(slot, offset).unwrap();
-                    if let Some(mapping) = state.mapping {
+                    if let Some(mapping) = state.mapping() {
                         let page = self.regions[slot].unwrap().start() + offset;
                         self.tables
                             .with_leaf(ledger, page, |ledger, entry| {
@@ -2310,14 +2955,13 @@ impl Vm<'_> {
                     fatal(BUSINESS_FAULT);
                 }
                 let region = self.regions[slot].unwrap_or_else(|| fatal(BUSINESS_FAULT));
-                let asid = self.asid();
                 Self::drop_page(
                     ledger,
                     &self.tables,
                     &region,
                     page,
                     self.states.get_mut(slot, page).unwrap(),
-                    asid,
+                    &mut self.header.pending_frames,
                 )?;
                 self.states.remove(slot, page);
                 if bounded {
@@ -2402,6 +3046,8 @@ impl Vm<'_> {
             {
                 self.header.pending_vm_stop = None;
             }
+            #[cfg(feature = "v0303-browser-profile")]
+            self.header.placement_rng.close();
             self.header.retired = true;
             #[cfg(feature = "v0303-native-owner-trial")]
             self.jit_observe_retired();

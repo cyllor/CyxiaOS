@@ -1,0 +1,149 @@
+{
+  "status": "PASS",
+  "transport": {
+    "frames": 56,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  },
+  "raw_uart_reconstructed_from_qmp": true,
+  "decoded_uart_matches": true,
+  "gate_row": 2195,
+  "first_active_read_row": 2196,
+  "active_reads_before_gate": 0,
+  "active_report_reads": 14,
+  "all_active_reads_original_exact_96_bytes": true,
+  "stop_ack_row": 2252,
+  "all_pmemsave_after_stop_ack": true,
+  "stopped_captures": [
+    {
+      "file": "report.bin",
+      "request_id": 1126,
+      "send_row": 2253,
+      "pa": 1083093064,
+      "size": 96,
+      "bytes": 96,
+      "sha256": "10c43e09d7d2644e2d51aeec7e1f6de8b5deb8fbecf6df5185deb0de7150a5a7"
+    },
+    {
+      "file": "diagnostic.bin",
+      "request_id": 1127,
+      "send_row": 2255,
+      "pa": 1083092992,
+      "size": 72,
+      "bytes": 72,
+      "sha256": "fefdf7ed06121dffd819d3f7a812e3f7ee5e3d6218b7c56b8db07a80e99efe02"
+    },
+    {
+      "file": "native-arena.bin",
+      "request_id": 1128,
+      "send_row": 2257,
+      "pa": 1083095856,
+      "size": 128,
+      "bytes": 128,
+      "sha256": "ab892236c1554a560a6ecebdcb7547c646380f6d8283e828f0bf2ca291069ba4"
+    },
+    {
+      "file": "native-runtime.bin",
+      "request_id": 1129,
+      "send_row": 2259,
+      "pa": 1083097040,
+      "size": 128,
+      "bytes": 128,
+      "sha256": "61d989b79b7d26f050db1475b9d4ea1a856732a228383b7dfa60b4089c371331"
+    },
+    {
+      "file": "native-arena-progress-diagnostic.bin",
+      "request_id": 1130,
+      "send_row": 2261,
+      "pa": 1083095272,
+      "size": 584,
+      "bytes": 584,
+      "sha256": "c2355a690216187ac225649cb0a94c2eec8b501cb34d531821128bfe085aaf59"
+    },
+    {
+      "file": "native-runtime-admission-diagnostic.bin",
+      "request_id": 1131,
+      "send_row": 2263,
+      "pa": 1083096904,
+      "size": 72,
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "file": "native-runtime-wait-diagnostic.bin",
+      "request_id": 1132,
+      "send_row": 2265,
+      "pa": 1083097168,
+      "size": 256,
+      "bytes": 256,
+      "sha256": "0ab613e4ffde5013be6c30693573826388e4dadd5b6763005d1da115b5e9000a"
+    },
+    {
+      "file": "native-application-observation.bin",
+      "request_id": 1133,
+      "send_row": 2267,
+      "pa": 1083093992,
+      "size": 1280,
+      "bytes": 1280,
+      "sha256": "a238c33810e83bb6152a75496e271b3374b142f76bfce7279039f43af5971ec7"
+    },
+    {
+      "file": "native-application-cpu-observation.bin",
+      "request_id": 1134,
+      "send_row": 2269,
+      "pa": 1083093800,
+      "size": 192,
+      "bytes": 192,
+      "sha256": "756eb1b18bdd1779a7da318e40eb3cce2667436f8eef71d0e12b5d164a1de8f5"
+    },
+    {
+      "file": "native-ipc.bin",
+      "request_id": 1135,
+      "send_row": 2271,
+      "pa": 1083096464,
+      "size": 144,
+      "bytes": 144,
+      "sha256": "2bac15ee5125e33206b43e5b06344668ba318362565cbc173a16e7a92e39182f"
+    },
+    {
+      "file": "native-ipc-first-stop.bin",
+      "request_id": 1136,
+      "send_row": 2273,
+      "pa": 1083096304,
+      "size": 160,
+      "bytes": 160,
+      "sha256": "b393978842a0fa3d3e1470196f098f473f9678e72463cb65ec4ab5581856c2e4"
+    },
+    {
+      "file": "native-epoll.bin",
+      "request_id": 1137,
+      "send_row": 2275,
+      "pa": 1083096240,
+      "size": 64,
+      "bytes": 64,
+      "sha256": "7f762da7dcf84a4fc3f2cb1fd7429576d8e944a1c7f80027675f4603b4fdba87"
+    },
+    {
+      "file": "unmap-diagnostic.bin",
+      "request_id": 1138,
+      "send_row": 2277,
+      "pa": 1083093160,
+      "size": 320,
+      "bytes": 320,
+      "sha256": "190ce6b106751dad567dbf0c660a1bbdeded2354377efd2c641ec9d96931859a"
+    }
+  ],
+  "last_inline_report_equals_stopped_report": true,
+  "stop_count": 1,
+  "quit_count": 1,
+  "continue_count": 0,
+  "reset_count": 0,
+  "optional_host_command_timing": {
+    "authoritative": false,
+    "commands": 1142,
+    "first_command_start_to_last_command_end_ns": 56336596493,
+    "scope": "QMP command observation interval; excludes unobserved launch prefix and is not guest CPU time",
+    "file_sha256": "fe9374c1b276eaeeaa30630405aed3edc57f2e48b2105a4c8588a3bd8687f7f9"
+  }
+}

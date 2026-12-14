@@ -119,6 +119,10 @@ impl Vm<'_> {
         }
         let window = object.window();
         let length = window.end - window.start;
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if let Some(layout) = self.process_layout() {
+            managed(layout.check_mapping(Purpose::File, window.start, length))?;
+        }
         self.check_mapping_range(window.start, length)?;
         let permissions =
             Permissions::new(length / PAGE as u64, Protection::None).map_err(|_| Errno::Format)?;
@@ -215,6 +219,10 @@ impl Vm<'_> {
         if bytes[valid..].iter().any(|byte| *byte != 0) {
             return Err(Errno::Auth);
         }
+        // A V2 DSO may start with a read-only header or have non-code
+        // pages inside the loader's linear span. Never publish those as
+        // executable. The exact LOAD mapping is checked again on replacement.
+        let execute = execute && (!cfg!(feature = "v0303-browser-runtime-trial") || load_mapping);
         self.runtime_publish_page(deadline_ns, *image, address, bytes, write, execute)
     }
 
@@ -319,7 +327,7 @@ impl Vm<'_> {
         if previous.cleanup_stage != 0
             || previous.retirement_pin
             || previous
-                .mapping
+                .mapping()
                 .is_some_and(|mapping| mapping.present || mapping.owned || mapping.shared)
             || self.tables.read_leaf(absolute).map_err(|_| Errno::Fault)? != 0
         {
@@ -327,7 +335,7 @@ impl Vm<'_> {
         }
         self.reserve_completion(self.active_pages(), self.completion_runs())?;
         self.preflight_budget(VmUsage {
-            committed_pages: u64::from(previous.reserved.is_none() && previous.mapping.is_none()),
+            committed_pages: u64::from(previous.reserved.is_none() && previous.mapping().is_none()),
             ..VmUsage::ZERO
         })?;
         if self.states.get(slot, offset).is_none() {
@@ -338,11 +346,15 @@ impl Vm<'_> {
         let state = self.states.get_mut(slot, offset).unwrap();
         let result = with_business_ledger(|ledger| {
             admit_vm(subject, Some(deadline_ns))?;
-            let (frame, replacing) = if let Some(mapping) = state.mapping {
+            let (frame, replacing) = if let Some(mapping) = state.mapping() {
                 (mapping.frame, true)
             } else if let Some(frame) = state.reserved {
-                (frame, false)
+                (
+                    frame_for(ledger, self.header.pending_frames.handle(frame)?),
+                    false,
+                )
             } else {
+                self.header.pending_frames.check(1)?;
                 let frames = self.tables.prepare_range(
                     ledger,
                     &mut self.table_budget,
@@ -351,7 +363,11 @@ impl Vm<'_> {
                     1,
                     || admit_vm(subject, Some(deadline_ns)),
                 )?;
-                state.reserved = Some(frames[0].ok_or(SvcError::Conflict)?);
+                state.reserved = Some(
+                    self.header
+                        .pending_frames
+                        .hold(frames[0].ok_or(SvcError::Conflict)?),
+                );
                 // Separate potentially expensive quota/table reservation from
                 // copy/cache publication. The next turn retains this frame.
                 return Ok(false);
@@ -419,12 +435,12 @@ impl Vm<'_> {
                     })
                 }
             })?;
-            state.mapping = Some(mapping);
-            state.reserved = None;
+            state.set_mapping(Some(mapping));
+            self.header.pending_frames.clear(&mut state.reserved);
             state.reserved_committed = false;
             Ok(true)
         });
-        if state.reserved.is_none() && state.mapping.is_none() {
+        if state.reserved.is_none() && state.mapping().is_none() {
             self.states.remove(slot, offset);
         }
         let published = managed(result)?;

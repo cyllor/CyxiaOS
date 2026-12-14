@@ -66,7 +66,8 @@ SECTIONS {
   __secondary_stacks_start = .;
   KEEP(*(.stack.secondary))
  } :data
- ASSERT(__stack_top - __stack_base == 16384 || __stack_top - __stack_base == 262144,
+ ASSERT(__stack_top - __stack_base == 16384 || __stack_top - __stack_base == 262144 ||
+        __stack_top - __stack_base == 524288,
         "unexpected primary EL1 execution stack size")
  . = ALIGN(4096);
  .test_progress (NOLOAD) : AT(ADDR(.test_progress)-HIGH) { KEEP(*(.test_progress)) . = ALIGN(4096); } :data

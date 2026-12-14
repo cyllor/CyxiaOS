@@ -1,0 +1,11 @@
+
+running 7 tests
+test owner::linux_process::tests::parallel_refusal_cleanup_delay_keeps_context_and_exact_pending_key ... ok
+test owner::linux_process::tests::parallel_refusal_cleanup_failure_keeps_original_fail_closed_custody ... ok
+test owner::linux_process::tests::parallel_refusal_eacces_restores_full_context_after_exact_stop_return ... ok
+test owner::linux_process::tests::parallel_refusal_existing_unmap_or_protect_obligation_blocks_delivery ... ok
+test owner::linux_process::tests::parallel_refusal_immediate_completed_stop_returns_errno_without_pending ... ok
+test owner::linux_process::tests::parallel_refusal_partial_protect_error_is_never_reclassified_as_no_effects ... ok
+test owner::linux_process::tests::parallel_refusal_remaining_stop_or_fence_blocks_delivery_after_cleanup_ok ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

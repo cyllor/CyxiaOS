@@ -29,6 +29,37 @@ static long long milliseconds(void)
     return value.tv_sec * 1000LL + value.tv_nsec / 1000000;
 }
 
+/* A reparenting WM can map our client before its frame. A draw at that
+ * MapNotify can be clipped or erased when the frame first becomes visible.
+ * Wait for the server's initial exposure and verify the entire ancestor chain. */
+static int wait_for_viewable(Display *display, Window window)
+{
+    long long start = milliseconds();
+    if (start < 0) return 0;
+    int mapped = 0;
+    while (!protocol_error) {
+        long long now = milliseconds();
+        if (now < 0 || now - start >= 5000) return 0;
+        if (XPending(display)) {
+            XEvent event;
+            XNextEvent(display, &event);
+            if (event.xany.window != window || event.xany.send_event) continue;
+            if (event.type == MapNotify) mapped = 1;
+            if (event.type == UnmapNotify) mapped = 0;
+            if (mapped && event.type == Expose && event.xexpose.count == 0) {
+                XWindowAttributes attr;
+                if (!XGetWindowAttributes(display, window, &attr)) return 0;
+                if (attr.map_state == IsViewable) return 1;
+            }
+            continue;
+        }
+        struct pollfd fd = {ConnectionNumber(display), POLLIN, 0};
+        if (poll(&fd, 1, 50) < 0 && errno != EINTR) return 0;
+        if (fd.revents & (POLLERR | POLLHUP | POLLNVAL)) return 0;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -57,21 +88,11 @@ int main(int argc, char **argv)
     XSelectInput(display, window, ExposureMask | KeyPressMask | ButtonPressMask | StructureNotifyMask);
     XMapWindow(display, window);
     XFlush(display);
-    /* A real window manager maps asynchronously. Wait for MapNotify rather
-     * than reading an unmapped window or assuming a host-side delay. */
-    long long map_start = milliseconds();
-    int mapped = 0;
-    while (!mapped && milliseconds() - map_start < 5000) {
-        while (XPending(display)) {
-            XEvent event; XNextEvent(display, &event);
-            if (event.type == MapNotify) mapped = 1;
-        }
-        if (!mapped) {
-            struct pollfd fd = {ConnectionNumber(display), POLLIN, 0};
-            if (poll(&fd, 1, 50) < 0 && errno != EINTR) break;
-        }
+    if (!wait_for_viewable(display, window)) {
+        fprintf(stderr, "X11_PROBE FAIL map timeout or display error before first exposure\n");
+        XCloseDisplay(display);
+        return 1;
     }
-    if (!mapped) { fprintf(stderr, "X11_PROBE FAIL map timeout\n"); return 1; }
     GC gc = XCreateGC(display, window, 0, NULL);
     XSetForeground(display, gc, WhitePixel(display, screen));
     XFillRectangle(display, window, gc, 20, 20, 80, 60);

@@ -134,7 +134,10 @@ pub const OPEN_MAX: usize = limits::PROFILE.fds_per_process;
 #[derive(Clone, Copy)]
 enum Object {
     File(Inode),
-    Directory { inode: Option<Inode>, path: Path },
+    Directory {
+        inode: Option<Inode>,
+        path: Path,
+    },
     Null,
     Output,
     Socket(u64),
@@ -142,11 +145,18 @@ enum Object {
     Pipe(u64),
     Pty(u64),
     Memfd(u64),
-    Event { counter: u64, semaphore: bool },
+    Event {
+        counter: u64,
+        semaphore: bool,
+    },
     Timer(timerfd::Timer),
     Epoll(usize),
     Inotify(usize),
     ReadOnly(u64, &'static [u8], u16),
+    // An immutable FILE-runtime view. The native FILE owner retains the
+    // execution token; this variant owns only the shared FD/OFD metadata.
+    #[cfg(feature = "native-owner-trial")]
+    Runtime(native_process::runtime_file::RuntimeObject),
 }
 #[derive(Clone, Copy)]
 struct Description {
@@ -185,6 +195,8 @@ pub const NULL_DEVICE_INFO: FileInfo = FileInfo {
 /// and execute the returned backend releases before reusing a process slot.
 pub struct Process<'a> {
     fds: [Option<Handle>; OPEN_MAX],
+    #[cfg(feature = "native-ipc-trial")]
+    file_names: u16,
     objects: &'a OpenDescriptions,
     owner: u32,
     cwd: Path,
@@ -304,6 +316,8 @@ impl<'a> Process<'a> {
                 gid: 0,
             },
             Object::Memfd(_) => return Err(Errno::Nosys),
+            #[cfg(feature = "native-owner-trial")]
+            Object::Runtime(_) => return Err(Errno::Opnotsupp),
             Object::Socket(inode) | Object::InetSocket(inode) => FileInfo {
                 inode,
                 size: 0,
@@ -440,6 +454,8 @@ impl<'a> Process<'a> {
     pub const fn empty(objects: &'a OpenDescriptions, owner: u32) -> Self {
         Self {
             fds: [None; OPEN_MAX],
+            #[cfg(feature = "native-ipc-trial")]
+            file_names: 0,
             objects,
             owner,
             cwd: Path::ROOT,
@@ -517,6 +533,8 @@ impl<'a> Process<'a> {
             | Object::Timer(_)
             | Object::Epoll(_)
             | Object::Inotify(_) => Some(handle.identity()),
+            #[cfg(feature = "native-owner-trial")]
+            Object::Runtime(_) => None,
         }
     }
     pub fn backend_owner(&self, fd: i32) -> Result<u32, Errno> {
@@ -537,10 +555,16 @@ impl<'a> Process<'a> {
             .flatten()
             .ok_or(Errno::Badf)
     }
+    fn fd_available(&self, fd: usize) -> bool {
+        #[cfg(feature = "native-ipc-trial")]
+        if fd < u16::BITS as usize && self.file_names & (1 << fd) != 0 {
+            return false;
+        }
+        self.fds[fd].is_none()
+    }
     fn free_fd(&self) -> Result<usize, Errno> {
-        self.fds[..self.fd_limit()]
-            .iter()
-            .position(Option::is_none)
+        (0..self.fd_limit())
+            .find(|&fd| self.fd_available(fd))
             .ok_or(Errno::Mfile)
     }
     pub fn fd_limit(&self) -> usize {
@@ -583,12 +607,9 @@ impl<'a> Process<'a> {
         if flags & !(O_NONBLOCK | O_CLOEXEC) != 0 {
             return Err(Errno::Inval);
         }
-        let mut fds = self.fds[..self.fd_limit()]
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| v.is_none());
-        let read_fd = fds.next().ok_or(Errno::Mfile)?.0;
-        let write_fd = fds.next().ok_or(Errno::Mfile)?.0;
+        let mut fds = (0..self.fd_limit()).filter(|&fd| self.fd_available(fd));
+        let read_fd = fds.next().ok_or(Errno::Mfile)?;
+        let write_fd = fds.next().ok_or(Errno::Mfile)?;
         let [read_slot, write_slot] = self.objects.free_slots::<2>()?;
         for (fd, slot, handle, access) in [
             (read_fd, read_slot, handles[0], O_RDONLY),
@@ -807,7 +828,7 @@ impl<'a> Process<'a> {
             .filter(|n| *n < limit)
             .ok_or(Errno::Inval)?;
         let new = (start..limit)
-            .find(|i| self.fds[*i].is_none())
+            .find(|&i| self.fd_available(i))
             .ok_or(Errno::Mfile)?;
         self.objects.retain(slot)?;
         self.fds[new] = Some(slot);
@@ -1115,6 +1136,8 @@ impl<'a> Process<'a> {
                 out[..n].copy_from_slice(&bytes[offset..offset + n]);
                 n
             }
+            #[cfg(feature = "native-owner-trial")]
+            Object::Runtime(_) => return Err(Errno::Opnotsupp),
         };
         self.objects.update(
             slot,
@@ -1202,6 +1225,8 @@ impl<'a> Process<'a> {
                 return Ok(8);
             }
             Object::ReadOnly(_, _, _) => return Err(Errno::Access),
+            #[cfg(feature = "native-owner-trial")]
+            Object::Runtime(_) => return Err(Errno::Opnotsupp),
         };
         if n > data.len() {
             return Err(Errno::Io);

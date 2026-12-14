@@ -12,6 +12,23 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
 use cyxia_contracts::{BootInfo, GicResource, PhysAddr};
 use cyxia_driver_gicv2::{Gic, IrqAck};
+#[cfg(feature = "v0303-browser-start-selftest")]
+#[path = "smp/browser_start.rs"]
+mod browser_start;
+#[cfg(all(
+    feature = "v0303-browser-start-selftest",
+    any(
+        feature = "v020-production",
+        feature = "prototype-runtime",
+        feature = "v0303-realtime-selftest",
+        feature = "v0199-control-bringup",
+        feature = "legacy-coreset",
+        feature = "net-selftest",
+        feature = "ported",
+        cyxia_startup_catalog
+    )
+))]
+compile_error!("the isolated browser startup trial requires plain smp-selftest");
 #[cfg(feature = "legacy-coreset")]
 use cyxia_kernel_core::control_plane::cores::{Proof, ScaleProposal};
 use cyxia_kernel_core::control_plane::{
@@ -24,6 +41,9 @@ use cyxia_kernel_core::control_plane::{
 mod controller;
 #[path = "smp/irq_timing.rs"]
 mod irq_timing;
+#[cfg(feature = "v0303-realtime-selftest")]
+#[path = "smp/realtime.rs"]
+mod realtime;
 pub(super) use irq_timing::Arrival as IrqArrival;
 #[cfg(cyxia_signed_resident)]
 pub(super) const IRQ_TIMING_BYTES: usize = irq_timing::PROTECTED_BYTES;
@@ -274,6 +294,7 @@ core::arch::global_asm!(
     include_str!("smp_user.S"),
     d02_enabled = const cfg!(feature = "v0199-epoch-disk-selftest") as u8,
     d01_enabled = const cfg!(feature = "v0199-d01-scheduler-selftest") as u8,
+    rt_enabled = const cfg!(feature = "v0303-realtime-selftest") as u8,
 );
 #[cfg(feature = "v0199-advice-e2e-selftest")]
 core::arch::global_asm!(include_str!("v0199_advice_user.S"));
@@ -447,6 +468,8 @@ fn stop_failed(code: u64) -> ! {
 /// IRQ singleton or CPU0 user scheduler is touched by a secondary CPU.
 pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqArrival>) {
     let slot = cpu::slot();
+    #[cfg(feature = "v0303-realtime-selftest")]
+    realtime::trap(slot, kind);
     #[cfg(feature = "v0303-asid-retire-selftest")]
     production::frames::retirement_observe(frame, kind);
     #[cfg(feature = "v0303-window-selftest")]
@@ -918,6 +941,17 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     #[cfg(cyxia_business_task_services)]
     production::signed_business::register_vm_tlb_cpu(gic(), slot);
     ONLINE.fetch_or(1 << slot, Ordering::Release);
+    #[cfg(feature = "v0303-browser-start-selftest")]
+    if slot != 0 {
+        // Only CPU0 may enter either user address space in this trial.
+        loop {
+            timer::idle();
+        }
+    }
+    #[cfg(feature = "v0303-realtime-selftest")]
+    if slot > 0 {
+        realtime::worker(slot);
+    }
     #[cfg(feature = "v0303-asid-retire-selftest")]
     production::frames::retirement_worker(slot);
     #[cfg(feature = "v020-panic-stop-late-selftest")]
@@ -1185,6 +1219,8 @@ fn transition_request(ownership: &mut Ownership<C>, proposal: ScaleProposal) {
 // fixture dispatch below is intentionally bypassed (still live for every other
 // smp-selftest profile).
 #[cfg_attr(feature = "v020-production", allow(dead_code))]
+#[cfg_attr(feature = "v0303-realtime-selftest", allow(unreachable_code))]
+#[cfg_attr(feature = "v0303-browser-start-selftest", allow(unreachable_code))]
 pub fn run(
     info: &BootInfo,
     #[cfg(feature = "v0199-control-bringup")] mut budget: BudgetMeter,
@@ -1259,6 +1295,10 @@ pub fn run(
     );
     #[cfg(feature = "register-v15-selftest")]
     register_evidence::finish();
+    #[cfg(feature = "v0303-realtime-selftest")]
+    realtime::run(irq);
+    #[cfg(feature = "v0303-browser-start-selftest")]
+    browser_start::run(info, irq);
     for (slot, gate) in GATES.iter().enumerate().take(REQUIRED).skip(1) {
         gate.open(Token {
             generation: 1,

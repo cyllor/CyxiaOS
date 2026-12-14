@@ -175,7 +175,7 @@ CASES = r'''
             assert_eq!(group.resume_parallel_fault(&fault), None,
                 "completed stop must not keep replaying its old parent-level ESR");
             let saved = group.vm.states.get(0, 0).unwrap().reserved.unwrap();
-            assert!(group.vm.states.get(0, 0).unwrap().mapping.is_none());
+            assert!(group.vm.states.get(0, 0).unwrap().mapping().is_none());
             EFFECTS.with(|e| { assert!(e.borrow().commits.is_empty()); assert_eq!(e.borrow().publications, 0); });
 
             // A later paid EL0 entry retries the unchanged instruction and
@@ -189,7 +189,7 @@ CASES = r'''
             assert!(group.parallel_faults[1].is_none());
             assert!(group.vm.execution_stop.is_none());
             assert_eq!(group.vm.owner_binding, binding);
-            assert_eq!(group.vm.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, saved.handle);
+            assert_eq!(group.vm.states.get(0, 0).unwrap().mapping().unwrap().frame.handle, saved.handle);
             EFFECTS.with(|e| { assert_eq!(e.borrow().commits, [saved.handle]); assert_eq!(e.borrow().publications, 1); });
         }
 '''

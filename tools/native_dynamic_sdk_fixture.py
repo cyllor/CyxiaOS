@@ -28,6 +28,8 @@ if __package__:
     from . import package_v020_file_owner as file_owner
     from . import v020_g1_genesis as genesis
     from . import v0303_linux_process_fixture as process_fixture
+    from . import file_worker_observation
+    from . import native_application_observation
 else:
     import chromium_runtime_closure as closure
     from elf64 import decode as decode_elf, require
@@ -37,6 +39,8 @@ else:
     import package_v020_file_owner as file_owner
     import v020_g1_genesis as genesis
     import v0303_linux_process_fixture as process_fixture
+    import file_worker_observation
+    import native_application_observation
 
 
 FEATURE = "v0303-dynamic-runtime-trial"
@@ -49,6 +53,7 @@ RECORD_BYTES = 160
 MANIFEST_BYTES = HEADER_BYTES + 3 * RECORD_BYTES
 PAGE_BYTES = 4096
 MAX_CONTAINER_BYTES = 8 * 1024 * 1024
+MAX_FILE_PARTS = 32
 CONTAINER_BYTES = 1933312
 VM_PAGE_BUDGET = 1024
 FD_BUDGET = 16
@@ -106,6 +111,40 @@ WORKER_OBSERVATION_ERRORS = (
     "Unsupported", "Busy", "Again", "NotFound", "Exists", "NotDirectory", "IsDirectory",
     "NotEmpty", "Range", "Io", "Overflow", "NotReady", "ReadOnly")
 WORKER_UNOBSERVED = (1 << 64) - 1
+RESIDENT_FENCE_SYMBOL = "V0303_RESIDENT_FENCE_OBSERVATION"
+RESIDENT_FENCE_MAGIC = 0x43595852464E4331
+RESIDENT_FENCE_BYTES = 10 * 8
+RESIDENT_FENCE_FIELDS = ("state", "magic", "version", "origin", "kind", "a", "b", "c", "d",
+                         "last_accounted_wall_ns")
+RESIDENT_FENCE_ERRORS = ("Invalid", "Busy", "Stale", "Expired", "Denied", "Exhausted", "NotReady", "Clock")
+RESIDENT_FENCE_KINDS = (None, "operation", "budget", "deadline", "coordination", "role_exit", "role_fault")
+RESIDENT_DEGRADED_KINDS = (
+    "unspecified", "signed_media_unavailable", "signed_roles_fenced", "lifecycle_packages_unqualified",
+    "network_policy_rejected", "role_services_unqualified", "snapshot_authority_unqualified",
+    "business_package_unqualified", "kaslr_unavailable", "other_static_reason")
+UNMAP_PREFLIGHT_SYMBOL = "V0303_LINUX_UNMAP_PREFLIGHT"
+UNMAP_PREFLIGHT_MAGIC = 0x435958554D505231
+UNMAP_PREFLIGHT_BYTES = 40 * 8
+UNMAP_PREFLIGHT_FIELDS = (
+    "state", "magic", "version", "request_id", "owner_id", "owner_generation",
+    "frame_owner_slot", "frame_owner_generation", "root_pa", "asid", "asid_generation",
+    "executing_cpu", "executing_cpu_generation", "context_matches_owner", "cap", "offset",
+    "length", "linux_address", "linux_length", "deadline_ns", "entry_wall_ns", "start_cpu_ticks",
+    "before_validate_ns", "after_validate_ns", "before_begin_ns", "after_begin_ns", "exit_ns",
+    "return_wall_ns", "result_errno", "custody_before_mask", "custody_after_mask", "last_phase",
+    "returned", "clock_uncertain", "observed_turns", "selected_turn", "before_begin_wall_ns",
+    "after_begin_wall_ns", "uncertain_returns", "published_returns")
+# This is control_rpc_v1::Error, not the separate Linux errno namespace.
+UNMAP_PREFLIGHT_ERRORS = (None, "Auth", "Format", "Schema", "Stale", "Conflict", "Timeout",
+                         "Expired", "Capacity", "Budget", "Busy", "Unsupported", "Fault",
+                         "Again", "NoMemory", "NoSpace", "Io")
+UNMAP_PREFLIGHT_PHASES = (None, "entry", "before_validate", "after_validate", "before_begin",
+                         "after_begin")
+# Bits 8/9 are reserved: internal execution fence keys are not VM receipt IDs.
+UNMAP_PREFLIGHT_CUSTODY = {0: "pending_unmap", 1: "pending_protect", 2: "execution_frozen",
+                         3: "execution_stopping", 4: "retiring", 5: "pending_vm_stop",
+                         6: "same_request_unmap", 7: "same_request_protect", 10: "same_request_vm_stop"}
+UNMAP_PREFLIGHT_CUSTODY_MASK = sum(1 << bit for bit in UNMAP_PREFLIGHT_CUSTODY)
 
 # Each identity is the actual SDK C probe or authenticated runtime package ELF.
 # A replacement build requires a new reviewed fixture revision; a caller cannot
@@ -336,10 +375,11 @@ def inspect_file_owner(raw):
     return parsed
 
 
-def compile_file_owner(rustc, output):
+def compile_file_owner(rustc, output, *, browser_image=False):
     rustc, output = Path(rustc), Path(output)
     require(not output.exists() and not output.is_symlink(), "FILE owner output already exists")
     command = [str(rustc), str(OWNER_SOURCE), "--edition=2024", "--target", process_fixture.TARGET,
+               *(["--cfg", 'feature="v0303-browser-image-trial"'] if browser_image else []),
                "--crate-name", "cyxia_dynamic_file_owner", "-C", "opt-level=2", "-C", "panic=abort",
                "-C", "relocation-model=pic", "-C", "overflow-checks=yes", "-C", "strip=debuginfo",
                "-C", "link-arg=-pie", "-C", "link-arg=--no-dynamic-linker", "-C", "link-arg=-Bsymbolic",
@@ -367,8 +407,22 @@ def file_grants(config, bootstrap, owner):
     return owner_grant, owner_message, client_grant, client_message
 
 
-def prepare_file_inputs(catalog, rustc):
-    """Compile role12 and sign its read-only grant to the real Linux root."""
+def _check_file_parts(parts):
+    require(type(parts) is int and 1 <= parts <= MAX_FILE_PARTS, "invalid execution file count")
+
+
+def _client_authorizations(grant, message, parts):
+    # Every record retains its own complete signature domain and the fixed
+    # Linux bootstrap, owner and principal binding. Only the inode changes.
+    prefix = message[:-64]
+    for inode in range(FILE_INODE, FILE_INODE + parts):
+        record = grant[:24] + struct.pack("<I", inode) + grant[28:]
+        yield record, prefix + record
+
+
+def prepare_file_inputs(catalog, rustc, *, parts=1, browser_image=False):
+    """Compile role12 and sign each read-only grant to the real Linux root."""
+    _check_file_parts(parts)
     catalog = Path(catalog)
     require(not any((catalog / name).exists() or (catalog / name).is_symlink()
                     for name in OWNER_OUTPUT_NAMES), "FILE inputs already exist")
@@ -376,32 +430,43 @@ def prepare_file_inputs(catalog, rustc):
     bootstrap = (catalog / "linux-process.elf").read_bytes()
     with tempfile.TemporaryDirectory(prefix="cyx-dynamic-file-sign-") as directory:
         temporary = Path(directory)
-        compiled = compile_file_owner(rustc, temporary / "file-owner.elf")
+        compiled = compile_file_owner(rustc, temporary / "file-owner.elf", browser_image=browser_image)
         owner = (temporary / "file-owner.elf").read_bytes()
         owner_grant, owner_message, client_grant, client_message = file_grants(config, bootstrap, owner)
         owner_signature = sign_scratch_fixture(temporary, owner_message)
-        client_signature = sign_scratch_fixture(temporary, client_message)
         verify_signature(PUBLIC_KEY, owner_message, owner_signature)
-        verify_signature(PUBLIC_KEY, client_message, client_signature)
-    outputs = (owner, owner_grant, owner_signature, client_grant, client_signature)
+        records, signatures = [], []
+        for record, message in _client_authorizations(client_grant, client_message, parts):
+            signature = sign_scratch_fixture(temporary, message)
+            verify_signature(PUBLIC_KEY, message, signature)
+            records.append(record)
+            signatures.append(signature)
+    outputs = (owner, owner_grant, owner_signature, b"".join(records), b"".join(signatures))
     for name, raw in zip(OWNER_OUTPUT_NAMES, outputs, strict=True):
         with (catalog / name).open("xb") as stream:
             stream.write(raw)
-    return {"compiled": compiled, **verify_file_inputs(catalog)}
+    return {"compiled": compiled, **verify_file_inputs(catalog, parts=parts)}
 
 
-def verify_file_inputs(catalog):
+def verify_file_inputs(catalog, *, parts=1):
+    _check_file_parts(parts)
     catalog = Path(catalog)
     config, bootstrap_digest = authenticated_catalog(catalog)
     owner = (catalog / "file-owner.elf").read_bytes()
     owner_grant, owner_message, client_grant, client_message = file_grants(
         config, (catalog / "linux-process.elf").read_bytes(), owner)
+    grants = (catalog / "file-client.bin").read_bytes()
+    signatures = (catalog / "file-client.sig").read_bytes()
     require((catalog / "file-owner.bin").read_bytes() == owner_grant
-            and (catalog / "file-client.bin").read_bytes() == client_grant,
+            and len(grants) == len(signatures) == parts * 64,
             "FILE grants differ from the finite read-only trial authority")
     verify_signature(PUBLIC_KEY, owner_message, (catalog / "file-owner.sig").read_bytes())
-    verify_signature(PUBLIC_KEY, client_message, (catalog / "file-client.sig").read_bytes())
+    for index, (record, message) in enumerate(_client_authorizations(client_grant, client_message, parts)):
+        start = index * 64
+        require(grants[start:start + 64] == record, "FILE grants differ from the finite read-only trial authority")
+        verify_signature(PUBLIC_KEY, message, signatures[start:start + 64])
     return {"kind": "ISOLATED_DYNAMIC_SDK_FILE_INPUT", "production_authority": False,
+            **({"parts": parts, "inodes": list(range(1, parts + 1))} if parts > 1 else {}),
             "client_package_sha256": bootstrap_digest.hex(), "owner_sha256": sha256(owner).hexdigest(),
             "principal": {"id": 2, "generation": 1}, "inode": FILE_INODE,
             "inode_generation": FILE_GENERATION, "acl_generation": FILE_GENERATION,
@@ -415,30 +480,80 @@ def _seed_pages(blocks, container, principal):
     """Serialize only; the caller must authenticate all input bytes first."""
     require(type(container) is bytes and len(container) == CONTAINER_BYTES
             and principal == (2, 1), "invalid bounded dynamic FILE seed input")
+    return _single_file_pages(blocks, container, principal, b"sdk-runtime.bundle")
+
+
+def _single_file_pages(blocks, container, principal, name):
+    """Serialize an authenticated page-aligned G1 object in a fresh test image."""
+    require(type(container) is bytes and 0 < len(container) <= MAX_CONTAINER_BYTES
+            and len(container) % PAGE_BYTES == 0 and principal == (2, 1)
+            and name in (b"sdk-runtime.bundle", b"browser-runtime.bundle"),
+            "invalid read-only G1 execution file")
+    return _execution_file_pages(blocks, container, principal, (name,))
+
+
+def segmented_file_pages(blocks, container):
+    """Place an authenticated multi-file execution image in fresh G1 blocks."""
+    require(type(container) is bytes and MAX_CONTAINER_BYTES < len(container) <= MAX_FILE_PARTS * MAX_CONTAINER_BYTES
+            and len(container) % PAGE_BYTES == 0, "invalid segmented G1 execution file")
+    parts = (len(container) + MAX_CONTAINER_BYTES - 1) // MAX_CONTAINER_BYTES
+    names = tuple(f"browser.{inode:02d}.bundle".encode("ascii") for inode in range(1, parts + 1))
+    return _execution_file_pages(blocks, container, (2, 1), names)
+
+
+def _execution_file_pages(blocks, container, principal, names):
+    # Mutate only private copies. A late bitmap or inode conflict must never
+    # leave a partially allocated file in the caller's genesis dictionary.
     blocks = dict(blocks)
-    require(all(FILE_FIRST_BLOCK + index not in blocks for index in range(FILE_BLOCKS)),
+    count = len(container) // PAGE_BYTES
+    require(FILE_FIRST_BLOCK + count <= genesis.BLOCK_COUNT
+            and all(block not in blocks for block in range(FILE_FIRST_BLOCK, FILE_FIRST_BLOCK + count)),
             "dynamic bundle overlaps an existing genesis object")
-    inode_page = bytearray(blocks[genesis.INODE_START])
-    require(inode_page[256:512] == genesis._inode(), "dynamic FILE inode is already live")
-    inode_page[256:512] = genesis._inode(1, CONTAINER_BYTES, FILE_FIRST_BLOCK, FILE_BLOCKS)
-    blocks[genesis.INODE_START] = bytes(inode_page)
-    name = b"sdk-runtime.bundle"
-    entry = genesis._seal(struct.pack("<IHHQ", FILE_INODE, len(name), 0, FILE_GENERATION) + name, 128, 124)
-    blocks[genesis.ROOT] = entry + blocks[genesis.ROOT][128:]
-    acl_page = bytearray(blocks[genesis.ACL])
-    acl_page[64:128] = genesis._seal(struct.pack("<II3QIIQ", FILE_INODE, 1,
-        FILE_GENERATION, *principal, 1 << 8, 0, FILE_GENERATION), 64, 60)
-    blocks[genesis.ACL] = bytes(acl_page)
-    for index in range(FILE_BLOCKS):
+    root = bytearray(blocks.get(genesis.ROOT, b""))
+    free_entry = genesis._seal(b"\xff" * 4, 128, 124)
+    require(root == free_entry * (PAGE_BYTES // 128), "dynamic FILE root is already live")
+    acl = bytearray(blocks.get(genesis.ACL, b""))
+    initial = bytearray(blocks.get(genesis.INODE_START, b""))
+    require(len(acl) == len(initial) == PAGE_BYTES and initial[:256] == genesis._inode(2, 128, genesis.ROOT, 1),
+            "invalid dynamic FILE metadata")
+    initial[:256] = genesis._inode(2, 128 * len(names), genesis.ROOT, 1)
+    blocks[genesis.INODE_START] = bytes(initial)
+    for index, name in enumerate(names):
+        inode = FILE_INODE + index
+        inode_page, offset = divmod(inode * genesis.INODE_BYTES, PAGE_BYTES)
+        home = genesis.INODE_START + inode_page
+        rows = bytearray(blocks.get(home, b""))
+        require(len(rows) == PAGE_BYTES and rows[offset:offset + 256] == genesis._inode(),
+                "dynamic FILE inode is already live")
+        start = index * MAX_CONTAINER_BYTES
+        length = min(len(container) - start, MAX_CONTAINER_BYTES)
+        rows[offset:offset + 256] = genesis._inode(1, length, FILE_FIRST_BLOCK + start // PAGE_BYTES,
+                                                  length // PAGE_BYTES)
+        blocks[home] = bytes(rows)
+        root[index * 128:(index + 1) * 128] = genesis._seal(
+            struct.pack("<IHHQ", inode, len(name), 0, FILE_GENERATION) + name, 128, 124)
+        slot = slice(inode * 64, (inode + 1) * 64)
+        require(acl[slot] == genesis._acl(inode, principal), "dynamic FILE ACL is already live")
+        acl[slot] = genesis._seal(struct.pack("<II3QIIQ", inode, 1, FILE_GENERATION, *principal,
+                                              1 << 8, 0, FILE_GENERATION), 64, 60)
+    blocks[genesis.ROOT] = bytes(root)
+    blocks[genesis.ACL] = bytes(acl)
+
+    # Genesis omits all-zero bitmap pages beyond the original metadata.
+    bitmaps = {}
+    for index in range(count):
         block = FILE_FIRST_BLOCK + index
-        bitmap_home = genesis.BITMAP_START + (block // 8) // PAGE_BYTES
-        bitmap = bytearray(blocks[bitmap_home])
-        bit_offset = (block // 8) % PAGE_BYTES
-        require(bitmap[bit_offset] & (1 << (block % 8)) == 0,
-                "dynamic FILE extent intersects an allocated genesis block")
-        bitmap[bit_offset] |= 1 << (block % 8)
-        blocks[bitmap_home] = bytes(bitmap)
+        page, offset = divmod(block // 8, PAGE_BYTES)
+        home = genesis.BITMAP_START + page
+        if home not in bitmaps:
+            raw = blocks.get(home, bytes(PAGE_BYTES) if page else b"")
+            require(len(raw) == PAGE_BYTES, "invalid execution file bitmap")
+            bitmaps[home] = bytearray(raw)
+        bit = 1 << (block % 8)
+        require(not bitmaps[home][offset] & bit, "dynamic FILE extent intersects an allocated genesis block")
+        bitmaps[home][offset] |= bit
         blocks[block] = container[index * PAGE_BYTES:(index + 1) * PAGE_BYTES]
+    blocks.update((home, bytes(raw)) for home, raw in bitmaps.items())
     return blocks
 
 
@@ -465,6 +580,10 @@ def generate_seed(path, *, catalog, public_key):
     """Publish a new fully checked sparse seed; never rewrite a user volume."""
     path = Path(path)
     blocks, report = seed_inputs(catalog, public_key)
+    return _publish_verified_seed(path, blocks, report)
+
+
+def _publish_verified_seed(path, blocks, report):
     with tempfile.TemporaryDirectory(prefix="cyx-dynamic-seed-", dir=path.parent) as directory:
         staged = Path(directory) / "seed.raw"
         with staged.open("xb") as stream:
@@ -501,15 +620,32 @@ class DynamicWorkload:
     extra_sources = (Path(__file__).resolve(), OWNER_SOURCE,
                      ROOT / "user/v0199-control/audit_hash.rs", ROOT / "user/v0199-control/linker.ld",
                      ROOT / "tools/native_owner_runtime_fixture.py", ROOT / "tools/package_v020_file_owner.py",
-                     ROOT / "tools/v020_g1_genesis.py", ROOT / "tools/linux_process_native_ci.py")
-    optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation"))
+                     ROOT / "tools/v020_g1_genesis.py", ROOT / "tools/linux_process_native_ci.py",
+                     ROOT / "tools/file_worker_observation.py",
+                     ROOT / "tools/native_application_observation.py")
+    optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation",
+                                               "resident-fence-observation", "unmap-preflight-observation",
+                                               "application-observation", "application-cpu-observation")) | frozenset(file_worker_observation.REPORTS)
+    failure_only_observation_reports = frozenset(file_worker_observation.REPORTS)
+    failure_register_cpus = (3,)
 
     def __init__(self, inputs, *, generation=1):
         self.inputs, self.generation = dict(inputs), generation
         self.extra_reports = {"dynamic-sdk": (REPORT_SYMBOL, REPORT_BYTES),
                               "dynamic-file-custody": (FILE_CUSTODY_SYMBOL, FILE_CUSTODY_BYTES),
                               "dynamic-worker-observation": (WORKER_OBSERVATION_SYMBOL,
-                                                             WORKER_OBSERVATION_BYTES)}
+                                                             WORKER_OBSERVATION_BYTES),
+                              "resident-fence-observation": (RESIDENT_FENCE_SYMBOL,
+                                                             RESIDENT_FENCE_BYTES),
+                              "unmap-preflight-observation": (UNMAP_PREFLIGHT_SYMBOL,
+                                                              UNMAP_PREFLIGHT_BYTES)}
+        self.extra_reports.update(file_worker_observation.REPORTS)
+        self.extra_reports.update({
+            "application-observation": ("V0303_NATIVE_APPLICATION_OBSERVATION",
+                                        native_application_observation.APPLICATION_BYTES),
+            "application-cpu-observation": ("V0303_NATIVE_APPLICATION_CPU_OBSERVATION",
+                                            native_application_observation.CPU_BYTES),
+        })
         self.manifest = None
 
     def contract(self, raw, parsed):
@@ -645,6 +781,25 @@ class DynamicWorkload:
         except ValueError as error:
             worker = {"authoritative": False, "decode_error": str(error)}
         result["dynamic-worker-observation"] = worker
+        try:
+            resident = decode_resident_fence_observation(captures.get("resident-fence-observation", b""))
+        except ValueError as error:
+            resident = {"authoritative": False, "decode_error": str(error)}
+        result["resident-fence-observation"] = resident
+        try:
+            unmap = decode_unmap_preflight_observation(captures.get("unmap-preflight-observation", b""))
+        except ValueError as error:
+            unmap = {"authoritative": False, "decode_error": str(error)}
+        result["unmap-preflight-observation"] = unmap
+        result.update(file_worker_observation.observations(captures))
+        for name, decoder in (("application-observation", native_application_observation.decode_application),
+                              ("application-cpu-observation", native_application_observation.decode_cpu)):
+            try:
+                sample = decoder(captures.get(name, b""))
+            except ValueError as error:
+                result[name] = {"authoritative": False, "decode_error": str(error)}
+            else:
+                result[name] = {"authoritative": False, "observation": sample}
         return result
 
     def read_extra_captures(self, directory):
@@ -657,6 +812,163 @@ class DynamicWorkload:
                 if name not in self.optional_observation_reports:
                     raise
         return captures
+
+
+def decode_unmap_preflight_observation(raw):
+    """Decode the stopped first-munmap preaccept record, never a guest verdict.
+
+    PMU clocks are cumulative within the selected turn. Entry and phase hooks,
+    including their publication cost, execute inside its existing paid grant.
+    Exit is sampled before final trace publication; this observer never grants
+    time or claims that its own sample equals the worker's settlement charge.
+    The request ranges are observed inputs, not host-side admission evidence.
+    """
+    require(type(raw) is bytes and len(raw) == UNMAP_PREFLIGHT_BYTES,
+            "incomplete optional unmap preflight observation")
+    words = struct.unpack("<40Q", raw)
+    state = words[0]
+    require(state in (0, 1, 2), "invalid unmap preflight publication state")
+    if state == 0:
+        require(not any(words), "unclaimed unmap preflight observation contains payload")
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "turn_complete": False, "timing_usable": False, "state": 0, "state_name": "empty"}
+    if state == 1:
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "turn_complete": False, "timing_usable": False, "state": 1, "state_name": "incomplete",
+                "raw_words": list(words), "interpretation": "UNPUBLISHED_UNMAP_RECORD_NOT_A_RESULT"}
+    row = dict(zip(UNMAP_PREFLIGHT_FIELDS, words, strict=True))
+    require(row["magic"] == UNMAP_PREFLIGHT_MAGIC and row["version"] == 1,
+            "unsupported unmap preflight observation header")
+    require(row["returned"] <= 1 and row["clock_uncertain"] <= 1
+            and row["context_matches_owner"] <= 1,
+            "invalid unmap preflight flag")
+    require(1 <= row["last_phase"] < len(UNMAP_PREFLIGHT_PHASES)
+            and 1 <= row["selected_turn"] <= row["observed_turns"]
+            and row["uncertain_returns"] <= row["published_returns"] <= row["observed_turns"],
+            "invalid unmap preflight phase or turn sequence")
+    require(row["executing_cpu"] in (0, 1, 2, 3, WORKER_UNOBSERVED),
+            "invalid unmap preflight executing CPU")
+    if (row["executing_cpu"] == WORKER_UNOBSERVED or row["executing_cpu_generation"] == 0
+            or row["context_matches_owner"] == 0):
+        require(row["clock_uncertain"] == 1, "unqualified unmap PMU context marked certain")
+    custody = {}
+    for when in ("before", "after"):
+        mask = row["custody_" + when + "_mask"]
+        require(not mask & ~UNMAP_PREFLIGHT_CUSTODY_MASK, "invalid or reserved unmap preflight custody bit")
+        for present, matching in ((0, 6), (1, 7), (5, 10)):
+            require(not mask & (1 << matching) or mask & (1 << present),
+                    "matching unmap custody lacks its pending responsibility")
+        custody["custody_" + when] = {
+            name: bool(mask & (1 << bit)) for bit, name in UNMAP_PREFLIGHT_CUSTODY.items()}
+    errno = row["result_errno"]
+    errno = errno if errno < 1 << 63 else errno - (1 << 64)
+    require(-len(UNMAP_PREFLIGHT_ERRORS) < errno <= 0, "invalid native unmap result errno")
+    complete = bool(row["returned"])
+    require(complete == (row["published_returns"] > 0),
+            "unmap preflight selected return disagrees with published return count")
+    if not complete:
+        require(row["exit_ns"] == row["return_wall_ns"] == errno == row["custody_after_mask"] == 0,
+                "unfinished unmap preflight contains a return result")
+    elif row["clock_uncertain"]:
+        require(row["uncertain_returns"] > 0, "uncertain returned unmap was not counted")
+    clocks = ("before_validate_ns", "after_validate_ns", "before_begin_ns", "after_begin_ns")
+    reached = row["last_phase"] - 1
+    require(all(row[name] == 0 for name in clocks[reached:]),
+            "unmap preflight contains a clock for an unreached phase")
+    require((row["last_phase"] >= 4 or row["before_begin_wall_ns"] == 0)
+            and (row["last_phase"] >= 5 or row["after_begin_wall_ns"] == 0),
+            "unmap preflight contains a wall clock for an unreached phase")
+    if not row["clock_uncertain"]:
+        measured = [row[name] for name in clocks[:reached]]
+        if complete:
+            measured.append(row["exit_ns"])
+        require(measured == sorted(measured), "unmap preflight PMU phases regressed without uncertainty")
+    timing_usable = complete and not row["clock_uncertain"]
+    durations = {}
+    if timing_usable:
+        if row["last_phase"] >= 3:
+            durations["validate_ns"] = row["after_validate_ns"] - row["before_validate_ns"]
+        if row["last_phase"] >= 5:
+            durations["begin_batch_ns"] = row["after_begin_ns"] - row["before_begin_ns"]
+    return {**row, **custody, "authoritative": False, "recorded": True,
+            "publication_complete": True, "turn_complete": complete, "timing_usable": timing_usable,
+            "state_name": "incomplete" if not complete else "clock-uncertain" if row["clock_uncertain"] else "returned",
+            "phase_name": UNMAP_PREFLIGHT_PHASES[row["last_phase"]],
+            "result_errno": errno, "result_namespace": "control_rpc_v1::Error",
+            "result_name": UNMAP_PREFLIGHT_ERRORS[-errno] if complete else None,
+            "phase_durations_ns": durations,
+            "unfinished_or_unpublished_turns": row["observed_turns"] - row["published_returns"],
+            "selection": ("first_request_incomplete_turn" if not complete else
+                          "first_clock_uncertain_published_return" if row["clock_uncertain"] else
+                          "slowest_valid_published_return_of_first_request"),
+            "static_bytes": UNMAP_PREFLIGHT_BYTES,
+            "interpretation": "OBSERVATION_ONLY_NOT_A_SETTLEMENT_OR_ACCEPTANCE_VERDICT"}
+
+
+def decode_resident_fence_observation(raw):
+    """Read the first CPU0 containment reason without creating a guest verdict.
+
+    State 2 publishes the ten-word record. State 1 can contain any unfinished
+    payload, so retain its raw words without interpreting them as a Fault.
+    The wall value is the existing accounting cursor, not a new fault timestamp
+    or evidence that the failed operation's CPU cost was settled.
+    """
+    require(type(raw) is bytes and len(raw) == RESIDENT_FENCE_BYTES,
+            "incomplete optional resident fence observation")
+    words = struct.unpack("<10Q", raw)
+    state = words[0]
+    require(state in (0, 1, 2), "invalid resident fence publication state")
+    if state == 0:
+        require(not any(raw), "unclaimed resident fence observation contains payload")
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "state": state, "state_name": "empty", "origin_name": None, "kind_name": None}
+    if state == 1:
+        return {"authoritative": False, "recorded": False, "publication_complete": False,
+                "state": state, "state_name": "incomplete", "origin_name": None, "kind_name": None,
+                "raw_words": list(words), "interpretation": "UNPUBLISHED_RESIDENT_RECORD_NOT_A_FAULT"}
+    row = dict(zip(RESIDENT_FENCE_FIELDS, words, strict=True))
+    require(row["magic"] == RESIDENT_FENCE_MAGIC and row["version"] == 1,
+            "unsupported resident fence observation header")
+    origin, kind = row["origin"], row["kind"]
+    require(origin in (1, 2), "invalid resident fence observation origin")
+    a, b, c, d = (row[name] for name in ("a", "b", "c", "d"))
+    error_name = None
+    if origin == 2:
+        require(kind < len(RESIDENT_DEGRADED_KINDS) and not any((a, b, c, d)),
+                "invalid resident degraded reason or reserved payload")
+        kind_name = RESIDENT_DEGRADED_KINDS[kind]
+        payload = {}
+    else:
+        require(1 <= kind < len(RESIDENT_FENCE_KINDS), "invalid resident fence Fault kind")
+        kind_name = RESIDENT_FENCE_KINDS[kind]
+        if kind == 1:
+            require(a < len(RESIDENT_FENCE_ERRORS) and b == c == d == 0,
+                    "invalid resident operation error or reserved payload")
+            error_name = RESIDENT_FENCE_ERRORS[a]
+            payload = {"raw_error": a, "error_name": error_name}
+        elif kind == 2:
+            require(d == 0, "nonzero resident budget reserved payload")
+            payload = {"actor": a, "used": b, "prepaid": c}
+        elif kind == 3:
+            require(d == 0, "nonzero resident deadline reserved payload")
+            payload = {"actor": a, "ended": b, "deadline": c}
+        elif kind == 4:
+            require(c <= 1 and d == 0, "invalid resident coordination flag or reserved payload")
+            payload = {"used": a, "ended": b, "crossed": bool(c)}
+        elif kind == 5:
+            require(a > 0 and b > 0 and d == 0
+                    and (c < 1 << 31 or c >= (1 << 64) - (1 << 31)),
+                    "invalid resident role exit identity, signed status or reserved payload")
+            payload = {"actor_id": a, "actor_generation": b,
+                       "exit_status": c if c < 1 << 63 else c - (1 << 64)}
+        else:
+            require(a > 0 and b > 0, "invalid resident role fault identity")
+            payload = {"actor_id": a, "actor_generation": b, "esr": c, "far": d}
+    return {"authoritative": False, "recorded": True, "publication_complete": True,
+            **row, "state_name": "frozen", "origin_name": "fence" if origin == 1 else "degraded",
+            "kind_name": kind_name, "raw_error_name": error_name, "payload": payload,
+            "accounted_wall_observed": row["last_accounted_wall_ns"] != (1 << 64) - 1,
+            "interpretation": "FIRST_CPU0_CONTAINMENT_OBSERVATION_NOT_A_VERDICT"}
 
 
 def decode_worker_observation(raw):
@@ -797,10 +1109,14 @@ def main():
     for name in ("output", "clang", "rustc", "image", "loader", "libc"):
         preparation.add_argument("--" + name, type=Path, required=True)
     preparation.add_argument("--generation", type=int, default=1)
-    execution = commands.add_parser("run", help="run the signed trial in the actual pinned native QEMU")
-    for name in ("qemu", "qemu-source", "kernel", "fixture", "output"):
-        execution.add_argument("--" + name, type=Path, required=True)
-    execution.add_argument("--timeout", type=float, default=120)
+    for command, default, help_text in (
+        ("run", 120, "run the signed trial in the actual pinned native QEMU"),
+        ("diagnose", 360, "observe the same real runtime for longer; never qualifies for standard CI"),
+    ):
+        execution = commands.add_parser(command, help=help_text)
+        for name in ("qemu", "qemu-source", "kernel", "fixture", "output"):
+            execution.add_argument("--" + name, type=Path, required=True)
+        execution.add_argument("--timeout", type=float, default=default)
     recheck = commands.add_parser("verify-capture", help="recheck signed inputs and captured reports; does not run QEMU")
     for name in ("kernel", "fixture", "capture"):
         recheck.add_argument("--" + name, type=Path, required=True)
@@ -812,7 +1128,7 @@ def main():
             result = process_fixture.prepare(args.output, args.clang, args.rustc, workload=workload)
             print(json.dumps({"status": "PASS", "kind": result["kind"], "guest_execution": False,
                               "production_authority": False, "receipt": str(args.output.absolute() / "prepare.json")}, indent=2))
-        elif args.command == "run":
+        elif args.command in ("run", "diagnose"):
             if __package__:
                 from .linux_process_native_ci import qemu_identity
             else:
@@ -820,7 +1136,8 @@ def main():
             qemu = qemu_identity(args.qemu_source.resolve(), args.qemu.resolve())
             workload = DynamicWorkload({})
             result = process_fixture.run(args.qemu, args.kernel, args.fixture, args.output,
-                                         args.timeout, workload=workload)
+                                         args.timeout, workload=workload,
+                                         extended_diagnostic=args.command == "diagnose")
             require(qemu_identity(args.qemu_source.resolve(), args.qemu.resolve()) == qemu,
                     "QEMU bytes or patched source changed during native execution")
             prepared = json.loads((args.fixture / "prepare.json").read_text())

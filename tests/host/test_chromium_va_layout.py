@@ -196,6 +196,35 @@ class ChromiumVALayoutTests(unittest.TestCase):
                 with self.assertRaises(layout.LayoutError):
                     layout.load_profiles(contract)
 
+    def test_extracted_observation_source_cannot_inherit_parent_binding(self):
+        for source in (
+                "kernel/src/arch/aarch64/production/signed_business/realtime/observation.rs",
+                "crates/posix/src/native_process/runtime_file.rs",
+                "crates/driver-virtio/src/block/batched.rs",
+                "crates/driver-virtio/src/queue.rs",
+                "kernel/src/platform/virt/virtio_platform.rs",
+                "kernel/build/cdcf-policy.json",
+                "kernel/src/arch/aarch64/production/signed_business/task_vm/mapping_storage.rs",
+                "crates/prototype/src/domains/tasks/scheduler/observation.rs",
+                "kernel/src/arch/aarch64/production/signed_business/task_services/application_observation.rs",
+                "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/observation.rs"):
+            self.assertIn(source, layout.REFERENCE_SOURCES)
+            original = port.load_contract()
+            document = layout.load_profiles(original)
+            evidence = {item["path"]: item for item in document["reference_backend"]["source_evidence"]}
+            self.assertIn(source, evidence)
+            evidence[source]["sha256"] = "0" * 64
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                raw = (json.dumps(document) + "\n").encode()
+                (root / "profiles.json").write_bytes(raw)
+                lock = deepcopy(original.lock)
+                lock["sandbox_profiles"].update(path="profiles.json", sha256=hashlib.sha256(raw).hexdigest())
+                contract = SimpleNamespace(path=root / "lock.json", lock=lock)
+                with self.assertRaises(layout.LayoutError) as error:
+                    layout.load_profiles(contract)
+                self.assertEqual(str(error.exception), "Native reference changed: " + source)
+
     def test_process_layout_candidates_partition_and_class_presence(self):
         for name in layout.PROCESS_CLASSES:
             report = layout.evaluate_process_layout(layout.process_layout_candidate(name))

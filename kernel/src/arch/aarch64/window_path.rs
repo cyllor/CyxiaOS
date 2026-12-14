@@ -27,6 +27,10 @@ const MAINTENANCE_WINDOWS: usize = 1;
 const _: () = {
     assert!(PAGE_SIZE == 4096 && ENTRIES == 512);
     assert!(COPY_SLOT == 0 && TABLE_SLOT == 1);
+    assert!(TABLE_SLOT < ROOT_INDEX && MAINTENANCE_ROOT_INDEX == ROOT_INDEX + 1);
+    assert!(MAINTENANCE_ROOT_INDEX < ENTRIES);
+    assert!((ROOT_INDEX - TABLE_SLOT - 1).is_multiple_of(4));
+    assert!((ENTRIES - MAINTENANCE_ROOT_INDEX - 1).is_multiple_of(4));
     assert!(RAM_BASE.is_multiple_of(PAGE_SIZE));
     assert!(KERNEL_POOL_END.is_multiple_of(PAGE_SIZE));
     assert!(KERNEL_POOL_END < 1 << 48);
@@ -242,7 +246,10 @@ impl Path {
         self.validate_links(unsafe { root.add(ROOT_INDEX).read_volatile() }, unsafe {
             middle.add(MIDDLE_INDEX).read_volatile()
         })?;
-        for index in 0..ENTRIES {
+        // Only these four indices can differ from the common layout.
+        // Keep their exact descriptor and live-slot rules out of the hot
+        // loop used by every checked startup copy.
+        for index in [COPY_SLOT, TABLE_SLOT, ROOT_INDEX, MAINTENANCE_ROOT_INDEX] {
             // SAFETY: all seven complete static pages have exact RO/NX aliases;
             // every index is bounded and all supported mappings were checked.
             unsafe {
@@ -267,6 +274,35 @@ impl Path {
                     return Err(Error::Unauthorized);
                 }
             }
+        }
+        // At every other index all three roots must agree and the four
+        // subordinate words must be zero. OR differences so that errors
+        // cannot cancel each other, retaining every volatile observation.
+        let mut mismatch = 0;
+        for range in [
+            TABLE_SLOT + 1..ROOT_INDEX,
+            MAINTENANCE_ROOT_INDEX + 1..ENTRIES,
+        ] {
+            // Both ranges contain complete groups of four. Amortize the loop
+            // branch while retaining every volatile descriptor read.
+            for first in range.step_by(4) {
+                for offset in 0..4 {
+                    let index = first + offset;
+                    // SAFETY: the same seven pinned pages were checked above.
+                    unsafe {
+                        let normal = root.add(index).read_volatile();
+                        mismatch |= normal ^ bridge.add(index).read_volatile();
+                        mismatch |= normal ^ maintenance.add(index).read_volatile();
+                        mismatch |= middle.add(index).read_volatile();
+                        mismatch |= maintenance_middle.add(index).read_volatile();
+                        mismatch |= maintenance_leaf.add(index).read_volatile();
+                        mismatch |= leaf.add(index).read_volatile();
+                    }
+                }
+            }
+        }
+        if mismatch != 0 {
+            return Err(Error::Unauthorized);
         }
         Ok(())
     }

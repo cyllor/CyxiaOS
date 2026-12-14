@@ -70,8 +70,11 @@
   "logs": [
     {
       "path": "worker-observation-host.log",
-      "sha256": "e94b7913f7f7f20f52e11e435f163e54e17e2c7ffe90a2ef943549141d5d714c",
-      "bytes": 34827
+      "sha256": "58aa4d5742e66c675f8610b569d93f2486cec390d235483cec9bd981383900bb",
+      "bytes": 34825,
+      "original_sha256": "e94b7913f7f7f20f52e11e435f163e54e17e2c7ffe90a2ef943549141d5d714c",
+      "original_bytes": 34827,
+      "normalization": "Removed trailing spaces and tabs only; line count and all historical test results are unchanged. Original bytes remain available in commit 3d694279935ca95bd19c6c737695d00a75ddc588."
     },
     {
       "path": "worker-observation-aarch64.log",

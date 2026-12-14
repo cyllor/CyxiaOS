@@ -1,0 +1,80 @@
+{
+  "status": "PASS",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "tools/os_x86.py",
+    "build",
+    "--feature",
+    "v0302-candidate",
+    "--cc",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/native-capacity-followup/clang/bin/clang",
+    "--output",
+    "/workspace/scratch/c52dad881bbf/validation/x86-official-artifacts"
+  ],
+  "source_head": "9cad3a52620e0f2009a37e86f6ff48d7c6b3ae55",
+  "source_status_start": "?? docs/implementation/refactoring-r1-map.json\n?? docs/implementation/v0303-refactoring-r1.md",
+  "started_at": "2026-12-13T05:02:55.255713+00:00",
+  "output": "/workspace/scratch/c52dad881bbf/validation/x86-official-artifacts",
+  "cache_base": "/workspace/scratch/c52dad881bbf/targets/x86-official-cache",
+  "selected_environment": {
+    "CARGO_HOME": "/workspace/scratch/e6d5d3d36ad5/rt-tools/cargo",
+    "RUSTUP_HOME": "/workspace/scratch/e6d5d3d36ad5/rt-tools/rustup",
+    "RUSTUP_TOOLCHAIN": "1.95.0-x86_64-unknown-linux-gnu"
+  },
+  "rejected_ambient_controls_present": {
+    "RUSTC": false,
+    "RUSTC_WRAPPER": false,
+    "RUSTC_WORKSPACE_WRAPPER": false,
+    "RUSTFLAGS": false,
+    "CARGO_ENCODED_RUSTFLAGS": false,
+    "CARGO_TARGET_X86_64_UNKNOWN_NONE_RUSTFLAGS": false,
+    "CARGO_TARGET_X86_64_UNKNOWN_NONE_LINKER": false
+  },
+  "returncode": 0,
+  "verification_command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "-c",
+    "import sys; sys.path.insert(0, \"tools\"); import os_x86; os_x86.validate_build(sys.argv[1], cc=sys.argv[2]); print(\"OFFICIAL_BUILD_VALIDATED\")",
+    "/workspace/scratch/c52dad881bbf/validation/x86-official-artifacts",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/native-capacity-followup/clang/bin/clang"
+  ],
+  "verification_returncode": 0,
+  "elapsed_seconds": 16.73,
+  "finished_at": "2026-12-13T05:03:11.985932+00:00",
+  "source_head_end": "9cad3a52620e0f2009a37e86f6ff48d7c6b3ae55",
+  "source_status_end": "?? docs/implementation/refactoring-r1-map.json\n?? docs/implementation/v0303-refactoring-r1.md",
+  "log_sha256": "a783c8aa8d1871f4971e4281cf0f7189e04372aebf5a23711614de8ad27e8cb6",
+  "manifest": "/workspace/scratch/c52dad881bbf/validation/x86-official-artifacts/build-manifest.json",
+  "manifest_sha256": "182738d30febd5d3ed95f7c283467837e466eef93227f28a59bb09d5985f6cb4",
+  "manifest_status": "BUILT_NOT_RUN",
+  "target": "x86_64-unknown-none",
+  "features": [
+    "os-runtime",
+    "v0302-candidate"
+  ],
+  "source_sha256": "c0a2f37bddd401f049ee07947c42502c7acfeb008b40724f93af07b196ff6965",
+  "artifacts": {
+    "boot.bin": "6e43c7e0e5a8aec624f604a3da0c12ea42c3ea029df24f07fa30ca72ea3778f1",
+    "kernel.elf": "062cd0067dd788401a6568da13bedcb6312faf2d73755488278921e6f78b975b"
+  },
+  "build_argv": [
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/cargo/bin/cargo",
+    "build",
+    "--locked",
+    "--offline",
+    "-p",
+    "cyxia-kernel",
+    "--bin",
+    "cyxia-kernel",
+    "--target",
+    "x86_64-unknown-none",
+    "--no-default-features",
+    "--features",
+    "os-runtime,v0302-candidate",
+    "--message-format=json-render-diagnostics"
+  ],
+  "tool_versions": {
+    "cargo": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2"
+  }
+}

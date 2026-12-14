@@ -1,0 +1,149 @@
+{
+  "source_commit": "1d5e97d1e2c625406e27e8229cc8c7e872ceb14d",
+  "status": "FAIL",
+  "classification": "FIRST_STARTUP_FAULT_NOT_LOADER_EXECUTION",
+  "first_fault": {
+    "authoritative": false,
+    "recorded": true,
+    "publication_complete": true,
+    "state": 2,
+    "magic": 4853007183858516785,
+    "version": 1,
+    "origin": 1,
+    "kind": 4,
+    "a": 3747533,
+    "b": 56306991824,
+    "c": 0,
+    "d": 0,
+    "last_accounted_wall_ns": 56306991824,
+    "state_name": "frozen",
+    "origin_name": "fence",
+    "kind_name": "coordination",
+    "raw_error_name": null,
+    "payload": {
+      "used": 3747533,
+      "ended": 56306991824,
+      "crossed": false
+    },
+    "accounted_wall_observed": true,
+    "interpretation": "FIRST_CPU0_CONTAINMENT_OBSERVATION_NOT_A_VERDICT"
+  },
+  "wait_probe_version": 2,
+  "waits": 563,
+  "maximum_wait_ordinal": 227,
+  "wait_phases": {
+    "last": {
+      "deadline_ns": 56300000000,
+      "fault": false,
+      "total_cpu_ns": 67409,
+      "stages": [
+        {
+          "name": "entry",
+          "wall_ns": 56206978192,
+          "cpu_ns": 2577886283,
+          "irqs": 0,
+          "cpu_delta_ns": 0
+        },
+        {
+          "name": "armed",
+          "wall_ns": 56206984416,
+          "cpu_ns": 2577892145,
+          "irqs": 0,
+          "cpu_delta_ns": 5862
+        },
+        {
+          "name": "wfi_return",
+          "wall_ns": 56303161792,
+          "cpu_ns": 2577926464,
+          "irqs": 0,
+          "cpu_delta_ns": 34319
+        },
+        {
+          "name": "first_disable",
+          "wall_ns": 56303207552,
+          "cpu_ns": 2577943030,
+          "irqs": 0,
+          "cpu_delta_ns": 16566
+        },
+        {
+          "name": "remasked",
+          "wall_ns": 56303230704,
+          "cpu_ns": 2577946285,
+          "irqs": 0,
+          "cpu_delta_ns": 3255
+        },
+        {
+          "name": "second_disable",
+          "wall_ns": 56303235280,
+          "cpu_ns": 2577950430,
+          "irqs": 0,
+          "cpu_delta_ns": 4145
+        },
+        {
+          "name": "settled",
+          "wall_ns": 56303242368,
+          "cpu_ns": 2577953692,
+          "irqs": 0,
+          "cpu_delta_ns": 3262
+        }
+      ]
+    },
+    "maximum": {
+      "deadline_ns": 22700000000,
+      "fault": false,
+      "total_cpu_ns": 1763598,
+      "stages": [
+        {
+          "name": "entry",
+          "wall_ns": 22607511568,
+          "cpu_ns": 1026065707,
+          "irqs": 0,
+          "cpu_delta_ns": 0
+        },
+        {
+          "name": "armed",
+          "wall_ns": 22607518432,
+          "cpu_ns": 1026072540,
+          "irqs": 0,
+          "cpu_delta_ns": 6833
+        },
+        {
+          "name": "wfi_return",
+          "wall_ns": 22700802496,
+          "cpu_ns": 1027750210,
+          "irqs": 0,
+          "cpu_delta_ns": 1677670
+        },
+        {
+          "name": "first_disable",
+          "wall_ns": 22702521664,
+          "cpu_ns": 1027818428,
+          "irqs": 0,
+          "cpu_delta_ns": 68218
+        },
+        {
+          "name": "remasked",
+          "wall_ns": 22702560080,
+          "cpu_ns": 1027823235,
+          "irqs": 0,
+          "cpu_delta_ns": 4807
+        },
+        {
+          "name": "second_disable",
+          "wall_ns": 22702563632,
+          "cpu_ns": 1027826556,
+          "irqs": 0,
+          "cpu_delta_ns": 3321
+        },
+        {
+          "name": "settled",
+          "wall_ns": 22702599760,
+          "cpu_ns": 1027829305,
+          "irqs": 0,
+          "cpu_delta_ns": 2749
+        }
+      ]
+    }
+  },
+  "interpretation": "The final wait settled successfully at 56.303242368 s. A separate post-wait coordination gap used 3,747,533 ns and ended at 56.306991824 s. This sample does not implicate the capacity-check work interval or the WFI duration."
+}

@@ -176,7 +176,7 @@ def verify_preparation(root: Path) -> dict:
 def historical_root(root: Path, baseline: dict[str, bytes]):
     """Materialize only the pinned historical package and its pinned prerequisite."""
     with tempfile.TemporaryDirectory(prefix="cyxiaos-pre-browser-") as temporary:
-        snapshot = Path(temporary)
+        snapshot = Path(temporary).resolve(strict=True)
         design = snapshot / DESIGN
         for relative, contents in baseline.items():
             target = design / safe_relative(relative)

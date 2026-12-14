@@ -57,7 +57,7 @@ CASES = r'''
                 jit_ticket(&mut v, 123, jit_request(3, jit::Command::EndWrite, ticket, 0, 0));
                 let leaf = v.tables.read_leaf(0).unwrap();
                 let used = v.used;
-                let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+                let frame = v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle;
                 parallel_peer_enter(&mut v);
                 let call = if unmap { linux_vm::Call::Munmap { address, length: PAGE as u64 } }
                     else { linux_vm::Call::Mprotect { address, length: PAGE as u64,
@@ -77,7 +77,7 @@ CASES = r'''
                 assert!(v.execution.frozen_request().is_none());
                 assert_eq!(v.used, used);
                 assert_eq!(v.tables.read_leaf(0).unwrap(), leaf);
-                let mapping = v.states.get(0, 0).unwrap().mapping.unwrap();
+                let mapping = v.states.get(0, 0).unwrap().mapping().unwrap();
                 assert!(mapping.execute && !mapping.write);
                 assert_eq!(mapping.frame.handle, frame);
                 v.observe_enter(2, 7).unwrap();
@@ -101,7 +101,7 @@ CASES = r'''
                 let va = address + page as u64 * PAGE as u64;
                 finish_anonymous_fault(&mut v, va, true);
                 let state = v.states.get(0, page as u64).unwrap();
-                let mapping = state.mapping.expect("partial-protect setup needs a published page");
+                let mapping = state.mapping().expect("partial-protect setup needs a published page");
                 assert!(mapping.present && mapping.write && !mapping.execute);
                 assert!(state.reserved.is_none());
                 assert_eq!(v.tables.leaf(SPACE, va), Ok(mapping.descriptor().unwrap()));
@@ -114,6 +114,10 @@ CASES = r'''
             let call = linux_vm::Call::Mprotect { address, length: pages as u64 * PAGE as u64,
                 protection: Protection::Read };
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            // Acceptance breaks the first batch; its ACK and settlement need
+            // the next paid turn before injecting the later-batch refusal.
+            assert!(!v.pending_protect.unwrap().batch_complete);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
             assert!(v.pending_protect.unwrap().batch_complete);
             EFFECTS.with(|e| e.borrow_mut().metadata_error = Some(Errno::NoMemory));
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::NoMemory));
@@ -125,7 +129,7 @@ CASES = r'''
             for page in 0..pages {
                 let expected = if page < MAX_PAGES { Protection::Read } else { Protection::ReadWrite };
                 assert_eq!(v.permissions[0].unwrap().at(page as u64), Some(expected));
-                let mapping = v.states.get(0, page as u64).unwrap().mapping.unwrap();
+                let mapping = v.states.get(0, page as u64).unwrap().mapping().unwrap();
                 assert_eq!((mapping.present, mapping.write), (expected.readable(), expected.writable()));
             }
             EFFECTS.with(|e| e.borrow_mut().metadata_error = None);
@@ -193,6 +197,12 @@ CASES = r'''
             assert_eq!(v.tables.read_leaf(0).unwrap(), original);
             let stop = v.execution_stop.unwrap();
             parallel_peer_return(&mut v);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.execution_stop, Some(stop));
+            assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
+            // A completed execution stop does not ACK the new BBM batch.
+            // The next paid turn services CPU2 while CPU0 still owes its TLB ACK.
+            assert_eq!(v.execution.pending_mask(), (1 << 0) | (1 << 2));
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
             assert_eq!(v.execution_stop, Some(stop));
             assert_eq!(v.tables.read_leaf(0).unwrap(), 0);

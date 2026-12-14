@@ -1,0 +1,7 @@
+{
+  "kernel/src/arch/aarch64/production/signed_business.rs": "3cf7828b2170080a3eba3ab860728f92a27f8f3e5ca657e8c9a9335fb890b522",
+  "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs": "0ba0b70e8e7be099dec877d35651abe143d99153da5a5fbdf76ab770338e305e",
+  "tests/host/test_signed_worker_dispatch.py": "54b8ca2a3d8308e613cb7b6777b050f8d3925e2531aa59fdf1f3599601c4e97a",
+  "tests/host/test_file_worker_observation_writer.py": "817d7d67d77eebc56e21f313001f5b6de4d0074ce45d7766421fb6a2da19077f",
+  "tests/host/native_file_worker_observation_harness.rs.in": "1787c50af64ce1ee6c516b8188e48252b719bdd3803c9229905bcbf54448f6c7"
+}

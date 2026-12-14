@@ -32,27 +32,40 @@ pub enum AnonymousGeometry {
     /// Fixed complete V8 reservation for the explicit bounded trial only.
     /// This does not change ANONYMOUS_WINDOW or authorize a production grant.
     BrowserTrial256GiBV1,
+    /// Whole sparse process aperture. The bootstrap PIE and its main stack
+    /// stay in their own random windows on either side. The VM owner must
+    /// select an authorized subrange before reserving or publishing a leaf.
+    BrowserProcess352GiBV2,
 }
 
 impl AnonymousGeometry {
-    const fn bytes(self) -> u64 {
+    pub const fn sparse_browser(self) -> bool {
+        matches!(
+            self,
+            Self::BrowserTrial256GiBV1 | Self::BrowserProcess352GiBV2
+        )
+    }
+
+    pub const fn bytes(self) -> u64 {
         match self {
             Self::Legacy2MiB => EL0_LEAF_BYTES,
             Self::Trial2GiBV1 => 2 << 30,
             Self::BrowserTrial256GiBV1 => 256 << 30,
+            Self::BrowserProcess352GiBV2 => 352 << 30,
         }
     }
 
-    const fn window(self) -> Range<u64> {
+    pub const fn window(self) -> Range<u64> {
         match self {
             Self::BrowserTrial256GiBV1 => (64 << 30)..(320 << 30),
+            Self::BrowserProcess352GiBV2 => (32 << 30)..(384 << 30),
             _ => ANONYMOUS_WINDOW,
         }
     }
 
     const fn alignment(self) -> u64 {
         match self {
-            Self::BrowserTrial256GiBV1 => 4 << 30,
+            Self::BrowserTrial256GiBV1 | Self::BrowserProcess352GiBV2 => 4 << 30,
             _ => EL0_LEAF_BYTES,
         }
     }
@@ -213,23 +226,51 @@ pub fn select_image_and_stack(draws: &[[u8; 16]], image_bytes: u64) -> Result<(u
     if !valid_image_size(image_bytes) {
         return Err(Error::Invalid);
     }
-    let image_slots = (PIE_WINDOW.end - PIE_WINDOW.start - image_bytes) / EL0_LEAF_BYTES + 1;
-    select(draws, |draw| {
-        let image_slot = slot(
-            u64::from_le_bytes(draw[..8].try_into().unwrap()),
-            image_slots,
-        )?;
-        let stack_slot = slot(
-            u64::from_le_bytes(draw[8..].try_into().unwrap()),
-            STACK_TOPS,
-        )?;
-        let image = PIE_WINDOW.start + image_slot * EL0_LEAF_BYTES;
-        let stack_top = STACK_TOP_WINDOW.start
-            + stack_slot / STACK_TOPS_PER_LEAF * EL0_LEAF_BYTES
-            + (stack_slot % STACK_TOPS_PER_LEAF + 1) * PAGE_BYTES
-            + STACK_BYTES;
-        Some((image, stack_top))
-    })
+    select(draws, |draw| place_pair(draw, PIE_WINDOW.end, image_bytes))
+}
+
+/// The signed browser bootstrap is confined to ImageLoader, leaving the
+/// separate libc partition untouched. Both words must vary before use.
+pub fn select_browser_image_and_stack(
+    draws: &[[u8; 16]],
+    image_bytes: u64,
+) -> Result<(u64, u64), Error> {
+    if !valid_image_size(image_bytes) {
+        return Err(Error::Invalid);
+    }
+    let mut choices = draws
+        .iter()
+        .take(MAX_RANDOM_ATTEMPTS)
+        .filter_map(|draw| place_pair(draw, 16 << 30, image_bytes));
+    let first = choices.next().ok_or(Error::Exhausted)?;
+    let mut image_choice = false;
+    let mut stack_choice = false;
+    for (image, stack) in choices {
+        image_choice |= image != first.0;
+        stack_choice |= stack != first.1;
+        if image_choice && stack_choice {
+            return Ok(first);
+        }
+    }
+    Err(Error::Exhausted)
+}
+
+fn place_pair(draw: &[u8; 16], image_end: u64, image_bytes: u64) -> Option<(u64, u64)> {
+    let image_slots = (image_end - PIE_WINDOW.start - image_bytes) / EL0_LEAF_BYTES + 1;
+    let image_slot = slot(
+        u64::from_le_bytes(draw[..8].try_into().unwrap()),
+        image_slots,
+    )?;
+    let stack_slot = slot(
+        u64::from_le_bytes(draw[8..].try_into().unwrap()),
+        STACK_TOPS,
+    )?;
+    let image = PIE_WINDOW.start + image_slot * EL0_LEAF_BYTES;
+    let stack_top = STACK_TOP_WINDOW.start
+        + stack_slot / STACK_TOPS_PER_LEAF * EL0_LEAF_BYTES
+        + (stack_slot % STACK_TOPS_PER_LEAF + 1) * PAGE_BYTES
+        + STACK_BYTES;
+    Some((image, stack_top))
 }
 
 /// One private leaf table backs the signed task group's checked VM operations.
@@ -252,6 +293,21 @@ mod geometry_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_pair_needs_independent_variation_and_stays_below_libc() {
+        let first = pair_draw(0, 0);
+        for stuck in [pair_draw(0, 1), pair_draw(1, 0), pair_draw(6144, 1), first] {
+            assert_eq!(
+                select_browser_image_and_stack(&[first, stuck], PAGE_BYTES),
+                Err(Error::Exhausted)
+            );
+        }
+        let draws = [pair_draw(6143, 8), first];
+        let (base, stack) = select_browser_image_and_stack(&draws, EL0_LEAF_BYTES).unwrap();
+        assert_eq!(base + EL0_LEAF_BYTES, 16 << 30);
+        assert!(validate_image_and_stack(base, stack, EL0_LEAF_BYTES));
+    }
 
     fn pair_draw(image: u64, stack: u64) -> [u8; 16] {
         let mut draw = [0; 16];

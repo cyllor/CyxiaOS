@@ -16,13 +16,12 @@ use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
 use cyxia_contracts::{BootInfo, PagePermissions, PhysAddr};
+#[cfg(cyxia_file_owner_package)]
+use cyxia_kernel_core::control_plane::cpu0_v0199::CONTROL_WINDOW_NS as WINDOW_NS;
 use cyxia_kernel_core::{
     control_plane::{
         Error, Identity, Plane,
-        cpu0_v0199::{
-            BUSINESS_MASK, BUSINESS_THREAD_ID_BASE, CONTROL_WINDOW_NS as WINDOW_NS,
-            ONLINE as REQUIRED_ONLINE,
-        },
+        cpu0_v0199::{BUSINESS_MASK, BUSINESS_THREAD_ID_BASE, ONLINE as REQUIRED_ONLINE},
         dispatch::Token,
         pie_image_v0199::{PieImage, ROLE_STACK_BYTES, placement},
     },
@@ -43,6 +42,25 @@ use cyxia_prototype::domains::{
 };
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
+
+#[cfg(feature = "v0303-realtime")]
+#[path = "signed_business/native_turn.rs"]
+mod native_turn;
+#[cfg(cyxia_business_realtime)]
+#[path = "signed_business/realtime.rs"]
+mod realtime;
+#[cfg(cyxia_business_realtime)]
+pub(super) const REALTIME_TRACE_BYTES: usize = realtime::TRACE_BYTES;
+#[cfg(cyxia_business_realtime)]
+pub(super) fn realtime_trace_pending() -> bool {
+    realtime::trace_pending()
+}
+#[cfg(cyxia_business_realtime)]
+pub(super) fn queue_realtime_trace(
+    pending: &mut cyxia_kernel_core::console::OutputQueue<128>,
+) -> Result<(), Error> {
+    realtime::queue_trace(pending)
+}
 
 #[path = "signed_business/fixed_tables.rs"]
 mod fixed_tables;
@@ -81,7 +99,9 @@ pub(in super::super) fn handle_vm_tlb_irq(slot: usize) {
 }
 #[cfg(all(cyxia_business_task_services, feature = "v0303-native-owner-trial"))]
 pub(in super::super) fn handle_vm_stop_irq(slot: usize) {
-    if cpu::registered_slot() != Some(slot) { fatal(BUSINESS_FAULT); }
+    if cpu::registered_slot() != Some(slot) {
+        fatal(BUSINESS_FAULT);
+    }
     task_services::stop_requests::service_current();
 }
 #[cfg(cyxia_business_task_services)]
@@ -99,6 +119,11 @@ mod file_owner_budget;
 mod worker_observation;
 #[cfg(feature = "v0303-dynamic-runtime-trial")]
 pub(super) const DYNAMIC_WORKER_OBSERVATION_BYTES: usize = worker_observation::METADATA_BYTES;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[path = "signed_business/file_worker_observation.rs"]
+mod file_worker_observation;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+pub(super) const FILE_WORKER_OBSERVATION_BYTES: usize = file_worker_observation::METADATA_BYTES;
 #[cfg(cyxia_file_read_client)]
 pub(super) use file_owner::client_read::{
     snapshot_fence as file_snapshot_fence, snapshot_maintenance as file_snapshot_maintenance,
@@ -145,6 +170,8 @@ const LINUX_SIGNATURE: &[u8; 64] = include_bytes!(concat!(
 pub(super) struct ApprovedPackage {
     config: [u8; 32],
     digest: [u8; 32],
+    #[cfg(cyxia_business_realtime)]
+    realtime: cyxia_kernel_core::security::realtime::VerifiedRealtime,
     #[cfg(feature = "v0303-linux-process-trial")]
     linux: cyxia_kernel_core::security::startup_catalog_v0199::VerifiedLinuxPackage,
     #[cfg(cyxia_business_task_services)]
@@ -249,8 +276,7 @@ pub(super) fn is_staged_epoch(epoch: u64) -> bool {
 
 #[cfg(cyxia_business_task_services)]
 pub(super) fn is_group_child_identity(slot: usize, actor: Identity) -> bool {
-    (slot == GROUP_CPU
-        || (cfg!(feature = "v0303-group-parallel-trial") && slot == GROUP_CPU + 1))
+    (slot == GROUP_CPU || (cfg!(feature = "v0303-group-parallel-trial") && slot == GROUP_CPU + 1))
         && PUBLISHED.load(Ordering::Acquire) == actor.generation
         && task_services::is_child(actor)
 }
@@ -272,6 +298,13 @@ pub(super) fn authorize(
     let digest = Sha256::digest(PACKAGE).into();
     startup_catalog::qualify_business_package(config, digest, SIGNATURE)
         .map_err(|_| Error::Denied)?;
+    #[cfg(cyxia_business_realtime)]
+    let realtime = {
+        // One independent bounded verification turn. A package approval or
+        // a default Cargo feature never supplies this separate authority.
+        prepay()?;
+        realtime::authorize(config)?
+    };
     #[cfg(feature = "v0303-linux-process-trial")]
     let linux = {
         prepay()?;
@@ -301,7 +334,13 @@ pub(super) fn authorize(
         let client_digest = group_digest;
         #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
         let client_digest = digest;
-        file_owner::client_read::qualify(config, client_digest, file_owner.image_digest())?
+        file_owner::client_read::qualify(
+            config,
+            client_digest,
+            file_owner.image_digest(),
+            #[cfg(feature = "v0303-segmented-runtime-trial")]
+            prepay,
+        )?
     };
     #[cfg(cyxia_business_task_services)]
     let grant = {
@@ -318,6 +357,8 @@ pub(super) fn authorize(
     Ok(ApprovedPackage {
         config: config.digest(),
         digest,
+        #[cfg(cyxia_business_realtime)]
+        realtime,
         #[cfg(feature = "v0303-linux-process-trial")]
         linux,
         #[cfg(cyxia_business_task_services)]
@@ -342,8 +383,11 @@ pub(super) fn addresses(
     const PAIR_BYTES: usize = LAYOUTS * PAIR_DRAW_BYTES;
     const LAYOUT_DRAW_BYTES: usize =
         PAIR_BYTES + cfg!(cyxia_business_task_services) as usize * ANON_DRAW_BYTES;
-    const DRAW_BYTES: usize = LAYOUT_DRAW_BYTES
-        + cfg!(feature = "v0303-dynamic-runtime-trial") as usize * 272;
+    const DYNAMIC_END: usize =
+        LAYOUT_DRAW_BYTES + cfg!(feature = "v0303-dynamic-runtime-trial") as usize * 272;
+    const DRAW_BYTES: usize = DYNAMIC_END
+        + cfg!(feature = "v0303-browser-profile") as usize
+            * cyxia_kernel_core::security::network::entropy::INIT_SEED_BYTES;
     let mut randomness = Zeroizing::new([0u8; DRAW_BYTES]);
     let mut standalone = || {
         super::net_entropy::startup_aslr(info, policy.boot_epoch(), &mut randomness[..], || {
@@ -362,10 +406,26 @@ pub(super) fn addresses(
     #[cfg(not(cyxia_resident_net))]
     standalone().map_err(|_| Error::NotReady)?;
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
-    task_services::stage_dynamic_entropy(policy.boot_epoch(),
-        randomness[LAYOUT_DRAW_BYTES..].try_into().map_err(|_| Error::Invalid)?)?;
+    task_services::stage_dynamic_entropy(
+        policy.boot_epoch(),
+        randomness[LAYOUT_DRAW_BYTES..DYNAMIC_END]
+            .try_into()
+            .map_err(|_| Error::Invalid)?,
+    )?;
+    #[cfg(feature = "v0303-browser-profile")]
+    task_services::browser_profile::stage(
+        policy.boot_epoch(),
+        randomness[DYNAMIC_END..].try_into().map_err(|_| Error::Invalid)?,
+    )?;
     let limits = |index| {
         let offset = index * PAIR_DRAW_BYTES;
+        #[cfg(feature = "v0303-browser-profile")]
+        if index + 1 == GROUP_CPU {
+            return placement::select_browser_image_and_stack(
+                randomness[offset..offset + PAIR_DRAW_BYTES].as_chunks().0,
+                IMAGE_BYTES as u64,
+            );
+        }
         placement::select_image_and_stack(
             randomness[offset..offset + PAIR_DRAW_BYTES].as_chunks().0,
             IMAGE_BYTES as u64,
@@ -383,7 +443,9 @@ pub(super) fn addresses(
             #[cfg(cyxia_business_task_services)]
             anonymous: (index + 1 == GROUP_CPU)
                 .then(|| {
-                    let geometry = if cfg!(feature = "v0303-browser-vm-trial") {
+                    let geometry = if cfg!(feature = "v0303-browser-runtime-trial") {
+                        placement::AnonymousGeometry::BrowserProcess352GiBV2
+                    } else if cfg!(feature = "v0303-browser-vm-trial") {
                         placement::AnonymousGeometry::BrowserTrial256GiBV1
                     } else if cfg!(feature = "v0303-vm-table-trial") {
                         placement::AnonymousGeometry::Trial2GiBV1
@@ -519,7 +581,13 @@ fn stage_isolated_pie(
     binding: fixed_tables::Binding,
 ) -> Result<(user::Context, fixed_tables::Root), Error> {
     stage_pie_with_stack(
-        storage, package, digest, layout, args, binding, false,
+        storage,
+        package,
+        digest,
+        layout,
+        args,
+        binding,
+        false,
         #[cfg(feature = "v0303-native-owner-trial")]
         None,
     )
@@ -533,8 +601,9 @@ fn stage_pie_with_stack(
     args: &[u8],
     binding: fixed_tables::Binding,
     linux_stack: bool,
-    #[cfg(feature = "v0303-native-owner-trial")]
-    owner_profile: Option<cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime>,
+    #[cfg(feature = "v0303-native-owner-trial")] owner_profile: Option<
+        cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime,
+    >,
 ) -> Result<(user::Context, fixed_tables::Root), Error> {
     if linux_stack && !cfg!(feature = "v0303-linux-process-trial") {
         return Err(Error::Denied);
@@ -605,10 +674,8 @@ fn stage_pie_with_stack(
             stack.fill(0);
             #[cfg(feature = "v0303-native-owner-trial")]
             {
-                context.tpidr_el0 = pie.initialize_native_tls(
-                    stack,
-                    layout.stack_top - ROLE_STACK_BYTES as u64,
-                )?;
+                context.tpidr_el0 =
+                    pie.initialize_native_tls(stack, layout.stack_top - ROLE_STACK_BYTES as u64)?;
             }
             let words = [0u64, 0, 0, 6, PAGE as u64, 9, context.pc, 0, 0, 0];
             let start = stack
@@ -651,11 +718,14 @@ fn thread(cpu: usize, epoch: u64) -> ObjectKey {
     }
 }
 
-pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
-    if SCHEDULER_GATE
+fn try_claim_scheduler() -> bool {
+    SCHEDULER_GATE
         .compare_exchange(0, SCHEDULER_HELD, Ordering::Acquire, Ordering::Relaxed)
-        .is_err()
-    {
+        .is_ok()
+}
+
+pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
+    if !try_claim_scheduler() {
         return None;
     }
     Some(access_scheduler(access))
@@ -690,6 +760,56 @@ fn wait_scheduler_event() {
     unsafe { core::arch::asm!("wfe", options(nostack)) };
 }
 
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+fn settlement_timer_available() -> bool {
+    let Some(slot @ 1..=BUSINESS_CORES) = cpu::registered_slot() else {
+        return false;
+    };
+    if IDLE_ARMED[slot - 1].load(Ordering::Relaxed) {
+        return false;
+    }
+    let masks: u64;
+    let control: u64;
+    // SAFETY: EL1 reads only its own interrupt mask and physical timer.
+    unsafe {
+        core::arch::asm!(
+            "mrs {masks}, daif",
+            "mrs {control}, cntp_ctl_el0",
+            masks = out(reg) masks,
+            control = out(reg) control,
+            options(nostack, preserves_flags),
+        );
+    }
+    masks & (1 << 7) != 0 && control & 1 == 0
+}
+
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+fn pause_contended_settlement() -> bool {
+    // Parallel TCG can complete WFE immediately. After repeated retries,
+    // request a 50 us local wake. SEV alone cannot wake WFI. A late or
+    // early wake conveys no ownership and changes no dispatch timestamps.
+    if !settlement_timer_available() {
+        return false;
+    }
+    let frequency = timer::frequency();
+    if frequency == 0 {
+        return false;
+    }
+    // SAFETY: secondary bring-up enables the private PPI. This worker
+    // returned from EL0, its timer is disabled and IRQs stay masked. It
+    // holds a waiter registration, never the scheduler, throughout WFI.
+    unsafe { timer::arm_after(frequency.div_ceil(20_000)) };
+    if SCHEDULER_GATE.load(Ordering::Acquire) & SCHEDULER_HELD != 0
+        && !cpu::exception_admission_closed()
+    {
+        timer::idle();
+    }
+    // Deassert before any terminal action or retry. Do not acknowledge
+    // an interrupt or change the ordinary idle handler's rearm state.
+    unsafe { cpu::disable_timer() };
+    true
+}
+
 fn scheduler_terminal_check() {
     if cpu::exception_admission_closed() {
         fatal(BUSINESS_FAULT);
@@ -697,12 +817,16 @@ fn scheduler_terminal_check() {
 }
 
 fn settle_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
-    let mut access = Some(access);
+    // Both paths return holding the gate. Keep the worker's captured state
+    // outside the retry loop and invoke the settlement exactly once.
+    claim_settlement();
+    access_scheduler(access)
+}
+
+fn claim_settlement() {
     scheduler_terminal_check();
-    if let Some(result) =
-        try_scheduler(|scheduler| access.take().unwrap_or_else(|| fatal(BUSINESS_FAULT))(scheduler))
-    {
-        return result;
+    if try_claim_scheduler() {
+        return;
     }
     // Register exactly once after contention. The count is finite because
     // each worker settles its sole active Dispatch before selecting another.
@@ -716,6 +840,8 @@ fn settle_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
             }
         })
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let mut immediate_wakes = 0u8;
     loop {
         scheduler_terminal_check();
         let state = SCHEDULER_GATE.load(Ordering::Relaxed);
@@ -730,9 +856,21 @@ fn settle_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
                 .compare_exchange(state, acquired, Ordering::Acquire, Ordering::Relaxed)
                 .is_ok()
             {
-                return access_scheduler(access.take().unwrap_or_else(|| fatal(BUSINESS_FAULT)));
+                return;
             }
         } else {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            {
+                if immediate_wakes == 64 {
+                    immediate_wakes = 0;
+                    if pause_contended_settlement() {
+                        // Recheck the terminal latch before retrying the
+                        // same registration, including on spurious wakes.
+                        continue;
+                    }
+                }
+                immediate_wakes += 1;
+            }
             // Registration precedes this observation. A release after it
             // retains the count and sends SEV, including before WFE starts.
             scheduler_terminal_check();
@@ -771,6 +909,39 @@ pub(super) fn prepare(
     if PREPARED.load(Ordering::Acquire) & bit != 0 {
         return Err(Error::Stale);
     }
+    #[cfg(cyxia_business_realtime)]
+    let realtime_contract = {
+        let digest = package.digest;
+        #[cfg(feature = "v0303-linux-process-trial")]
+        let digest = if slot == GROUP_CPU {
+            package.linux.digest()
+        } else {
+            digest
+        };
+        if package.realtime.config_digest() != package.config {
+            return Err(Error::Denied);
+        }
+        // Resolve the signed relative phase now. The sole Scheduler binds
+        // every staged phase to the same protected origin at open().
+        let contract = package
+            .realtime
+            .contract_for(slot as u16, digest, 0)
+            .map_err(|_| Error::Denied)?;
+        // The native lifecycle ABI supplies the explicit periodic completion
+        // boundary. Linux wait/sleep operations do not yet carry that contract.
+        // Refuse an unsupported grant instead of silently treating it as GENERAL.
+        #[cfg(feature = "v0303-linux-process-trial")]
+        if slot == GROUP_CPU && contract.is_some() {
+            return Err(Error::Denied);
+        }
+        // The native timer needs a full turn for delivery and settlement.
+        if contract.is_some_and(|c| {
+            c.budget_ns < native_turn::NATIVE_TURN_NS || c.deadline_ns < native_turn::NATIVE_TURN_NS
+        }) {
+            return Err(Error::Denied);
+        }
+        contract
+    };
     let storage = backing(slot - 1);
     let args = &[][..];
     #[cfg(cyxia_file_read_client)]
@@ -841,9 +1012,17 @@ pub(super) fn prepare(
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     if slot == GROUP_CPU {
         let root = pa(unsafe { addr_of!((*storage).root).cast() }).0;
-        file_owner::client_read::bind_runtime_client(epoch,
-            file_owner::StoppedStack::new(storage, addresses.stack_top, root,
-                binding.actor, binding.asid), &package.grant.dynamic_profile()?)?;
+        file_owner::client_read::bind_runtime_client(
+            epoch,
+            file_owner::StoppedStack::new(
+                storage,
+                addresses.stack_top,
+                root,
+                binding.actor,
+                binding.asid,
+            ),
+            &package.grant.dynamic_profile()?,
+        )?;
     }
     let ordinary_group = ObjectKey {
         id: BUSINESS_THREAD_ID_BASE,
@@ -885,14 +1064,25 @@ pub(super) fn prepare(
         let child_slots = 1u64;
         #[cfg(feature = "v0303-group-arena-trial")]
         let child_slots = if slot == GROUP_CPU + 1 {
-            u64::from(package.grant.native_owner_profile().max_contexts()
-                .checked_sub(1).ok_or(Error::Invalid)?)
+            u64::from(
+                package
+                    .grant
+                    .native_owner_profile()
+                    .max_contexts()
+                    .checked_sub(1)
+                    .ok_or(Error::Invalid)?,
+            )
         } else {
             child_slots
         };
-        let child_reserve = package.grant.child_budget_ns.checked_mul(child_slots)
+        let child_reserve = package
+            .grant
+            .child_budget_ns
+            .checked_mul(child_slots)
             .ok_or(Error::Exhausted)?;
-        budget_ns.checked_sub(child_reserve).ok_or(Error::Exhausted)?
+        budget_ns
+            .checked_sub(child_reserve)
+            .ok_or(Error::Exhausted)?
     } else {
         budget_ns
     };
@@ -911,18 +1101,19 @@ pub(super) fn prepare(
         if group != ordinary_group {
             scheduler.register_group(group)?;
         }
-        scheduler.admit(
-            ThreadSpec {
-                key: thread(slot, epoch),
-                group,
-                cpu: slot as u16,
-                allowed_mask: bit,
-                minimum_ns: 0,
-                budget_ns,
-            },
-            placement,
-            now_ns(),
-        )
+        let spec = ThreadSpec {
+            key: thread(slot, epoch),
+            group,
+            cpu: slot as u16,
+            allowed_mask: bit,
+            minimum_ns: 0,
+            budget_ns,
+        };
+        #[cfg(cyxia_business_realtime)]
+        if let Some(contract) = realtime_contract {
+            return scheduler.stage_realtime(spec, contract, placement, now_ns());
+        }
+        scheduler.admit(spec, placement, now_ns())
     })
     .ok_or(Error::Busy)?
     .map_err(|_| Error::Denied)?;
@@ -1053,6 +1244,18 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
         close_unpublished(gates.len());
         return Err(error);
     }
+    #[cfg(cyxia_business_realtime)]
+    {
+        let activated = try_scheduler(|scheduler| realtime::activate(scheduler, epoch, now_ns()))
+            .ok_or(Error::Busy)
+            .and_then(|result| result.map_err(|_| Error::Denied));
+        if let Err(error) = activated {
+            #[cfg(cyxia_business_task_services)]
+            task_services::fence_vm_admission();
+            close_unpublished(gates.len());
+            return Err(error);
+        }
+    }
     // The shared handoff is after all roots, scheduler admissions and target
     // gates have been published. No secondary can observe a partial roster.
     #[cfg(cyxia_resident_net)]
@@ -1101,20 +1304,28 @@ pub(super) fn progress() -> [u64; BUSINESS_CORES] {
     core::array::from_fn(|i| TURNS[i].load(Ordering::Acquire))
 }
 
-#[cfg(feature = "v0303-group-arena-trial")]
+#[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
 pub(super) fn arena_recovery_pending() -> bool {
     task_services::parallel::recovery_pending(PUBLISHED.load(Ordering::Acquire))
 }
 
-#[cfg(feature = "v0303-group-arena-trial")]
+#[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
 pub(super) fn arena_recovery_step(
-    deadline: u64, checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+    deadline: u64,
+    checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
 ) -> Result<bool, SvcError> {
-    if cpu::registered_slot() != Some(0) { return Err(SvcError::Unauthorized); }
+    if cpu::registered_slot() != Some(0) {
+        return Err(SvcError::Unauthorized);
+    }
     let epoch = PUBLISHED.load(Ordering::Acquire);
-    if !task_services::parallel::recovery_pending(epoch) { return Ok(false); }
+    if !task_services::parallel::recovery_pending(epoch) {
+        return Ok(false);
+    }
     checkpoint()?;
-    let token = Token { generation: epoch, plane: Plane::Business };
+    let token = Token {
+        generation: epoch,
+        plane: Plane::Business,
+    };
     // CPU0 remains the unique configuration writer. Closing a gate retains
     // its active permit through the real architectural return and settlement.
     for gate in &GATES[GROUP_CPU..=GROUP_CPU + 1] {
@@ -1126,7 +1337,10 @@ pub(super) fn arena_recovery_step(
     }
     task_services::parallel::recover_retirement(epoch, deadline, &mut || {
         checkpoint()?;
-        if !GATES[GROUP_CPU..=GROUP_CPU + 1].iter().all(|gate| gate.quiescent()) {
+        if !GATES[GROUP_CPU..=GROUP_CPU + 1]
+            .iter()
+            .all(|gate| gate.quiescent())
+        {
             return Ok(false);
         }
         Ok(try_scheduler(|scheduler| {
@@ -1135,9 +1349,14 @@ pub(super) fn arena_recovery_step(
     })
 }
 
-#[cfg(feature = "v0303-group-arena-trial")]
+#[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
 pub(super) fn arena_recovery_complete() {
     task_services::parallel::complete_retirement(PUBLISHED.load(Ordering::Acquire));
+}
+
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+pub(super) fn fork_recovery_settlement_failed() {
+    task_services::parallel::retirement_settlement_failed(PUBLISHED.load(Ordering::Acquire));
 }
 
 pub(crate) fn verify_captured_root(slot: usize) {
@@ -1241,7 +1460,11 @@ fn poll_later() {
         // foreground turn without borrowing that timer or indexing slot - 1.
         Some(0) => core::hint::spin_loop(),
         Some(slot) if slot <= BUSINESS_CORES => {
-            sleep_until(now_ns().saturating_add(POLL_NS));
+            let now = now_ns();
+            let wake = now.saturating_add(POLL_NS);
+            #[cfg(cyxia_business_realtime)]
+            let wake = realtime::idle_until(slot, now, wake);
+            sleep_until(wake);
         }
         _ => fatal(BUSINESS_FAULT),
     }
@@ -1306,8 +1529,41 @@ fn invalidate_local_user_asid(asid: u16) {
     }
 }
 
-fn remove_retiring_worker(slot: usize, task: ObjectKey) -> Option<Result<(), cyxia_prototype::domains::Error>> {
-    #[cfg(feature = "v0303-group-arena-trial")]
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+#[allow(clippy::too_many_arguments)]
+fn observe_fork_retirement(
+    slot: usize,
+    origin: task_services::parallel::fork_observation::Origin,
+    error: Option<cyxia_prototype::domains::Error>,
+    expected_epoch: u64,
+    observed_epoch: u64,
+    at_ns: u64,
+    dispatch: Option<cyxia_prototype::domains::tasks::Dispatch>,
+    actual_ns: Option<u64>,
+    context: Option<&user::Context>,
+) {
+    use task_services::parallel::fork_observation::{self, Turn};
+    let task = dispatch.map_or_else(|| thread(slot, expected_epoch), |grant| grant.thread);
+    let turn = dispatch.map(|grant| Turn {
+        sequence: grant.sequence,
+        reserved_ns: grant.reserved_ns,
+        actual_ns,
+        started_ns: grant.started_ns,
+        finished_ns: actual_ns.map(|_| at_ns),
+        window: grant.window,
+    });
+    // The outer worker Context belongs only to its own fixed task. A
+    // parallel child has already returned its Context to the Group owner.
+    let context = context.filter(|_| task == thread(slot, expected_epoch));
+    fork_observation::record(slot, origin, error.map(|error| error as u64),
+        expected_epoch, observed_epoch, at_ns, task, turn, context);
+}
+
+fn remove_retiring_worker(
+    slot: usize,
+    task: ObjectKey,
+) -> Option<Result<(), cyxia_prototype::domains::Error>> {
+    #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
     if slot == GROUP_CPU && task_services::parallel::root_retirement_complete(task) {
         // The arena already removed this exact actor after its real Dispatch
         // settled. Its terminal proof, not a scheduler Stale error, discharges
@@ -1325,14 +1581,43 @@ fn retire(
     context: &mut user::Context,
     #[cfg(cyxia_business_task_services)] group: &mut Option<&mut task_services::Group>,
 ) -> ! {
-    #[cfg(feature = "v0303-group-arena-trial")]
+    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+    observe_fork_retirement(slot,
+        task_services::parallel::fork_observation::Origin::RetireFallback, None,
+        task.generation, EPOCH.load(Ordering::Acquire), now_ns(), None, None, Some(context));
+    // Capture entry before FILE/root/scheduler cleanup. Earlier classified
+    // termination records win; this fallback cannot turn retirement into PASS.
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    if file_worker_observation::observes(slot) {
+        file_worker_observation::record(
+            slot,
+            file_worker_observation::Origin::RetireFallback,
+            None,
+            task.generation,
+            EPOCH.load(Ordering::Acquire),
+            now_ns(),
+            task,
+            None,
+            layout(task.generation),
+            None,
+            Some([context.esr, context.far, context.pc]),
+            TURNS[slot - 1].load(Ordering::Acquire),
+        );
+    }
+    #[cfg(feature = "v0303-native-ipc-trial")]
+    if slot == GROUP_CPU || slot == GROUP_CPU + 1 {
+        task_services::native_runtime::ipc::worker_retired(slot, task, context);
+    }
+    #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
     if slot == GROUP_CPU + 1 {
         // This executor also owns every admitted arena child. Publish the
         // independent drain before clearing only its unrelated fixed worker.
         task_services::parallel::request_retirement(task.generation);
     }
     #[cfg(feature = "v0303-group-parallel-trial")]
-    if slot == GROUP_CPU { task_services::parallel::retire(task.generation); }
+    if slot == GROUP_CPU {
+        task_services::parallel::retire(task.generation);
+    }
     #[cfg(cyxia_file_owner_package)]
     file_owner::retire(slot, task.generation);
     #[cfg(cyxia_business_task_services)]
@@ -1363,7 +1648,10 @@ fn retire(
     #[cfg(feature = "v0303-group-parallel-trial")]
     if slot == GROUP_CPU {
         task_services::parallel::clear_parent_root(
-            Identity { id: task.id, generation: task.generation },
+            Identity {
+                id: task.id,
+                generation: task.generation,
+            },
             tables,
         );
     } else {
@@ -1380,7 +1668,9 @@ fn retire(
                     group.finish_linux_retirement();
                 }
                 #[cfg(feature = "v0303-group-parallel-trial")]
-                if slot == GROUP_CPU { task_services::parallel::retirement_complete(task.generation); }
+                if slot == GROUP_CPU {
+                    task_services::parallel::retirement_complete(task.generation);
+                }
                 RETIRED.fetch_or(1 << slot, Ordering::Release);
             }
             break;
@@ -1580,11 +1870,40 @@ pub(crate) fn worker(slot: usize) -> ! {
     };
     let observed_epoch = EPOCH.load(Ordering::Acquire);
     if observed_epoch != epoch {
+        #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+        observe_fork_retirement(slot,
+            task_services::parallel::fork_observation::Origin::AfterTakeEpoch, None,
+            epoch, observed_epoch, now_ns(), None, None, Some(context));
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         worker_observation::record(
-            slot, worker_observation::Origin::AfterTakeEpoch, None,
-            epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
+            slot,
+            worker_observation::Origin::AfterTakeEpoch,
+            None,
+            epoch,
+            observed_epoch,
+            now_ns(),
+            thread,
+            0,
+            layout(epoch),
+            None,
         );
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        if file_worker_observation::observes(slot) {
+            file_worker_observation::record(
+                slot,
+                file_worker_observation::Origin::AfterTakeEpoch,
+                None,
+                epoch,
+                observed_epoch,
+                now_ns(),
+                thread,
+                None,
+                layout(epoch),
+                None,
+                Some([context.esr, context.far, context.pc]),
+                TURNS[index].load(Ordering::Acquire),
+            );
+        }
         retire(
             slot,
             thread,
@@ -1597,7 +1916,7 @@ pub(crate) fn worker(slot: usize) -> ! {
     let exec = signed_exec_trap::Execution::configure().unwrap_or_else(|| fatal(BUSINESS_FAULT));
     let mut sleeping_until = None;
     loop {
-        #[cfg(feature = "v0303-group-arena-trial")]
+        #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
         if (slot == GROUP_CPU || slot == GROUP_CPU + 1)
             && task_services::parallel::retirement_requested(epoch)
         {
@@ -1605,11 +1924,40 @@ pub(crate) fn worker(slot: usize) -> ! {
         }
         let observed_epoch = EPOCH.load(Ordering::Acquire);
         if observed_epoch != epoch {
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            observe_fork_retirement(slot,
+                task_services::parallel::fork_observation::Origin::LoopEpoch, None,
+                epoch, observed_epoch, now_ns(), None, None, Some(context));
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             worker_observation::record(
-                slot, worker_observation::Origin::LoopEpoch, None,
-                epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
+                slot,
+                worker_observation::Origin::LoopEpoch,
+                None,
+                epoch,
+                observed_epoch,
+                now_ns(),
+                thread,
+                0,
+                layout(epoch),
+                None,
             );
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            if file_worker_observation::observes(slot) {
+                file_worker_observation::record(
+                    slot,
+                    file_worker_observation::Origin::LoopEpoch,
+                    None,
+                    epoch,
+                    observed_epoch,
+                    now_ns(),
+                    thread,
+                    None,
+                    layout(epoch),
+                    None,
+                    Some([context.esr, context.far, context.pc]),
+                    TURNS[index].load(Ordering::Acquire),
+                );
+            }
             retire(
                 slot,
                 thread,
@@ -1627,8 +1975,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         task_services::parallel::wake(epoch);
         #[cfg(cyxia_file_owner_package)]
         file_owner::wake(slot, epoch);
-        let start_ns = now_ns();
         if let Some(wake_ns) = sleeping_until {
+            let start_ns = now_ns();
             if start_ns < wake_ns {
                 #[cfg(cyxia_resident_net)]
                 let network_ready = network_worker::running_on(slot, epoch);
@@ -1662,11 +2010,40 @@ pub(crate) fn worker(slot: usize) -> ! {
         let observed_epoch = EPOCH.load(Ordering::Acquire);
         if observed_epoch != epoch {
             drop(permit);
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            observe_fork_retirement(slot,
+                task_services::parallel::fork_observation::Origin::AfterPermitEpoch, None,
+                epoch, observed_epoch, now_ns(), None, None, Some(context));
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             worker_observation::record(
-                slot, worker_observation::Origin::AfterPermitEpoch, None,
-                epoch, observed_epoch, now_ns(), thread, 0, layout(epoch), None,
+                slot,
+                worker_observation::Origin::AfterPermitEpoch,
+                None,
+                epoch,
+                observed_epoch,
+                now_ns(),
+                thread,
+                0,
+                layout(epoch),
+                None,
             );
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            if file_worker_observation::observes(slot) {
+                file_worker_observation::record(
+                    slot,
+                    file_worker_observation::Origin::AfterPermitEpoch,
+                    None,
+                    epoch,
+                    observed_epoch,
+                    now_ns(),
+                    thread,
+                    None,
+                    layout(epoch),
+                    None,
+                    Some([context.esr, context.far, context.pc]),
+                    TURNS[index].load(Ordering::Acquire),
+                );
+            }
             retire(
                 slot,
                 thread,
@@ -1681,6 +2058,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         let dispatched = try_scheduler(|scheduler| {
             let mut operation_now_ns = now_ns();
             let mut rejected_sequence = 0;
+            #[cfg(any(feature = "v0303-dynamic-runtime-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"))))]
+            let mut rejected_dispatch = None;
             let result = (|| {
                 let dispatch = scheduler.dispatch_with_window_headroom(
                     slot,
@@ -1689,6 +2068,13 @@ pub(crate) fn worker(slot: usize) -> ! {
                     MAX_SLICE_NS,
                     HEADROOM_NS,
                 )?;
+                #[cfg(cyxia_business_realtime)]
+                {
+                    realtime::update_alarm(scheduler, slot);
+                    if dispatch.is_none() && realtime::terminal(scheduler, thread) {
+                        return Err(cyxia_prototype::domains::Error::Expired);
+                    }
+                }
                 #[cfg(cyxia_resident_net)]
                 let dispatch = dispatch.map(|grant| {
                     if grant.thread == network_worker::thread(epoch)
@@ -1701,16 +2087,69 @@ pub(crate) fn worker(slot: usize) -> ! {
                         grant
                     }
                 });
+                #[cfg(feature = "v0303-realtime")]
+                let guarded = native_turn::guarded(scheduler, thread);
+                #[cfg(feature = "v0303-realtime")]
+                let dispatch = if guarded {
+                    dispatch.map(|grant| native_turn::reserve_stop(scheduler, grant, thread))
+                } else {
+                    dispatch
+                };
+                let too_short = |grant: cyxia_prototype::domains::tasks::Dispatch| {
+                    #[cfg(feature = "v0303-realtime")]
+                    if guarded && grant.thread == thread {
+                        return grant.reserved_ns < native_turn::NATIVE_TURN_NS;
+                    }
+                    // For the browser image, defer a full leaf scan or BBM
+                    // preparation rather than entering on a residual slice.
+                    #[cfg(all(
+                        cyxia_business_task_services,
+                        feature = "v0303-browser-image-trial"
+                    ))]
+                    if slot == GROUP_CPU && grant.thread == thread {
+                        return grant.reserved_ns < MAX_SLICE_NS;
+                    }
+                    grant.reserved_ns <= exit_margin
+                };
+                // Do not enter a non-cooperative native root on a short
+                // window tail. Service and child receipts keep their own
+                // limits. Unselected roots can retry after replenishment.
                 if let Some(grant) = dispatch
-                    && grant.reserved_ns <= exit_margin
+                    && too_short(grant)
                 {
                     rejected_sequence = grant.sequence;
+                    #[cfg(any(feature = "v0303-dynamic-runtime-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"))))]
+                    {
+                        rejected_dispatch = Some(grant);
+                    }
                     operation_now_ns = now_ns();
                     scheduler.cancel_unstarted(grant, operation_now_ns)?;
+                    #[cfg(cyxia_business_realtime)]
+                    if realtime::unusable(scheduler, grant, exit_margin, operation_now_ns)? {
+                        return Err(cyxia_prototype::domains::Error::Budget);
+                    }
                     return Ok::<_, cyxia_prototype::domains::Error>(None);
+                }
+                #[cfg(cyxia_business_realtime)]
+                if let Some(grant) = dispatch {
+                    realtime::dispatched(scheduler, grant);
                 }
                 Ok(dispatch)
             })();
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            if let Err(error) = result
+                && error != cyxia_prototype::domains::Error::Busy
+            {
+                use task_services::parallel::fork_observation::Origin;
+                let origin = if rejected_sequence == 0 {
+                    Origin::DispatchRejected
+                } else {
+                    Origin::UnstartedCancelFailed
+                };
+                observe_fork_retirement(slot, origin, Some(error), epoch,
+                    EPOCH.load(Ordering::Acquire), operation_now_ns, rejected_dispatch,
+                    None, Some(context));
+            }
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             if let Err(error) = result
                 && error != cyxia_prototype::domains::Error::Busy
@@ -1721,10 +2160,50 @@ pub(crate) fn worker(slot: usize) -> ! {
                     worker_observation::Origin::UnstartedCancelFailed
                 };
                 worker_observation::record(
-                    slot, origin, Some(error),
-                    epoch, EPOCH.load(Ordering::Acquire), operation_now_ns, thread, rejected_sequence,
-                    placement, Some(scheduler),
+                    slot,
+                    origin,
+                    Some(error),
+                    epoch,
+                    EPOCH.load(Ordering::Acquire),
+                    operation_now_ns,
+                    thread,
+                    rejected_sequence,
+                    placement,
+                    Some(scheduler),
                 );
+                if file_worker_observation::observes(slot) {
+                    let origin = if rejected_dispatch.is_some() {
+                        file_worker_observation::Origin::UnstartedCancelFailed
+                    } else {
+                        file_worker_observation::Origin::DispatchRejected
+                    };
+                    let turn = rejected_dispatch.map(|dispatch| file_worker_observation::Turn {
+                        dispatch,
+                        actual_ns: None,
+                        finished_ns: None,
+                        state: None,
+                        entered: None,
+                        failed: None,
+                        timing: None,
+                    });
+                    let base_context = rejected_dispatch
+                        .is_none_or(|dispatch| dispatch.thread == thread)
+                        .then_some([context.esr, context.far, context.pc]);
+                    file_worker_observation::record(
+                        slot,
+                        origin,
+                        Some(error),
+                        epoch,
+                        EPOCH.load(Ordering::Acquire),
+                        operation_now_ns,
+                        thread,
+                        turn,
+                        placement,
+                        Some(scheduler),
+                        base_context,
+                        TURNS[index].load(Ordering::Acquire),
+                    );
+                }
             }
             result
         });
@@ -1733,7 +2212,8 @@ pub(crate) fn worker(slot: usize) -> ! {
             // Busy is a pre-admission refusal: no new Dispatch exists to
             // settle or refund. Retain the context and original obligations
             // for the existing bounded poll, just as when the gate is held.
-            if matches!(dispatched, Some(Err(error)) if error != cyxia_prototype::domains::Error::Busy) {
+            if matches!(dispatched, Some(Err(error)) if error != cyxia_prototype::domains::Error::Busy)
+            {
                 retire(
                     slot,
                     thread,
@@ -1749,30 +2229,78 @@ pub(crate) fn worker(slot: usize) -> ! {
         #[cfg(feature = "v0303-group-parallel-trial")]
         if task_services::parallel::owns(dispatch.thread) {
             let margin = TASK_SERVICE_EXIT_MARGIN_NS;
-            let remaining = dispatch.reserved_ns.saturating_sub(margin)
+            let remaining = dispatch
+                .reserved_ns
+                .saturating_sub(margin)
                 .saturating_sub(timer::cpu_elapsed_ns(started));
             let now = now_ns();
-            let latest = (dispatch.started_ns - dispatch.started_ns % WINDOW_NS)
-                .saturating_add(WINDOW_NS).saturating_sub(margin);
+            let latest = dispatch.stop_at_ns.saturating_sub(margin);
             let wall = remaining.min(latest.saturating_sub(now));
+            #[cfg(cyxia_business_realtime)]
+            let wall = native_turn::timer_interval(wall);
             let deadline_ns = now.saturating_add(wall);
-            let deadline = u64::try_from(u128::from(deadline_ns) * u128::from(timer::frequency()) / 1_000_000_000)
-                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            let deadline = u64::try_from(
+                u128::from(deadline_ns) * u128::from(timer::frequency()) / 1_000_000_000,
+            )
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             let turn = if wall != 0 && is_live_epoch(epoch) {
-                task_services::parallel::drive(slot, dispatch.thread, context, &mut sleeping_until,
-                    exec, deadline, deadline_ns)
+                task_services::parallel::drive(
+                    slot,
+                    dispatch.thread,
+                    context,
+                    &mut sleeping_until,
+                    exec,
+                    deadline,
+                    deadline_ns,
+                )
             } else {
-                task_services::parallel::Turn { state: RunState::Runnable, code: 0, entered: false, continued: false }
+                task_services::parallel::Turn {
+                    state: RunState::Runnable,
+                    code: 0,
+                    entered: false,
+                    continued: false,
+                }
             };
             let (settled, cost, finished) = settle_scheduler(|scheduler| {
                 let cost = timer::cpu_elapsed_ns(started);
                 let finished = now_ns();
-                let settled = scheduler.settle_dispatch(dispatch, cost, turn.state, finished, turn.entered);
-                #[cfg(feature = "v0303-group-arena-trial")]
+                #[cfg(not(cyxia_business_realtime))]
+                let settled =
+                    scheduler.settle_dispatch(dispatch, cost, turn.state, finished, turn.entered);
+                #[cfg(cyxia_business_realtime)]
+                let settled = realtime::settle_dispatch(
+                    scheduler,
+                    dispatch,
+                    cost,
+                    finished,
+                    realtime::Turn {
+                        state: turn.state,
+                        entered: turn.entered,
+                        failed: false,
+                        periodic_sleep: None,
+                    },
+                );
+                #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
                 if settled.is_err() {
+                    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+                    observe_fork_retirement(slot,
+                        task_services::parallel::fork_observation::Origin::ParallelSettlementFailed,
+                        settled.err(), epoch, EPOCH.load(Ordering::Acquire), finished,
+                        Some(dispatch), Some(cost), Some(context));
                     // A peer may remove this last Context as soon as the
                     // scheduler unlocks. Latch failure and close custody
                     // first; this handoff performs scalar atomics only.
+                    #[cfg(feature = "v0303-native-ipc-trial")]
+                    if let Err(error) = settled {
+                        task_services::native_runtime::ipc::settlement_failed(
+                            dispatch,
+                            error,
+                            cost,
+                            finished,
+                            deadline_ns,
+                            &turn,
+                        );
+                    }
                     task_services::parallel::request_retirement(epoch);
                 }
                 (settled, cost, finished)
@@ -1780,31 +2308,51 @@ pub(crate) fn worker(slot: usize) -> ! {
             drop(permit);
             let parent = dispatch.thread == self::thread(GROUP_CPU, epoch);
             #[cfg(not(feature = "v0303-group-arena-trial"))]
-            task_services::parallel::observe_child_dispatch(dispatch.thread, slot,
-                dispatch.reserved_ns, cost, finished, settled, turn.continued, turn.entered,
-                dispatch.started_ns, dispatch.window);
-            task_services::parallel::observe(dispatch.thread, dispatch.reserved_ns, cost, finished, settled.is_ok(), turn.continued);
+            task_services::parallel::observe_child_dispatch(
+                dispatch.thread,
+                slot,
+                dispatch.reserved_ns,
+                cost,
+                finished,
+                settled,
+                turn.continued,
+                turn.entered,
+                dispatch.started_ns,
+                dispatch.window,
+            );
+            task_services::parallel::observe(
+                dispatch.thread,
+                dispatch.reserved_ns,
+                cost,
+                finished,
+                settled.is_ok(),
+                turn.continued,
+            );
             if settled.is_err() {
-                #[cfg(feature = "v0303-group-arena-trial")]
+                #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
                 {
                     // The failed settlement already published the independent
                     // recovery request before releasing Scheduler ownership.
                     continue;
                 }
-                #[cfg(not(feature = "v0303-group-arena-trial"))]
+                #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
                 if !parent {
                     task_services::parallel::retire_child(dispatch.thread, 125);
                     continue;
                 }
-                #[cfg(not(feature = "v0303-group-arena-trial"))]
+                #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
                 retire(slot, thread, storage, context, &mut group);
             }
             if parent && turn.entered {
-                let _ = TURNS[index].fetch_update(Ordering::Release, Ordering::Relaxed, |turns| turns.checked_add(1));
+                let _ = TURNS[index].fetch_update(Ordering::Release, Ordering::Relaxed, |turns| {
+                    turns.checked_add(1)
+                });
             }
             if turn.state == RunState::Exited {
                 #[cfg(not(feature = "v0303-group-arena-trial"))]
-                if parent { retire(slot, thread, storage, context, &mut group); }
+                if parent {
+                    retire(slot, thread, storage, context, &mut group);
+                }
                 task_services::parallel::retire_child(dispatch.thread, turn.code);
             }
             continue;
@@ -1852,20 +2400,24 @@ pub(crate) fn worker(slot: usize) -> ! {
             .saturating_sub(exit_margin)
             .saturating_sub(timer::cpu_elapsed_ns(started));
         let now = now_ns();
-        let latest = (dispatch.started_ns - dispatch.started_ns % WINDOW_NS)
-            .saturating_add(WINDOW_NS)
-            .saturating_sub(exit_margin);
+        let latest = dispatch.stop_at_ns.saturating_sub(exit_margin);
         let wall = remaining.min(latest.saturating_sub(now));
+        #[cfg(feature = "v0303-realtime")]
+        let wall = native_turn::timer_interval(wall);
         let deadline =
             (u128::from(now.saturating_add(wall)) * u128::from(timer::frequency())) / 1_000_000_000;
         let mut entered = wall != 0 && EPOCH.load(Ordering::Acquire) == epoch;
         let mut failed = false;
+        #[cfg(cyxia_business_realtime)]
+        let mut periodic_sleep = None;
         #[cfg(cyxia_business_task_services)]
         let mut child_exit = 0;
         #[cfg(feature = "v0303-linux-process-trial")]
         let linux_setup_ns = timer::cpu_elapsed_ns(started);
         #[cfg(feature = "v0303-linux-process-trial")]
         let mut linux_continued = false;
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        let mut turn_path = file_worker_observation::TurnPath::NotEntered;
         let next = 'turn: {
             if !entered {
                 break 'turn RunState::Runnable;
@@ -1873,12 +2425,27 @@ pub(crate) fn worker(slot: usize) -> ! {
             let deadline = u64::try_from(deadline).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             #[cfg(cyxia_file_owner_package)]
             if owner_turn {
-                let (state, ran) = file_owner::drive(slot, epoch, exec, deadline);
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                {
+                    turn_path = file_worker_observation::TurnPath::FileOwner;
+                }
+                let (state, ran) = file_owner::drive(
+                    slot,
+                    epoch,
+                    exec,
+                    deadline,
+                    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                    (started, &dispatch),
+                );
                 entered = ran;
                 break 'turn state;
             }
             #[cfg(cyxia_business_task_services)]
             if dispatch.thread != thread {
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                {
+                    turn_path = file_worker_observation::TurnPath::GroupChild;
+                }
                 let group = group
                     .as_mut()
                     .filter(|group| group.child_key() == dispatch.thread)
@@ -1896,6 +2463,10 @@ pub(crate) fn worker(slot: usize) -> ! {
                 // second EL0 entry or a replacement Linux request key.
                 linux_continued = true;
                 entered = false;
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                {
+                    turn_path = file_worker_observation::TurnPath::LinuxContinuation;
+                }
                 break 'turn state;
             }
             let returned = enter_tracked(
@@ -1909,11 +2480,32 @@ pub(crate) fn worker(slot: usize) -> ! {
             );
             let Some(returned) = returned else {
                 entered = false;
+                #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                {
+                    turn_path = file_worker_observation::TurnPath::EntryRefused;
+                }
                 break 'turn RunState::Runnable;
             };
             #[cfg(feature = "v0303-linux-process-trial")]
             if let Some(group) = group.as_mut() {
                 group.authenticate_linux_stop(returned.root_asid);
+            }
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            {
+                turn_path = match &returned.event {
+                    signed_exec_trap::Return::Timer => file_worker_observation::TurnPath::Timer,
+                    signed_exec_trap::Return::Yield => file_worker_observation::TurnPath::Yield,
+                    signed_exec_trap::Return::Emulated => {
+                        file_worker_observation::TurnPath::Emulated
+                    }
+                    signed_exec_trap::Return::TerminateTask => {
+                        file_worker_observation::TurnPath::TerminateTask
+                    }
+                    signed_exec_trap::Return::Syscall => file_worker_observation::TurnPath::Syscall,
+                    signed_exec_trap::Return::FailStop => {
+                        file_worker_observation::TurnPath::FailStop
+                    }
+                };
             }
             match returned.event {
                 signed_exec_trap::Return::Timer
@@ -1942,6 +2534,13 @@ pub(crate) fn worker(slot: usize) -> ! {
                 }
                 signed_exec_trap::Return::FailStop => fatal(BUSINESS_FAULT),
                 signed_exec_trap::Return::Syscall => {
+                    #[cfg(cyxia_business_realtime)]
+                    if dispatch.thread == thread {
+                        let native_abi = true;
+                        #[cfg(feature = "v0303-linux-process-trial")]
+                        let native_abi = slot != GROUP_CPU;
+                        periodic_sleep = realtime::sleep_request(context, native_abi);
+                    }
                     #[cfg(cyxia_business_task_services)]
                     if let Some(group) = group.as_mut() {
                         #[cfg(feature = "v0303-linux-process-trial")]
@@ -1977,20 +2576,79 @@ pub(crate) fn worker(slot: usize) -> ! {
         let (settled, _cost, _finished_ns) = settle_scheduler(|scheduler| {
             let cost = timer::cpu_elapsed_ns(started);
             let finished_ns = now_ns();
-            let settled = scheduler.settle_dispatch(
+            #[cfg(not(cyxia_business_realtime))]
+            let settled =
+                scheduler.settle_dispatch(dispatch, cost, next, finished_ns, entered && !failed);
+            #[cfg(cyxia_business_realtime)]
+            let settled = realtime::settle_dispatch(
+                scheduler,
                 dispatch,
                 cost,
-                next,
                 finished_ns,
-                entered && !failed,
+                realtime::Turn {
+                    state: next,
+                    entered,
+                    failed,
+                    // Require the native lifecycle owner to have installed
+                    // this exact wake time as well as decoding the Sleep.
+                    periodic_sleep: periodic_sleep.filter(|wake| Some(*wake) == sleeping_until),
+                },
             );
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            if let Err(error) = settled {
+                observe_fork_retirement(slot,
+                    task_services::parallel::fork_observation::Origin::SettlementFailed,
+                    Some(error), epoch, EPOCH.load(Ordering::Acquire), finished_ns,
+                    Some(dispatch), Some(cost), Some(context));
+            }
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             if let Err(error) = settled {
                 worker_observation::record(
-                    slot, worker_observation::Origin::SettlementFailed, Some(error),
-                    epoch, EPOCH.load(Ordering::Acquire), finished_ns, thread,
-                    dispatch.sequence, placement, Some(scheduler),
+                    slot,
+                    worker_observation::Origin::SettlementFailed,
+                    Some(error),
+                    epoch,
+                    EPOCH.load(Ordering::Acquire),
+                    finished_ns,
+                    thread,
+                    dispatch.sequence,
+                    placement,
+                    Some(scheduler),
                 );
+                if file_worker_observation::observes(slot) {
+                    file_worker_observation::record(
+                        slot,
+                        file_worker_observation::Origin::SettlementFailed,
+                        Some(error),
+                        epoch,
+                        EPOCH.load(Ordering::Acquire),
+                        finished_ns,
+                        thread,
+                        Some(file_worker_observation::Turn {
+                            dispatch,
+                            actual_ns: Some(cost),
+                            finished_ns: Some(finished_ns),
+                            state: Some(next),
+                            entered: Some(entered),
+                            failed: Some(failed),
+                            timing: Some(file_worker_observation::Timing {
+                                setup_cpu_ns: linux_setup_ns,
+                                before_settlement_cpu_ns: linux_before_settle_ns,
+                                turn_path,
+                                wall_budget_ns: wall,
+                                exit_margin_ns: exit_margin,
+                            }),
+                        }),
+                        placement,
+                        Some(scheduler),
+                        (dispatch.thread == thread).then_some([
+                            context.esr,
+                            context.far,
+                            context.pc,
+                        ]),
+                        TURNS[index].load(Ordering::Acquire),
+                    );
+                }
             }
             (settled, cost, finished_ns)
         });
@@ -2041,6 +2699,50 @@ pub(crate) fn worker(slot: usize) -> ! {
                     .unwrap_or_else(|| fatal(BUSINESS_FAULT))
                     .retire_child(child_exit);
                 continue;
+            }
+            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            {
+                use task_services::parallel::fork_observation::Origin;
+                observe_fork_retirement(slot,
+                    if failed { Origin::BaseFaulted } else { Origin::BaseExited }, None,
+                    epoch, EPOCH.load(Ordering::Acquire), _finished_ns,
+                    Some(dispatch), Some(_cost), Some(context));
+            }
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            if file_worker_observation::observes(slot) {
+                let origin = if failed {
+                    file_worker_observation::Origin::BaseFaulted
+                } else {
+                    file_worker_observation::Origin::BaseExited
+                };
+                file_worker_observation::record(
+                    slot,
+                    origin,
+                    None,
+                    epoch,
+                    EPOCH.load(Ordering::Acquire),
+                    _finished_ns,
+                    thread,
+                    Some(file_worker_observation::Turn {
+                        dispatch,
+                        actual_ns: Some(_cost),
+                        finished_ns: Some(_finished_ns),
+                        state: Some(next),
+                        entered: Some(entered),
+                        failed: Some(failed),
+                        timing: Some(file_worker_observation::Timing {
+                            setup_cpu_ns: linux_setup_ns,
+                            before_settlement_cpu_ns: linux_before_settle_ns,
+                            turn_path,
+                            wall_budget_ns: wall,
+                            exit_margin_ns: exit_margin,
+                        }),
+                    }),
+                    placement,
+                    None,
+                    Some([context.esr, context.far, context.pc]),
+                    TURNS[index].load(Ordering::Acquire),
+                );
             }
             retire(
                 slot,

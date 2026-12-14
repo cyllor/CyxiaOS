@@ -1,0 +1,46 @@
+{
+  "source_commit": "ee2883292f2ca485bca06a8c6ceb97342eb7fa9a",
+  "remote_same_tree_commit": "b7632052e2ccb84df541cf953db5072b10e66d8d",
+  "elf_sha256": "436e513193de302b3ee105f99ba55447252da1c986b9d8e3508bf001cbef124e",
+  "reports": {
+    "V0303_KERNEL_METADATA_REPORT": {
+      "location": {
+        "va": 18446743799911327376,
+        "pa": 1079682704,
+        "size": 32
+      },
+      "values": [
+        4853007162367295793,
+        1,
+        513259,
+        524288
+      ]
+    },
+    "V0303_VM_CAPACITY_REPORT": {
+      "location": {
+        "va": 18446743799911327408,
+        "pa": 1079682736,
+        "size": 104
+      },
+      "values": [
+        4853007201155105104,
+        3,
+        8,
+        2048,
+        64,
+        128,
+        32,
+        114968,
+        196608,
+        1728,
+        458752,
+        113,
+        288
+      ]
+    }
+  },
+  "storage_saving_bytes": 49152,
+  "headroom_bytes": 11029,
+  "aggregate_static_gate": "PASS",
+  "native_runtime_gate": "FAIL"
+}

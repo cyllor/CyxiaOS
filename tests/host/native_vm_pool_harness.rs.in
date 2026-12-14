@@ -20,7 +20,7 @@ mod security {
 use control_plane::{Identity, rpc::Error as Errno};
 use security::Error as SvcError;
 use security::memory::table_budget::{Charge, SlotLimit, TableBudget};
-use security::memory::virtual_ranges::{SparsePages, ScopedSparsePages, SparsePageScope, VirtualReservation};
+use security::memory::virtual_ranges::{PageEntry, SparsePages, ScopedSparsePages, SparsePageScope, VirtualReservation};
 use security::memory::vm_budget::{Limits as VmLimits, Usage as VmUsage, VmBudget};
 use security::memory::vm_capacity::{BoundVmCapacity, DeploymentProfile, HardwareCapabilities, ImplementationLimits};
 use core::ops::{Index, IndexMut};
@@ -35,14 +35,18 @@ const METADATA_BYTES: usize = 4096;
 const VM_METADATA_LIMIT_BYTES: u64 = CAPACITY_PROFILE.vm.metadata_bytes;
 // ACTUAL_GRANTS
 // ACTUAL_FRAME_RECORDS
+extern crate self as cyxia_kernel_core;
+pub mod frame_meta_v0199 {
+    #[cfg(any(feature = "v0303-browser-runtime-trial", feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial"))]
+    pub use super::StoredHandle;
+}
 type FrameOwner = Owner;
 type Error = SvcError;
 const PAGE_SIZE: u64 = PAGE as u64;
 // ACTUAL_OWNER_BINDING
 // ACTUAL_PAGE_RECORDS
+// ACTUAL_PENDING_FRAMES
 // ACTUAL_KEY
-type Region = VirtualReservation<MAX_PAGES>;
-type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 // ACTUAL_REGIONS
 // ACTUAL_MEMORY_RECEIPTS
 mod jit {
@@ -70,6 +74,9 @@ mod fork {
 mod placement {
     #[derive(Clone, Copy, Eq, PartialEq)]
     pub enum AnonymousGeometry { BrowserTrial256GiBV1, Bounded }
+    impl AnonymousGeometry {
+        pub fn sparse_browser(self) -> bool { self == Self::BrowserTrial256GiBV1 }
+    }
 }
 #[derive(Clone, Copy)]
 struct Geometry(placement::AnonymousGeometry);
@@ -235,8 +242,10 @@ mod native_pool_tests {
                 owner: Owner { slot: slot as u32, generation: 7 } } }
     }
     fn mapped(id: u32, slot: usize) -> PageState {
-        PageState { mapping: Some(Mapping { frame: frame(id, slot), owned: false,
-            shared: false, write: true, execute: false, present: true }), ..PageState::default() }
+        let mut state=PageState::default();
+        state.set_mapping(Some(Mapping { frame: frame(id, slot), owned: false,
+            shared: false, write: true, execute: false, present: true }));
+        state
     }
     fn region(pool: &mut VmPool, key: AddressSpaceKey, row: usize, pages: u64) {
         pool.regions.rows[row] = RegionRow { owner: Some(key), region: Some(Region::new(0, pages).unwrap()),
@@ -256,6 +265,54 @@ mod native_pool_tests {
         let region = Region::new(0, (256 << 30) / PAGE as u64).unwrap();
         // ACTUAL_GRANT_LIMITS
         Ok(limits)
+    }
+
+    #[cfg(feature = "v0303-group-arena-trial")]
+    #[test]
+    fn arena_pending_rows_fit_without_truncating_identity() {
+        assert_eq!(SPARSE_PAGE_SLOTS, 2048);
+        assert_eq!(core::mem::size_of::<Option<PendingFrame>>(), 28);
+        assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 96);
+        assert!(core::mem::size_of::<PageStates>() <= 196608);
+
+        // These are the production pending wrapper and lossless handle
+        // conversions. Ledger acceptance is covered by the FrameMeta tests.
+        let handle = Handle { index: 42, table: u32::MAX, generation: u64::MAX,
+            owner: Owner { slot: u32::MAX - 1, generation: 1 << 63 } };
+        let mut pending = PendingFrames::empty();
+        pending.check(1).unwrap();
+        let mut held = Some(pending.hold(Frame { handle, address: 0x4000_0000 }));
+        assert_eq!(pending.handle(held.unwrap()).unwrap(), handle);
+        pending.clear(&mut held);
+        assert!(held.is_none());
+    }
+
+    #[test]
+    #[cfg(feature = "v0303-group-arena-trial")]
+    fn compact_rows_preserve_distinct_reservations_and_every_mapping_bit() {
+        let mut pending = PendingFrames::empty();
+        let mut reserved = frame(9, 1);
+        reserved.handle.generation = u64::MAX;
+        reserved.handle.owner.generation = 1 << 56;
+        let mut source = frame(13, 2);
+        source.handle.generation = 1 << 48;
+        source.handle.owner.generation = u64::MAX;
+        pending.check(1).unwrap();
+        let mut state = PageState { reserved: Some(pending.hold(reserved)), ..PageState::default() };
+        for bits in 0..32 {
+            let original = Mapping { frame: source, owned: bits & 1 != 0, shared: bits & 2 != 0,
+                write: bits & 4 != 0, execute: bits & 8 != 0, present: bits & 16 != 0 };
+            state.set_mapping(Some(original));
+            let restored = state.mapping().unwrap();
+            assert_eq!(restored.frame.handle, source.handle);
+            assert_eq!(restored.frame.address, source.address);
+            assert_eq!((restored.owned, restored.shared, restored.write, restored.execute, restored.present),
+                (original.owned, original.shared, original.write, original.execute, original.present));
+            assert_eq!(pending.handle(state.reserved.unwrap()), Ok(reserved.handle));
+        }
+        pending.clear(&mut state.reserved);
+        assert!(state.reserved.is_none());
+        assert_eq!(state.mapping().unwrap().frame.handle, source.handle);
     }
 
     #[test]
@@ -343,16 +400,22 @@ mod native_pool_tests {
         let mut rows = [None; RECEIPTS];
         let a = key(0, 1); let b = key(1, 1);
         ReceiptView { rows: &mut rows, key: a, limit: 2 }.prepare(7, op(1)).unwrap();
-        ReceiptView { rows: &mut rows, key: b, limit: 2 }.prepare(7, op(1)).unwrap();
+        let mut fresh = ReceiptView { rows: &mut rows, key: b, limit: 2 };
+        assert_eq!(fresh.allocated(), 1);
+        assert!(!fresh.has_local_receipts(), "the sender cannot make a new VM appear active");
+        fresh.prepare(7, op(1)).unwrap();
+        assert!(fresh.has_local_receipts(), "a prepared receipt excludes imports");
         let mut view = ReceiptView { rows: &mut rows, key: a, limit: 2 };
         assert_eq!(view.prepare(8, op(1)), Err(Errno::Capacity));
         assert_eq!(view.prepare(7, op(2)), Err(Errno::Conflict));
         view.complete(Receipt { id: 7, operation: op(1), region: 0, error: None }).unwrap();
         assert_eq!(view.allocated(), 2);
+        assert!(view.has_local_receipts(), "a complete receipt still excludes imports");
         view.cancel_unaccepted(7, op(1));
         assert_eq!(view.completed().count(), 1);
         let mut view = ReceiptView { rows: &mut rows, key: key(0, 2), limit: 2 };
         assert_eq!(view.prepare(7, op(1)), Err(Errno::Capacity));
+        assert!(!view.has_local_receipts(), "generations must not alias");
         assert_eq!(view.completed().count(), 0);
     }
     #[test]
@@ -403,7 +466,7 @@ mod native_pool_tests {
         assert!(pool.budget.check(GROUP, before).is_ok());
         let extra = VmUsage { committed_pages: 1, ..VmUsage::ZERO };
         assert_eq!(pool.budget.preflight(GROUP, before, extra), Err(SvcError::Capacity));
-        pool.pages.insert(REGION_SLOTS + 1, 0, PageState { reserved: Some(frame(9, 1)), ..PageState::default() }).unwrap();
+        pool.pages.insert(REGION_SLOTS + 1, 0, PageState { reserved: Some(frame(9, 1).into()), ..PageState::default() }).unwrap();
         assert_eq!(pool.usage().unwrap(), before);
         *pool.pages.get_mut(REGION_SLOTS + 1, 0).unwrap() = mapped(9, 1);
         assert_eq!(pool.usage().unwrap(), before);
@@ -466,7 +529,7 @@ mod native_pool_tests {
         assert_eq!(before.committed_pages, 5);
         let extra = VmUsage { committed_pages: 1, ..VmUsage::ZERO };
         let next = pool.budget.preflight(GROUP, before, extra).unwrap();
-        pool.pages.insert(REGION_SLOTS + 1, 1, PageState { reserved: Some(frame(9, 1)), ..PageState::default() }).unwrap();
+        pool.pages.insert(REGION_SLOTS + 1, 1, PageState { reserved: Some(frame(9, 1).into()), ..PageState::default() }).unwrap();
         assert_eq!(pool.usage().unwrap(), next);
         assert_eq!(pool.budget.preflight(GROUP, next, extra), Err(SvcError::Capacity));
         *pool.pages.get_mut(REGION_SLOTS + 1, 1).unwrap() = mapped(9, 1);

@@ -32,7 +32,7 @@ def bridge_items(source=None):
     items = ["use core::mem::MaybeUninit; use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64};",
         "#[derive(Clone,Copy,Eq,PartialEq)] struct Identity { id:u64, generation:u64 }",
         "const E_CONFLICT:i64=-5; const E_FORMAT:i64=-2; const E_STALE:i64=-4; const E_AUTH:i64=-1; const EAGAIN:i64=-13; const READ_BYTES:usize=256;",
-        "enum IpcError { Capacity = -8 }",
+        "const BLOCK:usize=4096; enum IpcError { Capacity = -8 }",
         "#[derive(Clone,Copy,Eq,PartialEq)] " + rust_item(proof, "pub enum Role"),
         "#[derive(Clone,Copy,Eq,PartialEq)] " + rust_item(proof, "pub struct VerifiedRuntimeObject")]
     for declaration in ["struct Caller", "struct Registration", "enum Command"]:
@@ -47,7 +47,7 @@ def bridge_items(source=None):
     return "\n".join(items)
 
 
-def execute(directory, source=None, selected=(), bridge_source=None):
+def execute(directory, source=None, selected=(), bridge_source=None, *, browser_image=False):
     rustc = Path(os.environ.get("RUSTC") or shutil.which("rustc") or "rustc")
     cargo = Path(os.environ.get("CARGO") or shutil.which("cargo") or "cargo")
     built = subprocess.run([str(cargo), "build", "--locked", "--offline", "-p", "sha2", "--lib",
@@ -63,13 +63,21 @@ def execute(directory, source=None, selected=(), bridge_source=None):
     if len(libs) != 1:
         raise AssertionError(f"expected one Cargo-emitted sha2 library, got {libs}")
     implementation = directory / "execution_lease.rs"
-    implementation.write_text(MODULE.read_text() if source is None else source)
+    implementation_source = MODULE.read_text() if source is None else source
+    # Count actual one-shot digest calls without changing lease branches or
+    # substituting hash results. The wrapper delegates every hash to sha2.
+    digest_import = "use sha2::{Digest, Sha256};"
+    if implementation_source.count(digest_import) != 1:
+        raise AssertionError("expected one FILE lease digest import")
+    implementation.write_text(implementation_source.replace(digest_import,
+        "use crate::counted_sha2::{Digest, Sha256};", 1))
     harness, binary = directory / "harness.rs", directory / "harness"
     harness.write_text(TEMPLATE.read_text().replace("// ACTUAL_MODULE",
         "#[path = " + json.dumps(str(implementation)) + "] mod execution_lease;")
         .replace("// ACTUAL_BRIDGE_ITEMS", bridge_items(bridge_source)))
     dependencies = libs[0].parent if libs[0].parent.name == "deps" else libs[0].parent / "deps"
     compiled = subprocess.run([str(rustc), "--edition=2024", "--test", str(harness),
+        *(["--cfg", 'feature="v0303-browser-runtime-trial"', "--cfg", 'feature="v0303-browser-image-trial"'] if browser_image else []),
         "--extern", "sha2=" + str(libs[0]), "-L", "dependency=" + str(dependencies),
         "-o", str(binary)], capture_output=True, text=True, timeout=60)
     if compiled.returncode:
@@ -86,6 +94,12 @@ class FileExecutionLeaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         print(result.stdout)
 
+    def test_browser_image_advances_only_through_acknowledged_page_bounded_reads(self):
+        with tempfile.TemporaryDirectory(prefix="cyx-file-execution-v4-") as temp:
+            result = execute(Path(temp), selected=("browser_image_cursor",), browser_image=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed", result.stdout)
+
     def test_digest_negative_control(self):
         self.assertTrue(MODULE.is_file(), "FILE immutable execution custody is not implemented")
         source = MODULE.read_text()
@@ -96,6 +110,17 @@ class FileExecutionLeaseTests(unittest.TestCase):
                 ("wrong_content_never_mints_execution_and_keeps_pin",))
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("wrong digest became executable", result.stdout + result.stderr)
+
+    def test_eager_ack_digest_cost_negative_control(self):
+        source = MODULE.read_text()
+        old = "let mut chunk_digest: Option<[u8; 32]> = None;"
+        self.assertEqual(source.count(old), 1)
+        eager = "let mut chunk_digest: Option<[u8; 32]> = Some(Sha256::digest(bytes).into());"
+        with tempfile.TemporaryDirectory(prefix="cyx-file-digest-cost-negative-") as tmp:
+            result = execute(Path(tmp), source.replace(old, eager, 1),
+                ("executable_reads_skip_digest_but_preserve_duplicate_ack_guard",))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Executable READ calculated an unused chunk digest", result.stdout + result.stderr)
 
     def test_pending_retirement_negative_control(self):
         self.assertTrue(MODULE.is_file(), "FILE immutable execution custody is not implemented")

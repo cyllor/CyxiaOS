@@ -1,0 +1,16 @@
+{
+  "command": [
+    "cargo",
+    "test",
+    "--locked",
+    "--offline",
+    "-p",
+    "cyxia-driver-virtio",
+    "--features",
+    "linux-ring-compat,port-rust-rng"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 3.55,
+  "source_head": "ee79d18ec85ab5f03b4e50828b6f89f0e2430d7f",
+  "log_sha256": "cea25453c8faa2e0f087a90065c6c7d81061c669e93127a3ce4be478bf51b906"
+}

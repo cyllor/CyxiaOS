@@ -1,15 +1,30 @@
-name: AArch64 content_shell resume 3d694279 -j10
+name: AArch64 Chromium for COSMIC Wayland
 
 on:
   push:
     branches: ['ci/resume-content-shell-3d694279-j10']
+    paths:
+      - 'ports/chromium/**'
+      - 'tools/chromium_*.py'
+      - 'tests/host/test_chromium_*.py'
+      - '.github/workflows/chromium-content-shell.yml'
+  workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: 'Optional prior run containing a checkpoint for this exact source SHA'
+        required: false
+        type: string
+      resume_artifact_name:
+        description: 'Optional exact checkpoint name; otherwise select the newest matching source SHA'
+        required: false
+        type: string
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: complete-content-shell-${{ github.ref }}
+  group: cosmic-wayland-content-shell-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -17,16 +32,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
-      EXPECTED_SOURCE: 3d694279935ca95bd19c6c737695d00a75ddc588
+      EXPECTED_SOURCE: ${{ github.sha }}
       PYTHONDONTWRITEBYTECODE: '1'
-      CHECKPOINT_RUN: '48972405968'
-      CHECKPOINT_HEAD: 4790eefd404bdd3cc743ceb794c86652ff984a04
-      CHECKPOINT_ID: '16629041464'
-      CHECKPOINT_SHA256: '76a2eece481a631f79c65905f080c80fd1099e266dfee12d442fd49ad29976dc'
+      BUILD_RECORDS: build/wayland
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ env.EXPECTED_SOURCE }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Prepare the standard ephemeral Linux build host
         run: |
@@ -53,138 +65,129 @@ jobs:
           python3 -B -m unittest -v \
             tests.host.test_chromium_content_shell_ci \
             tests.host.test_chromium_content_shell_build \
+            tests.host.test_chromium_macos_host \
             tests.host.test_chromium_content_shell_host \
             tests.host.test_chromium_runtime_package \
+            tests.host.test_chromium_wayland_build \
+            tests.host.test_chromium_wayland_policy \
+            tests.host.test_chromium_checkpoint_precision \
+            tests.host.test_chromium_input_times \
             2>&1 | tee artifacts/content-shell-contract-tests.log
-      - name: Verify previous resume run and exact checkpoint on GitHub
+      - name: Select an exact-source incremental checkpoint
+        id: checkpoint
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUESTED_RUN: ${{ inputs.resume_run_id }}
+          REQUESTED_ARTIFACT: ${{ inputs.resume_artifact_name }}
         run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CHECKPOINT_RUN" > "$RUNNER_TEMP/origin.json"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CHECKPOINT_ID" > "$RUNNER_TEMP/artifact.json"
-          python3 -B - <<'PY'
-          import json, os
-          from pathlib import Path
-          from tools.chromium_content_shell_ci import require_checkpoint_run, source_identity
-          env = os.environ
-          tmp = Path(env["RUNNER_TEMP"])
-          run = json.loads((tmp/"origin.json").read_text())
-          artifact = json.loads((tmp/"artifact.json").read_text())
-          source = source_identity(env["EXPECTED_SOURCE"])
-          # The previous workflow ran at CHECKPOINT_HEAD and built EXPECTED_SOURCE.
-          # Check the workflow commit here and the source tree in the archive below.
-          require_checkpoint_run(run, env["CHECKPOINT_RUN"], env["CHECKPOINT_HEAD"])
-          if not (run["head_repository"]["full_name"] == env["GITHUB_REPOSITORY"]
-                  and run["head_branch"] == env["GITHUB_REF_NAME"]
-                  and run["event"] == "push" and run["run_attempt"] == 1
-                  and run["status"] == "completed"
-                  and artifact["workflow_run"]["id"] == run["id"]
-                  and artifact["workflow_run"]["head_sha"] == run["head_sha"]
-                  and str(artifact["id"]) == env["CHECKPOINT_ID"] and not artifact["expired"]
-                  and artifact["name"] == "content-shell-incremental-" + source["commit"] + "-1"
-                  and artifact["digest"] == "sha256:8d13a2b3516eca0f37fc26b38efd4a48102a829fca0fb0448589870940fd93c5"):
-              raise SystemExit("Checkpoint identity mismatch")
-          print(source, artifact["name"], artifact["digest"])
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          from tools.chromium_content_shell_ci import require_checkpoint_run
+          run = os.environ.get('REQUESTED_RUN') or (
+              os.environ['GITHUB_RUN_ID'] if int(os.environ['GITHUB_RUN_ATTEMPT']) > 1 else '')
+          if run:
+              if not re.fullmatch(r'[0-9]+', run):
+                  raise ValueError('Checkpoint run must be numeric')
+              run_url = 'https://api.github.com/repos/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' + run
+              headers = {
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                  'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+              with urllib.request.urlopen(urllib.request.Request(run_url, headers=headers), timeout=30) as response:
+                  provenance = json.load(response)
+              require_checkpoint_run(provenance, run, os.environ['EXPECTED_SOURCE'])
+              request = urllib.request.Request(run_url + '/artifacts?per_page=100', headers=headers)
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  records = json.load(response)['artifacts']
+              prefix = 'content-shell-wayland-incremental-' + os.environ['EXPECTED_SOURCE'] + '-'
+              requested = os.environ.get('REQUESTED_ARTIFACT')
+              records = [row for row in records if not row['expired'] and row['name'].startswith(prefix)
+                         and (not requested or row['name'] == requested)]
+              if not records and os.environ.get('REQUESTED_RUN'):
+                  raise ValueError('No retained checkpoint matches this exact source SHA')
+              if records:
+                  selected = max(records, key=lambda row: (row['created_at'], row['id']))
+                  with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                      output.write('run_id=' + run + '\nartifact_id=' + str(selected['id']) + '\n')
+                  print('Selected exact-source checkpoint', selected['name'])
+              else:
+                  print('No checkpoint was published by the earlier attempt; preparing fresh sources')
           PY
-      - name: Download the 3d694279 checkpoint from run 48972405968
+      - name: Download the selected checkpoint
+        if: steps.checkpoint.outputs.artifact_id != ''
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          artifact-ids: ${{ env.CHECKPOINT_ID }}
-          run-id: ${{ env.CHECKPOINT_RUN }}
+          artifact-ids: ${{ steps.checkpoint.outputs.artifact_id }}
+          run-id: ${{ steps.checkpoint.outputs.run_id }}
           github-token: ${{ github.token }}
           merge-multiple: true
           path: ${{ runner.temp }}/content-shell-checkpoint
-      - name: Check the archive and prepare the identical SDK
-        run: |
-          set -euo pipefail
-          python3 -B - <<'PY'
-          import os, shutil, subprocess
-          from pathlib import Path
-          from tools import chromium_content_shell_ci as ci
-          tmp = Path(os.environ["RUNNER_TEMP"])
-          work = tmp / "chromium-content-shell"
-          checkpoint = tmp / "content-shell-checkpoint"
-          record = ci.sdk.document(checkpoint / "checkpoint.json")
-          digest = ci.identity(checkpoint / "incremental.tar.gz", ci.MAX_CHECKPOINT_ARCHIVE_BYTES)
-          source = ci.source_identity(os.environ["EXPECTED_SOURCE"])
-          binding = record["binding"]
-          ci.sdk.require(digest == record["archive"] and digest["sha256"] == os.environ["CHECKPOINT_SHA256"]
-                         and binding["source"] == source and binding["sdk_root"] == str(work/"sdk")
-                         and binding["build_root"] == str(work/"build/src")
-                         and binding["source_lock_sha256"] == ci.port.load_contract().lock_sha256,
-                         "Original checkpoint, source or paths changed")
-          ci.sdk.require(shutil.disk_usage(tmp).free >= ci.MIN_FREE_BYTES, "Insufficient disk")
-          print("Verified checkpoint", digest, "members", record["file_count"], flush=True)
-          # A freshly unpacked SDK would date all its headers after the cached objects.
-          # Only normalize the reverified SDK inputs. Do not touch the Ninja output.
-          archives = ci.sdk.fetch(work / "inputs")["archives"]
-          ci.sdk.assemble(work / "sdk", archives["clang"], archives["sysroot"])
-          receipt = ci.sdk.verify_sdk(work / "sdk")
-          epoch = int(subprocess.check_output(["git", "show", "-s", "--format=%ct", "HEAD"]))
-          for name, tree in receipt["trees"].items():
-              for relative, row in tree["files"].items():
-                  if row["kind"] == "file":
-                      os.utime(work / "sdk" / name / relative, (epoch, epoch), follow_symlinks=False)
-          ci.sdk.verify_sdk(work / "sdk")
-          PY
-      - name: Restore with the original driver and observe Ninja -j10
+      - name: Start the native COSMIC Wayland target and observe Ninja
         id: start
+        timeout-minutes: 45
         run: |
           set -euo pipefail
-          # Leave the driver running on this runner while publishing the initial receipt.
-          # Its own group shutdown, timeout, retention and final status remain authoritative.
           setsid bash -c '
+            checkpoint=()
+            if [ -f "$RUNNER_TEMP/content-shell-checkpoint/checkpoint.json" ]; then
+              checkpoint=(--checkpoint "$RUNNER_TEMP/content-shell-checkpoint")
+            fi
             python3 -B tools/chromium_content_shell_ci.py \
               --expected-commit "$EXPECTED_SOURCE" \
               --work "$RUNNER_TEMP/chromium-content-shell" \
               --output "$GITHUB_WORKSPACE/artifacts/content-shell" \
-              --checkpoint "$RUNNER_TEMP/content-shell-checkpoint" \
-              --jobs 10 --build-seconds 18000
+              --wayland --jobs 10 --build-seconds 18000 "${checkpoint[@]}"
             result=$?
             echo "$result" > "$RUNNER_TEMP/driver.rc.tmp"
             mv "$RUNNER_TEMP/driver.rc.tmp" "$RUNNER_TEMP/driver.rc"
           ' </dev/null >artifacts/content-shell-driver.log 2>&1 &
           echo "$!" > "$RUNNER_TEMP/driver.pid"
-          build="$RUNNER_TEMP/chromium-content-shell/build"
-          while ! grep -qE '^\[[0-9]+/[0-9]+\]' "$build/ninja.log" 2>/dev/null; do
+          records="$RUNNER_TEMP/chromium-content-shell/$BUILD_RECORDS"
+          while ! grep -qE '^\[[0-9]+/[0-9]+\]' "$records/ninja.log" 2>/dev/null; do
             if test -s "$RUNNER_TEMP/driver.rc" || ! kill -0 "$(cat "$RUNNER_TEMP/driver.pid")" 2>/dev/null; then
               tail -n 50 artifacts/content-shell-driver.log
+              test ! -f artifacts/content-shell/summary.json || cat artifacts/content-shell/summary.json
               exit 1
             fi
             sleep 5
           done
           mkdir artifacts/start
-          cp artifacts/content-shell/summary.json "$build/build-receipt.json" artifacts/start/
-          head -n 20 "$build/ninja.log" | tee artifacts/start/ninja-start.log
+          cp artifacts/content-shell/summary.json "$records/build-receipt.json" artifacts/start/
+          head -n 20 "$records/ninja.log" | tee artifacts/start/ninja-start.log
           python3 -B - <<'PY'
           import json, os
           from pathlib import Path
-          folder = Path("artifacts/start")
-          summary = json.loads((folder/"summary.json").read_text())
-          receipt = json.loads((folder/"build-receipt.json").read_text())
-          cmd = receipt["commands"][-1]
-          if not (summary["source"]["commit"] == os.environ["EXPECTED_SOURCE"]
-                  and summary["restored_checkpoint"]["sha256"] == os.environ["CHECKPOINT_SHA256"]
-                  and cmd[-3:] == ["-j", "10", "content_shell"]
-                  and json.dumps(cmd) in (folder/"ninja-start.log").read_text()):
-              raise SystemExit("Missing checkpoint or unexpected Ninja invocation")
-          print(summary["restored_checkpoint"], cmd)
+          folder = Path('artifacts/start')
+          summary = json.loads((folder/'summary.json').read_text())
+          receipt = json.loads((folder/'build-receipt.json').read_text())
+          args = receipt['gn_args']
+          cmd = receipt['commands'][-1]
+          if not (summary['source']['commit'] == os.environ['EXPECTED_SOURCE']
+                  and summary['backend'] == 'wayland'
+                  and summary['output_directory'] == 'out/CyxiaOSWaylandArm64'
+                  and args['ozone_platform'] == 'wayland'
+                  and args['ozone_platform_wayland'] is True
+                  and args['ozone_platform_headless'] is False
+                  and receipt['ozone_wayland']['target'] == '//ui/ozone/platform/wayland:wayland'
+                  and cmd[-3:] == ['-j', '10', 'content_shell']
+                  and json.dumps(cmd) in (folder/'ninja-start.log').read_text()):
+              raise SystemExit('Missing native COSMIC Wayland build evidence')
+          print('Observed native Wayland build:', summary['source'], cmd)
           PY
-      - name: Publish the observed resume before waiting for the build
+      - name: Publish the observed COSMIC Wayland compile start
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: content-shell-start-3d694279-j10-${{ github.run_attempt }}
+          name: content-shell-wayland-start-${{ github.sha }}-${{ github.run_attempt }}
           retention-days: 14
           if-no-files-found: error
           path: artifacts/start/
-      - name: Wait for Ninja, verify target and package, preserve driver exit status
+      - name: Wait for Ninja, verify the runtime package and preserve the exit status
         if: ${{ !cancelled() && steps.start.outcome != 'skipped' }}
+        timeout-minutes: 310
         run: |
           set -euo pipefail
           until test -s "$RUNNER_TEMP/driver.rc"; do
             kill -0 "$(cat "$RUNNER_TEMP/driver.pid")"
-            tail -n 1 "$RUNNER_TEMP/chromium-content-shell/build/ninja.log" || true
+            tail -n 1 "$RUNNER_TEMP/chromium-content-shell/$BUILD_RECORDS/ninja.log" || true
             sleep 45
           done
           tail -n 50 artifacts/content-shell-driver.log
@@ -193,7 +196,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: content-shell-aarch64-${{ env.EXPECTED_SOURCE }}-${{ github.run_attempt }}
+          name: content-shell-wayland-aarch64-${{ github.sha }}-${{ github.run_attempt }}
           retention-days: 14
           compression-level: 0
           if-no-files-found: error
@@ -210,8 +213,8 @@ jobs:
         if: ${{ always() && hashFiles('artifacts/content-shell/checkpoint/checkpoint.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: content-shell-incremental-${{ env.EXPECTED_SOURCE }}-${{ github.run_attempt }}
-          retention-days: 3
+          name: content-shell-wayland-incremental-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 7
           compression-level: 0
           if-no-files-found: error
           path: artifacts/content-shell/checkpoint/

@@ -1,0 +1,1399 @@
+//! Real desktop OFDs, Unix sockets, ancillary tickets and shared backing.
+//! The host supplies RAM and copies in place of EL0 page table walks.
+#![allow(dead_code)]
+const HIGH: u64 = 0;
+const ENTROPY: u64 = shm::SIZE;
+const PAGE: u64 = 4096;
+include!("fds.rs");
+mod ipc;
+const STREAM: usize = 430;
+type Result<T> = core::result::Result<T, i64>;
+fn log(_: &[u8]) {}
+static EVENTS: std::sync::Mutex<Vec<(String, u64, u64, u64)>> = std::sync::Mutex::new(Vec::new());
+fn report(label: &str, a: u64, b: u64, c: u64) {
+    EVENTS.lock().unwrap().push((label.to_string(), a, b, c));
+}
+mod exec_memory;
+#[path = "__ROOT__/kernel/src/arch/aarch64/smp/browser_start/owner.rs"]
+mod owner;
+#[path = "__ROOT__/kernel/src/arch/aarch64/smp/browser_start/shm.rs"]
+mod shm;
+mod vm;
+// Redirect the RAM file store's zero-fill to a host-owned window. Offsets
+// and access boundaries still come from the production extent allocator.
+mod ptr {
+    use std::sync::Mutex;
+    pub static RAM: Mutex<[u8; super::shm::SIZE as usize]> =
+        Mutex::new([0; super::shm::SIZE as usize]);
+    pub unsafe fn write_bytes(dst: *mut u8, byte: u8, count: usize) {
+        let pos = dst as usize;
+        RAM.lock().unwrap()[pos..pos + count].fill(byte);
+    }
+}
+mod shared_memory;
+mod user_heap;
+#[path = "__ROOT__/kernel/src/arch/aarch64/smp/browser_start/wstream.rs"]
+mod wstream;
+#[path = "__ROOT__/kernel/src/arch/aarch64/smp/browser_start/xstream.rs"]
+mod xstream;
+use user::browser_unix;
+#[derive(Clone, Copy)]
+struct Fd {
+    index: usize,
+    pos: u64,
+    flags: u64,
+}
+struct Data {
+    owner: owner::Registration,
+    broker: Option<wstream::Broker>,
+    introductions: wstream::Introductions,
+    gpu_mapping: Option<(u64, u64, u64)>,
+    fd: [Option<Fd>; FDS],
+    display: [bool; FDS],
+    wl: Option<&'static mut cyxia_posix::Process<'static>>,
+    store: shm::Store,
+    descriptions: [u64; FDS],
+}
+struct Process<'a> {
+    p: &'a mut Data,
+    mem: Vec<u8>,
+}
+impl Process<'_> {
+    fn font_bytes(&mut self, f: Fd) -> Result<Option<&'static [u8]>> {
+        Ok((f.index == 72 && f.flags & 3 == 0 && f.pos == 0).then_some(b"verified font fixture".as_slice()))
+    }
+    // The host has no guest VM. Match only the explicitly pinned GPU range
+    // and use the real per-object map references from the desktop backing.
+    fn gpu_canvas_mapped(&self, handle: u64, size: u64) -> bool {
+        self.p.owner.pid == owner::PID
+            && self.p.gpu_mapping == Some((owner::GRAPHICS, handle, size))
+            && shared_memory::info(handle)
+                .is_ok_and(|i| i.writable_mappings == 1 && i.size as u64 == size)
+    }
+    fn get(&self, fd: u64) -> Result<Fd> {
+        self.p.fd.get(fd as usize).and_then(|f| *f).ok_or(-9)
+    }
+    fn free(&self, start: usize) -> Result<usize> {
+        (start..FDS).find(|i| self.p.fd[*i].is_none()).ok_or(-24)
+    }
+    fn unwatch(&mut self, _: u64) {}
+    fn writable(&mut self, a: u64, n: usize) -> Result<()> {
+        if a.checked_add(n as u64)
+            .is_some_and(|e| e <= self.mem.len() as u64)
+        {
+            Ok(())
+        } else {
+            Err(-14)
+        }
+    }
+    fn read(&mut self, a: u64, out: &mut [u8]) -> Result<()> {
+        self.writable(a, out.len())?;
+        out.copy_from_slice(&self.mem[a as usize..a as usize + out.len()]);
+        Ok(())
+    }
+    fn path(&mut self, a: u64, out: &mut [u8; 288]) -> Result<usize> {
+        let raw = self.mem.get(a as usize..).ok_or(-14i64)?;
+        let n = raw.iter().position(|c| *c == 0).ok_or(-36i64)?;
+        out[..n].copy_from_slice(&raw[..n]);
+        Ok(n)
+    }
+    fn write(&mut self, a: u64, bytes: &[u8]) -> Result<()> {
+        self.writable(a, bytes.len())?;
+        self.mem[a as usize..a as usize + bytes.len()].copy_from_slice(bytes);
+        Ok(())
+    }
+    fn words(&mut self, a: u64, values: &[u64]) {
+        for (i, v) in values.iter().enumerate() {
+            self.write(a + 8 * i as u64, &v.to_le_bytes()).unwrap()
+        }
+    }
+    fn call(&mut self, n: u64, args: &[u64]) -> Result<u64> {
+        let mut r = [0; 31];
+        r[..args.len()].copy_from_slice(args);
+        if let Some(result) = self.wayland_fd(n, &r) {
+            return result;
+        }
+        browser_unix::with(|pool| self.stream_io(pool, n, &r))
+    }
+}
+mod user {
+    use super::*;
+    #[path = "__ROOT__/kernel/src/desktop/user/ai.rs"]
+    pub(crate) mod ai;
+    #[path = "__ROOT__/kernel/src/desktop/user/objects.rs"]
+    mod objects;
+    #[path = "__ROOT__/kernel/src/desktop/user/unix.rs"]
+    mod unix;
+    pub(crate) use unix::browser_unix;
+    mod inet {
+        pub fn close(_: u32, _: u64) -> Result<(), cyxia_posix::Errno> {
+            panic!("unexpected inet")
+        }
+    }
+    mod pipes {
+        pub struct Other;
+        impl Other {
+            pub fn close(&mut self, _: u32, _: u64) -> Result<(), cyxia_posix::Errno> {
+                panic!("unexpected backend")
+            }
+        }
+        pub fn with<T>(_: impl FnOnce(&mut Other) -> T) -> T {
+            panic!("unexpected backend")
+        }
+    }
+    use pipes as pty;
+
+    fn request(owner: &mut owner::Registration, role: u64) -> [u8; 4096] {
+        let mut msg = [0; 4096];
+        let put = |m: &mut [u8; 4096], i: usize, value: u64| {
+            m[i * 8..i * 8 + 8].copy_from_slice(&value.to_le_bytes())
+        };
+        for (i, value) in [0x4359584f574e5231, 1, 1, 1].into_iter().enumerate() {
+            put(&mut msg, i, value);
+        }
+        owner.handle(4096, &mut msg).unwrap();
+        put(&mut msg, 2, 2);
+        put(&mut msg, 3, 2);
+        put(&mut msg, 22, u64::from(owner.pid == owner::CHILD));
+        owner.handle(4096, &mut msg).unwrap();
+        let (args, mappings): (&[u8],&[(u64,u64,u64)]) = match role {
+            2 => (b"/proc/self/exe\0--type=renderer\0", &[(65,2,1),(103,100,1),(66,3,1),(67,7,1),(4,1,1),(64,0,2),(10,0,3),(11,0,4)]),
+            3 => (b"/proc/self/exe\0--type=utility\0--utility-sub-type=network.mojom.NetworkService\0--service-sandbox-type=network\0", &[(8,5,0),(11,103,0),(9,104,0),(12,6,0),(13,10,0)]),
+            4 => (b"/proc/self/exe\0--type=gpu-process\0", &[(8,5,0),(12,6,0),(13,10,0)]),
+            _ => unreachable!(),
+        };
+        let bytes = mappings.len() * 32;
+        for (i, value) in [
+            (2, 3),
+            (3, 3),
+            (15, (bytes + args.len()) as u64),
+            (22, if role == 3 { 4 } else { 2 }),
+            (23, mappings.len() as u64),
+            (24, role),
+            (25, u64::from(role == 2)),
+        ] {
+            put(&mut msg, i, value);
+        }
+        for (i, &(fd, target, kind)) in mappings.iter().enumerate() {
+            put(&mut msg, 32 + 4 * i, fd | target << 32);
+            put(&mut msg, 33 + 4 * i, (1 << 32) | kind);
+        }
+        msg[256 + bytes..256 + bytes + args.len()].copy_from_slice(args);
+        msg
+    }
+
+    // Chromium 158 Linux IpczHeader + ipcz MessageHeader, generated params,
+    // features and serialized Mojo driver arrays. Build the wire through
+    // arrays (not the consumer offsets), then use actual guest sendmsg.
+    fn ipcz_frame(node: u8, side: Option<u8>, guid: u8) -> Vec<u8> {
+        let mut words = vec![if side.is_some() { 48 } else { 64 }, 0];
+        if let Some(side) = side {
+            words.extend([u32::from_le_bytes([node; 4]); 4]);
+            words.extend([u32::from(side) | 256, 0, 0, 1, 72, 0]);
+        } else {
+            words.extend([0x01010101; 4]); // broker
+            words.extend([u32::from_le_bytes([node; 4]); 4]);
+            words.extend([0, 2, 0, 0, 88, 0]);
+        }
+        words.extend([16, 1, 0, 0]); // one u64 feature word
+        let drivers = 24 + 4 * words.len() as u32;
+        if side.is_some() {
+            words.extend([24, 2, drivers + 24, 1 << 16, drivers + 48, (1 << 16) | 1]);
+            words.extend([24, 16, 8, 0, 1, 1 << 16]);
+        } else {
+            words.extend([16, 1, drivers + 16, 1 << 16]);
+        }
+        words.extend([48, 40, 8, 1, 32, 128 << 10, 2, 0]);
+        words.extend([u32::from_le_bytes([guid; 4]); 4]);
+        let size = 40 + 4 * words.len() as u32;
+        let mut frame = vec![
+            16 | (if side.is_some() { 2 } else { 1 } << 16),
+            size,
+            0,
+            0,
+            24 | (if side.is_some() { 11 } else { 0 } << 16),
+            0,
+            0,
+            0,
+            drivers,
+            0,
+        ];
+        frame.extend(words);
+        frame.into_iter().flat_map(u32::to_le_bytes).collect()
+    }
+
+    fn send_handles(p: &mut Process<'_>, channel: u64, payload: &[u8], fds: &[u64]) -> Result<u64> {
+        let size = 16 + 4 * fds.len() as u64;
+        p.words(3000, &[0, 0, 3100, 1, 3200, size, 0]);
+        p.words(3100, &[3300, payload.len() as u64]);
+        p.words(3200, &[size, 1 | (1 << 32)]);
+        for (i, &fd) in fds.iter().enumerate() {
+            p.write(3216 + 4 * i as u64, &(fd as u32).to_le_bytes())
+                .unwrap();
+        }
+        p.write(3300, payload).unwrap();
+        p.call(211, &[channel, 3000, 0x4000])
+    }
+
+    fn receive_handles(
+        p: &mut Process<'_>,
+        channel: u64,
+        payload: &[u8],
+        count: usize,
+    ) -> Vec<u64> {
+        p.words(3000, &[0, 0, 3100, 1, 3200, 24, 0]);
+        p.words(3100, &[3300, 512]);
+        p.words(3200, &[0, 0, 0]);
+        assert_eq!(
+            p.call(212, &[channel, 3000, 0x4000_0040]),
+            Ok(payload.len() as u64)
+        );
+        assert_eq!(&p.mem[3300..3300 + payload.len()], payload);
+        assert_eq!(
+            u64::from_le_bytes(p.mem[3200..3208].try_into().unwrap()),
+            16 + count as u64 * 4
+        );
+        p.mem[3216..3216 + 4 * count]
+            .chunks_exact(4)
+            .map(|x| u32::from_le_bytes(x.try_into().unwrap()).into())
+            .collect()
+    }
+
+    fn link_memory(p: &mut Process<'_>) -> u64 {
+        p.write(1080, b"shared-memory-region\0").unwrap();
+        let fd = p.call(279, &[1080, 3]).unwrap();
+        p.call(46, &[fd, 128 << 10]).unwrap();
+        p.call(25, &[fd, 1033, 7]).unwrap();
+        fd
+    }
+
+    fn drop_stream(p: &mut Process<'_>, fd: u64) {
+        let f = p.p.fd[fd as usize].take().unwrap();
+        assert_eq!(f.index, STREAM);
+        wstream::close_stream(p.p, f.pos).unwrap();
+    }
+
+    fn attach_pair(p: &mut Process<'_>) -> [u64; 2] {
+        let pid = owner::PID as u32;
+        let credentials = p.p.wl.as_ref().unwrap().credentials().peer(pid);
+        let [a, b] =
+            browser_unix::pair(|s| s.socketpair_with_credentials(pid, credentials)).unwrap();
+        wstream::pin_mojo(p.p, a.raw()).unwrap();
+        [a, b].map(|h| {
+            let i = p.free(3).unwrap();
+            p.p.fd[i] = Some(Fd {
+                index: STREAM,
+                pos: h.raw(),
+                flags: 0x802,
+            });
+            i as u64
+        })
+    }
+
+    fn exchange(tx: &mut Process<'_>, source: u64, rx: &mut Process<'_>, dest: u64) {
+        tx.write(3300, b"node").unwrap();
+        assert_eq!(tx.call(64, &[source, 3300, 4]), Ok(4));
+        assert_eq!(rx.call(63, &[dest, 3400, 4]), Ok(4));
+        assert_eq!(&rx.mem[3400..3404], b"node");
+        let fd = link_memory(tx);
+        let m = tx.wayland_memfd(fd).unwrap();
+        assert_eq!(send_handles(tx, source, b"parcel", &[fd]), Ok(6));
+        tx.call(57, &[fd]).unwrap();
+        let received = receive_handles(rx, dest, b"parcel", 1);
+        assert_eq!(rx.wayland_memfd(received[0]), Ok(m));
+        assert!(send_handles(rx, dest, b"echo", &received).is_err());
+        rx.call(57, &received).unwrap();
+    }
+
+    fn greet(p: &mut Process<'_>, channel: u64, target: &mut Process<'_>, name: u8) {
+        let hello = ipcz_frame(name, None, 10 + name);
+        let region = link_memory(p);
+        assert_eq!(send_handles(p, channel, &hello, &[region]), Ok(184));
+        p.call(57, &[region]).unwrap();
+        let received = receive_handles(target, wstream::launch_fd(target.p.owner.pid), &hello, 1);
+        target.call(57, &[received[0]]).unwrap();
+    }
+
+    #[test]
+    fn native_wayland_fd_exchange() {
+        const PID: u32 = owner::PID as u32;
+        const SERVER: u32 = 7;
+        let mut fs = cyxia_ai_fs::FileSystem::new();
+        let table = objects::table();
+        let mut server = cyxia_posix::Process::empty(table, SERVER);
+        shared_memory::host_ram(vec![0; cyxia_posix::shared_memory::PAGES * 4096].leak());
+        let mut d = Data {
+            owner: owner::Registration::install(4096, [1; 32], 42, owner::PID).unwrap(),
+            broker: None,
+            introductions: wstream::Introductions::new(),
+            gpu_mapping: None,
+            fd: [None; FDS],
+            display: [false; FDS],
+            wl: Some(browser_unix::ofds(PID, owner::USER).unwrap()),
+            store: shm::Store::new(),
+            descriptions: [0; FDS],
+        };
+        let mut p = Process {
+            p: &mut d,
+            mem: vec![0; 16384],
+        };
+        assert!(browser_unix::ofds(PID, owner::USER).is_err());
+        assert!(wstream::display(b"/tmp/.X11-unix/X0").is_err());
+        assert!(wstream::display(b"/run/user/1000/wayland-0").is_err());
+        assert!(wstream::display(b"/run/user/0/bus").is_err());
+        assert!(wstream::display(b"\0/run/user/0/wayland-1").is_err());
+        let name = wstream::DISPLAY;
+        assert_eq!(wstream::display(name), Ok(3));
+        let listener = unix::admit(1, 0, 0, |s| s.socket(SERVER)).unwrap();
+        unix::admit(0, 0, 1, |s| {
+            s.bind_owned(SERVER, listener, name, 0o077, owner::USER, owner::USER)
+        })
+        .unwrap();
+        let creds = *p.p.wl.as_ref().unwrap().credentials();
+        unix::with(|s| s.listen_with_credentials(SERVER, listener, 1, creds.peer(SERVER))).unwrap();
+        let client =
+            browser_unix::create(|s| s.socket_with_credentials(PID, creds.peer(PID))).unwrap();
+        browser_unix::connect(|s| s.connect_with_credentials(PID, client, name, PID, &creds))
+            .unwrap();
+        wstream::pin_display(p.p, client.raw()).unwrap();
+        let peer = unix::with(|s| s.accept(SERVER, listener)).unwrap();
+        // Both queues must be rooted even if a sender closes the FD before
+        // its peer gets a turn and the desktop runs cycle reclamation.
+        let peer_fd = server.install_socket(peer.raw(), 0).unwrap();
+        assert!(wstream::pin_display(p.p, client.raw()).is_err());
+        p.p.fd[7] = Some(Fd {
+            index: STREAM,
+            pos: client.raw(),
+            flags: 2,
+        });
+        p.p.display[7] = true;
+        let registry = message(1, 1, &[2]);
+        p.write(2048, &registry).unwrap();
+        assert_eq!(p.call(64, &[7, 2048, 5]), Ok(5));
+        assert_eq!(p.call(64, &[7, 2053, 7]), Ok(7));
+        let mut bytes = [0; 12];
+        unix::with(|s| s.read(SERVER, peer, &mut bytes)).unwrap();
+        assert_eq!(bytes.as_slice(), registry);
+        assert!(
+            EVENTS
+                .lock()
+                .unwrap()
+                .contains(&("V5_WL_REG".into(), client.raw(), 2, 0))
+        );
+        let global = named(2, 0, &[11], "wl_shm", &[1]);
+        unix::with(|s| s.write(SERVER, peer, &global)).unwrap();
+        assert_eq!(p.call(63, &[7, 2048, 64]), Ok(global.len() as u64));
+        assert_eq!(&p.mem[2048..2048 + global.len()], &global);
+        let bind = named(2, 0, &[11], "wl_shm", &[1, 4]);
+        p.write(2048, &bind).unwrap();
+        p.words(64, &[0, 0, 256, 2, 0, 0, 0]);
+        p.words(256, &[2048, 5, 2053, bind.len() as u64 - 5]);
+        assert_eq!(p.call(211, &[7, 64, 0]), Ok(bind.len() as u64));
+        let mut wire = vec![0; bind.len()];
+        unix::with(|s| s.read(SERVER, peer, &mut wire)).unwrap();
+        assert_eq!(wire, bind);
+        assert!(
+            EVENTS
+                .lock()
+                .unwrap()
+                .contains(&("V5_WL_BIND".into(), client.raw(), 2, 4))
+        );
+        let native_owner = cyxia_kernel_core::grants::Owner {
+            task: cyxia_contracts::TaskId::new(SERVER).unwrap(),
+            generation: cyxia_contracts::Generation::new(1).unwrap(),
+        };
+        let keymap = shared_memory::create(native_owner, true).unwrap();
+        shared_memory::write(keymap, 0, b"xkb_keymap").unwrap();
+        shared_memory::add_seals(keymap, 14).unwrap();
+        let fd = server.install_memfd(keymap, 0).unwrap();
+        // Native server -> browser, with invalid output memory rejected before dequeue.
+        let keymap_wire = message(77, 0, &[1, 10]);
+        let payload = keymap_wire.as_slice();
+        unix::write_rights(&mut fs, &server, SERVER, peer.raw(), payload, &[fd]).unwrap();
+        p.words(64, &[0, 0, 256, 1, 16380, 64, 0]);
+        p.words(256, &[1024, 64]);
+        assert_eq!(p.call(212, &[7, 64, 0x4000_0040]), Err(-14));
+        assert_eq!(table.snapshot().inflight_messages, 1);
+        p.words(96, &[512]);
+        assert_eq!(p.call(212, &[7, 64, 0x4000_0040]), Ok(payload.len() as u64));
+        assert_eq!(&p.mem[1024..1024 + payload.len()], payload);
+        assert_eq!(p.mem[512..520], 20u64.to_le_bytes());
+        assert_eq!(p.mem[520..524], 1u32.to_le_bytes());
+        assert_eq!(p.mem[524..528], 1u32.to_le_bytes());
+        let imported = u32::from_le_bytes(p.mem[528..532].try_into().unwrap()) as u64;
+        assert_eq!(p.wayland_memfd(imported), Ok((keymap, false)));
+        assert_eq!(
+            shared_memory::private_snapshot_bytes(keymap, 0, 10, 1),
+            Ok(10)
+        );
+        assert!(shared_memory::mapping_permissions(keymap, 3, false).is_err());
+        assert_eq!(p.call(25, &[imported, 1]), Ok(1));
+        assert_eq!(p.call(63, &[imported, 2048, 32]), Ok(10));
+        assert_eq!(&p.mem[2048..2058], b"xkb_keymap");
+        assert_eq!(server.memfd_position(fd, false).unwrap().1, 10);
+        assert!(p.call(64, &[imported, 1024, 1]).is_err());
+        assert!(p.call(46, &[imported, 0]).is_err());
+        assert!(p.call(211, &[7, 64, 0]).is_err());
+        assert_eq!(table.snapshot().inflight_messages, 0);
+        let release = server.close(&mut fs, fd).unwrap();
+        objects::release(&mut fs, release).unwrap();
+        assert!(shared_memory::info(keymap).is_ok());
+        p.call(57, &[imported]).unwrap();
+        assert!(shared_memory::info(keymap).is_err());
+        // Chromium 158 CreateAnonymousRegion(kUnsafe): retry without
+        // MFD_NOEXEC_SEAL after EINVAL, then fix the length and seal it.
+        p.write(1080, b"shared-memory-region\0").unwrap();
+        assert_eq!(p.call(279, &[1080, 11]), Err(-22));
+        p.p.owner.pid = owner::CHILD;
+        assert_eq!(p.call(279, &[1080, 3]), Err(-13));
+        p.p.owner.pid = owner::PID;
+        let local = p.call(279, &[1080, 3]).unwrap();
+        assert_eq!(p.call(25, &[local, 1]), Ok(1));
+        assert_eq!(p.call(25, &[local, 3]), Ok(2));
+        let size = 640 * 480 * 4;
+        p.call(46, &[local, size]).unwrap();
+        p.call(25, &[local, 1033, 7]).unwrap();
+        assert_eq!(p.call(25, &[local, 1034]), Ok(7));
+        assert!(p.call(46, &[local, size / 2]).is_err());
+        assert!(p.call(46, &[local, size + 1]).is_err());
+        assert!(p.call(25, &[local, 1033, 8]).is_err());
+        p.call(80, &[local, 4096]).unwrap();
+        assert_eq!(p.mem[4144..4152], size.to_le_bytes());
+        let writable = p.call(279, &[1080, 3]).unwrap();
+        p.call(46, &[writable, 262144]).unwrap();
+        p.call(25, &[writable, 1033, 7]).unwrap();
+        p.call(64, &[writable, 1080, 6]).unwrap();
+        let path = format!("/proc/self/fd/{writable}\0");
+        p.write(1600, path.as_bytes()).unwrap();
+        assert!(p.call(56, &[0, 1600, 0x80002]).is_err());
+        let readonly = p.call(56, &[0, 1600, 0x80000]).unwrap();
+        p.call(79, &[readonly, 1800, 4608, 4096]).unwrap();
+        p.call(80, &[writable, 4864]).unwrap();
+        assert_eq!(p.mem[4608..4736], p.mem[4864..4992]);
+        assert_eq!(p.call(25, &[readonly, 3]), Ok(0));
+        assert_eq!(p.call(62, &[readonly, 0, 1]), Ok(0));
+        assert_eq!(p.call(62, &[writable, 0, 1]), Ok(6));
+        let (field, _) = p.wayland_memfd(writable).unwrap();
+        p.call(57, &[writable]).unwrap();
+        assert_eq!(p.wayland_memfd(readonly), Ok((field, false)));
+        assert!(p.call(64, &[readonly, 1080, 1]).is_err());
+        let provisional =
+            browser_unix::pair(|s| s.socketpair_with_credentials(PID, creds.peer(PID))).unwrap();
+        let child_table = |pid| {
+            let sender = if pid == owner::RENDERER || pid == owner::CHILD {
+                owner::CHILD
+            } else {
+                owner::PID
+            };
+            let mut parent = owner::Registration::install(4096, [1; 32], 42, sender).unwrap();
+            let registration = if pid == owner::CHILD {
+                parent
+            } else {
+                // The uncommitted registration can hold files for setup but
+                // cannot dispatch a Mojo stream or enter user code.
+                let role = if pid == owner::RENDERER { 2 } else { 3 };
+                let message = request(&mut parent, role);
+                let plan = parent
+                    .exec_plan(4096, &message, provisional[1].raw())
+                    .unwrap();
+                parent.exec_registration(&plan, 8192, 43).unwrap()
+            };
+            Data {
+                owner: registration,
+                broker: None,
+                introductions: wstream::Introductions::new(),
+                gpu_mapping: None,
+                fd: [None; FDS],
+                display: [false; FDS],
+                wl: None,
+                store: shm::Store::new(),
+                descriptions: [0; FDS],
+            }
+        };
+        for (fd, name, bytes) in [
+            (12, b"/dev/shm/field".as_slice(), 262144),
+            (13, b"/dev/shm/salt", 4),
+        ] {
+            let index = p.p.store.open(name, 194).unwrap();
+            p.p.store.extend(index, bytes).unwrap();
+            p.p.fd[fd] = Some(Fd {
+                index,
+                pos: 0,
+                flags: 0,
+            });
+            p.p.descriptions[fd] = fd as u64;
+            p.p.store.unlink(index).unwrap();
+            ptr::RAM.lock().unwrap()[p.p.store.offset(index) as usize] = fd as u8;
+        }
+        let files = [12, 13];
+        assert_eq!(wstream::check_files(p.p, files), Ok(()));
+        for invalid in [[13, 13], [13, 12], [local, 13], [7, 13], [12, 12]] {
+            assert!(wstream::check_files(p.p, invalid).is_err());
+        }
+        let mut child = child_table(owner::RENDERER);
+        assert!(wstream::import_files(&mut child, p.p, files).is_err());
+        let [local_end, remote] =
+            browser_unix::pair(|s| s.socketpair_with_credentials(PID, creds.peer(PID))).unwrap();
+        wstream::pin_mojo(p.p, local_end.raw()).unwrap();
+        assert!(wstream::pin_mojo(p.p, local_end.raw()).is_err());
+        assert!(wstream::pin_mojo(p.p, client.raw()).is_err());
+        assert!(p.p.fd[8].is_none());
+        p.p.fd[8] = Some(Fd {
+            index: STREAM,
+            pos: local_end.raw(),
+            flags: 2,
+        });
+        let message = request(&mut p.p.owner, 4);
+        let plan = p.p.owner.exec_plan(4096, &message, remote.raw()).unwrap();
+        child.owner = p.p.owner.exec_registration(&plan, 8192, 43).unwrap();
+        wstream::import_files(&mut child, p.p, files).unwrap();
+        assert!(wstream::import_files(&mut child, p.p, files).is_err());
+        wstream::abort_files(&mut child).unwrap();
+        assert!(child.fd.iter().all(Option::is_none));
+        assert!(child.wl.is_none());
+        wstream::import_files(&mut child, p.p, files).unwrap();
+        assert_eq!(child.fd.iter().flatten().count(), 2);
+        assert!(child.store.lookup(b"/dev/shm").is_none());
+        assert!(child.store.open(b"/dev/shm/evil", 194).is_err());
+        for (dst, src) in [(6, 12), (10, 13)] {
+            let imported = child.fd[dst].unwrap();
+            assert_eq!(imported.flags & 3, 0);
+            let index = imported.index;
+            assert_eq!(p.p.fd[src].unwrap().index, index);
+            assert_eq!(child.store.offset(index), p.p.store.offset(index));
+            assert_eq!(
+                ptr::RAM.lock().unwrap()[child.store.offset(index) as usize],
+                src as u8
+            );
+            assert!(child.store.extend(index, 33).is_err());
+            assert!(child.store.unlink(index).is_err());
+        }
+        // A shared Unix endpoint cannot be used before commitment or via a
+        // substituted descriptor, even when the object itself is still live.
+        let gpu = owner::GRAPHICS as u32;
+        unix::with(|s| s.share_pair_for_exec(PID, remote, gpu)).unwrap();
+        let roots = |files: &cyxia_posix::Process<'_>, raw: u64| {
+            files.browser_pair_pinned(local_end.raw(), gpu, raw)
+        };
+        assert!(!roots(p.p.wl.as_deref().unwrap(), remote.raw()));
+        wstream::pin_mojo(&mut child, remote.raw()).unwrap();
+        assert!(roots(p.p.wl.as_deref().unwrap(), remote.raw()));
+        assert!(!roots(p.p.wl.as_deref().unwrap(), remote.raw() ^ (1 << 8)));
+        child.fd[5] = Some(Fd {
+            index: STREAM,
+            pos: remote.raw(),
+            flags: 2,
+        });
+        child.owner.mark_installed(&plan).unwrap();
+        let mut graphics = Process {
+            p: &mut child,
+            mem: vec![0; 4096],
+        };
+        assert_eq!(graphics.call(64, &[5, 0, 1]), Err(-9));
+        assert!(graphics.broker_pair(1, 1, 0, 128).is_err());
+        let mut reply = message;
+        p.p.owner
+            .commit_exec(4096, &plan, &mut graphics.p.owner, &mut reply)
+            .unwrap();
+        let cmsg = |proc: &mut Process<'_>, fd: u64| {
+            proc.words(3000, &[0, 0, 3100, 1, 3200, 20, 0]);
+            proc.words(3100, &[3300, 8]);
+            proc.words(3200, &[20, 1 | (1 << 32), fd]);
+            proc.words(3300, &[0x12345678]);
+        };
+        // No grant while the browser still has an alias of the remote endpoint.
+        cmsg(&mut p, local);
+        assert!(p.call(211, &[8, 3000, 0x4000]).is_err());
+        assert_eq!(table.snapshot().inflight_messages, 0);
+        browser_unix::close(PID, remote.raw()).unwrap();
+        graphics.p.fd[9] = graphics.p.fd[5];
+        assert_eq!(graphics.call(64, &[9, 0, 1]), Err(-9));
+        graphics.p.fd[9] = None;
+        graphics.p.display[5] = true;
+        assert_eq!(graphics.call(64, &[5, 0, 1]), Err(-9));
+        graphics.p.display[5] = false;
+        unix::with(|s| s.write(PID, local_end, b"Mojo")).unwrap();
+        assert_ne!(
+            browser_unix::inspect(|pool| graphics.stream_poll(pool, 5)).unwrap() & 1,
+            0
+        );
+        assert_eq!(graphics.call(63, &[5, 0, 4]), Ok(4));
+        assert_eq!(graphics.call(64, &[5, 0, 4]), Ok(4));
+        let mut returned = [0; 4];
+        unix::with(|s| s.read(PID, local_end, &mut returned)).unwrap();
+        assert_eq!(&returned, b"Mojo");
+        // Mixed batches are rejected before any bytes or rights commit.
+        cmsg(&mut p, local);
+        p.words(3040, &[24]);
+        p.words(3200, &[24, 1 | (1 << 32), local | (7 << 32)]);
+        assert_eq!(p.call(211, &[8, 3000, 0x4000]), Err(-13));
+        assert_eq!(table.snapshot().inflight_messages, 0);
+        assert_eq!(graphics.call(63, &[5, 0, 4]), Err(-11));
+        // A read-only OFD retains its original position and mode, including
+        // when a process duplicates it. Neither copy may be re-exported.
+        cmsg(&mut p, readonly);
+        assert_eq!(p.call(211, &[8, 3000, 0x4000]), Ok(8));
+        cmsg(&mut graphics, 0);
+        assert_eq!(graphics.call(212, &[5, 3000, 0x40]), Ok(8));
+        let ro = u32::from_le_bytes(graphics.mem[3216..3220].try_into().unwrap()) as u64;
+        assert_eq!(graphics.wayland_memfd(ro), Ok((field, false)));
+        let duplicate = graphics.call(23, &[ro]).unwrap();
+        graphics.call(57, &[ro]).unwrap();
+        assert_eq!(graphics.call(64, &[duplicate, 0, 1]), Err(-13));
+        assert_eq!(graphics.call(62, &[duplicate, 5, 0]), Ok(5));
+        assert_eq!(p.call(62, &[readonly, 0, 1]), Ok(5));
+        p.call(62, &[readonly, 0, 0]).unwrap();
+        cmsg(&mut graphics, duplicate);
+        assert_eq!(graphics.call(211, &[5, 3000, 0x4000]), Err(-13));
+        graphics.call(57, &[duplicate]).unwrap();
+        // ipcz::ConnectFromBrokerToNonBroker uses a 128 KiB region. Keep
+        // the very same OFD and pages through close-before-receive and GC.
+        let grant = p.call(279, &[1080, 3]).unwrap();
+        p.call(46, &[grant, 128 << 10]).unwrap();
+        cmsg(&mut p, grant);
+        assert!(p.call(211, &[8, 3000, 0x4000]).is_err());
+        p.call(25, &[grant, 1033, 7]).unwrap();
+        let (handle, _) = p.wayland_memfd(grant).unwrap();
+        assert_eq!(p.call(211, &[8, 3000, 0x4000]), Ok(8));
+        p.call(57, &[grant]).unwrap();
+        objects::release(&mut fs, None).unwrap();
+        assert_eq!(table.snapshot().inflight_messages, 1);
+        cmsg(&mut graphics, 0);
+        graphics.words(3040, &[128]);
+        assert_eq!(graphics.call(212, &[5, 3000, 0x40]), Ok(8));
+        assert_eq!(&graphics.mem[3300..3308], &0x12345678u64.to_le_bytes());
+        let received = u32::from_le_bytes(graphics.mem[3216..3220].try_into().unwrap()) as u64;
+        assert_eq!(graphics.wayland_memfd(received), Ok((handle, true)));
+        assert_eq!(graphics.call(25, &[received, 1]), Ok(0));
+        assert_eq!(graphics.call(64, &[received, 3300, 8]), Ok(8));
+        assert!(graphics.call(46, &[received, 1]).is_err());
+        assert!(graphics.call(25, &[received, 1033, 7]).is_err());
+        cmsg(&mut graphics, received);
+        assert!(graphics.call(211, &[5, 3000, 0x4000]).is_err());
+        graphics.call(57, &[received]).unwrap();
+        assert!(shared_memory::info(handle).is_err());
+        assert_eq!(graphics.call(279, &[1080, u64::MAX]), Err(-22));
+        assert_eq!(graphics.call(279, &[1080, 3]), Err(-13));
+        graphics.write(1080, b"shared-memory-region\0").unwrap();
+        let reverse = graphics.call(279, &[1080, 3]).unwrap();
+        graphics.call(46, &[reverse, 128 << 10]).unwrap();
+        graphics.call(25, &[reverse, 1033, 7]).unwrap();
+        let (source, _) = graphics.wayland_memfd(reverse).unwrap();
+        cmsg(&mut graphics, reverse);
+        assert_eq!(graphics.call(211, &[5, 3000, 0x4000]), Ok(8));
+        graphics.call(57, &[reverse]).unwrap();
+        objects::release(&mut fs, None).unwrap();
+        assert_eq!(p.call(212, &[8, 3000, 0x4000_0040]), Ok(8));
+        let received = u32::from_le_bytes(p.mem[3216..3220].try_into().unwrap()) as u64;
+        assert_eq!(p.wayland_memfd(received), Ok((source, true)));
+        assert_eq!(p.call(25, &[received, 1]), Ok(1));
+        let path = format!("/proc/self/fd/{received}\0");
+        p.write(1600, path.as_bytes()).unwrap();
+        assert!(p.call(56, &[0, 1600, 0x80000]).is_err());
+        cmsg(&mut p, received);
+        assert!(p.call(211, &[8, 3000, 0x4000]).is_err());
+        assert!(p.call(211, &[7, 3000, 0x4000]).is_err());
+        p.call(57, &[received]).unwrap();
+        assert!(shared_memory::info(source).is_err());
+        assert_eq!(table.snapshot().inflight_messages, 0);
+        // Linux ipcz's shared-memory service opens one child-owned pair and
+        // delivers the remote endpoint over the original Mojo connection.
+        assert!(p.broker_pair(1, 1, 0, 128).is_err());
+        assert!(graphics.broker_pair(2, 1, 0, 128).is_err());
+        assert!(graphics.broker_pair(1, 1, 0, 4095).is_err());
+        assert_eq!(graphics.broker_pair(1, 1, 0, 128), Ok(0));
+        assert!(graphics.broker_pair(1, 1, 0, 128).is_err());
+        let broker_local = u32::from_le_bytes(graphics.mem[128..132].try_into().unwrap()) as u64;
+        let broker_remote = u32::from_le_bytes(graphics.mem[132..136].try_into().unwrap()) as u64;
+        for i in [broker_local, broker_remote] {
+            assert_eq!(graphics.call(25, &[i, 4, 0x800]), Ok(0));
+        }
+        assert_eq!(graphics.call(25, &[broker_local, 4, 2]), Ok(0));
+        cmsg(&mut graphics, broker_local);
+        assert!(graphics.call(211, &[5, 3000, 0x4000]).is_err());
+        cmsg(&mut graphics, broker_remote);
+        assert!(graphics.call(211, &[broker_local, 3000, 0x4000]).is_err());
+        let mut busy = [0; cyxia_posix::unix::BUFFER_BYTES];
+        assert_eq!(unix::with(|s| s.write(gpu, remote, &busy)), Ok(busy.len()));
+        assert_eq!(graphics.call(211, &[5, 3000, 0x4000]), Err(-11));
+        assert_eq!(table.snapshot().inflight_messages, 0);
+        assert_eq!(table.snapshot().staged_references, 0);
+        assert_eq!(
+            unix::with(|s| s.read(PID, local_end, &mut busy)),
+            Ok(busy.len())
+        );
+        assert_eq!(graphics.call(211, &[5, 3000, 0x4000]), Ok(8));
+        assert!(graphics.call(211, &[5, 3000, 0x4000]).is_err());
+        assert!(graphics.call(25, &[broker_remote, 4, 0]).is_err());
+        assert!(graphics.call(64, &[broker_remote, 0, 1]).is_err());
+        let transferred = graphics.get(broker_remote).unwrap().pos;
+        wstream::close_stream(graphics.p, transferred).unwrap();
+        graphics.p.fd[broker_remote as usize] = None;
+        objects::release(&mut fs, None).unwrap();
+        assert_eq!(table.snapshot().inflight_messages, 1);
+        cmsg(&mut p, 0);
+        assert_eq!(p.call(212, &[8, 3000, 0x40]), Ok(8));
+        let broker_host = u32::from_le_bytes(p.mem[3216..3220].try_into().unwrap()) as u64;
+        let f = p.get(broker_host).unwrap();
+        assert_eq!((f.index, f.pos, f.flags), (STREAM, transferred, 0x802));
+        cmsg(&mut p, broker_host);
+        assert!(p.call(211, &[8, 3000, 0x4000]).is_err());
+        assert!(p.call(211, &[7, 3000, 0x4000]).is_err());
+        assert_eq!(graphics.call(64, &[broker_local, 3300, 8]), Ok(8));
+        assert_eq!(p.call(63, &[broker_host, 3400, 8]), Ok(8));
+        assert_eq!(&p.mem[3400..3408], &graphics.mem[3300..3308]);
+        cmsg(&mut p, readonly);
+        assert_eq!(p.call(211, &[broker_host, 3000, 0x4000]), Ok(8));
+        cmsg(&mut graphics, 0);
+        assert_eq!(graphics.call(212, &[broker_local, 3000, 0]), Ok(8));
+        let ro = u32::from_le_bytes(graphics.mem[3216..3220].try_into().unwrap()) as u64;
+        assert_eq!(graphics.wayland_memfd(ro), Ok((field, false)));
+        graphics.call(57, &[ro]).unwrap();
+        wstream::close_stream(p.p, transferred).unwrap();
+        p.p.fd[broker_host as usize] = None;
+        assert_eq!(graphics.call(63, &[broker_local, 0, 1]), Ok(0));
+        wstream::close_stream(
+            graphics.p,
+            graphics.p.fd[broker_local as usize].unwrap().pos,
+        )
+        .unwrap();
+        graphics.p.fd[broker_local as usize] = None;
+        // A GPU-backed Wayland canvas is bound to the original Mojo and
+        // display generations. Only the exact wl_shm allocation can consume
+        // this authority, and only while the GPU mapping is still live.
+        let canvas = graphics.call(279, &[1080, 3]).unwrap();
+        let length = 128 * 96 * 4;
+        graphics.call(46, &[canvas, length]).unwrap();
+        graphics.call(25, &[canvas, 1033, 7]).unwrap();
+        let (canvas_handle, _) = graphics.wayland_memfd(canvas).unwrap();
+        shared_memory::hold_mapping(canvas_handle, 0, length as usize, true).unwrap();
+        let first_pixel = shared_memory::physical(canvas_handle, 0).unwrap();
+        cmsg(&mut graphics, canvas);
+        assert_eq!(graphics.call(211, &[5, 3000, 0x4000]), Ok(8));
+        graphics.call(57, &[canvas]).unwrap();
+        cmsg(&mut p, 0);
+        assert_eq!(p.call(212, &[8, 3000, 0x40]), Ok(8));
+        let canvas = u32::from_le_bytes(p.mem[3216..3220].try_into().unwrap()) as u64;
+        assert_eq!(p.wayland_memfd(canvas), Ok((canvas_handle, true)));
+        let alias = p.call(23, &[canvas]).unwrap();
+        let native = p.get(alias).unwrap().pos as i32;
+        let wl = p.p.wl.as_deref().unwrap();
+        assert_eq!(wl.canvas_channel(native, client.raw()), Ok(local_end.raw()));
+        assert!(wl.canvas_channel(native, client.raw() ^ (1 << 8)).is_err());
+        let create = |shm, pool, buffer, width| {
+            [
+                super::message(shm, 0, &[pool, length as u32]),
+                super::message(pool, 0, &[buffer, 0, width, 96, 128 * 4, 0]),
+            ]
+            .concat()
+        };
+        cmsg(&mut p, canvas);
+        p.words(3100, &[3300, 48]);
+        p.write(3300, &create(4, 55, 56, 128)).unwrap();
+        assert!(p.call(211, &[7, 3000, 0x4000]).is_err());
+        p.p.gpu_mapping = Some((owner::NETWORK, canvas_handle, length));
+        assert!(p.call(211, &[7, 3000, 0x4000]).is_err());
+        p.p.gpu_mapping = Some((owner::GRAPHICS, canvas_handle, length));
+        assert!(p.call(211, &[8, 3000, 0x4000]).is_err());
+        shared_memory::hold_mapping(canvas_handle, 0, length as usize, false).unwrap();
+        assert!(p.call(211, &[7, 3000, 0x4000]).is_err());
+        shared_memory::drop_mapping(canvas_handle, false).unwrap();
+        p.write(3300, &create(7, 55, 56, 128)).unwrap();
+        assert!(p.call(211, &[7, 3000, 0x4000]).is_err());
+        p.write(3300, &create(4, 55, 56, 127)).unwrap();
+        assert!(p.call(211, &[7, 3000, 0x4000]).is_err());
+        assert_eq!(table.snapshot().inflight_messages, 0);
+        let fill = [0; cyxia_posix::unix::BUFFER_BYTES - 24];
+        unix::with(|s| s.write(PID, client, &fill)).unwrap();
+        p.write(3300, &create(4, 55, 56, 128)).unwrap();
+        assert_eq!(p.call(211, &[7, 3000, 0x4000]), Err(-11));
+        assert_eq!(table.snapshot().inflight_messages, 0);
+        let mut drain = [0; cyxia_posix::unix::BUFFER_BYTES];
+        assert_eq!(
+            unix::with(|s| s.read(SERVER, peer, &mut drain)),
+            Ok(fill.len())
+        );
+        assert_eq!(p.call(211, &[7, 3000, 0x4000]), Ok(48));
+        assert!(
+            p.p.wl
+                .as_deref()
+                .unwrap()
+                .canvas_channel(native, client.raw())
+                .is_err()
+        );
+        p.words(3216, &[alias]);
+        p.write(3300, &create(4, 57, 58, 128)).unwrap();
+        assert!(p.call(211, &[7, 3000, 0x4000]).is_err());
+        p.call(57, &[alias]).unwrap();
+        p.call(57, &[canvas]).unwrap();
+        let (n, ticket) = unix::with(|s| s.read_message(SERVER, peer, &mut drain)).unwrap();
+        assert_eq!(n, 48);
+        let got = server
+            .receive_rights(&mut fs, ticket.unwrap(), 1, false)
+            .unwrap();
+        unix::receipt_release(got.original_count, false);
+        assert_eq!(server.memfd(got.fds[0]), Ok(Some(canvas_handle)));
+        assert_eq!(server.backend_owner(got.fds[0]), Ok(gpu));
+        assert_eq!(
+            shared_memory::physical(canvas_handle, 0).unwrap(),
+            first_pixel
+        );
+        assert!(server.stage_rights(&[got.fds[0]]).is_err());
+        let release = server.close(&mut fs, got.fds[0]).unwrap();
+        objects::release(&mut fs, release).unwrap();
+        assert_eq!(
+            shared_memory::physical(canvas_handle, 0).unwrap(),
+            first_pixel
+        );
+        shared_memory::drop_mapping(canvas_handle, true).unwrap();
+        assert!(shared_memory::info(canvas_handle).is_err());
+        p.p.gpu_mapping = None;
+        {
+            // Exercise a real, committed renderer from the zygote. Forward
+            // its launch socket first, before any authenticated greeting.
+            let [channel, far] = attach_pair(&mut p);
+            let raw = p.get(far).unwrap().pos;
+            let endpoint = cyxia_posix::unix::Handle::from_raw(raw);
+            let zygote = owner::CHILD as u32;
+            let renderer = owner::RENDERER as u32;
+            unix::with(|s| s.share_pair_for_exec(PID, endpoint, zygote)).unwrap();
+            unix::with(|s| s.forward_pair_for_fork(PID, zygote, endpoint, renderer)).unwrap();
+            let mut parent = owner::Registration::install(4096, [1; 32], 42, owner::CHILD).unwrap();
+            let mut rd = child_table(owner::RENDERER);
+            let msg = request(&mut parent, 2);
+            let plan = parent.exec_plan(4096, &msg, raw).unwrap();
+            rd.owner = parent.exec_registration(&plan, 8192, 45).unwrap();
+            wstream::pin_mojo(&mut rd, raw).unwrap();
+            rd.fd[65] = p.p.fd[far as usize].take();
+            browser_unix::close(zygote, raw).unwrap();
+            browser_unix::close(PID, raw).unwrap();
+            rd.owner.mark_installed(&plan).unwrap();
+            rd.owner.fork_reply(&plan, &mut msg.clone()).unwrap();
+            parent
+                .commit_exec(4096, &plan, &mut rd.owner, &mut msg.clone())
+                .unwrap();
+            let mut render = Process {
+                p: &mut rd,
+                mem: vec![0; 4096],
+            };
+            let [a, b] = attach_pair(&mut p);
+            let link = link_memory(&mut p);
+            let clone = p.call(23, &[link]).unwrap();
+            let (memory, _) = p.wayland_memfd(link).unwrap();
+            let hello_a = ipcz_frame(3, Some(0), 7);
+            let hello_b = ipcz_frame(2, Some(1), 7);
+            assert!(send_handles(&mut p, 8, &hello_a, &[a, link]).is_err());
+            greet(&mut p, 8, &mut graphics, 2);
+            greet(&mut p, channel, &mut render, 3);
+            // A known font may travel only to the bound renderer. Its
+            // backend must survive the sender closing the temporary fds.
+            let font = p.free(3).unwrap();
+            p.p.fd[font] = Some(Fd { index: 72, pos: 0, flags: 0 });
+            assert!(send_handles(&mut p, 8, b"font", &[font as u64]).is_err());
+            p.p.fd[font].as_mut().unwrap().flags = 2;
+            assert!(send_handles(&mut p, channel, b"font", &[font as u64]).is_err());
+            p.p.fd[font].as_mut().unwrap().flags = 0;
+            assert_eq!(send_handles(&mut p, channel, b"font", &[font as u64]), Ok(4));
+            p.p.fd[font] = None;
+            let fd = receive_handles(&mut render, 65, b"font", 1)[0];
+            let (sealed, writable) = render.wayland_memfd(fd).unwrap();
+            assert!(!writable);
+            assert_eq!(shared_memory::info(sealed).unwrap().seals, 15);
+            assert!(shared_memory::write(sealed, 0, b"X").is_err());
+            let mut content = [0; 21];
+            assert_eq!(shared_memory::read(sealed, 0, &mut content), Ok(21));
+            assert_eq!(&content, b"verified font fixture");
+            render.call(57, &[fd]).unwrap();
+            assert!(shared_memory::info(sealed).is_err());
+            for (offset, value) in [
+                (0, 8),
+                (2, 1),
+                (16 + 2, 10),
+                (16 + 32, 2),
+                (16 + 48, 1),
+                (16 + 56, 1),
+                (16 + 108, 0),
+                (16 + 120, 9),
+                (16 + 148, 0),
+            ] {
+                let mut modified = hello_a.clone();
+                modified[offset] = value;
+                assert!(
+                    send_handles(&mut p, 8, &modified, &[a, link]).is_err(),
+                    "{offset}"
+                );
+            }
+            assert!(send_handles(&mut p, 8, &hello_a, &[b, link]).is_err());
+            assert!(send_handles(&mut p, 8, &hello_a, &[channel, link]).is_err());
+            assert!(send_handles(&mut p, 8, &hello_a, &[a, readonly]).is_err());
+            let extra = p.call(23, &[link]).unwrap();
+            assert!(send_handles(&mut p, 8, &hello_a, &[a, link]).is_err());
+            p.call(57, &[extra]).unwrap();
+            // No short publication, ticket or binding under ring pressure.
+            let n = busy.len() - 100;
+            assert_eq!(unix::with(|s| s.write(PID, local_end, &busy[..n])), Ok(n));
+            assert_eq!(send_handles(&mut p, 8, &hello_a, &[a, link]), Err(-11));
+            assert_eq!(unix::with(|s| s.read(gpu, remote, &mut busy)), Ok(n));
+            assert_eq!(table.snapshot().inflight_messages, 0);
+            assert_eq!(send_handles(&mut p, 8, &hello_a, &[a, link]), Ok(200));
+            assert!(p.call(25, &[a, 4, 0]).is_err());
+            assert!(p.call(64, &[b, 0, 1]).is_err());
+            assert!(send_handles(&mut p, 8, &hello_a, &[a, link]).is_err());
+            drop_stream(&mut p, a);
+            p.call(57, &[link]).unwrap();
+            objects::release(&mut fs, None).unwrap();
+            let ga = receive_handles(&mut graphics, 5, &hello_a, 2);
+            assert_eq!(graphics.call(64, &[ga[0], 3300, 4]), Err(-11));
+            let waiting = link_memory(&mut graphics);
+            assert_eq!(
+                send_handles(&mut graphics, ga[0], b"waiting", &[waiting]),
+                Err(-11)
+            );
+            graphics.call(57, &[waiting]).unwrap();
+            assert!(send_handles(&mut p, channel, b"leak", &[clone]).is_err());
+            let wrong = link_memory(&mut p);
+            assert!(send_handles(&mut p, channel, &hello_b, &[b, wrong]).is_err());
+            p.call(57, &[wrong]).unwrap();
+            assert!(
+                send_handles(&mut p, channel, &ipcz_frame(2, Some(1), 8), &[b, clone]).is_err()
+            );
+            assert_eq!(
+                send_handles(&mut p, channel, &hello_b, &[b, clone]),
+                Ok(200)
+            );
+            drop_stream(&mut p, b);
+            p.call(57, &[clone]).unwrap();
+            objects::release(&mut fs, None).unwrap();
+            let rb = receive_handles(&mut render, 65, &hello_b, 2);
+            assert_eq!(graphics.wayland_memfd(ga[1]), Ok((memory, true)));
+            assert_eq!(render.wayland_memfd(rb[1]), Ok((memory, true)));
+            assert_eq!(graphics.call(64, &[ga[1], 3300, 8]), Ok(8));
+            assert_eq!(render.call(62, &[rb[1], 0, 1]), Ok(8)); // same OFD
+            assert!(send_handles(&mut graphics, 5, &hello_a, &[ga[0], ga[1]]).is_err());
+            assert!(send_handles(&mut render, rb[0], b"relay", &[rb[1]]).is_err());
+            // Two simultaneous links, opposite transmission order. Neither
+            // endpoint may establish a direct GPU-to-Network route.
+            let [net, far] = attach_pair(&mut p);
+            let raw = p.get(far).unwrap().pos;
+            let endpoint = cyxia_posix::unix::Handle::from_raw(raw);
+            unix::with(|s| s.share_pair_for_exec(PID, endpoint, owner::NETWORK as u32)).unwrap();
+            let mut parent = owner::Registration::install(4096, [1; 32], 42, owner::PID).unwrap();
+            let msg = request(&mut parent, 3);
+            let plan = parent.exec_plan(4096, &msg, raw).unwrap();
+            let mut nd = child_table(owner::NETWORK);
+            nd.owner = parent.exec_registration(&plan, 8192, 46).unwrap();
+            wstream::pin_mojo(&mut nd, raw).unwrap();
+            nd.fd[5] = p.p.fd[far as usize].take();
+            browser_unix::close(PID, raw).unwrap();
+            nd.owner.mark_installed(&plan).unwrap();
+            parent
+                .commit_exec(4096, &plan, &mut nd.owner, &mut msg.clone())
+                .unwrap();
+            let mut network = Process {
+                p: &mut nd,
+                mem: vec![0; 4096],
+            };
+            greet(&mut p, net, &mut network, 4);
+            let [x, y] = attach_pair(&mut p);
+            let m = link_memory(&mut p);
+            let other = p.call(23, &[m]).unwrap();
+            let mx = ipcz_frame(4, Some(0), 8);
+            let my = ipcz_frame(3, Some(1), 8);
+            assert!(send_handles(&mut p, 8, &mx, &[x, m]).is_err());
+            assert!(send_handles(&mut p, channel, &ipcz_frame(4, Some(0), 7), &[x, m]).is_err());
+            assert_eq!(send_handles(&mut p, net, &my, &[y, other]), Ok(200));
+            assert_eq!(send_handles(&mut p, channel, &mx, &[x, m]), Ok(200));
+            drop_stream(&mut p, x);
+            drop_stream(&mut p, y);
+            p.call(57, &[m]).unwrap();
+            p.call(57, &[other]).unwrap();
+            let rx = receive_handles(&mut render, 65, &mx, 2);
+            let ny = receive_handles(&mut network, 5, &my, 2);
+            assert_eq!(
+                render.wayland_memfd(rx[1]).unwrap(),
+                network.wayland_memfd(ny[1]).unwrap()
+            );
+            assert_ne!(rx[0], rb[0]);
+            assert!(send_handles(&mut render, rb[0], b"relay", &[rx[1]]).is_err());
+            assert!(send_handles(&mut render, rx[0], b"relay", &[rb[1]]).is_err());
+            exchange(&mut graphics, ga[0], &mut render, rb[0]);
+            exchange(&mut network, ny[0], &mut render, rx[0]);
+            exchange(&mut render, rb[0], &mut graphics, ga[0]);
+            exchange(&mut render, rx[0], &mut network, ny[0]);
+            drop_stream(&mut network, ny[0]);
+            drop_stream(&mut render, rx[0]);
+            render.call(57, &[rx[1]]).unwrap();
+            network.call(57, &[ny[1]]).unwrap();
+            drop_stream(&mut network, 5);
+            wstream::finish(network.p).unwrap();
+            drop_stream(&mut p, net);
+            drop_stream(&mut render, rb[0]);
+            assert_eq!(graphics.call(63, &[ga[0], 0, 1]), Ok(0));
+            drop_stream(&mut graphics, ga[0]);
+            graphics.call(57, &[ga[1]]).unwrap();
+            render.call(57, &[rb[1]]).unwrap();
+            assert!(shared_memory::info(memory).is_err());
+            drop_stream(&mut render, 65);
+            wstream::finish(render.p).unwrap();
+            drop_stream(&mut p, channel);
+        }
+        wstream::close_stream(graphics.p, remote.raw()).unwrap();
+        assert!(!roots(p.p.wl.as_deref().unwrap(), remote.raw()));
+        cmsg(&mut p, local);
+        assert!(p.call(211, &[8, 3000, 0x4000]).is_err());
+        wstream::close_stream(p.p, local_end.raw()).unwrap();
+        p.p.fd[8] = None;
+        wstream::finish(graphics.p).unwrap();
+        // A new OFD and a pinned RAM file can be transferred together.
+        let mut net = child_table(owner::NETWORK);
+        let mut zygote = child_table(owner::CHILD);
+        let mut renderer = child_table(owner::RENDERER);
+        let mixed = [readonly, 13];
+        let salt = p.call(279, &[1080, 3]).unwrap();
+        p.call(46, &[salt, 4]).unwrap();
+        p.call(25, &[salt, 1033, 7]).unwrap();
+        let path = format!("/proc/self/fd/{salt}\0");
+        p.write(1600, path.as_bytes()).unwrap();
+        let readonly_salt = p.call(56, &[0, 1600, 0x80000]).unwrap();
+        let (salt_handle, _) = p.wayland_memfd(salt).unwrap();
+        assert!(wstream::check_files(p.p, [readonly, salt]).is_err());
+        p.call(57, &[salt]).unwrap();
+        let native = [readonly, readonly_salt];
+        wstream::import_files(&mut net, p.p, mixed).unwrap();
+        assert!(wstream::import_files(&mut renderer, &net, [6, 10]).is_err());
+        wstream::abort_files(&mut net).unwrap();
+        wstream::import_files(&mut net, p.p, mixed).unwrap();
+        for fd in 5..=9 {
+            zygote.fd[fd] = Some(Fd {
+                index: fd,
+                pos: 0,
+                flags: 0,
+            });
+        }
+        wstream::import_files(&mut zygote, p.p, native).unwrap();
+        for fd in 5..=9 {
+            assert_eq!(zygote.fd[fd].unwrap().index, fd);
+        }
+        p.call(57, &[readonly_salt]).unwrap();
+        p.call(57, &[readonly]).unwrap();
+        assert!(wstream::import_files(&mut renderer, &zygote, [10, 6]).is_err());
+        assert!(wstream::import_files(&mut renderer, &zygote, [6, 10]).is_err());
+        assert!(wstream::import_files(&mut renderer, &zygote, [67, 66]).is_err());
+        wstream::import_files(&mut renderer, &zygote, [66, 67]).unwrap();
+        let mut staged = Process {
+            p: &mut zygote,
+            mem: vec![0; 128],
+        };
+        assert!(staged.call(63, &[66, 0, 1]).is_err());
+        assert_eq!(staged.call(57, &[66]), Ok(0));
+        wstream::finish(staged.p).unwrap();
+        let mut sub = Process {
+            p: &mut net,
+            mem: vec![0; 128],
+        };
+        assert_eq!(sub.wayland_memfd(6), Ok((field, false)));
+        assert!(sub.call(46, &[6, 262144]).is_err());
+        assert!(sub.call(279, &[0, 3]).is_err());
+        assert!(sub.call(64, &[6, 0, 1]).is_err());
+        assert_eq!(sub.call(63, &[6, 0, 6]), Ok(6));
+        assert_eq!(&sub.mem[..6], b"shared");
+        wstream::finish(sub.p).unwrap();
+        let mut sub = Process {
+            p: &mut renderer,
+            mem: vec![0; 128],
+        };
+        assert_eq!(sub.wayland_memfd(66), Ok((field, false)));
+        assert_eq!(sub.call(62, &[66, 0, 1]), Ok(6));
+        assert_eq!(sub.wayland_memfd(67), Ok((salt_handle, false)));
+        wstream::finish(sub.p).unwrap();
+        assert!(shared_memory::info(field).is_err());
+        assert!(shared_memory::info(salt_handle).is_err());
+        for end in provisional {
+            browser_unix::close(PID, end.raw()).unwrap();
+        }
+        // Browser -> server. A full ring must not leave staged/inflight references.
+        p.write(1200, b"wl_shm\0").unwrap();
+        p.call(68, &[local, 1200, 6, 24]).unwrap();
+        let alias = p.call(25, &[local, 1030, 10]).unwrap();
+        let (raw, rw) = p.wayland_memfd(alias).unwrap();
+        assert!(rw);
+        assert_eq!(shared_memory::mapping_permissions(raw, 3, rw), Ok(true));
+        shared_memory::hold_mapping(raw, 0, size as usize, rw).unwrap();
+        let first_page = shared_memory::physical(raw, 0).unwrap();
+        p.call(57, &[local]).unwrap();
+        let create_pool = super::message(4, 0, &[9, size as u32]);
+        p.write(1600, &create_pool).unwrap();
+        p.words(256, &[1600, create_pool.len() as u64]);
+        p.words(528, &[alias]);
+        p.p.display[7] = false;
+        assert!(p.call(211, &[7, 64, 0]).is_err());
+        p.p.display[7] = true;
+        p.p.owner.pid = owner::CHILD;
+        assert!(p.call(211, &[7, 64, 0]).is_err());
+        p.p.owner.pid = owner::PID;
+        let mut full = [0; cyxia_posix::unix::BUFFER_BYTES];
+        unix::with(|s| s.write(PID, client, &full)).unwrap();
+        assert_eq!(p.call(211, &[7, 64, 0]), Err(-11));
+        let pool_event = ("V5_WL_POOL".to_string(), client.raw(), 9, size);
+        assert!(!EVENTS.lock().unwrap().contains(&pool_event));
+        assert_eq!(
+            table.snapshot().inflight_messages + table.snapshot().staged_messages,
+            0
+        );
+        unix::with(|s| s.read(SERVER, peer, &mut full)).unwrap();
+        assert_eq!(p.call(211, &[7, 64, 0x4040]), Ok(create_pool.len() as u64));
+        assert!(EVENTS.lock().unwrap().contains(&pool_event));
+        assert_eq!(table.snapshot().inflight_messages, 1);
+        p.call(57, &[alias]).unwrap();
+        let (n, ticket) = unix::with(|s| s.read_message(SERVER, peer, &mut full)).unwrap();
+        assert_eq!(&full[..n], &create_pool);
+        let got = server
+            .receive_rights(&mut fs, ticket.unwrap(), 1, true)
+            .unwrap();
+        unix::receipt_release(got.original_count, false);
+        assert_eq!(server.memfd(got.fds[0]), Ok(Some(raw)));
+        assert_eq!(shared_memory::physical(raw, 0), Ok(first_page));
+        assert_eq!(shared_memory::read(raw, 24, &mut full[..6]), Ok(6));
+        assert_eq!(&full[..6], b"wl_shm");
+        let release = server.close(&mut fs, got.fds[0]).unwrap();
+        objects::release(&mut fs, release).unwrap();
+        assert_eq!(shared_memory::physical(raw, 0), Ok(first_page));
+        shared_memory::drop_mapping(raw, rw).unwrap();
+        assert!(shared_memory::info(raw).is_err());
+        // Dropping unsupported control bytes must still close every truncated OFD.
+        let truncated = shared_memory::create(native_owner, true).unwrap();
+        let fd = server.install_memfd(truncated, 0).unwrap();
+        unix::write_rights(&mut fs, &server, SERVER, peer.raw(), b"!", &[fd, fd]).unwrap();
+        let release = server.close(&mut fs, fd).unwrap();
+        objects::release(&mut fs, release).unwrap();
+        p.words(104, &[0]);
+        assert_eq!(p.call(212, &[7, 64, 0]), Ok(1));
+        assert_eq!(p.mem[104..112], 0u64.to_le_bytes());
+        assert_eq!(p.mem[112..116], 8u32.to_le_bytes());
+        assert!(shared_memory::info(truncated).is_err());
+        // The sender may not pass through a third party's OFD.
+        let mut other = cyxia_posix::Process::empty(table, SERVER + 1);
+        let foreign = shared_memory::create(native_owner, true).unwrap();
+        let fd = other.install_memfd(foreign, 0).unwrap();
+        let ticket = other.stage_rights(&[fd]).unwrap();
+        table.commit_rights(ticket).unwrap();
+        let received = server.receive_rights(&mut fs, ticket, 1, false).unwrap();
+        let release = other.close(&mut fs, fd).unwrap();
+        objects::release(&mut fs, release).unwrap();
+        let relay = received.fds[0];
+        unix::write_rights(&mut fs, &server, SERVER, peer.raw(), b"!", &[relay]).unwrap();
+        p.words(104, &[24]);
+        assert_eq!(p.call(212, &[7, 64, 0]), Err(-13));
+        browser_unix::drain(&mut fs).unwrap();
+        let release = server.close(&mut fs, relay).unwrap();
+        objects::release(&mut fs, release).unwrap();
+        assert!(shared_memory::info(foreign).is_err());
+        // Reject any unrelated authority, even when the requested control prefix is empty.
+        p.words(104, &[0]);
+        let event = server.eventfd(0, 0).unwrap();
+        unix::write_rights(&mut fs, &server, SERVER, peer.raw(), b"!", &[event]).unwrap();
+        assert!(p.call(212, &[7, 64, 0]).is_err());
+        browser_unix::drain(&mut fs).unwrap();
+        assert_eq!(table.snapshot().inflight_messages, 0);
+        let release = server.close(&mut fs, event).unwrap();
+        objects::release(&mut fs, release).unwrap();
+        wstream::close_stream(p.p, client.raw()).unwrap();
+        wstream::finish(p.p).unwrap();
+        let release = server.close(&mut fs, peer_fd).unwrap();
+        objects::release(&mut fs, release).unwrap();
+        unix::close(&mut fs, SERVER, listener.raw()).unwrap();
+        assert_eq!(table.snapshot().live, 0);
+    }
+}
+
+fn message(id: u32, opcode: u32, words: &[u32]) -> Vec<u8> {
+    let header = [id, opcode | (((8 + 4 * words.len()) as u32) << 16)];
+    header
+        .iter()
+        .chain(words)
+        .flat_map(|v| v.to_le_bytes())
+        .collect()
+}
+fn named(id: u32, op: u32, prefix: &[u32], text: &str, suffix: &[u32]) -> Vec<u8> {
+    let mut words = prefix.to_vec();
+    words.push(text.len() as u32 + 1);
+    let mut body = text.as_bytes().to_vec();
+    body.push(0);
+    body.resize(body.len().next_multiple_of(4), 0);
+    words.extend(
+        body.chunks_exact(4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap())),
+    );
+    words.extend(suffix);
+    message(id, op, &words)
+}
+
+#[test]
+fn wayland_wire_observation() {
+    use wstream::trace::{observe, start, stop};
+    const RAW: u64 = 0x444;
+    start(RAW);
+    let sent = |b: &[u8]| observe(RAW, true, b, &[]);
+    let receive = |b: &[u8]| observe(RAW, false, b, &[]);
+    let count = |label: &str| {
+        EVENTS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(k, a, _, _)| k == label && *a == RAW)
+            .count()
+    };
+    sent(&message(1, 1, &[2]));
+    sent(&named(2, 0, &[10], "wl_compositor", &[1, 3]));
+    assert_eq!(count("V5_WL_BIND"), 0);
+    for (name, interface, id) in [
+        (10, "wl_compositor", 3),
+        (11, "wl_shm", 4),
+        (12, "xdg_wm_base", 5),
+    ] {
+        let global = named(2, 0, &[name], interface, &[5]);
+        for one in global.chunks(1) {
+            receive(one);
+        }
+        let bind = named(2, 0, &[name], interface, &[1, id]);
+        for piece in bind.chunks(7) {
+            sent(piece);
+        }
+    }
+    assert_eq!(count("V5_WL_BIND"), 3);
+    sent(
+        &[
+            message(3, 0, &[6]),
+            message(5, 2, &[7, 6]),
+            message(7, 1, &[8]),
+            message(6, 6, &[]),
+        ]
+        .concat(),
+    );
+    let title = named(8, 2, &[], "Cyxia input ready", &[]);
+    sent(&message(
+        77,
+        2,
+        &title.iter().map(|b| *b as u32).collect::<Vec<_>>(),
+    ));
+    sent(&named(6, 2, &[], "Cyxia input ready", &[]));
+    sent(&named(8, 2, &[], "fake Cyxia input ready", &[]));
+    sent(&named(8, 2, &[], &"oversized".repeat(50), &[]));
+    assert_eq!(count("V5_WL_TITLE"), 0);
+    let config = message(7, 0, &[123]);
+    sent(&config);
+    sent(&message(7, 4, &[123]));
+    assert_eq!(count("V5_WL_ACK"), 0);
+    receive(&config[..6]);
+    receive(&config[6..]);
+    sent(&message(7, 4, &[124]));
+    assert_eq!(count("V5_WL_ACK"), 0);
+    sent(&message(7, 4, &[123]));
+    sent(&message(4, 0, &[9, 4096]));
+    assert_eq!(count("V5_WL_POOL"), 0);
+    let pool = message(4, 0, &[9, 4096]);
+    observe(RAW, true, &pool[..3], &[4096]);
+    sent(&pool[3..]);
+    sent(&message(9, 0, &[10, 0, 64, 64, 256, 0]));
+    assert_eq!(count("V5_WL_BUFFER"), 0);
+    sent(&[message(9, 0, &[10, 0, 32, 32, 128, 0]), message(9, 1, &[])].concat());
+    sent(&[message(6, 1, &[0, 0, 0]), message(6, 6, &[])].concat());
+    assert_eq!(count("V5_WL_COMMIT"), 0);
+    for chunk in [
+        message(6, 1, &[10, 0, 0]),
+        message(6, 6, &[]),
+        title,
+        named(8, 2, &[], "Cyxia pointer accepted", &[]),
+        named(8, 2, &[], "Cyxia key accepted", &[]),
+    ]
+    .concat()
+    .chunks(5)
+    {
+        sent(chunk);
+    }
+    sent(&message(6, 6, &[]));
+    assert_eq!(count("V5_WL_COMMIT"), 1);
+    receive(&named(2, 0, &[13], "wl_seat", &[7]));
+    sent(&named(2, 0, &[13], "wl_seat", &[5, 11]));
+    sent(&[message(11, 0, &[12]), message(11, 1, &[13])].concat());
+    let event = |id, code, state| message(id, 3, &[128, 100, code, state]);
+    receive(&event(12, 272, 1));
+    receive(&event(13, 30, 1));
+    receive(&message(12, 0, &[123, 88, 0, 0]));
+    receive(&message(13, 1, &[124, 6, 8, 1]));
+    receive(&event(12, 272, 1));
+    receive(&event(13, 30, 1));
+    assert_eq!(count("V5_WL_BUTTON"), 0);
+    assert_eq!(count("V5_WL_KEY"), 0);
+    for chunk in [
+        message(12, 0, &[125, 6, 0, 0]),
+        message(13, 1, &[126, 6, 4, 18]),
+        event(12, 271, 1),
+        event(13, 31, 1),
+        event(12, 272, 2),
+        event(13, 30, 2),
+        event(12, 272, 1),
+        event(12, 272, 0),
+        event(13, 30, 1),
+        event(13, 30, 0),
+        message(12, 1, &[130, 6]),
+        message(13, 2, &[131, 6]),
+        event(12, 272, 1),
+        event(13, 30, 1),
+    ]
+    .concat()
+    .chunks(3)
+    {
+        receive(chunk);
+    }
+    assert_eq!(count("V5_WL_BUTTON"), 2);
+    assert_eq!(count("V5_WL_KEY"), 2);
+    for (label, b, c) in [
+        ("V5_WL_BIND", 4, 11),
+        ("V5_WL_POINTER", 12, 11),
+        ("V5_WL_KEYBOARD", 13, 11),
+        ("V5_WL_PTR_ENTER", 12, 6),
+        ("V5_WL_KEY_ENTER", 13, 6),
+        ("V5_WL_BUTTON", 6, 1),
+        ("V5_WL_BUTTON", 6, 0),
+        ("V5_WL_KEY", 6, 1),
+        ("V5_WL_KEY", 6, 0),
+        ("V5_WL_REG", 2, 0),
+        ("V5_WL_SURFACE", 6, 3),
+        ("V5_WL_XDG", 7, 6),
+        ("V5_WL_TOP", 8, 7),
+        ("V5_WL_CONFIG", 7, 123),
+        ("V5_WL_ACK", 7, 123),
+        ("V5_WL_POOL", 9, 4096),
+        ("V5_WL_BUFFER", 10, 9),
+        ("V5_WL_ATTACH", 6, 10),
+        ("V5_WL_COMMIT", 6, 10),
+        ("V5_WL_TITLE", 8, 1),
+        ("V5_WL_TITLE", 8, 2),
+        ("V5_WL_TITLE", 8, 3),
+    ] {
+        assert!(
+            EVENTS.lock().unwrap().contains(&(label.into(), RAW, b, c)),
+            "{label}"
+        );
+    }
+    sent(&message(8, 0, &[]));
+    receive(&message(1, 1, &[8]));
+    sent(&named(8, 2, &[], "Cyxia input ready", &[]));
+    assert_eq!(count("V5_WL_TITLE"), 3);
+    receive(&message(12, 0, &[132, 6, 0, 0]));
+    receive(&message(13, 1, &[133, 6, 0]));
+    sent(&message(12, 1, &[]));
+    sent(&message(6, 0, &[]));
+    sent(&message(3, 0, &[6]));
+    receive(&event(12, 272, 1));
+    receive(&event(13, 30, 1));
+    assert_eq!(count("V5_WL_BUTTON"), 2);
+    assert_eq!(count("V5_WL_KEY"), 2);
+    stop(RAW);
+    start(RAW);
+    sent(&[0; 8]);
+    sent(&message(1, 1, &[33]));
+    assert_eq!(count("V5_WL_REG"), 1);
+    stop(RAW);
+}

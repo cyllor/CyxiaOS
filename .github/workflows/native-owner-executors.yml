@@ -18,6 +18,9 @@ on:
       - 'ports/chromium/cxx_sources.lock.json'
       - 'ports/chromium/cxx-upstream/**'
       - 'tools/native_owner_*.py'
+      - 'tools/native_owner_qemu_deps.sh'
+      - '.github/actions/cargo-cache/action.yml'
+      - '.github/actions/native-fixture-tools/action.yml'
       - 'tools/chromium_sdk.py'
       - 'tools/chromium_cxx.py'
       - 'tools/chromium_debian_runtime.py'
@@ -42,7 +45,18 @@ on:
       - 'tools/fixtures/v0303-native-*.cc'
       - 'tools/fixtures/v0303-native-*.c'
       - 'tests/host/*native*owner*'
+      - 'tests/host/test_native_wait_resolution.py'
+      - 'tests/host/test_native_wait_signal_mask.py'
+      - 'tests/host/test_native_epoll_close.py'
+      - 'tests/host/native_epoll_close_harness.rs.in'
+      - 'tests/host/test_native_wait_sigreturn.py'
+      - 'tests/host/native_wait_sigreturn_harness.rs.in'
+      - 'tests/host/test_native_boot_poll_gate.py'
+      - 'tests/host/test_native_thread_signal_fixture.py'
+      - 'tests/host/native_epoll_phase10.py'
       - 'tests/host/test_native_fork_error_observation.py'
+      - 'tests/host/*native*fork*'
+      - 'tests/host/test_stopped_worker_registers.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_parallel_fault_linux_custody.py'
@@ -56,6 +70,7 @@ on:
       - 'tests/host/test_scratch_zero_batch.py'
       - 'tests/host/test_native_qmp_host_timing.py'
       - 'tests/host/test_native_jit_budget.py'
+      - 'tests/host/test_native_jit_lazy.py'
       - 'tests/host/*native*arena*'
       - 'tests/host/*native*vm*pool*'
       - 'tests/host/*native*runtime*registry*'
@@ -79,6 +94,9 @@ on:
       - 'ports/chromium/cxx_sources.lock.json'
       - 'ports/chromium/cxx-upstream/**'
       - 'tools/native_owner_*.py'
+      - 'tools/native_owner_qemu_deps.sh'
+      - '.github/actions/cargo-cache/action.yml'
+      - '.github/actions/native-fixture-tools/action.yml'
       - 'tools/chromium_sdk.py'
       - 'tools/chromium_cxx.py'
       - 'tools/chromium_debian_runtime.py'
@@ -103,7 +121,18 @@ on:
       - 'tools/fixtures/v0303-native-*.cc'
       - 'tools/fixtures/v0303-native-*.c'
       - 'tests/host/*native*owner*'
+      - 'tests/host/test_native_wait_resolution.py'
+      - 'tests/host/test_native_wait_signal_mask.py'
+      - 'tests/host/test_native_epoll_close.py'
+      - 'tests/host/native_epoll_close_harness.rs.in'
+      - 'tests/host/test_native_wait_sigreturn.py'
+      - 'tests/host/native_wait_sigreturn_harness.rs.in'
+      - 'tests/host/test_native_boot_poll_gate.py'
+      - 'tests/host/test_native_thread_signal_fixture.py'
+      - 'tests/host/native_epoll_phase10.py'
       - 'tests/host/test_native_fork_error_observation.py'
+      - 'tests/host/*native*fork*'
+      - 'tests/host/test_stopped_worker_registers.py'
       - 'tests/host/test_sparse_vm_cost.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_parallel_fault_linux_custody.py'
@@ -117,6 +146,7 @@ on:
       - 'tests/host/test_scratch_zero_batch.py'
       - 'tests/host/test_native_qmp_host_timing.py'
       - 'tests/host/test_native_jit_budget.py'
+      - 'tests/host/test_native_jit_lazy.py'
       - 'tests/host/*native*arena*'
       - 'tests/host/*native*vm*pool*'
       - 'tests/host/*native*runtime*registry*'
@@ -130,8 +160,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-owner-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: native-owner-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   RUSTUP_TOOLCHAIN: '1.95.0'
@@ -147,6 +177,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - uses: ./.github/actions/cargo-cache
+      - uses: ./.github/actions/native-fixture-tools
+        with:
+          evidence-directory: artifacts/native-owner-host/fixture-tools
       - name: Pin the actual source and Rust compiler
         id: toolchain
         env:
@@ -174,15 +208,26 @@ jobs:
             2>&1 | tee artifacts/native-owner-host/posix.log
           cargo test --locked --offline -p cyxia-posix --features native-owner-trial,native-owner-metadata-v1 \
             2>&1 | tee artifacts/native-owner-host/native-posix-metadata.log
+          cargo test --locked --offline -p cyxia-posix \
+            --features native-ipc-trial,native-owner-metadata-v1 --test native_epoll_abi \
+            2>&1 | tee artifacts/native-owner-host/native-epoll.log
           cargo test --locked --offline -p cyxia-prototype --test native_owner_admission_budget \
+            --test application_resource_observation \
             2>&1 | tee artifacts/native-owner-host/admission-budget.log
+          for file_profile in native-runtime-files-v1 native-runtime-files-v2; do
+            cargo test --locked --offline -p cyxia-posix \
+              --features "native-ipc-trial,native-owner-metadata-v1,$file_profile" \
+              --test native_runtime_file --test native_epoll_abi --test native_ipc_abi \
+              --test native_stream --test native_process \
+              2>&1 | tee "artifacts/native-owner-host/$file_profile.log"
+          done
       - name: Execute actual native methods and strong provider rejection controls
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: |
           set -euo pipefail
           RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. \
             python3 -B -m unittest -v tests.host.test_native_jit_owner \
-              tests.host.test_native_jit_budget \
+              tests.host.test_native_jit_budget tests.host.test_native_jit_lazy \
               tests.host.test_native_jit_tombstone tests.host.test_native_jit_tombstone_ci \
               tests.host.test_native_jit_stop_custody tests.host.test_parallel_vm_stop \
               tests.host.test_parallel_fault_linux_custody tests.host.test_parallel_vm_refusal \
@@ -190,6 +235,7 @@ jobs:
               tests.host.test_process_vm_owner tests.host.test_linux_process_owner \
               tests.host.test_native_owner_runtime_fixture tests.host.test_chromium_native_owner \
               tests.host.test_linux_process_fixture tests.host.test_linux_process_native_ci \
+              tests.host.test_native_owner_ci_inputs \
               tests.host.test_native_owner_native_ci tests.host.test_native_owner_static_image \
               tests.host.test_native_owner_dynamic_image tests.host.test_native_owner_group_custody \
               tests.host.test_native_owner_parallel_ci tests.host.test_chromium_vm_expansion \
@@ -200,6 +246,16 @@ jobs:
               tests.host.test_native_owner_admission tests.host.test_native_owner_admission_state \
               tests.host.test_native_owner_launch_custody tests.host.test_native_owner_fork_staging \
               tests.host.test_native_owner_fork_budget tests.host.test_native_owner_wait_custody \
+              tests.host.test_native_owner_ipc_copy tests.host.test_native_owner_epoll_fixture \
+              tests.host.test_native_wait_resolution \
+              tests.host.test_native_wait_signal_mask tests.host.test_application_observation \
+              tests.host.test_native_epoll_close \
+              tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
+              tests.host.test_native_thread_signal_fixture \
+              tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \
+              tests.host.test_native_fork_observation \
+              tests.host.test_native_fork_drain tests.host.test_stopped_worker_registers \
+              tests.host.test_native_dynamic_file_owner \
               tests.host.test_native_fork_error_observation tests.host.test_sparse_vm_cost tests.host.test_native_vm_fault_cost \
               tests.host.test_signed_startup_wait tests.host.test_scratch_block_metered \
               tests.host.test_scratch_block_observation \
@@ -208,7 +264,7 @@ jobs:
               tests.host.test_native_vm_pool tests.host.test_native_runtime_registry \
               tests.host.test_native_managed_root_fence tests.host.test_native_arena_lifecycle \
               tests.host.test_native_arena_progress \
-              tests.host.test_native_arena_admission \
+              tests.host.test_native_arena_admission tests.host.test_native_arena_sandbox \
               tests.host.test_native_arena_dispatch tests.host.test_native_arena_exit \
               tests.host.test_native_arena_exit_budget tests.host.test_native_arena_recovery \
               tests.host.test_native_arena_abort tests.host.test_native_arena_boot \
@@ -230,11 +286,96 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  native-inputs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+    outputs:
+      artifact: ${{ steps.source.outputs.artifact }}
+      manifest: ${{ steps.verify.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Bind shared inputs to the checked-out source and producer attempt
+        id: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          echo "artifact=native-owner-inputs-$EXPECTED_SOURCE-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Restore only the locked Clang archive
+        id: clang
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/native-owner-inputs/clang.tar.xz
+          key: native-clang-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ports/chromium/upstream.lock.json') }}
+      - name: Fetch or reverify Clang before distribution
+        run: python3 -B tools/native_owner_ci_inputs.py fetch-clang
+      - name: Restore the patched QEMU distribution by build inputs
+        id: qemu
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/native-owner-inputs/qemu
+          key: native-qemu-ubuntu24-${{ runner.arch }}-f8ed81651e61d9c2166df6121ce2af0f44f06b3e-${{ hashFiles('tools/qemu/cyxia-per-vcpu-pmu.patch', 'tools/qemu/cyxia-mttcg-cntpct.patch', 'tools/native_owner_qemu_deps.sh', 'tools/native_owner_ci_inputs.py', 'tools/linux_process_native_ci.py', '.github/workflows/native-owner-executors.yml') }}
+      - name: Build the fixed QEMU with the existing PMU and CNTPCT patches
+        if: ${{ steps.qemu.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          bash tools/native_owner_qemu_deps.sh build
+          dist="$RUNNER_TEMP/native-owner-inputs/qemu"
+          mkdir "$dist"
+          qemu_source="$RUNNER_TEMP/native-owner-qemu"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qemu_source"
+          test "$(git -C "$qemu_source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          for patch in tools/qemu/cyxia-per-vcpu-pmu.patch tools/qemu/cyxia-mttcg-cntpct.patch; do
+            git -C "$qemu_source" apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C "$qemu_source" apply "$GITHUB_WORKSPACE/$patch"
+          done
+          git -C "$qemu_source" diff --check
+          (
+            cd "$qemu_source"
+            ./configure --target-list=aarch64-softmmu --disable-docs --disable-gtk \
+              --disable-sdl --disable-opengl --disable-werror \
+              2>&1 | tee "$dist/qemu-configure.log"
+            ninja -C build qemu-system-aarch64 \
+              2>&1 | tee "$dist/qemu-build.log"
+          )
+          python3 -B tools/native_owner_ci_inputs.py package
+      - name: Bind the QEMU manifest to this job
+        id: verify
+        run: |
+          set -euo pipefail
+          manifest=$(python3 -B tools/native_owner_ci_inputs.py verify)
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+      - name: Save the verified QEMU build from integration
+        if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration' && steps.qemu.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/native-owner-inputs/qemu
+          key: ${{ steps.qemu.outputs.cache-primary-key }}
+      - name: Save verified Clang from integration
+        if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration' && steps.clang.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/native-owner-inputs/clang.tar.xz
+          key: ${{ steps.clang.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.source.outcome == 'success' }}
+        with:
+          name: ${{ steps.source.outputs.artifact }}
+          path: ${{ runner.temp }}/native-owner-inputs/
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 14
+
   native-executors:
+    needs: native-inputs
     strategy:
       fail-fast: false
       matrix:
-        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-arena, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic]
+        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-arena, runtime-epoll, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic]
     env:
       EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: ubuntu-24.04
@@ -244,6 +385,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - uses: ./.github/actions/cargo-cache
       - name: Bind source and verify the orchestration rejection paths
         run: |
           set -euo pipefail
@@ -256,6 +398,17 @@ jobs:
             tests.host.test_native_owner_native_ci tests.host.test_native_owner_runtime_fixture \
             tests.host.test_native_owner_static_image \
             2>&1 | tee artifacts/native-owner-native/tools/host-tests.log
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-inputs.outputs.artifact }}
+          path: ${{ runner.temp }}/native-owner-inputs/
+      - name: Verify the shared QEMU and restore its source and firmware offline
+        env:
+          QEMU_MANIFEST_SHA256: ${{ needs.native-inputs.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          bash tools/native_owner_qemu_deps.sh runtime
+          python3 -B tools/native_owner_ci_inputs.py restore
       - name: Install pinned Rust and verify the fixed Clang archive
         run: |
           set -euo pipefail
@@ -263,30 +416,14 @@ jobs:
             --component llvm-tools-preview --target aarch64-unknown-none-softfloat \
             --target aarch64-unknown-none
           cargo fetch --locked
-          python3 -B - <<'PY'
-          import hashlib, json, os, tarfile, urllib.request
-          from pathlib import Path
-          tool = json.loads(Path('ports/chromium/upstream.lock.json').read_text())['tools']['clang']
-          root = Path(os.environ['RUNNER_TEMP']) / 'native-owner-clang'
-          root.mkdir()
-          archive = root / 'clang.tar.xz'
-          url = 'https://commondatastorage.googleapis.com/' + tool['bucket'] + '/' + tool['object_name']
-          digest, size = hashlib.sha256(), 0
-          with urllib.request.urlopen(url, timeout=60) as source, archive.open('xb') as output:
-              while chunk := source.read(1024 * 1024):
-                  size += len(chunk)
-                  if size > tool['archive_bytes']:
-                      raise ValueError('Clang archive exceeds its fixed bound')
-                  digest.update(chunk)
-                  output.write(chunk)
-          if size != tool['archive_bytes'] or digest.hexdigest() != tool['archive_sha256']:
-              raise ValueError('Clang archive identity mismatch')
-          with tarfile.open(archive) as package:
-              package.extractall(root, filter='data')
-          receipt = {'lock': tool, 'actual_archive_bytes': size, 'actual_archive_sha256': digest.hexdigest(),
-                     'clang_sha256': hashlib.sha256((root / 'bin/clang').read_bytes()).hexdigest()}
-          Path('artifacts/native-owner-native/tools/clang.json').write_text(json.dumps(receipt, indent=2) + '\n')
-          PY
+          python3 -B tools/native_owner_ci_inputs.py install-clang
+      - name: Restore locked provider archives
+        id: provider
+        if: ${{ startsWith(matrix.case, 'provider') }}
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/native-owner-provider/inputs
+          key: native-provider-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ports/chromium/upstream.lock.json', 'ports/chromium/sdk_materialization.lock.json', 'ports/chromium/cxx_sources.lock.json', 'ports/chromium/cxx-upstream/**') }}
       - name: Materialize the provider's locked target SDK and C++ source closure
         if: ${{ startsWith(matrix.case, 'provider') }}
         run: |
@@ -297,50 +434,28 @@ jobs:
           from tools import chromium_sdk as sdk
           from tools import chromium_cxx as cxx
           root = Path(os.environ['RUNNER_TEMP']) / 'native-owner-provider'
-          cache = root / 'inputs'
-          cache.mkdir(parents=True)
+          cache = sdk.plain(root / 'inputs')
+          cache.mkdir(parents=True, exist_ok=True)
           clang = sdk.lock_inputs()['clang']
           # Reuse only the already authenticated bytes; sdk.fetch rechecks
           # the fixed archive identity before publishing either SDK tree.
-          shutil.copyfile(Path(os.environ['RUNNER_TEMP']) / 'native-owner-clang/clang.tar.xz',
-                          cache / (clang['archive_sha256'] + '.tar.xz'))
+          archive = sdk.plain(cache / (clang['archive_sha256'] + '.tar.xz'), fresh=True)
+          shutil.copyfile(Path(os.environ['RUNNER_TEMP']) / 'native-owner-inputs/clang.tar.xz', archive)
           records = {'sdk': sdk.fetch(cache), 'cxx': cxx.fetch(cache)}
           evidence = Path('artifacts/native-owner-native/tools')
           (evidence / 'provider-fetch.json').write_text(json.dumps(records, indent=2) + '\n')
           sdk.assemble(root / 'sdk', records['sdk']['archives']['clang'], records['sdk']['archives']['sysroot'])
           cxx.prepare(cache, root / 'cxx-sources')
+          archive.unlink()  # Clang has its own cache.
           shutil.copyfile(root / 'sdk/sdk-receipt.json', evidence / 'provider-sdk.json')
           shutil.copyfile(root / 'cxx-sources/cxx-source-receipt.json', evidence / 'provider-cxx-sources.json')
           PY
-      - name: Build the fixed QEMU with the existing PMU and CNTPCT patches
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev python3-venv openssl
-          qemu_source="$RUNNER_TEMP/native-owner-qemu"
-          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qemu_source"
-          test "$(git -C "$qemu_source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
-          for patch in tools/qemu/cyxia-per-vcpu-pmu.patch tools/qemu/cyxia-mttcg-cntpct.patch; do
-            git -C "$qemu_source" apply --check "$GITHUB_WORKSPACE/$patch"
-            git -C "$qemu_source" apply "$GITHUB_WORKSPACE/$patch"
-          done
-          git -C "$qemu_source" diff --check
-          git -C "$qemu_source" diff --binary > artifacts/native-owner-native/tools/qemu-applied.patch
-          git -C "$qemu_source" rev-parse HEAD > artifacts/native-owner-native/tools/qemu-upstream.txt
-          sha256sum tools/qemu/cyxia-per-vcpu-pmu.patch tools/qemu/cyxia-mttcg-cntpct.patch \
-            > artifacts/native-owner-native/tools/qemu-patches.sha256
-          (
-            cd "$qemu_source"
-            ./configure --target-list=aarch64-softmmu --disable-docs --disable-gtk \
-              --disable-sdl --disable-opengl --disable-werror \
-              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/native-owner-native/tools/qemu-configure.log"
-            ninja -C build qemu-system-aarch64 \
-              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/native-owner-native/tools/qemu-build.log"
-          )
-          cp "$qemu_source/build/qemu-system-aarch64" artifacts/native-owner-native/tools/qemu-system-aarch64
-          sha256sum artifacts/native-owner-native/tools/qemu-system-aarch64 \
-            > artifacts/native-owner-native/tools/qemu-binary.sha256
+      - name: Save only verified sysroot and C++ archives from one provider
+        if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration' && matrix.case == 'provider' && steps.provider.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/native-owner-provider/inputs
+          key: ${{ steps.provider.outputs.cache-primary-key }}
       - name: Build, PUBLIC-sign and execute the actual native owner case
         run: |
           set -euo pipefail

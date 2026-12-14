@@ -1,0 +1,55 @@
+{
+  "guest_execution": false,
+  "note": "Earlier local logs noted null were overwritten before the parent retention instruction; these are honest event summaries, not reconstructed raw logs.",
+  "entries": [
+    {
+      "stage": "initial target compile",
+      "result": "FAIL",
+      "reason": "aarch64-unknown-none is not the project CDCF target",
+      "raw_log": "check-initial.log"
+    },
+    {
+      "stage": "initial softfloat compile without catalog",
+      "result": "FAIL",
+      "reason": "Linux process trial requires a signed startup catalog",
+      "raw_log": null,
+      "retention": "Terminal/tool output retained in conversation; local check-static.log was reused before retention instruction."
+    },
+    {
+      "stage": "first production type check",
+      "result": "FAIL",
+      "errors": 7,
+      "reason": "3 scheduler Error namespace mismatches and 4 method visibility errors",
+      "raw_log": null,
+      "retention": "Terminal/tool error excerpt retained in conversation; check-static.log was reused before retention instruction."
+    },
+    {
+      "stage": "first drain harness compilation",
+      "result": "FAIL",
+      "reason": "Included module inner doc comments were not at module start",
+      "raw_log": null
+    },
+    {
+      "stage": "second drain harness compilation",
+      "result": "FAIL",
+      "reason": "Host rlibs used abort but test harness used unwind; corrected host-only cargo profile setting",
+      "raw_log": null
+    },
+    {
+      "stage": "first related 125-test suite",
+      "result": "FAIL",
+      "tests": 125,
+      "failures": 1,
+      "seconds": 15.143,
+      "reason": "Existing arena negative-control exact string no longer matched the settlement match block; mutation assertion correctly refused an unchanged program",
+      "raw_log": null
+    },
+    {
+      "stage": "corrected related suite before rustfmt",
+      "result": "PASS",
+      "tests": 125,
+      "seconds": 15.901,
+      "raw_log": "green-preformat.log"
+    }
+  ]
+}

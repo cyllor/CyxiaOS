@@ -46,7 +46,7 @@ GIB = 1024 ** 3
 MIN_FREE_BYTES = 40 * GIB
 MAX_CHECKPOINT_BYTES = 24 * GIB
 MAX_CHECKPOINT_ARCHIVE_BYTES = 6 * GIB
-MAX_CHECKPOINT_FILES = 200_000
+MAX_CHECKPOINT_FILES = 300_000
 OUT = "out/CyxiaOSArm64"
 PROFILE = "cyxiaos-arm64-small-va"
 RUNTIME_LOCK = ROOT / "ports/chromium/content_shell_runtime_sources.lock.json"
@@ -132,25 +132,94 @@ def ninja_tool(cache):
     return binary
 
 
-def checkpoint_binding(work, source):
+def backend_paths(wayland=False):
+    """Keep the native Wayland target and its receipts separate from X11."""
+    return (build.WAYLAND_OUT, "build/wayland") if wayland else (OUT, "build")
+
+
+def checkpoint_output(binding):
+    out_dir = binding.get("output_directory", OUT)
+    sdk.require(out_dir in (OUT, build.WAYLAND_OUT), "Unknown incremental output directory")
+    return out_dir
+
+
+def checkpoint_binding(work, source, *, wayland=False):
     prepared = sdk.document(work / "build/source-receipt.json")
-    return {"source": source, "source_lock_sha256": prepared["source_lock_sha256"],
-            "release": prepared["source"], "port": prepared["port"],
-            "output_directory": OUT, "sandbox_profile": PROFILE,
-            "build_root": str(work / "build/src"), "sdk_root": str(work / "sdk")}
+    out_dir, _ = backend_paths(wayland)
+    binding = {"source": source, "source_lock_sha256": prepared["source_lock_sha256"],
+               "release": prepared["source"], "port": prepared["port"],
+               "output_directory": out_dir, "sandbox_profile": PROFILE,
+               "build_root": str(work / "build/src"), "sdk_root": str(work / "sdk")}
+    if wayland:
+        binding.update(backend="wayland", resource_policy=build.policy.receipt())
+    return binding
+
+
+def stabilize_input_times(work, source, *, wayland=False):
+    """Give reverified inputs the same time on each exact-source runner.
+
+    Never change object/dependency-log times here. Checkpoints bind the complete
+    source commit and policy; a different build must use its own output tree.
+    """
+    epoch = int(build.git(ROOT, "show", "-s", "--format=%ct", source["commit"]))
+    sdk.require(0 < epoch < (1 << 63) // 1_000_000_000, "Invalid source timestamp")
+    stamp = epoch * 1_000_000_000
+
+    def retime(root, name, expected=None):
+        path = root / port.relative_path(name)
+        sdk.require(path.resolve() == path and path.is_file(), "Input is not a regular file: " + name)
+        if expected is not None:
+            sdk.require(identity(path)["sha256"] == expected, "Input bytes changed: " + name)
+        info = path.stat()
+        os.utime(path, ns=(info.st_atime_ns, stamp), follow_symlinks=False)
+
+    receipt = sdk.verify_sdk(work / "sdk")
+    sdk_files = 0
+    for name, tree in receipt["trees"].items():
+        for relative, row in tree["files"].items():
+            if row["kind"] == "file":
+                retime(work / "sdk", name + "/" + relative)
+                sdk_files += 1
+    prepared = sdk.document(work / "build/source-receipt.json")
+    overlays = prepared["port"]["overlays"]
+    for row in overlays:
+        retime(work / "build/src", row["path"], row["sha256"])
+    policy_files = 0
+    if wayland:
+        pins, patch = build.policy.load_policy()
+        cache = work / "build/wayland/native-policy"
+        with tempfile.TemporaryDirectory(prefix="verified-policy-", dir=work) as tmp:
+            staged = Path(tmp)
+            build.policy.stage(work / "build/src", staged, pins, patch)
+            for name, expected in pins["post"].items():
+                target = cache / port.relative_path(name)
+                sdk.require(target.resolve() == target, "Unexpected policy cache path")
+                if not target.exists():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    package.copy_verified(staged / name, target, expected)
+                retime(cache, name, expected["sha256"])
+                policy_files += 1
+    return {"source_commit": source["commit"], "source_epoch_ns": stamp,
+            "sdk_files": sdk_files, "port_overlays": len(overlays), "wayland_policy_files": policy_files}
 
 
 class BoundedWriter:
-    """Limit compressed bytes before they enter the underlying file buffer."""
+    """Bound and hash the compressed bytes, including the closing gzip trailer."""
     def __init__(self, stream, limit):
         self.stream, self.limit, self.written = stream, limit, 0
+        self.digest = hashlib.sha256()
 
     def write(self, data):
         sdk.require(self.written + len(data) <= self.limit,
                     "Compressed checkpoint exceeds its byte bound")
         count = self.stream.write(data)
+        sdk.require(count == len(data), "Short write of compressed checkpoint")
+        self.digest.update(data)
         self.written += count
         return count
+
+    def identity(self):
+        return {"bytes": self.written, "sha256": self.digest.hexdigest()}
 
     def tell(self):
         return self.written
@@ -160,7 +229,7 @@ class BoundedWriter:
 
 
 def save_checkpoint(work, output, binding):
-    directory = work / "build/src" / OUT
+    directory = work / "build/src" / checkpoint_output(binding)
     if not directory.is_dir():
         return None
     entries = [directory, *directory.rglob("*")]
@@ -177,23 +246,27 @@ def save_checkpoint(work, output, binding):
     archive = output / "incremental.tar.gz"
     temporary = output / "incremental.tar.gz.part"
     try:
-        with temporary.open("xb") as output_file, tarfile.open(
-                fileobj=BoundedWriter(output_file, MAX_CHECKPOINT_ARCHIVE_BYTES),
-                mode="w:gz", compresslevel=1) as stream:
-            total = 0
-            for path in entries:
-                row = stream.gettarinfo(path, arcname=path.relative_to(work / "build/src").as_posix())
-                total += row.size
-                if row.isfile():
-                    with path.open("rb") as source:
-                        stream.addfile(row, source)
-                else:
-                    stream.addfile(row)
-        digest = identity(temporary, MAX_CHECKPOINT_ARCHIVE_BYTES)
+        with temporary.open("xb") as output_file:
+            writer = BoundedWriter(output_file, MAX_CHECKPOINT_ARCHIVE_BYTES)
+            with tarfile.open(fileobj=writer, mode="w:gz", compresslevel=1) as stream:
+                total = 0
+                for path in entries:
+                    row = stream.gettarinfo(path, arcname=path.relative_to(work / "build/src").as_posix())
+                    # st_mtime's float loses nanoseconds. Ninja stores exact ns
+                    # in .ninja_deps and treats upward rounding as a stale object.
+                    row.pax_headers["CYXIA.mtime_ns"] = str(path.lstat().st_mtime_ns)
+                    total += row.size
+                    if row.isfile():
+                        with path.open("rb") as source:
+                            stream.addfile(row, source)
+                    else:
+                        stream.addfile(row)
+        digest = writer.identity()
         temporary.rename(archive)
         report = {"schema_version": 1, "kind": "chromium.content_shell_incremental",
                   "binding": binding, "archive": digest, "expanded_bytes": total,
-                  "file_count": len(entries), "runtime_authorized": False, "guest_execution": False}
+                  "file_count": len(entries), "timestamp_precision": "nanoseconds-v1",
+                  "runtime_authorized": False, "guest_execution": False}
         write_json(output / "checkpoint.json", report)
         return report
     finally:
@@ -209,7 +282,8 @@ def restore_checkpoint(directory, work, binding):
     archive = directory / "incremental.tar.gz"
     sdk.require(identity(archive, MAX_CHECKPOINT_ARCHIVE_BYTES) == record.get("archive"),
                 "Incremental checkpoint digest mismatch")
-    destination = work / "build/src" / OUT
+    out_dir = checkpoint_output(binding)
+    destination = work / "build/src" / out_dir
     sdk.require(not os.path.lexists(destination), "Incremental output already exists")
     # Stage into an empty directory. Python's data filter rechecks link targets
     # against the extraction root; our path rule additionally confines all
@@ -222,7 +296,7 @@ def restore_checkpoint(directory, work, binding):
             for row in stream:
                 path = PurePosixPath(row.name)
                 sdk.require(not path.is_absolute() and path.as_posix() == row.name
-                            and ".." not in path.parts and (row.name == OUT or row.name.startswith(OUT + "/"))
+                            and ".." not in path.parts and (row.name == out_dir or row.name.startswith(out_dir + "/"))
                             and row.name not in seen, "Unexpected incremental archive path")
                 sdk.require(row.isdir() or row.isfile() or row.issym() or row.islnk(),
                             "Special incremental archive member")
@@ -238,15 +312,41 @@ def restore_checkpoint(directory, work, binding):
                 members.append(row)
             sdk.require(total == record.get("expanded_bytes") and count == record.get("file_count"),
                         "Incremental archive inventory differs from its receipt")
+            precise = record.get("timestamp_precision") == "nanoseconds-v1"
+            if precise:
+                for row in members:
+                    stamp = row.pax_headers.get("CYXIA.mtime_ns", "")
+                    sdk.require(re.fullmatch(r"-?[0-9]{1,19}", stamp) is not None
+                                and -(1 << 63) <= int(stamp) < (1 << 63),
+                                "Invalid exact incremental timestamp")
             stream.extractall(stage, members=members, filter="data")
+            if precise:
+                # Even an exact decimal PAX mtime is converted to float by
+                # tarfile.utime; restore ns explicitly before publishing files.
+                for row in reversed(members):
+                    stamp = int(row.pax_headers["CYXIA.mtime_ns"])
+                    os.utime(stage / row.name, ns=(stamp, stamp), follow_symlinks=False)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        (stage / OUT).rename(destination)
+        (stage / out_dir).rename(destination)
     return record["archive"]
 
 
 def live_process_group(group):
-    """Linux zombies cannot write; every other remaining group member can."""
-    result = []
+    """Return whether the build group could still have a writer."""
+    if sys.platform == "darwin":
+        # Darwin has no procfs. Require the whole group to disappear, even
+        # when the leader is already reaped. Propagate unexpected OS errors.
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            # An exiting orphan can briefly yield EPERM after SIGKILL. Keep
+            # waiting for ESRCH under stop_build_group's existing deadline.
+            return True
+        return True
+    # Linux zombies cannot write. Keep checking the full table for errors.
+    found = False
     for entry in Path("/proc").iterdir():
         if not entry.name.isdecimal():
             continue
@@ -260,8 +360,8 @@ def live_process_group(group):
         fields = tail.split()
         sdk.require(separator and len(fields) >= 3, "Cannot inspect build process group")
         if int(fields[2]) == group and fields[0] not in ("Z", "X", "x"):
-            result.append(int(entry.name))
-    return result
+            found = True
+    return found
 
 
 def stop_build_group(process):
@@ -279,7 +379,10 @@ def stop_build_group(process):
     deadline = time.monotonic() + 30
     while live_process_group(process.pid):
         sdk.require(time.monotonic() < deadline, "Build process group did not stop")
-        kill_group()
+        # Darwin may still list an exiting orphan but refuse a second
+        # SIGKILL. Wait for disappearance after the initial group signal.
+        if sys.platform != "darwin":
+            kill_group()
         time.sleep(0.01)
 
 
@@ -308,8 +411,9 @@ def invoke_build(argv, log, timeout_seconds):
 
 
 def collect(work, output, report):
-    for relative in ("build/build-receipt.json", "build/source-receipt.json", "build/gn.log",
-                     "build/gn-sysroots.log", "build/ninja.log", "build/runtime-deps-targets.txt",
+    out_dir, records = backend_paths(report.get("backend") == "wayland")
+    for relative in (records + "/build-receipt.json", "build/source-receipt.json", records + "/gn.log",
+                     "build/gn-sysroots.log", records + "/ninja.log", records + "/runtime-deps-targets.txt",
                      "sdk/sdk-receipt.json", "runtime/runtime-receipt.json", "package/closure.json",
                      "tools/ninja-receipt.json"):
         path = work / relative
@@ -319,7 +423,7 @@ def collect(work, output, report):
             shutil.copyfile(path, destination)
     if report.get("target_built"):
         for name in ("content_shell", "content_shell.runtime_deps", "args.gn"):
-            path = work / "build/src" / OUT / name
+            path = work / "build/src" / out_dir / name
             sdk.require(path.is_file() and not path.is_symlink(), "Missing recorded target output: " + name)
             destination = output / "target" / name
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -330,12 +434,16 @@ def collect(work, output, report):
 
 def run(args):
     work, output = sdk.plain(args.work), sdk.plain(args.output)
+    wayland = getattr(args, "wayland", False)
+    out_dir, records = backend_paths(wayland)
     work.mkdir(parents=True, exist_ok=True)
     output.mkdir(parents=True, exist_ok=False)
     report = {"schema_version": 1, "kind": "chromium.content_shell_build_run", "status": "FAIL",
               "target_built": False, "runtime_package_verified": False, "guest_execution": False,
               "runtime_authorized": False, "browser_execution": "NOT_RUN", "stage": "source",
-              "production_acceptance": False, "formal_gate_status_changed": False}
+              "production_acceptance": False, "formal_gate_status_changed": False,
+              "backend": "wayland" if wayland else "x11", "target": "content_shell",
+              "source_classification": "SOURCE_PORT", "output_directory": out_dir}
     binding = None
     checkpoint_safe = True
     with (work / ".ci.lock").open("a") as lock:
@@ -369,13 +477,16 @@ def run(args):
                                              "object_name": "chromium-" + pin["version"] + ".tar.xz",
                                              "archive_bytes": pin["bytes"], "archive_sha256": pin["sha256"]})
             build.build(contract, source=None, archive=archive, target_sdk=None, output=work / "build",
-                        gn="gn", ninja="ninja", out_dir=OUT, sandbox_profile=PROFILE,
+                        gn="gn", ninja="ninja", out_dir=out_dir, sandbox_profile=PROFILE,
                         prepare_only=True, resume=prepared.exists())
             # The authenticated source receipt retains the release identity;
             # freeing this owned archive leaves headroom for object files.
             if archive is not None:
                 archive.unlink()
-            binding = checkpoint_binding(work, report["source"])
+            report["input_timestamps"] = stabilize_input_times(work, report["source"], wayland=wayland)
+            binding = checkpoint_binding(work, report["source"], wayland=wayland)
+            if wayland:
+                report["resource_policy"] = binding["resource_policy"]
             report["stage"] = "build-tools"
             ninja = ninja_tool(work / "tools")
             host.fetch(work / "build/src/DEPS", work / "shell-inputs", "shell")
@@ -388,6 +499,8 @@ def run(args):
                        "--gn", str(work / "build/src/buildtools/linux64/gn"), "--ninja", str(ninja),
                        "--shell-inputs", str(work / "shell-inputs"), "--sandbox-profile", PROFILE,
                        "--jobs", str(args.jobs)]
+            if wayland:
+                command.extend(["--wayland", "--out-dir", out_dir])
             checkpoint_safe = False
             report["build_command"] = invoke_build(command, output / "build.log", args.build_seconds)
             sdk.require(report["build_command"].get("process_group_stopped") is True,
@@ -395,14 +508,22 @@ def run(args):
             checkpoint_safe = True
             sdk.require(not report["build_command"]["timed_out"], "Build time budget reached; incremental output retained")
             sdk.require(report["build_command"]["returncode"] == 0, "content_shell build failed; see retained logs")
-            built = sdk.document(work / "build/build-receipt.json")
+            built = sdk.document(work / records / "build-receipt.json")
             sdk.require(built.get("status") == "CONTENT_SHELL_BUILT" and built.get("target_built") is True
                         and built.get("runtime_authorized") is False and built.get("guest_execution") is False,
                         "Builder did not produce a complete target receipt")
-            binary = work / "build/src" / OUT / "content_shell"
+            if wayland:
+                sdk.require(built.get("resource_policy") == binding["resource_policy"]
+                            and built.get("gn_args", {}).get("ozone_platform") == "wayland"
+                            and built.get("gn_args", {}).get("ozone_platform_headless") is False
+                            and built.get("ozone_wayland", {}).get("target") ==
+                            "//ui/ozone/platform/wayland:wayland",
+                            "Builder did not produce the bound native Wayland target")
+                report["ozone_wayland"] = built["ozone_wayland"]
+            binary = work / "build/src" / out_dir / "content_shell"
             sdk.require(identity(binary) == {key: built["binary"][key] for key in ("bytes", "sha256")},
                         "Built content_shell bytes changed")
-            dependencies = work / "build/src" / OUT / "content_shell.runtime_deps"
+            dependencies = work / "build/src" / out_dir / "content_shell.runtime_deps"
             sdk.require(identity(dependencies) == {key: built["runtime_deps"][key] for key in ("bytes", "sha256")},
                         "Built content_shell runtime dependencies changed")
             report.update(target_built=True, binary=built["binary"], runtime_deps=built["runtime_deps"],
@@ -415,8 +536,8 @@ def run(args):
                 runtime.assemble(cache, work / "runtime", RUNTIME_LOCK, max_packages=256)
             report["stage"] = "runtime-package"
             graph = package.package(work / "build/src", work / "runtime/rootfs", work / "package",
-                                    "/app/" + OUT + "/content_shell",
-                                    runtime_deps=work / "build/src" / OUT / "content_shell.runtime_deps")
+                                    "/app/" + out_dir + "/content_shell",
+                                    runtime_deps=work / "build/src" / out_dir / "content_shell.runtime_deps")
             report["package_verification"] = package.verify_package(work / "package", graph["closure_sha256"])
             report["runtime_sources_lock_sha256"] = sdk.digest(RUNTIME_LOCK)["sha256"]
             with tarfile.open(output / "content-shell-package.tar.gz", "w:gz", compresslevel=1) as stream:
@@ -446,6 +567,7 @@ def main(argv=None):
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--wayland", action="store_true", help="Build the native COSMIC Wayland content_shell")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--build-seconds", type=int, default=18_000)
     args = parser.parse_args(argv)

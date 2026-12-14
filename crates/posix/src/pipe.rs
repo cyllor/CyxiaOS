@@ -12,7 +12,11 @@ use crate::{
 pub const PIPES: usize = 40;
 #[cfg(all(feature = "full-os", not(feature = "cosmic-app-library-v1")))]
 pub const PIPES: usize = 32;
-#[cfg(not(feature = "full-os"))]
+// The Wayland browser keeps two bidirectional bootstrap pairs and its
+// lifelines live while creating the renderer's credential exchange pair.
+#[cfg(all(not(feature = "full-os"), feature = "browser-wayland-session"))]
+pub const PIPES: usize = 16;
+#[cfg(not(any(feature = "full-os", feature = "browser-wayland-session")))]
 pub const PIPES: usize = 8;
 // Handles reserve their low byte for the slot index and endpoint direction.
 const _: () = assert!(PIPES <= 128);
@@ -144,6 +148,24 @@ impl Pipes {
         for pipe in &mut self.entries {
             pipe.wakes = [0; 2];
         }
+    }
+    /// Copy a stopped native stream window without advancing the ring. Its
+    /// serialized owner only consumes the bytes after checked user copy-out.
+    #[cfg(feature = "native-ipc-trial")]
+    pub(crate) fn peek(&self, owner: u32, handle: u64, out: &mut [u8]) -> Result<usize, Errno> {
+        let (index, side) = self.endpoint(owner, handle)?;
+        if side != 0 {
+            return Err(Errno::Badf);
+        }
+        let pipe = &self.entries[index];
+        if !out.is_empty() && pipe.len == 0 && pipe.open[1] {
+            return Err(Errno::Again);
+        }
+        let n = out.len().min(pipe.len);
+        let first = n.min(CAPACITY - pipe.head);
+        out[..first].copy_from_slice(&pipe.bytes[pipe.head..pipe.head + first]);
+        out[first..n].copy_from_slice(&pipe.bytes[..n - first]);
+        Ok(n)
     }
     pub fn read(&mut self, owner: u32, handle: u64, out: &mut [u8]) -> Result<usize, Errno> {
         let (index, side) = self.endpoint(owner, handle)?;

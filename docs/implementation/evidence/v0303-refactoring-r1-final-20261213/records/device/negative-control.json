@@ -1,0 +1,21 @@
+{
+  "baseline": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+  "scope": "Bounded negative control: original clock-only cold-reset loop inside the shared helper; not an unbounded guest run",
+  "legacy_loop_sha256": "b2bc1b0bc12264fd1e533b7777013252831a75b9ab409d0eb64408a6e7118927",
+  "mutant_source_sha256": "06b6cbe134e457813cb1aed8d392d14dfb463e713219216729872c40eca56580",
+  "restored_source_sha256": "02a5e6539b38a03c019a5ff7b802c992fb2e5e1b708f3de54ad1824ba1a0c750",
+  "results": [
+    {
+      "label": "red-stalled",
+      "returncode": 101
+    },
+    {
+      "label": "red-deadline",
+      "returncode": 101
+    },
+    {
+      "label": "red-rollback",
+      "returncode": 101
+    }
+  ]
+}

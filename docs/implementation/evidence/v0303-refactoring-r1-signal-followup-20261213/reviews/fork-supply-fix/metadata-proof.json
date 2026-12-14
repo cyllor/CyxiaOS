@@ -1,0 +1,34 @@
+{
+  "guest_execution": false,
+  "kind": "ACTUAL_AARCH64_COMPILED_METADATA_CONSTANT",
+  "build_log": "metadata-build.log",
+  "features": "v0303-native-fork-vm-trial",
+  "artifact": {
+    "llvm_ir": "/workspace/scratch/4f7e794cfa2e/CyxiaOS-fork-supply/target/aarch64-unknown-none-softfloat/debug/deps/cyxia_kernel-8c329562b5f7f28a.ll",
+    "llvm_ir_sha256": "70b655bb7dd27b3c8074fc9207c2979bcf8b7c6715b71b0f6226e10240f7c679",
+    "symbol": "V0303_KERNEL_METADATA_REPORT",
+    "magic": "0x4359584d45544131",
+    "version": 1,
+    "compiled_bytes": 516770,
+    "original_limit_bytes": 524288,
+    "headroom_bytes": 7518
+  },
+  "base_observed_bytes": 516714,
+  "delta_bytes": 56,
+  "drain_record_host_size_bytes": 48,
+  "lifecycle_atomic_bytes": 8,
+  "source_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": "b4444904f658ccac61d46f687dd6b76a2b45df5364485fe667c074accf982611",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": "629df2ffe6c6421d3ac18b9f53c3733499440575fca28b632345354cc3c48c33",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/fork_retirement.rs": "0c77dd15c1ddfc4b0d8c5620932494943451729910ee04006a18dcdaa6e0f6c0",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "014c15bf22de5d751ea0e0ad146b766201d28aa9220d46dd23bc7e4a14381a87",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/fork_retirement.rs": "bd77fe6b742fd5059007c34944e36b1040ada32eb32eb7c359546fa132c181ad",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": "3ad6decb08741d12076fcf41bd3a3b797ae2069a19f05f77b8450dae1a9e0c69",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "e93b058a14e03007a1b073ad1ee4c8a7aeb9d5ca566542e4bd4b23b9d0be9088",
+    "kernel/src/arch/aarch64/production/signed_resident.rs": "13a13fab414f05599531748adc4f3c52e23b451e28696595530b62b689c57818"
+  },
+  "notes": [
+    "Actual target compile evaluated the same size_of expression consumed by the existing admission gate.",
+    "Original 524288-byte KernelMetadata limit and all profiles remain unchanged."
+  ]
+}

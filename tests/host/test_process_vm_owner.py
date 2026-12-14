@@ -32,6 +32,15 @@ def mailbox_host_source(text):
         "fn synchronize_instructions() { super::host_instruction_sync(); }")
 
 
+def owner_host_module(owner):
+    # The kernel already restricts the ELF section to bare metal. Compile the
+    # same owner source unchanged for Mach-O and the other host formats.
+    ticket = '#[cfg_attr(target_os = "none", unsafe(link_section = ".bss.sec_n"))]\nstatic mut V020_TASK_VM_LOCK_TICKETS:'
+    if owner.read_text().count(ticket) != 1:
+        raise ValueError("expected exactly one VM lock-ticket section")
+    return f'#[path = "{owner}"] mod owner_context;'
+
+
 def native_types(include_vm_layout=False):
     identity = (CORE / "control_plane/mod.rs").read_text()
     frame = (CORE / "frame_meta_v0199.rs").read_text()
@@ -143,10 +152,12 @@ def native_vm_layout():
         *(block(backing, signature, True) for signature in (
             "struct SharedFrame {", "enum Content {", "struct Source {", "pub(super) struct NativeBackings {")),
         "}",
+        f'#[path = "{directory / "task_vm/mapping_storage.rs"}"] mod mapping_storage;\nuse mapping_storage::StoredMapping;',
         *(block(vm, signature, True) for signature in (
             "struct Frame {", "struct Mapping {", "struct PageState {", "enum Operation {",
             "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
             "pub(super) struct VmState {", "pub(super) struct VmHeader {")),
+        vm[vm.index("// Pending reservations remain"):vm.index("#[derive(Clone, Copy, Default)]\nstruct PageState")],
         declaration(vm, "Region", "type"), declaration(vm, "PageStates", "type"),
         "mod pool { use super::*;",
         *(declaration(pool, name) for name in ("ADDRESS_SPACES", "TABLE_ACCOUNTS")),
@@ -181,6 +192,9 @@ def native_startup_charge_check():
     # This standalone layout test does not enroll native runtime/EL0 owners.
     # Extract the actual feature-disabled charge, rather than introducing a
     # local shadow value or pretending it covers the separate target build.
+    browser_placement_charge = re.search(
+        r'#\[cfg\(not\(feature = "v0303-browser-profile"\)\)\]\nconst BROWSER_PLACEMENT_BYTES:[\s\S]*?;',
+        services).group(0)
     native_owner_charge = re.search(
         r'#\[cfg\(not\(feature = "v0303-native-owner-trial"\)\)\]\nconst NATIVE_OWNER_METADATA_BYTES:[\s\S]*?;',
         services).group(0)
@@ -207,7 +221,7 @@ def native_startup_charge_check():
           for name in ("NORMAL_SLOTS", "RECOVERY_SLOTS", "CONTROL_RPC_SLOT_BYTES", "CONTROL_RPC_POOL_BYTES")),
         "}",
         "const TRACKED_CPUS: usize = crate::security::memory::transitions::CPU_COUNT;",
-        native_vm_layout(), native_owner_charge, owner_charge,
+        native_vm_layout(), native_owner_charge, browser_placement_charge, owner_charge,
         "fn actual_kernel_metadata_charge() -> usize {",
         "use startup_sizes::{DenialCounters, DecisionTotals, IRQ_TIMING_BYTES};",
         "mod signed_business { pub const OWNER_CONTEXT_METADATA_BYTES: usize = super::OWNER_CONTEXT_METADATA_BYTES;",
@@ -237,7 +251,8 @@ def native_startup_charge_check():
                                (Row::KernelMetadata, actual_metadata)])
             };
             assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES, 3494);
-            assert_eq!(metadata_bytes - vm::METADATA_BYTES, 13_862);
+            assert_eq!(metadata_bytes - vm::METADATA_BYTES
+                - core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>(), 13_862);
             assert!(vm::METADATA_BYTES > 0, "actual preallocated VM storage is always charged");
             println!("actual Vm bytes={} owner bytes={} kernel metadata bytes={}",
                      vm::METADATA_BYTES, OWNER_CONTEXT_METADATA_BYTES, metadata_bytes);
@@ -270,6 +285,7 @@ pub(in super::super) fn host_lane(asid: u16, cpu: usize) -> (u64, u64) {
 
 class ProcessVmOwnerTests(unittest.TestCase):
     def test_actual_frozen_startup_storage_contracts(self):
+        from tests.host.test_native_arena_recovery import scheduler_source
         owner = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs"
         transport = owner.with_name("tlb_requests.rs")
         driver = (ROOT / "crates/driver-gicv2/src/lib.rs").read_text()
@@ -278,9 +294,9 @@ class ProcessVmOwnerTests(unittest.TestCase):
             item(driver, "impl Default for CpuTargets {"), item(driver, "impl CpuTargets {"),
         ))
         template = Path(__file__).with_name("process_vm_tlb_requests_harness.rs.in").read_text()
-        source = template.replace("// ACTUAL_TYPES", native_types(include_vm_layout=True)).replace(
+        source = template.replace("// ACTUAL_TYPES", scheduler_source() + "\n" + native_types(include_vm_layout=True)).replace(
             "// ACTUAL_CPU_TARGETS", targets).replace(
-            "// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;\n' + native_startup_charge_check())
+            "// ACTUAL_NATIVE_OWNER", owner_host_module(owner) + "\n" + native_startup_charge_check())
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
         for variant, expected in (("actual", 0), ("oversized-self-consistent-layout", 101)):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix="cyx-vm-charges-") as directory:
@@ -354,7 +370,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
                 (path / "tlb.rs").write_text(changed + observer)
                 source = template.replace("// ACTUAL_TYPES", native_types()).replace(
                     "// ACTUAL_CPU_TARGETS", cpu_targets).replace(
-                    "// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;').replace(
+                    "// ACTUAL_NATIVE_OWNER", owner_host_module(owner)).replace(
                     "// ACTUAL_NATIVE_TLB", f'#[path = "{path / "tlb.rs"}"] pub(super) mod tlb_requests;')
                 (path / "test.rs").write_text(source)
                 build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "test.rs"), "-o", str(path / "test")],
@@ -379,7 +395,6 @@ class ProcessVmOwnerTests(unittest.TestCase):
             item(task_services, "fn revalidate_vm_make("),
         ))
         source = template.replace("// ACTUAL_TYPES", types).replace(
-            "// ACTUAL_NATIVE_OWNER", f'#[path = "{native}"] mod owner_context;').replace(
             "// ACTUAL_NATIVE_ADMISSION", admission).replace(
             "// ACTUAL_PARENT_ROOT_CLEANUP", cleanup)
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
@@ -387,6 +402,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
             with self.subTest(sharded=sharded, omit_cleanup_owner=omit_cleanup_owner, omit_staging_gate=omit_staging_gate), tempfile.TemporaryDirectory(prefix="cyx-vm-context-") as directory:
                 path = Path(directory)
                 selected = source
+                owner = native
                 if omit_cleanup_owner:
                     changed = re.sub(r"let _active = owner_context::activate\(token\)[^;]+;", "", cleanup)
                     self.assertNotEqual(changed, cleanup)
@@ -396,9 +412,9 @@ class ProcessVmOwnerTests(unittest.TestCase):
                     changed = owner_source.replace("if !staging() || token.slot >= BOOT_OWNER_SLOTS {",
                                                    "if token.slot >= BOOT_OWNER_SLOTS {")
                     self.assertNotEqual(changed, owner_source)
-                    mutated_owner = path / "owner_context.rs"
-                    mutated_owner.write_text(changed)
-                    selected = source.replace(str(native), str(mutated_owner))
+                    owner = path / "owner_context.rs"
+                    owner.write_text(changed)
+                selected = selected.replace("// ACTUAL_NATIVE_OWNER", owner_host_module(owner))
                 (path / "context.rs").write_text(selected)
                 command = [rustc, "--edition=2024", "--test", str(path / "context.rs"), "-o", str(path / "context")]
                 if sharded:

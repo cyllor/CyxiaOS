@@ -1,5 +1,6 @@
 # CyxiaOS 文档
 
+- V0.30.3 重构当前实施与 CyxAudit 复核：按 11 个工作包、18 组 RF 候选验证推进有界切片。四项原建议已有合同与映射补充，生产 VA/ASLR 条件风险及各切片运行出口分别跟踪；默认原生 RT 与候选模型的真实入口见 [当前重构索引](design/v0.30.3-refactoring/README.md)。[R1 固定原件](design/v0.30.3-refactoring/r1/README.md) 保留历史身份与状态。
 - V0.30.3 完整设计与 G1 准备：统一 CPU 调度、控制面可选接入；G1 `NOT_READY`，正式运行 `NOT_RUN`。 [完整设计](design/v0.30.3/README_设计文档索引.md) · [契约与验证准备](design/v0.30.3-g1-preparation/README_G1准备索引.md) · [首次同步记录](implementation/v0303-design-skills-ci-sync.md) · [准备检查 CI](../.github/workflows/v0303-preparation.yml)
 - V0.30.3 主包已纳入 Linux 应用兼容修订 0.3：专章与分册、治理材料和合订本同步；设计准入与运行退出分开，0.1/0.2 历史对象保留。`Proposed`，新增兼容运行 `NOT_RUN`。 [当前专章](design/v0.30.3/04_Linux应用兼容/README.md) · [主包合入与复现](implementation/v0303-linux-compatibility-integration.md) · [集成前 0.2 快照](design/v0.30.3-linux-app-compatibility/README.md)
 - V0.30.3 浏览器移植修订 0.2：Chromium 源码移植与原生沙箱候选，落实五项关键适配契约、28 项需求/验证组；配置 `UNBOUND`，运行 `NOT_RUN`。 [浏览器专章](design/v0.30.3/05_浏览器移植/README.md) · [设计响应与同步复现](implementation/v0303-browser-port-integration.md)

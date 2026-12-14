@@ -83,7 +83,7 @@ impl Vm<'_> {
             || self.states.iter().any(|(_, _, state)| {
                 state.retirement_pin
                     || state.cleanup_stage != 0
-                    || state.mapping.is_some_and(|m| m.shared || m.execute)
+                    || state.mapping().is_some_and(|m| m.shared || m.execute)
             })
         {
             return Err(Errno::Unsupported);
@@ -121,11 +121,17 @@ impl Vm<'_> {
             return Ok(None);
         };
         bytes.fill(0);
-        let frame = page.state.mapping.map(|m| m.frame).or_else(|| {
-            page.state
-                .reserved
-                .filter(|_| page.state.reserved_committed)
-        });
+        let mut frame = page.state.mapping().map(|m| m.frame);
+        if frame.is_none()
+            && page.state.reserved_committed
+            && let Some(pending) = page.state.reserved
+        {
+            // Resolve the physical address from the issuing ledger. pinned()
+            // then validates the handle under the canonical retain guard.
+            frame = Some(managed(with_business_ledger(|ledger| {
+                Ok(frame_for(ledger, pending.handle.into()))
+            }))?);
+        }
         if let Some(frame) = frame {
             pinned(
                 Fragment {
@@ -159,8 +165,8 @@ impl Vm<'_> {
             .ok_or(SvcError::Conflict)?;
         // A completed earlier turn is recognized without another Mapping ref,
         // data allocation, byte copy or cursor advancement side effect.
-        if let Some(installed) = state.mapping {
-            return if source.mapping.is_some_and(|old| {
+        if let Some(installed) = state.mapping() {
+            return if source.mapping().is_some_and(|old| {
                 installed.write == old.write
                     && installed.present == old.present
                     && !installed.execute
@@ -174,12 +180,12 @@ impl Vm<'_> {
         }
         with_business_ledger(|ledger| {
             let frame = if let Some(frame) = state.reserved {
-                frame
+                frame_for(ledger, frame.handle.into())
             } else {
                 let frames = tables
                     .prepare_range(ledger, budget, page, 1, 1, || admit_vm(space.actor, None))?;
                 let frame = frames[0].ok_or(SvcError::Conflict)?;
-                state.reserved = Some(frame);
+                state.reserved = Some(frame.into());
                 frame
             };
             if !state.reserved_committed {
@@ -201,7 +207,7 @@ impl Vm<'_> {
             if !copied? {
                 return Err(SvcError::Conflict);
             }
-            if let Some(source) = source.mapping {
+            if let Some(source) = source.mapping() {
                 let mapping = Mapping {
                     frame,
                     owned: false,
@@ -221,7 +227,7 @@ impl Vm<'_> {
                         }
                     })
                 })?;
-                state.mapping = Some(mapping);
+                state.set_mapping(Some(mapping));
                 state.reserved = None;
                 state.reserved_committed = false;
             }

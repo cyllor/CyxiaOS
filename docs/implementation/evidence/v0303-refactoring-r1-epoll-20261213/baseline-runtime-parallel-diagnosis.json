@@ -1,0 +1,450 @@
+{
+  "analysis_scope": "READ_ONLY_EXISTING_BASELINE_FAILURE_NO_RERUN_NO_SOURCE_OR_BUDGET_CHANGE",
+  "run_id": 49079912063,
+  "job_id": 150973650592,
+  "artifact_id": 16662066847,
+  "source_commit": "be4ff23cdc3adaacd67c9a906de24492536c2f83",
+  "artifact_sha256": "48aba5faad4e81d25c82ebf75c956b915c71199a563e1ba552a53feb3c0ccfa1",
+  "status": "FAIL",
+  "guest_error": "native EL0 assertion or conservative close: 125",
+  "command_exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    1
+  ],
+  "classification": "OBSERVED_NATIVE_PARENT_DISPATCH_CPU_OVERRUN_AND_FAILED_SETTLEMENT",
+  "raw_parent_error": "NOT_RECORDED",
+  "source_mapped_budget_error": "actual_ns > reserved_ns is an explicit Error::Budget condition after active/time checks; raw error and dispatch identity are missing",
+  "diagnostic": {
+    "vm_stage": 256,
+    "vm_result": 220,
+    "reserved_ns": 2000000,
+    "actual_ns": 2177357,
+    "finished_ns": 50065436016,
+    "settled": 2,
+    "setup_ns": 0,
+    "before_settle_ns": 2177357,
+    "continued": 0
+  },
+  "overrun_ns": 177357,
+  "overrun_percent": 8.86785,
+  "native_marker_scope": "sticky latest native syscall (0x100/220), not a dispatch-bound syscall duration or proof this exact dispatch executed clone",
+  "last_report": {
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 4,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 0,
+    "faults": 0,
+    "pending_resumes": 0,
+    "exit_code": 125,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 1
+  },
+  "raw_reports": {
+    "runtime": {
+      "magic": 4853007184110179377,
+      "version": 1,
+      "state": 4,
+      "launches": 0,
+      "clones": 1,
+      "execs": 0,
+      "child_entries": 0,
+      "futex_waits": 0,
+      "futex_woken": 0,
+      "bytes_read": 0,
+      "bytes_written": 0,
+      "retired_children": 1,
+      "live_ofd_refs": 0,
+      "pending_waits": 0,
+      "clear_tid_stores": 1,
+      "identity_rejects": 0
+    },
+    "jit": {
+      "magic": 0,
+      "version": 0,
+      "begin_completed": 0,
+      "end_completed": 0,
+      "registered": 0,
+      "retire_complete": 0,
+      "cache_clean_pages": 0,
+      "pte_breaks": 0,
+      "execution_seen_mask": 0,
+      "last_publication_ack_mask": 0,
+      "content_generation": 0,
+      "pending_request": 0,
+      "last_completed_request": 0,
+      "retained_retire_request": 0,
+      "live_explicit_refs": 0,
+      "vm_physically_retired": 0
+    },
+    "parallel": {
+      "magic": 4853007175184957745,
+      "version": 1,
+      "entered_cpu_mask": 4,
+      "max_contexts": 1,
+      "overlaps": 0,
+      "returned_cpu_mask": 4,
+      "metadata_contentions": 50,
+      "outstanding_after_retirement": 0,
+      "reserved_0": 0,
+      "reserved_1": 0,
+      "reserved_2": 0,
+      "reserved_3": 0
+    }
+  },
+  "native_observations": {
+    "runtime_admission_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+    },
+    "runtime_wait": {
+      "recorded": true,
+      "authoritative": false,
+      "static_bytes": 256,
+      "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+      "atomic_snapshot": false,
+      "raw_fields": {
+        "magic": 4853007205249143857,
+        "version": 1,
+        "sequence_begin": 2,
+        "valid_mask": 1,
+        "stage": 6,
+        "wait_serial": 0,
+        "terminal_actor": 288,
+        "terminal_generation": 1,
+        "terminal_code": -4,
+        "terminal_at_ns": 50068387392,
+        "wait_actor": 0,
+        "wait_generation": 0,
+        "expected_child": 0,
+        "expected_child_generation": 0,
+        "requested_pid": 0,
+        "status_pointer": 0,
+        "options": 0,
+        "immediate_kind": 0,
+        "immediate_value": 0,
+        "probe_stage": 0,
+        "probe_kind": 0,
+        "probe_errno": 0,
+        "wake_value": 0,
+        "delivered_value": 0,
+        "delivered_actor": 0,
+        "delivered_generation": 0,
+        "delivered_status_pointer": 0,
+        "copies_completed": 0,
+        "copy_retry_errno": 0,
+        "copy_retained": 0,
+        "copy_permanent_errno": 0,
+        "sequence_end": 2
+      },
+      "validity": {
+        "terminal": true,
+        "request": false,
+        "immediate": false,
+        "probe": false,
+        "wake": false,
+        "delivered": false
+      },
+      "unknown_valid_bits": 0,
+      "sequence_markers_match": true,
+      "stage_name": "child_terminal",
+      "terminal_matches_wait_child": null,
+      "delivery_matches_wait_request": null,
+      "child_terminal": {
+        "actor": 288,
+        "generation": 1,
+        "code": -4,
+        "at_ns": 50068387392
+      }
+    },
+    "child_failure": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 256,
+      "selection": "FIRST_LEGACY_CHILD_FAILURE",
+      "atomic_snapshot": false
+    },
+    "parallel_progress": {
+      "recorded": true,
+      "authoritative": false,
+      "atomic_snapshot": false,
+      "entered_cpu_mask": 4,
+      "max_contexts": 1,
+      "overlaps": 0,
+      "returned_cpu_mask": 4,
+      "metadata_contentions": 50,
+      "outstanding_after_retirement": 0
+    },
+    "jit_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_VM_JIT_ERROR",
+      "errno_domain": "CYXIA_NATIVE_RPC"
+    }
+  },
+  "child_terminal_after_parent_finished_ns": 2951376,
+  "qmp": {
+    "command_counts": {
+      "qmp_capabilities": 1,
+      "ringbuf-read": 967,
+      "human-monitor-command": 965,
+      "stop": 2,
+      "pmemsave": 29,
+      "quit": 1
+    },
+    "report_transitions": [
+      {
+        "call": 3,
+        "host_interval": {
+          "kind": "command",
+          "call": 3,
+          "command": "human-monitor-command",
+          "start_ns": 249590353860,
+          "end_ns": 249591223654,
+          "elapsed_ns": 869794,
+          "outcome": "returned"
+        },
+        "raw_report_words": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "call": 1855,
+        "host_interval": {
+          "kind": "command",
+          "call": 1855,
+          "command": "human-monitor-command",
+          "start_ns": 297712522896,
+          "end_ns": 297713139888,
+          "elapsed_ns": 616992,
+          "outcome": "returned"
+        },
+        "raw_report_words": [
+          4853007158256747313,
+          1,
+          1,
+          258,
+          1,
+          0,
+          0,
+          0,
+          18446744073709551615,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "call": 1867,
+        "host_interval": {
+          "kind": "command",
+          "call": 1867,
+          "command": "human-monitor-command",
+          "start_ns": 298025130791,
+          "end_ns": 298025748004,
+          "elapsed_ns": 617213,
+          "outcome": "returned"
+        },
+        "raw_report_words": [
+          4853007158256747313,
+          1,
+          1,
+          258,
+          1,
+          0,
+          0,
+          0,
+          18446744073709551615,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "call": 1931,
+        "host_interval": {
+          "kind": "command",
+          "call": 1931,
+          "command": "human-monitor-command",
+          "start_ns": 299705858055,
+          "end_ns": 299706533658,
+          "elapsed_ns": 675603,
+          "outcome": "returned"
+        },
+        "raw_report_words": [
+          4853007158256747313,
+          1,
+          4,
+          258,
+          1,
+          0,
+          0,
+          0,
+          125,
+          0,
+          0,
+          1
+        ]
+      }
+    ],
+    "stop_commands": [
+      {
+        "kind": "command",
+        "call": 1932,
+        "command": "stop",
+        "start_ns": 299707313706,
+        "end_ns": 299707738704,
+        "elapsed_ns": 424998,
+        "outcome": "returned"
+      },
+      {
+        "kind": "command",
+        "call": 1944,
+        "command": "stop",
+        "start_ns": 299716973178,
+        "end_ns": 299717189759,
+        "elapsed_ns": 216581,
+        "outcome": "returned"
+      }
+    ],
+    "host_timing_scope": "host command intervals only; no shared guest clock or off-CPU proof",
+    "first_failed_report_call": 1931,
+    "first_explicit_stop_call": 1932
+  },
+  "source_checks": {
+    "kernel/src/arch/aarch64/production/signed_business.rs": {
+      "artifact": "35c943b855b0104be86de05d5d4672a19e9a9576f244f1f02cd7dde3609cb730",
+      "base_be4ff23": "35c943b855b0104be86de05d5d4672a19e9a9576f244f1f02cd7dde3609cb730",
+      "current": "35c943b855b0104be86de05d5d4672a19e9a9576f244f1f02cd7dde3609cb730",
+      "artifact_matches_base": true,
+      "current_matches_base": true
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+      "artifact": "3b463f663de2ed37f346f22fc5ff8b8aede3e4c01ffefaf1b4f0c6ade9456ea4",
+      "base_be4ff23": "3b463f663de2ed37f346f22fc5ff8b8aede3e4c01ffefaf1b4f0c6ade9456ea4",
+      "current": "3b463f663de2ed37f346f22fc5ff8b8aede3e4c01ffefaf1b4f0c6ade9456ea4",
+      "artifact_matches_base": true,
+      "current_matches_base": true
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+      "artifact": "2d4c3d6ef2dd6d660d620b1f16af4e47cce24eab9f11392b771eadff961affef",
+      "base_be4ff23": "2d4c3d6ef2dd6d660d620b1f16af4e47cce24eab9f11392b771eadff961affef",
+      "current": "2d4c3d6ef2dd6d660d620b1f16af4e47cce24eab9f11392b771eadff961affef",
+      "artifact_matches_base": true,
+      "current_matches_base": true
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": {
+      "artifact": "8e628b106f6f634dcd2112e0c7f9ccfd1a7dd73764576748a02a8b2ff241f474",
+      "base_be4ff23": "8e628b106f6f634dcd2112e0c7f9ccfd1a7dd73764576748a02a8b2ff241f474",
+      "current": "8e628b106f6f634dcd2112e0c7f9ccfd1a7dd73764576748a02a8b2ff241f474",
+      "artifact_matches_base": true,
+      "current_matches_base": true
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+      "artifact": "1f8050ec6792aa54a43f04b0562b959da4e00a042039ad816b6de1cef2bee8b3",
+      "base_be4ff23": "1f8050ec6792aa54a43f04b0562b959da4e00a042039ad816b6de1cef2bee8b3",
+      "current": "91e21a5000f41ac9b40ba974c8c3174adff4a50d8f47391a709be141a259064d",
+      "artifact_matches_base": true,
+      "current_matches_base": false
+    },
+    "crates/prototype/src/domains/tasks/scheduler.rs": {
+      "artifact": "0cd5586007044e2cbeb2a9c8ef8c17d78a199018ba4491cf13cf2cb922d00607",
+      "base_be4ff23": "0cd5586007044e2cbeb2a9c8ef8c17d78a199018ba4491cf13cf2cb922d00607",
+      "current": "0cd5586007044e2cbeb2a9c8ef8c17d78a199018ba4491cf13cf2cb922d00607",
+      "artifact_matches_base": true,
+      "current_matches_base": true
+    },
+    "crates/arch-aarch64/src/timer.rs": {
+      "artifact": "a25c5099f2337150e2a65ea099489a5a49eba21204c28a9b13405b2444a3f9ad",
+      "base_be4ff23": "a25c5099f2337150e2a65ea099489a5a49eba21204c28a9b13405b2444a3f9ad",
+      "current": "a25c5099f2337150e2a65ea099489a5a49eba21204c28a9b13405b2444a3f9ad",
+      "artifact_matches_base": true,
+      "current_matches_base": true
+    },
+    "tools/fixtures/v0303-native-runtime-parallel.S": {
+      "artifact": "b21b9a070c600a9d5af9edd8fc95fa75c9281caa2bce4be5554da34618f04c4e",
+      "base_be4ff23": "b21b9a070c600a9d5af9edd8fc95fa75c9281caa2bce4be5554da34618f04c4e",
+      "current": "b21b9a070c600a9d5af9edd8fc95fa75c9281caa2bce4be5554da34618f04c4e",
+      "artifact_matches_base": true,
+      "current_matches_base": true
+    },
+    "tools/qemu/cyxia-per-vcpu-pmu.patch": {
+      "artifact": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "base_be4ff23": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "current": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "artifact_matches_base": true,
+      "current_matches_base": true
+    },
+    "tools/v0303_linux_process_fixture.py": {
+      "artifact": "55b58e45d40fff478287bf7a1edb39c9e9abaf4b2043449c7858b905c0dbada9",
+      "base_be4ff23": "55b58e45d40fff478287bf7a1edb39c9e9abaf4b2043449c7858b905c0dbada9",
+      "current": "55b58e45d40fff478287bf7a1edb39c9e9abaf4b2043449c7858b905c0dbada9",
+      "artifact_matches_base": true,
+      "current_matches_base": true
+    }
+  },
+  "qemu_source": {
+    "upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+    "patches": {
+      "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa"
+    },
+    "changed_source_sha256": {
+      "accel/tcg/cpu-exec.c": "d49ac54fba75a2ee3fe58792e8bbcd0e4ca8ada5775d5facbccdfcb9bc990b2b",
+      "cpu-common.c": "5a309695dd5c559b93ce7cf13171b3bdfc4b526092b42e49bbbcabeee22fdf13",
+      "include/hw/core/cpu.h": "4696335a01617de2504f2ab09dd10dc8c86ec854fecf244aa24e31469d60ced1",
+      "target/arm/cpregs-pmu.c": "f09a95b22f4b67e0d22bffa2523b3055cabe8d2bf943cfb313e5d4fc16364556",
+      "target/arm/cpregs.h": "a51086547c76fad3a8eb994a0c150fd5f94a9b2ac658d863961400e254bdbae8",
+      "target/arm/helper.c": "5a986c8c37aaa41eb11d66dce3f79dc2423264ac59bc58a1474fd0c6e238ffdb",
+      "target/arm/tcg/op_helper.c": "a10f03c10a05658244cee19ea305aafc3a0ef700d3b27ce26d0785d1967cd8db"
+    },
+    "binary_sha256": "30ab32077130f9f7fb65ee7b5926537c9890c3c740c579405924b532912fce09"
+  },
+  "kernel_sha256": "d4053a743839cccd9d4689733d1aeb32c83f21fbecdd4b2ddda81eca35be0d6d",
+  "new_epoll_587_comparison": {
+    "run_path": "/workspace/scratch/9da6b1ae2ad6/validation/epoll-native-587/guest/run.json",
+    "run_sha256": "b70e60d7d9f8d6067052a5e268725895feb0633e7df9c772e41acaaacf72cf8b",
+    "status": "FAIL",
+    "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+    "all_linux_report_fields_zero": true,
+    "all_linux_diagnostic_fields_zero": true,
+    "block_error_domain": "SecurityError",
+    "block_raw_error": 6,
+    "source_enum_name_for_raw_6": "Unknown",
+    "checkpoint_callback_cpu_ns": 4279173,
+    "callback_exit_follows_refusal": true,
+    "comparison": "Different stage and accounting domain; no shared root cause established; callback duration may include post-refusal work"
+  },
+  "evidence_hashes": {
+    "files/trial/summary.json": "17dc49251223c4c051c0286b9aba1ac3dc6f28ae0ab3818e8525252a3d4a287c",
+    "files/trial/source-inputs.json": "8a581f8c33fee9f16fae49db5f94c50e62a2a1d039757fe1696ade40d81c12ad",
+    "files/trial/guest/run.json": "046f76a4064a57d7ccd19ea4edf46f561a60cbbc27592edf3812f8717fcfe31f",
+    "files/trial/guest/diagnostic.bin": "58a057041c2f5af190d63b7aae8da6e5f7ec08b7b5b7750fa7c2b13afd3e6c23",
+    "files/trial/guest/report.bin": "59fd3a0015337f29de43eab7ecdcef31f0991ed3f1ea87bb20ec1b2f4b1eb6b9",
+    "files/trial/guest/native-runtime.bin": "aad57932220d9a0a472282667984ca79ba401c12a48c225389b6336bd9ebd10c",
+    "files/trial/guest/native-jit.bin": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca",
+    "files/trial/guest/native-parallel.bin": "e81a3a42bdec2e0977e5a735937c84a30f34a34c37b9e4c06da55893fcc1acc7",
+    "files/trial/guest/qmp.jsonl": "98fe49c107649ec13d3930bc3c7a773bed315dcd3227516b0df5dd995eefe5db",
+    "files/trial/guest/qmp-host-timing.jsonl": "9c223a3308ef08692d49e14dd4c337d05c79fbb2c3f5ae36f5b74a40800a4bba",
+    "files/trial/guest/serial.txt": "1e8ee307b8800640d63a38a5ce5cf8ee6e8b363bd30a5c447f8cb86f3ba251f1"
+  }
+}

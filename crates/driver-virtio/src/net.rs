@@ -221,15 +221,7 @@ impl Net {
         }
         let result = (|| {
             if allow_mergeable_rx {
-                t.set_status(0);
-                p.barrier();
-                let start = p.now_ms();
-                while t.status() != 0 {
-                    if p.now_ms().wrapping_sub(start) >= 100 {
-                        return Err(Error::Timeout);
-                    }
-                    core::hint::spin_loop();
-                }
+                t.reset_for_negotiation(p)?;
             }
             t.set_status(3);
             t.select_device_features(0);

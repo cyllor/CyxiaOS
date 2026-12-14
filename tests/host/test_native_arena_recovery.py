@@ -6,6 +6,7 @@ these tests do not claim native execution time or physical retirement.
 """
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -16,8 +17,15 @@ from tests.host.test_chromium_native_vm import ROOT, block, declaration
 def scheduler_source():
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    scheduler = scheduler.replace("mod realtime;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
+        + '"] mod realtime;', 1)
+    scheduler = scheduler.replace("mod observation;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs")
+        + '"] mod observation;', 1)
     return "\n".join((
         "extern crate self as cyxia_contracts; extern crate self as cyxia_prototype;",
+        '#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',
         declaration((ROOT / "crates/contracts/src/resource.rs").read_text(), "CPU_ACCOUNTING_WINDOW_NS"),
         "mod domains {", (ROOT / "crates/prototype/src/domains/types.rs").read_text(),
         "pub mod tasks { use super::{Error,ObjectKey,PolicyStamp};",
@@ -146,7 +154,7 @@ fn failed_child_dispatch_requests_paid_group_cleanup_before_worker_retirement(){
 
 
 class NativeArenaRecoveryTests(unittest.TestCase):
-    def compile_run(self, source, expected=0, cases=None):
+    def compile_run(self, source, expected=0, cases=None, expected_panic=None):
         with tempfile.TemporaryDirectory(prefix="cyx-arena-recovery-") as folder:
             folder = Path(folder)
             path, binary = folder / "recovery.rs", folder / "recovery"
@@ -162,21 +170,31 @@ class NativeArenaRecoveryTests(unittest.TestCase):
                 ran = subprocess.run(command, capture_output=True, text=True, timeout=30)
                 print(ran.stdout + ran.stderr, flush=True)
                 self.assertEqual(ran.returncode, expected, ran.stdout + ran.stderr)
+                if expected_panic:
+                    self.assertIn(expected_panic, ran.stderr)
 
     def test_actual_failed_dispatch_routes_to_paid_recovery(self):
         business = (ROOT / "kernel/src/arch/aarch64/production/signed_business.rs").read_text()
-        tail = business[business.index("task_services::parallel::observe(dispatch.thread"):]
-        failure = block(tail, "if settled.is_err() {")
-        settlement = block(business[business.index("let (settled, cost, finished) = settle_scheduler"):], "|scheduler| {")
+        parallel = block(business, "if task_services::parallel::owns(dispatch.thread) {")
+        # Select the post-settlement branch, distinct from the check under the
+        # scheduler lock. Rustfmt may wrap the first argument onto a new line.
+        observations = list(re.finditer(r"task_services::parallel::observe\(\s*dispatch\.thread,", parallel))
+        self.assertEqual(len(observations), 1, "expected one parallel dispatch observation")
+        failure = block(parallel[observations[0].end():], "if settled.is_err() {")
+        before = parallel[:observations[0].start()]
+        settlement = block(before[before.index("let (settled, cost, finished) = settle_scheduler"):], "|scheduler| {")
         self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
                          .replace("// ACTUAL_FAILED_SETTLEMENT", failure)
                          .replace("// ACTUAL_SETTLEMENT_CLOSURE", settlement))
-        late = settlement.replace("task_services::parallel::request_retirement(epoch);", "")
-        if late != settlement:
-            late_failure = failure.replace("continue;", "task_services::parallel::request_retirement(epoch); continue;", 1)
-            self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
-                             .replace("// ACTUAL_FAILED_SETTLEMENT", late_failure)
-                             .replace("// ACTUAL_SETTLEMENT_CLOSURE", late), expected=101)
+        request = "task_services::parallel::request_retirement(epoch);"
+        self.assertEqual(settlement.count(request), 1)
+        late = settlement.replace(request, "")
+        late_failure = failure.replace("continue;", request + " continue;", 1)
+        self.assertNotEqual(late_failure, failure)
+        self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
+                         .replace("// ACTUAL_FAILED_SETTLEMENT", late_failure)
+                         .replace("// ACTUAL_SETTLEMENT_CLOSURE", late), expected=101,
+                         expected_panic="failure must publish before a peer can remove the settled last child")
 
     def test_actual_paid_recovery_and_parent_child_custody(self):
         self.compile_run(recovery_source(), cases=(
@@ -191,8 +209,9 @@ class NativeArenaRecoveryTests(unittest.TestCase):
 
     def test_negative_controls_reject_missing_proofs_and_early_completion(self):
         actual = recovery_source()
-        paid_order = ("let used = budget.settle(grant, start, 0)?;\n"
-                      "        if result == Ok(true) { signed_business::arena_recovery_complete(); }")
+        settlement = block(actual, "let used = match budget.settle(") + ";"
+        completion = "if result == Ok(true) { signed_business::arena_recovery_complete(); }"
+        paid_order = settlement + "\n        " + completion
         variants = (
             ("missing-active-grant-proof", actual.replace(
                 "scheduler.active(GROUP_CPU).is_none() && scheduler.active(GROUP_CPU + 1).is_none()", "true"),
@@ -202,8 +221,7 @@ class NativeArenaRecoveryTests(unittest.TestCase):
             ("missing-exact-root-proof", actual.replace("&& group.runtime_root_retired(thread(GROUP_CPU, epoch))", ""),
              "root_proof_and_successful_recovery_settlement_both_precede_worker_release"),
             ("worker-release-before-settlement", actual.replace(paid_order,
-                "if result == Ok(true) { signed_business::arena_recovery_complete(); }\n"
-                "        let used = budget.settle(grant, start, 0)?;"),
+                completion + "\n        " + settlement),
              "root_proof_and_successful_recovery_settlement_both_precede_worker_release"),
         )
         for name, mutated, case in variants:

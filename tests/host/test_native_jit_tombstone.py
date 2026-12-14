@@ -123,10 +123,60 @@ TESTS = r'''
         }
 
         #[test]
+        fn jit_tombstone_final_gc_can_close_only_its_own_lazy_tail() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let empty = jit::Ticket::default();
+            let page = PAGE as u64;
+            let ticket = jit_many_ticket(&mut v, jit_request(1, jit::Command::BeginWrite, empty, 0, 0));
+            let base = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 2, Protection::ReadWrite, false)));
+            let other = complete(v.linux_vm(SPACE, 123, 2, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert_eq!(other, base + 2 * page);
+            tombstone_map_page(&mut v, base);
+            jit_many_ticket(&mut v, jit_request(2, jit::Command::RegisterObject, ticket, base, 64));
+            jit_many_ticket(&mut v, jit_request(3, jit::Command::EndWrite, ticket, 0, 0));
+            jit_many_ticket(&mut v, jit_request(4, jit::Command::RetireObject, empty, base, 64));
+            assert!(v.jit_tombstone_covers(base, page));
+            assert!(!v.jit_tombstone_covers(base, 2 * page));
+            for (start, len) in [(base, 3 * page), (other, page)] {
+                let invalid = jit_request(5, jit::Command::RetireRange, empty, start, len);
+                assert_eq!(v.jit(SPACE, 123, invalid), Err(Errno::Stale));
+            }
+            let gc = jit_request(6, jit::Command::RetireRange, empty, base, 2 * page);
+            jit_many_ticket(&mut v, gc);
+            jit_many_ticket(&mut v, gc);
+            assert!(v.jit_tombstone_covers(base, 2 * page));
+            assert!(!v.jit_tombstone_covers(other, page));
+            assert!(!v.fault(SPACE, &current_fault(&v, base + page, true)));
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 1));
+        }
+
+        #[test]
+        fn jit_tombstone_v8_whole_page_gc_after_individual_objects() {
+            let count = MAX_PAGES + 1;
+            let (mut v, address, _, next) = jit_many_pages(count);
+            let page = PAGE as u64;
+            let old = address + 2 * page;
+            let last = address + (count as u64 - 1) * page;
+            let empty = jit::Ticket::default();
+            jit_many_ticket(&mut v, jit_request(next, jit::Command::RetireObject, empty, old, 64));
+            jit_many_ticket(&mut v, jit_request(next+1, jit::Command::RetireObject, empty, last, 64));
+            assert_eq!(v.states.len(), count - 2);
+            assert!(v.jit_tombstone_covers(old, page));
+            let gc = jit_request(next+2, jit::Command::RetireRange, empty, address, count as u64 * page);
+            jit_many_ticket(&mut v, gc);
+            assert!(v.jit_tombstone_covers(address, count as u64 * page));
+            assert!(v.states.is_empty());
+            assert!(v.jit_allows_entry(SPACE.actor));
+            assert!(!v.fault(SPACE, &current_fault(&v, old, true)));
+            jit_many_ticket(&mut v, gc);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), count));
+        }
+
+        #[test]
         fn jit_tombstone_multi_batch_publishes_and_retires_one_original_request() {
             let pages = MAX_PAGES * 2 + 1;
             let (mut v, address, _, next) = jit_many_pages(pages);
-            assert!(v.states.iter().all(|(_, _, s)| s.mapping.unwrap().execute));
+            assert!(v.states.iter().all(|(_, _, s)| s.mapping().unwrap().execute));
             let request = jit_request(next, jit::Command::RetireRange, jit::Ticket::default(),
                 address, pages as u64 * PAGE as u64);
             jit_many_ticket(&mut v, request);
@@ -198,7 +248,7 @@ TESTS = r'''
             assert_eq!(v.jit(SPACE, 123, request), Ok(jit::Outcome::Pending));
             assert_eq!(v.jit(SPACE, 123, request), Err(Errno::Again));
             assert_eq!(v.states.len(), pages);
-            assert!(v.states.iter().all(|(_, _, s)| s.mapping.unwrap().execute));
+            assert!(v.states.iter().all(|(_, _, s)| s.mapping().unwrap().execute));
             assert!(v.jit_allows_entry(SPACE.actor));
             assert!(!v.jit_request_retained(request.request_id));
             for offset in 0..pages {
@@ -210,7 +260,7 @@ TESTS = r'''
         fn jit_tombstone_published_page_reclaims_physical_but_keeps_virtual_guard() {
             let (mut v, address, ticket) = jit_page();
             jit_ticket(&mut v, 123, jit_request(3, jit::Command::EndWrite, ticket, 0, 0));
-            let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            let frame = v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle;
             let retire = jit_request(4, jit::Command::RetireRange, jit::Ticket::default(), address, PAGE as u64);
             jit_ticket(&mut v, 123, retire);
             assert!(v.states.get(0, 0).is_none());
@@ -249,6 +299,36 @@ TESTS = r'''
             jit_ticket(&mut v, 123, jit_request(5, jit::Command::RetireRange,
                 jit::Ticket::default(), address, PAGE as u64));
             assert!(v.states.get(0, 0).is_none());
+        }
+
+        #[test]
+        fn jit_tombstone_physical_cleanup_is_not_new_authority() {
+            let (mut v, address, ticket) = jit_page();
+            jit_ticket(&mut v, 123, jit_request(3, jit::Command::EndWrite, ticket, 0, 0));
+            let frame = v.states.get(0, 0).unwrap().mapping().unwrap().frame.handle;
+            let retire = jit_request(4, jit::Command::RetireRange, jit::Ticket::default(), address, PAGE as u64);
+            v.observe_enter(2, 7).unwrap();
+            assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
+            let stop = v.execution_stop_key().unwrap();
+            jit_stopped(&mut v, 2, 7);
+            for _ in 0..8 {
+                assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
+                if v.states.is_empty() { break; }
+            }
+            assert!(v.states.is_empty());
+            EFFECTS.with(|e| e.borrow_mut().admission_error = Some(SvcError::Unauthorized));
+            assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending),
+                "reclaiming a page must not reopen a revoked VM");
+            EFFECTS.with(|e| e.borrow_mut().admission_error = None);
+            assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
+            assert_eq!(v.execution_stop_key(), Some(stop));
+            assert!(v.jit_tombstone_covers(address, PAGE as u64));
+            assert!(v.jit_request_retained(retire.request_id));
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            assert!(!jit::review_receipted(&v, retire));
+            v.try_retire().unwrap();
+            assert!(v.retired && v.execution_stop_key().is_none());
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.iter().filter(|f| **f == frame).count(), 1));
         }
 
         #[test]
@@ -341,7 +421,7 @@ class NativeJitTombstoneTests(unittest.TestCase):
                           "v0303-browser-capacity-trial"),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("10 passed", result.stdout)
+        self.assertIn("13 passed", result.stdout)
 
     def test_negative_control_mapping_without_a_leaf_is_not_a_ready_jit_page(self):
         actual = retirement_source()

@@ -265,6 +265,21 @@ smp_d01_yield:
  svc #0
  b smp_d01_yield
 .endif
+.if {rt_enabled}
+// x4 += sum(1..=x3). The serial control repeats the same work with x5.
+.global smp_rt_sum
+smp_rt_sum:
+ add x4, x4, x3
+ subs x3, x3, #1
+ b.ne smp_rt_sum
+ cbz x5, 1f
+ mov x3, x5
+ mov x5, xzr
+ b smp_rt_sum
+1:
+ svc #4
+ b .
+.endif
 .global smp_user_end
 smp_user_end:
 .balign 4096

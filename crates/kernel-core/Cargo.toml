@@ -4,12 +4,23 @@ version.workspace = true
 edition.workspace = true
 
 [features]
+default = ["v0303-realtime"]
 snapshot-history-candidate = []
 v0301-candidate = []
 v0302-candidate = []
+# Normal runtime foundation; compiling it never grants a task RT authority.
+v0303-realtime = []
+# Compatibility name for the existing isolated evidence producers.
+v0303-realtime-trial = ["v0303-realtime", "v0302-candidate"]
 v0303-linux-process-trial = []
 v0303-native-owner-trial = ["v0303-linux-process-trial"]
 v0303-dynamic-runtime-trial = ["v0303-native-owner-trial"]
+v0303-browser-runtime-trial = ["v0303-dynamic-runtime-trial"]
+v0303-segmented-runtime-trial = ["v0303-browser-runtime-trial"]
+# Two D01 contexts share one signed FILE-backed root. No static child image.
+v0303-dynamic-thread-trial = ["v0303-browser-runtime-trial"]
+v0303-dynamic-channel-trial = ["v0303-dynamic-thread-trial"]
+v0303-browser-image-trial = ["v0303-segmented-runtime-trial"]
 v0303-group-arena-trial = ["v0303-native-owner-trial"]
 
 [dependencies]

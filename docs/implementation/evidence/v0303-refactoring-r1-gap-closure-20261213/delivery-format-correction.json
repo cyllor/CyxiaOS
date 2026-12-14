@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "EVIDENCE_TEXT_FORMAT_ONLY_CORRECTION",
+  "trigger_head": "5257f485d7131f7d487baf9ec168944f387ed3bc",
+  "trigger_tree": "a4df040fa00f57e9a4f2f2fb20eced12a61d19c7",
+  "run_id": 49101345628,
+  "job_id": 151039947700,
+  "failed_step": "Bind source and fetch locked dependencies",
+  "failure": "git diff --check found trailing whitespace and blank EOF in raw bundle verification text",
+  "source_bundle_original_sha256": "b08b96eb7a78a42ad050b75f2969c3a09866282985b3084a6cb30c24aaf57bda",
+  "original_bytes_sidecar": "source-bundle-verify.raw.txt.xz",
+  "ci_decoded_log_archive": "development-host-5257.log.xz",
+  "ci_decoded_log_sha256": "3801e57c4c8d9f4da73cf54151539788f4e0cb5a093f07e6006d6608c05d136f",
+  "production_or_test_source_changed": false,
+  "workflow_or_gate_changed": false,
+  "performance_fix": false,
+  "earlier_runtime_failures_preserved": true,
+  "earlier_run_handling": "Normal CI cancellation/new-head execution is recorded separately. No unchanged performance failure is relabeled as fixed."
+}

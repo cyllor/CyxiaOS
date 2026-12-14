@@ -1,0 +1,92 @@
+test_cpu2_linux_file_grant_has_its_own_wire_domain_and_exact_identity (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_cpu2_linux_file_grant_has_its_own_wire_domain_and_exact_identity) ... ok
+test_digest_and_signed_manifest_do_not_authorize_changed_container (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_digest_and_signed_manifest_do_not_authorize_changed_container) ... ok
+test_file_custody_capture_is_optional_and_cannot_change_the_verdict (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_file_custody_capture_is_optional_and_cannot_change_the_verdict) ... ok
+test_file_custody_decoder_preserves_bounded_non_authoritative_progress (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_file_custody_decoder_preserves_bounded_non_authoritative_progress) ... ok
+test_manifest_cannot_substitute_another_signed_bootstrap (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_manifest_cannot_substitute_another_signed_bootstrap) ... ok
+test_manifest_has_exact_offsets_paths_and_finite_geometry (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_manifest_has_exact_offsets_paths_and_finite_geometry) ... ok
+test_manifest_rejects_unknown_path_overlap_overscope_and_unbound (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_manifest_rejects_unknown_path_overlap_overscope_and_unbound) ... ok
+test_oracle_requires_real_output_interpreter_and_full_retirement (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_oracle_requires_real_output_interpreter_and_full_retirement) ... ok
+test_public_signature_binds_policy_and_raw_manifest (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_public_signature_binds_policy_and_raw_manifest) ... ok
+test_raw_report_requires_captured_bytes_exact_extents_and_retired_root (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_raw_report_requires_captured_bytes_exact_extents_and_retired_root) ... ok
+test_seed_serialization_is_finite_read_only_and_refuses_existing_objects (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_seed_serialization_is_finite_read_only_and_refuses_existing_objects) ... ok
+test_untrusted_materialization_cannot_create_signed_outputs (tests.host.test_native_dynamic_sdk_fixture.NativeDynamicSdkFixtureTests.test_untrusted_materialization_cannot_create_signed_outputs) ... ok
+test_current_cargo_artifact_and_dynamic_feature_are_both_required (tests.host.test_native_dynamic_sdk_ci.DynamicBuildIdentityTests.test_current_cargo_artifact_and_dynamic_feature_are_both_required) ... ok
+test_failed_actual_launch_stays_executed_and_preserves_observations (tests.host.test_native_dynamic_sdk_ci.DynamicFailureRetentionTests.test_failed_actual_launch_stays_executed_and_preserves_observations) ... ok
+test_stale_checkout_and_existing_target_refuse_before_tools_or_guest (tests.host.test_native_dynamic_sdk_ci.DynamicFailureRetentionTests.test_stale_checkout_and_existing_target_refuse_before_tools_or_guest) ... ok
+test_timeout_stops_a_term_ignoring_descendant_before_return (tests.host.test_native_dynamic_sdk_ci.DynamicFailureRetentionTests.test_timeout_stops_a_term_ignoring_descendant_before_return) ... ok
+test_standard_deadline_cannot_use_extended_diagnostic_scope (tests.host.test_native_dynamic_sdk_ci.DynamicObservationScopeTests.test_standard_deadline_cannot_use_extended_diagnostic_scope) ... ok
+test_foreign_inputs_builds_and_incomplete_execution_cannot_pass (tests.host.test_native_dynamic_sdk_ci.DynamicRunIdentityTests.test_foreign_inputs_builds_and_incomplete_execution_cannot_pass) ... ok
+test_recheck_is_not_execution_and_terminal_failure_cannot_be_erased (tests.host.test_native_dynamic_sdk_ci.DynamicRunIdentityTests.test_recheck_is_not_execution_and_terminal_failure_cannot_be_erased) ... ok
+test_absent_profile_adds_no_block_observation_or_error (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_absent_profile_adds_no_block_observation_or_error) ... ok
+test_bounded_zero_read_accepts_eight_parts_only_at_read_transfer_boundaries (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_bounded_zero_read_accepts_eight_parts_only_at_read_transfer_boundaries) ... ok
+test_explicit_drain_boundaries_are_not_poll_ordinals_or_publication_proof (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_explicit_drain_boundaries_are_not_poll_ordinals_or_publication_proof) ... ok
+test_malformed_record_retains_raw_hash_and_original_terminal_failure (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_malformed_record_retains_raw_hash_and_original_terminal_failure) ... ok
+test_missing_prior_return_and_uncertain_clocks_never_become_zero_cost (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_missing_prior_return_and_uncertain_clocks_never_become_zero_cost) ... ok
+test_partial_sequence_invalid_domain_and_extent_are_diagnostic_errors (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_partial_sequence_invalid_domain_and_extent_are_diagnostic_errors) ... ok
+test_refusal_splits_work_and_callback_without_promoting_custody (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_refusal_splits_work_and_callback_without_promoting_custody) ... ok
+test_v2_does_not_reinterpret_v1_or_accept_malformed_new_boundaries (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_v2_does_not_reinterpret_v1_or_accept_malformed_new_boundaries) ... ok
+test_v2_retry_ordinals_decode_by_stage_including_second_capacity_check (tests.host.test_scratch_block_observation.BlockObservationDecodeTests.test_v2_retry_ordinals_decode_by_stage_including_second_capacity_check) ... ok
+test_actual_explicit_drain_caller_with_observation_enabled (tests.host.test_scratch_block_observation.ScratchBlockObservationTests.test_actual_explicit_drain_caller_with_observation_enabled) ... ok
+test_actual_observer_and_completion_callers (tests.host.test_scratch_block_observation.ScratchBlockObservationTests.test_actual_observer_and_completion_callers) ... ok
+test_default_profile_keeps_actual_callback_flow_without_clock_reads (tests.host.test_scratch_block_observation.ScratchBlockObservationTests.test_default_profile_keeps_actual_callback_flow_without_clock_reads) ... ok
+test_actual_completion_callers_propagate_budget_errors (tests.host.test_scratch_block_metered.ScratchBlockMeteredTests.test_actual_completion_callers_propagate_budget_errors) ... ok
+test_actual_explicit_drain_caller_propagates_budget_errors (tests.host.test_scratch_block_metered.ScratchBlockMeteredTests.test_actual_explicit_drain_caller_propagates_budget_errors) ... ok
+
+----------------------------------------------------------------------
+Ran 33 tests in 3.261s
+
+OK
+
+running 3 tests
+test explicit_drain_forwards_each_inner_refusal_without_poll_ack_or_reset ... ok
+test explicit_drain_success_and_real_driver_failure_keep_original_routes ... ok
+test first_post_drain_checkpoint_still_refuses_before_any_completion_or_ack ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 11 tests
+test budget_observation::enabled::tests::clock_regression_is_recorded_without_changing_callback_error ... ok
+test budget_observation::enabled::tests::drain_return_retains_last_stage_until_next_outer_work ... ok
+test budget_observation::enabled::tests::drain_scalar_boundaries_freeze_without_inventing_a_poll_or_completed_work ... ok
+test budget_observation::enabled::tests::every_outer_operation_has_separate_before_and_after_brackets ... ok
+test budget_observation::enabled::tests::first_refusal_retains_prior_return_and_exact_inner_boundary ... ok
+test budget_observation::enabled::tests::inactive_and_other_cpus_cannot_write_or_sample ... ok
+test budget_observation::enabled::tests::scopes_reset_previous_success_ordinals_and_queue_labels ... ok
+test driver_error_keeps_its_distinct_existing_cleanup_route ... ok
+test inner_flush_refusal_is_returned_unchanged_and_never_acknowledged ... ok
+test inner_transfer_refusal_retains_custody_before_any_ack_or_reset ... ok
+test renewed_grants_complete_both_transfers_and_flush ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 5 tests
+test disabled_observer_has_no_clock_cost ... ok
+test driver_error_keeps_its_distinct_existing_cleanup_route ... ok
+test inner_flush_refusal_is_returned_unchanged_and_never_acknowledged ... ok
+test inner_transfer_refusal_retains_custody_before_any_ack_or_reset ... ok
+test renewed_grants_complete_both_transfers_and_flush ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 4 tests
+test driver_error_keeps_its_distinct_existing_cleanup_route ... ok
+test inner_flush_refusal_is_returned_unchanged_and_never_acknowledged ... ok
+test inner_transfer_refusal_retains_custody_before_any_ack_or_reset ... ok
+test renewed_grants_complete_both_transfers_and_flush ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+running 3 tests
+test explicit_drain_forwards_each_inner_refusal_without_poll_ack_or_reset ... ok
+test explicit_drain_success_and_real_driver_failure_keep_original_routes ... ok
+test first_post_drain_checkpoint_still_refuses_before_any_completion_or_ack ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

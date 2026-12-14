@@ -1,0 +1,210 @@
+{
+  "base": "3120cdbcfc72e876bbd5f940eb68be5f7cc01c19",
+  "content_shell_sha256": "4de7c78c92bd1ee28aec6cb09af76e7ff19b0b7ca341b0becb3e4faa3e2b8eba",
+  "kernel_sha256": "91ac0107789b1c0857c1770183e6a81a5e0adbd9c706efc28852ec6e3e73ac0e",
+  "qemu_sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc",
+  "media": {
+    "format": "CYXSTART_V5_TEST",
+    "root": "1cf2d60255e8ba127137400729cc3ee17247e8d01836087f56c80cbb376397ff",
+    "closure": "b76dc08a878c6633ada88613d7bd129a585732e29e67cf2daf9533eee1bc6c9a",
+    "bytes": 881561600,
+    "data_offset": 8196096,
+    "pages": 213224,
+    "elf": 95,
+    "assets": 5239,
+    "production_authority": false,
+    "guest_execution": false
+  },
+  "media_sha256": "d937c7a0e4b4255e22d52297abf96dfeac6f5f416cc2ab8121707d7f7e56c21a",
+  "v4_control_sha256": "71e50633e144b8a73eebb847d127271c14fe8b7a36e58cf3df93e33657190519",
+  "x11_control_sha256": "ada0948ce60ec51673a43a27517ab28a36d8a081a6666f83fdb6c8231a6a017f",
+  "status": "BLOCKED_X11",
+  "production_authority": false,
+  "desktop_verified": false,
+  "runs": {
+    "boot1": {
+      "run_sha256": "d4fc1eb4a262680623d77fa41aac30cf5b4f774e2d8550836642ec330245daab",
+      "frames": 1671,
+      "task": [
+        [
+          3039,
+          64,
+          9356
+        ]
+      ],
+      "memory": [
+        [
+          9387,
+          7141,
+          123
+        ],
+        [
+          7433,
+          6229,
+          90
+        ]
+      ],
+      "stop": [
+        0,
+        1,
+        8834
+      ],
+      "cpu_hits": 45,
+      "exit": [
+        [
+          258,
+          94,
+          1
+        ]
+      ],
+      "image_sha256": "d937c7a0e4b4255e22d52297abf96dfeac6f5f416cc2ab8121707d7f7e56c21a"
+    },
+    "boot2": {
+      "run_sha256": "98c0e06eb62a3fc63e0a58c456c19c7edc1347b2edf5f5a91085f243b985d22b",
+      "frames": 1671,
+      "task": [
+        [
+          3039,
+          64,
+          9356
+        ]
+      ],
+      "memory": [
+        [
+          9387,
+          7141,
+          123
+        ],
+        [
+          7433,
+          6229,
+          90
+        ]
+      ],
+      "stop": [
+        0,
+        1,
+        8834
+      ],
+      "cpu_hits": 45,
+      "exit": [
+        [
+          258,
+          94,
+          1
+        ]
+      ],
+      "image_sha256": "d937c7a0e4b4255e22d52297abf96dfeac6f5f416cc2ab8121707d7f7e56c21a"
+    },
+    "boot3": {
+      "run_sha256": "a83df6aa2a226bd0665a0976c29563fa53b7ce8f063cfe6b8569bd3eb160e594",
+      "frames": 1671,
+      "task": [
+        [
+          3039,
+          64,
+          9356
+        ]
+      ],
+      "memory": [
+        [
+          9387,
+          7141,
+          123
+        ],
+        [
+          7433,
+          6229,
+          90
+        ]
+      ],
+      "stop": [
+        0,
+        1,
+        8834
+      ],
+      "cpu_hits": 45,
+      "exit": [
+        [
+          258,
+          94,
+          1
+        ]
+      ],
+      "image_sha256": "d937c7a0e4b4255e22d52297abf96dfeac6f5f416cc2ab8121707d7f7e56c21a"
+    },
+    "header": {
+      "run_sha256": "c98f54bef6443e92cbedda80c793e903d5b38c0794a7939737096f6b4235befb",
+      "frames": 10,
+      "task": null,
+      "memory": null,
+      "stop": [
+        1,
+        1,
+        0
+      ],
+      "cpu_hits": 0,
+      "exit": null,
+      "image_sha256": "f7b8c12cc5890f4869ef421dab14087714d56a2f8644e4d43283f247c3a688e9"
+    },
+    "index": {
+      "run_sha256": "b9a418f412ce26ed4a83e9e33333898b84e5c3a06cd34532730c594e4ff556aa",
+      "frames": 10,
+      "task": null,
+      "memory": null,
+      "stop": [
+        1,
+        4,
+        0
+      ],
+      "cpu_hits": 0,
+      "exit": null,
+      "image_sha256": "3c8d625bb2b38a2a8c3f631a4c0bf4748ba57f6c2966f7d1c0cdbdec4d393663"
+    },
+    "elf": {
+      "run_sha256": "41367e779a053b5655a29e1000bf091621f04d8714b2fe0001a1d65d6ab53e19",
+      "frames": 12,
+      "task": null,
+      "memory": null,
+      "stop": [
+        2,
+        8,
+        0
+      ],
+      "cpu_hits": 0,
+      "exit": null,
+      "image_sha256": "5d36c0a677880d318bac9909ae2ff1f5dcffc76eccd4c46f0c4dbc45999a3e86"
+    },
+    "text": {
+      "run_sha256": "9531b89311fe46328f855ca6603c453db0a7cba0e5508d68d76628154bf69576",
+      "frames": 120,
+      "task": [
+        [
+          757,
+          59,
+          6593
+        ]
+      ],
+      "memory": [
+        [
+          6593,
+          5921,
+          43
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "stop": [
+        3,
+        14,
+        6552
+      ],
+      "cpu_hits": 0,
+      "exit": null,
+      "image_sha256": "f3f6a0880c4499687c7daf3ec7d7631199942a1ab92f5b6d1779dd9ce7cb7135"
+    }
+  }
+}

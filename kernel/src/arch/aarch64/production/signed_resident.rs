@@ -40,6 +40,8 @@ use core::sync::atomic::AtomicU64;
 use cyxia_kernel_core::control_plane::attachment::{Attachment, Session};
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::role_budget_v0199::{RecoveryOrder, RecoveryWork};
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+use cyxia_kernel_core::control_plane::role_budget_v0199::KERNEL_COORDINATION_LIMIT_NS;
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::security_finding::{
     FINDING_REVIEW_POOL_BYTES, FindingCustody,
@@ -77,23 +79,41 @@ mod budget_trace;
 #[cfg(cyxia_startup_catalog)]
 #[path = "signed_resident/snapshots.rs"]
 mod snapshots;
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[path = "signed_resident/fence_observation.rs"]
+mod fence_observation;
 
 const fn kernel_metadata_charge() -> usize {
     let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
+    #[cfg(cyxia_business_package)]
+    let bytes = bytes + core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>();
+    #[cfg(cyxia_business_realtime)]
+    let bytes = bytes + signed_business::REALTIME_TRACE_BYTES;
     #[cfg(cyxia_startup_catalog)]
     let bytes = bytes + budget_trace::WAIT_TRACE_BYTES;
+    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    let bytes = bytes + core::mem::size_of::<AtomicU64>(); // CPU0 scratch idle request
     #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
     let bytes = bytes + crate::virtio_platform::BLOCK_BUDGET_OBSERVATION_BYTES;
     #[cfg(cyxia_business_task_services)]
     let bytes = bytes + signed_business::LOCK_TICKET_PROTECTED_BYTES
         + signed_business::OWNER_CONTEXT_METADATA_BYTES;
     #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial"))]
-    let bytes = bytes + signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES;
+    let bytes = bytes + signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES
+        + signed_business::FILE_WORKER_OBSERVATION_BYTES;
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let bytes = bytes + fence_observation::METADATA_BYTES;
     #[cfg(cyxia_business_package)]
     let bytes = bytes + core::mem::size_of::<[DecisionTotals; 2]>()
         + core::mem::size_of::<[[u64; 5]; 3]>() + core::mem::size_of::<AtomicU64>();
     bytes
 }
+
+// This arena composition has a fixed aggregate allocation. Reject an image
+// that cannot pass the existing runtime charge gate before it can be signed
+// or booted; individual VM and runtime bounds do not prove the sum fits.
+#[cfg(all(cyxia_business_task_services, feature = "v0303-group-arena-trial"))]
+const _: () = assert!(kernel_metadata_charge() <= Row::KernelMetadata.limit_bytes());
 
 // Immutable compiled-size observation. Admission below consumes this same
 // value; the report never grants capacity or substitutes for check_charges.
@@ -158,6 +178,9 @@ const NO_MEDIA: &[u8] =
     b"V020_STARTUP state=SECURE_DEGRADED reason=signed_media_unavailable command=status\n";
 const FENCED: &[u8] =
     b"V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status\n";
+#[cfg(feature = "v020-el1-kaslr")]
+const KASLR_UNAVAILABLE: &[u8] =
+    b"V020_STARTUP state=SECURE_DEGRADED reason=kaslr_unavailable command=status\n";
 #[cfg(cyxia_startup_catalog)]
 const UNQUALIFIED_PACKAGES: &[u8] =
     b"V020_STARTUP state=SECURE_DEGRADED reason=lifecycle_packages_unqualified command=status\n";
@@ -868,7 +891,11 @@ pub(super) fn report_recovery(label: &'static str, a: u64, b: u64, c: u64) {
     });
 }
 
-fn recovery_reports_pending() -> bool {
+fn console_reports_pending() -> bool {
+    #[cfg(cyxia_business_realtime)]
+    if signed_business::realtime_trace_pending() {
+        return true;
+    }
     #[cfg(cyxia_startup_catalog)]
     return with_recovery_reports(|reports| reports.len != 0 || reports.dropped != 0);
     #[cfg(not(cyxia_startup_catalog))]
@@ -1107,27 +1134,26 @@ impl Budget {
         }
     }
 
-    /// Only the first admission is nonblocking. Once admitted, a runtime
-    /// batch retains the ordinary checkpoint, settlement and full-grant
-    /// refill path, including its existing in-flight I/O custody rules.
+    /// Nonblocking admission for an extra runtime turn or for the rest
+    /// of an already settled FILE turn. Neither may borrow credit from a
+    /// later window.
     #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
     fn try_reserve_runtime_recovery(
         &mut self,
         expected_window: u64,
     ) -> Result<Option<(Sample, Turn)>, Fault> {
         let start = self.sample_gap()?;
-        // The scheduler has already served the roles and control/console
-        // work in expected_window. Sampling must not steal a new window's
-        // first turns if this gap crossed its boundary.
+        // Sampling must not steal a new window's first turns if this
+        // coordination gap crossed its boundary.
         if start.wall / WINDOW_NS != expected_window
             || next_boundary(start.wall)? - start.wall < MAX_WALL_NS
         {
             return Ok(None);
         }
         let remaining = RECOVERY_NS.saturating_sub(self.ledger.spent(Class::Recovery));
-        // Keep one original operation margin beyond the checkpoint guard.
-        // This is an admission floor, not a WCET claim for a whole FILE
-        // command. Later checkpoints may still perform the normal refill.
+        // The admission floor covers two runtime guards and also exceeds
+        // the larger startup media guard. Later CPU-limited checkpoints
+        // still require the normal full refill.
         if remaining < 2 * STARTUP_OPERATION_MARGIN_NS {
             return Ok(None);
         }
@@ -1327,37 +1353,92 @@ impl<'a> RecoveryBatches<'a> {
         Ok(())
     }
 
-    fn next_operation(&mut self, separate: bool) -> Result<(), Fault> {
+    fn next_operation(&mut self, separate: bool, wall_margin_ns: u64) -> Result<(), Fault> {
         if let Some((start, grant)) = self.active {
             let elapsed = timer::cpu_ticks()
                 .checked_sub(start.cpu_tick)
                 .map(timer::cpu_ns)
                 .ok_or(Error::Clock)?;
-            if !separate
-                && elapsed < grant.reserved_ns() - self.operation_margin_ns
-                && now_ns().saturating_add(self.operation_margin_ns) < grant.deadline_ns()
-            {
+            let can_continue =
+                !separate && elapsed < grant.reserved_ns() - self.operation_margin_ns;
+            if can_continue && now_ns().saturating_add(wall_margin_ns) < grant.deadline_ns() {
                 return Ok(());
             }
             self.settle_batch()?;
+            // A wall-only split must not discard the rest of this window's
+            // CPU supply. Re-admit through the ledger after actual debit.
+            // CPU exhaustion and signature separation still get full turns.
+            #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+            if can_continue
+                && wall_margin_ns > self.operation_margin_ns
+                && let Some(active) = self
+                    .budget
+                    .try_reserve_runtime_recovery(start.wall / WINDOW_NS)?
+            {
+                self.active = Some(active);
+                return Ok(());
+            }
         }
         self.active = Some(self.budget.reserve_recovery()?);
         Ok(())
     }
 
     fn checkpoint(&mut self) -> Result<(), SvcError> {
-        self.prepay(false)
+        self.prepay(false, self.operation_margin_ns)
+    }
+
+    /// A slow FILE poll can use very little CPU while the device or host
+    /// consumes most of the wall grant. Keep half a turn in reserve at
+    /// these checkpoints. A debit or deadline fault still stops the I/O
+    /// before any refill, and the driver's submission clock never moves.
+    fn checkpoint_io(&mut self) -> Result<(), SvcError> {
+        #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+        if scratch_idle_deadline().load(Ordering::Relaxed) != 0 {
+            let deadline = scratch_idle_deadline().swap(0, Ordering::Relaxed);
+            // A voluntary hint may be skipped. Leave at least half the EL1
+            // coordination supply available for ordinary dispatch and gaps.
+            if self.fault.is_none()
+                && let Some((start, _)) = self.active
+                && self.budget.ledger.spent(Class::Coordination) < KERNEL_COORDINATION_LIMIT_NS / 2
+                && now_ns() < deadline
+            {
+                return self.idle_for_read(start.wall / WINDOW_NS, deadline).map_err(|fault| {
+                    self.fault = Some(fault);
+                    SvcError::Unknown
+                });
+            }
+        }
+        let margin = if cfg!(feature = "v0303-dynamic-runtime-trial") {
+            MAX_WALL_NS / 2
+        } else {
+            self.operation_margin_ns
+        };
+        self.prepay(false, margin)
+    }
+
+    /// Settle all prior work before yielding. The ordinary idle path
+    /// charges every CPU tick (including timer delivery) to Coordination.
+    /// No queue, request, owner or device timestamp is touched here.
+    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    fn idle_for_read(&mut self, window: u64, deadline: u64) -> Result<(), Fault> {
+        self.settle_batch()?;
+        self.budget.idle_until(deadline)?;
+        self.active = self.budget.try_reserve_runtime_recovery(window)?;
+        if self.active.is_none() {
+            self.active = Some(self.budget.reserve_recovery()?);
+        }
+        Ok(())
     }
 
     fn prepay_signature(&mut self) -> Result<(), SvcError> {
-        self.prepay(true)
+        self.prepay(true, self.operation_margin_ns)
     }
 
-    fn prepay(&mut self, separate: bool) -> Result<(), SvcError> {
+    fn prepay(&mut self, separate: bool, wall_margin_ns: u64) -> Result<(), SvcError> {
         if self.fault.is_some() {
             return Err(SvcError::Unknown);
         }
-        self.next_operation(separate).map_err(|fault| {
+        self.next_operation(separate, wall_margin_ns).map_err(|fault| {
             self.fault = Some(fault);
             SvcError::Unknown
         })
@@ -1560,9 +1641,13 @@ fn reservation(role: Role, round: u16) -> (Class, u16, u64) {
 }
 
 #[cfg(cyxia_business_package)]
-fn minimum_decision_grant(boot_epoch: u64, task: &Task) -> u64 {
+fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
     let staged = signed_business::is_staged_epoch(boot_epoch);
     match task.decision_svc {
+        // The cold Publisher handshake copies a request after its entry
+        // trap. A partial window can be too short for that indivisible
+        // phase. Wait for a fresh grant within the same Decision quota.
+        Some(_) if staged && role == Role::Publisher => DECISION_DOMAIN_LIMIT_NS,
         // Use the first window's remaining credit for the bounded input
         // copy. Its resolve can then use a fresh domain window while the
         // same snapshot is still live.
@@ -1877,7 +1962,7 @@ fn turn(
     #[cfg(cyxia_business_package)]
     let quota = if class == Class::Decision && signed_control::native_active() {
         let credit = budget.ledger.decision_credit(domain, start.wall)?;
-        if credit < minimum_decision_grant(policy.boot_epoch(), task) {
+        if credit < minimum_decision_grant(policy.boot_epoch(), member.role, task) {
             return Ok(false);
         }
         if signed_business::is_staged_epoch(policy.boot_epoch()) {
@@ -2193,14 +2278,14 @@ fn recover_one_role(
     services: &mut Services,
     cursor: &mut usize,
 ) -> Result<(), Fault> {
-    let slots = ROLE_COUNT + usize::from(cfg!(feature = "v0303-group-arena-trial"));
+    let slots = ROLE_COUNT + usize::from(cfg!(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))));
     let Some(index) = (0..slots)
         .map(|offset| (*cursor + offset) % slots)
         .find(|&index| {
             if index < ROLE_COUNT { return tasks[index].recovery.pending(); }
-            #[cfg(feature = "v0303-group-arena-trial")]
+            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
             return signed_business::arena_recovery_pending();
-            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
             false
         })
     else {
@@ -2232,13 +2317,20 @@ fn recover_one_role(
         }
         Ok(())
     };
-    #[cfg(feature = "v0303-group-arena-trial")]
+    #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
     if index == ROLE_COUNT {
         // The failed business CPU remains quarantined. This one finite
         // closed-Group step uses the same separately prepaid Recovery class
         // and rotation as lifecycle recovery, including when control is OFF.
         let result = signed_business::arena_recovery_step(grant.deadline_ns(), &mut checkpoint);
-        let used = budget.settle(grant, start, 0)?;
+        let used = match budget.settle(grant, start, 0) {
+            Ok(used) => used,
+            Err(error) => {
+                #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+                signed_business::fork_recovery_settlement_failed();
+                return Err(error);
+            }
+        };
         if result == Ok(true) { signed_business::arena_recovery_complete(); }
         if used != 0 { report_recovery("V020_SEC_S_RECOVERY_BUDGET", 1, used, RECOVERY_NS); }
         return match result {
@@ -2637,7 +2729,7 @@ fn await_deterministic_control(
                 break;
             }
             let credit = budget.ledger.decision_credit(1, now)?;
-            if credit < minimum_decision_grant(policy.boot_epoch(), &tasks[index])
+            if credit < minimum_decision_grant(policy.boot_epoch(), role, &tasks[index])
                 || now < tasks[index].wake_ns
             {
                 break;
@@ -2800,9 +2892,9 @@ fn run_tasks(
         let roster_reported = ready_record.is_none();
         let dispatch_ready = roster_reported || control_open || !crate::CONTROL_PLANE_ENABLED;
         if dispatch_ready && window >= next_window {
-            #[cfg(feature = "v0303-group-arena-trial")]
+            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
             let arena_pending = signed_business::arena_recovery_pending();
-            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
             let arena_pending = false;
             #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
             let recovery_ready = recovery_schedule.election_due(window);
@@ -2836,7 +2928,7 @@ fn run_tasks(
                         #[cfg(cyxia_file_read_client)]
                         {
                             let mut work = RecoveryBatches::new(budget);
-                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint());
+                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint_io());
                             let (batches, used) = work.finish()?;
                             if batches != 0 {
                                 report_recovery(
@@ -2998,7 +3090,7 @@ fn run_tasks(
         if window >= console_window
             || ready_record.is_some()
             || pending.pending() != 0
-            || recovery_reports_pending()
+            || console_reports_pending()
             || !matches!(next_evidence, EvidenceFrame::Roles)
         {
             let start = budget.sample_gap()?;
@@ -3044,7 +3136,7 @@ fn run_tasks(
                     }
                     if ready_record.is_some()
                         || pending.pending() != 0
-                        || recovery_reports_pending()
+                        || console_reports_pending()
                         || !matches!(next_evidence, EvidenceFrame::Roles)
                     {
                         wake =
@@ -3069,7 +3161,7 @@ fn run_tasks(
         // Leave the original Coordination credit to that bounded startup
         // output before adding runtime retry wakes. Primary FILE service and
         // role/control dispatch above keep their original eligibility.
-        if dispatch_ready && ready_record.is_none() {
+        if dispatch_ready && ready_record.is_none() && signed_business::file_runtime_pending() {
             let extra_now = now_ns();
             let extra_window = extra_now / WINDOW_NS;
             let remaining = if budget.ledger.aligned_window() == Some(extra_window) {
@@ -3077,9 +3169,9 @@ fn run_tasks(
             } else {
                 0
             };
-            #[cfg(feature = "v0303-group-arena-trial")]
+            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
             let arena_pending = signed_business::arena_recovery_pending();
-            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
             let arena_pending = false;
             let competing = arena_pending
                 || tasks.iter().any(|task| task.recovery.pending())
@@ -3097,7 +3189,7 @@ fn run_tasks(
                     if signed_business::file_runtime_pending() {
                         recovery_schedule.attempt_extra(extra_window);
                         if let Some(mut work) = RecoveryBatches::try_runtime(budget, extra_window)? {
-                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint());
+                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint_io());
                             let (batches, used) = work.finish()?;
                             // Use the ledger's last real settlement, not a
                             // later clock read that might already be in an
@@ -3196,6 +3288,12 @@ fn queue_activity(
             // while a recovery transaction emits an event every window.
             #[cfg(cyxia_startup_catalog)]
             queue_recovery_report(pending)?;
+            // Trace output shares the existing bounded, CPU-accounted
+            // console path. Task CPUs never write the framed UART directly.
+            #[cfg(cyxia_business_realtime)]
+            if pending.pending() == 0 {
+                signed_business::queue_realtime_trace(pending)?;
+            }
         }
     }
     Ok(())
@@ -3233,6 +3331,61 @@ fn next_boundary(now_ns: u64) -> Result<u64, Error> {
         .ok_or(Error::Clock)
 }
 
+// One synchronous CPU0 request, never a cross-CPU mailbox. No pointer
+// escapes the call and no timer or DMA authority is conveyed by this slot.
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+fn scratch_idle_deadline() -> &'static AtomicU64 {
+    static DEADLINE: AtomicU64 = AtomicU64::new(0);
+    &DEADLINE
+}
+
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+fn request_scratch_idle<E>(
+    deadline: u64,
+    checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+) -> Result<bool, E> {
+    let slot = scratch_idle_deadline();
+    if slot.compare_exchange(0, deadline, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+        return Ok(true); // A nested hint cannot replace the outer request.
+    }
+    let result = checkpoint();
+    let consumed = slot.swap(0, Ordering::Relaxed) == 0;
+    result.map(|()| consumed)
+}
+
+/// Yield only after a drained READ. The next full poll is still metered,
+/// with the same queue tokens, device deadline and immutable FILE request.
+#[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+pub(in super::super) fn pause_scratch_read(
+    started_ns: u64,
+    quiescent_boot: bool,
+    checkpoint: &mut (impl FnMut() -> Result<(), SvcError> + ?Sized),
+) -> Result<(), SvcError> {
+    if cpu::slot() != 0 {
+        return Ok(());
+    }
+    let Ok(start) = Sample::now() else {
+        return Ok(());
+    };
+    let Some(deadline) = start.wall.checked_add(STARTUP_OPERATION_MARGIN_NS / 8) else {
+        return Ok(());
+    };
+    if start.wall < started_ns || deadline - started_ns > WINDOW_NS {
+        return Ok(());
+    }
+    #[cfg(cyxia_file_read_client)]
+    if request_scratch_idle(deadline, checkpoint)? {
+        return Ok(());
+    }
+    // Other metered callers keep their original paid wait. An unused
+    // request has already been cleared before returning to this path.
+    let mut probe = budget_trace::WaitProbe::new(
+        deadline, start, super::IRQS[0].load(Ordering::Relaxed),
+    );
+    let _ = wait_until(deadline, quiescent_boot, &mut probe);
+    Ok(())
+}
+
 fn wait_until(
     deadline_ns: u64,
     quiescent_boot: bool,
@@ -3255,11 +3408,15 @@ fn wait_until(
     probe.phase(0, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
     if quiescent_boot {
         timer::idle();
+        #[cfg(cyxia_startup_catalog)]
+        probe.phase(3, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
         // Deassert the level-triggered PPI before unmasking. Software
         // pending IRQs (including terminal SGIs) are not cleared by this;
         // the ordinary vector below still services them after an early or
         // simultaneous wake. Thus a pending SGI cannot cause a masked loop.
         unsafe { cpu::disable_timer() };
+        #[cfg(cyxia_startup_catalog)]
+        probe.phase(4, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
     }
     unsafe {
         timer::enable_irqs();
@@ -3303,6 +3460,10 @@ fn identities(policy: &ConfirmedBootPolicy<'_>) -> Result<[Identity; ROLE_COUNT]
 }
 
 fn fence(info: &BootInfo, budget: Budget, pending: OutputQueue<128>, fault: Fault) -> ! {
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    fence_observation::record_fence(
+        &fault, budget.continuous.as_ref().map(|state| state.cursor.wall),
+    );
     #[cfg(cyxia_resident_net)]
     {
         network_worker::close();
@@ -3357,6 +3518,10 @@ fn fence(info: &BootInfo, budget: Budget, pending: OutputQueue<128>, fault: Faul
 }
 
 fn degraded(info: &BootInfo, budget: Budget, reason: Option<&'static [u8]>) -> ! {
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    fence_observation::record_degraded(
+        reason, budget.continuous.as_ref().map(|state| state.cursor.wall),
+    );
     #[cfg(cyxia_resident_net)]
     {
         network_worker::close();
@@ -3390,7 +3555,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
         degraded(
             info,
             budget,
-            Some(b"V020_STARTUP state=SECURE_DEGRADED reason=kaslr_unavailable command=status\n"),
+            Some(KASLR_UNAVAILABLE),
         );
     }
     #[cfg(cyxia_startup_catalog)]
@@ -3496,7 +3661,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
                 Some(config),
                 policy,
                 snapshot_authority,
-                &mut || media.checkpoint(),
+                &mut || media.checkpoint_io(),
             );
             Ok((deployment, grants, snapshot_authority, staged))
         })();

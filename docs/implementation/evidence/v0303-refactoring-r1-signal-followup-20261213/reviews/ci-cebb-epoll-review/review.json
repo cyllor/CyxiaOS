@@ -1,0 +1,1001 @@
+{
+  "status": "PASS",
+  "kind": "ORIGINAL_CEBB_EPOLL_NATIVE_CAPTURE_INDEPENDENT_REVIEW",
+  "archived_commit": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+  "fixed_verifier_commit": "a68af0b58ce78a147859a59f7047f1690c7e7b94",
+  "tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+  "source_input_count": 3498,
+  "source_manifest_sha256": "dfe9c48661d8a70c79969e4ccd10a4dcc00aed5aff299b0178c008232f605e80",
+  "frozen_source_root": "/workspace/scratch/4f7e794cfa2e/validation/ci-cebb-epoll-review/frozen-source",
+  "actual_kernel": {
+    "bytes": 3011112,
+    "sha256": "aef9e2ef6f2a21ca8bb66aafbaa280994d99c06f7245e1484088946583c86722"
+  },
+  "actual_fixture": {
+    "bytes": 17552,
+    "sha256": "d01650cef5ec6b0fc113b5e31ff48c058849253f5e390d0e1a5f2c8f7c8e45a2"
+  },
+  "actual_qemu": {
+    "bytes": 116712536,
+    "sha256": "ad15157d5c1d7a388ca9b1ba011df25f2ec641cb8d2dd91fc4f3d875dd4f745f"
+  },
+  "original_judge_sha256": "4fc47a0546e77eaaa7732252c1f4323203147fb5a7bc8deb4dc3f543881d1e08",
+  "epoll_contract_judge_sha256": "e7f14724f0d7934ab66d15a7e3c54822a21c91ad835c0fc5147b10bd96aed110",
+  "original_validate_inputs_pass": true,
+  "catalog_outputs_verified": 17,
+  "required_public_catalog_signatures_verified": [
+    "offline-config",
+    "linux-process",
+    "business-task-services",
+    "native-group-runtime",
+    "file-volume",
+    "lifecycle-packages"
+  ],
+  "actual_kernel_embeds_bound_inputs": true,
+  "lifecycle_signature_verified": true,
+  "actual_compiled_contract": {
+    "case": "runtime-epoll",
+    "compiled_success_svc_numbers": [
+      29,
+      29,
+      222,
+      59,
+      199,
+      20,
+      25,
+      21,
+      22,
+      64,
+      22,
+      22,
+      21,
+      22,
+      22,
+      63,
+      64,
+      22,
+      22,
+      21,
+      22,
+      22,
+      21,
+      22,
+      22,
+      57,
+      20,
+      22,
+      135,
+      134,
+      135,
+      178,
+      130,
+      136,
+      22,
+      135,
+      136,
+      22,
+      134,
+      135,
+      21,
+      22,
+      135,
+      22,
+      22,
+      135,
+      22,
+      21,
+      22,
+      22,
+      22,
+      63,
+      21,
+      22,
+      21,
+      22,
+      21,
+      73,
+      211,
+      57,
+      57,
+      29,
+      57,
+      22,
+      73,
+      63,
+      215,
+      73,
+      212,
+      260,
+      94,
+      29,
+      172,
+      173,
+      222,
+      212,
+      29,
+      260,
+      93,
+      29,
+      29,
+      173,
+      25,
+      199,
+      222,
+      73,
+      212,
+      25,
+      25,
+      222,
+      222,
+      222,
+      57,
+      222,
+      215,
+      211,
+      64,
+      93
+    ],
+    "compiled_success_sha256": "85bc9ed7cafc2a4eb826903f91dd976c532463362e8837b210ae7cd9862c6b96",
+    "assertion_phases": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35
+    ],
+    "ordinary_processes": 3,
+    "independent_address_spaces": 3,
+    "derivation": [
+      "browser:exec:zygote",
+      "zygote:fork:renderer"
+    ],
+    "epoll_event_bytes": 16,
+    "bounded_maxevents": 1,
+    "sigmask": "TEMPORARY_8_BYTE_MASK_IMMEDIATE_AND_SIGNAL_FRAME_RESTORE",
+    "checks": [
+      "epoll_create1 CLOEXEC is a descriptor property",
+      "empty epoll wait reaches its finite deadline",
+      "level readiness repeats while socket data remains queued",
+      "edge delivery occurs once and after a real drain/refill",
+      "ONESHOT stays disabled until MOD rearm",
+      "full-width u64 caller data survives ADD and MOD",
+      "close/reuse of the epoll FD cannot inherit old subscriptions",
+      "invalid maxevents, signal-mask size and output address reject",
+      "nonzero temporary mask delivers full data and restores the original mask",
+      "independent rt_sigprocmask queries compare original and restored masks",
+      "pre-pending SIGUSR1 becomes deliverable only through the non-NULL temporary mask",
+      "one EINTR reaches a real handler and rt_sigreturn restores the original context",
+      "signal cleanup restores the ambient mask, disposition and original scratch",
+      "failed output validation does not consume ONESHOT",
+      "DEL removes the subscription before retargeting",
+      "Browser epoll waits for the Renderer response",
+      "original IPC/page/rights/ppoll and pipe-byte assertions remain",
+      "three distinct roots physically retire with zero OFD/wait balances"
+    ],
+    "not_covered": [
+      "concurrent epfd close during an enrolled shared-table wait",
+      "signal arriving after the epoll wait has parked",
+      "ppoll guest signal-frame restoration",
+      "target signal-copy busy injection",
+      "network sockets",
+      "nested epoll",
+      "full dynamic CLI or Chromium execution"
+    ],
+    "normal_chromium_capacity": false,
+    "call_semantics": "STATIC_BRANCH_GRAPH_NOT_DYNAMIC_COUNT",
+    "file_bytes": 17552,
+    "wait_signal": {
+      "signal": 10,
+      "handler_deliveries": 1,
+      "wait_timeout_ms": 1,
+      "original_mask": 8704,
+      "temporary_mask": 16384,
+      "handler_mask": 18944,
+      "entry": "PRE_PENDING_SELF_SIGNAL_BEFORE_FIRST_ENROLLMENT",
+      "return_path": "REAL_HANDLER_AND_RT_SIGRETURN",
+      "exact_sp_and_integer_fpsimd_restoration": true,
+      "ambient_mask_after_cleanup": 0,
+      "scratch_bytes": 272,
+      "ordinary_stack": true,
+      "signal_after_parking_covered": false,
+      "copy_busy_injected": false,
+      "graphs": {
+        "epoll_phase10_prefix": {
+          "code_sha256": "8837dd70fcb8ce0f447f097d40054c344aeb550f1b83ede8315d44d06c12cb3b",
+          "svc_numbers": [
+            57,
+            20,
+            22
+          ],
+          "graph": "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"
+        },
+        "epoll_wait_signal": {
+          "code_sha256": "fe2c64c2881dc31906b4e287f62f12e264ed9d7af4db3928398c5a00fb9d75b0",
+          "svc_numbers": [
+            135,
+            134,
+            135,
+            178,
+            130,
+            136,
+            22,
+            135,
+            136,
+            22,
+            134,
+            135
+          ],
+          "graph": "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"
+        },
+        "epoll_signal_handler": {
+          "code_sha256": "7ee77dc244e4d3ed9237175e5dbb92aaad184314018f88fd07494b6dd3d884dc",
+          "svc_numbers": [
+            135
+          ],
+          "graph": "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"
+        },
+        "epoll_signal_restorer": {
+          "code_sha256": "b04b999fac514428901bf8a8e60e464eceeeb3bed90cd62d43fa0160e9ef1938",
+          "svc_numbers": [
+            139
+          ],
+          "graph": "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"
+        },
+        "epoll_failure": {
+          "code_sha256": "f4f79e3d7ebb74eec59ed7c8a0c1a6fd31ea1797c1670838515f47f9e8c488fc",
+          "svc_numbers": [
+            94
+          ],
+          "graph": "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"
+        }
+      }
+    },
+    "immediate_mask_subrange": {
+      "begin_word": 496,
+      "end_word": 626,
+      "host_scope": "PHASE10_IMMEDIATE_MASK_SUBRANGE",
+      "host_initial_state": "EMPTY_EPOLL_5_MASK_ZERO_CLEAN_SCRATCH",
+      "host_signal_chain_executed": false
+    },
+    "epoll_retirement_oracle": {
+      "calls": 24,
+      "terminals": 24,
+      "eintr": 1,
+      "source": "V0303_NATIVE_EPOLL_REPORT_AFTER_PHYSICAL_RETIREMENT"
+    }
+  },
+  "original_cli_equals_archive_recheck": true,
+  "original_check_run_pass": true,
+  "original_timeout_seconds": 60,
+  "outer_guest_command_timeout_seconds": 120,
+  "protected_report": {
+    "status": "PASS",
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 4,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 2,
+    "faults": 1,
+    "pending_resumes": 8,
+    "exit_code": 0,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 2
+  },
+  "native_reports": {
+    "arena": {
+      "status": "PASS",
+      "magic": 4853007111044812337,
+      "version": 1,
+      "published_processes": 3,
+      "peak_live_at_actual_role_entry": 3,
+      "entered_roles": 7,
+      "retired_roles": 7,
+      "browser_pid": 258,
+      "zygote_pid": 288,
+      "renderer_pid": 289,
+      "browser_root": 1081704448,
+      "zygote_root": 1168130048,
+      "renderer_root": 1168252928,
+      "successful_waits": 2,
+      "exit_error_or": 0,
+      "retired_processes": 3,
+      "epoch": 1
+    },
+    "runtime": {
+      "status": "PASS",
+      "magic": 4853007184110179377,
+      "version": 1,
+      "state": 4,
+      "launches": 2,
+      "clones": 0,
+      "execs": 0,
+      "child_entries": 0,
+      "futex_waits": 0,
+      "futex_woken": 0,
+      "bytes_read": 1,
+      "bytes_written": 1,
+      "retired_children": 0,
+      "live_ofd_refs": 0,
+      "pending_waits": 0,
+      "clear_tid_stores": 0,
+      "identity_rejects": 0
+    },
+    "ipc": {
+      "status": "PASS",
+      "magic": 4853007145370857521,
+      "version": 3,
+      "pairs": 1,
+      "sendmsg": 2,
+      "recvmsg": 2,
+      "ppoll": 4,
+      "rights_queued": 2,
+      "rights_consumed": 2,
+      "sender_roles": 5,
+      "receiver_roles": 5,
+      "renderer_pair_denials": 1,
+      "renderer_shared_imports": 1,
+      "shared_mapping_roles": 5,
+      "shared_policy_denials": 2,
+      "shared_badfd_denials": 3,
+      "shared_mapping_admissions": 2,
+      "parked_poll_roles": 1,
+      "expired_polls": 1
+    },
+    "epoll": {
+      "status": "PASS",
+      "magic": 4853007128191781937,
+      "version": 1,
+      "calls": 24,
+      "thread_parked_mask": 0,
+      "thread_terminal_mask": 0,
+      "arena_parked_mask": 1,
+      "terminals": 24,
+      "eintr": 1
+    }
+  },
+  "native_observations": {
+    "runtime_admission_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+    },
+    "runtime_wait": {
+      "recorded": true,
+      "authoritative": false,
+      "static_bytes": 256,
+      "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+      "atomic_snapshot": false,
+      "raw_fields": {
+        "magic": 4853007205249143857,
+        "version": 1,
+        "sequence_begin": 30,
+        "valid_mask": 63,
+        "stage": 6,
+        "wait_serial": 2,
+        "terminal_actor": 258,
+        "terminal_generation": 1,
+        "terminal_code": 0,
+        "terminal_at_ns": 56253092896,
+        "wait_actor": 258,
+        "wait_generation": 1,
+        "expected_child": 288,
+        "expected_child_generation": 1,
+        "requested_pid": 288,
+        "status_pointer": 27455930388,
+        "options": 0,
+        "immediate_kind": 2,
+        "immediate_value": 0,
+        "probe_stage": 3,
+        "probe_kind": 1,
+        "probe_errno": 0,
+        "wake_value": 288,
+        "delivered_value": 288,
+        "delivered_actor": 258,
+        "delivered_generation": 1,
+        "delivered_status_pointer": 27455930388,
+        "copies_completed": 2,
+        "copy_retry_errno": 0,
+        "copy_retained": 0,
+        "copy_permanent_errno": 0,
+        "sequence_end": 30
+      },
+      "validity": {
+        "terminal": true,
+        "request": true,
+        "immediate": true,
+        "probe": true,
+        "wake": true,
+        "delivered": true
+      },
+      "unknown_valid_bits": 0,
+      "sequence_markers_match": true,
+      "stage_name": "child_terminal",
+      "terminal_matches_wait_child": false,
+      "delivery_matches_wait_request": true,
+      "child_terminal": {
+        "actor": 258,
+        "generation": 1,
+        "code": 0,
+        "at_ns": 56253092896
+      },
+      "wait_request": {
+        "serial": 2,
+        "actor": 258,
+        "generation": 1,
+        "expected_child": 288,
+        "expected_child_generation": 1,
+        "pid": 288,
+        "status_pointer": 27455930388,
+        "options": 0
+      },
+      "copyout_counts": {
+        "completed": 2,
+        "retry_linux_errno": 0,
+        "retained": 0,
+        "permanent_linux_errno": 0
+      },
+      "immediate": {
+        "kind": "pending",
+        "value": null,
+        "error_domain": "NONE"
+      },
+      "last_status_probe": {
+        "stage": "wake_copyout",
+        "kind": "completed",
+        "error_domain": "NONE",
+        "errno": null
+      },
+      "wake_result": 288,
+      "delivery": {
+        "actor": 258,
+        "generation": 1,
+        "status_pointer": 27455930388,
+        "value": 288
+      }
+    },
+    "application-observation": {
+      "authoritative": false,
+      "observation": {
+        "schema": 1,
+        "first": {
+          "sequence": 2,
+          "coverage": "PARTIAL",
+          "scope": "native Group owner subset",
+          "stage": "RETIREMENT_IN_PROGRESS",
+          "boot_epoch": 1,
+          "group": {
+            "id": 8192,
+            "generation": 1
+          },
+          "time": {
+            "domain": "native_monotonic",
+            "start_ns": 56177182704,
+            "end_ns": 56179500256,
+            "ordered": true
+          },
+          "process_tree_known": true,
+          "processes": [
+            {
+              "process": {
+                "slot": 0,
+                "generation": 1
+              },
+              "actor": {
+                "id": 258,
+                "generation": 1
+              },
+              "parent": null,
+              "address_space": {
+                "slot": 0,
+                "generation": 1
+              },
+              "lifecycle": "LIVE",
+              "fd_entries": 3,
+              "retained_context_records": 1
+            },
+            {
+              "process": {
+                "slot": 1,
+                "generation": 1
+              },
+              "actor": {
+                "id": 288,
+                "generation": 1
+              },
+              "parent": {
+                "slot": 0,
+                "generation": 1
+              },
+              "address_space": {
+                "slot": 1,
+                "generation": 1
+              },
+              "lifecycle": "LIVE",
+              "fd_entries": 1,
+              "retained_context_records": 1
+            },
+            {
+              "process": {
+                "slot": 2,
+                "generation": 1
+              },
+              "actor": {
+                "id": 289,
+                "generation": 1
+              },
+              "parent": {
+                "slot": 1,
+                "generation": 1
+              },
+              "address_space": {
+                "slot": 2,
+                "generation": 1
+              },
+              "lifecycle": "CLOSING",
+              "fd_entries": 0,
+              "retained_context_records": 1
+            }
+          ],
+          "retained_processes": 3,
+          "closing_processes": 1,
+          "context_capacity": 3,
+          "pending_wait_records": 1,
+          "pipe_operations": 1,
+          "retained_contexts": 0,
+          "exiting_contexts": 1,
+          "preparation_flags": 0,
+          "fd_entries": 4,
+          "prepared_fd_entries": 0,
+          "ofd": {
+            "live": 4,
+            "references": 5,
+            "non_message_references": 4,
+            "staged_references": 0,
+            "inflight_references": 1,
+            "staged_messages": 0,
+            "inflight_messages": 0,
+            "epolls": 1,
+            "watches": 1
+          },
+          "vm_usage": {
+            "virtual_pages": 1,
+            "committed_pages": 52,
+            "page_table_pages": 17,
+            "metadata_bytes": 313592
+          },
+          "unknown_request_count": null,
+          "physical_resident_pages": null,
+          "separate_cow_commitments": null,
+          "cross_domain_backing_sponsorship": null,
+          "poll_continuations": 0,
+          "ipc_input_preparations": 0,
+          "undelivered_wakes": 1,
+          "retirement_proof": false
+        },
+        "latest": {
+          "sequence": 14,
+          "coverage": "PARTIAL",
+          "scope": "native Group owner subset",
+          "stage": "RUNTIME_AND_VM_RETIREMENT_COMPLETED",
+          "boot_epoch": 1,
+          "group": {
+            "id": 8192,
+            "generation": 1
+          },
+          "time": {
+            "domain": "native_monotonic",
+            "start_ns": 56253236064,
+            "end_ns": 56253261632,
+            "ordered": true
+          },
+          "process_tree_known": true,
+          "processes": [
+            {
+              "process": {
+                "slot": 0,
+                "generation": 1
+              },
+              "actor": {
+                "id": 258,
+                "generation": 1
+              },
+              "parent": null,
+              "address_space": null,
+              "lifecycle": "ZOMBIE",
+              "fd_entries": 0,
+              "retained_context_records": 1
+            }
+          ],
+          "retained_processes": 1,
+          "closing_processes": 0,
+          "context_capacity": 3,
+          "pending_wait_records": 0,
+          "pipe_operations": 0,
+          "retained_contexts": 0,
+          "exiting_contexts": 0,
+          "preparation_flags": 0,
+          "fd_entries": 0,
+          "prepared_fd_entries": 0,
+          "ofd": {
+            "live": 0,
+            "references": 0,
+            "non_message_references": 0,
+            "staged_references": 0,
+            "inflight_references": 0,
+            "staged_messages": 0,
+            "inflight_messages": 0,
+            "epolls": 0,
+            "watches": 0
+          },
+          "vm_usage": {
+            "virtual_pages": 0,
+            "committed_pages": 0,
+            "page_table_pages": 15,
+            "metadata_bytes": 313592
+          },
+          "unknown_request_count": null,
+          "physical_resident_pages": null,
+          "separate_cow_commitments": null,
+          "cross_domain_backing_sponsorship": null,
+          "poll_continuations": 0,
+          "ipc_input_preparations": 0,
+          "undelivered_wakes": 0,
+          "retirement_proof": false
+        },
+        "formal_verdict": false,
+        "whole_work_package_complete": false
+      }
+    },
+    "application-cpu-observation": {
+      "authoritative": false,
+      "observation": {
+        "sequence": 108,
+        "group": {
+          "id": 8192,
+          "generation": 1
+        },
+        "sampled_ns": 56252012704,
+        "owner_time_ns": 56251982032,
+        "retained_threads": 1,
+        "runnable_state_threads": 0,
+        "blocked_threads": 0,
+        "exited_retained_threads": 1,
+        "realtime_members": 0,
+        "retained_actual_cpu_ns": 55486300,
+        "active_reserved_ns": 0,
+        "active_cpu_mask": 0,
+        "queued_runnable_state_threads": 0,
+        "current_ready_episode_union_ns": 0,
+        "current_ready_episode_task_ns": 0,
+        "current_weight": 1,
+        "weight_version": 0,
+        "atomic_with_native_snapshot": false,
+        "historical_psi": false,
+        "formal_verdict": false
+      }
+    },
+    "arena_progress": {
+      "recorded": true,
+      "authoritative": false,
+      "atomic_snapshot": false,
+      "static_bytes": 584,
+      "selection": "LAST_OBSERVED_ARENA_CONTEXT_AND_CONSTRUCTOR",
+      "sequence": 842,
+      "last_context_slot": 0,
+      "last_context_generation": 1,
+      "at_ns": 56251968912,
+      "constructor_present": false,
+      "reserved_header": 0,
+      "contexts": [
+        {
+          "context_generation": 1,
+          "actor_id": 258,
+          "actor_generation": 1,
+          "process_slot": 0,
+          "process_generation": 1,
+          "context_phase": 4,
+          "process_phase": 4,
+          "flags": 1,
+          "wait_kind": 0,
+          "last_x8": 94,
+          "last_x19": 15,
+          "last_pc": 27455921604,
+          "last_esr": 1442840576,
+          "last_far": 137438953472,
+          "fault_root": 0,
+          "at_ns": 56251968912,
+          "slot": 0,
+          "recorded": true,
+          "context_phase_name": "closing",
+          "process_phase_name": "closing",
+          "wait_name": "none",
+          "pending": {
+            "loaned": true,
+            "linux": false,
+            "exit": false,
+            "forced_exit": false,
+            "signal_resume": false,
+            "signal_stopped": false,
+            "native_owner": false,
+            "pipe_operation": false,
+            "wake_result": false
+          },
+          "unknown_flags": 0,
+          "fault_retained": false
+        },
+        {
+          "context_generation": 1,
+          "actor_id": 288,
+          "actor_generation": 1,
+          "process_slot": 1,
+          "process_generation": 1,
+          "context_phase": 4,
+          "process_phase": 4,
+          "flags": 1,
+          "wait_kind": 0,
+          "last_x8": 93,
+          "last_x19": 19,
+          "last_pc": 27455922020,
+          "last_esr": 1442840576,
+          "last_far": 137438953472,
+          "fault_root": 0,
+          "at_ns": 56243643504,
+          "slot": 1,
+          "recorded": true,
+          "context_phase_name": "closing",
+          "process_phase_name": "closing",
+          "wait_name": "none",
+          "pending": {
+            "loaned": true,
+            "linux": false,
+            "exit": false,
+            "forced_exit": false,
+            "signal_resume": false,
+            "signal_stopped": false,
+            "native_owner": false,
+            "pipe_operation": false,
+            "wake_result": false
+          },
+          "unknown_flags": 0,
+          "fault_retained": false
+        },
+        {
+          "context_generation": 1,
+          "actor_id": 289,
+          "actor_generation": 1,
+          "process_slot": 2,
+          "process_generation": 1,
+          "context_phase": 4,
+          "process_phase": 4,
+          "flags": 1,
+          "wait_kind": 0,
+          "last_x8": 93,
+          "last_x19": 35,
+          "last_pc": 27455922940,
+          "last_esr": 1442840576,
+          "last_far": 137438953472,
+          "fault_root": 0,
+          "at_ns": 56220470256,
+          "slot": 2,
+          "recorded": true,
+          "context_phase_name": "closing",
+          "process_phase_name": "closing",
+          "wait_name": "none",
+          "pending": {
+            "loaned": true,
+            "linux": false,
+            "exit": false,
+            "forced_exit": false,
+            "signal_resume": false,
+            "signal_stopped": false,
+            "native_owner": false,
+            "pipe_operation": false,
+            "wake_result": false
+          },
+          "unknown_flags": 0,
+          "fault_retained": false
+        }
+      ]
+    },
+    "ipc_first_stop": {
+      "recorded": false,
+      "authoritative": false
+    }
+  },
+  "task_service_supply": {
+    "schema_version": 1,
+    "case": "runtime-epoll",
+    "owned_pages": 1,
+    "vm_pages": 56,
+    "committed_page_limit": 57,
+    "grant_bytes": 32,
+    "grant_sha256": "b6c85fa96d9f819aaa4afcbefc14d4091a5c408abc6ea7a2a90cd8d1fe688940",
+    "signature_sha256": "efbeaa827519644f38e7ccca170a97acfe052edd55461ecae270aa041e73f38e",
+    "signed_message_sha256": "ccf60e14a5214e908a84dbd52831ba1812d84f24b7983266265058ecfd03d56d"
+  },
+  "signed_group_limits": {
+    "processes": 3,
+    "contexts": 3,
+    "threads_per_process": 1,
+    "fds_per_process": 16,
+    "shared_ofds": 32,
+    "physical_pages": 57,
+    "table_pages": 128,
+    "sparse_pages": 2048,
+    "regions": 64
+  },
+  "signed_group_roles": [
+    {
+      "role": "browser",
+      "children": [
+        "zygote"
+      ],
+      "mode": "exec",
+      "memory_owner": true
+    },
+    {
+      "role": "zygote",
+      "children": [
+        "renderer"
+      ],
+      "mode": "fork",
+      "memory_owner": true
+    },
+    {
+      "role": "renderer",
+      "children": [],
+      "mode": "none",
+      "memory_owner": true
+    }
+  ],
+  "capture_review": {
+    "status": "PASS",
+    "transport": {
+      "frames": 56,
+      "lost": 0,
+      "corrupt": 0,
+      "pending_bytes": 0
+    },
+    "raw_uart_reconstructed_from_qmp": true,
+    "decoded_uart_matches": true,
+    "gate_row": 2195,
+    "first_active_read_row": 2196,
+    "active_reads_before_gate": 0,
+    "active_report_reads": 14,
+    "all_active_reads_original_exact_96_bytes": true,
+    "stop_ack_row": 2252,
+    "all_pmemsave_after_stop_ack": true,
+    "last_inline_report_equals_stopped_report": true,
+    "stop_count": 1,
+    "quit_count": 1,
+    "continue_count": 0,
+    "reset_count": 0,
+    "optional_host_command_timing": {
+      "authoritative": false,
+      "commands": 1142,
+      "first_command_start_to_last_command_end_ns": 56336596493,
+      "scope": "QMP command observation interval; excludes unobserved launch prefix and is not guest CPU time",
+      "file_sha256": "fe9374c1b276eaeeaa30630405aed3edc57f2e48b2105a4c8588a3bd8687f7f9"
+    }
+  },
+  "actual_report_locations": {
+    "report.bin": {
+      "va": 18446743799914737736,
+      "pa": 1083093064,
+      "size": 96
+    },
+    "diagnostic.bin": {
+      "va": 18446743799914737664,
+      "pa": 1083092992,
+      "size": 72
+    },
+    "unmap-diagnostic.bin": {
+      "va": 18446743799914737832,
+      "pa": 1083093160,
+      "size": 320
+    },
+    "native-arena.bin": {
+      "va": 18446743799914740528,
+      "pa": 1083095856,
+      "size": 128
+    },
+    "native-runtime.bin": {
+      "va": 18446743799914741712,
+      "pa": 1083097040,
+      "size": 128
+    },
+    "native-arena-progress-diagnostic.bin": {
+      "va": 18446743799914739944,
+      "pa": 1083095272,
+      "size": 584
+    },
+    "native-runtime-admission-diagnostic.bin": {
+      "va": 18446743799914741576,
+      "pa": 1083096904,
+      "size": 72
+    },
+    "native-runtime-wait-diagnostic.bin": {
+      "va": 18446743799914741840,
+      "pa": 1083097168,
+      "size": 256
+    },
+    "native-application-observation.bin": {
+      "va": 18446743799914738664,
+      "pa": 1083093992,
+      "size": 1280
+    },
+    "native-application-cpu-observation.bin": {
+      "va": 18446743799914738472,
+      "pa": 1083093800,
+      "size": 192
+    },
+    "native-ipc.bin": {
+      "va": 18446743799914741136,
+      "pa": 1083096464,
+      "size": 144
+    },
+    "native-ipc-first-stop.bin": {
+      "va": 18446743799914740976,
+      "pa": 1083096304,
+      "size": 160
+    },
+    "native-epoll.bin": {
+      "va": 18446743799914740912,
+      "pa": 1083096240,
+      "size": 64
+    }
+  },
+  "seed_raw_available": false,
+  "seed_rebuilt": false,
+  "seed_bytes_independently_verified": false,
+  "seed_receipt_matches_prepare_and_run": true,
+  "original_ci_recheck_kind": "verify-report; no seed recheck is performed by this command",
+  "review_executed_guest": false,
+  "review_rebuilt_kernel_or_fixture": false,
+  "repository_changed": false,
+  "proof_scope": "Pre-pending self SIGUSR1 delivered by temporary epoll mask, one EINTR, actual handler and rt_sigreturn, original context and mask restored, original three-root retirement/IPC oracle retained.",
+  "signal_after_parking_covered": false,
+  "copy_busy_injected": false,
+  "production_acceptance": false,
+  "browser_execution": "NOT_RUN",
+  "whole_work_package_complete": false,
+  "limits": [
+    "The archive contains no seed.raw; no original disk-byte verification or seed reconstruction was performed.",
+    "This is pre-pending self-signal delivery before first enrollment, not post-park asynchronous signal race coverage.",
+    "The optional QMP timing is not guest CPU time or a zero-overhead performance qualification.",
+    "No full browser, network/nested epoll, concurrent-close qualification, or whole R1 work-package closure."
+  ]
+}

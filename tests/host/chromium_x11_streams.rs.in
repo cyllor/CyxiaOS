@@ -1,0 +1,413 @@
+//! Real socket operations, authenticated role decisions and desktop wakeups.
+//! The harness supplies a byte array in place of the guest page tables.
+use cyxia_posix::unix::{BUFFER_BYTES, Handle, UnixSockets};
+#[allow(dead_code)]
+#[path = "__ROOT__/kernel/src/arch/aarch64/smp/browser_start/owner.rs"]
+mod owner;
+#[path = "__ROOT__/kernel/src/arch/aarch64/smp/browser_start/counter.rs"]
+mod counter;
+
+#[test]
+fn virtual_counter_resumes_only_the_architected_read() {
+    let observed: u64 = 0x6234_f801;
+    for rt in 0..=31 {
+        let mut registers = [1; 31];
+        let mut pc = 0x54047c11b4;
+        assert!(counter::resume_read(observed | (rt << 5), &mut pc, &mut registers, || 77));
+        assert_eq!(pc, 0x54047c11b8);
+        for (i, value) in registers.iter().enumerate() {
+            assert_eq!(*value, if rt == i as u64 { 77 } else { 1 });
+        }
+    }
+    for bit in (0..64).filter(|bit| !(5..10).contains(bit)) {
+        let mut registers = [5; 31];
+        let mut pc = 0x1000;
+        assert!(!counter::resume_read(observed ^ (1u64 << bit), &mut pc,
+                                     &mut registers, || panic!("unexpected system register")));
+        assert_eq!((pc, registers), (0x1000, [5; 31]));
+    }
+    for mut pc in [3, u64::MAX - 3] {
+        assert!(!counter::resume_read(observed, &mut pc, &mut [0; 31], || unreachable!()));
+    }
+}
+type Result<T> = core::result::Result<T, i64>;
+const STREAM: usize = 431;
+#[derive(Clone, Copy)]
+struct Fd {
+    index: usize,
+    pos: u64,
+}
+struct Owner {
+    pid: u64,
+}
+struct Data {
+    owner: Owner,
+}
+struct Process<'a> {
+    p: &'a mut Data,
+    mem: Vec<u8>,
+    desc: Fd,
+    forbidden: usize,
+}
+impl Process<'_> {
+    fn get(&self, fd: u64) -> Result<Fd> {
+        if fd == 7 { Ok(self.desc) } else { Err(-9) }
+    }
+    fn writable(&mut self, a: u64, n: usize) -> Result<()> {
+        if a.checked_add(n as u64)
+            .is_some_and(|end| end <= self.forbidden as u64)
+        {
+            Ok(())
+        } else {
+            Err(-14)
+        }
+    }
+    fn read(&mut self, a: u64, d: &mut [u8]) -> Result<()> {
+        let end = a.checked_add(d.len() as u64).ok_or(-14i64)?;
+        d.copy_from_slice(self.mem.get(a as usize..end as usize).ok_or(-14i64)?);
+        Ok(())
+    }
+    fn write(&mut self, a: u64, d: &[u8]) -> Result<()> {
+        self.writable(a, d.len())?;
+        self.mem[a as usize..a as usize + d.len()].copy_from_slice(d);
+        Ok(())
+    }
+    fn io(&mut self, pool: &mut UnixSockets, n: u64, v: &[u64]) -> Result<u64> {
+        let mut r = [0; 31];
+        r[0] = 7;
+        r[1..1 + v.len()].copy_from_slice(v);
+        self.stream_io(pool, n, &r)
+    }
+    fn words(&mut self, at: usize, v: &[u64]) {
+        for (s, x) in self.mem[at..].chunks_exact_mut(8).zip(v) {
+            s.copy_from_slice(&x.to_le_bytes())
+        }
+    }
+}
+#[path = "__ROOT__/kernel/src/arch/aarch64/smp/browser_start/xstream.rs"]
+mod xstream;
+const PID: u32 = owner::PID as u32;
+const SERVER: u32 = 31;
+const PATH: &[u8] = b"\0/tmp/.X11-unix/X0";
+fn fixture(f: impl FnOnce(&mut Process<'_>, &mut UnixSockets, Handle)) {
+    let mut s = UnixSockets::new();
+    let server = s.socket(SERVER).unwrap();
+    s.bind(SERVER, server, PATH).unwrap();
+    s.listen(SERVER, server, 1).unwrap();
+    let client = s.socket(PID).unwrap();
+    s.connect(PID, client, PATH).unwrap();
+    let accepted = s.accept(SERVER, server).unwrap();
+    let mut d = Data {
+        owner: Owner { pid: owner::PID },
+    };
+    let mut p = Process {
+        p: &mut d,
+        mem: vec![0; 16384],
+        desc: Fd {
+            index: STREAM,
+            pos: client.raw(),
+        },
+        forbidden: 16384,
+    };
+    s.clear_wakes();
+    f(&mut p, &mut s, accepted)
+}
+#[test]
+fn distinct_pools_fail() {
+    let mut s = UnixSockets::new();
+    let mut b = UnixSockets::new();
+    let server = s.socket(SERVER).unwrap();
+    s.bind(SERVER, server, PATH).unwrap();
+    s.listen(SERVER, server, 1).unwrap();
+    let client = b.socket(PID).unwrap();
+    assert_eq!(b.connect(PID, client, PATH), Err(cyxia_posix::Errno::Noent));
+    assert!(!s.poll(SERVER, server).unwrap().readable);
+}
+#[test]
+fn x11_setup_and_wakes() {
+    fixture(|p, s, h| {
+        assert_eq!(p.stream_poll(s, 7), Ok(0x104));
+        assert_eq!(p.io(s, 63, &[1024, 8]), Err(-11));
+        p.mem[2000..2004].copy_from_slice(b"l\0\x0b\0");
+        p.words(96, &[2000, 4, 0, 0, 2550, 8]);
+        assert_eq!(p.io(s, 66, &[96, 3]), Ok(12));
+        assert_ne!(s.wake_mask(SERVER, h).unwrap() & 1, 0);
+        let mut b = [55; 12];
+        assert_eq!(s.read(SERVER, h, &mut b), Ok(12));
+        assert_eq!(b, *b"l\0\x0b\0\0\0\0\0\0\0\0\0");
+        assert_eq!(s.write(SERVER, h, b"\x01\0\x0b\0\0\0\0\0"), Ok(8));
+        assert_eq!(p.stream_poll(s, 7), Ok(0x145));
+        s.clear_wakes();
+        assert_eq!(p.io(s, 63, &[2500, 24]), Ok(8));
+        assert_eq!(&p.mem[2500..2508], b"\x01\0\x0b\0\0\0\0\0");
+        assert_eq!(p.stream_poll(s, 7), Ok(0x104));
+        assert_ne!(s.wake_mask(SERVER, h).unwrap() & 4, 0);
+    })
+}
+#[test]
+fn message_no_rights() {
+    fixture(|p, s, h| {
+        p.words(400, &[0, 0, 96, 2, 1200, 24, 0, 0]);
+        p.words(96, &[2000, 3, 2500, 5]);
+        p.mem[2000..2003].copy_from_slice(b"abc");
+        p.mem[2500..2505].copy_from_slice(b"defgh");
+        assert_eq!(p.io(s, 211, &[400, 0x4040]), Err(-95));
+        assert!(!s.poll(SERVER, h).unwrap().readable);
+        p.words(440, &[0]);
+        assert_eq!(p.io(s, 211, &[400, 0x4040]), Ok(8));
+        let mut b = [0; 8];
+        assert_eq!(s.read(SERVER, h, &mut b), Ok(8));
+        assert_eq!(&b, b"abcdefgh");
+        s.write(SERVER, h, b"012345").unwrap();
+        p.words(400, &[1120, 64, 96, 2, 1200, 64, 0xffff]);
+        assert_eq!(p.io(s, 212, &[400, 0x4000_0040]), Ok(6));
+        assert_eq!(&p.mem[2000..2003], b"012");
+        assert_eq!(&p.mem[2500..2505], b"345gh");
+        assert_eq!(p.mem[408..412], [0; 4]);
+        assert_eq!(p.mem[440..452], [0; 12]);
+    })
+}
+#[test]
+fn bad_scatter_retains_reply() {
+    fixture(|p, s, h| {
+        s.write(SERVER, h, b"abcdef").unwrap();
+        p.words(400, &[0, 0, 96, 2, 0, 0, 0]);
+        p.words(96, &[1000, 4, 16383, 4]);
+        assert_eq!(p.io(s, 212, &[400, 0]), Err(-14));
+        assert_eq!(&p.mem[1000..1004], &[0; 4]);
+        p.words(96, &[112, 4, 1000, 4]);
+        p.forbidden = 444;
+        assert_eq!(p.io(s, 212, &[400, 0]), Err(-14));
+        p.forbidden = 16384;
+        assert_eq!(p.io(s, 212, &[400, 0]), Ok(6));
+        assert_eq!(&p.mem[112..116], b"abcd");
+        assert_eq!(&p.mem[1000..1002], b"ef");
+    })
+}
+#[test]
+fn partial_and_backpressure() {
+    fixture(|p, s, h| {
+        p.mem[7000..7000 + BUFFER_BYTES + 3].fill(89);
+        assert_eq!(
+            p.io(s, 64, &[7000, BUFFER_BYTES as u64 + 3]),
+            Ok(BUFFER_BYTES as u64)
+        );
+        assert_eq!(p.stream_poll(s, 7), Ok(0));
+        assert_eq!(p.io(s, 206, &[7000, 1, 0x4040, 0, 0]), Err(-11));
+        let mut b = [0; 5];
+        assert_eq!(s.read(SERVER, h, &mut b), Ok(5));
+        assert_eq!(b, [89; 5]);
+        p.words(96, &[7000, 3, 7100, 7]);
+        assert_eq!(p.io(s, 66, &[96, 2]), Ok(5));
+        assert_eq!(p.io(s, 64, &[0, 0]), Ok(0));
+    })
+}
+#[test]
+fn shutdown_and_eof() {
+    fixture(|p, s, h| {
+        s.write(SERVER, h, b"final").unwrap();
+        s.close(SERVER, h).unwrap();
+        assert_eq!(p.stream_poll(s, 7), Ok(0x2155));
+        assert_eq!(p.io(s, 207, &[300, 16, 0x40, 0, 0]), Ok(5));
+        assert_eq!(&p.mem[300..305], b"final");
+        assert_eq!(p.io(s, 63, &[300, 16]), Ok(0));
+        assert_eq!(p.io(s, 64, &[300, 1]), Err(-32));
+    })
+}
+#[test]
+fn wrong_owner_stale_handle_and_bad_flags() {
+    fixture(|p, s, h| {
+        p.p.owner.pid = 260;
+        assert!(p.stream_poll(s, 7).is_err());
+        assert!(p.io(s, 64, &[1200, 5]).is_err());
+        p.p.owner.pid = owner::PID;
+        assert!(p.io(s, 206, &[1200, 5, 0x2, 0, 0]).is_err());
+        assert!(p.io(s, 206, &[1200, 5, 0, 1500, 16]).is_err());
+        assert!(p.io(s, 66, &[100, 65]).is_err());
+        assert!(p.io(s, 66, &[u64::MAX, 2]).is_err());
+        assert!(!s.poll(SERVER, h).unwrap().readable);
+        s.close(PID, Handle::from_raw(p.desc.pos)).unwrap();
+        let _ = s.socket(PID).unwrap();
+        assert!(p.stream_poll(s, 7).is_err());
+        assert!(p.io(s, 64, &[1200, 1]).is_err());
+    })
+}
+
+fn log(_: &[u8]) {}
+mod shared_memory {
+    pub fn release_description(_: u64) -> Result<(), cyxia_posix::Errno> {
+        panic!("unexpected memfd")
+    }
+}
+#[allow(dead_code)]
+mod user {
+    use super::*;
+    use cyxia_posix::epoll::{EDGE, Event, HUP, IN, Source};
+    #[path = "__ROOT__/kernel/src/desktop/user/ai.rs"]
+    mod ai;
+    #[path = "__ROOT__/kernel/src/desktop/user/objects.rs"]
+    mod objects;
+    #[path = "__ROOT__/kernel/src/desktop/user/unix.rs"]
+    mod unix;
+    use unix::browser_unix as desktop;
+    mod inet {
+        pub fn close(_: u32, _: u64) -> Result<(), cyxia_posix::Errno> {
+            panic!("unexpected inet")
+        }
+    }
+    mod pipes {
+        pub struct Mock;
+        impl Mock {
+            pub fn close(&mut self, _: u32, _: u64) -> Result<(), cyxia_posix::Errno> {
+                panic!("unexpected non-socket close")
+            }
+        }
+        pub fn with<T>(_: impl FnOnce(&mut Mock) -> T) -> T {
+            panic!("unexpected non-socket with")
+        }
+    }
+    use pipes as pty;
+    fn collect(server: &mut cyxia_posix::Process<'_>, ep: i32) -> (usize, Event) {
+        let read = server
+            .epoll_sample(ep, |source| match source {
+                Source::Socket { owner, handle } => unix::poll(owner, handle),
+                _ => panic!("only socket epoll"),
+            })
+            .unwrap();
+        let mut events = [Event { events: 0, data: 0 }; 2];
+        let count = server.epoll_collect(ep, &read, &mut events).unwrap();
+        (count, events[0])
+    }
+    #[test]
+    fn desktop_foreground_with_epoll_and_deferred_ancillary() {
+        let mut fs = cyxia_ai_fs::FileSystem::new();
+        let t = objects::table();
+        let mut server = cyxia_posix::Process::empty(t, SERVER);
+        let initial = unix::inspect(|s| Ok(s.capacity())).unwrap();
+        let listener = unix::admit(1, 0, 0, |s| s.socket(SERVER)).unwrap();
+        unix::admit(0, 0, 1, |s| s.bind(SERVER, listener, PATH)).unwrap();
+        unix::with(|s| s.listen(SERVER, listener, 1)).unwrap();
+        let lfd = server.install_socket(listener.raw(), 0).unwrap();
+        let ep = server.epoll_create(0).unwrap();
+        server
+            .epoll_ctl(
+                ep,
+                1,
+                lfd,
+                Event {
+                    events: IN | EDGE,
+                    data: 1,
+                },
+            )
+            .unwrap();
+        assert_eq!(collect(&mut server, ep).0, 0);
+        let client = desktop::create(|s| s.socket(PID)).unwrap();
+        let epoch = server.poll_readiness_epoch();
+        assert_eq!(
+            desktop::connect(|s| s.connect(PID, client, b"\0missing")),
+            Err(-2)
+        );
+        desktop::connect(|s| s.connect(PID, client, PATH)).unwrap();
+        assert_ne!(epoch, server.poll_readiness_epoch());
+        let (n, evt) = collect(&mut server, ep);
+        assert_eq!((n, evt.events, evt.data), (1, IN, 1));
+        assert_eq!(collect(&mut server, ep).0, 0);
+        let peer = unix::with(|s| s.accept(SERVER, listener)).unwrap();
+        let pfd = server.install_socket(peer.raw(), 0).unwrap();
+        server
+            .epoll_ctl(
+                ep,
+                1,
+                pfd,
+                Event {
+                    events: IN | EDGE,
+                    data: 2,
+                },
+            )
+            .unwrap();
+        let mut d = Data {
+            owner: Owner { pid: owner::PID },
+        };
+        let mut p = Process {
+            p: &mut d,
+            mem: vec![0; 16384],
+            desc: Fd {
+                index: STREAM,
+                pos: client.raw(),
+            },
+            forbidden: 16384,
+        };
+        let epoch = server.poll_readiness_epoch();
+        assert_eq!(desktop::inspect(|s| p.stream_poll(s, 7)), Ok(0x104));
+        assert_eq!(epoch, server.poll_readiness_epoch());
+        p.mem[500..504].copy_from_slice(b"l\0\x0b\0");
+        p.words(96, &[500, 4, 600, 8]);
+        assert_eq!(desktop::with(|s| p.io(s, 66, &[96, 2])), Ok(12));
+        let (n, evt) = collect(&mut server, ep);
+        assert_eq!((n, evt.events, evt.data), (1, IN, 2));
+        assert_eq!(collect(&mut server, ep).0, 0);
+        let mut req = [99; 12];
+        assert_eq!(unix::read(&mut fs, SERVER, peer.raw(), &mut req), Ok(12));
+        assert_eq!(&req, b"l\0\x0b\0\0\0\0\0\0\0\0\0");
+        assert_eq!(unix::with(|s| s.write(SERVER, peer, b"verified")), Ok(8));
+        assert_eq!(desktop::inspect(|s| p.stream_poll(s, 7)), Ok(0x145));
+        assert_eq!(desktop::with(|s| p.io(s, 63, &[500, 512])), Ok(8));
+        assert_eq!(&p.mem[500..508], b"verified");
+        assert_eq!(desktop::with(|s| p.io(s, 63, &[500, 512])), Err(-11));
+        assert_eq!(
+            unix::write_rights(&mut fs, &server, SERVER, peer.raw(), b"!", &[lfd]),
+            Ok(1)
+        );
+        assert_eq!(t.snapshot().inflight_messages, 1);
+        assert_eq!(desktop::with(|s| p.io(s, 63, &[500, 1])), Err(-38));
+        assert_eq!(t.snapshot().inflight_messages, 1);
+        assert_eq!(desktop::close(PID, client.raw()), Ok(()));
+        assert!(desktop::close(PID, client.raw()).is_err());
+        assert_eq!(t.snapshot().inflight_messages, 1);
+        assert_ne!(unix::poll(SERVER, peer.raw()).unwrap() & HUP, 0);
+        let next = desktop::create(|s| s.socket(PID)).unwrap();
+        assert_ne!(next, client);
+        desktop::drain(&mut fs).unwrap();
+        desktop::drain(&mut fs).unwrap();
+        assert_eq!(t.snapshot().inflight_messages, 0);
+        desktop::close(PID, next.raw()).unwrap();
+        for fd in [pfd, lfd, ep] {
+            let release = server.close(&mut fs, fd).unwrap();
+            objects::release(&mut fs, release).unwrap();
+        }
+        assert_eq!(t.snapshot().live, 0);
+        assert_eq!(unix::inspect(|s| Ok(s.capacity())).unwrap(), initial);
+    }
+}
+
+#[test]
+fn deny_before_staging_is_not_an_ambiguous_transport_error() {
+    let mut session = owner::Registration::install(4096, [7; 32], 25, owner::PID).unwrap();
+    let mut buf = [0u8; 4096];
+    fn set(b: &mut [u8; 4096], word: usize, value: u64) {
+        b[word * 8..word * 8 + 8].copy_from_slice(&value.to_le_bytes())
+    }
+    for (w, n) in [(0, 0x4359584f574e5231), (1, 1), (2, 1), (3, 1)] {
+        set(&mut buf, w, n);
+    }
+    session.handle(4096, &mut buf).unwrap();
+    for (w, n) in [(2, 3), (3, 2), (24, 4)] {
+        set(&mut buf, w, n);
+    }
+    let before = buf;
+    assert_eq!(session.reject_unenrolled(8192, &mut buf), Err(-13));
+    assert_eq!(buf, before);
+    buf[40] ^= 1;
+    assert_eq!(session.reject_unenrolled(4096, &mut buf), Err(-13));
+    buf = before;
+    assert_eq!(session.reject_unenrolled(4096, &mut buf), Ok(Some((4, 2))));
+    assert_eq!(buf[104..112], 1u64.to_le_bytes());
+    assert_eq!(buf[112..120], (-13i64).to_le_bytes());
+    assert_eq!(buf[168..176], [0; 8]);
+    buf = before;
+    assert_eq!(session.reject_unenrolled(4096, &mut buf), Err(-13));
+    set(&mut buf, 3, 3);
+    set(&mut buf, 24, 1);
+    assert_eq!(session.reject_unenrolled(4096, &mut buf), Ok(None));
+    assert_eq!(session.child_request(4096, &buf), Err(-13));
+}

@@ -1,0 +1,124 @@
+name: V0.30.3 opt-in LAC security host checks
+
+on:
+  pull_request:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - '.github/actions/cargo-cache/action.yml'
+      - '.github/workflows/v0303-lac-security-host.yml'
+      - 'crates/posix/**'
+      - 'crates/contracts/**'
+      - 'crates/ai-fs/**'
+      - 'crates/kernel-core/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain*'
+  push:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - '.github/actions/cargo-cache/action.yml'
+      - '.github/workflows/v0303-lac-security-host.yml'
+      - 'crates/posix/**'
+      - 'crates/contracts/**'
+      - 'crates/ai-fs/**'
+      - 'crates/kernel-core/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v0303-lac-security-host-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  lac-security-host:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/cargo-cache
+      - name: Bind exact source and locked toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/lac-security-host
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/lac-security-host/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/lac-security-host/run.txt
+          git ls-tree HEAD -- Cargo.lock Cargo.toml crates/posix/Cargo.toml crates/posix/src/seccomp.rs crates/posix/src/seccomp/capability_view.rs crates/posix/src/credentials.rs crates/posix/src/ancillary.rs crates/kernel-core/Cargo.toml crates/kernel-core/src/security/syscall_binding.rs crates/kernel-core/src/security/syscall_binding/tests.rs > artifacts/lac-security-host/inputs.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          rustc -vV > artifacts/lac-security-host/toolchain.txt
+          cargo fetch --locked
+      - name: Execute explicitly enabled component tests and reject missing cases
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/lac-security-host-target"
+          python3 -B - <<'PY'
+          import json
+          import pathlib
+          import re
+          import subprocess
+
+          out = pathlib.Path("artifacts/lac-security-host")
+          expected_view = {
+              "capget_is_self_consistent_with_uid_and_never_exceeds_the_live_base",
+              "capset_is_reduction_only_and_any_gain_is_rejected_atomically",
+              "forged_header_version_and_out_of_table_bits_fail_before_commit",
+              "effective_must_be_a_subset_of_permitted",
+              "concurrent_uid_revocation_shrinks_the_view_and_a_stale_snapshot_cannot_regrant",
+              "missing_paths_report_enosys_and_out_of_profile_reports_eopnotsupp",
+              "authorize_rejects_out_of_range_and_never_reads_a_snapshot",
+          }
+          groups = [
+              ("view", "cyxia-posix", "linux-elf,futex-candidate,fd-ofd-candidate,lac-gap3-candidate",
+               "seccomp::capability_view::tests::",
+               {"seccomp::capability_view::tests::" + x for x in expected_view}),
+              ("scm", "cyxia-posix", "linux-elf,futex-candidate,fd-ofd-candidate,lac-gap3-candidate",
+               "rights_record_source_and_permission_lineage_without_widening_access",
+               {"ancillary::tests::rights_record_source_and_permission_lineage_without_widening_access"}),
+              ("runtime-identity", "cyxia-kernel-core", "v0302-candidate,v0303-linux-process-trial",
+               "runtime_candidate_does_not_inherit_signed_process_trial_dispatch",
+               {"security::syscall_binding::tests::linux_candidate_admission::runtime_candidate_does_not_inherit_signed_process_trial_dispatch"}),
+          ]
+          results = []
+          for name, package, features, selector, expected in groups:
+              argv = ["cargo", "+1.95.0", "test", "--locked", "--offline",
+                      "-p", package, "--target", "x86_64-unknown-linux-gnu",
+                      "--features", features,
+                      "--lib", selector, "--", "--nocapture", "--test-threads=1"]
+              p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+              (out / (name + ".log")).write_bytes(p.stdout)
+              log = p.stdout.decode("utf-8", errors="replace")
+              print(log, flush=True)
+              observed = re.findall(r"^test (\S+) \.\.\. (ok|FAILED|ignored)\s*$", log, re.M)
+              summaries = re.findall(r"test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored;", log)
+              ok = (p.returncode == 0 and len(observed) == len(expected)
+                    and {n for n, status in observed if status == "ok"} == expected
+                    and summaries == [(str(len(expected)), "0", "0")])
+              results.append({"group": name, "argv": argv, "exit_code": p.returncode,
+                              "expected": sorted(expected), "observed": observed,
+                              "pass": ok, "proof_class": "HOST_TEST",
+                              "formal_verdict": False})
+              (out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+          if not all(r["pass"] for r in results):
+              raise SystemExit("Missing, unexpected, ignored or failed component tests")
+          PY
+      - name: Preserve raw host evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lac-security-host-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/lac-security-host/
+          if-no-files-found: error
+          retention-days: 14

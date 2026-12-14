@@ -87,7 +87,7 @@ def boot_profile(b):
         delta = entry['pa'] - segment['pa']
         if 0 <= delta and delta+24 <= segment['size']:
             version, ram_mib, heap_pages = struct.unpack_from('<QQQ', b, segment['offset']+delta)
-            if version != 1 or (ram_mib, heap_pages) not in ((256, 2048), (512, 4096), (1024, 2048)):
+            if version != 1 or (ram_mib, heap_pages) not in ((256, 2048), (512, 4096), (1024, 2048), (1024, 12288)):
                 raise ValueError('unsupported boot profile')
             return dict(version=version, ram_mib=ram_mib, heap_pages=heap_pages)
     raise ValueError('boot profile is not backed by loaded bytes')

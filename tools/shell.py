@@ -56,6 +56,10 @@ class Guest:
         self.text = bytearray()
         self.raw = bytearray()
 
+    def boot_args(self):
+        """Optional board-specific devices for dedicated test guests."""
+        return []
+
     def __enter__(self):
         try:
             self.temp = tempfile.TemporaryDirectory(prefix='cyxs-')
@@ -86,6 +90,7 @@ class Guest:
                 args += ["-blockdev", json.dumps({"driver": "file", "node-name": "cyxfile", "filename": str(self.disk), "read-only": self.disk_readonly}),
                          "-blockdev", json.dumps({"driver": "raw", "node-name": "cyxdisk", "file": "cyxfile", "read-only": self.disk_readonly}),
                          "-device", "virtio-blk-device,drive=cyxdisk"]
+            args.extend(self.boot_args())
             (self.output / "qemu-command.json").write_text(json.dumps(args, indent=2))
             self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=self.err, env=env())
             self.uart = socket.socket(socket.AF_UNIX)

@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: v0302-development-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   RUSTUP_TOOLCHAIN: '1.95.0'
   CARGO_TERM_COLOR: never
@@ -24,6 +28,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: ./.github/actions/cargo-cache
+      - uses: ./.github/actions/native-fixture-tools
+        with:
+          evidence-directory: artifacts/v0302-host/fixture-tools
       - name: Bind source and fetch locked dependencies
         run: |
           set -euo pipefail
@@ -44,15 +52,77 @@ jobs:
             --features cyxia-kernel-core/v0301-candidate,cyxia-kernel-core/v0302-candidate,cyxia-net-transport/tls \
             2>&1 | tee artifacts/v0302-host/workspace.log
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
+            tools.test_v0303_ci_efficiency \
+            tests.host.test_native_build_parallel_ci tests.host.test_native_dynamic_parallel_ci \
+            tests.host.test_realtime_parallel_ci \
             tools.test_os_signal_restart tools.test_os_x86 tools.test_verify_v0302_x86 tools.test_verify_v020_resident \
             tools.test_verify_v0302_control_attachment \
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
             tools.test_boot_disk_consumers test_prototype_entrypoints test_prototype_validation_lanes \
             tools.test_verify_v0302_design_custody tools.test_reconcile_v0302_proof_review \
-            tools.test_verify_v0302_test_registry_candidate test_pair_probe_payload test_cosmic_patch_serialization test_cosmic_interaction_deadline \
+            tools.test_verify_v0302_test_registry_candidate tools.test_summarize_control_plane_runtime \
+            tests.host.test_active_scheduler_publication tests.host.test_native_dynamic_output \
+            tests.host.test_native_dynamic_sdk_ci \
+            tests.host.test_native_wait_signal_mask tests.host.test_application_observation \
+            tests.host.test_native_epoll_close \
+            tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
+            tests.host.test_native_thread_signal_fixture \
+            tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \
+            tests.host.test_native_fork_observation \
+            tests.host.test_native_fork_drain tests.host.test_stopped_worker_registers \
+            tests.host.test_native_dynamic_file_owner \
+            test_pair_probe_payload test_cosmic_patch_serialization test_cosmic_interaction_deadline \
             2>&1 | tee artifacts/v0302-host/python.log
           python3 -B -m tools.verify_v0302_test_registry_candidate --check \
             2>&1 | tee artifacts/v0302-host/registry-review.log
+      - name: Execute opt-in native IPC and segmented FILE host contracts
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v0302-host
+          rustc -vV
+          cargo -V
+          sha256sum "$(rustup which rustc)" "$(rustup which cargo)"
+          git rev-parse HEAD HEAD^{tree}
+          # The ordinary workspace features do not select native-ipc-trial.
+          # Preserve both independent results even if either command fails.
+          ipc_status=0
+          cargo test --locked --offline -p cyxia-posix --target x86_64-unknown-linux-gnu \
+            --features native-ipc-trial --test native_ipc_abi --test native_stream \
+            -- --nocapture --test-threads=1 \
+            2>&1 | tee artifacts/v0302-host/native-ipc-optin.log || ipc_status=$?
+          file_status=0
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_file_execution_lease tests.host.test_segmented_file_inputs \
+            2>&1 | tee artifacts/v0302-host/segmented-file-host.log || file_status=$?
+          printf 'native_ipc_exit=%s segmented_file_exit=%s\n' "$ipc_status" "$file_status" \
+            | tee artifacts/v0302-host/optin-host-status.txt
+          test "$ipc_status" = 0
+          test "$file_status" = 0
+          # Fail closed on accidental zero-test selection; counts bind this slice.
+          test "$(grep -c '^test result: ok\. 7 passed; 0 failed; 0 ignored;' artifacts/v0302-host/native-ipc-optin.log)" = 2
+          grep -Eq '^Ran 15 tests in ' artifacts/v0302-host/segmented-file-host.log
+      - name: Execute opt-in native epoll ABI contracts
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-posix --target x86_64-unknown-linux-gnu \
+            --features native-ipc-trial --test native_epoll_abi \
+            -- --nocapture --test-threads=1 \
+            2>&1 | tee artifacts/v0302-host/native-epoll-optin.log
+          test "$(grep -c '^test result: ok\. 10 passed; 0 failed; 0 ignored;' artifacts/v0302-host/native-epoll-optin.log)" = 1
+      - name: Execute unified dynamic FILE and IPC profile contracts
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          for file_profile in native-runtime-files-v1 native-runtime-files-v2; do
+            cargo test --locked --offline -p cyxia-posix --target x86_64-unknown-linux-gnu \
+              --features "native-ipc-trial,native-owner-metadata-v1,$file_profile" \
+              --test native_runtime_file --test native_epoll_abi --test native_ipc_abi \
+              --test native_stream --test native_process \
+              -- --nocapture --test-threads=1 \
+              2>&1 | tee "artifacts/v0302-host/$file_profile.log"
+          done
       - name: Verify versioned full-os RAMFS snapshot bounds (host evidence only)
         timeout-minutes: 10
         env:
@@ -63,6 +133,13 @@ jobs:
             --target x86_64-unknown-linux-gnu --lib checkpoint::tests::snapshot_ \
             -- --nocapture --test-threads=1 \
             2>&1 | tee artifacts/v0302-host/ramfs-full-os-bounds.log
+      - name: Check desktop readiness and timer preparation on the host
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v016-focus-a03-a10-20261109-r9
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v test_epoll_sampling test_timer_preparation_projection \
+            2>&1 | tee artifacts/v0302-host/readiness-and-timer.log
       - name: Verify mapping retirement and recovery identity (host evidence only)
         timeout-minutes: 10
         run: |
@@ -112,162 +189,153 @@ jobs:
           path: artifacts/v0302-host/
           retention-days: 7
 
-  native-builds:
+  native-arm:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Install the target toolchains
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.95.0 --profile minimal --no-self-update \
-            --target aarch64-unknown-none-softfloat --target aarch64-unknown-none --target x86_64-unknown-none
-          if ! command -v clang >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends clang
-          fi
-          cargo fetch --locked
-          cargo fetch --locked --manifest-path user/local-echo/Cargo.toml
-      - name: Check single-device dependency graphs
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts/v0302-native
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git rev-parse HEAD HEAD^{tree} > artifacts/v0302-native/source.txt
-          cargo metadata --locked --offline --all-features --format-version 1 \
-            > artifacts/v0302-native/workspace.json
-          python3 -B tools/verify_v0199_local_link_graph.py artifacts/v0302-native/workspace.json \
-            --profile workspace --output artifacts/v0302-native/workspace-closure.json
-          for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
-            cargo tree --locked --offline -p cyxia-kernel --features v0302-candidate \
-              --target "$target" --edges normal,build --prefix none --format '{p} [{f}]' \
-              > "artifacts/v0302-native/$target.tree"
-            python3 -B tools/verify_v0199_local_link_graph.py \
-              "artifacts/v0302-native/$target.tree" --output "artifacts/v0302-native/$target.json"
-          done
-          cargo tree --locked --offline --manifest-path user/local-echo/Cargo.toml \
-            --features guest-resident --target aarch64-unknown-none \
-            --edges normal,build --prefix none --format '{p} [{f}]' \
-            > artifacts/v0302-native/local-echo.tree
-          python3 -B tools/verify_v0199_local_link_graph.py artifacts/v0302-native/local-echo.tree \
-            --profile local-echo --output artifacts/v0302-native/local-echo.json
-      - name: Link AArch64 and x86 candidate kernels
-        run: |
-          set -euo pipefail
-          cargo build --locked --offline -p cyxia-kernel \
-            --target aarch64-unknown-none-softfloat --features v0302-candidate \
-            2>&1 | tee artifacts/v0302-native/aarch64-build.log
-          sha256sum target/aarch64-unknown-none-softfloat/debug/cyxia-kernel \
-            > artifacts/v0302-native/aarch64-elf.sha256
-          python3 -B tools/os_x86.py build --feature v0302-candidate --output artifacts/v0302-x86
-      - name: Verify dependency graph of the actual x86 build profile
-        run: |
-          set -euo pipefail
-          python3 -B - <<'PY'
-          import json
-          from pathlib import Path
-          m = json.loads(Path('artifacts/v0302-x86/build-manifest.json').read_text())
-          expected = ['os-runtime', 'v0302-candidate']
-          argv = m['build_argv']
-          if (m['target'] != 'x86_64-unknown-none' or m['features'] != expected
-              or '--no-default-features' not in argv
-              or argv[argv.index('--features') + 1] != ','.join(expected)
-              or argv[argv.index('--target') + 1] != m['target']
-              or argv[argv.index('-p') + 1] != 'cyxia-kernel'):
-              raise SystemExit('x86 build profile mismatch')
-          PY
-          cargo tree --locked --offline -p cyxia-kernel --no-default-features \
-            --features os-runtime,v0302-candidate --target x86_64-unknown-none \
-            --edges normal,build --prefix none --format '{p} [{f}]' \
-            > artifacts/v0302-native/x86-os-runtime.tree
-          python3 -B tools/verify_v0199_local_link_graph.py \
-            artifacts/v0302-native/x86-os-runtime.tree \
-            --output artifacts/v0302-native/x86-os-runtime.json
-      - name: Build CDCF device profiles and verify compiler inputs before reusing the target
-        run: |
-          set -euo pipefail
-          target=aarch64-unknown-none-softfloat
-          for profile in native-off native-on linux-off linux-on port-off port-on irq-off irq-storm-off; do
-            case "$profile" in
-              native-*) feature=v0302-cdcf-bench-selftest ;;
-              linux-*) feature=v0302-cdcf-ring-selftest,v0302-cdcf-bench-selftest ;;
-              port-*) feature=v0302-cdcf-port-rng-selftest,v0302-cdcf-bench-selftest ;;
-              irq-off) feature=v0302-cdcf-irq-selftest ;;
-              irq-storm-off) feature=v0302-cdcf-irq-storm-selftest ;;
-            esac
-            plane="${profile##*-}"
-            out="artifacts/v0302-native/cdcf/$profile"
-            mkdir -p "$out"
-            CYXIA_CONTROL_PLANE="$plane" cargo build --locked --offline -p cyxia-kernel \
-              --target "$target" --release --no-default-features --features "$feature" \
-              --message-format=json-render-diagnostics > "$out/cargo.jsonl" 2> "$out/build.log"
-            cp "target/$target/release/cyxia-kernel" "$out/kernel.elf"
-            python3 -B tools/cdcf_dpt.py artifact --elf "$out/kernel.elf" \
-              --cargo-messages "$out/cargo.jsonl" --output "$out/receipt.json"
-            python3 -B tools/cdcf_dpt.py verify --elf "$out/kernel.elf" --receipt "$out/receipt.json"
-            python3 -B -c 'import json,sys; assert json.load(open(sys.argv[1]))["configuration"]["control_plane"] == sys.argv[2]' \
-              "$out/receipt.json" "$plane"
-            (cd "$out" && sha256sum kernel.elf receipt.json > SHA256SUMS)
-          done
-      - name: Build the A06 reference register profile
-        run: |
-          set -euo pipefail
-          python3 -B tools/build_v15_registers.py --output artifacts/v0302-native/register-build \
-            > artifacts/v0302-native/register-build-receipt.json
-          (cd artifacts/v0302-native; sha256sum register-build/registers.elf \
-            register-build/build-manifest.json register-build/build.log > register-build.sha256)
-      - name: Link the local Echo roles with public fixture identity
-        run: |
-          set -euo pipefail
-          identity="$(mktemp -d)"
-          trap 'rm -f -- "$identity/cert.der" "$identity/peer.pin"; rmdir -- "$identity"' EXIT
-          cp crates/net-transport/tests/fixtures/b-test-cert.der "$identity/cert.der"
-          PYTHONPATH=tools python3 -B -c \
-            'from pathlib import Path; import sys; from verify_v0199_sec_n import PEER_NODE; Path(sys.argv[1]).write_bytes(PEER_NODE)' \
-            "$identity/peer.pin"
-          CYXIA_LOCAL_ECHO_IDENTITY="$identity" \
-          CC_aarch64_unknown_none=clang \
-          CFLAGS_aarch64_unknown_none='--target=aarch64-none-elf -ffreestanding -fno-stack-protector -mno-outline-atomics -DRING_CORE_NOSTDLIBINC' \
-          RUSTFLAGS='-C relocation-model=static -C code-model=large -C strip=debuginfo' \
-            cargo build --locked --offline --release --manifest-path user/local-echo/Cargo.toml \
-              --features guest-resident --target aarch64-unknown-none \
-              2>&1 | tee artifacts/v0302-native/local-echo-build.log
-          sha256sum target/aarch64-unknown-none/release/cyxia-{local-echo,echo-signer,echo-ingress} \
-            > artifacts/v0302-native/local-echo-elf.sha256
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+      - uses: ./.github/actions/native-build-shard
+        id: build
         with:
-          name: v0302-native-builds-${{ github.sha }}
-          path: |
-            artifacts/v0302-native/
-            artifacts/v0302-x86/build-manifest.json
-            artifacts/v0302-x86/build.log
+          shard: arm
+
+  native-x86:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-build-shard
+        id: build
+        with:
+          shard: x86
+
+  native-cdcf-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-build-shard
+        id: build
+        with:
+          shard: cdcf-native
+
+  native-cdcf-compat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-build-shard
+        id: build
+        with:
+          shard: cdcf-compat
+
+  native-support:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-build-shard
+        id: build
+        with:
+          shard: support
+
+  native-builds:
+    needs: [native-arm, native-x86, native-cdcf-native, native-cdcf-compat, native-support]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact-name: ${{ steps.artifact-identity.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require every native producer before consuming artifacts
+        env:
+          SHARD_NEEDS: ${{ toJSON(needs) }}
+        run: python3 -B tools/v0303_native_artifacts.py check-needs
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-arm.outputs.artifact-name }}
+          path: native-downloads/arm
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-x86.outputs.artifact-name }}
+          path: native-downloads/x86
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-cdcf-native.outputs.artifact-name }}
+          path: native-downloads/cdcf-native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-cdcf-compat.outputs.artifact-name }}
+          path: native-downloads/cdcf-compat
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-support.outputs.artifact-name }}
+          path: native-downloads/support
+      - name: Verify all shard identities, complete cases and file digests
+        env:
+          SHARD_NEEDS: ${{ toJSON(needs) }}
+        run: python3 -B tools/v0303_native_artifacts.py aggregate --inputs native-downloads --output artifacts
+      - name: Identify this verified aggregate
+        id: artifact-identity
+        run: echo "artifact-name=v0302-native-builds-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.artifact-identity.outputs.artifact-name }}
+          path: artifacts/
+          if-no-files-found: error
           retention-days: 7
 
   reference-registers:
     needs: native-builds
     runs-on: ubuntu-24.04
     timeout-minutes: 80
+    outputs:
+      artifact-name: ${{ steps.artifact-identity.outputs.artifact-name }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Identify this reference execution attempt
+        id: artifact-identity
+        run: echo "artifact-name=v0302-reference-registers-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/cargo-cache
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: v0302-native-builds-${{ github.sha }}
+          name: ${{ needs.native-builds.outputs.artifact-name }}
           path: artifacts
       - name: Build the pinned ARM and PC QEMU targets
         run: |
           set -euo pipefail
           mkdir -p artifacts/v0302-registers
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/v0302-registers/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/v0302-registers/run.txt
           test "$(sed -n '1p' artifacts/v0302-native/source.txt)" = "$GITHUB_SHA"
           (cd artifacts/v0302-native; sha256sum -c register-build.sha256)
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config \
-            libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          bash tools/native_owner_qemu_deps.sh build-network
           qsrc="$RUNNER_TEMP/qemu-source"
           git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
           test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
@@ -359,12 +427,276 @@ jobs:
           assert receipt['register_subcase_status'] == 'PASS' and receipt['full_a06_verified'] is False
           assert receipt['native_acceptance_status'] == 'NOT_RUN' and receipt['runtime_truth_attested'] is False
           PY
+      - name: Collect paused x86 AP paging structures (development evidence)
+        if: github.base_ref == 'work/v0303-unified-integration' || github.ref == 'refs/heads/work/v0303-unified-integration'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c artifacts/v0302-registers/qemu-x86.sha256
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import struct
+          import subprocess
+          import time
+          import tempfile
+
+          import os_x86
+          import x86_64 as pc
+          from native_session import DEFAULT_NATIVE_LOCK, idle_native_host, native_lease
+          from storage import create_disk
+          from verify_cdcf_pci_recovery import guest, require_pinned_qemu_version
+
+          # This is a public, disposable reference guest with a new blank test disk.
+          # Capture only paging structures, not arbitrary process or device buffers.
+          # CAPTURED is not a safety verdict or proof of TLB/retirement.
+          out = Path("artifacts/v0302-registers/ap-alias-capture").resolve()
+          out.mkdir(exist_ok=False)
+          build = Path("artifacts/v0302-registers/cdcf/x86-off/build").resolve()
+          qemu = Path(os.environ["RUNNER_TEMP"]) / "qemu-source/build/qemu-system-x86_64"
+          def sha(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+          def write(name, value):
+              (out / name).write_text(json.dumps(value, indent=2) + "\n")
+          receipt = dict(status="UNKNOWN", formal_verdict=False,
+                         scope="paused reference guest, active roots only",
+                         source_commit=os.environ["GITHUB_SHA"],
+                         source_tree=subprocess.check_output(["git","rev-parse","HEAD^{tree}"],text=True).strip(),
+                         design_commit="af39191ee6028e7fddd29835e881681ea7e6ca1f",
+                         design_manifest_blob="4af343225e6174daeebd22ea4327a6ec8458a402",
+                         historical_pr=274, historical_design_commit="82081bf009310850100be8c6bddaa1b64631dc67",
+                         physical_width_attested=False, permissions_verified=False, tlb_verified=False,
+                         run_id=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+                         expected_cpus=4, ram_bytes=256*1024*1024, max_tables=2048,
+                         max_visits=8192, capture_seconds=180)
+          mask = ((1 << 52) - 1) & ~4095
+          pages = {}
+          try:
+              manifest = os_x86.validate_build(build)
+              receipt.update(build_manifest_sha256=sha(build/"build-manifest.json"),
+                             boot_sha256=sha(build/"boot.bin"), elf_sha256=sha(build/"kernel.elf"),
+                             qemu=pc.qemu_identity(str(qemu)), qemu_sha256=sha(qemu),
+                             control_plane=manifest["control_plane"], features=manifest["features"])
+              require_pinned_qemu_version(receipt["qemu"]["version"])
+              assert receipt["control_plane"] == "off" and "graphics" in receipt["features"]
+              with native_lease(DEFAULT_NATIVE_LOCK), tempfile.TemporaryDirectory(prefix="ap-alias-blank-") as scratch:
+                  idle_native_host()
+                  disk = create_disk(Path(scratch)/"blank.raw")
+                  with guest(out/"guest", build, disk, str(qemu)) as (console, qmp):
+                      assert re.search(rb"SYSTEM_CAPACITY[^\r\n]*\bcpus=4\s+dispatch_aps=3\b", console.raw)
+                      qmp.execute("stop")
+                      qmp.deadline = time.monotonic() + receipt["capture_seconds"]
+                      try:
+                          def observe():
+                              state = qmp.execute("query-status")
+                              assert state["status"] == "paused" and state["running"] is False
+                              inv = sorted(qmp.execute("query-cpus-fast"),key=lambda x:x["cpu-index"])
+                              assert [x["cpu-index"] for x in inv] == [0,1,2,3]
+                              assert len({x["qom-path"] for x in inv}) == 4
+                              regs = []
+                              for item in inv:
+                                  idx = item["cpu-index"]
+                                  raw = qmp.execute("human-monitor-command",{"command-line":"info registers","cpu-index":idx})
+                                  row = {"cpu_index":idx,"raw":raw}
+                                  for k in ("CR0","CR3","CR4","EFER"):
+                                      values = re.findall(r"(?<!\w)"+k+r"\s*=\s*([0-9a-fA-F]{1,16})(?!\w)",raw)
+                                      assert len(values)==1, "missing/ambiguous "+k
+                                      row[k.lower()] = int(values[0],16)
+                                  assert row["cr0"] & (1<<31) and row["cr4"] & (1<<5)
+                                  assert not row["cr4"] & (1<<12) and row["efer"] & (1<<10)
+                                  regs.append(row)
+                              return {"state":state,"inventory":inv,"registers":regs}
+                          before=observe()
+                          write("before.json",before)
+                          # Record what QEMU exposes. Missing or zero phys-bits does
+                          # not authorize assuming an effective CPUID address width.
+                          widths=[]
+                          for item in before["inventory"]:
+                              try:
+                                  widths.append({"cpu_index":item["cpu-index"],"value":qmp.execute("qom-get",{"path":item["qom-path"],"property":"phys-bits"})})
+                              except RuntimeError as exc:
+                                  widths.append({"cpu_index":item["cpu-index"],"error":str(exc)})
+                          write("physical-width-observations.json",widths)
+                          def dump(pa,prefix):
+                              assert 0 < pa <= receipt["ram_bytes"]-4096 and pa%4096==0
+                              dest=out/f"{prefix}-{pa:016x}.bin"
+                              assert not dest.exists()
+                              qmp.execute("pmemsave",{"val":pa,"size":4096,"filename":str(dest)})
+                              assert dest.is_file() and dest.stat().st_size==4096
+                              return dest.read_bytes()
+                          visited=set()
+                          active=set()
+                          def walk(pa,level):
+                              assert (pa,level) not in active, "recursive table"
+                              if (pa,level) in visited:
+                                  return
+                              assert len(visited)<receipt["max_visits"]
+                              visited.add((pa,level)); active.add((pa,level))
+                              if pa not in pages:
+                                  assert len(pages)<receipt["max_tables"]
+                                  raw=dump(pa,"table")
+                                  pages[pa]=hashlib.sha256(raw).hexdigest()
+                              else:
+                                  raw=(out/f"table-{pa:016x}.bin").read_bytes()
+                              if level>1:
+                                  for entry in struct.unpack("<512Q",raw):
+                                      if not entry&1:
+                                          continue
+                                      assert level!=4 or not entry&128, "invalid root PS"
+                                      if level in (2,3) and entry&128:
+                                          continue
+                                      walk(entry&mask,level-1)
+                              active.remove((pa,level))
+                          for row in before["registers"]:
+                              walk(row["cr3"]&mask,4)
+                          for pa,digest in pages.items():
+                              assert hashlib.sha256(dump(pa,"recheck")).hexdigest()==digest, "changed page"
+                          after=observe()
+                          write("after.json",after)
+                          # Require identical parsed registers and full register text.
+                          assert before==after, "CPU state changed during capture"
+                          receipt["status"]="CAPTURED"
+                      finally:
+                          qmp.deadline=None
+          except Exception as exc:
+              receipt["error"]=repr(exc)
+              raise
+          finally:
+              receipt["page_sha256"]={hex(pa):digest for pa,digest in pages.items()}
+              write("capture-receipt.json",receipt)
+              print(json.dumps(receipt,indent=2))
+          PY
+      - name: Independently replay x86 active-root capture identity and physical aliases
+        if: github.base_ref == 'work/v0303-unified-integration' || github.ref == 'refs/heads/work/v0303-unified-integration'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export ACTIVE_ROOT_DESIGN_COMMIT="$(python3 -c 'import json; print(json.load(open("docs/implementation/v0301-parallel-work.json"))["design_commit"])')"
+          export ACTIVE_ROOT_DESIGN_MANIFEST="$(git rev-parse 'HEAD:docs/design/v0.30.3/包清单.json')"
+          python3 -B tools/verify_x86_active_root.py artifacts/v0302-registers \
+            --commit "$GITHUB_SHA" --tree "$(git rev-parse HEAD^{tree})" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --expected-cpus 4 --ram-bytes 268435456 \
+            --design-commit "$ACTIVE_ROOT_DESIGN_COMMIT" --design-manifest-blob "$ACTIVE_ROOT_DESIGN_MANIFEST" \
+            --qemu-version 10.2.2 \
+            | tee artifacts/v0302-registers/ap-alias-capture/independent-replay.json
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+          import tempfile
+          from verify_x86_active_root import EvidenceError, physical_summary, replay, require
+          # Mutate copies only: retain the original guest evidence.
+          with tempfile.TemporaryDirectory(prefix="active-root-negative-") as scratch:
+              root = Path(scratch) / "evidence"
+              shutil.copytree("artifacts/v0302-registers", root)
+              cap = root / "ap-alias-capture"
+              receipt = cap / "capture-receipt.json"
+              transcript = cap / "guest/qmp.json"
+              inputs = (root, os.environ["GITHUB_SHA"],
+                        subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+                        os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"], 4, 268435456,
+                        os.environ["ACTIVE_ROOT_DESIGN_COMMIT"], os.environ["ACTIVE_ROOT_DESIGN_MANIFEST"], (10, 2, 2))
+              def rejects(path, change):
+                  original = path.read_bytes()
+                  try:
+                      value = json.loads(original)
+                      path.write_text(json.dumps(change(value)))
+                      try:
+                          replay(*inputs)
+                      except EvidenceError:
+                          return
+                      raise AssertionError("inconsistent capture accepted")
+                  finally:
+                      path.write_bytes(original)
+              rejects(transcript, lambda x: [])
+              rejects(receipt, lambda x: dict(x, run_id="wrong-run"))
+              rejects(receipt, lambda x: dict(x, attempt="wrong-attempt"))
+              rejects(receipt, lambda x: dict(x, expected_cpus=1))
+              def move_before(rows, event, op):
+                  row = next(r for r in rows if r["message"].get("event") == event)
+                  rows.remove(row)
+                  target = next(i for i,r in enumerate(rows) if r["direction"] == "send" and r["message"].get("execute") == op)
+                  rows.insert(target,row)
+                  return rows
+              def shutdown(rows):
+                  next(r for r in rows if r["message"].get("event") == "SHUTDOWN")["message"]["data"] = {"guest": True, "reason": "guest-shutdown"}
+                  return rows
+              def greeting(rows):
+                  rows[0]["message"]["QMP"]["version"]["qemu"]["minor"] = 1
+                  return rows
+              rejects(transcript, lambda x: move_before(x, "STOP", "stop"))
+              rejects(transcript, lambda x: move_before(x, "STOP", "quit"))
+              rejects(transcript, lambda x: move_before(x, "SHUTDOWN", "quit"))
+              rejects(transcript, shutdown)
+              rejects(transcript, greeting)
+              rejects(receipt, lambda x: dict(x, design_commit="0"*40))
+              rejects(receipt, lambda x: dict(x, design_manifest_blob="0"*40))
+              print("active-root transcript/profile/design negative controls: 11/11 rejected")
+          # Separate virtual aliases to one physical frame must not hide W^X.
+          require(physical_summary([(0,4096,True,False,False),(0,4096,False,True,False)])["physical_wx_units"] == 1, "split W^X")
+          require(physical_summary([(0,4096,False,True,False),(0,4096,False,True,False)])["physical_wx_units"] == 0, "read-only alias")
+          require(physical_summary([(0,1<<30,True,False,False),(4096,4096,False,True,False)])["physical_wx_units"] == 1, "mixed leaf sizes")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.artifact-identity.outcome == 'success'
+        with:
+          name: ${{ steps.artifact-identity.outputs.artifact-name }}
+          path: artifacts/v0302-registers/
+          retention-days: 7
+
+  control-plane-results:
+    name: Control plane runtime results
+    needs: [native-builds, reference-registers]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read the build identities from this run
+        if: needs.native-builds.outputs.artifact-name != ''
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.native-builds.outputs.artifact-name }}
+          path: artifacts
+      - name: Read the native results from this run
+        if: needs.reference-registers.outputs.artifact-name != ''
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.reference-registers.outputs.artifact-name }}
+          path: artifacts/v0302-registers
+      - name: Publish executed cases separately from formal acceptance
+        if: always()
+        env:
+          NATIVE_JOB_RESULT: ${{ needs.reference-registers.result }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B tools/summarize_control_plane_runtime.py \
+            --suite cdcf --evidence-root artifacts/v0302-registers \
+            --build-root artifacts/v0302-native --source-sha "$GITHUB_SHA" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" --job-result "$NATIVE_JOB_RESULT" \
+            --json artifacts/control-plane-runtime-summary.json \
+            --markdown artifacts/control-plane-runtime-summary.md
+          cat artifacts/control-plane-runtime-summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: v0302-reference-registers-${{ github.sha }}
-          path: artifacts/v0302-registers/
-          retention-days: 7
+          name: control-plane-runtime-results-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/control-plane-runtime-summary.*
+          if-no-files-found: error
+          retention-days: 14
 
   app-net-optin:
     runs-on: ubuntu-24.04
@@ -373,8 +705,15 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select optional app-net coverage
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -B tools/v0303_ci_scope.py
       - name: Guard the opt-in feature presence
         id: feature
+        if: steps.scope.outputs.required == 'true'
         run: |
           set -euo pipefail
           if grep -q '^v0303-app-net = ' kernel/Cargo.toml; then
@@ -383,6 +722,8 @@ jobs:
             echo 'present=false' >> "$GITHUB_OUTPUT"
             echo 'v0303-app-net feature absent on this branch; opt-in coverage not applicable.'
           fi
+      - uses: ./.github/actions/cargo-cache
+        if: steps.feature.outputs.present == 'true'
       - name: Install the pinned toolchain and fetch locked dependencies
         if: steps.feature.outputs.present == 'true'
         run: |
@@ -390,8 +731,7 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --no-self-update \
             --target aarch64-unknown-none-softfloat --target aarch64-unknown-none
           if ! command -v clang >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends clang
+            bash tools/native_owner_qemu_deps.sh compiler
           fi
           cargo fetch --locked
       - name: Build the netconfig guest and check the opt-in kernel
@@ -433,9 +773,8 @@ jobs:
       - name: Build exact QEMU 10.2.2 when the cache is unavailable
         if: steps.feature.outputs.present == 'true' && steps.qemu-restore.outcome != 'success'
         run: |
-          set -o pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang make pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev ninja-build python3-venv
+          set -euo pipefail
+          bash tools/native_owner_qemu_deps.sh build-network
           git clone --depth=1 --branch v10.2.2 --single-branch https://github.com/qemu/qemu.git "$RUNNER_TEMP/qemu-source"
           test "$(git -C "$RUNNER_TEMP/qemu-source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
           mkdir "$RUNNER_TEMP/qemu-build"

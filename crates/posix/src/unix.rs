@@ -11,15 +11,27 @@ use crate::{
     credentials::{Credentials, PeerCredentials},
     epoll::{HUP, IN, OUT, RDHUP},
 };
+#[cfg(feature = "browser-wayland-session")]
+mod introduction;
+#[cfg(feature = "browser-wayland-session")]
+pub use introduction::Introduction;
 
 #[cfg(not(feature = "large-memory"))]
-pub const ENDPOINTS: usize = 16;
+// X.Org, its clients, and independent Mojo socketpairs share this pool.
+pub const ENDPOINTS: usize = if cfg!(feature = "browser-wayland-session") {
+    // One stream per in-flight rights message and a retained root pair.
+    2 * (crate::ancillary::MESSAGES + 1)
+} else if cfg!(feature = "browser-x11-session") {
+    32
+} else {
+    16
+};
 #[cfg(all(feature = "large-memory", not(feature = "cosmic-applets-v1")))]
 pub const ENDPOINTS: usize = 64;
 #[cfg(feature = "cosmic-applets-v1")]
 pub const ENDPOINTS: usize = 128;
 #[cfg(not(feature = "large-memory"))]
-pub const CONNECTIONS: usize = 8;
+pub const CONNECTIONS: usize = ENDPOINTS / 2;
 #[cfg(all(feature = "large-memory", not(feature = "cosmic-applets-v1")))]
 pub const CONNECTIONS: usize = 32;
 #[cfg(feature = "cosmic-applets-v1")]
@@ -179,6 +191,16 @@ struct Slot {
     generation: u64,
     endpoint: Option<Endpoint>,
     wakes: u32,
+    // The opt-in browser may keep its original reference until exec returns.
+    // No second slot or new endpoint generation is created for that handoff.
+    #[cfg(feature = "browser-wayland-session")]
+    exec_holders: [u32; 2],
+    #[cfg(feature = "browser-wayland-session")]
+    exec_forwarder: u32,
+    // A reverse-direction shared-memory broker endpoint must never be
+    // reclassified as the launcher's Mojo channel, even after a close.
+    #[cfg(feature = "browser-wayland-session")]
+    broker: bool,
 }
 impl Slot {
     const fn new() -> Self {
@@ -186,6 +208,12 @@ impl Slot {
             generation: 0,
             endpoint: None,
             wakes: 0,
+            #[cfg(feature = "browser-wayland-session")]
+            exec_holders: [0; 2],
+            #[cfg(feature = "browser-wayland-session")]
+            exec_forwarder: 0,
+            #[cfg(feature = "browser-wayland-session")]
+            broker: false,
         }
     }
 }
@@ -295,6 +323,10 @@ struct Connection {
     read_shutdown: [bool; 2],
     write_shutdown: [bool; 2],
     incoming: [Stream; 2],
+    #[cfg(feature = "browser-wayland-session")]
+    introduction: Option<introduction::Pair>,
+    #[cfg(feature = "browser-wayland-session")]
+    previously_used: bool,
 }
 impl Connection {
     const fn new(names: [Option<Pathname>; 2], credentials: [PeerCredentials; 2]) -> Self {
@@ -305,6 +337,10 @@ impl Connection {
             read_shutdown: [false; 2],
             write_shutdown: [false; 2],
             incoming: [const { Stream::new() }; 2],
+            #[cfg(feature = "browser-wayland-session")]
+            introduction: None,
+            #[cfg(feature = "browser-wayland-session")]
+            previously_used: false,
         }
     }
 }
@@ -391,6 +427,12 @@ impl UnixSockets {
     }
     fn install(&mut self, handle: Handle, endpoint: Endpoint) {
         let slot = &mut self.endpoints[handle.slot()];
+        #[cfg(feature = "browser-wayland-session")]
+        {
+            slot.exec_holders = [0; 2];
+            slot.exec_forwarder = 0;
+            slot.broker = false;
+        }
         slot.generation = handle.generation();
         slot.endpoint = Some(endpoint);
         slot.wakes = 0;
@@ -404,10 +446,10 @@ impl UnixSockets {
     }
     fn owned(&self, owner: u32, handle: Handle) -> Result<Endpoint, Errno> {
         let endpoint = self.live(handle)?;
-        if owner == 0
-            || endpoint.owner != owner
-            || matches!(endpoint.kind, Kind::PendingAccept { .. })
-        {
+        let authorized = endpoint.owner == owner;
+        #[cfg(feature = "browser-wayland-session")]
+        let authorized = authorized || self.endpoints[handle.slot()].exec_holders.contains(&owner);
+        if owner == 0 || !authorized || matches!(endpoint.kind, Kind::PendingAccept { .. }) {
             return Err(Errno::Badf);
         }
         Ok(endpoint)
@@ -417,6 +459,15 @@ impl UnixSockets {
             Kind::Connected { connection, side } => Ok((connection, side)),
             _ => Err(Errno::Notconn),
         }
+    }
+    fn io_stream(&self, owner: u32, handle: Handle) -> Result<(usize, usize), Errno> {
+        let (index, side) = self.stream(owner, handle)?;
+        #[cfg(feature = "browser-wayland-session")]
+        self.connections[index]
+            .as_ref()
+            .ok_or(Errno::Badf)?
+            .check_io(owner, side)?;
+        Ok((index, side))
     }
     /// The supervisor observes all weak watches before clearing this bounded,
     /// generation-owned notification mask. Poll alone never generates a wake.
@@ -810,6 +861,215 @@ impl UnixSockets {
             .credentials[side ^ 1]
             .pid)
     }
+    /// Pin the remote half of a fresh, anonymous, single-owner socketpair for
+    /// an exec approved by the caller. Never transfer a listener, a display
+    /// connection, a detached peer or a stream carrying queued rights.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn share_pair_for_exec(
+        &mut self,
+        creator: u32,
+        handle: Handle,
+        child: u32,
+    ) -> Result<(), Errno> {
+        let (index, side) = self.stream(creator, handle)?;
+        let socket = self.connections[index].as_mut().ok_or(Errno::Badf)?;
+        if side != 1
+            || socket.introduction.is_some()
+            || child == 0
+            || child == creator
+            || socket.names.iter().any(Option::is_some)
+            || socket.credentials.iter().any(|cred| cred.pid != creator)
+            || socket.open != [true; 2]
+            || socket.read_shutdown != [false; 2]
+            || socket.write_shutdown != [false; 2]
+            || socket.incoming.iter().any(|queue| queue.marker_count != 0)
+            || self.endpoints[handle.slot()].exec_holders != [0; 2]
+            || self.endpoints[handle.slot()].broker
+        {
+            return Err(Errno::Perm);
+        }
+        let slot = &mut self.endpoints[handle.slot()];
+        slot.exec_holders[0] = child;
+        slot.exec_forwarder = child;
+        socket.previously_used = true;
+        Ok(())
+    }
+
+    /// A child-created BaseSharedMemoryService pair keeps its backend
+    /// reference in the child. The browser is the only additional holder.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn share_broker(&mut self, child: u32, handle: Handle, browser: u32) -> Result<(), Errno> {
+        let (side, peer) = self.pair_peer(child, child, handle)?;
+        let source = &self.endpoints[handle.slot()];
+        if side != 1
+            || self.live(peer)?.owner != child
+            || self.live(handle)?.owner != child
+            || self.endpoints[peer.slot()].exec_holders != [0; 2]
+            || source.exec_forwarder != 0
+        {
+            return Err(Errno::Perm);
+        }
+        self.share_pair_for_exec(child, handle, browser)?;
+        let slot = &mut self.endpoints[handle.slot()];
+        slot.exec_forwarder = 0;
+        slot.broker = true;
+        Ok(())
+    }
+
+    /// Return the opposite live endpoint only for the original child on
+    /// side zero and the single admitted browser on side one. The backend
+    /// child reference to side one does not authorize receiving as browser.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn broker_peer(
+        &self,
+        browser: u32,
+        actor: u32,
+        handle: Handle,
+    ) -> Result<(u32, Handle), Errno> {
+        let child = self.owned(actor, handle)?.owner;
+        let (side, peer) = self.pair_peer(child, actor, handle)?;
+        let (local, remote) = if side == 0 {
+            (handle, peer)
+        } else {
+            (peer, handle)
+        };
+        let local = &self.endpoints[local.slot()];
+        let remote = &self.endpoints[remote.slot()];
+        if browser == 0
+            || browser == child
+            || actor != if side == 0 { child } else { browser }
+            || self.live(peer)?.owner != child
+            || local.exec_holders != [0; 2]
+            || local.broker
+            || !remote.broker
+            || remote.exec_holders != [browser, 0]
+            || remote.exec_forwarder != 0
+        {
+            return Err(Errno::Perm);
+        }
+        Ok((if side == 0 { browser } else { child }, peer))
+    }
+
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn forward_pair_for_fork(
+        &mut self,
+        creator: u32,
+        sender: u32,
+        handle: Handle,
+        child: u32,
+    ) -> Result<(), Errno> {
+        let (index, side) = self.stream(sender, handle)?;
+        let socket = self.connections[index].as_ref().ok_or(Errno::Badf)?;
+        let slot = &mut self.endpoints[handle.slot()];
+        let first = slot.endpoint.ok_or(Errno::Badf)?.owner;
+        if side != 1
+            || socket.introduction.is_some()
+            || child == 0
+            || child == creator
+            || creator == sender
+            || child == sender
+            || slot.exec_forwarder != sender
+            || socket.names.iter().any(Option::is_some)
+            || socket.credentials.iter().any(|cred| cred.pid != creator)
+            || socket.open != [true; 2]
+            || socket.read_shutdown != [false; 2]
+            || socket.write_shutdown != [false; 2]
+            || socket.incoming.iter().any(|queue| queue.marker_count != 0)
+            || !((first == creator && slot.exec_holders == [sender, 0])
+                || (first == sender && slot.exec_holders == [0; 2]))
+        {
+            return Err(Errno::Perm);
+        }
+        // Sender was already authorized at browser sendmsg, even when the
+        // browser has since dropped its copy of the remote endpoint.
+        slot.exec_holders[usize::from(first == creator)] = child;
+        slot.exec_forwarder = 0;
+        Ok(())
+    }
+
+    #[cfg(feature = "browser-wayland-session")]
+    fn drop_exec_reference(&mut self, slot: usize, owner: u32) -> bool {
+        let entry = &mut self.endpoints[slot];
+        if owner == 0 || entry.exec_holders[0] == 0 {
+            return false;
+        }
+        if let Some(i) = entry.exec_holders.iter().position(|&h| h == owner) {
+            entry.exec_holders[i] = entry.exec_holders[1];
+        } else {
+            let Some(endpoint) = entry.endpoint.as_mut() else {
+                return false;
+            };
+            if endpoint.owner != owner {
+                return false;
+            }
+            endpoint.owner = entry.exec_holders[0];
+            entry.exec_holders[0] = entry.exec_holders[1];
+        }
+        entry.exec_holders[1] = 0;
+        true
+    }
+
+    #[cfg(feature = "browser-wayland-session")]
+    fn pair_peer(
+        &self,
+        creator: u32,
+        owner: u32,
+        handle: Handle,
+    ) -> Result<(usize, Handle), Errno> {
+        let (index, side) = self.stream(owner, handle)?;
+        let socket = self.connections[index].as_ref().ok_or(Errno::Badf)?;
+        if creator == 0
+            || socket.names.iter().any(Option::is_some)
+            || socket.credentials.iter().any(|cred| cred.pid != creator)
+            || socket.open != [true; 2]
+            || socket.read_shutdown != [false; 2]
+            || socket.write_shutdown != [false; 2]
+        {
+            return Err(Errno::Perm);
+        }
+        let peer = self
+            .endpoints
+            .iter()
+            .enumerate()
+            .find_map(|(i, slot)| {
+                let endpoint = slot.endpoint?;
+                matches!(endpoint.kind,Kind::Connected{connection,side:other}
+                if connection==index && other==side^1)
+                .then_some(Handle((slot.generation << 8) | i as u64))
+            })
+            .ok_or(Errno::Notconn)?;
+        Ok((side, peer))
+    }
+
+    /// The anonymous pair remains byte-only while its remote endpoint is
+    /// in transit. Return the sole opposite holder and its live generation
+    /// only after all original or temporary aliases are closed. Role
+    /// admission is additionally checked by the kernel for both holders.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn mojo_peer(
+        &self,
+        creator: u32,
+        owner: u32,
+        handle: Handle,
+    ) -> Result<(u32, Handle), Errno> {
+        if self.introduced(creator, handle) {
+            return Err(Errno::Perm);
+        }
+        let (side, other) = self.pair_peer(creator, owner, handle)?;
+        let home = &self.endpoints[handle.slot()];
+        let peer = &self.endpoints[other.slot()];
+        let remote = self.live(other)?.owner;
+        if home.exec_holders != [0; 2]
+            || peer.exec_holders != [0; 2]
+            || home.broker
+            || peer.broker
+            || owner == remote
+            || (if side == 0 { owner } else { remote }) != creator
+        {
+            return Err(Errno::Perm);
+        }
+        Ok((remote, other))
+    }
 
     pub fn peer_credentials(&self, owner: u32, handle: Handle) -> Result<PeerCredentials, Errno> {
         let (slot, side) = self.stream(owner, handle)?;
@@ -840,7 +1100,7 @@ impl UnixSockets {
     /// Legacy byte-only API refuses to discard attached references. Kernel
     /// callers use shutdown_with so every detached ticket has a release sink.
     pub fn shutdown(&mut self, owner: u32, handle: Handle, how: u64) -> Result<(), Errno> {
-        let (slot, side) = self.stream(owner, handle)?;
+        let (slot, side) = self.io_stream(owner, handle)?;
         if self.connections[slot].as_ref().ok_or(Errno::Badf)?.incoming[side].marker_count != 0 {
             return Err(Errno::Busy);
         }
@@ -856,7 +1116,7 @@ impl UnixSockets {
         if how > 2 {
             return Err(Errno::Inval);
         }
-        let (slot, side) = self.stream(owner, handle)?;
+        let (slot, side) = self.io_stream(owner, handle)?;
         let connection = self.connections[slot].as_mut().ok_or(Errno::Badf)?;
         let read_changed = how != 1 && !connection.read_shutdown[side];
         let write_changed = how != 0 && !connection.write_shutdown[side];
@@ -882,7 +1142,7 @@ impl UnixSockets {
         Ok(())
     }
     pub fn read(&mut self, owner: u32, handle: Handle, out: &mut [u8]) -> Result<usize, Errno> {
-        let (slot, side) = self.stream(owner, handle)?;
+        let (slot, side) = self.io_stream(owner, handle)?;
         if self.connections[slot].as_ref().ok_or(Errno::Badf)?.incoming[side].marker_count != 0 {
             return Err(Errno::Nosys);
         }
@@ -895,7 +1155,7 @@ impl UnixSockets {
         handle: Handle,
         out: &mut [u8],
     ) -> Result<(usize, Option<crate::ancillary::Ticket>), Errno> {
-        let (slot, side) = self.stream(owner, handle)?;
+        let (slot, side) = self.io_stream(owner, handle)?;
         let connection = self.connections[slot].as_mut().ok_or(Errno::Badf)?;
         if connection.read_shutdown[side] {
             return Ok((0, None));
@@ -912,6 +1172,26 @@ impl UnixSockets {
     pub fn write(&mut self, owner: u32, handle: Handle, bytes: &[u8]) -> Result<usize, Errno> {
         self.write_message(owner, handle, bytes, None)
     }
+    /// Preflight a protocol prefix which must not be split at an attached
+    /// descriptor. The caller retains the same pool borrow through the send.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn require_write_room(&self, owner: u32, handle: Handle, len: usize) -> Result<(), Errno> {
+        if !(1..=BUFFER_BYTES).contains(&len) {
+            return Err(Errno::Inval);
+        }
+        let (slot, side) = self.io_stream(owner, handle)?;
+        let connection = self.connections[slot].as_ref().ok_or(Errno::Badf)?;
+        if !connection.open[side ^ 1]
+            || connection.write_shutdown[side]
+            || connection.read_shutdown[side ^ 1]
+        {
+            return Err(Errno::Pipe);
+        }
+        if len > BUFFER_BYTES - connection.incoming[side ^ 1].len {
+            return Err(Errno::Again);
+        }
+        Ok(())
+    }
     /// A positive short write attaches exactly one ticket to the committed byte
     /// interval. Errors and zero byte operations do not acquire ticket ownership.
     pub fn write_message(
@@ -921,7 +1201,7 @@ impl UnixSockets {
         bytes: &[u8],
         ticket: Option<crate::ancillary::Ticket>,
     ) -> Result<usize, Errno> {
-        let (slot, side) = self.stream(owner, handle)?;
+        let (slot, side) = self.io_stream(owner, handle)?;
         let connection = self.connections[slot].as_mut().ok_or(Errno::Badf)?;
         if bytes.is_empty() {
             return if ticket.is_some() {
@@ -938,6 +1218,10 @@ impl UnixSockets {
         }
         let count = connection.incoming[side ^ 1].write(bytes, ticket)?;
         if count != 0 {
+            #[cfg(feature = "browser-wayland-session")]
+            {
+                connection.previously_used = true;
+            }
             self.wake_connection(slot, side ^ 1, IN);
         }
         Ok(count)
@@ -952,8 +1236,18 @@ impl UnixSockets {
             }),
             Kind::Connected { connection, side } => {
                 let connection = self.connections[connection].as_ref().ok_or(Errno::Badf)?;
+                #[cfg(feature = "browser-wayland-session")]
+                if let Err(e) = connection.check_io(owner, side) {
+                    return if e == Errno::Again {
+                        Ok(Ready::default())
+                    } else {
+                        Err(e)
+                    };
+                }
                 let hangup = !connection.open[side ^ 1]
                     || (connection.read_shutdown[side] && connection.write_shutdown[side]);
+                #[cfg(feature = "browser-wayland-session")]
+                let hangup = hangup || connection.introduction_closed(side ^ 1);
                 Ok(Ready {
                     readable: hangup
                         || connection.read_shutdown[side]
@@ -1005,6 +1299,12 @@ impl UnixSockets {
         sink: &mut impl FnMut(crate::ancillary::Ticket),
     ) -> Result<(), Errno> {
         self.owned(owner, handle)?;
+        #[cfg(feature = "browser-wayland-session")]
+        self.close_introduction(handle.slot(), owner, sink);
+        #[cfg(feature = "browser-wayland-session")]
+        if self.drop_exec_reference(handle.slot(), owner) {
+            return Ok(());
+        }
         self.close_slot(handle.slot(), sink);
         Ok(())
     }
@@ -1100,6 +1400,12 @@ impl UnixSockets {
             return;
         }
         for slot in 0..ENDPOINTS {
+            #[cfg(feature = "browser-wayland-session")]
+            self.close_introduction(slot, owner, &mut |_| {});
+            #[cfg(feature = "browser-wayland-session")]
+            if self.drop_exec_reference(slot, owner) {
+                continue;
+            }
             if self.endpoints[slot].endpoint.is_some_and(|endpoint| {
                 endpoint.owner == owner && !matches!(endpoint.kind, Kind::PendingAccept { .. })
             }) {

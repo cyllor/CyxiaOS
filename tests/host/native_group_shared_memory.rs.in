@@ -1,0 +1,302 @@
+// Actual backing imports, grants, canonical FrameMeta, commit and reclaim.
+// Host input is three unpublished VM headers and explicit Mapping lifetimes.
+// This does not run a guest, deliver FDs or exercise hardware PTE/TLBI.
+mod group_shared {
+    use super::*;
+    use cyxia_kernel_core::security::{
+        inheritance_matrix::{validate_derivation, InheritanceClass},
+        linux_vm::{self, Protection},
+        memory::mapped_backing::{MappingLease, ObjectBinding, PageSource},
+        process_templates::{Access, FdGrant, MappingGrant, ProcessTemplate, Role},
+    };
+
+    // ACTUAL_BACKING
+    // ACTUAL_COMMIT
+    // ACTUAL_RECLAIM
+
+    const OBJECT: Identity = Identity { id: 0x564d_0004, generation: 17 };
+    const FD: u32 = 4;
+    const LENGTH: u64 = PAGE as u64;
+    thread_local! {
+        static LEDGER: RefCell<Ledger<'static>> = RefCell::new(ledger(
+            Box::leak(vec![FrameMeta::ZERO; frame_meta_v0199::COUNT].into_boxed_slice()), None));
+    }
+    fn with_business_ledger<T>(
+        f: impl FnOnce(&mut Ledger<'_>) -> Result<T, SvcError>,
+    ) -> Result<T, SvcError> {
+        LEDGER.with(|cell| f(&mut cell.borrow_mut()))
+    }
+
+    // Only fields used by the unchanged import gate. No guest-visible handler
+    // is simulated. There are no VM receipts or user regions at staging.
+    struct Receipts(usize);
+    impl Receipts {
+        fn has_local_receipts(&self) -> bool { self.0 != 0 }
+    }
+    struct Header {
+        retiring: bool,
+        pending_unmap: Option<()>,
+        pending_protect: Option<()>,
+        owner_binding: OwnerBinding,
+        mapping_authority: u64,
+        execution: ExecutionSet<4>,
+        backings: backing::NativeBackings,
+    }
+    struct Vm<'a> {
+        header: &'a mut Header,
+        receipts: Receipts,
+        regions: [Option<()>; 1],
+    }
+    fn stage(role: Role) -> Header {
+        let n = role.request_tag();
+        let owner_binding = OwnerBinding::new(
+            Identity { id: 0x100_0000_0000 + u64::from(n), generation: 7 },
+            Owner { slot: 45 + u32::from(n), generation: 19 },
+            0x4200_0000 + u64::from(n) * LENGTH, 52 + u16::from(n), 81,
+        ).unwrap();
+        Header {
+            retiring: false, pending_unmap: None, pending_protect: None,
+            owner_binding, mapping_authority: 32 + u64::from(n),
+            execution: ExecutionSet::new(owner_binding).unwrap(),
+            backings: backing::NativeBackings::new(),
+        }
+    }
+    impl Vm<'_> {
+        // ACTUAL_SUBJECT
+
+        fn new(header: &mut Header) -> Vm<'_> {
+            Vm { header, receipts: Receipts(0), regions: [None] }
+        }
+        fn grant(&self, owner: Identity, pages: u64, write: bool) -> ObjectBinding {
+            ObjectBinding::shared_memory(OBJECT, owner, self.subject(),
+                self.header.mapping_authority, pages * LENGTH, write).unwrap()
+        }
+        fn acquire(&mut self, p: Protection) -> Result<MappingLease, linux_vm::Error> {
+            self.header.backings.acquire(self.subject(), FD, 0, LENGTH, p, true,
+                self.header.mapping_authority)
+        }
+        fn page(&self, lease: MappingLease, p: Protection) -> Result<PageSource, linux_vm::Error> {
+            self.header.backings.page(lease, self.subject(), self.header.mapping_authority, 0, p)
+        }
+        fn alias(&mut self, lease: MappingLease, p: Protection) -> Frame {
+            let page = self.page(lease, p).unwrap();
+            let frame = self.header.backings.shared_frame(page).unwrap().unwrap();
+            with_business_ledger(|l| l.retain(frame.handle, Reference::Mapping, |pa| {
+                assert_eq!(pa, frame.address);
+                assert_eq!(alias_value(pa), Some(0));
+                Ok(())
+            })).unwrap();
+            frame
+        }
+        fn close(&mut self) {
+            assert_eq!(self.header.backings.close(self.subject(), FD), Ok(OBJECT));
+            assert_eq!(self.acquire(Protection::Read), Err(linux_vm::Error::Access));
+        }
+        fn unmap(&mut self, lease: MappingLease, frame: Frame) {
+            self.unmap_object(lease, frame, OBJECT);
+        }
+        fn unmap_object(&mut self, lease: MappingLease, frame: Frame, object: Identity) {
+            with_business_ledger(|l| l.release_ref(frame.handle, Reference::Mapping, |pa| {
+                assert_eq!(pa, frame.address);
+                Ok(())
+            })).unwrap();
+            assert_eq!(self.header.backings.release(lease), Ok(object));
+        }
+        fn retire(&mut self) -> Result<(), SvcError> {
+            with_business_ledger(|l| self.header.backings.retire_object(l, OBJECT))
+        }
+    }
+    fn allocate(owner: OwnerBinding) -> Frame {
+        with_business_ledger(|l| {
+            let h = l.reserve(owner.frames())?;
+            let frame = frame_for(l, h);
+            commit_frame(l, frame)?;
+            Ok(frame)
+        }).unwrap()
+    }
+    fn inventory() -> Inventory {
+        with_business_ledger(|l| l.inventory()).unwrap()
+    }
+    fn check_template(parent: &Vm, from: Role, child: Role, owner: Identity, writable: bool) {
+        let access = if writable { Access::ReadWrite } else { Access::Read };
+        let fd = FdGrant { object: OBJECT.id, generation: OBJECT.generation, access };
+        let range = MappingGrant { owner, start: BASE, end: BASE + LENGTH,
+            write: writable, execute: false, shared: true };
+        let template = ProcessTemplate::<1, 1, 0>::new(child, &[fd], &[range], &[]).unwrap();
+        let classes = validate_derivation(parent.subject(), from, child, template.role()).unwrap();
+        for class in [InheritanceClass::FdOfd, InheritanceClass::SharedMapping] {
+            assert_ne!(classes & class.bit(), 0);
+        }
+        template.check_fd(OBJECT.id, OBJECT.generation, access).unwrap();
+        assert_eq!(template.check_fd(OBJECT.id, OBJECT.generation + 1, access), Err(SvcError::Stale));
+        template.check_mapping(owner, BASE, BASE + LENGTH, writable, false).unwrap();
+        assert_eq!(template.check_mapping(owner, BASE, BASE + LENGTH, false, true),
+            Err(SvcError::Unauthorized));
+        if !writable {
+            assert_eq!(template.check_fd(OBJECT.id, OBJECT.generation, Access::Write),
+                Err(SvcError::Unauthorized));
+            assert_eq!(template.check_mapping(owner, BASE, BASE + LENGTH, true, false),
+                Err(SvcError::Unauthorized));
+        }
+    }
+
+    #[test]
+    fn ipc_source_requires_live_unsealed_canonical_frame() {
+        let _memory = Memory::new();
+        let before = inventory();
+        let mut root = stage(Role::Browser);
+        let mut child = stage(Role::Renderer);
+        let mut browser = Vm::new(&mut root);
+        let mut renderer = Vm::new(&mut child);
+        let source = browser.header.owner_binding;
+        let object = Identity { id: OBJECT.id, generation: source.subject().generation };
+        browser.import_trial_shared(FD, object, 1, true).unwrap();
+        assert!(browser.export_ipc_page(FD, object, source.subject()).is_err());
+        let rw = Protection::ReadWrite;
+        let b = browser.acquire(rw).unwrap();
+        let page = browser.page(b, rw).unwrap();
+        let first = allocate(source);
+        with_business_ledger(|l| browser.header.backings.install_shared_frame(
+            l, page, first, source.frames())).unwrap();
+        let mapped = browser.alias(b, rw);
+        assert!(browser.export_ipc_page(FD, OBJECT, source.subject()).is_err());
+        assert!(browser.export_ipc_page(FD, object, renderer.subject()).is_err());
+        assert!(browser.export_ipc_page(FD+1, object, source.subject()).is_err());
+        let grant = browser.export_ipc_page(FD, object, source.subject()).unwrap();
+        renderer.import_ipc_page(FD, grant).unwrap();
+        assert!(renderer.export_ipc_page(FD, object, renderer.subject()).is_err());
+        let r = renderer.acquire(rw).unwrap();
+        let alias = renderer.alias(r, rw);
+        assert_eq!(alias.handle, mapped.handle);
+        set_word(alias.address, 0, 0x5819);
+        assert_eq!(word(mapped.address, 0), 0x5819);
+        assert_eq!(inventory().allocated, before.allocated + 1);
+        renderer.unmap_object(r, alias, object);
+        renderer.header.backings.close(renderer.subject(), FD).unwrap();
+        with_business_ledger(|l| renderer.header.backings.retire_object(l, object)).unwrap();
+        browser.unmap_object(b, mapped, object);
+        browser.header.backings.seal_write(object).unwrap();
+        assert!(browser.export_ipc_page(FD, object, source.subject()).is_err());
+        browser.header.backings.close(browser.subject(), FD).unwrap();
+        with_business_ledger(|l| browser.header.backings.retire_object(l, object)).unwrap();
+        assert_eq!(inventory().allocated, before.allocated);
+    }
+
+    #[test]
+    fn three_holders_one_owner_and_last_release_zeroes() {
+        let _memory = Memory::new();
+        let before = inventory();
+        let mut browser_header = stage(Role::Browser);
+        let mut zygote_header = stage(Role::Zygote);
+        let mut renderer_header = stage(Role::Renderer);
+        let mut browser = Vm::new(&mut browser_header);
+        let mut zygote = Vm::new(&mut zygote_header);
+        let mut renderer = Vm::new(&mut renderer_header);
+        let source = browser.header.owner_binding;
+        let rw = Protection::ReadWrite;
+        let ro = Protection::Read;
+        browser.import_trial_shared(FD, OBJECT, 1, true).unwrap();
+        let b = browser.acquire(rw).unwrap();
+        let page = browser.page(b, rw).unwrap();
+        let frame = allocate(source);
+        with_business_ledger(|l| browser.header.backings.install_shared_frame(
+            l, page, frame, source.frames())).unwrap();
+        let first = browser.alias(b, rw);
+        assert_eq!(first.handle, frame.handle);
+        set_word(first.address, 0, 0x7654);
+
+        assert_eq!(validate_derivation(browser.subject(), Role::Browser, Role::Renderer, Role::Renderer),
+            Err(SvcError::Unauthorized));
+        check_template(&browser, Role::Browser, Role::Zygote, source.subject(), true);
+        assert_eq!(zygote.acquire(rw), Err(linux_vm::Error::Access), "FD alone carries no grant");
+        let z_grant = zygote.grant(source.subject(), 1, true);
+        zygote.import_existing_shared(FD, z_grant, source, &[first.handle]).unwrap();
+        let z = zygote.acquire(rw).unwrap();
+        let second = zygote.alias(z, rw);
+        assert_eq!(second.handle, first.handle);
+        assert_eq!(word(second.address, 0), 0x7654);
+        set_word(second.address, 0, 0x2468);
+
+        check_template(&zygote, Role::Zygote, Role::Renderer, source.subject(), false);
+        let r_grant = renderer.grant(source.subject(), 1, false);
+        assert_eq!(renderer.import_existing_shared(FD, z_grant, source, &[second.handle]),
+            Err(SvcError::Unauthorized));
+        assert_eq!(renderer.import_existing_shared(FD, r_grant, zygote.header.owner_binding, &[second.handle]),
+            Err(SvcError::Unauthorized));
+        renderer.import_existing_shared(FD, r_grant, source, &[second.handle]).unwrap();
+        assert_eq!(renderer.acquire(rw), Err(linux_vm::Error::Access));
+        let r = renderer.acquire(ro).unwrap();
+        assert_eq!(renderer.page(z, ro), Err(linux_vm::Error::Stale));
+        assert_eq!(renderer.header.backings.check_protection(r, renderer.subject(),
+            renderer.header.mapping_authority, rw), Err(linux_vm::Error::Access));
+        assert_eq!(inventory().allocated, before.allocated + 1);
+        assert_eq!(browser.header.backings.committed_pages(), 1);
+        assert_eq!(zygote.header.backings.committed_pages(), 0);
+        assert_eq!(renderer.header.backings.committed_pages(), 0);
+
+        browser.close();
+        browser.unmap(b, first);
+        assert_eq!(browser.retire(), Err(SvcError::Busy));
+        zygote.close();
+        zygote.unmap(z, second);
+        zygote.retire().unwrap();
+        assert_eq!(browser.retire(), Err(SvcError::Busy));
+        assert_eq!(browser.header.backings.committed_pages(), 1);
+        // Last holder may still resolve the lease after all FDs close and
+        // the owner starts retiring. Only the original owner may reclaim.
+        renderer.close();
+        let third = renderer.alias(r, ro);
+        assert_eq!(third.handle, first.handle);
+        assert_eq!(word(third.address, 0), 0x2468);
+        assert_eq!(browser.retire(), Err(SvcError::Busy));
+        renderer.unmap(r, third);
+        renderer.retire().unwrap();
+        assert_eq!(inventory().allocated, before.allocated + 1);
+        browser.retire().unwrap();
+        for vm in [&browser, &zygote, &renderer] {
+            assert_eq!(vm.header.backings.custody_count(), 0);
+        }
+        assert_eq!(alias_value(first.address), Some(first.address | DIRECT_FLAGS));
+        assert!((0..PAGE / 8).all(|i| word(first.address, i) == 0));
+        assert_eq!(inventory(), before);
+    }
+
+    #[test]
+    fn failed_import_unwinds_only_its_own_shares() {
+        let _memory = Memory::new();
+        let before = inventory();
+        let source = stage(Role::Browser).owner_binding;
+        let mut header = stage(Role::Zygote);
+        let mut vm = Vm::new(&mut header);
+        let live = allocate(source);
+        let old = allocate(source);
+        with_business_ledger(|l| reclaim(l, old)).unwrap();
+        let replacement = allocate(source);
+        assert_eq!(replacement.address, old.address);
+        assert_ne!(replacement.handle.generation(), old.handle.generation());
+        let grant = vm.grant(source.subject(), 2, true);
+        vm.header.mapping_authority += 1;
+        assert_eq!(vm.import_existing_shared(FD, grant, source, &[live.handle, replacement.handle]),
+            Err(SvcError::Stale));
+        let current = vm.grant(source.subject(), 2, true);
+        assert_eq!(vm.import_existing_shared(FD, current, source, &[live.handle, live.handle]),
+            Err(SvcError::Unauthorized));
+        assert_eq!(vm.import_existing_shared(FD, current, source, &[live.handle, old.handle]),
+            Err(SvcError::Stale));
+        assert_eq!(vm.header.backings.custody_count(), 0);
+        assert_eq!(vm.acquire(Protection::Read), Err(linux_vm::Error::Access));
+        with_business_ledger(|l| l.check_unreferenced(live.handle)).unwrap();
+        with_business_ledger(|l| l.check_unreferenced(replacement.handle)).unwrap();
+        vm.import_existing_shared(FD, current, source, &[live.handle, replacement.handle]).unwrap();
+        let borrower = vm.header.owner_binding;
+        vm.header.execution.enter(borrower, 2, 73).unwrap();
+        vm.header.execution.stopped(borrower, 2, 73).unwrap();
+        vm.close();
+        vm.retire().unwrap();
+        assert_eq!(vm.import_existing_shared(FD, current, source, &[live.handle, replacement.handle]),
+            Err(SvcError::Unauthorized), "stopped execution is no longer unpublished staging");
+        with_business_ledger(|l| reclaim(l, live)).unwrap();
+        with_business_ledger(|l| reclaim(l, replacement)).unwrap();
+        assert_eq!(inventory(), before);
+    }
+}

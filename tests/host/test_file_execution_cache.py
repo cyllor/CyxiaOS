@@ -31,6 +31,7 @@ def actual_sources():
         types.append("#[derive(Clone,Copy,Debug,Eq,PartialEq)] " + rust_item(durable, signature))
     types.append(rust_item(durable, "impl CachedPage"))
     types.append(rust_item(client, "struct ReadView"))
+    types.append(rust_item(client, "struct ExecutionLookahead"))
     view = "impl ReadView {" + "\n".join(rust_item(client, name) for name in
         ("fn dirty(", "fn cached(", "fn overlay(")) + "}"
     methods = ["fn execution_binding(", "fn fetch(", "fn prepare_write(", "fn read("]
@@ -39,7 +40,11 @@ def actual_sources():
     for name in ("fn immutable_execution_view(", "fn prepare_execution_read("):
         if name in client:
             methods.append(name)
-    state = "impl ReadState {" + "\n".join(rust_item(client, name) for name in methods) + "}"
+    # A baseline without the optional overlap must still be testable. Its
+    # next run is submitted only when the first cold READ demands it.
+    prefetch = (rust_item(client, "fn prefetch_open(") if "fn prefetch_open(" in client else
+                "fn prefetch_open(&mut self, _:Binding, _:u64, _:u64) {}")
+    state = "impl ReadState {" + "\n".join(rust_item(client, name) for name in methods) + prefetch + "}"
     return "\n".join(types) + view + state + rust_item(bridge, "fn drive_read(")
 
 

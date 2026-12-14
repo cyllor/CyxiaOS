@@ -24,7 +24,9 @@ def source():
     records = "\n".join(block(source, item, True) for item in
                         ("enum PipePhase {", "struct PipeOperation {"))
     methods = "\n".join(block(source, item) for item in
-                        ("fn runtime_pipe_io(", "fn runtime_cancel_wait("))
+                        ("fn runtime_pipe_io(", "fn runtime_cancel_wait(", "fn runtime_publish_wait("))
+    ipc = RUNTIME.with_suffix("").joinpath("ipc.rs").read_text()
+    methods += "\n" + block(ipc, "pub(super) fn runtime_cancel_ipc_wait(").replace("pub(super)", "pub")
     return HARNESS.replace("// ACTUAL_RECORDS", records).replace("// ACTUAL_METHODS", methods)
 
 
@@ -35,6 +37,7 @@ const PAGE:usize=4096;
 mod cyxia_posix{pub const O_NONBLOCK:u32=0x800;}
 fn count(_:usize,_:u64){}
 fn continuation_count(_:usize){}
+fn epoll_terminal(_:u64,_:usize,_:bool,_:i64){}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct Identity{id:u64,generation:u64}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -81,25 +84,39 @@ impl Descriptors{
     }
 }
 #[derive(Clone,Copy)]
-enum Wait{Pipe}
+enum Wait{Pipe,Poll}
 // ACTUAL_RECORDS
 struct ProcessRuntime{descriptors:Option<Descriptors>}
-struct ContextRuntime{pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool}
+#[derive(Clone,Copy)]
+struct Input{nr:u64}
+struct ContextRuntime{ipc_input:Option<Input>,poll:Option<u64>,pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool}
 struct State{
     current:usize,contexts:[ContextRuntime;2],pipes:Pipes,processes:[ProcessRuntime;2],
 }
 #[derive(Clone,Copy)]
 struct Space;
-struct Group{runtime:State,memory:[u8;PAGE],copy_out_error:Option<i64>}
+struct Group{runtime:State,memory:[u8;PAGE],copy_out_error:Option<i64>,preflight_error:Option<i64>}
 impl Group{
+    // This pipe harness passes no temporary mask; actual mask handling and
+    // signal-frame restoration run in test_native_wait_signal_mask.
+    fn runtime_finish_wait_mask(&mut self,_:usize,_:i64){}
+    // This pipe-only fixture represents poll state by a token and owns no
+    // epoll operation reference. Actual retained-OFD cleanup and failures run
+    // against the production helper in test_native_epoll_close.
+    fn runtime_finish_ipc_wait(&mut self,index:usize)->bool{
+        self.runtime.contexts[index].poll=None;true
+    }
+    fn runtime_epoll_threaded(&self)->bool{false}
     fn runtime_current_actor(&self)->Identity{Identity{id:0x102,generation:7}}
     fn runtime_current_space(&self)->Space{Space}
     fn runtime_table(&self)->usize{0}
     fn runtime_user_read(&self,_:Space,address:u64,out:&mut[u8])->Result<(),RuntimeError>{
+        if let Some(error)=self.preflight_error{return Err(RuntimeError::Rejected(error));}
         let start=address as usize;let end=start.checked_add(out.len()).ok_or(RuntimeError::Rejected(-14))?;
         let input=self.memory.get(start..end).ok_or(RuntimeError::Rejected(-14))?;out.copy_from_slice(input);Ok(())
     }
     fn runtime_validate_write(&self,_:Space,address:u64,count:usize)->Result<(),RuntimeError>{
+        if let Some(error)=self.preflight_error{return Err(RuntimeError::Rejected(error));}
         if (address as usize).checked_add(count).is_none_or(|end|end>PAGE){return Err(RuntimeError::Rejected(-14));}Ok(())
     }
     fn runtime_user_write(&mut self,_:Space,address:u64,input:&[u8])->Result<(),RuntimeError>{
@@ -110,11 +127,111 @@ impl Group{
 }
 fn setup()->(Group,Rc<RefCell<Backend>>){
     let backend=Rc::new(RefCell::new(Backend::default()));
-    let g=Group{runtime:State{current:0,contexts:std::array::from_fn(|_|ContextRuntime{pipe_operation:None,wait:None,wake_result:None,retained:false}),pipes:Pipes,
-        processes:[ProcessRuntime{descriptors:Some(Descriptors{backend:backend.clone()})},ProcessRuntime{descriptors:None}]},memory:[0;PAGE],copy_out_error:None};
+    let g=Group{runtime:State{current:0,contexts:std::array::from_fn(|_|ContextRuntime{ipc_input:None,poll:None,pipe_operation:None,wait:None,wake_result:None,retained:false}),pipes:Pipes,
+        processes:[ProcessRuntime{descriptors:Some(Descriptors{backend:backend.clone()})},ProcessRuntime{descriptors:None}]},memory:[0;PAGE],copy_out_error:None,preflight_error:None};
     (g,backend)
 }
 fn regs(length:usize)->[u64;31]{let mut out=[0;31];out[1]=32;out[2]=length as u64;out}
+#[cfg(feature="v0303-native-ipc-trial")]
+#[test]
+fn interrupted_poll_discards_both_saved_input_and_deadline(){
+    let(mut g,_)=setup();
+    g.runtime.contexts[0].wait=Some(Wait::Poll);
+    g.runtime.contexts[0].ipc_input=Some(Input{nr:73});
+    g.runtime.contexts[0].poll=Some(11);
+    assert!(g.runtime_cancel_wait(0,-4));
+    let c=&g.runtime.contexts[0];
+    assert!(c.wait.is_none() && c.ipc_input.is_none() && c.poll.is_none());
+    assert_eq!(c.wake_result, Some(-4));
+}
+
+#[test]
+fn cancellation_without_an_enrolled_wait_does_not_invent_a_reply(){
+    let(mut g,_)=setup();
+    assert!(!g.runtime_cancel_wait(0,-4));
+    assert_eq!(g.runtime.contexts[0].wake_result,None);
+}
+
+#[cfg(feature="v0303-native-ipc-trial")]
+#[test]
+fn cancelled_poll_preserves_the_first_terminal_until_delivery(){
+    let(mut g,_)=setup();
+    g.runtime.contexts[0].wait=Some(Wait::Poll);
+    g.runtime.contexts[0].ipc_input=Some(Input{nr:73});
+    g.runtime.contexts[0].poll=Some(11);
+    assert!(g.runtime_cancel_wait(0,-4));
+    for later in [-110,-9,0]{
+        assert!(!g.runtime_cancel_wait(0,later));
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(-4));
+    }
+    assert!(g.runtime.contexts[0].ipc_input.is_none());
+    assert!(g.runtime.contexts[0].poll.is_none());
+}
+
+#[test]
+fn a_published_pipe_wake_is_not_replaced_by_late_cancellation(){
+    let(mut g,b)=setup();let r=regs(1);
+    assert_eq!(g.runtime_pipe_io(&r,false),Ok(None));
+    // The owner resolved readiness while the original lease was still held.
+    // Context delivery and the backend read happen in a later D01 dispatch.
+    g.runtime.contexts[0].wait=None;
+    g.runtime.contexts[0].wake_result=Some(i64::MIN);
+    b.borrow_mut().bytes=b"x".to_vec();
+    assert!(!g.runtime_cancel_wait(0,-4));
+    assert_eq!(g.runtime.contexts[0].wake_result,Some(i64::MIN));
+    assert_eq!((b.borrow().refs,b.borrow().reads,b.borrow().releases),(1,0,0));
+    g.runtime.contexts[0].wake_result=None;
+    assert_eq!(g.runtime_pipe_io(&r,false),Ok(Some(1)));
+    assert_eq!(g.memory[32],b'x');
+    assert_eq!((b.borrow().refs,b.borrow().reads,b.borrow().releases),(0,1,1));
+}
+
+#[cfg(feature="v0303-native-ipc-trial")]
+#[test]
+fn busy_first_copy_keeps_the_original_read_or_write_lease(){
+    for write in [false,true]{
+        let(mut g,old)=setup();let mut r=regs(1);
+        old.borrow_mut().bytes=b"a".to_vec();g.memory[32]=b'x';
+        g.preflight_error=Some(-11);
+        assert_eq!(g.runtime_pipe_io(&r,write),Err(RuntimeError::Retained));
+        assert!(g.runtime.contexts[0].retained);
+        let fresh=Rc::new(RefCell::new(Backend::default()));
+        g.runtime.processes[0].descriptors=Some(Descriptors{backend:fresh.clone()});
+        r[1]=128;r[2]=2;
+        assert_eq!(g.runtime_pipe_io(&r,write),Err(RuntimeError::Retained));
+        assert_eq!((old.borrow().refs,old.borrow().reads,old.borrow().writes),(1,0,0));
+        g.preflight_error=None;
+        assert_eq!(g.runtime_pipe_io(&r,write),Ok(Some(1)));
+        if write{assert_eq!(old.borrow().written,b"x");}else{assert_eq!(g.memory[32],b'a');}
+        assert!(!g.runtime.contexts[0].retained);
+        assert_eq!((old.borrow().refs,old.borrow().releases),(0,1));
+        assert_eq!((fresh.borrow().refs,fresh.borrow().reads,fresh.borrow().writes),(0,0,0));
+    }
+}
+#[cfg(feature="v0303-native-ipc-trial")]
+#[test]
+fn cancelled_or_revoked_first_copy_has_no_pipe_effect(){
+    for cancel in [false,true]{
+        let(mut g,b)=setup();let r=regs(1);
+        g.preflight_error=Some(-11);
+        assert_eq!(g.runtime_pipe_io(&r,true),Err(RuntimeError::Retained));
+        if cancel{assert!(g.runtime_cancel_wait(0,-4));}
+        g.preflight_error=Some(-14);
+        assert_eq!(g.runtime_pipe_io(&r,true),Ok(Some(if cancel{-4}else{-14})));
+        assert_eq!((b.borrow().refs,b.borrow().writes,b.borrow().releases),(0,0,1));
+    }
+}
+#[cfg(feature="v0303-native-ipc-trial")]
+#[test]
+fn real_nonblocking_empty_read_still_returns_again(){
+    let(mut g,b)=setup();let r=regs(1);
+    b.borrow_mut().flags=cyxia_posix::O_NONBLOCK;
+    g.preflight_error=Some(-11);
+    assert_eq!(g.runtime_pipe_io(&r,false),Err(RuntimeError::Retained));
+    g.preflight_error=None;
+    assert_eq!(g.runtime_pipe_io(&r,false),Ok(Some(-11)));
+    assert_eq!((b.borrow().refs,b.borrow().reads,b.borrow().releases),(0,0,1));
+}
 #[test]
 fn original_read_binding_survives_fd_replacement(){
     let(mut g,old)=setup();let r=regs(1);
@@ -561,18 +678,24 @@ fn parent_thread_exit_and_unrequested_peer_return_do_not_terminate_live_peer(){
 
 class NativePipeContinuationTests(unittest.TestCase):
     def test_actual_pipe_continuations(self):
+        self.run_continuations([], 9)
+
+    def test_ipc_first_copy_continuations(self):
+        self.run_continuations(["--cfg", 'feature="v0303-native-ipc-trial"'], 14)
+
+    def run_continuations(self, features, count):
         with tempfile.TemporaryDirectory(prefix="cyx-native-pipe-") as directory:
             path = Path(directory) / "pipe.rs"
             binary = Path(directory) / "pipe"
             path.write_text(source())
             compiled = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-                                       str(path), "-o", str(binary)], text=True,
+                                       *features, str(path), "-o", str(binary)], text=True,
                                       capture_output=True, timeout=60)
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
                                  capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("7 passed", ran.stdout)
+            self.assertIn(f"{count} passed", ran.stdout)
 
     def test_actual_posix_signal_and_lease_retirement(self):
         rustc = os.environ.get("RUSTC", "rustc")
@@ -602,7 +725,7 @@ class NativePipeContinuationTests(unittest.TestCase):
                             ("enum PipePhase {", "struct PipeOperation {"))
         records += "\n" + block(text, "mod wait_diagnostic {")
         methods = "\n".join(block(text, item) for item in
-                            ("fn runtime_pipe_io(", "fn runtime_cancel_wait(",
+                            ("fn runtime_pipe_io(", "fn runtime_cancel_wait(", "fn runtime_publish_wait(",
                              "pub(super) fn runtime_resume_wait(", "pub(super) fn runtime_deliver_signal(",
                              "fn runtime_finish_exit(", "fn runtime_thread_exit(",
                              "pub(super) fn runtime_queue_child_exit(", "pub(super) fn runtime_syscall(",

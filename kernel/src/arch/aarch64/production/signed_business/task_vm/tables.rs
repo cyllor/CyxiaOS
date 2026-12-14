@@ -10,7 +10,7 @@ use crate::machine::table_window::{self, Entry};
 use cyxia_kernel_core::security::memory::process_owner::OwnerBinding;
 use cyxia_kernel_core::security::memory::table_budget::{Account, Charge, TableBudget};
 
-const ENTRIES: usize = PAGE / core::mem::size_of::<u64>();
+pub(super) const ENTRIES: usize = PAGE / core::mem::size_of::<u64>();
 const TABLE_RO_FLAGS: u64 = DIRECT_FLAGS | (1 << 7);
 pub(super) const NODES: usize = TABLE_PATH_SLOTS;
 // At most eight consecutive pages can cross one 2 MiB and one 1 GiB boundary.
@@ -196,6 +196,9 @@ impl<'a> Tables<'a> {
     }
     pub(super) fn space(&self) -> Space {
         self.header.space
+    }
+    pub(super) fn anonymous_region(&self) -> Option<placement::AnonymousRegion> {
+        self.header.space.layout.anonymous
     }
 }
 
@@ -1081,6 +1084,39 @@ impl Tables<'_> {
                     || actual
                         != expected((address - self.header.region.base()) / PAGE as u64)?
                 {
+                    return Err(SvcError::Conflict);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Check the complete descriptor image of each retained L3 table. The
+    /// caller fills one bounded image from its sparse responsibilities, so
+    /// a populated table needs one sparse walk instead of a search for every
+    /// nonzero PTE. Keep the scratch page in this separate call frame; it is
+    /// neither retained metadata nor an extension of every VM caller's frame.
+    #[inline(never)]
+    pub(super) fn validate_expected_leaves(
+        &self,
+        mut expected: impl FnMut(u64, &mut [u64; ENTRIES]) -> Result<(), SvcError>,
+    ) -> Result<(), SvcError> {
+        self.validate_tree()?;
+        for node in self.nodes.iter().flatten() {
+            let Key::Leaf { root, middle } = node.key else {
+                continue;
+            };
+            let base = (u64::from(root) << 30) | (u64::from(middle) << 21);
+            let mut wanted = [0u64; ENTRIES];
+            expected(base, &mut wanted)?;
+            let table = readonly(node.frame.address)?;
+            for (index, &wanted) in wanted.iter().enumerate() {
+                let address = base + index as u64 * PAGE as u64;
+                // SAFETY: validate_tree authenticated this retained L3 and
+                // readonly verified the full aligned RO/NX alias. Compare
+                // every word, including zeros and words outside the aperture.
+                let actual = unsafe { table.add(index).read_volatile() };
+                if actual != wanted || (!self.header.region.contains(address) && wanted != 0) {
                     return Err(SvcError::Conflict);
                 }
             }

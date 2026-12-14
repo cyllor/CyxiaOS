@@ -94,6 +94,50 @@ mod endpoint {
             assert_eq!(pending.context.tpidr_el0,0x6666);assert_eq!(pending.root,0xb400_1000);
             assert_eq!(pending.actor,group.space.actor);assert_eq!(pending.session,29);
         }
+        #[cfg(feature="v0303-browser-image-trial")]
+        #[test] fn image_jit_preflight_resumes_only_after_accepted_input() {
+            for command in [4,5,7,8,9] {
+                let (mut group,mut context)=fixture(Some(vm::key(9)));
+                group.input[2]=command;
+                assert_eq!(group.native_owner_call(&mut context,group.space.root,100),Some(RunState::Blocked));
+                original(&group);
+                assert_eq!(group.executions,0);
+                group.input[2]=10;
+                group.input[3]=18;
+                assert_eq!(group.resume_native_owner(&mut context,200),Some(RunState::Runnable));
+                assert_eq!(group.executions,1);
+                assert_eq!(group.reads.get(),1);
+                let reply=group.output.borrow().unwrap();
+                assert_eq!((reply[2],reply[3]),(command,17));
+                assert_eq!(context.pc,0x4444);
+                assert!(group.native_owner.pending.is_none());
+            }
+        }
+        #[cfg(feature="v0303-browser-image-trial")]
+        #[test] fn image_range_mutations_resume_with_the_original_vm_request_once() {
+            for op in 1..=5 {
+                let (mut group, mut context) = fixture(Some(vm::key(9)));
+                group.input[2] = 10;
+                group.input[22] = op;
+                assert_eq!(group.native_owner_call(&mut context, group.space.root, 100), Some(RunState::Blocked));
+                original(&group);
+                let saved = group.native_owner.pending.as_ref().unwrap();
+                assert!(saved.accepted && saved.input_copied && !saved.completed);
+                assert_eq!(saved.vm_key, 1);
+                assert_eq!((group.linux.requests, group.executions), (1, 0));
+                group.input[22] = 0;
+                group.input[3] = 999;
+                group.copy_busy = true;
+                assert_eq!(group.resume_native_owner(&mut context, 200), Some(RunState::Blocked));
+                original(&group);
+                group.copy_busy = false;
+                assert_eq!(group.resume_native_owner(&mut context, 300), Some(RunState::Runnable));
+                let reply = group.output.borrow().unwrap();
+                assert_eq!((reply[2], reply[3], reply[22]), (10, 17, op));
+                assert_eq!((group.linux.requests, group.executions, group.reads.get()), (1, 1, 1));
+                assert!(group.native_owner.pending.is_none());
+            }
+        }
         #[test] fn fixed_child_handshake_needs_no_invented_pool_key(){
             let (mut group,mut context)=fixture(None);
             assert_eq!(group.native_owner_call(&mut context,group.space.root,100),Some(RunState::Runnable));

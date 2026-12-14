@@ -1,0 +1,23 @@
+{
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.host.test_native_wait_resolution",
+    "tests.host.test_native_owner_pipe_continuation",
+    "tests.host.test_native_owner_runtime_lifecycle",
+    "tests.host.test_native_arena_lifecycle",
+    "tests.host.test_native_owner_wait_custody",
+    "tests.host.test_realtime_observation",
+    "tests.host.test_realtime_worker_settlement",
+    "tests.host.test_signed_resident_fence",
+    "tests.host.test_v0303_realtime_default",
+    "tests.host.test_native_owner_stop",
+    "tests.host.test_native_arena_recovery"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 27.767,
+  "source_head": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+  "log_sha256": "295802f242c5d182aa6489d8085914571b7181a7c31b71e28dad79d25c8ca1ec"
+}

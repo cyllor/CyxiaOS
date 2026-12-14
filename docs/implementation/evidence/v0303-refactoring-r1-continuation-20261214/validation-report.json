@@ -1,0 +1,378 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-14",
+  "timezone": "Asia/Shanghai",
+  "kind": "BOUNDED_R1_IMPLEMENTATION_WITH_SEPARATE_SOURCE_BOUND_RESULTS",
+  "implementation_source": {
+    "commit": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+    "tree": "8443879aef2e54617c9b4b21d65f098e638627a3",
+    "local_and_remote_same_commit": true,
+    "parent": "44eeacd65b82121fba72c784d5990476ff804094",
+    "initial_inspected_source": "34b53a8c45cbf1342cdce33e2f531a7aad7eafd4"
+  },
+  "delivery_decoder_overlay": {
+    "scope": "stopped arena diagnostic interpretation only",
+    "files_sha256": {
+      "tools/native_owner_arena_fixture.py": "413e981bb0c70b4c2c4c023ccd30445d7ab92348df3da443c79c6f7b21df9ad4",
+      "tests/host/test_native_owner_arena_fixture.py": "ef2a107aafc0b63501b8b76073950cddef455c533ff83f90f22c646203004191"
+    },
+    "host_tests": 105,
+    "host_result": "PASS",
+    "native_result_relabelled": false,
+    "record": "arena-progress/receipt.json"
+  },
+  "host_validation": [
+    {
+      "name": "binding and fork observation",
+      "python_tests": 94,
+      "result": "PASS",
+      "record": "binding/binding-suite-final-44ee-rebind.json",
+      "input_files_equal_to_2f4": 153
+    },
+    {
+      "name": "fork custody and recovery",
+      "python_wrappers": 3,
+      "result": "PASS",
+      "record": "fork-observation/supply-recovery.log"
+    },
+    {
+      "name": "POSIX native IPC feature",
+      "rust_tests": 351,
+      "result": "PASS",
+      "record": "posix-native-ipc.log",
+      "production_sources_unchanged_by_this_delivery": true
+    },
+    {
+      "name": "dependency isolation and handoff",
+      "python_tests": 17,
+      "result": "PASS",
+      "record": "tools/ci-dependency-validation.json"
+    }
+  ],
+  "counting_policy": "Overlapping wrappers, Rust tests, CI suites and historical runs are not summed.",
+  "local_native": {
+    "case": "runtime-fork-vm",
+    "source_commit": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+    "status": "FAIL",
+    "guest_execution": true,
+    "original_timeout_seconds": 60,
+    "unsigned_build": "PASS",
+    "signed_build": "PASS",
+    "business_published": false,
+    "kernel_sha256": "38ff2adc3ac522b156c37896fadba67821ac768d61bfede0e3ddad561f97fb44",
+    "source_manifest_sha256": "089ef74cd59a87d55e7ec89a291d07705a6e469b64552eb7a110a662ba00bc8d",
+    "failure": "guest reported SECURE_DEGRADED during before_linux_retirement",
+    "analysis": "native-fork-2f4/analysis.json",
+    "checkpoint_review": "native-fork-2f4/startup-checkpoint-review.json",
+    "compiled_metadata_bytes": 516962,
+    "original_limit_bytes": 524288,
+    "metadata_remaining_bytes": 7326,
+    "runtime_metadata_admission_reached": false,
+    "coordination_gap_cpu_ns": 2090221,
+    "original_coordination_limit_ns": 2000000,
+    "window_ns": 100000000,
+    "cpu0_trace_sealed": false,
+    "complete_prefix_rows": 459,
+    "first_fork_trigger_recorded": false,
+    "no_retry_to_replace_this_result": true
+  },
+  "historical_ppoll": {
+    "source_commit": "34b53a8c45cbf1342cdce33e2f531a7aad7eafd4",
+    "original_judge_replay": "PASS",
+    "new_guest_run": false,
+    "source_paths_verified": 3508,
+    "epoll_calls": 24,
+    "epoll_terminals": 24,
+    "epoll_eintr": 1,
+    "ppoll_path": "pre-pending self signal -> EINTR -> actual handler -> rt_sigreturn",
+    "ppoll_counts_source": "finite compiled guest assertions and successful retirement; not an independent protected kernel counter",
+    "late_signal_after_parking": "NOT_RUN",
+    "guest_copy_busy_injection": "NOT_RUN",
+    "record": "epoll-34b/review.json"
+  },
+  "native_source_bindings": 144,
+  "active_candidate_evidence_refs": 107,
+  "formal_profile_bindings": {
+    "candidate": 9,
+    "still_unbound": 29
+  },
+  "ci_snapshot": {
+    "schema_version": 1,
+    "repository": "cyllor/CyxiaOS",
+    "source_commit": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+    "observed_at_utc": "2026-12-13 21:36:03 UTC",
+    "timezone": "Asia/Shanghai",
+    "event": "pull_request",
+    "run_attempt": 1,
+    "scope": "Associated PR head snapshot; actual default RT checkout is the tree-equivalent test merge. Pending/skipped are not PASS.",
+    "runs": [
+      {
+        "id": 49164821196,
+        "name": "Chromium port foundation",
+        "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+        "run_attempt": 1,
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-13T21:15:19Z",
+        "updated_at": "2026-12-13T21:22:09Z",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821196"
+      },
+      {
+        "id": 49164821189,
+        "name": "V0.30.2 development checks",
+        "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+        "run_attempt": 1,
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-13T21:15:19Z",
+        "updated_at": "2026-12-13T21:23:36Z",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821189"
+      },
+      {
+        "id": 49164821209,
+        "name": "Native owner executors",
+        "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+        "run_attempt": 1,
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "failure",
+        "created_at": "2026-12-13T21:15:19Z",
+        "updated_at": "2026-12-13T21:25:47Z",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821209"
+      },
+      {
+        "id": 49164821179,
+        "name": "Linux process native trial",
+        "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+        "run_attempt": 1,
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-13T21:15:19Z",
+        "updated_at": "2026-12-13T21:20:32Z",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821179"
+      },
+      {
+        "id": 49164821162,
+        "name": "Native dynamic SDK",
+        "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+        "run_attempt": 1,
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "created_at": "2026-12-13T21:15:19Z",
+        "updated_at": "2026-12-13T21:34:45Z",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821162"
+      },
+      {
+        "id": 49164821267,
+        "name": "V0.30.3 design and skills preparation",
+        "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+        "run_attempt": 1,
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-13T21:15:19Z",
+        "updated_at": "2026-12-13T21:15:46Z",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821267"
+      },
+      {
+        "id": 49164821203,
+        "name": "Chromium target SDK and runtime closure",
+        "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+        "run_attempt": 1,
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-13T21:15:19Z",
+        "updated_at": "2026-12-13T21:19:31Z",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821203"
+      },
+      {
+        "id": 49164821245,
+        "name": "V0.30.3 default realtime integration and isolated trial",
+        "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+        "run_attempt": 1,
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "failure",
+        "created_at": "2026-12-13T21:15:19Z",
+        "updated_at": "2026-12-13T21:27:08Z",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821245"
+      },
+      {
+        "id": 49164821159,
+        "name": "V0.30.3 opt-in LAC security host checks",
+        "head_sha": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+        "run_attempt": 1,
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-13T21:15:19Z",
+        "updated_at": "2026-12-13T21:16:55Z",
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49164821159"
+      }
+    ],
+    "actual_execution_source_note": {
+      "native_owner": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "dynamic_sdk": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "default_rt": "e6d65f753df6faaa6b12a53c0f04d374787d235d",
+      "default_rt_is_pr_test_merge": true,
+      "head_and_merge_tree": "8443879aef2e54617c9b4b21d65f098e638627a3",
+      "tree_equivalence_does_not_relabel_execution": true
+    }
+  },
+  "whole_r1_complete": false,
+  "whole_work_package_complete": false,
+  "formal_gate_state_changed": false,
+  "hardware_qualification": false,
+  "browser_execution": "NOT_RUN",
+  "rf_t15_full_cost_validation": "NOT_RUN",
+  "archive": "docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/records.zip",
+  "archive_sha256": "d3edae25f6b5a7b6f9068b7600f4ffb02b8a9b348a88d88321e1abdcc091998d",
+  "manifest": "docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/manifest.json",
+  "delivery_policy": "Documentation and decoder overlay have a later Git identity. They do not relabel earlier execution or CI results. Consult PR 350 for the actual delivery head.",
+  "ci_evidence": {
+    "archive": "ci-records.zip",
+    "sha256": "90c5cb56201c41625a637276bb485742c73708ca31ea3c27fdc63620fe5df258",
+    "manifest": "ci-manifest.json",
+    "native_owner_record": "native-owner-snapshot.json",
+    "default_rt_record": "default-rt-snapshot.json",
+    "dynamic_sdk_record": "dynamic-sdk-snapshot.json"
+  },
+  "ci_native_owner": {
+    "source": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+    "native_cases": 11,
+    "native_pass": 10,
+    "native_fail": 1,
+    "failed_case": "runtime-epoll",
+    "fork_vm": "PASS",
+    "fork_first_trigger_recorded": false,
+    "original_failure_kept": true,
+    "global_metadata_total_from_logs": "NOT_EXPOSED"
+  },
+  "ci_default_rt": {
+    "source": "e6d65f753df6faaa6b12a53c0f04d374787d235d",
+    "source_tree_equals_2f4": true,
+    "periodic_on": "FAIL_CONTROL_NOT_READY_BEFORE_RT_ADMISSION",
+    "periodic_off": "PASS_RT_SOFT_3_JOBS",
+    "budget_off": "PASS_RT_SOFT_STOP_RESERVE",
+    "formal_verdict": false,
+    "hardware_qualification": false
+  },
+  "ci_dynamic_sdk": {
+    "source": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+    "source_tree": "8443879aef2e54617c9b4b21d65f098e638627a3",
+    "workflow_conclusion": "cancelled",
+    "standard_cases": [
+      {
+        "case": "dynamic-sdk",
+        "status": "FAIL",
+        "guest_execution": true,
+        "guest_error": "protected Linux process did not retire before the capture deadline",
+        "source_manifest_sha256": "1574eac1b7b46bcdd879af87e3f9f166ee8a206f03824b8588caa836f0cecbe9",
+        "signed_kernel_sha256": "1b85ab638932680263fc40d59d11e514d503c7aa796b42e8f732987b2a0d51ee",
+        "guest_command": {
+          "label": "guest",
+          "argv": [
+            "/usr/bin/python3",
+            "-B",
+            "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_dynamic_sdk_fixture.py",
+            "run",
+            "--qemu",
+            "/home/runner/work/_temp/native-dynamic-sdk-qemu/build/qemu-system-aarch64",
+            "--qemu-source",
+            "/home/runner/work/_temp/native-dynamic-sdk-qemu",
+            "--kernel",
+            "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/trial/kernel.elf",
+            "--fixture",
+            "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/trial/fixture",
+            "--output",
+            "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/trial/guest",
+            "--timeout",
+            "120"
+          ],
+          "timeout_seconds": 180,
+          "status": "COMPLETED",
+          "returncode": 1
+        }
+      },
+      {
+        "case": "dynamic-epoll",
+        "status": "FAIL",
+        "guest_execution": true,
+        "guest_error": "protected Linux process did not retire before the capture deadline",
+        "source_manifest_sha256": "1574eac1b7b46bcdd879af87e3f9f166ee8a206f03824b8588caa836f0cecbe9",
+        "signed_kernel_sha256": "4db61daca233436db4a19b87fdc3f71c19de7a846b90d01d0d3f5d4069ea0ddf",
+        "guest_command": {
+          "label": "guest",
+          "argv": [
+            "/usr/bin/python3",
+            "-B",
+            "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_browser_runtime_fixture.py",
+            "run",
+            "--qemu",
+            "/home/runner/work/_temp/native-dynamic-sdk-qemu/build/qemu-system-aarch64",
+            "--qemu-source",
+            "/home/runner/work/_temp/native-dynamic-sdk-qemu",
+            "--kernel",
+            "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/kernel.elf",
+            "--fixture",
+            "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/fixture",
+            "--output",
+            "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/guest",
+            "--epoll"
+          ],
+          "timeout_seconds": 180,
+          "status": "COMPLETED",
+          "returncode": 1
+        }
+      }
+    ],
+    "extended_diagnostic": "CANCELLED_WITHOUT_FINAL_GUEST_RECEIPT",
+    "cancellation_does_not_replace_completed_standard_failures": true,
+    "snapshot": "dynamic-sdk-snapshot.json",
+    "snapshot_sha256": "262e35ef313b6b5d3e60e109407150ef9f2218e11b9835809b3d9128d8a7de1b"
+  },
+  "concurrent_ci_integration": {
+    "source": {
+      "head": "8418030d3de7c96d46d469dfeaf58149eb2f40ec",
+      "tree": "64cdfe02133bbe4058ca137455c250eb59227912",
+      "parent": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+      "changed_paths": [
+        "A\t.github/actions/native-build-shard/action.yml",
+        "M\t.github/workflows/native-dynamic-sdk.yml",
+        "M\t.github/workflows/v0302-development.yml",
+        "M\t.github/workflows/v0303-realtime-trial.yml",
+        "M\tdocs/implementation/v0303-ci-efficiency.md",
+        "A\ttests/host/test_native_build_parallel_ci.py",
+        "A\ttests/host/test_native_dynamic_parallel_ci.py",
+        "A\ttests/host/test_realtime_parallel_ci.py",
+        "A\ttools/native_dynamic_ci_inputs.py",
+        "A\ttools/realtime_ci_inputs.py",
+        "M\ttools/test_v0303_ci_efficiency.py",
+        "A\ttools/v0303_native_artifacts.py",
+        "A\ttools/v0303_native_build_shard.sh"
+      ],
+      "changed_path_count": 13,
+      "scope": "13 CI parallelization, associated test/tool and CI documentation files; no kernel/crates/user source changes in this commit"
+    },
+    "review_record": "integration-8418030-review.json",
+    "review_sha256": "590018336638982b87f72cec60a83aa6e76abe4f1abeb56670eeb1fb4d4ec84e",
+    "targeted_host_tests": 41,
+    "result": "PASS",
+    "inherited_dependency_validation_17_test_source": "2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42",
+    "scope": "The concurrent 13-file CI change is preserved. The new 41-test combined check binds 8418030d. Earlier native runs and the 17-test dependency record keep their original sources."
+  },
+  "late_concurrent_ci_integration": {
+    "record": "docs/implementation/evidence/v0303-refactoring-r1-continuation-20261214/delivery-integration.json",
+    "sha256": "ef83434a63ed403ee3478291179b4130cad0a86ee6276f12ca3c73f4b70cdb8c",
+    "source_commit": "fc1dd4c7edc172a20711ce3d23bf9a2d0d8ad38b",
+    "source_tree": "4c7bbe032aed487853a23e1ac23efaf7b311dd94",
+    "targeted_host_tests": 18,
+    "result": "PASS",
+    "native_verdict_inherited": false
+  }
+}

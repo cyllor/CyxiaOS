@@ -132,7 +132,7 @@ mod native {
         retiring:bool, pending_unmap:Option<()>, pending_protect:Option<()>,
     }
     struct Receipts { allocated:usize }
-    impl Receipts { fn allocated(&self)->usize { self.allocated } }
+    impl Receipts { fn has_local_receipts(&self)->bool { self.allocated != 0 } }
     struct Vm<'a> {
         header:&'a mut VmState, receipts:Receipts, regions:[Option<()>;4],
     }

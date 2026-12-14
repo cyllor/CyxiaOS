@@ -1,0 +1,134 @@
+#[path = "__ROOT__/kernel/src/desktop/memory/exec_memory/arena.rs"]
+mod arena;
+#[path = "__ROOT__/kernel/src/desktop/wayland_session.rs"]
+mod session;
+use cyxia_ai_fs::{FileSystem, Path};
+use cyxia_contracts::{Generation, TaskId};
+use cyxia_kernel_core::grants::Owner;
+use cyxia_posix::{Errno, credentials::Credentials};
+
+fn path(name: &str) -> Path {
+    Path::resolve(Path::ROOT, name).unwrap()
+}
+
+#[test]
+fn runtime_is_private_and_live_socket_locks_are_preserved() {
+    let mut fs = FileSystem::new();
+    assert!(session::validate(&fs).is_err());
+    session::prepare(&mut fs).unwrap();
+    session::validate(&fs).unwrap();
+    let runtime = path("/run/user/1000");
+    let entry = fs.stat(runtime).unwrap();
+    assert_eq!((entry.uid, entry.gid, entry.mode), (1000, 1000, 0o700));
+    for name in ["/run/user/1000/wayland-1", "/run/user/1000/wayland-1.lock"] {
+        let file = path(name);
+        fs.create_file(file, 0o600).unwrap();
+        session::validate(&fs).unwrap();
+        assert_eq!(session::prepare(&mut fs), Err(Errno::Exist));
+        assert_eq!(fs.stat(file).unwrap().mode, 0o600);
+        fs.remove(file, false).unwrap();
+    }
+    fs.set_mode(runtime, 0o755).unwrap();
+    assert_eq!(session::prepare(&mut fs), Err(Errno::Access));
+    assert_eq!(session::validate(&fs), Err(Errno::Access));
+    fs.set_mode(runtime, 0o700).unwrap();
+    fs.set_owner(runtime, 0, 0).unwrap();
+    assert_eq!(session::prepare(&mut fs), Err(Errno::Access));
+    assert_eq!(fs.stat(runtime).unwrap().uid, 0);
+    fs.remove(runtime, true).unwrap();
+    fs.create_file(runtime, 0o700).unwrap();
+    assert_eq!(session::prepare(&mut fs), Err(Errno::Notdir));
+}
+
+#[test]
+fn clients_and_compositor_share_ids_and_use_distinct_wayland_roles() {
+    let mut credentials = Credentials::root();
+    credentials.set_groups(&[42, 43]).unwrap();
+    session::configure(&mut credentials).unwrap();
+    assert_eq!(credentials.uids(), [1000; 3]);
+    assert_eq!(credentials.gids(), [1000; 3]);
+    assert!(credentials.groups().is_empty());
+    assert_eq!(credentials.setuid(0), Err(Errno::Perm));
+    let peer = credentials.peer(7);
+    assert_eq!((peer.uid, peer.gid), (1000, 1000));
+    let comp = session::environment("cosmic-comp");
+    let client = session::environment("wayland-client-probe");
+    for env in [comp, client] {
+        assert!(env.contains(&b"XDG_RUNTIME_DIR=/run/user/1000".as_slice()));
+        assert!(!env.iter().any(|v| v.starts_with(b"DISPLAY=")));
+    }
+    assert!(comp.contains(&b"COSMIC_BACKEND=cyxia".as_slice()));
+    assert!(comp.contains(&b"RUST_MIN_STACK=1048576".as_slice()));
+    assert!(!comp.iter().any(|v| v.starts_with(b"WAYLAND_DISPLAY=")));
+    assert!(client.contains(&b"WAYLAND_DISPLAY=wayland-1".as_slice()));
+    for image in ["wayland-client-probe", "probe"] {
+        assert!(
+            !session::environment(image)
+                .iter()
+                .any(|v| v.starts_with(b"RUST_MIN_STACK="))
+        );
+    }
+}
+
+#[test]
+fn image_arena_accounts_live_pages_and_rejects_foreign_release() {
+    let owner = |task| Owner {
+        task: TaskId::new(task).unwrap(),
+        generation: Generation::new(1).unwrap(),
+    };
+    assert_eq!(arena::BYTES, 64 << 20);
+    assert_eq!(arena::free_pages(), Err(Errno::Nodev));
+    arena::init(0x4d00_0000, arena::BYTES).unwrap();
+    assert_eq!(arena::init(0x4d00_0000, arena::BYTES), Err(Errno::Busy));
+    let comp = arena::allocate(9000, owner(1)).unwrap();
+    let client = arena::allocate(2000, owner(2)).unwrap();
+    assert_eq!(client, comp + 9000 * 4096);
+    assert_eq!(arena::free_pages(), Ok(5384));
+    assert!(arena::allocate(5385, owner(3)).is_err());
+    assert!(arena::release(comp, 9000, owner(2)).is_err());
+    assert_eq!(arena::free_pages(), Ok(5384));
+    arena::release(comp, 9000, owner(1)).unwrap();
+    arena::release(client, 2000, owner(2)).unwrap();
+    assert_eq!(arena::free_pages(), Ok(16384));
+}
+
+#[test]
+fn compositor_watchers_are_bounded_and_do_not_starve_the_client() {
+    use cyxia_posix::{OpenDescriptions, Process, limits::PROFILE};
+    assert_eq!(PROFILE.name, "browser-wayland-objects-v1");
+    assert_eq!(PROFILE.fds_per_process, 64);
+    assert_eq!(PROFILE.epolls_per_owner, 16);
+    assert_eq!(PROFILE.inotify_per_owner, 8);
+    let mut fs = FileSystem::new();
+    let objects = OpenDescriptions::new();
+    let mut compositor = Process::new(&objects, 1).unwrap();
+    let mut client = Process::new(&objects, 2).unwrap();
+    for _ in 0..PROFILE.epolls_per_owner {
+        compositor.epoll_create(0).unwrap();
+    }
+    for _ in 0..PROFILE.inotify_per_owner {
+        compositor.inotify_init(&fs, 0).unwrap();
+    }
+    assert_eq!(compositor.epoll_create(0), Err(Errno::Mfile));
+    assert_eq!(compositor.inotify_init(&fs, 0), Err(Errno::Mfile));
+    client.epoll_create(0).unwrap();
+    client.inotify_init(&fs, 0).unwrap();
+    compositor.close_all(&mut fs).unwrap();
+    client.close_all(&mut fs).unwrap();
+    assert_eq!(objects.snapshot().live, 0);
+}
+
+#[test]
+fn wayland_heap_has_a_bounded_window_above_the_stack() {
+    use cyxia_posix::vm::{BASE, END, PAGE_COUNT, PAGE_SIZE, Vm};
+    assert_eq!(BASE, 0x0c00_0000);
+    assert_eq!(END, 0x0f00_0000);
+    assert_eq!(PAGE_COUNT * PAGE_SIZE, 48 << 20);
+    let mut heap = Vm::new();
+    heap.allocate(PAGE_COUNT).unwrap();
+    assert_eq!(heap.allocate(1).err(), Some(Errno::Nomem));
+    assert!(heap.validate_access(END - 1, 1, true).is_ok());
+    assert_eq!(heap.validate_access(END - 1, 2, true), Err(Errno::Fault));
+    heap.unmap(BASE, PAGE_COUNT).unwrap();
+    assert_eq!(heap.free(), PAGE_COUNT);
+}

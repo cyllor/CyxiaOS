@@ -1,9 +1,36 @@
 use super::startup_catalog::load;
 use std::{env, fs, path::Path};
 
+#[path = "business_realtime.rs"]
+mod realtime;
+
 const MAX_ELF_BYTES: usize = 128 * 1024;
 
 pub(super) fn build(default_catalog: bool) {
+    if env::var_os("CARGO_FEATURE_V0303_BROWSER_PROFILE").is_some() {
+        assert!(
+            env::var_os("CARGO_FEATURE_V0303_NATIVE_FORK_VM_TRIAL").is_none(),
+            "The signed V4 browser profile requires its own single-root capacity"
+        );
+        for input in [
+            "src",
+            "build",
+            "Cargo.toml",
+            "../crates",
+            "../tools/chromium_va_layout.py",
+            "../tools/chromium_browser_profile.py",
+        ] {
+            println!("cargo:rerun-if-changed={input}");
+        }
+        let output = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
+        let status = std::process::Command::new("python3")
+            .args(["-E", "-s", "-B", "../tools/chromium_browser_profile.py"])
+            .arg(output.join("browser-profile.sha256"))
+            .status()
+            .expect("hash browser profile sources");
+        assert!(status.success(), "browser input fingerprint failed");
+    }
+    let has_realtime = realtime::discover(default_catalog);
     let linux_process = env::var_os("CARGO_FEATURE_V0303_LINUX_PROCESS_TRIAL").is_some();
     let native_owner = env::var_os("CARGO_FEATURE_V0303_NATIVE_OWNER_TRIAL").is_some();
     let dynamic_runtime = env::var_os("CARGO_FEATURE_V0303_DYNAMIC_RUNTIME_TRIAL").is_some();
@@ -95,8 +122,15 @@ pub(super) fn build(default_catalog: bool) {
         (Ok(true), Ok(true)) if owner_inputs == file_owner.len() => true,
         _ => panic!("file client manifest and signature require the signed file-owner package"),
     };
+    let max_objects = if env::var_os("CARGO_FEATURE_V0303_BROWSER_IMAGE_TRIAL").is_some() {
+        8
+    } else if env::var_os("CARGO_FEATURE_V0303_BROWSER_RUNTIME_TRIAL").is_some() {
+        6
+    } else {
+        3
+    };
     let dynamic_inputs = [
-        ("dynamic-sdk-manifest.bin", 608, 608),
+        ("dynamic-sdk-manifest.bin", 608, 128 + max_objects * 160),
         ("dynamic-sdk-manifest.sig", 64, 64),
     ];
     let dynamic_count = dynamic_inputs
@@ -131,7 +165,7 @@ pub(super) fn build(default_catalog: bool) {
         "Linux process trial requires a signed native VM grant"
     );
     match (package.try_exists(), signature.try_exists()) {
-        (Ok(false), Ok(false)) if !has_grants && owner_inputs == 0 => return,
+        (Ok(false), Ok(false)) if !has_grants && owner_inputs == 0 && !has_realtime => return,
         (Ok(true), Ok(true)) => (),
         _ => panic!("business-package.elf and business-package.sig must be supplied together"),
     }
@@ -144,6 +178,9 @@ pub(super) fn build(default_catalog: bool) {
         fs::write(out.join(name), load(input, name, min, max)).expect(name);
     }
     println!("cargo:rustc-cfg=cyxia_business_package");
+    if has_realtime {
+        realtime::stage(input, &out);
+    }
     if linux_process {
         for (name, min, max) in linux_inputs {
             fs::write(out.join(name), load(input, name, min, max)).expect(name);
@@ -170,9 +207,13 @@ pub(super) fn build(default_catalog: bool) {
         println!("cargo:rustc-cfg=cyxia_file_owner_package");
     }
     if has_file_client {
-        for (name, len) in [("file-client.bin", 64), ("file-client.sig", 64)] {
-            fs::write(out.join(name), load(input, name, len, len)).expect(name);
-        }
+        let segmented = env::var_os("CARGO_FEATURE_V0303_SEGMENTED_RUNTIME_TRIAL").is_some();
+        let (min, max) = if segmented { (128, 32 * 64) } else { (64, 64) };
+        let clients = load(input, "file-client.bin", min, max);
+        assert_eq!(clients.len() % 64, 0, "partial FILE client grant");
+        let signatures = load(input, "file-client.sig", clients.len(), clients.len());
+        fs::write(out.join("file-client.bin"), clients).expect("file-client.bin");
+        fs::write(out.join("file-client.sig"), signatures).expect("file-client.sig");
         println!("cargo:rustc-cfg=cyxia_file_read_client");
     }
     if has_grants {

@@ -1,0 +1,95 @@
+{
+  "backend": "wayland",
+  "checks": {
+    "cosmic": true,
+    "healthy": true,
+    "input": true,
+    "ipc": true,
+    "one_guest": true,
+    "page_titles": true,
+    "rendering": true,
+    "roles": true,
+    "shutdown": true,
+    "wayland": true
+  },
+  "ipc": {
+    "384": 267,
+    "448": 271,
+    "512": 269
+  },
+  "production_acceptance": false,
+  "roots": {
+    "258": 1117835264,
+    "260": 1120980992,
+    "384": 1124126720,
+    "448": 1127272448,
+    "512": 1130418176
+  },
+  "sha256": {
+    "cosmic_comp": "74fca2dbd05fcd9ec12e3704fe5fe3b0b9f2ab733d24e5f88e151641ef81c0d8",
+    "image": "439e716854d1b62160f120ad5b5b1e7996a0f94918c27f47a37e2f16aebc11d5",
+    "kernel": "c06d120b57caabb97df1a97c11d52a1bff09eda9695cbdbb8419963ccc1353bf",
+    "page": "e86bcb07e3761262ebbc4d495330a2432dda4d29d36ea18fc222cfdc0b3e0646"
+  },
+  "status": "PASS",
+  "stop": [
+    [
+      0,
+      0,
+      25482
+    ]
+  ],
+  "surface": {
+    "handle": 1025,
+    "surface": 38,
+    "titles": [
+      1,
+      2,
+      3
+    ],
+    "toplevel": 43,
+    "xdg": 42
+  },
+  "target": "content_shell",
+  "views": [
+    {
+      "filename": "page-0-1.ppm",
+      "foreground": 482,
+      "matches": 1175,
+      "region": [
+        352,
+        176,
+        664,
+        408
+      ],
+      "sha256": "53f9d14687511041c2a498b8b79e48bf08089b847a88fe950efa8bfc209049f1",
+      "tested": 1200
+    },
+    {
+      "filename": "page-1-1.ppm",
+      "foreground": 342,
+      "matches": 1180,
+      "region": [
+        352,
+        176,
+        664,
+        408
+      ],
+      "sha256": "844c9e2eefe9d936f0c6e7234bd176a5df60a1143887a23ce4c864af3702cb67",
+      "tested": 1200
+    },
+    {
+      "filename": "page-2-1.ppm",
+      "foreground": 534,
+      "matches": 1170,
+      "region": [
+        352,
+        176,
+        664,
+        408
+      ],
+      "sha256": "6792eb608dfa57b8845e1323b4035bd38e8b2386ac434de2af245dceb4b383cb",
+      "tested": 1200
+    }
+  ]
+}

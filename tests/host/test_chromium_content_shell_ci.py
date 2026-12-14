@@ -22,7 +22,7 @@ class CompleteBuildTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         self.work = self.root / "work"
         self.output = self.root / "artifacts"
         self.build_output = self.work / "build/src" / ci.OUT
@@ -62,11 +62,132 @@ class CompleteBuildTests(unittest.TestCase):
             ci.restore_checkpoint(self.output, self.work, self.binding)
         self.assertFalse(self.build_output.exists())
 
+    def test_receipt_covers_closed_gzip_without_reopening_the_archive(self):
+        original_open = Path.open
+
+        def no_readback(path, mode="r", *args, **kwargs):
+            if path.parent == self.output and path.name.startswith("incremental.tar.gz"):
+                self.assertNotIn("r", mode, "saving must not reread the compressed archive")
+            return original_open(path, mode, *args, **kwargs)
+
+        with patch.object(Path, "open", no_readback):
+            receipt = self.checkpoint()
+        raw = (self.output / "incremental.tar.gz").read_bytes()
+        self.assertEqual(receipt["archive"], {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
+
     def test_checkpoint_cannot_cross_source_or_port_identity(self):
         self.checkpoint()
         with self.assertRaisesRegex(ValueError, "different inputs"):
             ci.restore_checkpoint(self.output, self.work, {**self.binding, "source_lock_sha256": "c" * 64})
         self.assertFalse(self.build_output.exists())
+
+    def test_wayland_checkpoint_binds_backend_and_policy_and_rejects_x11(self):
+        prepared = {"source_lock_sha256": "b" * 64, "source": {"kind": "fixture"}, "port": {}}
+        (self.work / "build/source-receipt.json").write_text(json.dumps(prepared))
+        native = ci.checkpoint_binding(self.work, self.binding["source"], wayland=True)
+        legacy = ci.checkpoint_binding(self.work, self.binding["source"])
+        self.assertEqual(native["output_directory"], ci.build.WAYLAND_OUT)
+        self.assertEqual(native["backend"], "wayland")
+        self.assertEqual(native["resource_policy"], ci.build.policy.receipt())
+        self.assertEqual(legacy["output_directory"], ci.OUT)
+        self.assertNotIn("resource_policy", legacy)
+        self.binding = native
+        self.build_output = self.work / "build/src" / ci.build.WAYLAND_OUT
+        self.build_output.mkdir(parents=True)
+        self.checkpoint()
+        for incompatible in (legacy, {**native, "resource_policy": {}}):
+            with self.subTest(binding=incompatible), self.assertRaisesRegex(ValueError, "different inputs"):
+                ci.restore_checkpoint(self.output, self.work, incompatible)
+        self.assertFalse(self.build_output.exists())
+        ci.restore_checkpoint(self.output, self.work, native)
+        self.assertEqual((self.build_output / "generated-tool").read_bytes(), b"incremental fixture\n")
+
+    def test_wayland_evidence_and_binary_never_fall_back_to_x11_output(self):
+        records = self.work / "build/wayland"
+        records.mkdir()
+        (records / "build-receipt.json").write_text('{"backend":"wayland"}')
+        (records / "ninja.log").write_text("Wayland build output\n")
+        (self.work / "build/gn-sysroots.log").write_text("Verified target sysroots\n")
+        (self.work / "build/build-receipt.json").write_text('{"backend":"x11"}')
+        native_out = self.work / "build/src" / ci.build.WAYLAND_OUT
+        native_out.mkdir(parents=True)
+        for name in ("content_shell", "content_shell.runtime_deps", "args.gn"):
+            (native_out / name).write_bytes(("Wayland " + name).encode())
+            (self.build_output / name).write_bytes(("X11 " + name).encode())
+        report = {"backend": "wayland", "target_built": True,
+                  "binary": ci.identity(native_out / "content_shell"),
+                  "runtime_deps": ci.identity(native_out / "content_shell.runtime_deps")}
+        ci.collect(self.work, self.output, report)
+        self.assertEqual((self.output / "target/content_shell").read_bytes(), b"Wayland content_shell")
+        self.assertEqual((self.output / "evidence/build/wayland/ninja.log").read_text(), "Wayland build output\n")
+        self.assertEqual((self.output / "evidence/build/gn-sysroots.log").read_text(), "Verified target sysroots\n")
+        self.assertFalse((self.output / "evidence/build/build-receipt.json").exists())
+        (native_out / "content_shell").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing recorded target output"):
+            ci.collect(self.work, self.root / "missing", report)
+
+    def wayland_run_fixture(self, receipt_changes=None):
+        prepared = {"source_lock_sha256": "b" * 64, "source": {"kind": "fixture"}, "port": {}}
+        (self.work / "build/source-receipt.json").write_text(json.dumps(prepared))
+        (self.work / "sdk").mkdir()
+        (self.work / "runtime/rootfs").mkdir(parents=True)
+        (self.work / "package").mkdir()
+        native_out = self.work / "build/src" / ci.build.WAYLAND_OUT
+        records = self.work / "build/wayland"
+        args = argparse.Namespace(work=self.work, output=self.output, expected_commit="a" * 40,
+                                  checkpoint=None, jobs=10, build_seconds=30, wayland=True)
+        usage = shutil.disk_usage(self.root)._replace(free=ci.MIN_FREE_BYTES)
+
+        def compiled(argv, log, limit):
+            self.assertIn("--wayland", argv)
+            self.assertEqual(argv[argv.index("--out-dir") + 1], ci.build.WAYLAND_OUT)
+            native_out.mkdir(parents=True)
+            records.mkdir()
+            for name in ("content_shell", "content_shell.runtime_deps", "args.gn"):
+                (native_out / name).write_bytes(("fixture " + name).encode())
+            built = {"status": "CONTENT_SHELL_BUILT", "target_built": True,
+                     "runtime_authorized": False, "guest_execution": False,
+                     "binary": ci.identity(native_out / "content_shell"),
+                     "runtime_deps": ci.identity(native_out / "content_shell.runtime_deps"),
+                     "gn_args": {"ozone_platform": "wayland", "ozone_platform_headless": False},
+                     "ozone_wayland": {"target": "//ui/ozone/platform/wayland:wayland"},
+                     "resource_policy": ci.build.policy.receipt()}
+            built.update(receipt_changes or {})
+            ci.write_json(records / "build-receipt.json", built)
+            return {"argv": argv, "returncode": 0, "timed_out": False, "process_group_stopped": True}
+
+        with patch.object(ci, "source_identity", return_value=self.binding["source"]), \
+             patch.object(ci.shutil, "disk_usage", return_value=usage), \
+             patch.object(ci.port, "load_contract", return_value=argparse.Namespace(lock_sha256="b" * 64)), \
+             patch.object(ci.sdk, "verify_sdk"), patch.object(ci.build, "build") as prepare, \
+             patch.object(ci, "stabilize_input_times", return_value={"source_commit": "a" * 40}) as stabilize, \
+             patch.object(ci, "ninja_tool", return_value=Path(sys.executable)), \
+             patch.object(ci.host, "fetch"), patch.object(ci, "invoke_build", side_effect=compiled), \
+             patch.object(ci.runtime, "verify_runtime"), \
+             patch.object(ci.package, "package", return_value={"closure_sha256": "c" * 64}) as package, \
+             patch.object(ci.package, "verify_package", return_value={"verified": True}):
+            report = ci.run(args)
+        stabilize.assert_called_once_with(self.work, self.binding["source"], wayland=True)
+        return report, prepare, package
+
+    def test_wayland_run_uses_selected_target_receipt_and_runtime_entry(self):
+        report, prepare, package = self.wayland_run_fixture()
+        self.assertEqual(report["status"], "CONTENT_SHELL_PACKAGED_NOT_RUN", report.get("error"))
+        self.assertEqual(report["backend"], "wayland")
+        self.assertEqual(report["target"], "content_shell")
+        self.assertEqual(report["source_classification"], "SOURCE_PORT")
+        self.assertFalse(report["guest_execution"] or report["runtime_authorized"] or report["production_acceptance"])
+        self.assertEqual(prepare.call_args.kwargs["out_dir"], ci.build.WAYLAND_OUT)
+        self.assertEqual(package.call_args.args[3], "/app/" + ci.build.WAYLAND_OUT + "/content_shell")
+        self.assertEqual(package.call_args.kwargs["runtime_deps"],
+                         self.work / "build/src" / ci.build.WAYLAND_OUT / "content_shell.runtime_deps")
+
+    def test_wayland_run_rejects_unbound_policy_before_package(self):
+        report, _, package = self.wayland_run_fixture({"resource_policy": {}})
+        self.assertEqual(report["status"], "FAIL")
+        self.assertIn("bound native Wayland target", report["error"])
+        self.assertFalse(report["target_built"] or report["guest_execution"] or report["runtime_authorized"])
+        package.assert_not_called()
 
     def test_checkpoint_does_not_replace_an_existing_build_output(self):
         self.checkpoint()
@@ -138,6 +259,13 @@ class CompleteBuildTests(unittest.TestCase):
                 ci.ninja_tool(tools)
         download.assert_not_called()
 
+    def test_darwin_denied_group_probe_does_not_authorize_a_checkpoint(self):
+        # A dying orphan can briefly cause EPERM between SIGKILL and ESRCH.
+        with patch.object(ci.sys, "platform", "darwin"), \
+             patch.object(ci.os, "killpg", side_effect=[PermissionError(), ProcessLookupError()]):
+            self.assertTrue(ci.live_process_group(123))
+            self.assertFalse(ci.live_process_group(123))
+
     def test_timeout_stops_a_descendant_that_outlives_its_leader(self):
         marker = self.root / "descendant-pid"
         child = ("import os,signal,time; from pathlib import Path; "
@@ -151,9 +279,13 @@ class CompleteBuildTests(unittest.TestCase):
             self.assertTrue(result["timed_out"])
             self.assertTrue(marker.is_file(), "descendant fixture did not reach its ready point")
             child_pid = int(marker.read_text())
-            stat_path = Path("/proc") / str(child_pid) / "stat"
-            state = stat_path.read_text().rsplit(")", 1)[1].split()[0] if stat_path.exists() else "X"
-            self.assertIn(state, ("Z", "X", "x"), "live descendant remains after the build returned")
+            if sys.platform == "darwin":
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child_pid, 0)
+            else:
+                stat_path = Path("/proc") / str(child_pid) / "stat"
+                state = stat_path.read_text().rsplit(")", 1)[1].split()[0] if stat_path.exists() else "X"
+                self.assertIn(state, ("Z", "X", "x"), "live descendant remains after the build returned")
         finally:
             if marker.is_file():
                 try:
@@ -161,23 +293,12 @@ class CompleteBuildTests(unittest.TestCase):
                 except ProcessLookupError:
                     pass
 
-    def test_compressed_limit_is_enforced_before_the_completed_archive_hash(self):
+    def test_compressed_limit_failure_removes_partial_output(self):
         (self.build_output / "incompressible").write_bytes(
             b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(128)))
-        observed_sizes = []
-        original_identity = ci.identity
-
-        def observed(path, *args, **kwargs):
-            if str(path).endswith(".part"):
-                observed_sizes.append(Path(path).stat().st_size)
-            return original_identity(path, *args, **kwargs)
-
-        with patch.object(ci, "MAX_CHECKPOINT_ARCHIVE_BYTES", 64), \
-             patch.object(ci, "identity", side_effect=observed):
+        with patch.object(ci, "MAX_CHECKPOINT_ARCHIVE_BYTES", 64):
             with self.assertRaisesRegex(ValueError, "byte bound|compressed checkpoint"):
                 ci.save_checkpoint(self.work, self.output, self.binding)
-        self.assertTrue(all(size <= 64 for size in observed_sizes),
-                        "checkpoint grew beyond its compressed limit before being rejected")
         self.assertFalse((self.output / "incremental.tar.gz.part").exists())
         self.assertFalse((self.output / "incremental.tar.gz").exists())
         self.assertFalse((self.output / "checkpoint.json").exists())
@@ -190,6 +311,16 @@ class CompleteBuildTests(unittest.TestCase):
             writer.write(b"d")
         self.assertEqual(output.getvalue(), b"abc")
         self.assertEqual(writer.tell(), 3)
+        self.assertEqual(writer.identity(), {"bytes": 3, "sha256": hashlib.sha256(b"abc").hexdigest()})
+
+    def test_compressed_short_write_rejects_the_archive(self):
+        class ShortWriter(io.BytesIO):
+            def write(self, data):
+                return super().write(data[:-1])
+
+        writer = ci.BoundedWriter(ShortWriter(), 10)
+        with self.assertRaisesRegex(ValueError, "Short write"):
+            writer.write(b"abc")
 
     def test_unconfirmed_process_cleanup_blocks_checkpoint_and_keeps_failure(self):
         prepared = {"source_lock_sha256": "b" * 64, "source": {"kind": "fixture"}, "port": {}}
@@ -202,6 +333,7 @@ class CompleteBuildTests(unittest.TestCase):
              patch.object(ci.shutil, "disk_usage", return_value=usage), \
              patch.object(ci.port, "load_contract", return_value=argparse.Namespace(lock_sha256="b" * 64)), \
              patch.object(ci.sdk, "verify_sdk"), patch.object(ci.build, "build"), \
+             patch.object(ci, "stabilize_input_times", return_value={"source_commit": "a" * 40}), \
              patch.object(ci, "ninja_tool", return_value=Path(sys.executable)), \
              patch.object(ci.host, "fetch"), \
              patch.object(ci, "invoke_build", side_effect=ValueError("Build process group did not stop")), \
@@ -225,7 +357,7 @@ class CompleteBuildTests(unittest.TestCase):
 class DesktopRuntimeBoundsTests(unittest.TestCase):
     def test_base_package_limit_is_unchanged_and_desktop_limit_is_explicit(self):
         with tempfile.TemporaryDirectory() as tmp:
-            index = Path(tmp) / "Packages.xz"
+            index = Path(tmp).resolve() / "Packages.xz"
             rows = [{"Package": "fixture-" + str(i)} for i in range(65)]
             index.write_bytes(lzma.compress("\n\n".join("Package: " + row["Package"] for row in rows).encode()))
             lock = {"packages": rows, "package_index": {

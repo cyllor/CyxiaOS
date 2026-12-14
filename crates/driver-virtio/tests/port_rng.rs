@@ -8,10 +8,11 @@ use cyxia_driver_virtio::{
 
 #[repr(C, align(4096))]
 struct Registers(UnsafeCell<[u32; 128]>);
+type QueueDmaRequest = (usize, u32, u32, u64, usize);
 struct Device {
     regs: Registers,
     returned: Cell<u16>,
-    pin: Cell<Option<(usize, u32, u32, u64, usize)>>,
+    pin: Cell<Option<QueueDmaRequest>>,
     rechecked: Cell<u32>,
 }
 impl Device {

@@ -1,0 +1,1309 @@
+{
+  "schema_version": 1,
+  "kind": "READ_ONLY_FD159_DEFAULT_RT_CI_REVIEW",
+  "review_date": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "requested_ci_head_prefix": "fd159",
+  "actual_source_commit": "640c6ecf0d1faee832d3d545dde098152e835cd4",
+  "actual_source_identity": "PR_MERGE_COMMIT",
+  "source_status": "",
+  "artifact": {
+    "directory": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt",
+    "archive_path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt.zip",
+    "archive_bytes": 5609866,
+    "archive_sha256": "94ccc6c5365617d5c63dba58ab248e7f55c00c01c7cc4afbfe3b9c751454da38",
+    "archive_digest_verification": "Already verified by parent against supplied artifact digest; not repeated by this review",
+    "extraction_scope": "All files except .raw intentionally extracted; disk images not needed for read-only UART/probe/symbol replay"
+  },
+  "guest_executed_by_this_review": false,
+  "repository_modified_by_this_review": false,
+  "read_only_replay_performed": true,
+  "aggregate_original_status": "FAIL",
+  "aggregate_original_error": "a preregistered native case failed",
+  "aggregate_original_guest_execution": true,
+  "source_checks": [
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/tools/verify_v0303_realtime_default.py",
+      "bytes": 44957,
+      "sha256": "ad65008dd032c6063800d6e14950186fe3cf0bb21ca78a1b6430f51a69266e94",
+      "repository_path": "tools/verify_v0303_realtime_default.py",
+      "capture_sha256": "ad65008dd032c6063800d6e14950186fe3cf0bb21ca78a1b6430f51a69266e94",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/tools/elf64.py",
+      "bytes": 3598,
+      "sha256": "3b88aae8100d8232950dee77dc6c96e8f1e7c22e4abfc9a2c982f81d34864e9e",
+      "repository_path": "tools/elf64.py",
+      "capture_sha256": "3b88aae8100d8232950dee77dc6c96e8f1e7c22e4abfc9a2c982f81d34864e9e",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/tools/transport.py",
+      "bytes": 1224,
+      "sha256": "4f17133307b73751e0f0f2c26009b68813327998fff9ee70d2397117f2dde9ba",
+      "repository_path": "tools/transport.py",
+      "capture_sha256": "4f17133307b73751e0f0f2c26009b68813327998fff9ee70d2397117f2dde9ba",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/kernel/src/arch/aarch64/production/signed_resident.rs",
+      "bytes": 149504,
+      "sha256": "5c717e7fed3d23a9d876e04031465cdfc8d3e65eec434fbe6746b055e84b0909",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+      "capture_sha256": "5c717e7fed3d23a9d876e04031465cdfc8d3e65eec434fbe6746b055e84b0909",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/kernel/src/arch/aarch64/production/signed_budget_trace.rs",
+      "bytes": 11599,
+      "sha256": "e1374dc255825686f4d6114b2421220fb4aa9e38c22d6c30e8960e9acc8b92d8",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_budget_trace.rs",
+      "capture_sha256": "e1374dc255825686f4d6114b2421220fb4aa9e38c22d6c30e8960e9acc8b92d8",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/kernel/src/arch/aarch64/production/signed_control.rs",
+      "bytes": 27176,
+      "sha256": "5ddb1f9b10e4bc4aef488a0e3dc8a03db23343d87cc37768c720b8886b3590a8",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_control.rs",
+      "capture_sha256": "5ddb1f9b10e4bc4aef488a0e3dc8a03db23343d87cc37768c720b8886b3590a8",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/kernel/src/arch/aarch64/production/signed_control/native.rs",
+      "bytes": 48444,
+      "sha256": "2fee04de09ba260b9e9d696de01218b8b7069883a04749d3e5215f897a541933",
+      "repository_path": "kernel/src/arch/aarch64/production/signed_control/native.rs",
+      "capture_sha256": "2fee04de09ba260b9e9d696de01218b8b7069883a04749d3e5215f897a541933",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/user/v0199-control/sec_s_control.rs",
+      "bytes": 18158,
+      "sha256": "d1ac24ab80916026fc05bee3d380dd48fd6f2896dcfe344b981cbd8849a6c022",
+      "repository_path": "user/v0199-control/sec_s_control.rs",
+      "capture_sha256": "d1ac24ab80916026fc05bee3d380dd48fd6f2896dcfe344b981cbd8849a6c022",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/crates/kernel-core/src/control_plane/mod.rs",
+      "bytes": 3205,
+      "sha256": "4c67246f94a019fe63a1fc26409568adb4add82c3497d21f6ce04f59d87bbcee",
+      "repository_path": "crates/kernel-core/src/control_plane/mod.rs",
+      "capture_sha256": "4c67246f94a019fe63a1fc26409568adb4add82c3497d21f6ce04f59d87bbcee",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+      "bytes": 68268,
+      "sha256": "6fd65a1b443766504171491de7d78d9b800e4f041e9e7e70b1f27bfb395c3b37",
+      "repository_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+      "capture_sha256": "6fd65a1b443766504171491de7d78d9b800e4f041e9e7e70b1f27bfb395c3b37",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/crates/kernel-core/src/control_plane/svc_bridge_v3.rs",
+      "bytes": 70824,
+      "sha256": "dac1b94e454680f14f8b2bf0cef38a8d87b87a01915168c3297e82921d5f8b2b",
+      "repository_path": "crates/kernel-core/src/control_plane/svc_bridge_v3.rs",
+      "capture_sha256": "dac1b94e454680f14f8b2bf0cef38a8d87b87a01915168c3297e82921d5f8b2b",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/crates/kernel-core/src/control_plane/registered_gate_v3.rs",
+      "bytes": 168842,
+      "sha256": "36ef7d8a190cfbc38beeee3f0935c4a13d7c592ab92724ed4c0c95d13c827b72",
+      "repository_path": "crates/kernel-core/src/control_plane/registered_gate_v3.rs",
+      "capture_sha256": "36ef7d8a190cfbc38beeee3f0935c4a13d7c592ab92724ed4c0c95d13c827b72",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/crates/kernel-core/src/control_plane/rule_profile_v2.rs",
+      "bytes": 18595,
+      "sha256": "145c81a0168cf3e0b0a4845aeec5610ab84449057fadb68aa779b96e951bd539",
+      "repository_path": "crates/kernel-core/src/control_plane/rule_profile_v2.rs",
+      "capture_sha256": "145c81a0168cf3e0b0a4845aeec5610ab84449057fadb68aa779b96e951bd539",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/crates/kernel-core/src/control_plane/candidate_registry_v0199.rs",
+      "bytes": 16983,
+      "sha256": "389c69dd65e4db4fe864888cce8db83c11fdd92bd973fa57c579fa174dd08bb9",
+      "repository_path": "crates/kernel-core/src/control_plane/candidate_registry_v0199.rs",
+      "capture_sha256": "389c69dd65e4db4fe864888cce8db83c11fdd92bd973fa57c579fa174dd08bb9",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/crates/kernel-core/src/control_plane/plan_wire_v2.rs",
+      "bytes": 21732,
+      "sha256": "449b96c3a3e6504925bf4857dd01e68c7b92ef84f598025bfbddaeb20f8ee17a",
+      "repository_path": "crates/kernel-core/src/control_plane/plan_wire_v2.rs",
+      "capture_sha256": "449b96c3a3e6504925bf4857dd01e68c7b92ef84f598025bfbddaeb20f8ee17a",
+      "matches_capture_source": true
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/CyxiaOS/crates/arch-aarch64/src/timer.rs",
+      "bytes": 5706,
+      "sha256": "a25c5099f2337150e2a65ea099489a5a49eba21204c28a9b13405b2444a3f9ad",
+      "repository_path": "crates/arch-aarch64/src/timer.rs",
+      "capture_sha256": "a25c5099f2337150e2a65ea099489a5a49eba21204c28a9b13405b2444a3f9ad",
+      "matches_capture_source": true
+    }
+  ],
+  "source_check_count": 16,
+  "all_reviewed_source_hashes_match_capture": true,
+  "original_receipts": [
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/source.json",
+      "bytes": 358274,
+      "sha256": "eee82e01382166f83693719877bfcf0b2b12fef093a6e28944348f17eb2147bb"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/plan.json",
+      "bytes": 884,
+      "sha256": "93e3b8b7d5cb09ea27aeeb55fb5d969b99163eb38a9d1f6a7d723e32eeab06df"
+    },
+    {
+      "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/result.json",
+      "bytes": 416309,
+      "sha256": "91f760d9b94e194c171e9136520532597f76548764add1238fe7d24918131f8c"
+    }
+  ],
+  "original_plan": {
+    "kind": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION",
+    "cases": [
+      "periodic-on",
+      "periodic-off",
+      "budget-off"
+    ],
+    "runs_per_case": 1,
+    "qemu_profile": "PRODUCTION_PMU_CNTPCT",
+    "profiles": {
+      "periodic-on": {
+        "workload": "periodic",
+        "control_plane": "on"
+      },
+      "periodic-off": {
+        "workload": "periodic",
+        "control_plane": "off"
+      },
+      "budget-off": {
+        "workload": "budget",
+        "control_plane": "off"
+      }
+    },
+    "timeout_seconds": 90,
+    "period_ns": 500000000,
+    "deadline_ns": 400000000,
+    "budget_ns": 30000000,
+    "exit_margin_ns": 100000,
+    "native_turn_ns": 4000000,
+    "minimum_periodic_progress_samples": 3,
+    "minimum_completed_jobs": 3,
+    "phase_ns": 0,
+    "priority": 10,
+    "selector": 2,
+    "terms": {
+      "periodic": 1000000,
+      "budget": 4294967296
+    },
+    "hardware_qualification": false,
+    "formal_verdict": false
+  },
+  "fixed_limits": {
+    "runner_timeout_seconds": 90,
+    "control_startup_timeout_ns": 2000000000,
+    "decision_domain_per_window_ns": 500000,
+    "cpu0_window_ns": 100000000,
+    "role_wall_limit_ns": 50000000,
+    "rt_period_ns": 500000000,
+    "rt_deadline_ns": 400000000,
+    "rt_budget_ns": 30000000,
+    "rt_native_turn_ns": 4000000,
+    "rt_exit_margin_ns": 100000,
+    "minimum_completed_jobs": 3,
+    "minimum_periodic_progress_samples": 3,
+    "all_unchanged": true
+  },
+  "qemu_attestation_from_artifact": {
+    "upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+    "patches": {
+      "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa"
+    },
+    "changed_source_sha256": {
+      "accel/tcg/cpu-exec.c": "d49ac54fba75a2ee3fe58792e8bbcd0e4ca8ada5775d5facbccdfcb9bc990b2b",
+      "cpu-common.c": "5a309695dd5c559b93ce7cf13171b3bdfc4b526092b42e49bbbcabeee22fdf13",
+      "include/hw/core/cpu.h": "4696335a01617de2504f2ab09dd10dc8c86ec854fecf244aa24e31469d60ced1",
+      "target/arm/cpregs-pmu.c": "f09a95b22f4b67e0d22bffa2523b3055cabe8d2bf943cfb313e5d4fc16364556",
+      "target/arm/cpregs.h": "a51086547c76fad3a8eb994a0c150fd5f94a9b2ac658d863961400e254bdbae8",
+      "target/arm/helper.c": "5a986c8c37aaa41eb11d66dce3f79dc2423264ac59bc58a1474fd0c6e238ffdb",
+      "target/arm/tcg/op_helper.c": "a10f03c10a05658244cee19ea305aafc3a0ef700d3b27ce26d0785d1967cd8db"
+    },
+    "binary_sha256": "38e8d99bee552e1a32095f3a6fab0c95b4e37cf31b12966c149b9e123f68fa4d",
+    "qemu_version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n",
+    "tool_profile": "PRODUCTION_PMU_CNTPCT",
+    "qemu_pmu_patch_attested": true,
+    "qemu_cntpct_patch_attested": true
+  },
+  "cases": [
+    {
+      "case": "periodic-on",
+      "workload": "periodic",
+      "control_plane": "on",
+      "status": "FAIL",
+      "guest_execution": true,
+      "timeout_seconds": 90,
+      "error": "guest reported failure",
+      "kernel_sha256": "9511d18cdda91754fa3ec4a4141807e5ef94b0cfeacd733a9284befc2417c651",
+      "qemu_sha256": "38e8d99bee552e1a32095f3a6fab0c95b4e37cf31b12966c149b9e123f68fa4d",
+      "features": [
+        "default",
+        "legacy-desktop",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0303-realtime"
+      ],
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_realtime",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_role_services",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "control_plane_environment": "UNSET",
+      "role_grant_sha256": {
+        "role-services.bin": "14c2f023a483759da4944256768c2a17db85e8db801e4991e5e1c3dfd6c84e8e",
+        "role-services.sig": "9d1912b5ab074b19b0bcb085613a7154013d71bf86812ea8f0f2d762801112ba"
+      },
+      "transport": {
+        "frames": 44,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "raw_uart_hash_matches_run": true,
+      "kernel_hash_matches_build_and_run": true,
+      "probes_hashes_match_run": true,
+      "probe_locations_from_elf": {
+        "1": {
+          "pa": 1079132096,
+          "size": 64
+        },
+        "2": {
+          "pa": 1079250880,
+          "size": 64
+        },
+        "3": {
+          "pa": 1079369664,
+          "size": 64
+        }
+      },
+      "probe_locations_match_run": true,
+      "catalog_files_verified": [
+        {
+          "name": "business-package.elf",
+          "sha256": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb",
+          "matches": true
+        },
+        {
+          "name": "business-package.sig",
+          "sha256": "5a23991a74792069a055b89348ef2e079f53e8a167a031351035dc11ccc1f245",
+          "matches": true
+        },
+        {
+          "name": "business-realtime.bin",
+          "sha256": "81de10c00350e3c77a6fd03e361c5e7a06acfe0d39f2391f89e981e95871ac27",
+          "matches": true
+        },
+        {
+          "name": "business-realtime.sig",
+          "sha256": "24da99037fdb9acb2f316a58dce705226a4a29018f79f58ed21d3731da9733e0",
+          "matches": true
+        },
+        {
+          "name": "file-volume.bin",
+          "sha256": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9",
+          "matches": true
+        },
+        {
+          "name": "file-volume.sig",
+          "sha256": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca",
+          "matches": true
+        },
+        {
+          "name": "key-generation.txt",
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "matches": true
+        },
+        {
+          "name": "key-manifest.bin",
+          "sha256": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c",
+          "matches": true
+        },
+        {
+          "name": "offline-config.bin",
+          "sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a",
+          "matches": true
+        },
+        {
+          "name": "offline-ed25519-pubkey.bin",
+          "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+          "matches": true
+        },
+        {
+          "name": "rule-profile.bin",
+          "sha256": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf",
+          "matches": true
+        },
+        {
+          "name": "security-profile.bin",
+          "sha256": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f",
+          "matches": true
+        }
+      ],
+      "control_packages_verified": [
+        {
+          "name": "v0199-role-10.elf",
+          "sha256": "f24cf8ff551f8c9ec9030ca020f9c3e661b056b7e7fb3be17a4a659dc05d23b9",
+          "matches": true
+        },
+        {
+          "name": "v0199-role-11.elf",
+          "sha256": "60dd88487760199a3966939bc5936ef72f90689632b2f3788375b0bd1aa23aa5",
+          "matches": true
+        },
+        {
+          "name": "v0199-role-2.elf",
+          "sha256": "8dd010350ab15ee6ca51017ca807011c5f7eb26133b2c2104f62b26d9796ba55",
+          "matches": true
+        },
+        {
+          "name": "v0199-role-3.elf",
+          "sha256": "de034bb5ce3d86749135186d7bc029f43f0a71fdb5ff101f5b842609aceab3c3",
+          "matches": true
+        },
+        {
+          "name": "v0199-role-6.elf",
+          "sha256": "fc4e5a59a22e0a753686427b2807de02b17fd988473453b7d41522b691b8b2de",
+          "matches": true
+        },
+        {
+          "name": "v0199-role-7.elf",
+          "sha256": "5ef02dc79a44759fbe9919a51a7de0a370d0e0da6fc1fdba935174114a475953",
+          "matches": true
+        },
+        {
+          "name": "v0199-role-8.elf",
+          "sha256": "6657fffc3aca31c419ff31f8883023fe72c918e79dd5bc0294fc4c7c2fb6d50c",
+          "matches": true
+        },
+        {
+          "name": "v0199-role-9.elf",
+          "sha256": "29eb7209f2bde40f879093e34ae18c52581cccd3e6c097ed5a002b8e82e1ab6f",
+          "matches": true
+        }
+      ],
+      "raw_replay": {
+        "operation": "existing verifier.replay(raw UART, stopped probes)",
+        "guest_execution": false,
+        "accepted": false,
+        "error": "guest reported failure"
+      },
+      "original_verdict": null,
+      "original_probes": null,
+      "relevant_uart_markers": [
+        "V020_SIGNED_CONTROL_UNREADY a=1 b=0 c=0",
+        "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0",
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "qmp": {
+        "send_command_counts": {
+          "qmp_capabilities": 1,
+          "ringbuf-read": 607,
+          "stop": 1,
+          "pmemsave": 5,
+          "query-status": 1,
+          "quit": 1
+        },
+        "first_stop_index_zero_based": 607,
+        "active_memory_before_first_stop": [],
+        "pmemsave_indices_zero_based": [
+          608,
+          609,
+          610,
+          612,
+          613
+        ]
+      },
+      "evidence": {
+        "build.json": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/build.json",
+          "bytes": 2688,
+          "sha256": "8745d1365549f3ae2f22ebd073a95c3437c7fd0ba9bd9fca6c5d59a26fee6354"
+        },
+        "fixture/prepare.json": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/fixture/prepare.json",
+          "bytes": 14663,
+          "sha256": "7229ffa8e252897ae57932cadfc7e6214068059299fdd03dfee13bad61721418"
+        },
+        "kernel.elf": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/kernel.elf",
+          "bytes": 2147160,
+          "sha256": "9511d18cdda91754fa3ec4a4141807e5ef94b0cfeacd733a9284befc2417c651"
+        },
+        "capture/run.json": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/capture/run.json",
+          "bytes": 2880,
+          "sha256": "6bdf207087f113519ffee3efd8365594b4e6248d38c138f8fc5f57cc497da1ae"
+        },
+        "capture/serial.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/capture/serial.bin",
+          "bytes": 3184,
+          "sha256": "45ca9077ce737957494e3359894f7546633f53d25c3112f99fe16dbbc18e93d8"
+        },
+        "capture/serial.txt": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/capture/serial.txt",
+          "bytes": 1941,
+          "sha256": "0c798185026a0edca8290e4f3876ccd70240fa752690a7cf3d9eaa514c3b7a05"
+        },
+        "capture/qmp.jsonl": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/capture/qmp.jsonl",
+          "bytes": 132745,
+          "sha256": "bbdfd98583d60f8ad2658d9acee9254b971f8a5d6a28fb274443f87d3f5b9c67"
+        },
+        "capture/probe-1.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/capture/probe-1.bin",
+          "bytes": 64,
+          "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+        },
+        "capture/probe-2.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/capture/probe-2.bin",
+          "bytes": 64,
+          "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+        },
+        "capture/probe-3.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/capture/probe-3.bin",
+          "bytes": 64,
+          "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+        }
+      },
+      "hardware_qualification": false,
+      "formal_verdict": false
+    },
+    {
+      "case": "periodic-off",
+      "workload": "periodic",
+      "control_plane": "off",
+      "status": "PASS",
+      "guest_execution": true,
+      "timeout_seconds": 90,
+      "error": null,
+      "kernel_sha256": "e6844da01b6f9e373ee1c7c66e0746dc9f7ae3a1559c5e3f1c8312a665687c8f",
+      "qemu_sha256": "38e8d99bee552e1a32095f3a6fab0c95b4e37cf31b12966c149b9e123f68fa4d",
+      "features": [
+        "default",
+        "legacy-desktop",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0303-realtime"
+      ],
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_realtime",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "control_plane_environment": "off",
+      "role_grant_sha256": null,
+      "transport": {
+        "frames": 86,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "raw_uart_hash_matches_run": true,
+      "kernel_hash_matches_build_and_run": true,
+      "probes_hashes_match_run": true,
+      "probe_locations_from_elf": {
+        "1": {
+          "pa": 1079074752,
+          "size": 64
+        },
+        "2": {
+          "pa": 1079193536,
+          "size": 64
+        },
+        "3": {
+          "pa": 1079312320,
+          "size": 64
+        }
+      },
+      "probe_locations_match_run": true,
+      "catalog_files_verified": [
+        {
+          "name": "business-package.elf",
+          "sha256": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb",
+          "matches": true
+        },
+        {
+          "name": "business-package.sig",
+          "sha256": "5a23991a74792069a055b89348ef2e079f53e8a167a031351035dc11ccc1f245",
+          "matches": true
+        },
+        {
+          "name": "business-realtime.bin",
+          "sha256": "81de10c00350e3c77a6fd03e361c5e7a06acfe0d39f2391f89e981e95871ac27",
+          "matches": true
+        },
+        {
+          "name": "business-realtime.sig",
+          "sha256": "24da99037fdb9acb2f316a58dce705226a4a29018f79f58ed21d3731da9733e0",
+          "matches": true
+        },
+        {
+          "name": "file-volume.bin",
+          "sha256": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9",
+          "matches": true
+        },
+        {
+          "name": "file-volume.sig",
+          "sha256": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca",
+          "matches": true
+        },
+        {
+          "name": "key-generation.txt",
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "matches": true
+        },
+        {
+          "name": "key-manifest.bin",
+          "sha256": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c",
+          "matches": true
+        },
+        {
+          "name": "offline-config.bin",
+          "sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a",
+          "matches": true
+        },
+        {
+          "name": "offline-ed25519-pubkey.bin",
+          "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+          "matches": true
+        },
+        {
+          "name": "rule-profile.bin",
+          "sha256": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf",
+          "matches": true
+        },
+        {
+          "name": "security-profile.bin",
+          "sha256": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f",
+          "matches": true
+        }
+      ],
+      "control_packages_verified": [],
+      "raw_replay": {
+        "operation": "existing verifier.replay(raw UART, stopped probes)",
+        "guest_execution": false,
+        "accepted": true,
+        "verdict_matches_original": true,
+        "probes_match_original": true
+      },
+      "original_verdict": {
+        "status": "PASS",
+        "case": "periodic",
+        "mode": "RT_SOFT",
+        "control_plane": "off",
+        "epoch": 1,
+        "completed_jobs": 3,
+        "jobs": [
+          {
+            "release": 28701529808,
+            "deadline": 29101529808,
+            "cpu": 6779186,
+            "slices": 8,
+            "completed_at_ns": 28807597920,
+            "next_release_ns": 29201529808
+          },
+          {
+            "release": 29201529808,
+            "deadline": 29601529808,
+            "cpu": 3522552,
+            "slices": 5,
+            "completed_at_ns": 29311340608,
+            "next_release_ns": 29701529808
+          },
+          {
+            "release": 29701529808,
+            "deadline": 30101529808,
+            "cpu": 3653413,
+            "slices": 5,
+            "completed_at_ns": 29815198384,
+            "next_release_ns": 30201529808
+          }
+        ],
+        "cpu_ns": [
+          6779186,
+          3522552,
+          3653413
+        ],
+        "response_ns": [
+          106068112,
+          109810800,
+          113668576
+        ],
+        "anchor_ns": 28701529808,
+        "stopped_cpu_ns": null,
+        "stop_reason": null,
+        "cancelled_tail_ns": null,
+        "ordinary_progress": [
+          [
+            10,
+            13,
+            11
+          ],
+          [
+            10,
+            13,
+            11
+          ],
+          [
+            15,
+            18,
+            16
+          ]
+        ],
+        "hardware_qualification": false,
+        "formal_verdict": false
+      },
+      "original_probes": {
+        "1": {
+          "completed": 3,
+          "sum": 500000500000,
+          "sleep_until_ns": 30312511872,
+          "terms": 1000000,
+          "last_iteration": 1000000
+        },
+        "2": {
+          "completed": 3,
+          "sum": 500000500000,
+          "sleep_until_ns": 30315088432,
+          "terms": 1000000,
+          "last_iteration": 1000000
+        },
+        "3": {
+          "completed": 3,
+          "sum": 500000500000,
+          "sleep_until_ns": 30315880928,
+          "terms": 1000000,
+          "last_iteration": 1000000
+        }
+      },
+      "relevant_uart_markers": [
+        "CYXIA_CONTROL_PLANE a=0 b=0 c=1",
+        "RT_ADMIT a=2 b=258 c=500000000",
+        "RT_LIMIT a=2 b=30000000 c=400000000"
+      ],
+      "qmp": {
+        "send_command_counts": {
+          "qmp_capabilities": 1,
+          "ringbuf-read": 598,
+          "stop": 1,
+          "pmemsave": 3,
+          "quit": 1
+        },
+        "first_stop_index_zero_based": 598,
+        "active_memory_before_first_stop": [],
+        "pmemsave_indices_zero_based": [
+          599,
+          600,
+          601
+        ]
+      },
+      "evidence": {
+        "build.json": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-off/build.json",
+          "bytes": 2551,
+          "sha256": "80f9da810c50621e4845c35e1fc139aa93cbbd83125677a6946241e53e683396"
+        },
+        "fixture/prepare.json": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-off/fixture/prepare.json",
+          "bytes": 4707,
+          "sha256": "5ff7521d2114b8906117f4655c48a21a2b5ec2e4813e36aa29c6c434ea1b4bff"
+        },
+        "kernel.elf": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-off/kernel.elf",
+          "bytes": 2080352,
+          "sha256": "e6844da01b6f9e373ee1c7c66e0746dc9f7ae3a1559c5e3f1c8312a665687c8f"
+        },
+        "capture/run.json": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-off/capture/run.json",
+          "bytes": 3832,
+          "sha256": "40fa3b801a10cbfc549928547e380e3f8bda3d9ab036443b04f9ade4cd6a32d7"
+        },
+        "capture/serial.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-off/capture/serial.bin",
+          "bytes": 5952,
+          "sha256": "66a7fdd4601dba89031f5e07a824f89287950f0fa106dc5cb0e6538884d02eb0"
+        },
+        "capture/serial.txt": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-off/capture/serial.txt",
+          "bytes": 3630,
+          "sha256": "5df0ee2d76b90b27d84bd9c5c9d94eb3d03d6f17f21367ebc9e2abae7ef846cd"
+        },
+        "capture/qmp.jsonl": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-off/capture/qmp.jsonl",
+          "bytes": 133821,
+          "sha256": "0075db6dc80598c43cd8c81d9c943607a9b88e918ec7cba8d961d1be50ddcd14"
+        },
+        "capture/probe-1.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-off/capture/probe-1.bin",
+          "bytes": 64,
+          "sha256": "1fc9745b8539d9a3512f07e27c0f4a094351870850a3d1dbec192de0fe8b0851"
+        },
+        "capture/probe-2.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-off/capture/probe-2.bin",
+          "bytes": 64,
+          "sha256": "6ce9892cf8123df527f6d32c144efb0dd768edcd6cfd66a27755cf1a39924d3d"
+        },
+        "capture/probe-3.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-off/capture/probe-3.bin",
+          "bytes": 64,
+          "sha256": "af460a46724d3d9c387ee5810b7dc7739b86af6ed956b9e7ccc4f9117b49be85"
+        }
+      },
+      "hardware_qualification": false,
+      "formal_verdict": false
+    },
+    {
+      "case": "budget-off",
+      "workload": "budget",
+      "control_plane": "off",
+      "status": "PASS",
+      "guest_execution": true,
+      "timeout_seconds": 90,
+      "error": null,
+      "kernel_sha256": "6c9fa65a0c297f4393f04c7be54d3ebca2cd72b6d26014f46f74dd4ebfbbcaef",
+      "qemu_sha256": "38e8d99bee552e1a32095f3a6fab0c95b4e37cf31b12966c149b9e123f68fa4d",
+      "features": [
+        "default",
+        "legacy-desktop",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0303-realtime"
+      ],
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_realtime",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "control_plane_environment": "off",
+      "role_grant_sha256": null,
+      "transport": {
+        "frames": 94,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "raw_uart_hash_matches_run": true,
+      "kernel_hash_matches_build_and_run": true,
+      "probes_hashes_match_run": true,
+      "probe_locations_from_elf": {
+        "1": {
+          "pa": 1079074752,
+          "size": 64
+        },
+        "2": {
+          "pa": 1079193536,
+          "size": 64
+        },
+        "3": {
+          "pa": 1079312320,
+          "size": 64
+        }
+      },
+      "probe_locations_match_run": true,
+      "catalog_files_verified": [
+        {
+          "name": "business-package.elf",
+          "sha256": "f2e727c8705630bb3aac41b348881400301f3be7f6543014a15f8d96c13d3eea",
+          "matches": true
+        },
+        {
+          "name": "business-package.sig",
+          "sha256": "3fc00a1ff44cb90a33d6e0196ac0c3160a4f08a946edefe3df24bde3d628393b",
+          "matches": true
+        },
+        {
+          "name": "business-realtime.bin",
+          "sha256": "3e5341ddd11d8a8d6bbd2468f0ea550c4cbbe89ca34d5828849fa73bc2157fe2",
+          "matches": true
+        },
+        {
+          "name": "business-realtime.sig",
+          "sha256": "bcaaf21f44c644a17fb73729bbe3c769d2fb60d306335ca79a58bd26c6d19d76",
+          "matches": true
+        },
+        {
+          "name": "file-volume.bin",
+          "sha256": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9",
+          "matches": true
+        },
+        {
+          "name": "file-volume.sig",
+          "sha256": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca",
+          "matches": true
+        },
+        {
+          "name": "key-generation.txt",
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "matches": true
+        },
+        {
+          "name": "key-manifest.bin",
+          "sha256": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c",
+          "matches": true
+        },
+        {
+          "name": "offline-config.bin",
+          "sha256": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a",
+          "matches": true
+        },
+        {
+          "name": "offline-ed25519-pubkey.bin",
+          "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+          "matches": true
+        },
+        {
+          "name": "rule-profile.bin",
+          "sha256": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf",
+          "matches": true
+        },
+        {
+          "name": "security-profile.bin",
+          "sha256": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f",
+          "matches": true
+        }
+      ],
+      "control_packages_verified": [],
+      "raw_replay": {
+        "operation": "existing verifier.replay(raw UART, stopped probes)",
+        "guest_execution": false,
+        "accepted": true,
+        "verdict_matches_original": true,
+        "probes_match_original": true
+      },
+      "original_verdict": {
+        "status": "PASS",
+        "case": "budget",
+        "mode": "RT_SOFT",
+        "control_plane": "off",
+        "epoch": 1,
+        "completed_jobs": 0,
+        "jobs": [],
+        "cpu_ns": [],
+        "response_ns": [],
+        "anchor_ns": 28201668592,
+        "stopped_cpu_ns": 26472567,
+        "stop_reason": "StopReserve",
+        "cancelled_tail_ns": 3527433,
+        "ordinary_progress": [
+          [
+            488,
+            25,
+            491
+          ],
+          [
+            817,
+            25,
+            817
+          ],
+          [
+            1144,
+            25,
+            1144
+          ],
+          [
+            1473,
+            25,
+            1472
+          ]
+        ],
+        "hardware_qualification": false,
+        "formal_verdict": false
+      },
+      "original_probes": {
+        "1": {
+          "completed": 0,
+          "sum": 0,
+          "sleep_until_ns": 0,
+          "terms": 4294967296,
+          "last_iteration": 517188483
+        },
+        "2": {
+          "completed": 0,
+          "sum": 0,
+          "sleep_until_ns": 0,
+          "terms": 4294967296,
+          "last_iteration": 4132810
+        },
+        "3": {
+          "completed": 0,
+          "sum": 0,
+          "sleep_until_ns": 0,
+          "terms": 4294967296,
+          "last_iteration": 517927314
+        }
+      },
+      "relevant_uart_markers": [
+        "CYXIA_CONTROL_PLANE a=0 b=0 c=1",
+        "RT_ADMIT a=2 b=258 c=500000000",
+        "RT_LIMIT a=2 b=30000000 c=400000000",
+        "RT_STOP a=2 b=7 c=26472567"
+      ],
+      "qmp": {
+        "send_command_counts": {
+          "qmp_capabilities": 1,
+          "ringbuf-read": 597,
+          "stop": 1,
+          "pmemsave": 3,
+          "quit": 1
+        },
+        "first_stop_index_zero_based": 597,
+        "active_memory_before_first_stop": [],
+        "pmemsave_indices_zero_based": [
+          598,
+          599,
+          600
+        ]
+      },
+      "evidence": {
+        "build.json": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/budget-off/build.json",
+          "bytes": 2543,
+          "sha256": "f012ce6c62223cb244071de25a792d588863837c3a97bf6113ab3b4edea2ba2f"
+        },
+        "fixture/prepare.json": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/budget-off/fixture/prepare.json",
+          "bytes": 4695,
+          "sha256": "acf64bb300661a013c1bf503a325a4ac2cc5ba7f44216be429ef16af129bbefe"
+        },
+        "kernel.elf": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/budget-off/kernel.elf",
+          "bytes": 2080352,
+          "sha256": "6c9fa65a0c297f4393f04c7be54d3ebca2cd72b6d26014f46f74dd4ebfbbcaef"
+        },
+        "capture/run.json": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/budget-off/capture/run.json",
+          "bytes": 3128,
+          "sha256": "07e6612f216b3486ede58b26425f6c2cfc211fc8ff72ecc4b72579c2aaa5d6fe"
+        },
+        "capture/serial.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/budget-off/capture/serial.bin",
+          "bytes": 6484,
+          "sha256": "925069699a1b50e678dcae98e9ad0a38e2dde789437c526abb1246f61ebebfe7"
+        },
+        "capture/serial.txt": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/budget-off/capture/serial.txt",
+          "bytes": 3946,
+          "sha256": "432e5d4fc01a7bf7810a18cba99a4a2cedfc0f1fea081e1695afab8ebf7c5d4e"
+        },
+        "capture/qmp.jsonl": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/budget-off/capture/qmp.jsonl",
+          "bytes": 134307,
+          "sha256": "560cfe5bf191242bda4524d5525736c44f5e81934ba674e4ac3f68ce870e163a"
+        },
+        "capture/probe-1.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/budget-off/capture/probe-1.bin",
+          "bytes": 64,
+          "sha256": "a0cebc0ee214d520571875a9e514db484882ac84fa9c690bb36343da5af4e8eb"
+        },
+        "capture/probe-2.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/budget-off/capture/probe-2.bin",
+          "bytes": 64,
+          "sha256": "5a90c98fa25ededb29399a8d36ad970072b48cb443109b1273c7815229090e44"
+        },
+        "capture/probe-3.bin": {
+          "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/budget-off/capture/probe-3.bin",
+          "bytes": 64,
+          "sha256": "9b523ad7fbf40cc19ed42dea68c6ec035dc12ac9653f7f0792afa3c5b1c915c5"
+        }
+      },
+      "hardware_qualification": false,
+      "formal_verdict": false
+    }
+  ],
+  "periodic_on_key_symbols": {
+    "V020_SIGNED_CPU_BUDGET_TRACE": {
+      "location_from_kernel_elf": {
+        "va": 18446743799911149568,
+        "pa": 1079504896,
+        "size": 266240
+      },
+      "captured": true,
+      "evidence": {
+        "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/capture/V020_SIGNED_CPU_BUDGET_TRACE.bin",
+        "bytes": 266240,
+        "sha256": "7dbdeaf4d10dfd30b0676a88c5f3c3f14b51cfe77e880c5c698cb254c7fca9c9"
+      },
+      "location_matches_capture": true,
+      "sha_matches_capture": true
+    },
+    "V020_SIGNED_STARTUP_WAIT_TRACE": {
+      "location_from_kernel_elf": {
+        "va": 18446743799913494376,
+        "pa": 1081849704,
+        "size": 424
+      },
+      "captured": true,
+      "evidence": {
+        "path": "/workspace/scratch/4f7e794cfa2e/continuation-input/fd159-rt/_temp/rt-default-evidence/periodic-on/capture/V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+        "bytes": 424,
+        "sha256": "179dc344e394c08a17d739e1ae0ba146716f83fcc30f8cc32124f6ba5049f112"
+      },
+      "location_matches_capture": true,
+      "sha_matches_capture": true
+    },
+    "V0301_SIGNED_ORDINARY_START_NS": {
+      "location_from_kernel_elf": {
+        "va": 18446743799913492552,
+        "pa": 1081847880,
+        "size": 8
+      },
+      "captured": false,
+      "limit": "Symbol exists, but its live contents were not captured; ELF BSS bytes are not a runtime value."
+    },
+    "V0301_SIGNED_PUBLISHER_STARTUP_PHASES": {
+      "location_from_kernel_elf": {
+        "va": 18446743799911060784,
+        "pa": 1079416112,
+        "size": 120
+      },
+      "captured": false,
+      "limit": "Symbol exists, but its live contents were not captured; ELF BSS bytes are not a runtime value."
+    },
+    "V0301_SIGNED_DECISION_TOTALS": {
+      "location_from_kernel_elf": {
+        "va": 18446743799911060672,
+        "pa": 1079416000,
+        "size": 112
+      },
+      "captured": false,
+      "limit": "Symbol exists, but its live contents were not captured; ELF BSS bytes are not a runtime value."
+    }
+  },
+  "periodic_on_diagnostic": {
+    "recorded_first_failure": {
+      "uart": "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0",
+      "fault_variant": "Fault::Operation",
+      "domain": "control_plane::Error",
+      "error_discriminant": 6,
+      "error_name": "NotReady",
+      "a_is_an_error_not_actor_id": true
+    },
+    "startup_deadline_assessment": {
+      "conclusion": "The original 2 s deterministic-control readiness interval expired before a live startup decision was established.",
+      "evidence_class": "UART error classification plus final wait deadline and source control flow",
+      "latest_wait_requested_deadline_ns": 30603896944,
+      "last_wait_finished_ns": 30604097152,
+      "finish_after_deadline_ns": 200208,
+      "inferred_startup_start_ns": 28603896944,
+      "inferred_start_not_directly_exported": true,
+      "deadline_source": "await_deterministic_control initializes now + CONTROL_STARTUP_NS; idle target is min(next boundary, deadline); next loop rejects now >= deadline with Error::NotReady"
+    },
+    "budget_prefix": {
+      "header_words": 20,
+      "header_magic_version_count": [
+        0,
+        0,
+        0
+      ],
+      "sealed": false,
+      "dense_rows": 1555,
+      "remaining_zero": true,
+      "wall_and_cpu_monotonic": true,
+      "grant_cpu_or_wall_violation_candidates": [],
+      "actor_summary": [
+        {
+          "actor": 8,
+          "role": "Publisher",
+          "generation": 1,
+          "grants": 8,
+          "cpu_total_ns": 1968615,
+          "max_grant": {
+            "row_index_zero_based": 1448,
+            "actor": 8,
+            "generation": 1,
+            "scope_raw": 66563,
+            "el0_returns": 0,
+            "start_ns": 28900323648,
+            "end_ns": 28904651968,
+            "actual_cpu_ns": 483277,
+            "reserved_ns": 500000
+          },
+          "first_grant": {
+            "row_index_zero_based": 1432,
+            "actor": 8,
+            "generation": 1,
+            "scope_raw": 4295033859,
+            "el0_returns": 1,
+            "start_ns": 28604597520,
+            "end_ns": 28607627824,
+            "actual_cpu_ns": 300335,
+            "reserved_ns": 500000
+          },
+          "last_grant": {
+            "row_index_zero_based": 1456,
+            "actor": 8,
+            "generation": 1,
+            "scope_raw": 66563,
+            "el0_returns": 0,
+            "start_ns": 29100408064,
+            "end_ns": 29102477280,
+            "actual_cpu_ns": 347628,
+            "reserved_ns": 500000
+          }
+        },
+        {
+          "actor": 2,
+          "role": "DeterministicController",
+          "generation": 1,
+          "grants": 25,
+          "cpu_total_ns": 3716562,
+          "max_grant": {
+            "row_index_zero_based": 1478,
+            "actor": 2,
+            "generation": 1,
+            "scope_raw": 66307,
+            "el0_returns": 0,
+            "start_ns": 29454925808,
+            "end_ns": 29456488128,
+            "actual_cpu_ns": 303289,
+            "reserved_ns": 500000
+          },
+          "first_grant": {
+            "row_index_zero_based": 1460,
+            "actor": 2,
+            "generation": 1,
+            "scope_raw": 4295033603,
+            "el0_returns": 1,
+            "start_ns": 29200366752,
+            "end_ns": 29200840736,
+            "actual_cpu_ns": 143212,
+            "reserved_ns": 500000
+          },
+          "last_grant": {
+            "row_index_zero_based": 1552,
+            "actor": 2,
+            "generation": 1,
+            "scope_raw": 4295033603,
+            "el0_returns": 1,
+            "start_ns": 30600450928,
+            "end_ns": 30600615376,
+            "actual_cpu_ns": 99087,
+            "reserved_ns": 396836
+          }
+        }
+      ],
+      "last_row": [
+        30604097152,
+        1256216844,
+        0,
+        0,
+        0,
+        30604092512,
+        0,
+        0
+      ],
+      "limit": "Stopped unsealed diagnostic prefix only, not a complete formal ledger acceptance"
+    },
+    "wait_trace": {
+      "version": 2,
+      "sequence": 618,
+      "count": 309,
+      "max_ordinal": 274,
+      "latest": {
+        "requested_deadline_ns": 30603896944,
+        "started_ns": 30600633168,
+        "finished_ns": 30604097152,
+        "cpu_ns": 71095,
+        "fault": 0,
+        "finished_after_deadline_ns": 200208
+      },
+      "maximum": {
+        "cpu_ns": 115511,
+        "fault": 0
+      }
+    },
+    "not_observed": [
+      "No new 612448 ns Controller overrun marker",
+      "No SVC phase 2 / 599873 ns timing marker",
+      "No control-ready or CYXIA_CONTROL_PLANE publication",
+      "No RT_ADMIT or RT job execution"
+    ],
+    "publisher_to_controller_inference": "The trace switches from Publisher actor 8 to Controller actor 2. In the exact source this selection requires startup_publisher readiness; it does not prove a final Controller plan was registered.",
+    "remaining_unknowns": [
+      "The captured prefix contains no per-call SVC number, continuation phase or return errno for normal grants.",
+      "No live Controller snapshot sequence/expiry, pending decision phase, copied response, or startup-ready state record was captured.",
+      "The specific readiness blocker or retry cause cannot be proven from these captures; do not transfer the previous Resolve overrun diagnosis."
+    ],
+    "minimum_next_observation": "At the original failure/stop boundary retain the original startup deadline, selected actor, stopped phase/SVC/last errno, snapshot sampled/expiry and readiness/commit flags; existing Publisher phase symbol may be added as stopped-only readback. Keep all original budgets, deadlines and gates."
+  },
+  "comparison_only": {
+    "previous_source_commit": "f3082001c3174eadddaffa2fb7cb8351ea4149a9",
+    "case_binary_comparisons": [
+      {
+        "case": "periodic-on",
+        "kernel_bytes_sha_identical": true,
+        "previous_qemu_sha256": "d4461fd2f248f8db84ffda272f0cf1caf81049e12da78b982738e631748473dc",
+        "current_qemu_sha256": "38e8d99bee552e1a32095f3a6fab0c95b4e37cf31b12966c149b9e123f68fa4d",
+        "qemu_binary_sha_identical": false
+      },
+      {
+        "case": "periodic-off",
+        "kernel_bytes_sha_identical": true,
+        "previous_qemu_sha256": "d4461fd2f248f8db84ffda272f0cf1caf81049e12da78b982738e631748473dc",
+        "current_qemu_sha256": "38e8d99bee552e1a32095f3a6fab0c95b4e37cf31b12966c149b9e123f68fa4d",
+        "qemu_binary_sha_identical": false
+      },
+      {
+        "case": "budget-off",
+        "kernel_bytes_sha_identical": true,
+        "previous_qemu_sha256": "d4461fd2f248f8db84ffda272f0cf1caf81049e12da78b982738e631748473dc",
+        "current_qemu_sha256": "38e8d99bee552e1a32095f3a6fab0c95b4e37cf31b12966c149b9e123f68fa4d",
+        "qemu_binary_sha_identical": false
+      }
+    ],
+    "qemu_source_profile_fields_identical": {
+      "upstream": true,
+      "patches": true,
+      "qemu_version": true,
+      "tool_profile": true,
+      "qemu_pmu_patch_attested": true,
+      "qemu_cntpct_patch_attested": true
+    },
+    "interpretation": "The three kernel ELF digests are unchanged while the emulator binary digest differs, with the same attested upstream/patch profile. This neither identifies the variation cause nor proves a repair or performance improvement. Current failure evidence is assessed independently."
+  },
+  "limits": [
+    "All three original cases really executed; periodic-on is not an environment-blocked or NOT_RUN case.",
+    "The global result remains FAIL because all preregistered cases must pass.",
+    "OFF passes do not certify ON readiness or hardware hard-real-time qualification.",
+    "StopReserve is the expected budget negative control, not unconstrained workload completion.",
+    "No source change, Guest run, threshold increase, control-plane toggle, clock substitution or relaxed verifier was performed.",
+    "No final fine-grained readiness root cause or fix is claimed."
+  ]
+}

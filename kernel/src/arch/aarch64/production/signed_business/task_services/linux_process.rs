@@ -41,7 +41,7 @@ fn write(index: usize, value: u64) {
 /// An executor failure belongs to the whole arena even when every process
 /// already accepted exit(0). Preserve those process codes, but never replace
 /// a nonzero protected-report outcome with a concurrent normal close.
-#[cfg(feature = "v0303-group-arena-trial")]
+#[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
 pub(super) fn retain_arena_exit_error(code: u8) {
     // new_kind's MAX means no accepted exit yet. A normal close may publish
     // zero once; a racing failure may replace only that zero. Two CASes suffice
@@ -165,8 +165,9 @@ impl Process {
         space: Space,
         captured_root: u64,
         context: &mut user::Context,
-        vm: &mut vm::Vm,
-        deadline_ns: u64,
+        _vm: &mut vm::Vm,
+        _deadline_ns: u64,
+        #[cfg(feature = "v0303-native-ipc-trial")] ipc_slot: Option<u32>,
     ) -> RunState {
         // A later call cannot overwrite an in-flight key, arguments or context.
         if self.pending() {
@@ -197,37 +198,39 @@ impl Process {
                 RunState::Exited
             }
             Ok(Dispatch::LinuxVm(call)) => {
+                // Keep the raw stopped registers intact. A file-backed mmap
+                // must resolve its actual local FD before selecting the
+                // protected VM slot. No other slot is exposed by this trial.
+                #[cfg(feature = "v0303-native-ipc-trial")]
+                let call = {
+                    use cyxia_kernel_core::security::linux_vm::Backing;
+                    let mut call = call;
+                    if let Call::Mmap { backing: Backing::File { fd, .. }, .. } = &mut call {
+                        let Some(slot) = ipc_slot else {
+                            context.regs[0] = (-9i64) as u64;
+                            return RunState::Runnable;
+                        };
+                        *fd = slot;
+                    }
+                    call
+                };
                 let Ok(request_id) = self.allocate_vm_request_id() else {
                     self.close();
                     return RunState::Exited;
                 };
-                let result = vm.linux_vm(space, deadline_ns, request_id, call);
-                observe_vm(1, &result);
-                match result {
-                    Ok(vm::linux::Outcome::Complete(value)) => {
-                        context.regs[0] = value;
-                        RunState::Runnable
-                    }
-                    Ok(vm::linux::Outcome::Refused(error)) => {
-                        context.regs[0] = error as i64 as u64;
-                        RunState::Runnable
-                    }
-                    result @ (Ok(vm::linux::Outcome::Pending) | Err(LinuxError::Again)) => {
-                        self.pending = Some(PendingCall {
-                            binding: current,
-                            root_asid: captured_root,
-                            request_id,
-                            call,
-                            accepted: matches!(result, Ok(vm::linux::Outcome::Pending)),
-                            context: core::mem::replace(context, user::Context::empty()),
-                        });
-                        RunState::Blocked
-                    }
-                    Err(error) => {
-                        context.regs[0] = error as i64 as u64;
-                        RunState::Runnable
-                    }
-                }
+                // The captured EL0 return already spent this dispatch's entry
+                // and execution time. Keep the exact stopped call for a fresh
+                // paid turn instead of starting VM preflight in its exit margin.
+                // Capture alone admits no VM effects and owns no native receipt.
+                self.pending = Some(PendingCall {
+                    binding: current,
+                    root_asid: captured_root,
+                    request_id,
+                    call,
+                    accepted: false,
+                    context: core::mem::replace(context, user::Context::empty()),
+                });
+                RunState::Blocked
             }
             // A Linux registration can never fall back to a native dispatcher.
             _ => {
@@ -309,9 +312,9 @@ impl Process {
         self.registration.retire();
         let code=*self.exit_code.get_or_insert(125);
         if self.report_owner {
-            #[cfg(feature = "v0303-group-arena-trial")]
+            #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
             retain_arena_exit_error(code);
-            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
             write(8, u64::from(code));
             write(2, 3);
         }

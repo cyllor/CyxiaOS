@@ -3,7 +3,7 @@
 
 build-plan emits reviewable GN/Ninja commands without executing them.
 build-content-shell consumes a full release archive or synchronized gclient
-checkout and runs the pinned build tools in a separate directory on Linux x64.
+checkout and runs pinned build tools on Linux x64 or opted-in macOS arm64.
 jit-inventory host-checks the BA-02 candidate JIT junction inventory against
 the bound source slice; it claims no target build, JIT execution or gate result.
 """
@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
-import concurrent.futures
 from dataclasses import dataclass
 import hashlib
 import json
@@ -24,13 +23,17 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
+from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 if __package__:
     from . import chromium_va_layout as va_layout
+    from .range_download import retry_delay
 else:
     import chromium_va_layout as va_layout
+    from range_download import retry_delay
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +41,8 @@ DEFAULT_LOCK = ROOT / "ports/chromium/upstream.lock.json"
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_SLICE_BYTES = 64 * 1024 * 1024
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+SOURCE_OPEN_ATTEMPTS = 4
+SOURCE_FETCH_SECONDS = 600
 REPOSITORIES = {"chromium": "chromium/src", "v8": "v8/v8"}
 GITHUB_MIRRORS = {"chromium": "chromium/chromium", "v8": "v8/v8"}
 
@@ -557,46 +562,91 @@ class FixedHTTPSRedirects(HTTPRedirectHandler):
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
-def fetch_slice(contract, output, *, opener=None, source="gitiles"):
-    """Explicit bounded retrieval; a mirror is selected, never an implicit fallback."""
-    require(source in ("gitiles", "github-mirror"), "Unknown source origin")
-    output, stage = new_stage(output)
+class SourceFetcher:
+    """Use one fixed origin and one deadline for a complete Chromium/V8 slice."""
 
-    def download(item):
-        key, entry = item
-        if source == "gitiles":
-            url = entry["source_url"].split("?", 1)[0] + "?format=TEXT"
+    def __init__(self, origin, user_agent, opener=None):
+        require(origin in ("gitiles", "github-mirror"), "Unknown source origin")
+        self.gitiles = origin == "gitiles"
+        self.host = "chromium.googlesource.com" if self.gitiles else "raw.githubusercontent.com"
+        self.client = opener or build_opener(FixedHTTPSRedirects(self.host))
+        self.user_agent = user_agent
+        self.wait_left = 180
+        self.deadline = time.monotonic() + SOURCE_FETCH_SECONDS
+
+    def remaining(self):
+        seconds = self.deadline - time.monotonic()
+        require(seconds > 0, "Source fetch deadline exceeded")
+        return seconds
+
+    def _open(self, url):
+        for attempt in range(SOURCE_OPEN_ATTEMPTS):
+            request = Request(url, headers={"User-Agent": self.user_agent})
+            try:
+                return self.client.open(request, timeout=min(30, self.remaining()))
+            except HTTPError as error:
+                error.close()
+                if error.code not in (429, 502, 503, 504) or attempt + 1 == SOURCE_OPEN_ATTEMPTS:
+                    raise
+                header = error.headers.get("Retry-After") if error.headers else None
+                delay = retry_delay(header, attempt, time.time())
+                if error.code == 429 and not header:
+                    delay = 15 * 2 ** attempt
+                if delay > self.wait_left or delay >= self.remaining():
+                    raise
+                self.wait_left -= delay
+                print(f"{self.host} returned HTTP {error.code}, waiting {delay:g}s before retrying", file=sys.stderr)
+                time.sleep(delay)
+
+    def _download(self, entry):
+        suffix = entry["commit"] + "/" + entry["path"]
+        if self.gitiles:
+            url = ("https://chromium.googlesource.com/" + REPOSITORIES[entry["repository"]]
+                   + "/+/" + suffix + "?format=TEXT")
             limit = 4 * ((entry["bytes"] + 2) // 3) + 4096
         else:
-            require("mirror_url" in entry, "The selected source entry has no fixed mirror")
-            url = ("https://raw.githubusercontent.com/" + GITHUB_MIRRORS[entry["repository"]]
-                   + "/" + entry["commit"] + "/" + entry["path"])
+            url = "https://raw.githubusercontent.com/" + GITHUB_MIRRORS[entry["repository"]] + "/" + suffix
             limit = entry["bytes"]
-        client = opener or build_opener(FixedHTTPSRedirects(urlsplit(url).hostname))
-        with client.open(Request(url, headers={"User-Agent": "CyxiaOS-source-slice/1"}), timeout=30) as response:
+        with self._open(url) as response:
             raw = response.read(limit + 1)
+        self.remaining()
         require(len(raw) <= limit, "Source response exceeds fixed file bound")
-        if source == "gitiles":
+        if self.gitiles:
             try:
                 raw = base64.b64decode(b"".join(raw.split()), validate=True)
             except ValueError as error:
                 raise PortError("Invalid Gitiles TEXT encoding") from error
         validate_bytes(entry, raw, git_blob=True)
-        return key, raw, url
+        return raw, url
 
-    try:
+    def fetch_into(self, entries, root):
+        # Serial requests pause the whole origin on backoff. Keep validated files
+        # in the private stage while retrying only the pending request.
         urls = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
-            for key, raw, url in workers.map(download, contract.entries.items()):
-                target = stage / "source" / key
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(raw)
-                urls.append(url)
+        for key, entry in entries.items():
+            raw, url = self._download(entry)
+            target = root / key
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            urls.append(url)
+        return urls
+
+
+def fetch_slice(contract, output, *, opener=None, source="gitiles"):
+    """Explicit bounded retrieval; a mirror is selected, never an implicit fallback."""
+    if source == "github-mirror":
+        require(all("mirror_url" in row for row in contract.entries.values()),
+                "The selected source entry has no fixed mirror")
+    fetcher = SourceFetcher(source, "CyxiaOS-source-slice/1", opener)
+    output, stage = new_stage(output)
+    try:
+        urls = fetcher.fetch_into(contract.entries, stage / "source")
         source_bytes(contract, stage / "source")
         report = {**base_report(contract, "SOURCE_SLICE_FETCHED_NOT_BUILT"),
                   "source_root": str(output / "source"), "network": True,
                   "source_origin": source, "download_urls": urls,
                   "source_code_executed": False, "file_count": len(contract.entries)}
+        fetcher.remaining()
         return publish(stage, output, report)
     finally:
         if stage.exists():
@@ -655,8 +705,17 @@ def format_gn_args(args):
                    for name, value in args.items())
 
 
+def selected_profile(contract, requested, kernel):
+    if kernel is not None:
+        return requested or "cyxiaos-arm64-small-va"
+    return requested or contract.lock.get("sandbox_profiles", {}).get(
+        "default_build_plan_profile", "upstream-linux-arm64")
+
+
 def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="ninja",
-               out_dir="out/CyxiaOSArm64", sandbox_profile=None, target_sdk=None, native_runtime=False):
+               out_dir="out/CyxiaOSArm64", sandbox_profile=None, target_sdk=None, native_runtime=False,
+               browser_kernel=None, browser_fixture=None, browser_capture=None,
+               browser_package=None, closure_sha256=None):
     """Emit real commands and explicit unmet prerequisites, without a build claim."""
     missing = []
     source = Path(chromium_src).absolute() if chromium_src else None
@@ -701,17 +760,21 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
     missing.append("Complete fixed DEPS closure, target C++ runtime and toolchain verification")
     if contract.lock.get("target", {}).get("native_runtime_state") != "VERIFIED":
         missing.append("CyxiaOS native process sandbox, startup/IPC and executable-memory contracts remain UNBOUND")
-    missing.append("A native V8 address-space layout that admits the complete sandbox reservation")
-    selected = sandbox_profile or contract.lock.get("sandbox_profiles", {}).get(
-        "default_build_plan_profile", "upstream-linux-arm64")
+    if browser_kernel is None:
+        missing.append("A native V8 address-space layout that admits the complete sandbox reservation")
+    selected = selected_profile(contract, sandbox_profile, browser_kernel)
     layout = None
     profile_args = {"v8_cyxiaos_small_va_sandbox": False}
     if "sandbox_profiles" in contract.lock:
-        layout = va_layout.report(contract, selected)
+        layout = va_layout.report(contract, selected, browser_kernel=browser_kernel,
+                                  browser_fixture=browser_fixture, browser_capture=browser_capture,
+                                  browser_package=browser_package, closure_sha256=closure_sha256)
         profile_args = layout["gn_args"]
         missing.extend("VA/runtime: " + reason for reason in layout["blockers"])
     else:
-        require(selected == "upstream-linux-arm64", "This source lock has no selected sandbox profile")
+        require(selected == "upstream-linux-arm64" and all(value is None for value in
+                (browser_kernel, browser_fixture, browser_capture, browser_package, closure_sha256)),
+                "This source lock has no selected sandbox profile")
     args = target_gn_args(sdk or "/REQUIRED/CYXIAOS_AARCH64_SYSROOT", profile_args)
     if sdk_receipt is not None:
         args["clang_base_path"] = str(Path(target_sdk).absolute() / "clang")
@@ -778,6 +841,8 @@ def main(argv=None):
     parser.add_argument("--prepare-only", action="store_true", help="Materialize and patch full sources without compiling")
     parser.add_argument("--resume", action="store_true", help="Reuse this builder's prepared --output and incremental objects")
     parser.add_argument("--jobs", type=int, help="Maximum concurrent Ninja jobs for a full build")
+    parser.add_argument("--mac-host", type=Path, help="Verified Apple Silicon host tools for build-content-shell")
+    parser.add_argument("--generate-only", action="store_true", help="Generate and check GN without running Ninja")
     parser.add_argument("--host-inputs", type=Path, help="Cache of pinned build-host dependencies for full builds")
     parser.add_argument("--shell-inputs", type=Path, help="Cache of DEPS-pinned data required by content_shell")
     parser.add_argument("--sysroot", type=Path, help="Target sysroot root containing usr/include and usr/lib")
@@ -785,10 +850,30 @@ def main(argv=None):
     parser.add_argument("--native-runtime", action="store_true", help="Select the explicit native JIT/launcher source adapters")
     parser.add_argument("--gn", default="gn")
     parser.add_argument("--ninja", default="ninja")
-    parser.add_argument("--out-dir", default="out/CyxiaOSArm64")
+    parser.add_argument("--wayland", action="store_true", help="Build content_shell with native Ozone Wayland")
+    parser.add_argument("--prepared-lock", type=Path, help="Original source lock before a kernel evidence refresh")
+    parser.add_argument("--out-dir")
     parser.add_argument("--sandbox-profile", help="Explicit source configuration; defaults to the locked upstream layout")
+    parser.add_argument("--browser-kernel", type=Path,
+                        help="Read the linked AArch64 browser profile (selects the small-VA sandbox)")
+    parser.add_argument("--browser-fixture", type=Path, help="Public test fixture for a capture recheck")
+    parser.add_argument("--browser-capture", type=Path, help="Raw 3072-page browser-profile QEMU capture")
+    parser.add_argument("--browser-package", type=Path, help="Verify and size a staged Chromium rootfs")
+    parser.add_argument("--closure-sha256", help="Independently pinned runtime closure digest")
     args = parser.parse_args(argv)
     try:
+        browser = {key: getattr(args, key) for key in ("browser_kernel", "browser_fixture",
+                   "browser_capture", "browser_package", "closure_sha256")}
+        require(args.command in ("layout-check", "build-plan") or all(v is None for v in browser.values()),
+                "Browser kernel inputs apply only to layout-check and build-plan")
+        require(args.command == "build-content-shell" or not (args.mac_host or args.generate_only),
+                "--mac-host and --generate-only are only valid for build-content-shell")
+        require(args.command == "build-content-shell" or not (args.wayland or args.prepared_lock),
+                "--wayland and --prepared-lock are only valid for build-content-shell")
+        if args.out_dir is None and args.wayland:
+            args.out_dir = "out/CyxiaOSWaylandArm64"
+        if args.out_dir is None:
+            args.out_dir = "out/CyxiaOSMacArm64" if args.mac_host else "out/CyxiaOSArm64"
         if args.elf_map or args.process_class:
             require(args.command == "layout-check" and args.elf_map and args.process_class,
                     "layout-check requires --process-class and --elf-map together for ELF mappings")
@@ -806,9 +891,8 @@ def main(argv=None):
         elif args.command == "prepare":
             report = prepare_slice(contract, args.source_root, args.output)
         elif args.command == "layout-check":
-            selected = args.sandbox_profile or contract.lock.get("sandbox_profiles", {}).get(
-                "default_build_plan_profile", "upstream-linux-arm64")
-            report = va_layout.report(contract, selected)
+            selected = selected_profile(contract, args.sandbox_profile, args.browser_kernel)
+            report = va_layout.report(contract, selected, **browser)
             if args.elf_map:
                 report["process_elf_geometry"] = va_layout.check_process_elf_mappings(args.process_class, args.elf_map)
             report = {**base_report(contract, report["status"]), **report, "network": False}
@@ -823,12 +907,14 @@ def main(argv=None):
                 contract, source=args.chromium_src, archive=args.source_archive, target_sdk=args.target_sdk,
                 output=args.output, gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
                 sandbox_profile=args.sandbox_profile, prepare_only=args.prepare_only,
-                resume=args.resume, jobs=args.jobs, host_inputs=args.host_inputs, shell_inputs=args.shell_inputs)
+                resume=args.resume, jobs=args.jobs, host_inputs=args.host_inputs, shell_inputs=args.shell_inputs,
+                mac_host=args.mac_host, generate_only=args.generate_only, wayland=args.wayland,
+                prepared_lock=args.prepared_lock)
         else:
             report = build_plan(contract, chromium_src=args.chromium_src, sysroot=args.sysroot,
                                 gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
                                 sandbox_profile=args.sandbox_profile, target_sdk=args.target_sdk,
-                                native_runtime=args.native_runtime)
+                                native_runtime=args.native_runtime, **browser)
         print(json.dumps(report, indent=2, sort_keys=True))
         if args.command == "layout-check" and not report["native_ready"]:
             return 2

@@ -1,0 +1,18 @@
+{
+  "reviewed_source_commit": "8267d757ade5ab036e5ccc8b597d664a83da964b",
+  "policy_path": "kernel/build/cdcf-policy.json",
+  "changed_key": "packages.cyxia-driver-virtio.inputs_sha256",
+  "previous_digest": "4ae9b5edc8c76878dc677f0b32d8ed627e92c7ceb326467062b3182dcb3788d5",
+  "reviewed_digest": "4a00cf5e540ce1b0e1dde31893f8b0602418801225bdd1b14ee1ea6df1d74f46",
+  "source_validator": "tools/cdcf_dpt.py:source_manifest",
+  "source_validation": "PASS",
+  "review_basis": [
+    "WP08 independent static review",
+    "192 default driver tests",
+    "197 linux-ring-compat,port-rust-rng tests",
+    "8 new bounded cold reset tests and 3 expected old-loop failures"
+  ],
+  "policy_before_sha256": "41c10a404190c9086ccb80bb380166c7d94778656d2317c2f6f7885ee02fd34a",
+  "policy_after_sha256": "22f913a925e72bb7b3704cee6e96f089396c87f6c8529d98858b81384a95b402",
+  "other_policy_values_changed": false
+}

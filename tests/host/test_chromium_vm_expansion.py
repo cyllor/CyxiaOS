@@ -49,7 +49,7 @@ CASES = r'''
             assert_eq!(v.states.len(), count);
             for offset in 0..count {
                 let state = v.states.get(0, offset as u64).unwrap();
-                let mapping = state.mapping.expect("expanded setup needs a published page");
+                let mapping = state.mapping().expect("expanded setup needs a published page");
                 assert!(mapping.present && mapping.write && !mapping.execute);
                 assert!(state.reserved.is_none());
                 assert_eq!(v.tables.leaf(SPACE, address + offset as u64 * PAGE as u64),
@@ -125,17 +125,17 @@ CASES = r'''
             let call = linux_vm::Call::Mprotect { address,
                 length: pages as u64 * PAGE as u64, protection: Protection::Read };
             for _ in 0..pages + 8 {
-                let before = v.states.iter().filter(|(_, _, state)| state.mapping.unwrap().write).count();
+                let before = v.states.iter().filter(|(_, _, state)| state.mapping().unwrap().write).count();
                 match v.linux_vm(SPACE, 123, 2, call).unwrap() {
                     linux::Outcome::Complete(0) => {
-                        assert!(v.states.iter().all(|(_, _, state)| !state.mapping.unwrap().write));
+                        assert!(v.states.iter().all(|(_, _, state)| !state.mapping().unwrap().write));
                         assert_eq!(v.states.len(), pages); assert_eq!(v.used, 2);
                         assert_eq!(v.permissions[0].unwrap().at(0), Some(Protection::Read));
                         assert_eq!(v.permissions[0].unwrap().at(pages as u64 - 1), Some(Protection::Read));
                         return;
                     }
                     linux::Outcome::Pending => {
-                        let after = v.states.iter().filter(|(_, _, state)| state.mapping.unwrap().write).count();
+                        let after = v.states.iter().filter(|(_, _, state)| state.mapping().unwrap().write).count();
                         assert!(before - after <= MAX_PAGES);
                         assert_eq!(v.used, 1); assert_eq!(v.pending_protect.unwrap().receipt.id, 2);
                         assert!(v.execution.frozen_request().is_some());
@@ -167,6 +167,10 @@ CASES = r'''
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
             assert_eq!(v.pending_protect.unwrap().offsets, core::array::from_fn(|i| Some(i as u64)));
             let first_key = v.pending_protect.unwrap().fence;
+            // The accepting turn only breaks the batch. The next paid turn
+            // services this CPU's ACK before checking the outstanding peer.
+            assert_eq!(v.linux_vm(SPACE, 124, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.pending_protect.unwrap().fence, first_key);
             assert_eq!(v.execution.pending_mask(), 1);
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
             tlb_requests::service_current();
@@ -184,7 +188,7 @@ CASES = r'''
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
             assert_eq!(v.execution.pending_mask(), 1);
-            assert_eq!(v.states.iter().filter(|(_, _, s)| !s.mapping.unwrap().write).count(), MAX_PAGES);
+            assert_eq!(v.states.iter().filter(|(_, _, s)| !s.mapping().unwrap().write).count(), MAX_PAGES);
             for _ in 0..16 {
                 OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
                 tlb_requests::service_current();
@@ -192,7 +196,7 @@ CASES = r'''
                 if v.linux_vm(SPACE, 123, 2, call) == Ok(linux::Outcome::Complete(0)) {
                     assert!(v.execution.frozen_request().is_none());
                     assert_eq!(v.used, 2);
-                    assert!(v.states.iter().all(|(_, _, s)| !s.mapping.unwrap().write));
+                    assert!(v.states.iter().all(|(_, _, s)| !s.mapping().unwrap().write));
                     return;
                 }
             }
@@ -207,6 +211,8 @@ CASES = r'''
             let call = linux_vm::Call::Mprotect { address,
                 length: pages as u64 * PAGE as u64, protection: Protection::Read };
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert!(!v.pending_protect.unwrap().batch_complete);
+            assert_eq!(v.linux_vm(SPACE, 124, 2, call), Ok(linux::Outcome::Pending));
             assert!(v.pending_protect.unwrap().batch_complete);
             assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
             assert!(!v.pending_protect.unwrap().batch_complete);
@@ -218,7 +224,7 @@ CASES = r'''
                 let expected = if page < MAX_PAGES { Protection::Read }
                     else if page < 2 * MAX_PAGES { Protection::None } else { Protection::ReadWrite };
                 assert_eq!(v.permissions[0].unwrap().at(page as u64), Some(expected));
-                let mapping = v.states.get(0, page as u64).unwrap().mapping.unwrap();
+                let mapping = v.states.get(0, page as u64).unwrap().mapping().unwrap();
                 assert_eq!((mapping.present, mapping.write), (expected.readable(), expected.writable()));
                 assert_eq!(v.tables.read_leaf((address - v.base) / PAGE as u64 + page as u64).unwrap(), mapping.descriptor().unwrap(),
                     "page {page}, protection {expected:?}");

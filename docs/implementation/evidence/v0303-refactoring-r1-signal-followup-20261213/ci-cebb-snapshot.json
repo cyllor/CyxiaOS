@@ -1,0 +1,2461 @@
+{
+  "observed_utc": "2026-12-13 12:19:52 UTC",
+  "requested_head": "cebbf0cbee1268c8b4390328bc6211b067987a34",
+  "fixed_tree": "a3ec8692c878acd02806c3bd9caf23a894cd3e5d",
+  "workflow_runs": [
+    {
+      "id": 49106930240,
+      "name": "V0.30.3 design and skills preparation",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 78,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930240/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930240/logs",
+      "workflow_id": 442819042
+    },
+    {
+      "id": 49106930260,
+      "name": "V0.30.3 opt-in LAC security host checks",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 31,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930260/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930260/logs",
+      "workflow_id": 451566781
+    },
+    {
+      "id": 49106930222,
+      "name": "Chromium target SDK and runtime closure",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 87,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930222/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930222/logs",
+      "workflow_id": 447766093
+    },
+    {
+      "id": 49106930229,
+      "name": "Native owner executors",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 113,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930229/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930229/logs",
+      "workflow_id": 447829551
+    },
+    {
+      "id": 49106930227,
+      "name": "V0.30.2 development checks",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 338,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930227/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930227/logs",
+      "workflow_id": 440007809
+    },
+    {
+      "id": 49106930239,
+      "name": "Linux process native trial",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 107,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930239/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930239/logs",
+      "workflow_id": 447628312
+    },
+    {
+      "id": 49106930209,
+      "name": "Chromium port foundation",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 237,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930209/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930209/logs",
+      "workflow_id": 444821735
+    },
+    {
+      "id": 49106930231,
+      "name": "V0.30.3 default realtime integration and isolated trial",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 39,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930231/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930231/logs",
+      "workflow_id": 451267064
+    },
+    {
+      "id": 49106930283,
+      "name": "Native dynamic SDK",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 69,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930283/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49106930283/logs",
+      "workflow_id": 450607204
+    }
+  ],
+  "owner_jobs": [
+    {
+      "id": 151057585154,
+      "name": "host-contracts",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Run ./.github/actions/native-fixture-tools",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Pin the actual source and Rust compiler",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Compile and test the actual native core qualification and JIT custody",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Compile and test the bounded native process FD and IPC backend",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Execute actual native methods and strong provider rejection controls",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Preserve exact formatting changes after compilation",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 20
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 21
+        }
+      ]
+    },
+    {
+      "id": 151057585451,
+      "name": "native-inputs",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Bind shared inputs to the checked-out source and producer attempt",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Restore only the locked Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Fetch or reverify Clang before distribution",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Restore the patched QEMU distribution by build inputs",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Build the fixed QEMU with the existing PMU and CNTPCT patches",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Bind the QEMU manifest to this job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Save the verified QEMU build from integration",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Save verified Clang from integration",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 22
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 23
+        }
+      ]
+    },
+    {
+      "id": 151058918562,
+      "name": "native-executors (runtime-epoll)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    },
+    {
+      "id": 151058918563,
+      "name": "native-executors (runtime-fork-vm)",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    },
+    {
+      "id": 151058918589,
+      "name": "native-executors (runtime-parallel)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    },
+    {
+      "id": 151058918594,
+      "name": "native-executors (runtime-thread)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    },
+    {
+      "id": 151058918601,
+      "name": "native-executors (provider)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    },
+    {
+      "id": 151058918604,
+      "name": "native-executors (runtime-arena)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    },
+    {
+      "id": 151058918615,
+      "name": "native-executors (runtime-continuation)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    },
+    {
+      "id": 151058918622,
+      "name": "native-executors (jit)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    },
+    {
+      "id": 151058918628,
+      "name": "native-executors (jit-tombstone)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    },
+    {
+      "id": 151058918644,
+      "name": "native-executors (runtime-fork)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    },
+    {
+      "id": 151058918659,
+      "name": "native-executors (provider-dynamic)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930229,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind source and verify the orchestration rejection paths",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the shared QEMU and restore its source and firmware offline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Install pinned Rust and verify the fixed Clang archive",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore locked provider archives",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Materialize the provider's locked target SDK and C++ source closure",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Save only verified sysroot and C++ archives from one provider",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Build, PUBLIC-sign and execute the actual native owner case",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Retain failed-run disks after the fixture has finished",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 26
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        }
+      ]
+    }
+  ],
+  "development_jobs": [
+    {
+      "id": 151057585434,
+      "name": "native-builds",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930227,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Install the target toolchains",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Check single-device dependency graphs",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Link AArch64 and x86 candidate kernels",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Verify dependency graph of the actual x86 build profile",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Build CDCF device profiles and verify compiler inputs before reusing the target",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Build the A06 reference register profile",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Link the local Echo roles with public fixture identity",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 21
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 22
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 23
+        }
+      ]
+    },
+    {
+      "id": 151057585690,
+      "name": "app-net-optin",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930227,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Select optional app-net coverage",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Guard the opt-in feature presence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Install the pinned toolchain and fetch locked dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Build the netconfig guest and check the opt-in kernel",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Restore previously verified emulator when available",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Verify and unpack cached emulator",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "Build exact QEMU 10.2.2 when the cache is unavailable",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Run the 12-check stock-QEMU functional acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 23
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 24
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        }
+      ]
+    },
+    {
+      "id": 151057585733,
+      "name": "host",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930227,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Run ./.github/actions/native-fixture-tools",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Bind source and fetch locked dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Test host workspace and compatibility gates",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Execute opt-in native IPC and segmented FILE host contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Execute opt-in native epoll ABI contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Execute unified dynamic FILE and IPC profile contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Verify versioned full-os RAMFS snapshot bounds (host evidence only)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Check desktop readiness and timer preparation on the host",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Verify mapping retirement and recovery identity (host evidence only)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Verify contiguous recovery audit custody (host evidence only)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Verify CDCF default, optional source profiles, and receipts",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14
+        },
+        {
+          "name": "Run inherited compatibility and evidence checks",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 32
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 33
+        }
+      ]
+    },
+    {
+      "id": 151058243391,
+      "name": "reference-registers",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930227,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Build the pinned ARM and PC QEMU targets",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Observe CDCF queues and refusal on pinned QEMU",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Recover from a real PCI FLUSH failure and interrupted checkpoints",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Capture and independently replay the A06 register subcase",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Collect paused x86 AP paging structures (development evidence)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Independently replay x86 active-root capture identity and physical aliases",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 21
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 22
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 23
+        }
+      ]
+    },
+    {
+      "id": 151059803167,
+      "name": "Control plane runtime results",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 49106930227,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Read the build identities from this run",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Read the native results from this run",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Publish executed cases separately from formal acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        }
+      ]
+    }
+  ],
+  "rt_jobs": [
+    {
+      "id": 151057585320,
+      "name": "rt-soft-reference",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_id": 49106930231,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Bind exact source and locked toolchain",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Bind inherited R2 and historical R1.2 design sources separately",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Run the actual opt-in Rust tests and independent verifier controls",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Build the isolated cold-OFF AArch64 image",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Build exact PMU-patched QEMU (single patch required by attester)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Five predetermined cold starts, preserve every result",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Summarize cold OFF execution and formal acceptance separately",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Test strict admission, build the ten-task trial and replay five cold boots",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Verify the default signed-task RT path with control ON, OFF and a budget stop",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 14
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15
+        },
+        {
+          "name": "Post Run ./.github/actions/cargo-cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29
+        },
+        {
+          "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31
+        }
+      ]
+    }
+  ],
+  "artifacts": {
+    "owner": [
+      {
+        "id": 16673905539,
+        "name": "native-owner-runtime-thread-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 42849075,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673905539",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673905539/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:07:39Z",
+        "expires_at": "2026-12-27T12:07:35Z",
+        "updated_at": "2026-12-13T12:07:39Z",
+        "digest": "sha256:38d11cc994e27c1ca7af3f33f3b1f981df0eebe18b5434245af4495535779d0b",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673885804,
+        "name": "native-owner-provider-dynamic-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 43680033,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673885804",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673885804/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:10:47Z",
+        "expires_at": "2026-12-27T12:10:43Z",
+        "updated_at": "2026-12-13T12:10:47Z",
+        "digest": "sha256:5d5063192d1a2e3120733442b614d0ea8ba262299e35d5c76dd3b1348b27f9a8",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673507493,
+        "name": "native-owner-runtime-epoll-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 43012366,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673507493",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673507493/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:08:17Z",
+        "expires_at": "2026-12-27T12:08:13Z",
+        "updated_at": "2026-12-13T12:08:17Z",
+        "digest": "sha256:283efee3f9b74d41bb1a532a24350f40616add9769ae8e3e0291396134561eb8",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673436661,
+        "name": "native-owner-runtime-fork-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 42854420,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673436661",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673436661/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:07:28Z",
+        "expires_at": "2026-12-27T12:07:25Z",
+        "updated_at": "2026-12-13T12:07:28Z",
+        "digest": "sha256:04c18b4c383131672b4965d3942f84ef9f2ab0d5860d6f89606db11c310b369b",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673436349,
+        "name": "native-owner-inputs-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 146361427,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673436349",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673436349/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:05:15Z",
+        "expires_at": "2026-12-27T12:05:09Z",
+        "updated_at": "2026-12-13T12:05:15Z",
+        "digest": "sha256:3b2530a6492e43d09aaabea15e18c7789076efde27d6e216f13ba7889d867c46",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673247111,
+        "name": "native-owner-jit-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 42841126,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673247111",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673247111/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:08:07Z",
+        "expires_at": "2026-12-27T12:08:03Z",
+        "updated_at": "2026-12-13T12:08:07Z",
+        "digest": "sha256:35ca498341146b25c266f48adb3bc96a07e767cdb9d4da975fc48f2512a50597",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673207219,
+        "name": "native-owner-runtime-parallel-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 42856468,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673207219",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673207219/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:07:35Z",
+        "expires_at": "2026-12-27T12:07:31Z",
+        "updated_at": "2026-12-13T12:07:35Z",
+        "digest": "sha256:d2b7aef029650471181ce160a0ab35da4f53627597aa371ffbf69ff0cf3d35fa",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673138753,
+        "name": "native-owner-runtime-continuation-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 42862203,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673138753",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673138753/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:07:49Z",
+        "expires_at": "2026-12-27T12:07:45Z",
+        "updated_at": "2026-12-13T12:07:49Z",
+        "digest": "sha256:e3d86e5593b158c2a484727ec3fcac8e959ef802959ac7ca69e048e69dd699ac",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673049662,
+        "name": "native-owner-provider-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 43701512,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673049662",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673049662/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:10:07Z",
+        "expires_at": "2026-12-27T12:10:03Z",
+        "updated_at": "2026-12-13T12:10:07Z",
+        "digest": "sha256:3a498f237d6b57a7a34187cd3c3b88fe66bae7ffea8d6f9677aa4710346aef5b",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16672973336,
+        "name": "native-owner-runtime-fork-vm-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 42974761,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16672973336",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16672973336/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:08:16Z",
+        "expires_at": "2026-12-27T12:08:11Z",
+        "updated_at": "2026-12-13T12:08:16Z",
+        "digest": "sha256:17a0039e8bc5c380e88ad0a97ad3349046774a420bfee06b9256f2ff2ea5c342",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16672948835,
+        "name": "native-owner-runtime-arena-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 42946243,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16672948835",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16672948835/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:08:04Z",
+        "expires_at": "2026-12-27T12:07:59Z",
+        "updated_at": "2026-12-13T12:08:04Z",
+        "digest": "sha256:5fe9ec314d2843bca7ce7a2d19deda9202c732c938522b3728c84319485b7112",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16672938525,
+        "name": "native-owner-jit-tombstone-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 42861785,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16672938525",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16672938525/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:07:43Z",
+        "expires_at": "2026-12-27T12:07:39Z",
+        "updated_at": "2026-12-13T12:07:43Z",
+        "digest": "sha256:bfd7e989b4725b01aaf4058abf13ec13125e9d8a852a696a0b071107a640e335",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16672929918,
+        "name": "native-owner-host-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 90682,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16672929918",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16672929918/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:07:09Z",
+        "expires_at": "2026-12-27T12:07:09Z",
+        "updated_at": "2026-12-13T12:07:09Z",
+        "digest": "sha256:7af7d5cb285e68c0e2b28922703d644806fea6538ebe4595d366f83a81256265",
+        "workflow_run": {
+          "id": 49106930229,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      }
+    ],
+    "development": [
+      {
+        "id": 16673662023,
+        "name": "control-plane-runtime-results-9e1b56e7c540637cb1e15253caa38d99485bd0d6-1",
+        "size_in_bytes": 12034,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673662023",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673662023/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:08:28Z",
+        "expires_at": "2026-12-27T12:08:28Z",
+        "updated_at": "2026-12-13T12:08:28Z",
+        "digest": "sha256:56b080d034beb4f5651479c527e84496b57f1489a1dc61e2b3dfdf67933dc46b",
+        "workflow_run": {
+          "id": 49106930227,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673621476,
+        "name": "v0302-reference-registers-9e1b56e7c540637cb1e15253caa38d99485bd0d6",
+        "size_in_bytes": 2174132,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673621476",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673621476/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:08:13Z",
+        "expires_at": "2026-12-20T12:08:12Z",
+        "updated_at": "2026-12-13T12:08:13Z",
+        "digest": "sha256:957b29898a3042c3e4c10a6a0c5eeabcbe95d8b5be80e790ff597117769bccb8",
+        "workflow_run": {
+          "id": 49106930227,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673561401,
+        "name": "v0302-native-builds-9e1b56e7c540637cb1e15253caa38d99485bd0d6",
+        "size_in_bytes": 863133,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673561401",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673561401/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:03:00Z",
+        "expires_at": "2026-12-20T12:02:59Z",
+        "updated_at": "2026-12-13T12:03:00Z",
+        "digest": "sha256:c0fbc3b6f64bc8edcce90d27ffe874aa5487fee74e17bab8a98630e70b1b5dd8",
+        "workflow_run": {
+          "id": 49106930227,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673238936,
+        "name": "v0302-host-9e1b56e7c540637cb1e15253caa38d99485bd0d6",
+        "size_in_bytes": 127688,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673238936",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673238936/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:10:42Z",
+        "expires_at": "2026-12-20T12:10:41Z",
+        "updated_at": "2026-12-13T12:10:42Z",
+        "digest": "sha256:3370d3bea9edbc52854a38f3c8f636d683f8f8a263f26b666ec043766ce093fe",
+        "workflow_run": {
+          "id": 49106930227,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673168423,
+        "name": "v0303-app-net-9e1b56e7c540637cb1e15253caa38d99485bd0d6",
+        "size_in_bytes": 8826352,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673168423",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673168423/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:07:07Z",
+        "expires_at": "2026-12-20T12:07:05Z",
+        "updated_at": "2026-12-13T12:07:07Z",
+        "digest": "sha256:ff8c8f10377cc168d2bbf694353c0a5eea67ac17d3099f09213c23633168a73e",
+        "workflow_run": {
+          "id": 49106930227,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      }
+    ],
+    "sdk": [
+      {
+        "id": 16674240090,
+        "name": "native-dynamic-sdk-cebbf0cbee1268c8b4390328bc6211b067987a34-1",
+        "size_in_bytes": 49629698,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16674240090",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16674240090/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:14:52Z",
+        "expires_at": "2026-12-27T12:14:48Z",
+        "updated_at": "2026-12-13T12:14:52Z",
+        "digest": "sha256:532f53490390372cae87dcfff48496c7e7f286fc72867282de940eabeb1adc06",
+        "workflow_run": {
+          "id": 49106930283,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      }
+    ],
+    "rt": [
+      {
+        "id": 16674015303,
+        "name": "v0303-rt-default-9e1b56e7c540637cb1e15253caa38d99485bd0d6-1",
+        "size_in_bytes": 5601711,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16674015303",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16674015303/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:13:17Z",
+        "expires_at": "2026-12-27T12:13:02Z",
+        "updated_at": "2026-12-13T12:13:17Z",
+        "digest": "sha256:f67ce4044b535d03c88a53a096dbdaffbbc160a18a37986d1fa74da2dec32ff9",
+        "workflow_run": {
+          "id": 49106930231,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673905427,
+        "name": "v0303-rt-strict-trial-9e1b56e7c540637cb1e15253caa38d99485bd0d6-1",
+        "size_in_bytes": 94835,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673905427",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673905427/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:06:58Z",
+        "expires_at": "2026-12-27T12:06:57Z",
+        "updated_at": "2026-12-13T12:06:58Z",
+        "digest": "sha256:b1162151d6c6854e3a429f3314e2ff424c7d099b0478ce11b62080f7364636da",
+        "workflow_run": {
+          "id": 49106930231,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      },
+      {
+        "id": 16673840873,
+        "name": "v0303-rt-soft-9e1b56e7c540637cb1e15253caa38d99485bd0d6-1",
+        "size_in_bytes": 41836712,
+        "url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673840873",
+        "archive_download_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16673840873/zip",
+        "expired": false,
+        "created_at": "2026-12-13T12:07:02Z",
+        "expires_at": "2026-12-27T12:06:58Z",
+        "updated_at": "2026-12-13T12:07:02Z",
+        "digest": "sha256:ce471194c012974b90e6e392a1dc6e7c366a8d698e9b0b3968a313ff044e5f88",
+        "workflow_run": {
+          "id": 49106930231,
+          "repository_id": 1431204720,
+          "head_repository_id": 1431204720,
+          "head_branch": "work/v0303-refactor-r1-20261213",
+          "head_sha": "cebbf0cbee1268c8b4390328bc6211b067987a34"
+        }
+      }
+    ]
+  }
+}

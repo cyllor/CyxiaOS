@@ -1,0 +1,18 @@
+
+running 1 test
+test production::tests::leaf_table_468_pages_scan_once_per_l3 ... sparse_key_comparisons=109746 state_visits=0
+FAILED
+
+failures:
+
+failures:
+    production::tests::leaf_table_468_pages_scan_once_per_l3
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.02s
+
+
+thread 'production::tests::leaf_table_468_pages_scan_once_per_l3' (373) panicked at /workspace/scratch/a31a9061ea46/evidence/leaf-validation-review/native/negative-leaf-table-search/harness.rs:6850:13:
+assertion `left == right` failed: reverse validation must not search sparse ownership per PTE
+  left: 109746
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

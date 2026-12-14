@@ -35,7 +35,7 @@ test_historical_pending_only_wake_is_red (tests.host.test_native_dynamic_wake.Na
 test_actual_page_receipt_and_submission (tests.host.test_native_dynamic_read_submit.NativeDynamicReadSubmitTests.test_actual_page_receipt_and_submission) ... ok
 test_historical_empty_mailbox_control (tests.host.test_native_dynamic_read_submit.NativeDynamicReadSubmitTests.test_historical_empty_mailbox_control) ... ok
 test_native_control_flow_and_actual_ledger_quotas (tests.host.test_signed_recovery_admission.SignedRecoveryAdmissionTests.test_native_control_flow_and_actual_ledger_quotas) ... ok
-test_native_admission_refill_scheduling_and_custody (tests.host.test_signed_runtime_recovery.SignedRuntimeRecoveryTests.test_native_admission_refill_scheduling_and_custody) ... 
+test_native_admission_refill_scheduling_and_custody (tests.host.test_signed_runtime_recovery.SignedRuntimeRecoveryTests.test_native_admission_refill_scheduling_and_custody) ...
 running 17 tests
 test production::owner::client::a_pending_read_or_verifier_cannot_be_reported_drained ... ok
 test production::owner::client::all_bytes_are_required_before_execution ... ok
@@ -181,7 +181,7 @@ test wall_headroom_and_sample_crossing_refuse_the_new_window ... ok
 test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 ok
-test_actual_gate_races_and_original_d01_accounting (tests.host.test_signed_scheduler_settlement.SignedSchedulerSettlementTests.test_actual_gate_races_and_original_d01_accounting) ... 
+test_actual_gate_races_and_original_d01_accounting (tests.host.test_signed_scheduler_settlement.SignedSchedulerSettlementTests.test_actual_gate_races_and_original_d01_accounting) ...
 
 running 14 tests
 test actual_worker_charges_wait_cost_from_the_original_cpu_sample ... ok

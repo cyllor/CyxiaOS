@@ -127,13 +127,12 @@ pub struct FrameSnapshot {
 }
 
 /// Derived availability index for up to 65536 metadata rows. Caller-owned
-/// storage keeps the fixed 8336-byte cost out of small pools and kernel stacks.
+/// storage keeps the fixed 8328-byte cost out of small pools and kernel stacks.
 /// This is a search accelerator, never an ownership or zeroing authority.
 pub struct FreeFrameIndex {
     leaves: [u64; 1024],
     groups: [u64; 16],
     top: u64,
-    revoking: usize,
 }
 
 impl FreeFrameIndex {
@@ -141,7 +140,6 @@ impl FreeFrameIndex {
         leaves: [0; 1024],
         groups: [0; 16],
         top: 0,
-        revoking: 0,
     };
 
     fn set(&mut self, index: usize, available: bool) {
@@ -202,6 +200,11 @@ pub struct FramePool<'a> {
     meta: &'a mut [FrameMeta],
     capacity: usize,
     free: usize,
+    // Derived from at most 65536 rows under the pool's exclusive borrow.
+    // free = dirty + clean. Revoking frames stay used until finish_revoke.
+    // These counts can rule out a search, never authorize a particular row.
+    clean: u32,
+    revoking: u32,
     next_zeroed: usize,
     // Conservative lower bound on the first clean frame; only successful
     // cleaning can create a new clean page below this cursor.
@@ -306,6 +309,8 @@ impl<'a> FramePool<'a> {
             meta: &mut metadata[..total],
             capacity: free,
             free,
+            clean: 0,
+            revoking: 0,
             next_zeroed: 0,
             next_clean: 0,
             next_dirty: 0,
@@ -323,12 +328,9 @@ impl<'a> FramePool<'a> {
         storage.leaves.fill(0);
         storage.groups.fill(0);
         storage.top = 0;
-        storage.revoking = 0;
         for (index, m) in self.meta.iter().enumerate() {
-            match m.state {
-                State::Dirty | State::Clean => storage.set(index, true),
-                State::Revoking => storage.revoking += 1,
-                _ => {}
+            if matches!(m.state, State::Dirty | State::Clean) {
+                storage.set(index, true);
             }
         }
         self.free_index = Some(storage);
@@ -353,22 +355,43 @@ impl<'a> FramePool<'a> {
         }
     }
 
+    // With no eligible page, only cleaning or a pending revoke can help.
+    fn unavailable(&self) -> FrameError {
+        if self.free != 0 || self.revoking != 0 {
+            FrameError::Again
+        } else {
+            FrameError::Exhausted
+        }
+    }
+
+    // Publish the same availability change for either allocation path and
+    // generation retirement, only after the recorder accepted the transition.
+    fn take_free(&mut self, index: usize, next: State) {
+        let m = &mut self.meta[index];
+        debug_assert!(matches!(m.state, State::Dirty | State::Clean));
+        debug_assert!(matches!(next, State::Owned | State::Retired));
+        if m.state == State::Clean {
+            self.clean -= 1;
+        }
+        self.free -= 1;
+        m.state = next;
+        if let Some(free_index) = self.free_index.as_deref_mut() {
+            free_index.set(index, false);
+        }
+    }
+
     /// First-fit clean-page allocation retains the historical selection order.
     pub fn alloc_clean(&mut self, owner: TaskId) -> Result<FrameHandle, FrameError> {
-        while self.next_clean < self.meta.len() {
+        while self.clean != 0 {
             let index = self.next_clean;
-            let m = &mut self.meta[index];
+            let m = self.meta.get_mut(index).ok_or(FrameError::Ledger)?;
             if m.state == State::Clean {
                 let Some(g) = m.generation.checked_add(1) else {
                     if let Some(r) = self.recorder {
                         r.retired(m.address)?;
                     }
-                    m.state = State::Retired;
-                    if let Some(free_index) = self.free_index.as_deref_mut() {
-                        free_index.set(index, false);
-                    }
+                    self.take_free(index, State::Retired);
                     self.capacity -= 1;
-                    self.free -= 1;
                     self.next_clean += 1;
                     continue;
                 };
@@ -377,29 +400,18 @@ impl<'a> FramePool<'a> {
                 }
                 m.generation = g;
                 m.owner = Some(owner);
-                m.state = State::Owned;
-                if let Some(free_index) = self.free_index.as_deref_mut() {
-                    free_index.set(index, false);
-                }
-                self.free -= 1;
-                self.next_clean += 1;
-                return Ok(FrameHandle {
+                let handle = FrameHandle {
                     index,
                     address: m.address,
                     generation: g,
-                });
+                };
+                self.take_free(index, State::Owned);
+                self.next_clean += 1;
+                return Ok(handle);
             }
             self.next_clean += 1;
         }
-        if self
-            .meta
-            .iter()
-            .any(|x| matches!(x.state, State::Dirty | State::Revoking))
-        {
-            Err(FrameError::Again)
-        } else {
-            Err(FrameError::Exhausted)
-        }
+        Err(self.unavailable())
     }
     /// Allocate a free page, clearing dirty contents before issuing ownership.
     /// Selection starts after the previous successful allocation. With an
@@ -412,31 +424,29 @@ impl<'a> FramePool<'a> {
         zeroer: &mut impl PageZeroer,
     ) -> Result<FrameHandle, FrameError> {
         let count = self.meta.len();
-        let mut revoking = false;
-        let mut offset = 0;
-        loop {
+        // Skip only a prefix known to contain neither kind of free page.
+        // Retirement can shrink the candidate set but cannot lower this bound.
+        let first = if self.clean == 0 {
+            self.next_dirty
+        } else if self.free == self.clean as usize {
+            self.next_clean
+        } else {
+            self.next_dirty.min(self.next_clean)
+        };
+        // Visit each remaining row at most once, in the original cyclic order.
+        let mut linear = (self.next_zeroed.max(first)..count).chain(first..self.next_zeroed);
+        while self.free != 0 {
             let index = if let Some(free_index) = self.free_index.as_deref() {
                 // Retirement clears a candidate before the next search, so
                 // each extra iteration corresponds to a real retired page.
-                let Some(index) = free_index
+                free_index
                     .next_at_or_after(self.next_zeroed)
                     .or_else(|| free_index.next_at_or_after(0))
-                else {
-                    break;
-                };
-                index
+                    .ok_or(FrameError::Ledger)?
             } else {
-                if offset == count {
-                    break;
-                }
-                let index = (self.next_zeroed + offset) % count;
-                offset += 1;
-                index
+                linear.next().ok_or(FrameError::Ledger)?
             };
             let m = self.meta.get_mut(index).ok_or(FrameError::Ledger)?;
-            if m.state == State::Revoking {
-                revoking = true;
-            }
             if !matches!(m.state, State::Dirty | State::Clean) {
                 if self.free_index.is_some() {
                     // A divergent derived index cannot authorize reuse.
@@ -448,12 +458,8 @@ impl<'a> FramePool<'a> {
                 if let Some(r) = self.recorder {
                     r.retired(m.address)?;
                 }
-                m.state = State::Retired;
-                if let Some(free_index) = self.free_index.as_deref_mut() {
-                    free_index.set(index, false);
-                }
+                self.take_free(index, State::Retired);
                 self.capacity -= 1;
-                self.free -= 1;
                 continue;
             };
             if m.state == State::Dirty
@@ -469,27 +475,16 @@ impl<'a> FramePool<'a> {
             }
             m.generation = generation;
             m.owner = Some(owner);
-            m.state = State::Owned;
-            if let Some(free_index) = self.free_index.as_deref_mut() {
-                free_index.set(index, false);
-            }
-            self.free -= 1;
-            self.next_zeroed = (index + 1) % count;
-            return Ok(FrameHandle {
+            let handle = FrameHandle {
                 index,
                 address: m.address,
                 generation,
-            });
+            };
+            self.take_free(index, State::Owned);
+            self.next_zeroed = if index + 1 == count { 0 } else { index + 1 };
+            return Ok(handle);
         }
-        let revoking = self
-            .free_index
-            .as_deref()
-            .map_or(revoking, |index| index.revoking != 0);
-        Err(if revoking {
-            FrameError::Again
-        } else {
-            FrameError::Exhausted
-        })
+        Err(self.unavailable())
     }
 
     fn find(&mut self, h: FrameHandle) -> Result<&mut FrameMeta, FrameError> {
@@ -527,9 +522,7 @@ impl<'a> FramePool<'a> {
             r.begin_revoke(m.address, owner, m.generation)?;
         }
         m.state = State::Revoking;
-        if let Some(free_index) = self.free_index.as_deref_mut() {
-            free_index.revoking += 1;
-        }
+        self.revoking += 1;
         Ok(())
     }
     pub fn finish_revoke(
@@ -550,15 +543,22 @@ impl<'a> FramePool<'a> {
         }
         m.owner = None;
         m.state = State::Dirty;
+        self.revoking -= 1;
         if let Some(free_index) = self.free_index.as_deref_mut() {
-            free_index.revoking -= 1;
             free_index.set(h.index, true);
         }
-        self.next_dirty = self.next_dirty.min(h.index);
+        self.next_dirty = if self.free == self.clean as usize {
+            h.index
+        } else {
+            self.next_dirty.min(h.index)
+        };
         self.free += 1;
         Ok(())
     }
     pub fn clean_one(&mut self, zeroer: &mut impl PageZeroer) -> Result<bool, FrameError> {
+        if self.free == self.clean as usize {
+            return Ok(false);
+        }
         // Avoid rescanning the same already-clean/reserved prefix for every
         // page of a sequential clear. Preserve the historical lowest-index
         // dirty choice and lower the cursor whenever a revoke returns a page.
@@ -578,13 +578,18 @@ impl<'a> FramePool<'a> {
                     r.cleaned(m.address)?;
                 }
                 m.state = State::Clean;
-                self.next_clean = self.next_clean.min(self.next_dirty);
+                self.next_clean = if self.clean == 0 {
+                    self.next_dirty
+                } else {
+                    self.next_clean.min(self.next_dirty)
+                };
+                self.clean += 1;
                 self.next_dirty += 1;
                 return Ok(true);
             }
             self.next_dirty += 1;
         }
-        Ok(false)
+        Err(FrameError::Ledger)
     }
 }
 
@@ -596,6 +601,107 @@ mod tests {
     impl PageZeroer for NoZero {
         fn zero(&mut self, _: PhysAddr) -> Result<(), FrameError> {
             panic!("retired or clean pages must not invoke the zeroer");
+        }
+    }
+
+    #[test]
+    fn empty_classes_do_not_walk_the_search_cursors() {
+        let ram = [MemoryRegion {
+            start: PhysAddr(0x1000),
+            len: 65 * 4096,
+            kind: RegionKind::Ram,
+        }];
+        let owner = TaskId::new(1).unwrap();
+        let mut metadata = [FrameMeta::EMPTY; 65];
+        let mut pool = FramePool::from_memory(&ram, &[], &mut metadata).unwrap();
+        let initial = (pool.next_clean, pool.next_dirty);
+        assert_eq!(pool.alloc_clean(owner), Err(FrameError::Again));
+        for _ in 0..65 {
+            pool.alloc_zeroed(owner, &mut ToggleZero(false)).unwrap();
+        }
+        assert_eq!(pool.alloc_clean(owner), Err(FrameError::Exhausted));
+        assert_eq!(pool.clean_one(&mut NoZero), Ok(false));
+        assert_eq!((pool.next_clean, pool.next_dirty), initial);
+    }
+
+    #[test]
+    fn pressure_matches_a_row_scan_for_all_three_page_placements_and_cursors() {
+        use State::{Clean, Dirty, Owned, Revoking};
+        let owner = TaskId::new(1).unwrap();
+        let ram = [MemoryRegion {
+            start: PhysAddr(0x1000),
+            len: 3 * 4096,
+            kind: RegionKind::Ram,
+        }];
+        for indexed in [false, true] {
+            for mask in 0usize..64 {
+                let states: [State; 3] = core::array::from_fn(|i| {
+                    [Owned, Revoking, Dirty, Clean][(mask >> (2 * i)) & 3]
+                });
+                // None exercises clean first-fit before cyclic allocation.
+                for start in [None, Some(0), Some(1), Some(2)] {
+                    let mut metadata = [FrameMeta::EMPTY; 3];
+                    let mut storage = FreeFrameIndex::EMPTY;
+                    let mut pool = FramePool::from_memory(&ram, &[], &mut metadata).unwrap();
+                    let mut zero = ToggleZero(false);
+                    let handles: [_; 3] =
+                        core::array::from_fn(|_| pool.alloc_zeroed(owner, &mut zero).unwrap());
+                    for (state, h) in states.into_iter().zip(handles) {
+                        if state != Owned {
+                            pool.begin_revoke(h, owner).unwrap();
+                        }
+                    }
+                    // Attach late, with revocations already in progress.
+                    if indexed {
+                        pool.attach_free_index(&mut storage).unwrap();
+                    }
+                    // Return clean candidates first so clean_one cannot pick
+                    // a row that should stay dirty.
+                    for target in [Clean, Dirty] {
+                        for (state, h) in states.into_iter().zip(handles) {
+                            if state == target {
+                                // SAFETY: the synthetic frames were never mapped.
+                                pool.finish_revoke(h, unsafe { RevokeComplete::after_unmap(h) })
+                                    .unwrap();
+                                if target == Clean {
+                                    assert_eq!(pool.clean_one(&mut zero), Ok(true));
+                                }
+                            }
+                        }
+                    }
+                    assert!(pool.meta.iter().map(|m| m.state).eq(states));
+                    let empty = if states.contains(&Revoking) {
+                        FrameError::Again
+                    } else {
+                        FrameError::Exhausted
+                    };
+                    if let Some(cursor) = start {
+                        pool.next_zeroed = cursor;
+                    } else {
+                        for (i, state) in states.into_iter().enumerate() {
+                            if state == Clean {
+                                assert_eq!(pool.alloc_clean(owner).unwrap().index(), i);
+                            }
+                        }
+                        let no_clean = if states.contains(&Dirty) {
+                            FrameError::Again
+                        } else {
+                            empty
+                        };
+                        assert_eq!(pool.alloc_clean(owner), Err(no_clean));
+                    }
+                    for step in 0..3 {
+                        let i = (start.unwrap_or(0) + step) % 3;
+                        if states[i] == Dirty || (start.is_some() && states[i] == Clean) {
+                            assert_eq!(pool.alloc_zeroed(owner, &mut zero).unwrap().index(), i);
+                        }
+                    }
+                    assert_eq!(pool.alloc_zeroed(owner, &mut NoZero), Err(empty));
+                    assert_eq!(pool.alloc_clean(owner), Err(empty));
+                    assert_eq!(pool.clean_one(&mut NoZero), Ok(false));
+                    assert_eq!(pool.snapshot().free, 0);
+                }
+            }
         }
     }
 
@@ -681,6 +787,8 @@ mod tests {
                 meta: &mut metadata,
                 capacity: 1,
                 free: 1,
+                clean: u32::from(!zeroed),
+                revoking: 0,
                 next_zeroed: 0,
                 next_clean: 0,
                 next_dirty: 0,
@@ -732,6 +840,8 @@ mod tests {
             meta: &mut metadata,
             capacity: 2,
             free: 0,
+            clean: 0,
+            revoking: 0,
             next_zeroed: 0,
             next_clean: 0,
             next_dirty: 0,
@@ -963,6 +1073,8 @@ mod tests {
             meta: &mut metadata,
             capacity: 1,
             free: 1,
+            clean: 1,
+            revoking: 0,
             next_zeroed: 0,
             next_clean: 0,
             next_dirty: 0,
@@ -1108,6 +1220,8 @@ mod tests {
             meta: &mut metadata,
             capacity: 2,
             free: 2,
+            clean: 0,
+            revoking: 0,
             next_zeroed: 0,
             next_clean: 0,
             next_dirty: 0,

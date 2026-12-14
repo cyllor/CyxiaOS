@@ -1,0 +1,613 @@
+{
+  "schema_version": 1,
+  "kind": "SINGLE_LOCAL_PRE_WFI_DIAGNOSTIC_RESULT",
+  "base_commit": "587db4d9171ca34bb512608bbecce4690143d2fa",
+  "diagnostic_commit": "00f9b8a97a144a4082241c8f6a82a41f5027b86d",
+  "diagnostic_tree": "38b09d50fe0f3c5c92cbc614089fd530a9294091",
+  "source_manifest_sha256": "6bb961fd64bf485f953c94e458caf7a02cdaa0960b16df6ec24467cb215b9826",
+  "summary_status": "FAIL",
+  "guest_status": "FAIL",
+  "guest_invocations": 1,
+  "commands": [
+    {
+      "label": "prepare",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/9da6b1ae2ad6/worktrees/epoll-prewfi-587/tools/native_owner_native_ci.py",
+        "prepare",
+        "--case",
+        "runtime-epoll",
+        "--output",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/fixture",
+        "--clang",
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/clang/bin/clang",
+        "--rustc",
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "unsigned-build",
+      "argv": [
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-native-ipc-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "sign-lifecycle",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/9da6b1ae2ad6/worktrees/epoll-prewfi-587/tools/v0303_linux_process_fixture.py",
+        "sign-lifecycle",
+        "--fixture",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/fixture",
+        "--message",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-target-587-01/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-d52d0c372b9da2b7/out/startup-catalog/lifecycle-packages-to-sign.bin"
+      ],
+      "timeout_seconds": 60,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "signed-build",
+      "argv": [
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-native-ipc-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "guest",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/9da6b1ae2ad6/worktrees/epoll-prewfi-587/tools/native_owner_native_ci.py",
+        "guest",
+        "--case",
+        "runtime-epoll",
+        "--qemu",
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/qemu/build/qemu-system-aarch64",
+        "--kernel",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/kernel.elf",
+        "--fixture",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/fixture",
+        "--output",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01/guest",
+        "--timeout",
+        "60"
+      ],
+      "timeout_seconds": 120,
+      "status": "COMPLETED",
+      "returncode": 1
+    }
+  ],
+  "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+  "terminal_failure": {
+    "marker": "SECURE_DEGRADED",
+    "phase": "before_linux_retirement",
+    "validated_uart_frame": true
+  },
+  "scope": "One diagnostic run only. Does not replace the formal local 587 FAIL or CI results and does not prove a repair.",
+  "observer_overhead": "Six PMU samples, their barriers, local stores and larger trace publication remain fully charged.",
+  "host_checks": [
+    {
+      "name": "wait-order",
+      "build_command": [
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+        "--edition=2024",
+        "--cfg",
+        "cyxia_startup_catalog",
+        "--test",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01-records/wait-order.rs",
+        "-o",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01-records/wait-order"
+      ],
+      "build_exit": 0,
+      "run_exit": 0,
+      "output": "\nrunning 6 tests\ntest production::a_software_pending_timer_still_uses_the_normal_handler ... ok\ntest production::elapsed_deadline_does_not_arm_or_unmask ... ok\ntest production::quiescent_timer_wakeup_does_not_execute_an_irq ... ok\ntest production::quiescent_wait_delivers_pending_sgi_even_at_the_timer_boundary ... ok\ntest production::runtime_keeps_the_interrupt_driven_wait ... ok\ntest production::spurious_wakeup_returns_for_the_existing_budget_sample ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+    },
+    {
+      "name": "wire-layout",
+      "build_command": [
+        "/workspace/scratch/9da6b1ae2ad6/toolchain/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+        "--edition=2024",
+        "--cfg",
+        "cyxia_startup_catalog",
+        "--test",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01-records/wire-layout.rs",
+        "-o",
+        "/workspace/scratch/9da6b1ae2ad6/validation/epoll-prewfi-diag-587-01-records/wire-layout"
+      ],
+      "build_exit": 0,
+      "run_exit": 0,
+      "output": "\nrunning 1 test\ntest observed::v3_preserves_v2_offsets_and_keeps_matching_max_samples ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+    }
+  ],
+  "evidence": {
+    "summary.json": {
+      "bytes": 16701,
+      "sha256": "af55b9f1b024055b1eedd678e613313ffff961e24c2f61da714d420d114e47a6"
+    },
+    "kernel.elf": {
+      "bytes": 2992976,
+      "sha256": "6d6784f947b30324d35a8240515d87645c6571a14bc083489c8fe72aeb11a1f5"
+    },
+    "guest/run.json": {
+      "bytes": 18107,
+      "sha256": "eaffc06b9fb448b56532c71b3a7bbab9ab55635d15d1845eaa0a7af52021f067"
+    },
+    "guest/serial.txt": {
+      "bytes": 677,
+      "sha256": "852bde89998a5e3ad3969088efc3a219e587f780a1ceb9fa79b7466dbbc72b54"
+    },
+    "guest/failure-startup-wait-trace.bin": {
+      "bytes": 520,
+      "sha256": "626fd582b4a8bd94e33db68deb7442ba383f5672165d26b05c5d962277ab4efc"
+    },
+    "guest/failure-cpu0-budget-trace.bin": {
+      "bytes": 266240,
+      "sha256": "ed500e092da07f9a7e3a102afb62fe403817a2d721d3b165962a830847ba7d3d"
+    },
+    "guest/failure-block-budget-observation.bin": {
+      "bytes": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1"
+    }
+  },
+  "static_metadata": {
+    "proof_class": "CURRENT_DIAGNOSTIC_SIGNED_ELF_STATIC_LAYOUT",
+    "elf_sha256": "6d6784f947b30324d35a8240515d87645c6571a14bc083489c8fe72aeb11a1f5",
+    "reports": {
+      "V0303_KERNEL_METADATA_REPORT": [
+        4853007162367295793,
+        1,
+        515739,
+        524288
+      ],
+      "V0303_VM_CAPACITY_REPORT": [
+        4853007201155105104,
+        3,
+        8,
+        2048,
+        64,
+        128,
+        32,
+        114968,
+        196608,
+        1728,
+        458752,
+        113,
+        288
+      ]
+    },
+    "charged_bytes": 515739,
+    "limit_bytes": 524288,
+    "headroom_bytes": 8549,
+    "actual_delta_from_base_bytes": 96,
+    "expected_added_trace_bytes": 96,
+    "sparse_rows": 2048
+  },
+  "startup_wait": {
+    "file": "guest/failure-startup-wait-trace.bin",
+    "bytes": 520,
+    "sha256": "626fd582b4a8bd94e33db68deb7442ba383f5672165d26b05c5d962277ab4efc",
+    "authoritative": false,
+    "magic": 4853007205249143857,
+    "version": 3,
+    "sequence": 12,
+    "count": 6,
+    "max_wait_ordinal": 6,
+    "valid_diagnostic_snapshot": true,
+    "waits": {
+      "last": {
+        "v2_fields": [
+          600000000,
+          516183792,
+          24922660,
+          0,
+          516195712,
+          24933386,
+          0,
+          614406096,
+          27059882,
+          0,
+          614763632,
+          27064269,
+          0,
+          614771344,
+          27067053,
+          0,
+          1,
+          2144393,
+          612788608,
+          25710833,
+          0,
+          614402544,
+          27056076,
+          0
+        ],
+        "pre_wfi_cpu_samples": [
+          24924382,
+          24925173,
+          24926785,
+          24927696,
+          24930911,
+          24932324
+        ],
+        "monotonic": true,
+        "total_wait_cpu_ns": 2144393,
+        "pre_phase0_cpu_ns": 10726,
+        "pre_phase0_percent": 0.500188165135775,
+        "fault": true,
+        "segments": [
+          {
+            "segment": "sample_gap_tail_and_trace",
+            "cpu_ns": 1722
+          },
+          {
+            "segment": "probe_initialization",
+            "cpu_ns": 791
+          },
+          {
+            "segment": "probe_stores_and_deadline_conversion",
+            "cpu_ns": 1612
+          },
+          {
+            "segment": "clock_read_deadline_check_and_arm_entry",
+            "cpu_ns": 911
+          },
+          {
+            "segment": "CVAL_write_and_sample",
+            "cpu_ns": 3215
+          },
+          {
+            "segment": "CTL_write_and_sample",
+            "cpu_ns": 1413
+          },
+          {
+            "segment": "sample_publication_and_phase0_clock_reads",
+            "cpu_ns": 1062
+          }
+        ],
+        "dominant_segment": {
+          "segment": "CVAL_write_and_sample",
+          "cpu_ns": 3215
+        },
+        "after_phase0_segments": [
+          {
+            "segment": "phase0_to_WFI_return",
+            "cpu_ns": 777447
+          },
+          {
+            "segment": "WFI_return_to_timer_deasserted",
+            "cpu_ns": 1345243
+          },
+          {
+            "segment": "timer_deasserted_to_IRQs_remasked",
+            "cpu_ns": 3806
+          },
+          {
+            "segment": "IRQs_remasked_to_final_disable",
+            "cpu_ns": 4387
+          },
+          {
+            "segment": "final_disable_to_settlement",
+            "cpu_ns": 2784
+          }
+        ],
+        "wfi_cpu_ns": 777447,
+        "all_phase_irq_counts_zero": true
+      },
+      "max": {
+        "v2_fields": [
+          600000000,
+          516183792,
+          24922660,
+          0,
+          516195712,
+          24933386,
+          0,
+          614406096,
+          27059882,
+          0,
+          614763632,
+          27064269,
+          0,
+          614771344,
+          27067053,
+          0,
+          1,
+          2144393,
+          612788608,
+          25710833,
+          0,
+          614402544,
+          27056076,
+          0
+        ],
+        "pre_wfi_cpu_samples": [
+          24924382,
+          24925173,
+          24926785,
+          24927696,
+          24930911,
+          24932324
+        ],
+        "monotonic": true,
+        "total_wait_cpu_ns": 2144393,
+        "pre_phase0_cpu_ns": 10726,
+        "pre_phase0_percent": 0.500188165135775,
+        "fault": true,
+        "segments": [
+          {
+            "segment": "sample_gap_tail_and_trace",
+            "cpu_ns": 1722
+          },
+          {
+            "segment": "probe_initialization",
+            "cpu_ns": 791
+          },
+          {
+            "segment": "probe_stores_and_deadline_conversion",
+            "cpu_ns": 1612
+          },
+          {
+            "segment": "clock_read_deadline_check_and_arm_entry",
+            "cpu_ns": 911
+          },
+          {
+            "segment": "CVAL_write_and_sample",
+            "cpu_ns": 3215
+          },
+          {
+            "segment": "CTL_write_and_sample",
+            "cpu_ns": 1413
+          },
+          {
+            "segment": "sample_publication_and_phase0_clock_reads",
+            "cpu_ns": 1062
+          }
+        ],
+        "dominant_segment": {
+          "segment": "CVAL_write_and_sample",
+          "cpu_ns": 3215
+        },
+        "after_phase0_segments": [
+          {
+            "segment": "phase0_to_WFI_return",
+            "cpu_ns": 777447
+          },
+          {
+            "segment": "WFI_return_to_timer_deasserted",
+            "cpu_ns": 1345243
+          },
+          {
+            "segment": "timer_deasserted_to_IRQs_remasked",
+            "cpu_ns": 3806
+          },
+          {
+            "segment": "IRQs_remasked_to_final_disable",
+            "cpu_ns": 4387
+          },
+          {
+            "segment": "final_disable_to_settlement",
+            "cpu_ns": 2784
+          }
+        ],
+        "wfi_cpu_ns": 777447,
+        "all_phase_irq_counts_zero": true
+      }
+    }
+  },
+  "terminal_markers": [
+    "V020_SIGNED_RESIDENT_COORD_OVERRUN a=2144393 b=614771344 c=1",
+    "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+  ],
+  "transport": {
+    "frames": 15,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  },
+  "budget_prefix": {
+    "authoritative": false,
+    "sealed": false,
+    "row_index_base": 0,
+    "header": [
+      0,
+      0,
+      0,
+      23291232,
+      9884,
+      23258112,
+      0,
+      26,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      21
+    ],
+    "decoded_contiguous_nonzero_rows": 29,
+    "last_rows": [
+      {
+        "row": 21,
+        "start_wall_ns": 406579696,
+        "end_wall_ns": 407870208,
+        "cpu_ns": 422151,
+        "quota_ns": 0,
+        "deadline_ns": 0,
+        "scope": 0
+      },
+      {
+        "row": 22,
+        "start_wall_ns": 407870208,
+        "end_wall_ns": 407875520,
+        "cpu_ns": 4749,
+        "quota_ns": 0,
+        "deadline_ns": 0,
+        "scope": 0
+      },
+      {
+        "row": 23,
+        "start_wall_ns": 407875520,
+        "end_wall_ns": 500261648,
+        "cpu_ns": 36458,
+        "quota_ns": 0,
+        "deadline_ns": 0,
+        "scope": 0
+      },
+      {
+        "row": 24,
+        "start_wall_ns": 500261648,
+        "end_wall_ns": 500287376,
+        "cpu_ns": 25037,
+        "quota_ns": 0,
+        "deadline_ns": 0,
+        "scope": 0
+      },
+      {
+        "row": 25,
+        "start_wall_ns": 500287376,
+        "end_wall_ns": 515876768,
+        "cpu_ns": 836749,
+        "quota_ns": 8000000,
+        "deadline_ns": 550287376,
+        "scope": 5
+      },
+      {
+        "row": 26,
+        "start_wall_ns": 515876768,
+        "end_wall_ns": 516178560,
+        "cpu_ns": 167517,
+        "quota_ns": 0,
+        "deadline_ns": 0,
+        "scope": 0
+      },
+      {
+        "row": 27,
+        "start_wall_ns": 516178560,
+        "end_wall_ns": 516183792,
+        "cpu_ns": 4665,
+        "quota_ns": 0,
+        "deadline_ns": 0,
+        "scope": 0
+      },
+      {
+        "row": 28,
+        "start_wall_ns": 516183792,
+        "end_wall_ns": 614771344,
+        "cpu_ns": 2144393,
+        "quota_ns": 0,
+        "deadline_ns": 0,
+        "scope": 0
+      }
+    ],
+    "coordination_violations": [
+      {
+        "row": 28,
+        "start_window": 5,
+        "end_window": 6,
+        "old_window_upper_ns": 2378070,
+        "later_window_upper_ns": 2144393
+      }
+    ]
+  },
+  "comparison_with_formal_local_first_run": {
+    "formal_source": "587db4d9171ca34bb512608bbecce4690143d2fa",
+    "formal_fault_cpu_ns": 3839597,
+    "formal_pre_phase0_cpu_ns": 3758851,
+    "formal_pre_phase0_percent": 97.89701887984599,
+    "formal_WFI_cpu_ns": 63143,
+    "formal_WFI_return_to_timer_deasserted_cpu_ns": 10935,
+    "diagnostic_fault_cpu_ns": 2144393,
+    "diagnostic_pre_phase0_cpu_ns": 10726,
+    "diagnostic_pre_phase0_percent": 0.500188165135775,
+    "diagnostic_WFI_cpu_ns": 777447,
+    "diagnostic_WFI_return_to_timer_deasserted_cpu_ns": 1345243,
+    "original_pre_phase0_spike_reproduced": false,
+    "failure_stage_changed": true,
+    "interpretation": "The single diagnostic run has a different cost distribution and an earlier startup wait failure. The original 3.759 ms pre-phase0 spike was not reproduced. No CVAL/CTL root cause and no repair are established."
+  },
+  "runtime_epoll_entered": false,
+  "runtime_evidence": {
+    "last_report": {
+      "magic": 0,
+      "version": 0,
+      "state": 0,
+      "task_id": 0,
+      "generation": 0,
+      "syscalls": 0,
+      "faults": 0,
+      "pending_resumes": 0,
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "request_id": 0
+    },
+    "native_observations": {
+      "runtime_admission_last_error": {
+        "recorded": false,
+        "authoritative": false,
+        "static_bytes": 72,
+        "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+      },
+      "runtime_wait": {
+        "recorded": false,
+        "authoritative": false,
+        "static_bytes": 256,
+        "selection": "WAIT_AND_CHILD_OBSERVATIONS",
+        "atomic_snapshot": false
+      },
+      "arena_progress": {
+        "recorded": false,
+        "authoritative": false,
+        "atomic_snapshot": false,
+        "static_bytes": 584,
+        "selection": "LAST_OBSERVED_ARENA_CONTEXT_AND_CONSTRUCTOR"
+      },
+      "ipc_first_stop": {
+        "recorded": false,
+        "authoritative": false
+      }
+    },
+    "interpretation": "All protected report fields are zero. No runtime epoll phase was entered. This run fails before any BOOT_RECONCILE marker; its media trace has begun but no Recovery grant follows that begin marker before the Coordination failure."
+  }
+}

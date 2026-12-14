@@ -178,6 +178,63 @@ impl Handle {
         self.generation
     }
 }
+/// In-memory form for a pending native page. Keeping the two generations as
+/// byte arrays avoids alignment holes. The nonzero table number leaves one
+/// unused representation for Option. All five identity fields round-trip.
+#[cfg(any(
+    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-segmented-runtime-trial",
+    feature = "v0303-group-arena-trial"
+))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StoredHandle {
+    table: core::num::NonZeroU32,
+    index: u32,
+    owner_slot: u32,
+    owner_generation: [u8; 8],
+    generation: [u8; 8],
+}
+
+#[cfg(any(
+    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-segmented-runtime-trial",
+    feature = "v0303-group-arena-trial"
+))]
+impl From<Handle> for StoredHandle {
+    fn from(handle: Handle) -> Self {
+        Self {
+            // next_table issues 1..=u32::MAX and refuses wrap.
+            table: core::num::NonZeroU32::new(handle.table).expect("issued ledger table"),
+            index: handle.index,
+            owner_slot: handle.owner.slot,
+            owner_generation: handle.owner.generation.to_le_bytes(),
+            generation: handle.generation.to_le_bytes(),
+        }
+    }
+}
+
+#[cfg(any(
+    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-segmented-runtime-trial",
+    feature = "v0303-group-arena-trial"
+))]
+impl From<StoredHandle> for Handle {
+    fn from(stored: StoredHandle) -> Self {
+        Self {
+            table: stored.table.get(),
+            index: stored.index,
+            owner: Owner {
+                slot: stored.owner_slot,
+                generation: u64::from_le_bytes(stored.owner_generation),
+            },
+            generation: u64::from_le_bytes(stored.generation),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Reference {
     Mapping,
@@ -1660,6 +1717,52 @@ mod tests {
                 assert_eq!(l.rows[0], r);
             }
         }
+    }
+
+    #[cfg(any(
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-segmented-runtime-trial",
+        feature = "v0303-group-arena-trial"
+    ))]
+    #[test]
+    fn pending_frame_preserves_every_generation_and_owner_bit() {
+        assert_eq!(core::mem::size_of::<Option<StoredHandle>>(), 28);
+        for (index, table, slot, generation, owner_generation) in [
+            (0, 1, 0, 1, u64::MAX),
+            (COUNT as u32 - 1, u32::MAX, u32::MAX - 1, u64::MAX, 1),
+            (42, 0x8000_0001, 0x8000_0002, 1 << 63, 1 << 45),
+        ] {
+            let handle = Handle {
+                index,
+                table,
+                generation,
+                owner: Owner {
+                    slot,
+                    generation: owner_generation,
+                },
+            };
+            assert_eq!(Handle::from(StoredHandle::from(handle)), handle);
+        }
+        let mut one = std::vec![FrameMeta::ZERO; COUNT];
+        let mut two = std::vec![FrameMeta::ZERO; COUNT];
+        let mut original = ordinary_ledger(&mut one);
+        let mut other = ordinary_ledger(&mut two);
+        let owner = Owner {
+            slot: 7,
+            generation: 3,
+        };
+        let held = StoredHandle::from(original.reserve(owner).unwrap());
+        let second = other.reserve(owner).unwrap();
+        assert_eq!(other.quarantine(held.into()), Err(Error::Stale));
+        other.quarantine(second).unwrap();
+        original.quarantine(held.into()).unwrap();
+        original.reclaim(held.into(), |_| Ok(())).unwrap();
+        let next = original.reserve(owner).unwrap();
+        assert_eq!(next.index(), Handle::from(held).index());
+        assert_ne!(next.generation(), Handle::from(held).generation());
+        assert_eq!(original.quarantine(held.into()), Err(Error::Stale));
+        assert_eq!(original.inventory().unwrap().reserved, 1);
     }
 
     #[test]

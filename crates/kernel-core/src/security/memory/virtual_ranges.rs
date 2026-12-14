@@ -294,6 +294,66 @@ pub fn randomized_fit<const RUNS: usize>(
     Err(Error::Exhausted)
 }
 
+/// Bounded random placement within one authenticated class of a larger VM.
+/// Require two *different free bases* among the bounded draws, so that even
+/// fragmentation leaving only one slot cannot silently select a fixed base.
+/// Work is bounded by MAX_ASLR_ATTEMPTS times live descriptors times RUNS.
+pub fn randomized_fit_regions<'a, const RUNS: usize>(
+    window_pages: u64,
+    allowed: Range<u64>,
+    needed_pages: u64,
+    alignment: u64,
+    draws: &[[u8; 8]],
+    regions: impl Iterator<Item = &'a VirtualReservation<RUNS>> + Clone,
+) -> Result<u64, Error> {
+    if allowed.start >= allowed.end
+        || allowed.end > window_pages
+        || needed_pages == 0
+        || !alignment.is_power_of_two()
+        || regions
+            .clone()
+            .any(|r| r.start_page + r.page_count > window_pages)
+    {
+        return Err(Error::Invalid);
+    }
+    let first = allowed
+        .start
+        .checked_next_multiple_of(alignment)
+        .ok_or(Error::Exhausted)?;
+    let last = allowed
+        .end
+        .checked_sub(needed_pages)
+        .ok_or(Error::Exhausted)?;
+    let slots = last.checked_sub(first).ok_or(Error::Exhausted)? / alignment + 1;
+    if slots < MIN_ASLR_SLOTS {
+        return Err(Error::Exhausted);
+    }
+    let mut selected = None;
+    for draw in draws.iter().take(MAX_ASLR_ATTEMPTS) {
+        let Some(index) = aslr_slot(u64::from_le_bytes(*draw), slots) else {
+            continue;
+        };
+        let base = first + index * alignment;
+        if selected == Some(base) {
+            continue;
+        }
+        let mut free = true;
+        for region in regions.clone() {
+            if region.overlaps(base, needed_pages)? {
+                free = false;
+                break;
+            }
+        }
+        if free {
+            if let Some(first_free) = selected {
+                return Ok(first_free);
+            }
+            selected = Some(base);
+        }
+    }
+    Err(Error::Exhausted)
+}
+
 /// Find the first page-aligned hole in `[0, window_pages)`.
 ///
 /// On collision the candidate jumps to an extent's end. For R descriptor slots
@@ -317,10 +377,27 @@ pub fn first_fit_regions<'a, const RUNS: usize>(
     needed_pages: u64,
     regions: impl Iterator<Item = &'a VirtualReservation<RUNS>> + Clone,
 ) -> Result<u64, Error> {
-    if window_pages == 0 || needed_pages == 0 {
+    first_fit_aligned_regions(window_pages, 0..window_pages, needed_pages, 1, regions)
+}
+
+/// Search only the active process class window. Offsets and alignment are
+/// in pages relative to an aligned aperture base. No page-wise scan is
+/// permitted: each unsuccessful iteration skips at least one live run.
+pub fn first_fit_aligned_regions<'a, const RUNS: usize>(
+    window_pages: u64,
+    allowed: Range<u64>,
+    needed_pages: u64,
+    alignment: u64,
+    regions: impl Iterator<Item = &'a VirtualReservation<RUNS>> + Clone,
+) -> Result<u64, Error> {
+    if allowed.start >= allowed.end
+        || allowed.end > window_pages
+        || needed_pages == 0
+        || !alignment.is_power_of_two()
+    {
         return Err(Error::Invalid);
     }
-    if needed_pages > window_pages {
+    if needed_pages > allowed.end - allowed.start {
         return Err(Error::Exhausted);
     }
     for region in regions.clone() {
@@ -328,11 +405,14 @@ pub fn first_fit_regions<'a, const RUNS: usize>(
             return Err(Error::Invalid);
         }
     }
-    let mut candidate = 0u64;
+    let mut candidate = allowed.start;
     loop {
+        candidate = candidate
+            .checked_next_multiple_of(alignment)
+            .ok_or(Error::Exhausted)?;
         let end = candidate
             .checked_add(needed_pages)
-            .filter(|&end| end <= window_pages)
+            .filter(|&end| end <= allowed.end)
             .ok_or(Error::Exhausted)?;
         let mut next = candidate;
         for region in regions.clone() {
@@ -351,13 +431,41 @@ pub fn first_fit_regions<'a, const RUNS: usize>(
     }
 }
 
+// A V4 image has 64 region slots. Bound the stored slot independently
+// of the 32-bit page offset, with the same conversion in preflight and insert.
+#[cfg(feature = "v0303-browser-image-trial")]
+type BrowserRegionKey = u16;
+#[cfg(all(
+    feature = "v0303-browser-runtime-trial",
+    not(feature = "v0303-browser-image-trial")
+))]
+type BrowserRegionKey = u32;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 /// Opaque row representation used by native in-place initialization. Its
 /// fields remain private: keys and values enter only through SparsePages.
 pub struct PageEntry<T: Copy> {
+    // The 39-bit browser trial has fewer than 2^27 virtual pages and at
+    // most three 64-region scopes. Narrow only this build's storage. Keys
+    // outside either field must fail before admission, never wrap or alias.
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    region: BrowserRegionKey,
+    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
     region: usize,
+    #[cfg(feature = "v0303-browser-runtime-trial")]
+    page: u32,
+    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
     page: u64,
     value: T,
+}
+
+impl<T: Copy> PageEntry<T> {
+    fn key(&self) -> (usize, u64) {
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        return (self.region as usize, u64::from(self.page));
+        #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+        (self.region, self.page)
+    }
 }
 
 /// Local backing state for at most N pages, separate from virtual extents.
@@ -400,7 +508,7 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
         self.entries
             .iter()
             .flatten()
-            .find(|entry| entry.region == region && entry.page == page)
+            .find(|entry| entry.key() == (region, page))
             .map(|entry| &entry.value)
     }
 
@@ -408,7 +516,7 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
         self.entries
             .iter_mut()
             .flatten()
-            .find(|entry| entry.region == region && entry.page == page)
+            .find(|entry| entry.key() == (region, page))
             .map(|entry| &mut entry.value)
     }
 
@@ -418,11 +526,18 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
         if range.start >= range.end {
             return Err(Error::Invalid);
         }
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        if BrowserRegionKey::try_from(region).is_err() || u32::try_from(range.end - 1).is_err() {
+            return Err(Error::Capacity);
+        }
         let existing = self
             .entries
             .iter()
             .flatten()
-            .filter(|entry| entry.region == region && range.contains(&entry.page))
+            .filter(|entry| {
+                let (slot, page) = entry.key();
+                slot == region && range.contains(&page)
+            })
             .count();
         let existing = u64::try_from(existing).map_err(|_| Error::Capacity)?;
         let available = u64::try_from(self.free_capacity()).map_err(|_| Error::Capacity)?;
@@ -445,6 +560,11 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
             .iter_mut()
             .find(|entry| entry.is_none())
             .ok_or(Error::Capacity)?;
+        #[cfg(feature = "v0303-browser-runtime-trial")]
+        let (region, page) = (
+            BrowserRegionKey::try_from(region).map_err(|_| Error::Capacity)?,
+            u32::try_from(page).map_err(|_| Error::Capacity)?,
+        );
         *slot = Some(PageEntry {
             region,
             page,
@@ -465,16 +585,16 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
     pub fn remove(&mut self, region: usize, page: u64) -> Option<T> {
         self.entries
             .iter_mut()
-            .find(|entry| entry.is_some_and(|entry| entry.region == region && entry.page == page))
+            .find(|entry| entry.is_some_and(|entry| entry.key() == (region, page)))
             .and_then(Option::take)
             .map(|entry| entry.value)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (usize, u64, &T)> {
-        self.entries
-            .iter()
-            .flatten()
-            .map(|entry| (entry.region, entry.page, &entry.value))
+        self.entries.iter().flatten().map(|entry| {
+            let (region, page) = entry.key();
+            (region, page, &entry.value)
+        })
     }
 
     /// Scan a bounded metadata window, including empty slots in its bound.
@@ -489,17 +609,17 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
             .checked_add(length)
             .filter(|end| *end <= N)
             .ok_or(Error::Invalid)?;
-        Ok(self.entries[start..end]
-            .iter()
-            .flatten()
-            .map(|entry| (entry.region, entry.page, &entry.value)))
+        Ok(self.entries[start..end].iter().flatten().map(|entry| {
+            let (region, page) = entry.key();
+            (region, page, &entry.value)
+        }))
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (usize, u64, &mut T)> {
-        self.entries
-            .iter_mut()
-            .flatten()
-            .map(|entry| (entry.region, entry.page, &mut entry.value))
+        self.entries.iter_mut().flatten().map(|entry| {
+            let (region, page) = entry.key();
+            (region, page, &mut entry.value)
+        })
     }
 }
 

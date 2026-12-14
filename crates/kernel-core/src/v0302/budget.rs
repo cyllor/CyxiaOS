@@ -13,6 +13,9 @@ use crate::control_plane::{Identity, role_budget_v0199::MeasuredSegment};
 use core::num::NonZeroU64;
 use cyxia_contracts::TimeNs;
 
+#[cfg(feature = "v0303-realtime")]
+pub(super) mod realtime;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     Invalid,
@@ -126,6 +129,13 @@ impl<const N: usize> GrantRegistry<N> {
         recovery: Limit,
         now: Instant,
     ) -> Result<(BudgetLedger<SHARDS, TURNS>, BudgetLedger<0, RECOVERY_TURNS>), Error> {
+        let slot = self.vacant(key)?;
+        let pair = BudgetLedger::split(key, owner_epoch, cadence, total, recovery, now)?;
+        *slot = Some(key);
+        Ok(pair)
+    }
+
+    fn vacant(&mut self, key: GrantKey) -> Result<&mut Option<GrantKey>, Error> {
         if key.boot_epoch != self.boot_epoch {
             return Err(Error::Stale);
         }
@@ -141,14 +151,10 @@ impl<const N: usize> GrantRegistry<N> {
                 Error::Stale
             });
         }
-        let slot = self
-            .admitted
+        self.admitted
             .iter_mut()
             .find(|slot| slot.is_none())
-            .ok_or(Error::Capacity)?;
-        let pair = BudgetLedger::split(key, owner_epoch, cadence, total, recovery, now)?;
-        *slot = Some(key);
-        Ok(pair)
+            .ok_or(Error::Capacity)
     }
 }
 
@@ -718,12 +724,15 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
             return Err(error);
         }
         let charge = turn.reserved_ns.min(before.cpu_ns);
+        // The final sample can coincide with the window boundary. An empty
+        // tail leaves the stop time unchanged even when explicitly reported.
+        let measured_until = after.map_or(before.end_ns, |later| later.end_ns);
         let settlement = Settlement {
             actual_ns: u128::from(before.cpu_ns)
                 + after.map_or(0, |later| u128::from(later.cpu_ns)),
             debt_ns: u128::from(before.cpu_ns - charge)
                 + after.map_or(0, |later| u128::from(later.cpu_ns)),
-            late: after.is_some() || before.end_ns > turn.deadline().time.0,
+            late: measured_until > turn.deadline().time.0,
         };
         let lifetime = self
             .lifetime_ns
@@ -737,7 +746,6 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         self.lifetime_ns = lifetime;
         self.debt_ns = debt;
         self.late |= settlement.late;
-        let measured_until = after.map_or(before.end_ns, |later| later.end_ns);
         self.clock_high_water_ns = self.clock_high_water_ns.max(measured_until);
         Ok(settlement)
     }

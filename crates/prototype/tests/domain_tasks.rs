@@ -190,6 +190,54 @@ fn delegated_wall_late_receipt_carries_broker_and_caller_without_double_charging
 }
 
 #[test]
+fn sparse_scheduler_preserves_last_slot_and_delegated_carry_after_low_slot_reuse() {
+    let mut s = Scheduler::new();
+    let placement = layout(1);
+    s.register_group(key(1)).unwrap();
+    let last = 10 + MAX_THREADS as u64 - 1;
+    for id in 10..last {
+        s.admit(spec(id, 1, 1, 0, 10_000), placement, 0).unwrap();
+    }
+    let tail = s
+        .prepare_admission(spec(last, 1, 1, 0, 10_000), placement, 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(tail.key(), key(last));
+    assert_eq!(s.thread_count(), MAX_THREADS);
+    assert_eq!(
+        s.admit(spec(1000, 1, 0, 0, 10_000), placement, 0),
+        Err(Error::Capacity)
+    );
+    for id in 10..last {
+        s.remove(key(id)).unwrap();
+    }
+    s.admit(spec(1000, 1, 0, 0, 10_000), placement, 0).unwrap();
+    assert_eq!(s.thread_count(), 2);
+    s.set_runnable(tail.key(), false, 1).unwrap();
+    let service = s
+        .dispatch_service(tail.key(), 0, placement, WINDOW_NS - 5_000, 5_000)
+        .unwrap()
+        .unwrap();
+    s.complete(service, 3_000, RunState::Runnable, WINDOW_NS + 1)
+        .unwrap();
+    let grant = s
+        .dispatch(1, placement, WINDOW_NS + 2, 10_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(grant.thread, tail.key());
+    assert_eq!(grant.reserved_ns, 7_000);
+    assert_eq!(s.cpu_window_usage(0, WINDOW_NS + 2), Ok((3_000, 0)));
+    s.complete(grant, 7_000, RunState::Runnable, WINDOW_NS + 7_002)
+        .unwrap();
+    assert_eq!(s.dispatch(1, placement, WINDOW_NS + 7_002, 1), Ok(None));
+    let next = s
+        .dispatch(1, placement, 2 * WINDOW_NS, 10_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!((next.thread, next.reserved_ns), (tail.key(), 10_000));
+}
+
+#[test]
 fn scheduler_executes_minima_before_weighted_surplus() {
     let mut s = Scheduler::new();
     for (i, weight) in [1, 2, 4, 8].into_iter().enumerate() {
@@ -2723,4 +2771,87 @@ fn recovery_rejects_stale_layout_for_new_work_without_refilling_or_rejecting_oth
         Err(Error::Stale)
     );
     assert_eq!(s.relocate(key(901), 1, layout(2), 2 * WINDOW_NS), Ok(()));
+}
+
+#[test]
+fn stale_receipts_cannot_clear_a_different_credit_or_reused_thread_slot() {
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    let mut thread = spec(10, 1, 0, 0, 100);
+    s.admit(thread, layout(1), 0).unwrap();
+    let old = s.dispatch(0, layout(1), 0, 10).unwrap().unwrap();
+    s.complete(old, 4, RunState::Exited, 4).unwrap();
+    s.remove(thread.key).unwrap();
+
+    let control_layout = CpuLayout {
+        business_mask: 2,
+        ..layout(2)
+    };
+    let control = s
+        .reserve_control(0, control_layout, 4, 20)
+        .unwrap()
+        .unwrap();
+    assert_eq!(s.active(0), None);
+    assert_eq!(s.complete(old, 10, RunState::Exited, 5), Err(Error::Stale));
+    assert_eq!(s.dispatch(0, layout(3), 5, 10), Err(Error::Busy));
+    assert_eq!(s.control_active(0), Some(control));
+    assert_eq!(s.cpu_window_usage(0, 5), Ok((4, 20)));
+    s.complete_control(control, 7, 11).unwrap();
+
+    thread.key.generation += 1;
+    s.admit(thread, layout(3), 11).unwrap();
+    let new = s.dispatch(0, layout(3), 11, 10).unwrap().unwrap();
+    assert_eq!(s.control_active(0), None);
+    assert_eq!(s.complete_control(control, 7, 12), Err(Error::Stale));
+    assert_eq!(s.resize_dispatch(old, 5), Err(Error::Stale));
+    assert_eq!(s.cancel_unstarted(old, 12), Err(Error::Stale));
+    assert_eq!(s.complete(old, 4, RunState::Exited, 12), Err(Error::Stale));
+    assert_eq!(s.active(0), Some(new));
+    assert_eq!(s.cpu_window_usage(0, 12), Ok((11, 10)));
+    s.complete(new, 3, RunState::Runnable, 14).unwrap();
+    assert_eq!(s.thread_cpu_ns(thread.key), Ok(3));
+    assert_eq!(s.thread_cpu_ns(old.thread), Err(Error::Stale));
+}
+
+#[test]
+fn a_home_window_waits_for_both_brokers_even_after_layout_contraction() {
+    let mut s = Scheduler::new();
+    let wide = CpuLayout {
+        business_mask: u64::MAX,
+        healthy_mask: u64::MAX,
+        generation: 1,
+    };
+    s.register_group(key(1)).unwrap();
+    for id in [10, 11] {
+        s.admit(spec(id, 1, 1, 0, 100), wide, 0).unwrap();
+        s.set_runnable(key(id), false, 0).unwrap();
+    }
+    let a = s
+        .dispatch_service(key(10), 0, wide, 0, 20)
+        .unwrap()
+        .unwrap();
+    let b = s
+        .dispatch_service(key(11), 63, wide, 0, 20)
+        .unwrap()
+        .unwrap();
+    assert_eq!(s.admission_observation(1), (200, 0));
+    s.complete(a, 12, RunState::Runnable, WINDOW_NS + 1)
+        .unwrap();
+    assert_eq!(
+        s.dispatch(1, layout(2), WINDOW_NS + 2, 100),
+        Err(Error::Busy)
+    );
+    assert_eq!(s.remove(key(11)), Err(Error::Busy));
+    s.cancel_unstarted(b, WINDOW_NS + 3).unwrap();
+    let d = s
+        .dispatch(1, layout(2), WINDOW_NS + 4, 100)
+        .unwrap()
+        .unwrap();
+    assert_eq!((d.thread, d.reserved_ns), (key(10), 88));
+    s.cancel_unstarted(d, WINDOW_NS + 5).unwrap();
+    assert_eq!(s.admission_observation(1), (188, 0));
+    assert_eq!(s.cpu_window_usage(63, WINDOW_NS + 5), Ok((0, 0)));
+    assert_eq!(s.committed_ns(64), 0);
+    assert_eq!(s.minimum_ns(usize::MAX), 0);
+    assert_eq!(s.admission_observation(64), (0, 0));
 }

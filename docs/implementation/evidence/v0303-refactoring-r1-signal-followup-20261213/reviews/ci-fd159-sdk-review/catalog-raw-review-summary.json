@@ -1,0 +1,55 @@
+{
+  "status": "PASS",
+  "cases": {
+    "dynamic-sdk": {
+      "status": "PASS",
+      "actual_kernel": {
+        "bytes": 3123872,
+        "sha256": "825de3d540551da44f955c3da36f51f9341c32b82f131074c6609370286a0d80"
+      },
+      "standard_timeout_seconds": 120.0,
+      "old_validate_inputs_passed": true,
+      "old_check_run_passed": true,
+      "raw_oracle_equals_archived_recheck": true,
+      "full_verify_capture_rerun": false,
+      "seed_raw_available": false,
+      "uart": {
+        "frames": 806,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0,
+        "qmp_reconstructed_bytes_match": true,
+        "decoded_text_matches": true,
+        "serial_sha256": "a8c587da9c4e8459095a964e0aa86324d0edca267cf92f56a3113bbdaad0e902",
+        "no_guest_failure_marker": true
+      }
+    },
+    "dynamic-epoll": {
+      "status": "PASS",
+      "actual_kernel": {
+        "bytes": 3221840,
+        "sha256": "2a9b6e76c982b1d31a74b6fc6869d11c165021f0dea52f99832791ce523780ae"
+      },
+      "standard_timeout_seconds": 120,
+      "old_validate_inputs_passed": true,
+      "old_check_run_passed": true,
+      "raw_oracle_equals_archived_recheck": true,
+      "full_verify_capture_rerun": false,
+      "seed_raw_available": false,
+      "uart": {
+        "frames": 145,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0,
+        "qmp_reconstructed_bytes_match": true,
+        "decoded_text_matches": true,
+        "serial_sha256": "60dbf4b0c5d9ae42c4be949dcae53f81cd050db2e9501566e59483cebb273768",
+        "no_guest_failure_marker": true
+      }
+    }
+  },
+  "archive_sha256": "4f0cdc0478ace330fb5442b297d0be276ecfdccd154badf656d898c8c3bcb390",
+  "frozen_source_root": "/workspace/scratch/4f7e794cfa2e/validation/ci-fd159-frozen-source",
+  "review_script_sha256": "9ba6fcc05395a47712e968a9bf6dc8af87cf727aada206fc3f5398f2b110e94e",
+  "guest_executed_by_review": false
+}

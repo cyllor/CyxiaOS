@@ -1,0 +1,107 @@
+{
+  "status": "FAIL",
+  "case": "periodic",
+  "guest_execution": true,
+  "control_plane_contract": "off",
+  "command": [
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/build/qemu-system-aarch64",
+    "-machine",
+    "virt-10.2,gic-version=2,secure=off,virtualization=off",
+    "-cpu",
+    "cortex-a53",
+    "-smp",
+    "4",
+    "-m",
+    "256M",
+    "-accel",
+    "tcg,thread=multi",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-nic",
+    "none",
+    "-global",
+    "virtio-mmio.force-legacy=false",
+    "-object",
+    "rng-random,id=rng0,filename=/dev/urandom",
+    "-device",
+    "virtio-rng-device,rng=rng0",
+    "-drive",
+    "file=/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/capture/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+    "-device",
+    "virtio-blk-device,drive=scratch",
+    "-chardev",
+    "ringbuf,id=cyxlog,size=1048576",
+    "-serial",
+    "chardev:cyxlog",
+    "-qmp",
+    "stdio",
+    "-kernel",
+    "/workspace/scratch/c52dad881bbf/validation/rt-default-native-fixed/periodic-off/kernel.elf",
+    "-no-reboot",
+    "-L",
+    "/workspace/scratch/e6d5d3d36ad5/rt-tools/qemu-production-source/pc-bios"
+  ],
+  "timeout_seconds": 90,
+  "kernel_sha256": "a1c15ee295b7b270c6d63601ca8ffa306fab4d1640d0a1940bf4e23ca29a45d2",
+  "qemu_sha256": "52dc6839868ef14f7caba125d1024ad6824ddb5daea4744b3a2cfea3850fc97c",
+  "probe_locations": {
+    "1": {
+      "pa": 1079066560,
+      "size": 64
+    },
+    "2": {
+      "pa": 1079185344,
+      "size": 64
+    },
+    "3": {
+      "pa": 1079304128,
+      "size": 64
+    }
+  },
+  "hardware_qualification": false,
+  "formal_verdict": false,
+  "error": "guest reported failure",
+  "failure_observations": {
+    "authoritative": false,
+    "reports": {
+      "V020_SIGNED_CPU_BUDGET_TRACE": {
+        "file": "V020_SIGNED_CPU_BUDGET_TRACE.bin",
+        "location": {
+          "va": 18446743799911084032,
+          "pa": 1079439360,
+          "size": 266240
+        },
+        "bytes": 266240,
+        "sha256": "46900c6e6f866778d9e9f94b991d8637c540714e5c61bae7a8b4929cb0083979",
+        "complete": true
+      },
+      "V020_SIGNED_STARTUP_WAIT_TRACE": {
+        "file": "V020_SIGNED_STARTUP_WAIT_TRACE.bin",
+        "location": {
+          "va": 18446743799913428728,
+          "pa": 1081784056,
+          "size": 424
+        },
+        "bytes": 424,
+        "sha256": "674691306e7d978f098d6852608f6944877a6e8582d3ddcbeb9036b420f2cd5c",
+        "complete": true
+      }
+    },
+    "errors": {}
+  },
+  "qemu_exit": 0,
+  "transport": {
+    "frames": 26,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  },
+  "serial_sha256": "0587a9e93822230701338102af8180baaf1e354e18e20fb5569e83ef00c6aae7",
+  "probe_sha256": {
+    "1": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+    "2": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+    "3": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+  }
+}

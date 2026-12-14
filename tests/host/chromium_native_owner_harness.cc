@@ -48,6 +48,8 @@ extern "C" std::int64_t cyxia_owner_test_ioctl(int fd, std::uint64_t command,
     }
   }
   if (observed[2] == static_cast<std::uint64_t>(Operation::kMemory)) (*message)[21] = 0x40000;
+  // Preserve the ioctl key and the outer session, change one inner field.
+  if (failure >= 12 && failure <= 16) ++(*message)[16 + failure - 12];
   return 0;
 }
 
@@ -129,6 +131,23 @@ int main() {
   for (int value : {9, 10, 11}) {
     failure = value;
     assert(runtime.LaunchChild(identity, identity.runtime, launch).status == Status::kUnknown);
+  }
+  failure = 12;
+  JitWriteTicket wrong_begin{};
+  before = calls;
+  assert(jit.BeginWrite(identity, &wrong_begin) == JitStatus::kRetained);
+  assert(!wrong_begin.request_id && !wrong_begin.content_generation && !wrong_begin.session_id);
+  assert(calls == before + 1);
+  memory.length = 4096;
+  for (int field = 12; field <= 16; ++field) {
+    failure = field;
+    before = calls;
+    assert(jit.EndWrite(identity, ticket) == JitStatus::kRetained);
+    assert(jit.Flush(identity, &ticket, 0x40000, 16) == JitStatus::kRetained);
+    assert(jit.RegisterObject(identity, &ticket, 0x40000, 16) == JitStatus::kRetained);
+    assert(jit.RetireRange(identity, &ticket, 0x40000, 4096) == JitStatus::kRetained);
+    assert(jit.Memory(identity, &ticket, memory, &address) == JitStatus::kRetained);
+    assert(address == 0 && calls == before + 5);
   }
   std::cout << "native owner provider protocol: PASS\n";
 }

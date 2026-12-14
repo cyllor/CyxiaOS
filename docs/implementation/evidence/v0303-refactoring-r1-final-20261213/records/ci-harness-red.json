@@ -1,0 +1,14 @@
+{
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.host.test_native_owner_stop",
+    "tests.host.test_native_arena_recovery.NativeArenaRecoveryTests.test_actual_failed_dispatch_routes_to_paid_recovery"
+  ],
+  "returncode": 1,
+  "elapsed_seconds": 0.083,
+  "source_head": "03813360f5a5dcf4ddce32801b5f1b22c565b30e",
+  "log_sha256": "76b11dab1549be5532a75ef84955a2dcfd75cb686ccc267e52e260af7f6a7d33"
+}

@@ -15,6 +15,86 @@
     adrp \reg, \name
     add \reg, \reg, :lo12:\name
 .endm
+// Ordinary signal delivery only: this legacy profile does not admit
+// epoll/ppoll. The handler and real rt_sigreturn must restore this context.
+.macro signal_round blocked, normal, alternate, number
+    address x27, signal_state
+    mov x9, #\normal
+    str x9, [x27, #8]
+    mov x9, #\alternate
+    str x9, [x27, #40]
+    mov x9, #\blocked
+    str x9, [x27, #32]
+    mov x0, #2
+    add x1, x27, #32
+    mov x2, xzr
+    mov x3, #8
+    call 135
+    expect 0
+    mov x0, x22
+    mov x1, #10
+    call 130
+    expect 0
+    ldr x9, [x27]
+    cmp x9, #(\number - 1)
+    b.ne .Lfailed          // Blocked SIGUSR1 must still be pending.
+    add x0, x27, #24
+    mov x1, #8
+    call 136
+    expect 0
+    ldr x9, [x27, #24]
+    cmp x9, #512
+    b.ne .Lfailed
+    mov x9, sp
+    str x9, [x27, #48]
+    mov x26, #0x5a63
+    mov x9, #0x7788
+    fmov d0, x9
+    mov x10, #0x5566
+    mov v0.d[1], x10
+    mov x9, #512
+    str x9, [x27, #32]
+    mov x0, #1
+    add x1, x27, #32
+    mov x2, xzr
+    mov x3, #8
+    call 135              // Handler runs before returning from this call.
+    expect 0
+    mov x9, sp
+    ldr x10, [x27, #48]
+    cmp x9, x10
+    b.ne .Lfailed          // Check the exact interrupted SP, not its region.
+    ldr x9, [x27]
+    cmp x9, #\number
+    b.ne .Lfailed
+    mov x9, #0x5a63
+    cmp x26, x9
+    b.ne .Lfailed
+    umov x9, v0.d[0]
+    mov x10, #0x7788
+    cmp x9, x10
+    b.ne .Lfailed
+    umov x9, v0.d[1]
+    mov x10, #0x5566
+    cmp x9, x10
+    b.ne .Lfailed
+    mov x0, xzr
+    mov x1, xzr
+    add x2, x27, #16
+    mov x3, #8
+    call 135
+    expect 0
+    ldr x9, [x27, #16]
+    mov x10, #\normal
+    cmp x9, x10
+    b.ne .Lfailed
+    add x0, x27, #24
+    mov x1, #8
+    call 136
+    expect 0
+    ldr x9, [x27, #24]
+    cbnz x9, .Lfailed
+.endm
 .text
 .p2align 2
 .global _start
@@ -110,15 +190,38 @@ _start:
     address x0, action
     address x9, handler
     str x9, [x0]
-    mov x9, #0x4000000
+    mov x9, #4
+    movk x9, #0x400, lsl #16 // RESTORER | SIGINFO; first use regular stack.
     str x9, [x0, #8]
     address x9, restorer
     str x9, [x0, #16]
+    mov x9, #2048          // SIGUSR2 is blocked only inside the handler.
+    str x9, [x0, #24]
     mov x1, x0
     mov x0, #10
     mov x2, xzr
     mov x3, #8
     call 134
+    expect 0
+    call 178
+    mov x22, x0
+    signal_round 8704, 8192, 0, 1
+    address x1, action
+    mov x9, #4
+    movk x9, #0xc00, lsl #16 // Second delivery uses the existing altstack.
+    str x9, [x1, #8]
+    mov x0, #10
+    mov x2, xzr
+    mov x3, #8
+    call 134
+    expect 0
+    signal_round 16896, 16384, 1, 2
+    str xzr, [x27, #32]
+    mov x0, #2
+    add x1, x27, #32
+    mov x2, xzr
+    mov x3, #8
+    call 135              // Explicit cleanup; exec preserves signal masks.
     expect 0
     phase 8
     address x0, path
@@ -248,6 +351,55 @@ _start:
 .size _start, .-_start
 .type handler, %function
 handler:
+    expect 10
+    address x21, signal_state
+    mov x9, sp
+    address x10, thread_stack
+    cmp x9, x10
+    b.lo .Lregular_signal_stack
+    address x10, thread_stack_top
+    cmp x9, x10
+    b.hs .Lregular_signal_stack
+    mov x11, #1
+    b .Lcheck_signal_stack
+.Lregular_signal_stack:
+    mov x11, xzr
+.Lcheck_signal_stack:
+    ldr x10, [x21, #40]
+    cmp x11, x10
+    b.ne .Lfailed
+    mov x0, xzr
+    add x1, x21, #64
+    call 132
+    expect 0
+    ldr w9, [x21, #72]
+    ldr w10, [x21, #40]
+    cmp w9, w10
+    b.ne .Lfailed          // Query confirms SS_ONSTACK only for round two.
+    ldr x9, [x21, #64]
+    address x10, thread_stack
+    cmp x9, x10
+    b.ne .Lfailed
+    ldr x9, [x21, #80]
+    cmp x9, #8192
+    b.ne .Lfailed
+    mov x0, xzr
+    mov x1, xzr
+    add x2, x21, #16
+    mov x3, #8
+    call 135
+    expect 0
+    ldr x9, [x21, #16]
+    ldr x10, [x21, #8]
+    mov x11, #2560
+    orr x10, x10, x11      // Original normal mask + SIGUSR1 + sa_mask.
+    cmp x9, x10
+    b.ne .Lfailed
+    ldr x9, [x21]
+    add x9, x9, #1
+    str x9, [x21]
+    mov x26, #0xdead       // Both must be restored by the real nr139 path.
+    movi v0.16b, #0xa5
     ret
 .size handler, .-handler
 .type restorer, %function
@@ -255,10 +407,13 @@ restorer:
     call 139
     b .Lfailed
 .size restorer, .-restorer
+.type signal_failure, %function
+signal_failure:
 .Lfailed:
     mov x0, x19
     call 94
     b .Lfailed
+.size signal_failure, .-signal_failure
 .data
 .p2align 12
 message: .zero 4096
@@ -268,6 +423,7 @@ parent_tls: .quad 0x8765
 child_tls: .quad 0x1234
 alt: .zero 24
 action: .zero 32
+signal_state: .zero 96
 argv: .zero 24
 path: .asciz "/proc/self/exe"
 after: .asciz "after"

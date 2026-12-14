@@ -2,6 +2,22 @@ name: Native dynamic SDK
 
 on:
   workflow_dispatch:
+  push:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'kernel/**'
+      - 'crates/**'
+      - 'user/**'
+      - 'vendor/**'
+      - 'ports/chromium/**'
+      - 'tools/**'
+      - 'tests/host/**'
+      - '.github/actions/cargo-cache/action.yml'
+      - '.github/workflows/native-dynamic-sdk.yml'
   pull_request:
     paths:
       - 'Cargo.toml'
@@ -15,14 +31,15 @@ on:
       - 'ports/chromium/**'
       - 'tools/**'
       - 'tests/host/**'
+      - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/native-dynamic-sdk.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-dynamic-sdk-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: native-dynamic-sdk-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   RUSTUP_TOOLCHAIN: '1.95.0'
@@ -30,17 +47,18 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
-  dynamic-sdk:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/v0303-content-shell-milestone-20261212' }}
+  host-contracts:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-'))))) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
-      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
+      - uses: ./.github/actions/cargo-cache
       - name: Bind the exact source and install pinned Rust
         run: |
           set -euo pipefail
@@ -58,6 +76,14 @@ jobs:
           RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. \
             python3 -B -m unittest -v tests.host.test_native_dynamic_sdk_fixture \
               tests.host.test_native_dynamic_sdk_ci \
+              tests.host.test_native_dynamic_parallel_ci \
+              tests.host.test_native_dynamic_file_owner \
+              tests.host.test_browser_runtime_bundle \
+              tests.host.test_native_wait_signal_mask \
+              tests.host.test_native_epoll_close \
+              tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
+              tests.host.test_application_observation \
+              tests.host.test_browser_runtime_vm \
               tests.host.test_scratch_block_observation.BlockObservationDecodeTests \
               tests.host.test_file_execution_lease \
               tests.host.test_file_execution_cache \
@@ -65,101 +91,285 @@ jobs:
               tests.host.test_native_dynamic_stack_copy \
               tests.host.test_native_dynamic_wake \
               tests.host.test_native_dynamic_read_submit \
+              tests.host.test_native_dynamic_output \
+              tests.host.test_native_dynamic_exit_boundary \
+              tests.host.test_linux_process_owner \
+              tests.host.test_parallel_vm_refusal \
+              tests.host.test_sparse_vm_cost \
+              tests.host.test_chromium_native_vm \
+              tests.host.test_chromium_page_tables \
               tests.host.test_signed_recovery_admission \
               tests.host.test_signed_runtime_recovery \
               tests.host.test_signed_scheduler_settlement \
               tests.host.test_signed_worker_dispatch \
               tests.host.test_dynamic_worker_observation \
+              tests.host.test_file_worker_observation \
+              tests.host.test_file_worker_observation_writer \
+              tests.host.test_stopped_worker_registers \
+              tests.host.test_signed_resident_fence \
+              tests.host.test_resident_fence_observation \
+              tests.host.test_unmap_preflight_observation \
               tests.host.test_scratch_zero_batch \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/host-tests.log
           cargo test --locked --offline -p cyxia-kernel-core \
             --features v0303-dynamic-runtime-trial --lib security::dynamic_runtime \
             2>&1 | tee artifacts/native-dynamic-sdk/tools/authority-tests.log
-      - name: Authenticate the fixed SDK and real runtime closure
-        run: |
-          set -euo pipefail
-          python3 -B - <<'PY'
-          import json, os, shutil
-          from pathlib import Path
-          from tools import chromium_sdk as sdk
-          from tools import chromium_debian_runtime as runtime
-          root = Path(os.environ['RUNNER_TEMP']) / 'native-dynamic-sdk-inputs'
-          cache = root / 'inputs'
-          cache.mkdir(parents=True)
-          records = {'sdk': sdk.fetch(cache), 'runtime': runtime.fetch(cache)}
-          evidence = Path('artifacts/native-dynamic-sdk/tools')
-          (evidence / 'fetch-receipt.json').write_text(json.dumps(records, indent=2) + '\n')
-          sdk.assemble(root / 'sdk', records['sdk']['archives']['clang'], records['sdk']['archives']['sysroot'])
-          runtime.assemble(cache, root / 'runtime')
-          shutil.copyfile(root / 'sdk/sdk-receipt.json', evidence / 'sdk-receipt.json')
-          shutil.copyfile(root / 'runtime/runtime-receipt.json', evidence / 'runtime-receipt.json')
-          PY
-      - name: Build pinned QEMU with the existing PMU and CNTPCT patches
-        run: |
-          set -euo pipefail
-          # This job only: do not consult optional Microsoft/other image
-          # repositories. Ubuntu Release/package signatures remain required.
-          sdk_apt_sources="$RUNNER_TEMP/native-dynamic-sdk-ubuntu.sources"
-          sdk_apt_lists="$RUNNER_TEMP/native-dynamic-sdk-apt-lists"
-          test -s /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          mkdir -p "$sdk_apt_lists/partial"
-          cat > "$sdk_apt_sources" <<'SOURCES'
-          Types: deb
-          URIs: https://archive.ubuntu.com/ubuntu
-          Suites: noble noble-updates noble-backports
-          Components: main universe
-          Architectures: amd64
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          cargo test --locked --offline -p cyxia-kernel-core \
+            --features v0303-dynamic-runtime-trial --lib security::recovery_v1:: \
+            2>&1 | tee artifacts/native-dynamic-sdk/tools/journal-tests.log
+          python3 -B tools/cdcf_dpt.py prelink \
+            --target aarch64-unknown-none-softfloat --rustc "$(rustup which rustc)" \
+            --output artifacts/native-dynamic-sdk/tools/cdcf-prelink.bin
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-dynamic-host-${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}-${{ github.run_attempt }}
+          path: artifacts/native-dynamic-sdk/tools/
+          if-no-files-found: error
+          retention-days: 14
 
-          Types: deb
-          URIs: https://security.ubuntu.com/ubuntu
-          Suites: noble-security
-          Components: main universe
-          Architectures: amd64
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          SOURCES
-          sdk_apt_options=(-o "Dir::Etc::sourcelist=$sdk_apt_sources" \
-                           -o 'Dir::Etc::sourceparts=-' -o "Dir::State::lists=$sdk_apt_lists" \
-                           -o 'Acquire::AllowInsecureRepositories=false')
-          sudo apt-get "${sdk_apt_options[@]}" update -qq
-          sudo apt-get "${sdk_apt_options[@]}" install -y --no-install-recommends \
-            make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev python3-venv openssl
-          sdk_qemu_source="$RUNNER_TEMP/native-dynamic-sdk-qemu"
-          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$sdk_qemu_source"
-          test "$(git -C "$sdk_qemu_source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
-          for sdk_qemu_patch in tools/qemu/cyxia-per-vcpu-pmu.patch tools/qemu/cyxia-mttcg-cntpct.patch; do
-            git -C "$sdk_qemu_source" apply --check "$GITHUB_WORKSPACE/$sdk_qemu_patch"
-            git -C "$sdk_qemu_source" apply "$GITHUB_WORKSPACE/$sdk_qemu_patch"
+  runtime-inputs:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-'))))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
+    outputs:
+      artifact: ${{ steps.source.outputs.artifact }}
+      manifest: ${{ steps.runtime.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
+          persist-credentials: false
+      - name: Bind runtime archives to the source and producing attempt
+        id: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          echo "artifact=native-dynamic-runtime-$EXPECTED_SOURCE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Authenticate the fixed SDK and signed runtime archives once
+        id: runtime
+        run: |
+          set -euo pipefail
+          manifest=$(python3 -B tools/native_dynamic_ci_inputs.py fetch-runtime)
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.source.outcome == 'success' }}
+        with:
+          name: ${{ steps.source.outputs.artifact }}
+          path: ${{ runner.temp }}/native-dynamic-sdk-archives/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  qemu-inputs:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-'))))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
+    outputs:
+      artifact: ${{ steps.source.outputs.artifact }}
+      manifest: ${{ steps.verify.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
+          persist-credentials: false
+      - name: Bind QEMU inputs to the source and producing attempt
+        id: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          echo "artifact=native-dynamic-qemu-$EXPECTED_SOURCE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Restore the existing verified QEMU distribution by build inputs
+        id: qemu
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/native-owner-inputs/qemu
+          key: native-qemu-ubuntu24-${{ runner.arch }}-f8ed81651e61d9c2166df6121ce2af0f44f06b3e-${{ hashFiles('tools/qemu/cyxia-per-vcpu-pmu.patch', 'tools/qemu/cyxia-mttcg-cntpct.patch', 'tools/native_owner_qemu_deps.sh', 'tools/native_owner_ci_inputs.py', 'tools/linux_process_native_ci.py', '.github/workflows/native-owner-executors.yml') }}
+      - name: Build the pinned QEMU with its existing PMU and CNTPCT patches
+        if: ${{ steps.qemu.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          bash tools/native_owner_qemu_deps.sh build
+          dist="$RUNNER_TEMP/native-owner-inputs/qemu"
+          mkdir -p "$dist"
+          qemu_source="$RUNNER_TEMP/native-owner-qemu"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qemu_source"
+          test "$(git -C "$qemu_source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          for patch in tools/qemu/cyxia-per-vcpu-pmu.patch tools/qemu/cyxia-mttcg-cntpct.patch; do
+            git -C "$qemu_source" apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C "$qemu_source" apply "$GITHUB_WORKSPACE/$patch"
           done
-          git -C "$sdk_qemu_source" diff --check
-          git -C "$sdk_qemu_source" diff --binary > artifacts/native-dynamic-sdk/tools/qemu-applied.patch
-          git -C "$sdk_qemu_source" rev-parse HEAD > artifacts/native-dynamic-sdk/tools/qemu-upstream.txt
-          sha256sum tools/qemu/cyxia-per-vcpu-pmu.patch tools/qemu/cyxia-mttcg-cntpct.patch \
-            > artifacts/native-dynamic-sdk/tools/qemu-patches.sha256
+          git -C "$qemu_source" diff --check
           (
-            cd "$sdk_qemu_source"
+            cd "$qemu_source"
             ./configure --target-list=aarch64-softmmu --disable-docs --disable-gtk \
               --disable-sdl --disable-opengl --disable-werror \
-              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/native-dynamic-sdk/tools/qemu-configure.log"
-            ninja -C build qemu-system-aarch64 \
-              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/native-dynamic-sdk/tools/qemu-build.log"
+              2>&1 | tee "$dist/qemu-configure.log"
+            ninja -C build qemu-system-aarch64 2>&1 | tee "$dist/qemu-build.log"
           )
-          cp "$sdk_qemu_source/build/qemu-system-aarch64" artifacts/native-dynamic-sdk/tools/qemu-system-aarch64
-          sha256sum artifacts/native-dynamic-sdk/tools/qemu-system-aarch64 \
-            > artifacts/native-dynamic-sdk/tools/qemu-binary.sha256
-      - name: Cross-link, PUBLIC-sign and run the real dynamic SDK
+          python3 -B tools/native_owner_ci_inputs.py package
+      - name: Bind the verified QEMU manifest to this producing job
+        id: verify
         run: |
           set -euo pipefail
-          python3 -B tools/native_dynamic_sdk_ci.py run \
-            --output artifacts/native-dynamic-sdk/trial \
-            --target-dir "$RUNNER_TEMP/native-dynamic-sdk-target" \
+          manifest=$(python3 -B tools/native_owner_ci_inputs.py verify)
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.source.outcome == 'success' }}
+        with:
+          name: ${{ steps.source.outputs.artifact }}
+          path: ${{ runner.temp }}/native-owner-inputs/qemu/
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 14
+
+  native-cases:
+    needs: [runtime-inputs, qemu-inputs]
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-'))))) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: dynamic-sdk
+            output: trial
+            artifact: native-dynamic-sdk
+          - case: dynamic-epoll
+            output: epoll
+            artifact: native-dynamic-epoll
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
+      NATIVE_CASE: ${{ matrix.case }}
+      CASE_OUTPUT: ${{ matrix.output }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/cargo-cache
+      - name: Bind the exact source and install pinned Rust
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/native-dynamic-sdk/tools
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          git rev-parse HEAD HEAD^{tree} > artifacts/native-dynamic-sdk/tools/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update \
+            --component llvm-tools-preview --target aarch64-unknown-none-softfloat \
+            --target aarch64-unknown-none
+          rustc -vV > artifacts/native-dynamic-sdk/tools/rustc.txt
+          cargo fetch --locked
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.runtime-inputs.outputs.artifact }}
+          path: ${{ runner.temp }}/native-dynamic-sdk-archives/
+      - name: Verify the producing manifest and materialize a private SDK and runtime
+        env:
+          RUNTIME_MANIFEST_SHA256: ${{ needs.runtime-inputs.outputs.manifest }}
+        run: python3 -B tools/native_dynamic_ci_inputs.py restore-runtime
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.qemu-inputs.outputs.artifact }}
+          path: ${{ runner.temp }}/native-owner-inputs/qemu/
+      - name: Reverify QEMU and restore its source and firmware offline
+        env:
+          QEMU_MANIFEST_SHA256: ${{ needs.qemu-inputs.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          bash tools/native_owner_qemu_deps.sh runtime
+          python3 -B - <<'PY'
+          import os
+          from pathlib import Path
+          from tools import native_owner_ci_inputs as inputs
+          temp = Path(os.environ['RUNNER_TEMP'])
+          inputs.restore(temp / 'native-owner-inputs/qemu', temp / 'native-dynamic-sdk-qemu',
+                         Path('artifacts/native-dynamic-sdk/tools'), os.environ['QEMU_MANIFEST_SHA256'])
+          PY
+      - name: Cross-link, PUBLIC-sign and run the selected real dynamic case
+        run: |
+          set -euo pipefail
+          python3 -B tools/native_dynamic_sdk_ci.py run --case "$NATIVE_CASE" \
+            --output "artifacts/native-dynamic-sdk/$CASE_OUTPUT" \
+            --target-dir "$RUNNER_TEMP/$NATIVE_CASE-target" \
             --sdk "$RUNNER_TEMP/native-dynamic-sdk-inputs/sdk" \
             --runtime "$RUNNER_TEMP/native-dynamic-sdk-inputs/runtime" \
             --rustc "$(rustup which rustc)" --cargo "$(rustup which cargo)" \
             --qemu-source "$RUNNER_TEMP/native-dynamic-sdk-qemu" \
             --qemu "$RUNNER_TEMP/native-dynamic-sdk-qemu/build/qemu-system-aarch64" \
             --expected-commit "$EXPECTED_SOURCE" \
-            2>&1 | tee artifacts/native-dynamic-sdk/tools/driver.log
+            2>&1 | tee "artifacts/native-dynamic-sdk/tools/$NATIVE_CASE-driver.log"
+      - name: Require this case's actual successful capture before reporting success
+        run: |
+          set -euo pipefail
+          python3 -B tools/native_dynamic_ci_inputs.py check-case --case "$NATIVE_CASE" \
+            --output "artifacts/native-dynamic-sdk/$CASE_OUTPUT"
+      - name: Observe a timed-out dynamic closure in a separate diagnostic run
+        if: ${{ failure() && matrix.case == 'dynamic-sdk' }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:. python3 -B - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          from tools import native_dynamic_sdk_ci as ci
+          root = Path('artifacts/native-dynamic-sdk')
+          trial = root / 'trial'
+          summary_file, receipt_file = trial / 'summary.json', trial / 'guest/run.json'
+          if not summary_file.is_file() or not receipt_file.is_file():
+              print('Extended diagnostic skipped: no completed native trial receipt')
+              sys.exit(0)
+          original = json.loads(summary_file.read_text())
+          receipt = json.loads(receipt_file.read_text())
+          timeout_error = 'protected Linux process did not retire before the capture deadline'
+          if (original.get('status') != 'FAIL' or receipt.get('error') != timeout_error
+                  or receipt.get('timeout_seconds') != 120 or receipt.get('terminal_failure')
+                  or receipt.get('guest_execution') is not True or receipt.get('qemu_exit') != 0):
+              print('Extended diagnostic skipped: failure is not a clean 120-second capture timeout')
+              sys.exit(0)
+          expected = os.environ['EXPECTED_SOURCE']
+          ci.require(ci.build_ci.git('rev-parse', 'HEAD') == original.get('source_commit') == expected,
+                     'extended diagnostic source differs from the failed standard trial')
+          sources = json.loads((trial / 'source-inputs.json').read_text())
+          ci.require(ci.source_inputs() == sources, 'source changed after the standard trial')
+          qemu_source = Path(os.environ['RUNNER_TEMP']) / 'native-dynamic-sdk-qemu'
+          qemu_binary = qemu_source / 'build/qemu-system-aarch64'
+          ci.check_extended_inputs(receipt, kernel=trial / 'kernel.elf', qemu=qemu_binary)
+          destination = root / 'extended-diagnostic'
+          context = {'schema_version': 1, 'kind': 'EXTENDED_DIAGNOSTIC_CONTEXT',
+                     'source_commit': expected, 'original_ci_status': original['status'],
+                     'original_summary_sha256': ci.build_ci.digest(summary_file),
+                     'original_run_sha256': ci.build_ci.digest(receipt_file),
+                     'diagnostic_only': True, 'qualifies_for_standard_ci': False,
+                     'timeout_seconds': 360,
+                     'purpose': 'Distinguish slow startup from a stalled real ld.so/libc closure'}
+          context_file = root / 'extended-diagnostic-context.json'
+          ci.build_ci.write_json(context_file, context)
+          command = [sys.executable, '-B', str(ci.DRIVER), 'diagnose',
+                     '--qemu', str(qemu_binary),
+                     '--qemu-source', str(qemu_source), '--kernel', str(trial / 'kernel.elf'),
+                     '--fixture', str(trial / 'fixture'), '--output', str(destination),
+                     '--timeout', '360']
+          env = {**os.environ, 'CYXIA_CONTROL_PLANE': 'off',
+                 'CYXIA_PINNED_QEMU_FIRMWARE': str(qemu_source / 'pc-bios')}
+          with (root / 'tools/extended-diagnostic.jsonl').open('x') as stdout, \
+                  (root / 'tools/extended-diagnostic.log').open('x') as stderr:
+              context['returncode'] = ci.execute(command, env=env, stdout=stdout, stderr=stderr, timeout=390)
+          ci.require(ci.source_inputs() == sources, 'source changed during extended diagnosis')
+          ci.require(ci.build_ci.digest(summary_file) == context['original_summary_sha256']
+                     and ci.build_ci.digest(receipt_file) == context['original_run_sha256'],
+                     'extended diagnosis must preserve the failed standard trial')
+          diagnostic_file = destination / 'run.json'
+          if diagnostic_file.is_file():
+              ci.check_extended_run(json.loads(diagnostic_file.read_text()), receipt)
+              context['diagnostic_run_sha256'] = ci.build_ci.digest(diagnostic_file)
+          else:
+              ci.require(context['returncode'] != 0, 'successful diagnostic omitted its receipt')
+          ci.build_ci.write_json(context_file, context)
+          print(json.dumps(context, indent=2))
+          PY
       - name: Preserve failed-run disks after command cleanup
         if: failure()
         run: |
@@ -194,9 +404,28 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: native-dynamic-sdk-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          name: ${{ matrix.artifact }}-${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}-${{ github.run_attempt }}
           path: |
             artifacts/native-dynamic-sdk/
             !artifacts/native-dynamic-sdk/**/*.raw
           if-no-files-found: error
           retention-days: 14
+
+  dynamic-sdk:
+    needs: [host-contracts, runtime-inputs, qemu-inputs, native-cases]
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration') || (github.event_name == 'pull_request' && ((github.base_ref == 'work/v0303-unified-integration' && github.event.pull_request.head.repo.full_name == github.repository) || (github.base_ref != 'work/v0303-unified-integration' && (github.head_ref == 'work/v0303-content-shell-milestone-20261212' || startsWith(github.head_ref, 'work/v0303-ldso-main-') || startsWith(github.head_ref, 'work/v0303-refactor-r1-') || startsWith(github.head_ref, 'work/v0303-r1-gap-closure-')))))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'work/v0303-unified-integration' && github.event.pull_request.head.sha) || github.sha }}
+          persist-credentials: false
+      - name: Require every preparation, host check and native case to succeed
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          python3 -B tools/native_dynamic_ci_inputs.py check-jobs

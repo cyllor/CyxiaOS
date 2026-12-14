@@ -117,7 +117,7 @@ impl super::OpenDescriptions {
     ) -> Result<(), Errno> {
         let mut table = self.inner.borrow_mut();
         table.entry(handle)?;
-        table.entries[handle.slot].value = Some(Description {
+        table.entries[handle.slot()].value = Some(Description {
             object: Object::Timer(timer),
             ..description
         });

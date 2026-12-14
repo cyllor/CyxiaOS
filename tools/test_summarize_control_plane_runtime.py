@@ -1,0 +1,364 @@
+"""Reporting regressions with synthetic host fixtures, never native-run evidence.
+
+These tests exercise the report boundary: observed results must remain separate
+from formal acceptance, and missing or mismatched evidence must not become PASS.
+The framed RT trace is the existing independent verifier's test vector; no QEMU
+process, downloaded artifact, or production verdict is used by this suite.
+"""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tracemalloc
+import unittest
+
+from tests.host.test_v0303_realtime import events, frame
+from tools import summarize_control_plane_runtime as reporting
+from tools.verify_v0303_realtime import identity
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = "a" * 40
+TREE = "b" * 40
+RUN_URL = "https://github.com/cyllor/CyxiaOS/actions/runs/12345"
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def put(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content if isinstance(content, bytes) else content.encode())
+    return path
+
+
+def put_json(path, content):
+    return put(path, json.dumps(content, indent=2) + "\n")
+
+
+class RuntimeReportingTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="cp-report-test-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.evidence = self.root / "evidence"
+        self.build = self.root / "build"
+        self.evidence.mkdir()
+        self.build.mkdir()
+        self.registry = put_json(self.root / "registry.json", {
+            "G0": "REVIEW_PENDING", "G1": "NOT_READY", "runtime_status": "NOT_RUN",
+            "cases": [{"id": "V302-CP01", "runtime_status": "NOT_RUN"}],
+        })
+
+    def summary(self, suite="realtime", **overrides):
+        arguments = dict(suite=suite, evidence_root=self.evidence,
+                         source_sha=SOURCE, source_tree=TREE, run_url=RUN_URL, run_attempt=1,
+                         job_result="success", registry=self.registry)
+        if suite == "cdcf":
+            arguments["build_root"] = self.build
+        arguments.update(overrides)
+        return reporting.build_summary(**arguments)
+
+    def realtime(self, count=5):
+        put(self.evidence / "tools/source.txt", SOURCE + "\n" + TREE + "\n")
+        put(self.evidence / "tools/run.txt", "12345\n1\n")
+        elf = put(self.evidence / "rt.elf", b"synthetic RT ELF fixture\n")
+        qemu = put(self.evidence / "tools/qemu-system-aarch64", b"synthetic emulator identity\n")
+        put(self.evidence / "tools/elf.sha256", digest(elf) + "  rt.elf\n")
+        put(self.evidence / "tools/qemu.sha256", digest(qemu) + "  qemu-system-aarch64\n")
+        uart = frame(1, b"SMP_BOOT_OK a=4 b=15 c=0\n")
+        for sequence, (name, a, b, c) in enumerate(events(), 2):
+            uart += frame(sequence, f"{name} a={a} b={b} c={c}\n".encode())
+        for number in range(1, count + 1):
+            directory = self.evidence / f"run-{number}"
+            put(directory / "uart.bin", uart)
+            inputs = identity()
+            inputs.update(worktree_base=SOURCE, elf_sha256=digest(elf),
+                          qemu_sha256=digest(qemu), qemu_pmu_patch_attested=True,
+                          argv=[str(qemu), "-smp", "4", "-kernel", str(elf)])
+            put_json(directory / "inputs.json", inputs)
+            # Independent expected values from the committed synthetic vector.
+            result = {
+                "cpu_ns": [48, 21, 25],
+                "response_ns": {"dag": 70, "serial": 70},
+                "preemptions": [1, 1, 0, 1],
+                "cpu0_aux_ns": [44, 15, 7],
+                "stop_ns": 24, "overlap_lower_ns": 14,
+                "released": 3, "completed": 2, "stopped": 1,
+                "formal_verdict": False, "evidence_kind": "QEMU_NATIVE",
+                "uart_sha256": digest(directory / "uart.bin"),
+                "inputs_sha256": digest(directory / "inputs.json"),
+            }
+            put_json(directory / "result.json", result)
+        put(self.evidence / "exit-status.txt",
+            "".join(f"{number} 0\n" for number in range(1, count + 1)))
+
+    def native_off(self):
+        put(self.build / "source.txt", SOURCE + "\n" + TREE + "\n")
+        build = self.build / "cdcf/native-off"
+        elf = put(build / "kernel.elf", b"synthetic native OFF kernel fixture\n")
+        receipt = {
+            "configuration": {"control_plane": "off", "linux_ring_compat_compiled": False,
+                              "port_rust_rng_compiled": False, "compiled_compat_registrations": []},
+            "kernel_elf_sha256": digest(elf),
+        }
+        put_json(build / "receipt.json", receipt)
+        directory = self.evidence / "cdcf/native-off/available"
+        serial = put(directory / "terminal/serial.txt", "synthetic CDCF serial fixture\n")
+        trace = put(directory / "terminal/mmio-writes.log", "synthetic MMIO trace fixture\n")
+        qemu_sha = hashlib.sha256(b"synthetic CDCF QEMU fixture").hexdigest()
+        put(self.evidence / "qemu.sha256", qemu_sha + "  /tmp/qemu-system-aarch64\n")
+        terminal = {"status": "PASS", "formal_verdict": False, "proof_class": "RUNTIME_QEMU",
+                    "elf_sha256": digest(elf), "qemu_sha256": qemu_sha,
+                    "confirmed_mask": 15, "expected_mask": 15, "unknown_mask": 0,
+                    "vcpu_count": 4, "dma": {"confirmed_mask": 7, "unknown_mask": 0}}
+        put_json(directory / "terminal/summary.json", terminal)
+        result = {"status": "PASS", "formal_verdict": False, "proof_class": "RUNTIME_QEMU",
+                  "mode": "native", "without_event_idx": False, "vcpu_count": 4,
+                  "elf_sha256": digest(elf), "qemu_sha256": qemu_sha,
+                  "terminal": "terminal/summary.json", "confirmed_cpus": 15, "confirmed_dma": 7,
+                  "serial_sha256": digest(serial), "mmio_trace_sha256": digest(trace)}
+        return put_json(directory / "summary.json", result)
+
+    def mutate_json(self, relative, mutate):
+        path = self.evidence / relative
+        document = json.loads(path.read_bytes())
+        mutate(document)
+        put_json(path, document)
+
+    def test_five_observed_passes_remain_pass_with_formal_acceptance_not_run(self):
+        self.realtime()
+        original = self.registry.read_bytes()
+        result = self.summary()
+        self.assertEqual(result["execution"]["status"], "PASS")
+        self.assertEqual(result["execution"]["counts"]["PASS"], 5)
+        self.assertEqual(result["formal_acceptance"]["runtime_status"], "NOT_RUN")
+        self.assertEqual(result["full_on_off_comparison"]["status"], "NOT_ASSESSED")
+        self.assertEqual(self.registry.read_bytes(), original)
+
+    def test_unrelated_job_failure_does_not_relabel_completed_runtime_passes(self):
+        self.realtime()
+        result = self.summary(job_result="failure")
+        self.assertEqual(result["execution"]["status"], "PASS")
+        self.assertEqual(result["execution"]["job_result"], "failure")
+        self.assertEqual(result["execution"]["counts"]["PASS"], 5)
+        self.assertEqual(result["execution"]["counts"]["FAIL"], 0)
+
+    def test_missing_fifth_round_is_incomplete_and_preserves_four_passes(self):
+        self.realtime(count=4)
+        result = self.summary()
+        self.assertEqual(result["execution"]["status"], "INCOMPLETE")
+        self.assertEqual(result["execution"]["counts"]["PASS"], 4)
+        self.assertEqual(len(result["execution"]["cases"]), 5)
+
+    def test_no_execution_is_distinct_from_partial_output(self):
+        empty = self.summary(job_result="skipped")
+        self.assertEqual(empty["execution"]["status"], "NOT_RUN")
+        put(self.evidence / "run-1/inputs.json", "{}\n")
+        partial = self.summary(job_result="cancelled")
+        self.assertEqual(partial["execution"]["status"], "INCOMPLETE")
+
+    def test_successful_job_without_artifacts_means_unavailable_evidence(self):
+        result = self.summary(job_result="success")
+        self.assertEqual(result["execution"]["status"], "INCOMPLETE")
+        self.assertEqual(result["execution"]["counts"]["PASS"], 0)
+
+    def test_nonzero_exit_remains_failure_when_other_rounds_are_missing(self):
+        self.realtime(count=1)
+        put(self.evidence / "exit-status.txt", "1 2\n")
+        result = self.summary(job_result="failure")
+        self.assertEqual(result["execution"]["status"], "FAIL")
+        self.assertEqual(result["execution"]["counts"]["FAIL"], 1)
+
+    def test_exit_zero_without_result_is_incomplete_not_pass(self):
+        self.realtime()
+        (self.evidence / "run-3/result.json").unlink()
+        result = self.summary()
+        self.assertEqual(result["execution"]["status"], "INCOMPLETE")
+        self.assertEqual(result["execution"]["counts"]["PASS"], 4)
+
+    def test_source_or_run_mismatch_cannot_claim_pass(self):
+        self.realtime()
+        for override in ({"source_sha": "c" * 40},
+                         {"run_url": RUN_URL.replace("12345", "12346")}):
+            with self.subTest(override=override):
+                result = self.summary(**override)
+                self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+                self.assertEqual(result["execution"]["counts"]["PASS"], 0)
+
+    def test_evidence_from_a_future_attempt_cannot_claim_pass(self):
+        self.realtime()
+        put(self.evidence / "tools/run.txt", "12345\n2\n")
+        result = self.summary(run_attempt=1)
+        self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+        self.assertEqual(result["execution"]["counts"]["PASS"], 0)
+
+    def test_rerun_may_reuse_success_without_relabeling_its_capture_attempt(self):
+        self.realtime()
+        recorded = (self.evidence / "tools/run.txt").read_bytes()
+        result = self.summary(run_attempt=2)
+        self.assertEqual(result["execution"]["status"], "PASS")
+        self.assertEqual(result["run_attempt"], 2)
+        captures = [capture for case in result["execution"]["cases"]
+                    for capture in case["capture_identity"]]
+        self.assertTrue(captures)
+        self.assertTrue(all(capture["capture_attempt"] == 1 for capture in captures))
+        self.assertEqual((self.evidence / "tools/run.txt").read_bytes(), recorded)
+
+    def test_corrupt_duplicate_or_mismatched_realtime_result_is_rejected(self):
+        self.realtime()
+        path = self.evidence / "run-2/result.json"
+        original = path.read_bytes()
+        for content in (b"{", original.replace(b'"formal_verdict": false',
+                                               b'"formal_verdict": true, "formal_verdict": false'),
+                        original.replace(b'"uart_sha256": "', b'"uart_sha256": "0')):
+            with self.subTest(content=content[:70]):
+                path.write_bytes(content)
+                result = self.summary()
+                self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+                self.assertEqual(result["execution"]["counts"]["PASS"], 4)
+        path.write_bytes(original)
+
+    def test_realtime_trace_and_image_changes_cannot_reuse_old_pass(self):
+        self.realtime()
+        for relative in ("run-1/uart.bin", "rt.elf"):
+            path = self.evidence / relative
+            original = path.read_bytes()
+            with self.subTest(relative=relative):
+                path.write_bytes(original + b"changed")
+                result = self.summary()
+                self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+                self.assertLess(result["execution"]["counts"]["PASS"], 5)
+            path.write_bytes(original)
+
+    def test_cdcf_single_pass_is_visible_without_claiming_complete_matrix(self):
+        self.native_off()
+        result = self.summary("cdcf")
+        self.assertEqual(result["execution"]["status"], "INCOMPLETE")
+        self.assertEqual(result["execution"]["counts"]["PASS"], 1)
+        self.assertEqual(len(result["execution"]["cases"]), 15)
+        self.assertEqual(result["full_on_off_comparison"]["status"], "NOT_ASSESSED")
+
+    def test_large_cdcf_trace_is_streamed_and_rechecked_through_its_last_byte(self):
+        report = self.native_off()
+        trace = put(report.parent / "terminal/mmio-writes.log", b"x" * (8 * 1024 * 1024) + b"end")
+        expected = digest(trace)
+        self.mutate_json(report.relative_to(self.evidence), lambda row: row.update(mmio_trace_sha256=expected))
+
+        measure = not tracemalloc.is_tracing()
+        if measure:
+            tracemalloc.start()
+            self.addCleanup(tracemalloc.stop)
+        result = self.summary("cdcf")
+        if measure:
+            self.assertLess(tracemalloc.get_traced_memory()[1], trace.stat().st_size)
+        case = result["execution"]["cases"][0]
+        self.assertEqual(case["status"], "PASS")
+        relative = trace.relative_to(self.evidence).as_posix()
+        self.assertIn(dict(root="evidence_root", path=relative, sha256=expected), case["evidence"])
+
+        with trace.open("r+b") as stream:
+            stream.seek(-1, 2)
+            stream.write(b"!")
+        case = self.summary("cdcf")["execution"]["cases"][0]
+        self.assertEqual(case["status"], "INVALID_EVIDENCE")
+        self.assertIn("hash mismatch", case["reason"])
+        self.assertIn(dict(root="evidence_root", path=relative, sha256=digest(trace)), case["evidence"])
+
+    def test_recorded_cdcf_failure_wins_over_missing_receipt_and_missing_cases(self):
+        path = self.native_off()
+        result = json.loads(path.read_bytes())
+        result.update(status="FAIL", error="fixture workload assertion failed")
+        put_json(path, result)
+        shutil.rmtree(self.build / "cdcf")
+        result = self.summary("cdcf", job_result="failure")
+        self.assertEqual(result["execution"]["status"], "FAIL")
+        self.assertEqual(result["execution"]["counts"]["FAIL"], 1)
+
+    def test_wrong_plane_or_hash_cannot_be_reported_as_cdcf_off_pass(self):
+        self.native_off()
+        receipt = self.build / "cdcf/native-off/receipt.json"
+        original = json.loads(receipt.read_bytes())
+        for change in ("plane", "elf"):
+            modified = copy.deepcopy(original)
+            if change == "plane":
+                modified["configuration"]["control_plane"] = "on"
+            else:
+                modified["kernel_elf_sha256"] = "0" * 64
+            put_json(receipt, modified)
+            with self.subTest(change=change):
+                result = self.summary("cdcf")
+                self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+                self.assertEqual(result["execution"]["counts"]["PASS"], 0)
+
+    def test_wrong_well_formed_tree_cannot_claim_runtime_pass(self):
+        self.realtime()
+        put(self.evidence / "tools/source.txt", SOURCE + "\n" + "c" * 40 + "\n")
+        result = self.summary()
+        self.assertEqual(result["execution"]["counts"]["PASS"], 0)
+        self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+
+    def test_dma_unknown_cannot_coexist_with_complete_stop(self):
+        self.native_off()
+        relative = "cdcf/native-off/available/terminal/summary.json"
+        for unknown in (1, None):
+            with self.subTest(unknown=unknown):
+                def mutate(row):
+                    if unknown is None:
+                        row["dma"].pop("unknown_mask", None)
+                    else:
+                        row["dma"]["unknown_mask"] = unknown
+                self.mutate_json(relative, mutate)
+                case = self.summary("cdcf")["execution"]["cases"][0]
+                self.assertEqual(case["status"], "INVALID_EVIDENCE")
+
+    def test_realtime_qemu_binary_mutation_cannot_reuse_pass(self):
+        self.realtime()
+        binary = self.evidence / "tools/qemu-system-aarch64"
+        binary.write_bytes(binary.read_bytes() + b"changed")
+        result = self.summary()
+        self.assertEqual(result["execution"]["counts"]["PASS"], 0)
+        self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+
+    def test_realtime_qemu_binary_missing_cannot_reuse_pass(self):
+        self.realtime()
+        (self.evidence / "tools/qemu-system-aarch64").unlink()
+        result = self.summary()
+        self.assertEqual(result["execution"]["counts"]["PASS"], 0)
+        self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+
+    def test_markdown_identifies_raw_evidence_and_keeps_scope_separate(self):
+        self.realtime()
+        summary = self.summary()
+        text = reporting.render_markdown(summary)
+        self.assertIn(RUN_URL, text)
+        self.assertIn(SOURCE, text)
+        self.assertIn("run-1/result.json", text)
+        self.assertIn("PASS", text)
+        self.assertIn("NOT_RUN", text)
+        self.assertIn("NOT_ASSESSED", text)
+
+    def test_cli_success_means_report_written_while_failed_round_remains_fail(self):
+        self.realtime(count=1)
+        put(self.evidence / "exit-status.txt", "1 3\n")
+        output = self.root / "summary.json"
+        markdown = self.root / "summary.md"
+        completed = subprocess.run([
+            sys.executable, str(ROOT / "tools/summarize_control_plane_runtime.py"),
+            "--suite", "realtime", "--evidence-root", str(self.evidence),
+            "--source-sha", SOURCE, "--source-tree", TREE, "--run-url", RUN_URL, "--run-attempt", "1",
+            "--job-result", "failure", "--registry", str(self.registry),
+            "--json", str(output), "--markdown", str(markdown),
+        ], cwd=ROOT, capture_output=True, text=True, timeout=20)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertTrue(markdown.is_file(), completed.stderr)
+        self.assertEqual(json.loads(output.read_bytes())["execution"]["status"], "FAIL")
+
+
+if __name__ == "__main__":
+    unittest.main()
