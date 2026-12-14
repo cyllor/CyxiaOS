@@ -88,6 +88,9 @@ struct ProcessRuntime{descriptors:Option<Descriptors>}
 struct State{admission:Option<Admission>,processes:[ProcessRuntime;2],child:Option<Child>,pipes:Pipes}
 struct Group{owner:Space,child:Space,grant:Grant,pending:Option<d02::Request>,receipt:Option<ChildReceipt>,runtime:State}
 impl Group{
+    fn runtime_acknowledge_rejected_thread(&mut self, _: d02::Request, _: &mut d02::Owner, _: &Scheduler) {
+        panic!("unexpected thread rejection in this fixture");
+    }
     fn child_key(&self)->u64{self.child.actor.id}
     // ACTUAL_METHOD
 }

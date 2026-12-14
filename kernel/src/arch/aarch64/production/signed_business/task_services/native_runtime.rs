@@ -1369,6 +1369,50 @@ impl Group {
         ADMISSION_DIAGNOSTIC[0].store(ADMISSION_DIAGNOSTIC_MAGIC,Ordering::Release);
     }
 
+    /// This kernel clone caller consumes the exact Rejected result while it
+    /// still holds both the Group and the original scheduler/D02 gate. A
+    /// same-root thread never passed Created, so no TID stores, private VM,
+    /// FD table or runnable context can have escaped this attempt. Independent
+    /// launch requests and previously unseen replay keys cannot use this path.
+    fn runtime_acknowledge_rejected_thread(
+        &mut self, request: d02::Request, d02: &mut d02::Owner, scheduler: &Scheduler,
+    ) {
+        let Some(child) = self.runtime.child.as_ref() else { return; };
+        let actor = self.child.actor;
+        let root_asid = self.owner.root() | u64::from(self.owner.asid) << 48;
+        let context = &self.runtime.contexts[1];
+        if child.mode != Mode::Thread || child.released
+            || child.request != request.request_id || child.digest != request.digest
+            || self.pending != Some(request) || self.runtime.admission.is_some()
+            || self.receipt.is_some() || self.runtime.child_retired.is_some()
+            || self.runtime_current_actor() != request.caller || request.caller != self.owner.actor
+            || !actor.valid() || actor == request.caller || actor.generation != request.caller.generation
+            || child.registration.authenticate(actor, root_asid).is_none()
+            || self.runtime.processes[1].descriptors.is_some() || self.runtime.launch.is_some()
+            || self.runtime.exec.is_some() || self.join.is_some() || self.linux.pending()
+            || self.native_owner_pending(actor) || self.native_owner_pending(request.caller)
+            || context.retained || context.exit_pending || context.wait.is_some()
+            || context.pipe_operation.is_some() || context.wake_result.is_some()
+            || context.interrupted_syscall.is_some() || context.robust_list != 0 || context.clear_tid != 0
+            || scheduler.thread_affinity(self.child_key()) != Err(cyxia_prototype::domains::Error::Stale)
+        { return; }
+        #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+        if context.ipc_input.is_some() || context.poll.is_some() || context.wait_sigmask.is_some() {
+            return;
+        }
+        // Retire exactly one original row. The kernel allocates clone IDs
+        // monotonically. A missing summary slot or a proof failure leaves the
+        // full rejection in D02, without changing errno or refunding a token.
+        // The staged independent root belongs to the group, not this thread.
+        let _ = d02.retire_acknowledged(request, d02::State::Rejected, now_ns(), |original, state| {
+            if original != request || state != d02::State::Rejected { return Err(Error::Stale); }
+            self.runtime.child.as_mut().ok_or(Error::Stale)?.registration.retire();
+            self.runtime.child = None;
+            self.child_context = user::Context::empty();
+            Ok(())
+        });
+    }
+
     fn runtime_admit(&mut self, request_id: u64, digest: [u8;32]) -> Result<(), RuntimeError> {
         #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
         if parallel::retirement_requested(self.owner.actor.generation) { return Err(RuntimeError::Retained); }
@@ -1406,6 +1450,7 @@ impl Group {
                 },
                 d02::State::Rejected=>{
                     self.runtime_admission_diagnostic(request_id,3,0,0);
+                    self.runtime_acknowledge_rejected_thread(req,d02,scheduler);
                     self.pending=None;return Err(RuntimeError::Rejected(-11));
                 },
                 d02::State::Queued=>{
@@ -1451,8 +1496,11 @@ impl Group {
             }).map_err(|error|{
                 self.runtime_admission_diagnostic(request_id,6,1,error as u64);RuntimeError::Retained
             })?;
-            self.pending = None;
             self.runtime.admission=None;
+            if admitted.outcome==d02::Outcome::NoEffect {
+                self.runtime_acknowledge_rejected_thread(req,d02,scheduler);
+            }
+            self.pending = None;
             if admitted.outcome!=d02::Outcome::Created(self.child.actor){return Err(RuntimeError::Rejected(-11));}
             self.receipt = Some(ChildReceipt{request_id,digest,terminal:None});
             Ok(())

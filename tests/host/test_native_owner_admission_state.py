@@ -1,7 +1,7 @@
 """Production admission/drain methods with the actual D02 and CPU scheduler.
 
-The host seams are the scheduler lock, monotonic clock, static authorization
-and private descriptors. D02 tickets, typed reservation, physical-window
+The host seams are the scheduler lock, monotonic clock, static authorization,
+ABI registration, private descriptors, and context/endpoint custody inputs. D02 tickets, typed reservation, physical-window
 accounting and thread readiness come from the current Rust crates. This is
 an executable state-machine regression, not native execution evidence.
 """
@@ -57,18 +57,43 @@ fn try_scheduler<T>(f:impl FnOnce(&mut Scheduler)->T)->Option<T>{
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct ChildReceipt{request_id:u64,digest:[u8;32],terminal:Option<(i32,u64)>}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-struct Child{request:u64,digest:[u8;32],released:bool}
-struct Space{actor:Identity}
+enum Mode{Thread,Fork}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct Registration(bool);
+impl Registration {
+    fn authenticate(&self,holder:Identity,root:u64)->Option<()> {
+        (self.0 && holder==actor(0x120) && root==(0xb2u64<<48 | 0x1000)).then_some(())
+    }
+    fn retire(&mut self){self.0=false;}
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct Child{request:u64,digest:[u8;32],mode:Mode,registration:Registration,released:bool}
+mod user {
+    pub struct Context(pub bool);
+    impl Context {pub fn empty()->Self{Self(false)}}
+}
+#[derive(Default)]
+struct ContextRuntime {
+    pipe_operation:Option<()>,retained:bool,robust_list:u64,clear_tid:u64,
+    wait:Option<()>,wake_result:Option<i64>,interrupted_syscall:Option<()>,exit_pending:bool,
+    ipc_input:Option<()>,poll:Option<()>,wait_sigmask:Option<()>,
+}
+struct Linux(bool);
+impl Linux{fn pending(&self)->bool{self.0}}
+struct Space{actor:Identity,asid:u8}
+impl Space{fn root(&self)->u64{0x1000}}
 struct Pipes{closed:usize}
 struct Descriptors;
 impl Descriptors{
     fn close_all(&mut self,pipes:&mut Pipes)->Result<(),RuntimeError>{pipes.closed+=1;Ok(())}
 }
 struct ProcessRuntime{descriptors:Option<Descriptors>}
-struct State{admission:Option<Admission>,processes:[ProcessRuntime;2],child:Option<Child>,pipes:Pipes}
-struct Group{owner:Space,child:Space,grant:Grant,pending:Option<d02::Request>,receipt:Option<ChildReceipt>,runtime:State}
+struct State{contexts:[ContextRuntime;2],child_retired:Option<Identity>,exec:Option<()>,launch:Option<()>,admission:Option<Admission>,processes:[ProcessRuntime;2],child:Option<Child>,pipes:Pipes}
+struct Group{child_context:user::Context,join:Option<()>,current:Identity,endpoint:Option<Identity>,linux:Linux,owner:Space,child:Space,grant:Grant,pending:Option<d02::Request>,receipt:Option<ChildReceipt>,runtime:State}
 impl Group{
-    fn child_key(&self)->ObjectKey{key(self.child.actor.id)}
+    fn child_key(&self)->ObjectKey{ObjectKey{id:self.child.actor.id,generation:self.child.actor.generation}}
+    fn runtime_current_actor(&self)->Identity{self.current}
+    fn native_owner_pending(&self,actor:Identity)->bool{self.endpoint==Some(actor)}
     // ACTUAL_METHODS
 }
 fn scheduler()->&'static mut Scheduler{unsafe{&mut *addr_of_mut!(SCHEDULER)}}
@@ -83,12 +108,13 @@ fn setup()->(Group,d02::Request){
     for word in &ADMISSION_DIAGNOSTIC{word.store(0,Ordering::Relaxed);}
     unsafe{*addr_of_mut!(SCHEDULER)=Scheduler::new();*addr_of_mut!(D02)=d02::Owner::empty();}
     scheduler().register_group(key(0x2000)).unwrap();
-    d02().bind(1,1,||Ok(())).unwrap();d02().register_group(actor(0x2000),||Ok(())).unwrap();
+    d02().bind(7,7,||Ok(())).unwrap();d02().register_group(actor(0x2000),||Ok(())).unwrap();
     let req=d02::Request{caller:actor(0x102),request_id:9,package:actor(31),group:actor(0x2000),digest:[0x42;32]};
-    (Group{owner:Space{actor:req.caller},child:Space{actor:actor(0x120)},
+    (Group{child_context:user::Context(true),join:None,current:req.caller,endpoint:None,linux:Linux(false),
+        owner:Space{actor:req.caller,asid:0xb2},child:Space{actor:actor(0x120),asid:0xb4},
         grant:Grant{package_id:31,child_budget_ns:20_000_000},pending:None,receipt:None,
-        runtime:State{admission:None,processes:[ProcessRuntime{descriptors:None},ProcessRuntime{descriptors:Some(Descriptors)}],
-            child:Some(Child{request:req.request_id,digest:req.digest,released:false}),pipes:Pipes{closed:0}}},req)
+        runtime:State{contexts:Default::default(),child_retired:None,exec:None,launch:None,admission:None,processes:[ProcessRuntime{descriptors:None},ProcessRuntime{descriptors:Some(Descriptors)}],
+            child:Some(Child{mode:Mode::Fork,registration:Registration(true),request:req.request_id,digest:req.digest,released:false}),pipes:Pipes{closed:0}}},req)
 }
 fn spent_old_child()->(Group,d02::Request){
     let(g,req)=setup();
@@ -272,6 +298,124 @@ fn completion_error_preserves_original_native_error_and_exact_created_ticket(){
     assert_eq!(diagnostic(),last);assert_eq!(d02().counts(),(0,1,0));assert_eq!(scheduler().thread_count(),2);
     assert_eq!(scheduler().dispatch(GROUP_CPU,layout(7),now_ns(),2_000_000),Ok(None));
 }
+
+fn fresh_thread(g:&mut Group,req:d02::Request) {
+    g.runtime.child=Some(Child{mode:Mode::Thread,registration:Registration(true),
+        request:req.request_id,digest:req.digest,released:false});
+    g.runtime.processes[1].descriptors=None;
+    g.child_context=user::Context(true);
+}
+#[test]
+fn repeated_thread_noeffect_cannot_fill_receipts_or_consume_a_new_tid(){
+    let(mut g,first)=setup();g.grant.child_budget_ns=CPU_BUDGET_NS+1;
+    for i in 0..(d02::MAX_RETAINED_RECEIPTS as u64*2) {
+        NOW.store((i/2)*WINDOW_NS+7,Ordering::Relaxed);
+        let req=d02::Request{request_id:first.request_id+i,..first};
+        fresh_thread(&mut g,req);
+        assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
+        assert_eq!(g.child.actor,actor(0x120));
+        assert_eq!(d02().receipt_capacity().retained,0,"iteration {i}");
+        assert!(g.runtime.child.is_none() && !g.child_context.0);
+        assert_eq!(d02().history_capacity().caller_fences,1);
+        assert_eq!(d02().history_capacity().retired_task_fences,0);
+        assert_eq!(scheduler().thread_count(),0);
+        for old in [first,req]{
+            assert_eq!(d02().submit(old,now_ns(),|_|Ok(())),Err(Error::Stale));
+            assert_eq!(d02().submit(d02::Request{digest:[0x88;32],..old},now_ns(),|_|Ok(())),Err(Error::Stale));
+        }
+    }
+    let req=d02::Request{request_id:first.request_id+2*d02::MAX_RETAINED_RECEIPTS as u64,..first};
+    fresh_thread(&mut g,req);
+    g.grant.child_budget_ns=20_000_000;
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Retained),"no token refund");
+    assert_eq!(d02().query(req.caller,req.request_id),Ok(d02::State::Queued));
+    NOW.fetch_add(WINDOW_NS,Ordering::Relaxed);
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Ok(()));
+    assert_eq!(d02().query(req.caller,req.request_id),Ok(d02::State::Created(actor(0x120))));
+    assert_eq!(scheduler().thread_count(),1);
+}
+#[test]
+fn thread_start_rejection_waits_for_the_original_recipient(){
+    let(mut g,req)=setup();fresh_thread(&mut g,req);
+    DENY_AFTER.store(1,Ordering::Relaxed);
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Retained));
+    assert_eq!(d02().receipt_capacity().rejected,1);assert_eq!(g.pending,Some(req));
+    assert_eq!(d02().history_capacity().caller_fences,0);
+    LOCK_AVAILABLE.store(false,Ordering::Relaxed);
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Retained));
+    assert_eq!(d02().receipt_capacity().rejected,1);assert_eq!(g.pending,Some(req));
+    LOCK_AVAILABLE.store(true,Ordering::Relaxed);DENY_AFTER.store(u64::MAX,Ordering::Relaxed);
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
+    assert_eq!(d02().receipt_capacity().retained,0);assert!(g.pending.is_none());
+    assert_eq!(d02().submit(req,now_ns(),|_|Ok(())),Err(Error::Stale));
+    assert!(!g.child_context.0);
+}
+#[test]
+fn rejected_thread_never_discards_unproven_or_other_recipient_history(){
+    for case in 0..28 {
+        let(mut g,req)=setup();fresh_thread(&mut g,req);
+        g.grant.child_budget_ns=CPU_BUDGET_NS+1;
+        let c=&mut g.runtime.contexts[1];
+        match case{
+            0=>g.runtime.child.as_mut().unwrap().mode=Mode::Fork,
+            1=>g.runtime.child.as_mut().unwrap().request+=1,
+            2=>g.runtime.child.as_mut().unwrap().digest=[0x10;32],
+            3=>g.runtime.child.as_mut().unwrap().released=true,
+            4=>g.runtime.processes[1].descriptors=Some(Descriptors),
+            5=>g.current=g.child.actor,6=>g.endpoint=Some(g.child.actor),
+            7=>g.endpoint=Some(g.owner.actor),8=>g.linux.0=true,
+            9=>g.join=Some(()),10=>g.runtime.child_retired=Some(g.child.actor),
+            11=>c.wait=Some(()),12=>c.pipe_operation=Some(()),13=>c.retained=true,
+            14=>c.clear_tid=4096,15=>c.robust_list=4096,16=>c.exit_pending=true,
+            17=>c.wake_result=Some(0),18=>c.interrupted_syscall=Some(()),
+            19=>g.runtime.launch=Some(()),20=>g.runtime.exec=Some(()),
+            21=>g.child.actor.generation+=1,22=>g.child.actor=g.owner.actor,
+            23=>g.runtime.child.as_mut().unwrap().registration.0=false,24=>g.owner.asid+=1,
+            25=>c.ipc_input=Some(()),26=>c.poll=Some(()),27=>c.wait_sigmask=Some(()),
+            _=>unreachable!(),
+        }
+        assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
+        assert_eq!(d02().query(req.caller,req.request_id),Ok(d02::State::Rejected),"case {case}");
+        assert_eq!(d02().history_capacity().caller_fences,0);
+    }
+}
+#[test]
+fn unrelated_old_rejection_cannot_be_claimed_by_a_new_private_clone(){
+    let(mut g,req)=setup();fresh_thread(&mut g,req);
+    d02().submit(req,7,|_|Ok(())).unwrap();
+    d02().cancel_queued(req.caller,req.request_id,7,|_|Ok(())).unwrap();
+    assert!(g.pending.is_none());
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
+    assert_eq!(d02().query(req.caller,req.request_id),Ok(d02::State::Rejected));
+    assert_eq!(d02().history_capacity().caller_fences,0);
+}
+#[test]
+fn a_full_caller_summary_leaves_the_original_rejection_replayable(){
+    let(mut g,req)=setup();fresh_thread(&mut g,req);
+    for i in 0..d02::MAX_HISTORY_CALLERS {
+        let old=d02::Request{caller:actor(500+i as u64),..req};
+        d02().submit(old,7,|_|Ok(())).unwrap();
+        d02().cancel_queued(old.caller,old.request_id,7,|_|Ok(())).unwrap();
+        d02().retire_acknowledged(old,d02::State::Rejected,7,|_,_|Ok(())).unwrap();
+    }
+    g.grant.child_budget_ns=CPU_BUDGET_NS+1;
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
+    assert_eq!(d02().receipt_capacity().rejected,1);
+    assert_eq!(d02().submit(req,7,|_|Ok(())),Ok(d02::State::Rejected));
+    assert_eq!(d02().submit(d02::Request{digest:[0x11;32],..req},7,|_|Ok(())),Err(Error::Denied));
+    assert_eq!(scheduler().thread_count(),0);
+}
+#[test]
+fn scheduler_residency_keeps_a_rejected_row_intact(){
+    let(mut g,req)=setup();fresh_thread(&mut g,req);
+    DENY_AFTER.store(1,Ordering::Relaxed);
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Retained));
+    scheduler().admit(spec(g.child.actor.id,20_000_000),layout(7),7).unwrap();
+    DENY_AFTER.store(u64::MAX,Ordering::Relaxed);
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
+    assert_eq!(d02().query(req.caller,req.request_id),Ok(d02::State::Rejected));
+    assert_eq!(scheduler().thread_count(),1);
+}
 '''
 
 
@@ -301,12 +445,14 @@ class NativeAdmissionStateTests(unittest.TestCase):
         self.assertEqual(set(libraries), {"cyxia_kernel_core", "cyxia_prototype"})
         raw = RUNTIME.read_text()
         methods = "\n".join(block(raw, item) for item in ("fn runtime_admission_diagnostic(", "fn runtime_admit(", "fn runtime_drain_creation_step(", "fn runtime_drain_creation("))
+        methods += "\n" + block(raw, "fn runtime_acknowledge_rejected_thread(")
         source = HARNESS.replace("// ACTUAL_METHODS", methods).replace("// ACTUAL_ADMISSION", block(raw, "struct Admission {", True))
         source = source.replace("// ACTUAL_DIAGNOSTIC", raw[raw.index("const ADMISSION_DIAGNOSTIC_MAGIC:"):raw.index("\nfn report(")])
         with tempfile.TemporaryDirectory(prefix="cyx-native-admission-state-") as directory:
             source_path, binary = Path(directory) / "state.rs", Path(directory) / "state"
             source_path.write_text(source)
-            command = [rustc, "--edition=2024", "--test", str(source_path), "-o", str(binary)]
+            command = [rustc, "--edition=2024", "--test", str(source_path), "-o", str(binary),
+                       "--cfg", 'feature="v0303-dynamic-channel-trial"']
             for name, path in sorted(libraries.items()):
                 command += ["--extern", f"{name}={path}"]
             for path in sorted(dependencies):
@@ -315,7 +461,7 @@ class NativeAdmissionStateTests(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True, capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("11 passed", ran.stdout)
+            self.assertIn("17 passed", ran.stdout)
 
 
 if __name__ == "__main__":

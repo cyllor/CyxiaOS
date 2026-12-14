@@ -153,6 +153,9 @@ fn observe_child_terminal(identity: Identity, code: i32, at: u64) {
 impl Group {
     fn runtime_current_actor(&self) -> Identity { self.owner.actor }
     fn has_child(&self) -> bool { self.receipt.is_some_and(|receipt|receipt.terminal.is_none()) }
+    fn runtime_acknowledge_rejected_thread(&mut self, _: d02::Request, _: &mut d02::Owner, _: &Scheduler) {
+        panic!("unexpected thread rejection in this fixture");
+    }
     fn child_key(&self) -> ObjectKey { key(self.child.actor.id) }
     fn runtime_child_cpu(&self) -> usize { 3 }
     fn runtime_profile(&self) -> u64 { 1 }
