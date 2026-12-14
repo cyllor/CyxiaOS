@@ -413,6 +413,7 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
             block(business, "fn with_fixed_table_ledger<T>("),
             block(business, "fn enter("),
             block(business, "fn entry_fault("),
+            block(business, "fn on_signed_cpu("),
             block(business, "fn enter_tracked("),
         ]),
         "// ACTUAL_OWNER_ENTER_STOP": "\n".join([
@@ -618,7 +619,7 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     business_routines = "\n".join(block(BUSINESS.read_text() if business_source is None else business_source, sig) for sig in (
         "struct Stopped {", "pub(super) fn is_live_epoch(",
         "pub(crate) fn verify_captured_root(", "fn with_fixed_table_ledger<T>(", "fn enter(",
-        "fn entry_fault(", "fn enter_tracked("))
+        "fn entry_fault(", "fn on_signed_cpu(", "fn enter_tracked("))
     receipt = {
         "kind": "HOST_ACTUAL_FIXED_AND_DYNAMIC_TABLES_CANONICAL_LEDGER_BOUNDED_HARDWARE_SEAMS", "variant": variant,
         "guest_execution": False, "real_pte_tlb_execution": False, "window_asm_executed": False,

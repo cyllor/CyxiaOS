@@ -235,7 +235,15 @@ mod production {
         pub(super) fn active(value: u64) { ACTIVE_ROLE_TTBR0.store(value, Ordering::Release); }
         pub(super) fn observed() -> u64 { ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) }
     }
+    use cyxia_kernel_core::control_plane::cpu0_v0199::ONLINE as REQUIRED_ONLINE;
+    static ONLINE: AtomicU64 = AtomicU64::new(REQUIRED_ONLINE);
+    const MPIDRS: [u64; 4] = [0x302, 7, 0x81_0000_0007, 0];
+    static AFFINITIES: [AtomicU64; 4] = [
+        AtomicU64::new(MPIDRS[0]), AtomicU64::new(MPIDRS[1]),
+        AtomicU64::new(MPIDRS[2]), AtomicU64::new(MPIDRS[3]),
+    ];
     mod cpu {
+        pub(super) fn affinity() -> u64 { super::MPIDRS[slot()] }
         pub(super) fn registered_slot() -> Option<usize> {
             match super::SLOT.load(super::Ordering::Relaxed) { usize::MAX => None, slot => Some(slot) }
         }
@@ -1129,6 +1137,21 @@ mod production {
         PUBLISHED.store(7, Ordering::Relaxed);
         let mut context = user::Context::empty();
         let mut group = task_services::Group::new(vm_binding(space, OWNER), &mut context);
+        for (affinity, online) in [(MPIDRS[1], REQUIRED_ONLINE),
+                                  (MPIDRS[GROUP_CPU], REQUIRED_ONLINE & !(1 << GROUP_CPU))] {
+            AFFINITIES[GROUP_CPU].store(affinity, Ordering::Release);
+            ONLINE.store(online, Ordering::Release);
+            let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                scoped_gate(ledger, || enter_tracked(GROUP_CPU, &mut context, fixed,
+                    signed_exec_trap::Execution::host_execution(), 500, Some(&mut group)))
+            }));
+            AFFINITIES[GROUP_CPU].store(MPIDRS[GROUP_CPU], Ordering::Release);
+            ONLINE.store(REQUIRED_ONLINE, Ordering::Release);
+            assert!(refused.is_err(), "the executing CPU must match its online boot binding");
+            assert_eq!(group.vm.execution.seen_mask(), 0);
+            assert_eq!(TRACKED_ACTIVE[GROUP_CPU].load(Ordering::Acquire), 0);
+            assert!(events().is_empty());
+        }
         effects(|e| { e.expect_tracked_entry = true; e.gate_busy = 1; });
         assert!(scoped_gate(ledger, || enter_tracked(index + 1, &mut context, fixed,
             signed_exec_trap::Execution::host_execution(), 500, Some(&mut group))).is_none());

@@ -453,7 +453,7 @@ fn enter_detached(
     deadline: u64,
     tracked: bool,
 ) -> Stopped {
-    if cpu::registered_slot() != Some(slot) || !crate::machine::table_window::closed() {
+    if !on_signed_cpu(slot) || !crate::machine::table_window::closed() {
         fatal(BUSINESS_FAULT);
     }
     let (active, stopped) = entry_mailboxes(slot, tracked);

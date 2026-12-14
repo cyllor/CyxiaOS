@@ -4,7 +4,7 @@
 //! core. Publication hands each private context to exactly one secondary.
 //! Closing the shared epoch denies new turns without discarding live grants.
 //! Only a separately signed task group may create a child or map owned pages.
-use super::super::{GATES, ONLINE, Page, fatal, signed_exec_trap};
+use super::super::{AFFINITIES, GATES, ONLINE, Page, fatal, signed_exec_trap};
 use super::frames::with_static_table_ledger;
 #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
 use super::role_loader::high_leaf;
@@ -808,6 +808,16 @@ fn scheduler_terminal_check() {
     }
 }
 
+// SMP publishes a unique, boot-first MPIDR table before releasing the workers.
+// Only the dense slot indexes a mask. Compare the full affinity on this CPU.
+fn on_signed_cpu(slot: usize) -> bool {
+    slot < AFFINITIES.len()
+        && REQUIRED_ONLINE & (1u64 << slot) != 0
+        && cpu::registered_slot() == Some(slot)
+        && ONLINE.load(Ordering::Acquire) == REQUIRED_ONLINE
+        && AFFINITIES[slot].load(Ordering::Acquire) == cpu::affinity()
+}
+
 pub(super) fn prepare(
     policy: &ConfirmedBootPolicy<'_>,
     package: &ApprovedPackage,
@@ -815,7 +825,7 @@ pub(super) fn prepare(
     addresses: Layout,
 ) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
-    if cpu::slot() != 0
+    if !on_signed_cpu(0)
         || !(1..=BUSINESS_CORES).contains(&slot)
         || epoch == CLOSED
         || !policy.matches_config_digest(package.config)
@@ -1111,10 +1121,9 @@ pub(super) fn prepare_file_owner(
 
 pub(super) fn seal_prepared(policy: &ConfirmedBootPolicy<'_>) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
-    if cpu::slot() != 0
+    if !on_signed_cpu(0)
         || epoch == 0
         || epoch == CLOSED
-        || ONLINE.load(Ordering::Acquire) != REQUIRED_ONLINE
         || PREPARED.load(Ordering::Acquire) != BUSINESS_MASK
         || STAGED_EPOCH.load(Ordering::Acquire) != 0
         || EPOCH.load(Ordering::Acquire) != 0
@@ -1140,10 +1149,7 @@ pub(super) fn seal_prepared(policy: &ConfirmedBootPolicy<'_>) -> Result<(), Erro
 
 pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     let epoch = policy.boot_epoch();
-    if cpu::slot() != 0
-        || ONLINE.load(Ordering::Acquire) != REQUIRED_ONLINE
-        || !is_staged_epoch(epoch)
-    {
+    if !on_signed_cpu(0) || !is_staged_epoch(epoch) {
         return Err(Error::Denied);
     }
     if signed_control::native_active() && signed_control::startup_ready(epoch, now_ns())?.is_none()
@@ -1680,7 +1686,7 @@ fn enter_tracked(
     deadline: u64,
     #[cfg(cyxia_business_task_services)] mut owner: Option<&mut task_services::Group>,
 ) -> Option<Stopped> {
-    if cpu::registered_slot() != Some(slot) {
+    if !on_signed_cpu(slot) {
         entry_fault(1, None);
     }
     if !crate::machine::table_window::closed() {

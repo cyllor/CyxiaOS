@@ -755,12 +755,10 @@ fn bring_up_production(info: &BootInfo) {
     // SAFETY: The DTB-validated resources use the high Device alias. CPU0
     // exclusively controls the GIC before starting secondaries.
     let controller = unsafe { Gic::new(resource) }.unwrap();
-    if VARIABLE_RESIDENT_CPUS {
-        let interfaces = controller.cpu_interface_count() as usize;
-        if count > interfaces {
-            report("SMP_REJECT_GIC_CAPACITY", count as u64, interfaces as u64, 0);
-            panic!("DTB CPUs exceed GIC CPU interfaces");
-        }
+    let interfaces = controller.cpu_interface_count() as usize;
+    if count > interfaces {
+        report("SMP_REJECT_GIC_CAPACITY", count as u64, interfaces as u64, 0);
+        panic!("DTB CPUs exceed GIC CPU interfaces");
     }
     // SAFETY: CPU0 owns these pre-SMP writes. BOOT_READY releases all state
     // to workers.

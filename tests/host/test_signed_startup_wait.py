@@ -195,6 +195,91 @@ mod production {
 
 
 class SignedStartupWait(unittest.TestCase):
+    def test_fixed_signed_startup_checks_gic_capacity_and_boot_identity(self):
+        smp = (RESIDENT.parent.parent / "smp.rs").read_text()
+        startup = function(smp, "fn bring_up_production(")
+        start = startup.index("let controller = unsafe { Gic::new(resource)")
+        end = startup.index("// SAFETY: CPU0 owns these pre-SMP writes", start)
+        gic = (ROOT / "crates/driver-gicv2/src/lib.rs").read_text()
+        signed = RESIDENT.with_name("signed_business.rs").read_text()
+        harness = r'''
+#![allow(dead_code)]
+use std::sync::atomic::{AtomicU64, Ordering};
+const VARIABLE_RESIDENT_CPUS: bool = false;
+struct Gic { dist: u32 }
+impl Gic {
+    unsafe fn new(resource: u32) -> Option<Self> { Some(Self { dist: resource }) }
+    unsafe fn read(&self, register: u32, offset: usize) -> u32 {
+        assert_eq!(offset, 4);
+        register
+    }
+    // ACTUAL_COUNT
+}
+fn report(label: &str, count: u64, available: u64, _: u64) {
+    assert_eq!((label, count, available), ("SMP_REJECT_GIC_CAPACITY", 4, 3));
+}
+fn bring_up(resource: u32) {
+    let count = 4usize;
+    // ACTUAL_CHECK
+}
+#[test]
+fn fixed_profile_checks_the_controller_before_sharing_it() {
+    // GICD_TYPER.CPUNumber is interfaces minus one. Line count is independent.
+    let typer = |interfaces: u32| ((interfaces - 1) << 5) | 31;
+    let failure = std::panic::catch_unwind(|| bring_up(typer(3))).unwrap_err();
+    assert_eq!(failure.downcast_ref::<&str>(), Some(&"DTB CPUs exceed GIC CPU interfaces"));
+    bring_up(typer(4));
+    bring_up(typer(8));
+}
+const REQUIRED_ONLINE: u64 = 15;
+const BUSINESS_MASK: u64 = 14;
+const CLOSED: u64 = u64::MAX;
+static AFFINITIES: [AtomicU64; 8] = [const { AtomicU64::new(u64::MAX) }; 8];
+static ONLINE: AtomicU64 = AtomicU64::new(0);
+static PREPARED: AtomicU64 = AtomicU64::new(BUSINESS_MASK);
+static STAGED_EPOCH: AtomicU64 = AtomicU64::new(0);
+static EPOCH: AtomicU64 = AtomicU64::new(0);
+static MPIDR: AtomicU64 = AtomicU64::new(7);
+mod cpu {
+    pub fn registered_slot() -> Option<usize> { Some(0) }
+    pub fn affinity() -> u64 { super::MPIDR.load(super::Ordering::Acquire) }
+}
+#[derive(Debug, Eq, PartialEq)] enum Error { Denied }
+struct ConfirmedBootPolicy<'a>(&'a u64);
+impl ConfirmedBootPolicy<'_> { fn boot_epoch(&self) -> u64 { *self.0 } }
+// ACTUAL_IDENTITY
+// ACTUAL_SEAL
+#[test]
+fn seal_needs_the_bootstrap_affinity_and_exact_online_set() {
+    let count = 4;
+    let affinities = [0x81_0000_0007, 7, 0x302, 0];
+    // ACTUAL_HANDOFF
+    let policy = ConfirmedBootPolicy(&41);
+    ONLINE.store(REQUIRED_ONLINE, Ordering::Release);
+    assert_eq!(seal_prepared(&policy), Err(Error::Denied), "same Aff0, different Aff3");
+    MPIDR.store(affinities[0], Ordering::Release);
+    for mask in [1, 3, 7, 31] {
+        ONLINE.store(mask, Ordering::Release);
+        assert_eq!(seal_prepared(&policy), Err(Error::Denied));
+    }
+    assert_eq!(STAGED_EPOCH.load(Ordering::Acquire), 0);
+    ONLINE.store(REQUIRED_ONLINE, Ordering::Release);
+    assert_eq!(seal_prepared(&policy), Ok(()));
+    assert_eq!(STAGED_EPOCH.load(Ordering::Acquire), 41);
+}
+'''
+        harness = harness.replace("// ACTUAL_CHECK", startup[start:end])
+        harness = harness.replace("// ACTUAL_COUNT", function(gic, "pub fn cpu_interface_count("))
+        harness = harness.replace("// ACTUAL_HANDOFF", function(startup, "for (slot, &affinity) in affinities"))
+        harness = harness.replace("// ACTUAL_IDENTITY", function(signed, "fn on_signed_cpu("))
+        harness = harness.replace("// ACTUAL_SEAL", function(signed, "fn seal_prepared("))
+        with tempfile.TemporaryDirectory(prefix="cyx-signed-gic-") as work:
+            source, binary = Path(work) / "gic.rs", Path(work) / "gic"
+            source.write_text(harness)
+            subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                            str(source), "-o", str(binary)], check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=30)
+
     def test_startup_reports_use_actual_call_sites_and_preserve_profile_delivery(self):
         resident = RESIDENT.read_text()
         smp = (ROOT / "kernel/src/arch/aarch64/smp.rs").read_text()
