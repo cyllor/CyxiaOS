@@ -1,0 +1,209 @@
+{
+  "schema": "cyxia.f02-arena-sparse-keys.v1",
+  "date": "2026-12-14",
+  "scope": "Lossless internal sparse-key storage for the unchanged finite arena Profile; no native execution acceptance.",
+  "source_before": {
+    "public_base": "96cb23c0785ea2fc5d3959d2e1a0376c8000bf66",
+    "local_checkpoint": "db9210584918d186990476b5f9558055b388e6e7",
+    "input_tree": "202ce2225ef82a7c8793b23a8f346f961ed556a6",
+    "root_input_patch_sha256": "9f6086d29ee0bbc743b97c4f3cc6ff88dfac5087c6b1b3e894028fbc2985cf0c"
+  },
+  "source_inputs_after": {
+    ".github/workflows/native-owner-executors.yml": {
+      "sha256": "0510f60a60a6590c6f135fec19d0ce9ab0aab383bf258dd419a1763326492ec7",
+      "bytes": 27477
+    },
+    "crates/kernel-core/src/security/memory/virtual_ranges.rs": {
+      "sha256": "7cc640c1bcb00a9766fcf76d7c41b4740da15f48331e3b19e644fe5526339063",
+      "bytes": 29864
+    },
+    "crates/kernel-core/src/security/memory/virtual_ranges/tests.rs": {
+      "sha256": "5b79d1e4b51e41703a2f03fe5145c3c35ba5eb9dfee4248831955c65d737958c",
+      "bytes": 23161
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+      "sha256": "6afdde6dabe3c8319e7f797ba0026f9f60889468a6b321704be7cd82b3e219ba",
+      "bytes": 129845
+    },
+    "tests/host/test_native_arena_sparse_layout.py": {
+      "sha256": "7042bb60f3d6c34e24287666e1fcf3c0148b036fbdd2ce1402a435b2192cf0b3",
+      "bytes": 4632
+    },
+    "crates/kernel-core/src/frame_meta_v0199.rs": {
+      "sha256": "b9b9ad0a0155c4e9c1fd884ed25570878643a6116d4276c2569b901f546c494c",
+      "bytes": 144003
+    },
+    "crates/kernel-core/src/security/memory/vm_capacity.rs": {
+      "sha256": "61488ca9a2f0f923ddb460e14b36079747347cd62e0633eccf28c27d449d5125",
+      "bytes": 19018
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+      "sha256": "174ec43265225c0086a161f19c66f78d30d221acebd4e4cc9d7fe938d539a9f1",
+      "bytes": 64336
+    },
+    "kernel/src/arch/aarch64/production/signed_resident.rs": {
+      "sha256": "6984176df73b1b9eefb1a55ca24689628819e1c36bd4e06a92fecbec3a86194b",
+      "bytes": 153948
+    },
+    "crates/kernel-core/src/control_plane/d02_owner_v0199.rs": {
+      "sha256": "2aff7a8df960c43524e0609f4918c74f230a2b6064ac9f14e0c5ab8477849a48",
+      "bytes": 38215
+    }
+  },
+  "metadata": {
+    "limit_bytes": 524288,
+    "before_bytes": 528611,
+    "after_bytes": 512227,
+    "saved_bytes": 16384,
+    "remaining_bytes": 12061,
+    "page_state_bytes_before_after": [
+      64,
+      64
+    ],
+    "sparse_row_bytes_before_after": [
+      80,
+      72
+    ],
+    "sparse_slots_before_after": [
+      2048,
+      2048
+    ],
+    "all_sparse_bytes_before_after": [
+      163840,
+      147456
+    ],
+    "vm_pool_bytes_before_after": [
+      279240,
+      262856
+    ]
+  },
+  "validation": {
+    "harness_preflight": {
+      "result": "BUILD_FAILURE",
+      "reason": "Explicit module path required for the real nested test file; retained separately, not behavior RED."
+    },
+    "red": {
+      "result": "EXPECTED_FAILURE",
+      "ordinary_and_combined_profiles": "PASS",
+      "arena_passed": 26,
+      "arena_failed": 4,
+      "failures": [
+        "actual row remains 80 bytes",
+        "key-field preflight accepts out-of-compact-domain inputs",
+        "encoded scope accepts out-of-compact-domain region",
+        "original arena storage has no checked compact-key branch"
+      ]
+    },
+    "green": {
+      "result": "PASS",
+      "rust_test_runs_by_profile": {
+        "ordinary": 26,
+        "arena": 30,
+        "arena-browser": 30,
+        "arena-browser-image": 31
+      },
+      "total_test_runs": 117,
+      "python_methods": 1,
+      "command": "RUSTC=<pinned-1.95.0>/rustc PYTHONPATH=tools:tests/host:. python3 -B -m unittest tests.host.test_native_arena_sparse_layout -v"
+    },
+    "layout_diagnostics": {
+      "before_exit": 101,
+      "after_exit": 101,
+      "before_original_gate": "FAIL",
+      "after_original_gate": "PASS",
+      "reason": "Deliberate E0308 const-array size probes remain failures. They are absent from the final production check.",
+      "source_note": "Final formatting/comment and inclusive-count assertion tidy does not change any measured retained type."
+    },
+    "production_check": {
+      "result": "PASS",
+      "exit_code": 0,
+      "command": "cargo check --locked --offline --release --target aarch64-unknown-none-softfloat -p cyxia-kernel --features v0303-group-arena-trial",
+      "toolchain": "1.95.0",
+      "catalog": "/workspace/scratch/267b16a8f356/evidence/f02-06-arena-fixture/catalog",
+      "CYXIA_CONTROL_PLANE": "off",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_TARGET_DIR": "/workspace/scratch/267b16a8f356/f02-group-publication-target"
+    },
+    "format": {
+      "result": "PASS",
+      "exit_code": 0,
+      "command": "cargo fmt --all -- --check"
+    },
+    "diff_check": {
+      "result": "PASS",
+      "exit_code": 0,
+      "commands": [
+        "git diff --check",
+        "git diff --cached --check"
+      ]
+    },
+    "guest": {
+      "result": "NOT_RUN",
+      "native_runtime_budget_acceptance": "OPEN",
+      "previous_failures": "Retained; no new timing, PTE/TLB or lifecycle PASS is claimed."
+    }
+  },
+  "ci": {
+    "workflow": ".github/workflows/native-owner-executors.yml",
+    "module": "tests.host.test_native_arena_sparse_layout",
+    "existing_push_and_pr_path_filters": [
+      "tests/host/*native*arena*",
+      "crates/**",
+      "kernel/**"
+    ]
+  },
+  "artifacts": {
+    "after-layout.log.gz": {
+      "bytes": 1852,
+      "sha256": "d263a4e5e9cfbd6d57463ea6edafbf7972320cc77ba3c615cc75f74a83fdd266"
+    },
+    "arena-check.log.gz": {
+      "bytes": 4262,
+      "sha256": "dc092c113996c147d527ab71ac8066c0ab109efec081b88779b49aa0bccb7f37"
+    },
+    "before-layout.log.gz": {
+      "bytes": 2120,
+      "sha256": "9cce781198018a25f36664ef6ee66085ec87579ea7c0aaca76b90a18b2de4e60"
+    },
+    "catalog-inputs.json": {
+      "bytes": 2241,
+      "sha256": "6ef9a0ce51e4c7a54eb31fb23d54f52ad375a478855c1bcf0cebbe2ed8e74b59"
+    },
+    "change.patch.gz": {
+      "bytes": 5120,
+      "sha256": "5eacc696a6c8dd42c73f407d52b905863d31faeaec7ee6fa10ecbdd327d76a1e"
+    },
+    "format.log.gz": {
+      "bytes": 20,
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec"
+    },
+    "green-sources-and-logs.tar.gz": {
+      "bytes": 39043,
+      "sha256": "1a60047bf7426907880ad7254cb7f951d61da078c753271bedf002f71e3189d8"
+    },
+    "green.log.gz": {
+      "bytes": 158,
+      "sha256": "c1c31974787cb94fe6e46127123362544bd63194e78765d7d7bc1df370328cf0"
+    },
+    "harness-preflight.log.gz": {
+      "bytes": 701,
+      "sha256": "5df8ef6e7a25bb6adf01d390c307664288faf3d9a5f2d7fc6d0ac318b2afc08c"
+    },
+    "red-sources-and-logs.tar.gz": {
+      "bytes": 37097,
+      "sha256": "c3585914c720c14cb00280984240faa0d29205fddf3ad8bb988417a296931e01"
+    },
+    "red.log.gz": {
+      "bytes": 1640,
+      "sha256": "8c46243aa342d4e2b0c0b8bfcec91f7847b75e9517e39b916807d349e0b64730"
+    },
+    "root-input.patch.gz": {
+      "bytes": 135256,
+      "sha256": "9f6086d29ee0bbc743b97c4f3cc6ff88dfac5087c6b1b3e894028fbc2985cf0c"
+    },
+    "sizeof-probe.patch": {
+      "bytes": 1180,
+      "sha256": "82675b8b747deba64b1c358ca17121838c5d1ea0ee84d0c3c85c8872a86610a1"
+    }
+  }
+}

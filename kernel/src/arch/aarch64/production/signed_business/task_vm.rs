@@ -378,7 +378,15 @@ const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80
 #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(feature = "v0303-browser-runtime-trial")))]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
 #[cfg(all(feature = "v0303-group-arena-trial", not(feature = "v0303-segmented-runtime-trial")))]
-const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 72);
+#[cfg(feature = "v0303-group-arena-trial")]
+const _: () = {
+    // Every possible admitted Profile key fits the existing checked sparse
+    // representation. Include the combined browser aperture and the narrowest
+    // image region form; retain all roots, regions, pages and full values.
+    assert!(pool::ADDRESS_SPACES * REGION_SLOTS <= u16::MAX as usize + 1);
+    assert!(VmPool::implementation_profile().vm.virtual_pages <= u32::MAX as u64 + 1);
+};
 type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 const PAGE_STATE_BYTES: u64 = core::mem::size_of::<PageStates>() as u64;
 /// Initialize storage at its final arena address, one actual Rust `None`
