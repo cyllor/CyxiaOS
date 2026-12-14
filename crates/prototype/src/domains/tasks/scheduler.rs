@@ -2085,25 +2085,17 @@ impl Scheduler {
             .saturating_add(actual_ns);
         c.credit = None;
         self.last_now = self.last_now.max(finished_ns);
-        if actual_ns > credit.reserved_ns
+        // Capture the original-window failure before carry can roll the CPU
+        // ledger. Known failed work still owes its full late-window charge;
+        // quarantine alone must not let a later metered roll erase that cost.
+        let overrun = actual_ns > credit.reserved_ns
             || c.spent > CPU_BUDGET_NS
-            || c.control_spent > CONTROL_BUDGET_NS
-        {
-            c.quarantine_generation = c.quarantine_generation.max(credit.core_generation);
-            c.recovery_after = if finished_ns.is_multiple_of(WINDOW_NS) {
-                finished_ns
-            } else {
-                finished_ns.saturating_add(WINDOW_NS - finished_ns % WINDOW_NS)
-            };
-            self.stats.quarantine_mask |= 1u64 << cpu;
-            self.stats.overruns = self.stats.overruns.saturating_add(1);
-            return Err(Error::Budget);
-        }
-        if finished_ns > end
+            || c.control_spent > CONTROL_BUDGET_NS;
+        let carry_failed = finished_ns > end
             && self
                 .carry_control_completion(cpu, actual_ns, finished_ns)
-                .is_err()
-        {
+                .is_err();
+        if overrun || carry_failed {
             let c = &mut self.cpus[cpu];
             c.quarantine_generation = c.quarantine_generation.max(credit.core_generation);
             c.recovery_after = if finished_ns.is_multiple_of(WINDOW_NS) {
