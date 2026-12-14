@@ -71,6 +71,12 @@ static SLOT:AtomicU64=AtomicU64::new(0);
 static ACTIVATE:AtomicU64=AtomicU64::new(4);
 static SENT:AtomicU64=AtomicU64::new(0);
 static OPEN:AtomicU64=AtomicU64::new(0);
+static REJECT:AtomicU64=AtomicU64::new(0);
+static PREPARED:AtomicU64=AtomicU64::new(BUSINESS_MASK);
+static CHECKED:AtomicU64=AtomicU64::new(0);
+static OPEN_ATTEMPTS:AtomicU64=AtomicU64::new(0);
+static ACTIVATIONS:AtomicU64=AtomicU64::new(0);
+fn layout(epoch:u64)->u64{epoch}
 static CONTROLLER:OnceLock<Gic>=OnceLock::new();
 fn gic()->&'static Gic{CONTROLLER.get().unwrap()}
 fn on_send(){
@@ -97,7 +103,7 @@ mod signed_control{
 #[derive(Clone,Copy)]struct Token{generation:u64,plane:Plane}
 struct Gate;
 impl Gate {
-    fn open(&self,_:Token)->Result<(),Error>{OPEN.fetch_add(1,Relaxed);Ok(())}
+    fn open(&self,_:Token)->Result<(),Error>{OPEN_ATTEMPTS.fetch_add(1,Relaxed);OPEN.fetch_add(1,Relaxed);Ok(())}
     fn close(&self,_:Token)->Result<(),Error>{OPEN.fetch_sub(1,Relaxed);Ok(())}
 }
 static GATES:[Gate;4]=[const {Gate};4];
@@ -105,8 +111,14 @@ type ScheduleError=Error;
 struct Scheduler;
 struct Status{contract:usize}
 impl Scheduler{
+    fn check_initial_placement(&self,key:usize,slot:usize,affinity:u64,epoch:u64)->Result<(),Error>{
+        assert_eq!((key,affinity,epoch),(slot,1<<slot,47));
+        assert_eq!(OPEN.load(Acquire),0);
+        CHECKED.fetch_or(1<<slot,Relaxed);
+        if REJECT.load(Acquire)==slot as u64 {Err(Error::Stale)}else{Ok(())}
+    }
     fn activate_staged_realtime(&mut self,epoch:u64,ns:u64)->Result<usize,Error>{
-        assert_eq!((epoch,ns),(47,17));
+        ACTIVATIONS.fetch_add(1,Relaxed);assert_eq!((epoch,ns),(47,17));
         match ACTIVATE.load(Acquire){0=>Err(Error::Denied),m=>Ok(m.count_ones() as usize)}
     }
     fn realtime_status(&self,slot:usize)->Result<Option<Status>,Error>{
@@ -193,6 +205,29 @@ fn missing_sender_cannot_activate_or_publish(){
     assert_eq!((EPOCH.load(Acquire),OPEN.load(Acquire),SENT.load(Acquire)),(0,0,0));
 }
 #[test]
+fn stale_general_or_rt_assignment_blocks_the_whole_publication(){
+    setup(15);
+    for slot in [3,2,1] {
+        REJECT.store(slot,Release);
+        assert_eq!(publish(),Err(Error::Denied));
+        assert_eq!((EPOCH.load(Acquire),PUBLISHED.load(Acquire),SENT.load(Acquire)),(0,0,0));
+        assert_eq!((OPEN_ATTEMPTS.load(Acquire),ACTIVATIONS.load(Acquire)),(0,0));
+    }
+    CHECKED.store(0,Release);
+    REJECT.store(0,Release);
+    assert_eq!(publish(),Ok(14));
+    assert_eq!(CHECKED.load(Acquire),BUSINESS_MASK);
+    assert_eq!((OPEN_ATTEMPTS.load(Acquire),ACTIVATIONS.load(Acquire)),(3,1));
+}
+#[test]
+fn changed_prepared_set_cannot_publish_even_with_complete_routes(){
+    setup(15);
+    PREPARED.store(10,Release);
+    assert_eq!(publish(),Err(Error::Denied));
+    assert_eq!((EPOCH.load(Acquire),PUBLISHED.load(Acquire),SENT.load(Acquire)),(0,0,0));
+    assert_eq!((OPEN_ATTEMPTS.load(Acquire),ACTIVATIONS.load(Acquire)),(0,0));
+}
+#[test]
 fn failed_activation_closes_without_wake(){
     setup(15);ACTIVATE.store(0,Release);
     assert_eq!(publish(),Err(Error::Denied));
@@ -234,6 +269,8 @@ class RealtimePublication(unittest.TestCase):
                          "incomplete_route_rejects_before_opening_any_gate",
                          "one_notification_for_multiple_admitted_cpus",
                          "missing_sender_cannot_activate_or_publish",
+                         "stale_general_or_rt_assignment_blocks_the_whole_publication",
+                         "changed_prepared_set_cannot_publish_even_with_complete_routes",
                          "failed_activation_closes_without_wake",
                          "acknowledgement_preserves_sender_bits_and_cannot_publish"):
                 with self.subTest(case=case):

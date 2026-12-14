@@ -1749,6 +1749,54 @@ impl Scheduler {
             .allowed_mask = mask;
         Ok(())
     }
+    /// Recheck a prepared context before its owner publishes the first
+    /// runnable roster. The caller supplies the protected placement, never
+    /// a task's requested mask. This reads the existing reservation without
+    /// issuing a dispatch, advancing a window or activating an RT contract.
+    pub fn check_initial_placement(
+        &self,
+        key: ObjectKey,
+        cpu: usize,
+        allowed_mask: u64,
+        layout: CpuLayout,
+    ) -> Result<(), Error> {
+        if !layout.permits(cpu) {
+            return Err(Error::Auth);
+        }
+        self.check_recovery_floor(cpu, layout.generation)?;
+        let i = self.thread(key)?;
+        let t = self.threads[i].as_ref().ok_or(Error::Stale)?;
+        let c = &self.cpus[cpu];
+        if usize::from(t.spec.cpu) != cpu
+            || t.spec.allowed_mask != allowed_mask
+            || allowed_mask & (1 << cpu) == 0
+            || c.home_slots & (1 << i) == 0
+        {
+            return Err(Error::Auth);
+        }
+        if c.quarantine_generation != 0 {
+            return Err(Error::NotReady);
+        }
+        if c.credit.is_some()
+            || c.completion.is_some()
+            || self.completion_slots & (1 << i) != 0
+            || self.active_dispatches().any(|a| a.grant.thread == key)
+        {
+            return Err(Error::Busy);
+        }
+        if t.state != RunState::Runnable
+            || t.last_dispatch != 0
+            || t.actual != 0
+            || t.spent != 0
+            || t.carry_spent != 0
+            || t.realtime
+                .as_ref()
+                .is_some_and(|rt| !rt.staged_for(layout.generation))
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
     pub fn thread_affinity(&self, key: ObjectKey) -> Result<u64, Error> {
         Ok(self.threads[self.thread(key)?]
             .ok_or(Error::Stale)?

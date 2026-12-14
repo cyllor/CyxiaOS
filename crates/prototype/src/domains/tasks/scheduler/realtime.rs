@@ -61,6 +61,10 @@ impl RealtimeState {
         }
     }
 
+    pub(super) fn staged_for(&self, generation: u64) -> bool {
+        self.pending_activation && self.generation == generation && self.failure.is_none()
+    }
+
     pub(super) fn close(&mut self, reason: RealtimeFailure) {
         self.failure.get_or_insert(reason);
     }

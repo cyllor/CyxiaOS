@@ -1190,7 +1190,10 @@ pub(super) fn seal_prepared(policy: &ConfirmedBootPolicy<'_>) -> Result<(), Erro
 
 pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     let epoch = policy.boot_epoch();
-    if !on_signed_cpu(0) || !is_staged_epoch(epoch) {
+    if !on_signed_cpu(0) || !is_staged_epoch(epoch)
+        || PREPARED.load(Ordering::Acquire) != BUSINESS_MASK
+        || cpu::exception_admission_closed()
+    {
         return Err(Error::Denied);
     }
     if signed_control::native_active() && signed_control::startup_ready(epoch, now_ns())?.is_none()
@@ -1199,6 +1202,19 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     }
     #[cfg(cyxia_business_realtime)]
     let routes = realtime_routes()?;
+    // This boot owner is the sole writer until EPOCH is released. Recheck
+    // every GENERAL and RT reservation before opening ANY gate. The current
+    // signed profile binds each root to the worker holding its context.
+    try_scheduler(|scheduler| {
+        let placement = layout(epoch);
+        for slot in 1..=BUSINESS_CORES {
+            scheduler
+                .check_initial_placement(thread(slot, epoch), slot, 1 << slot, placement)
+                .map_err(|_| Error::Denied)?;
+        }
+        Ok::<(), Error>(())
+    })
+    .ok_or(Error::Busy)??;
     let token = Token {
         generation: epoch,
         plane: Plane::Business,

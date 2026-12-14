@@ -781,3 +781,157 @@ fn staged_phase_and_generation_validation_cannot_partially_activate() {
     assert_eq!(s.next_realtime_event(0), None);
     assert_eq!(s.next_realtime_event(2), None);
 }
+
+#[test]
+fn publication_checks_actual_home_and_exact_actor_without_mutating_the_ledger() {
+    for cpu in [0, 2, 63] {
+        let mut s = scheduler();
+        let bit = 1u64 << cpu;
+        let pool = CpuLayout {
+            business_mask: bit,
+            healthy_mask: bit,
+            generation: 7,
+        };
+        let t = ThreadSpec {
+            cpu: cpu as u16,
+            allowed_mask: bit,
+            ..spec(1, 20 * MS)
+        };
+        s.admit(t, pool, 12).unwrap();
+        assert_eq!(s.check_initial_placement(t.key, cpu, bit, pool), Ok(()));
+        assert_eq!(
+            s.check_initial_placement(
+                ObjectKey {
+                    generation: 2,
+                    ..t.key
+                },
+                cpu,
+                bit,
+                pool
+            ),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            s.check_initial_placement(t.key, cpu, !bit, pool),
+            Err(Error::Auth)
+        );
+        for denied in [
+            CpuLayout {
+                healthy_mask: 0,
+                ..pool
+            },
+            CpuLayout {
+                generation: 0,
+                ..pool
+            },
+            CpuLayout {
+                business_mask: 0,
+                ..pool
+            },
+        ] {
+            assert_eq!(
+                s.check_initial_placement(t.key, cpu, bit, denied),
+                Err(Error::Auth)
+            );
+        }
+        assert_eq!(
+            s.check_initial_placement(t.key, 64, bit, pool),
+            Err(Error::Auth)
+        );
+        assert_eq!(s.cpu_window_usage(cpu, 12), Ok((0, 0)));
+        assert_eq!(s.last_now_ns(), 12);
+        s.set_runnable(t.key, false, 13).unwrap();
+        assert_eq!(
+            s.check_initial_placement(t.key, cpu, bit, pool),
+            Err(Error::Conflict)
+        );
+        s.set_runnable(t.key, true, 14).unwrap();
+        let grant = s.dispatch(cpu, pool, 14, MS).unwrap().unwrap();
+        assert_eq!(
+            s.check_initial_placement(t.key, cpu, bit, pool),
+            Err(Error::Busy)
+        );
+        assert_eq!(s.active(cpu), Some(grant));
+        s.complete(grant, MS, RunState::Runnable, MS + 14).unwrap();
+        assert_eq!(
+            s.check_initial_placement(t.key, cpu, bit, pool),
+            Err(Error::Conflict)
+        );
+        assert_eq!(s.thread_cpu_ns(t.key), Ok(MS));
+    }
+}
+
+#[test]
+fn publication_refuses_wrong_home_quarantine_and_retired_layout() {
+    let mut s = scheduler();
+    let t = spec(1, 20 * MS);
+    s.admit(t, layout(), 0).unwrap();
+    assert_eq!(
+        s.check_initial_placement(t.key, 2, t.allowed_mask, layout()),
+        Err(Error::Auth)
+    );
+    let grant = s.dispatch(0, layout(), 0, 10).unwrap().unwrap();
+    assert_eq!(
+        s.complete(grant, 11, RunState::Runnable, 11),
+        Err(Error::Budget)
+    );
+    assert_eq!(
+        s.check_initial_placement(t.key, 0, t.allowed_mask, layout()),
+        Err(Error::NotReady)
+    );
+    s.recover_cpu(
+        0,
+        CpuLayout {
+            generation: 2,
+            ..layout()
+        },
+        WINDOW_NS,
+    )
+    .unwrap();
+    assert_eq!(
+        s.check_initial_placement(t.key, 0, t.allowed_mask, layout()),
+        Err(Error::Stale)
+    );
+}
+
+#[test]
+fn publication_does_not_activate_or_reopen_a_realtime_job() {
+    let mut s = scheduler();
+    let t = spec(1, 20 * MS);
+    s.stage_realtime(t, rt(100, 9), layout(), 0).unwrap();
+    assert_eq!(
+        s.check_initial_placement(t.key, 0, t.allowed_mask, layout()),
+        Ok(())
+    );
+    assert_eq!(
+        s.check_initial_placement(
+            t.key,
+            0,
+            t.allowed_mask,
+            CpuLayout {
+                generation: 2,
+                ..layout()
+            }
+        ),
+        Err(Error::Conflict)
+    );
+    assert!(
+        s.realtime_status(t.key)
+            .unwrap()
+            .unwrap()
+            .pending_activation
+    );
+    assert_eq!(s.activate_staged_realtime(1, 200), Ok(1));
+    assert_eq!(
+        s.check_initial_placement(t.key, 0, t.allowed_mask, layout()),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        s.realtime_status(t.key)
+            .unwrap()
+            .unwrap()
+            .contract
+            .anchor_ns,
+        300
+    );
+}
