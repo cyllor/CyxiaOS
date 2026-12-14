@@ -1,0 +1,27 @@
+{
+  "production_baseline": "05c09eae46710ab08ba0ee76204d2b02d6bd9e6c",
+  "rustc": "1.95.0 (59807616e 2026-04-14)",
+  "kind": "HOST_DYNAMIC_RETIREMENT_HARNESS",
+  "source_sha256_scope": "Generated Rust harness including absolute signal_restart.rs path",
+  "output_note": "Captured streams stored with a single trailing LF",
+  "guest_run": false,
+  "formal_verdict": false,
+  "runs": {
+    "red": {
+      "source_sha256": "ab100a836290cb61397362bda29d8cee96723ada1ab7637f49e0d1645772f8ec",
+      "binary_sha256": "363079fab66079770514c5bcf0f350602669d84e7686201a964205e5ff94d08c",
+      "compile_exit": 0,
+      "test_exit": 101,
+      "stdout_original_sha256": "ea9f749ecf186658af077902ca20326d6260c846b7ff93a295371c8efb9f772b",
+      "stderr_original_sha256": "457b27d1ead58d1496716fe45d909d4993c49045a76369d3e0d6e1ccc6068c8c"
+    },
+    "green": {
+      "source_sha256": "9c21df7a98e8c54039108fcc1d3212e36a32291766d48eec403ab3b2279a0919",
+      "binary_sha256": "e0440004ae333323528bd2a8dea316c2ab2734f0a5dfe1fe768df3531b94058c",
+      "compile_exit": 0,
+      "test_exit": 0,
+      "stdout_original_sha256": "b304f0a270f80bd4d701c201a116d8b1c41c041849f08f2fb81479f9f24498cf",
+      "stderr_original_sha256": "063b884ecf0567b10c2ffe9fdbf585749e71b2e42455773fd85b5222b383581d"
+    }
+  }
+}

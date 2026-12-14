@@ -1519,6 +1519,7 @@ impl Group {
 
     #[cfg(feature = "v0303-linux-process-trial")]
     pub(super) fn finish_linux_retirement(&self) {
+        #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
         self.linux.finish_retirement(self.owner);
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         self.dynamic_finish_retirement();
@@ -1605,6 +1606,11 @@ impl Group {
     }
 
     pub(super) fn retire(&mut self) {
+        // Serial workers have no paid parallel finalizer. A forced stop
+        // cannot erase an outstanding dynamic continuation, descriptors or
+        // mappings. Preserve them at the existing fail-stop boundary.
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        self.dynamic_retirement_snapshot();
         #[cfg(feature = "v0303-native-owner-trial")]
         self.runtime_drain_creation();
         #[cfg(feature = "v0303-linux-process-trial")]
