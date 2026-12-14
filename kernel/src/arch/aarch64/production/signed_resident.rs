@@ -40,7 +40,7 @@ use core::sync::atomic::AtomicU64;
 use cyxia_kernel_core::control_plane::attachment::{Attachment, Session};
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::role_budget_v0199::{RecoveryOrder, RecoveryWork};
-#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+#[cfg(cyxia_business_package)]
 use cyxia_kernel_core::control_plane::role_budget_v0199::KERNEL_COORDINATION_LIMIT_NS;
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::security_finding::{
@@ -3271,10 +3271,31 @@ fn run_tasks(
             // Recovery credit, never another owner's reservation.
             settle_pending_business(budget)?;
             if signed_business::settlement_poll_needed() {
-                // SEV is only a hint and cannot interrupt WFI. A finite local
-                // timer also covers a stopped record published just after the
-                // pending check; idle time is excluded by Budget::idle_until.
-                wake = wake.min(now_ns().checked_add(SETTLEMENT_WALL_NS).ok_or(Error::Clock)?);
+                // Empty probes also cost EL1 Coordination. Back off only in a
+                // GENERAL-only catalog, using this window's measured kernel
+                // debit. Preserve the original cadence for pending receipts
+                // and for every RT contract, including before first release.
+                let remaining = KERNEL_COORDINATION_LIMIT_NS
+                    .saturating_sub(budget.ledger.kernel_coordination_spent());
+                let delay = if cfg!(cyxia_business_realtime)
+                    || remaining > KERNEL_COORDINATION_LIMIT_NS / 2
+                    || budget.ledger.aligned_window() != Some(window)
+                    || signed_business::settlement_pending()
+                {
+                    Some(SETTLEMENT_WALL_NS)
+                } else if remaining > KERNEL_COORDINATION_LIMIT_NS / 4 {
+                    Some(4 * SETTLEMENT_WALL_NS)
+                } else if remaining > KERNEL_COORDINATION_LIMIT_NS / 8 {
+                    Some(8 * SETTLEMENT_WALL_NS)
+                } else {
+                    // SEV cannot interrupt WFI. A publication racing the
+                    // check still has the original window-end timer or
+                    // an earlier independent wake; never extend either.
+                    None
+                };
+                if let Some(delay) = delay {
+                    wake = wake.min(now_ns().checked_add(delay).ok_or(Error::Clock)?);
+                }
             }
         }
         #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
