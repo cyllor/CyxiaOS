@@ -55,7 +55,97 @@ def uart(events):
                     for i, (name, a, b, c) in enumerate(events, 1))
 
 
+def reference_qmp():
+    cpus = [{"cpu-index": i, "thread-id": 100 + i, "target": "aarch64",
+             "qom-type": "cortex-a53-arm-cpu"} for i in range(4)]
+    records = []
+    for seq, (name, value) in enumerate((
+            ("stop", {}), ("query-status", {"running": False, "status": "paused"}),
+            ("query-cpus-fast", cpus)), 1):
+        records += [{"direction": "send", "message": {"execute": name, "id": seq}},
+                    {"direction": "receive", "message": {"return": value, "id": seq}}]
+    return records
+
+
 class RealtimeDefaultTests(unittest.TestCase):
+    def test_reference_topology_cross_checks_qmp_and_signed_roster(self):
+        from tools.verify_v0303_realtime_default import reference_topology
+        transcript = reference_qmp()
+        found = reference_topology(transcript, rows())
+        self.assertEqual(found["online_mask"], 15)
+        self.assertEqual(found["business_mask"], 14)
+        self.assertEqual(found["boot_epoch"], 13)
+        self.assertEqual(found["vcpu_indices"], [0, 1, 2, 3])
+        self.assertEqual(found["cpu0_business_execution"], "NOT_RUN")
+        self.assertEqual(found["SEC-P06"], "NOT_RUN")
+        for index, replacement in ((0, ("SMP_BOOT_OK", 4, 14, 0)),
+                                   (2, ("V020_SIGNED_BUSINESS_READY", 13, 15, 0)),
+                                   (2, ("V020_SIGNED_BUSINESS_READY", 12, 14, 0))):
+            events = rows()
+            events[index] = replacement
+            with self.assertRaises(ValueError):
+                reference_topology(transcript, events)
+
+    def test_standalone_replay_binds_new_capture_and_keeps_legacy_unqualified(self):
+        from tools.verify_v0303_realtime_default import digest, reference_topology, replay
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            serial, qmp = root / "serial.bin", root / "qmp.jsonl"
+            serial.write_bytes(uart(rows()))
+            terms = 1_000_000
+            for slot in range(1, 4):
+                (root / f"probe-{slot}.bin").write_bytes(struct.pack(
+                    "<8Q", PROBE_MAGIC, 3, terms * (terms + 1) // 2, 1, terms, terms, 0, 0))
+            self.assertNotIn("topology", replay(root, "periodic"))
+            trace = reference_qmp()
+            def store_trace():
+                qmp.write_text("".join(json.dumps(row) + "\n" for row in trace))
+            store_trace()
+            summary = {"status": "PASS", "qmp_sha256": digest(qmp), "serial_sha256": digest(serial),
+                       "probe_sha256": {str(i): digest(root / f"probe-{i}.bin") for i in range(1, 4)},
+                       "topology": reference_topology(trace, rows())}
+            (root / "run.json").write_text(json.dumps(summary))
+            self.assertEqual(replay(root, "periodic")["topology"], summary["topology"])
+            qmp.write_text(qmp.read_text() + " ")
+            with self.assertRaises(ValueError):
+                replay(root, "periodic")
+            trace[-1]["message"]["return"][2]["cpu-index"] = 1
+            store_trace()
+            summary["qmp_sha256"] = digest(qmp)
+            (root / "run.json").write_text(json.dumps(summary))
+            with self.assertRaises(ValueError):
+                replay(root, "periodic")
+
+    def test_reference_topology_rejects_mismatched_or_ambiguous_vcpus(self):
+        from tools.verify_v0303_realtime_default import reference_topology
+        for key, value in (("cpu-index", 1), ("cpu-index", True), ("cpu-index", 7),
+                           ("target", "x86_64"), ("qom-type", "cortex-a57-arm-cpu"),
+                           ("thread-id", 101), ("thread-id", 0)):
+            trace = reference_qmp()
+            trace[-1]["message"]["return"][0][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                reference_topology(trace, rows())
+        trace = reference_qmp()
+        trace[-1]["message"]["return"].pop()
+        with self.assertRaises(ValueError):
+            reference_topology(trace, rows())
+
+    def test_reference_topology_requires_final_stopped_query_and_exact_response(self):
+        from tools.verify_v0303_realtime_default import reference_topology
+        trace = reference_qmp()
+        interrupted = trace[:-2] + [{"direction": "receive", "message": {"event": "RESET"}}] + trace[-2:]
+        for bad in [trace[:-1], trace[2:], interrupted, trace + trace[-1:], trace + trace[-2:],
+                    trace + [{"direction": "receive", "message": {"event": "RESUME"}}]]:
+            with self.assertRaises(ValueError):
+                reference_topology(bad, rows())
+        for index, key, value in ((-1, "id", 2), (-1, "id", True), (-1, "error", {}),
+                                  (-3, "return", {"running": True, "status": "running"}),
+                                  (-2, "execute", "query-memory-size-summary")):
+            bad = copy.deepcopy(trace)
+            bad[index]["message"][key] = value
+            with self.assertRaises(ValueError):
+                reference_topology(bad, rows())
+
     def test_public_catalog_matches_the_external_d01_controller(self):
         from tools.verify_v0303_realtime_default import control_rules
         rules = control_rules()

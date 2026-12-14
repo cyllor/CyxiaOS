@@ -111,6 +111,76 @@ def decode(raw):
     return result
 
 
+def reference_topology(transcript, events):
+    """Bind this fixed boot to the final stopped VM, never to an EL0 CPU claim."""
+    # Qmp.execute has a single outstanding numbered request. A partial-frame
+    # stop may resume; only the final stop can supply the topology evidence.
+    pending = None
+    sequence = 0
+    stopped = False
+    status = cpus = None
+    for row in transcript:
+        require(isinstance(row, dict) and isinstance(row.get("message"), dict),
+                "invalid QMP record")
+        msg = row["message"]
+        if row.get("direction") == "send":
+            sequence += 1
+            require(pending is None and type(msg.get("id")) is int and msg["id"] == sequence
+                    and isinstance(msg.get("execute"), str), "ambiguous QMP command")
+            pending = msg["execute"]
+            if status is not None:
+                require(pending == ("query-cpus-fast" if cpus is None else "quit"),
+                        "command interrupted stopped topology capture")
+        else:
+            require(row.get("direction") == "receive", "invalid QMP direction")
+            if "id" not in msg:
+                require("return" not in msg and "error" not in msg, "unbound QMP reply")
+                if msg.get("event") in ("RESUME", "RESET"):
+                    require(status is None, "VM changed during stopped topology capture")
+                    stopped = False
+                continue
+            require(pending is not None and type(msg["id"]) is int and msg["id"] == sequence
+                    and "return" in msg and "error" not in msg, "unmatched QMP reply")
+            value = msg["return"]
+            if pending == "stop":
+                stopped = True
+            elif pending == "cont":
+                stopped = False
+            elif pending == "query-status":
+                require(stopped and status is None and isinstance(value, dict)
+                        and value.get("running") is False and value.get("status") == "paused",
+                        "reference topology needs a stopped VM")
+                status = value
+            elif pending == "query-cpus-fast":
+                require(stopped and status is not None and isinstance(value, list),
+                        "missing stopped CPU inventory")
+                cpus = value
+            pending = None
+    require(stopped and pending in (None, "quit") and cpus is not None and len(cpus) == 4,
+            "missing four-vCPU reference inventory")
+    indices, threads = set(), set()
+    for cpu in cpus:
+        require(isinstance(cpu, dict) and cpu.get("target") == "aarch64"
+                and cpu.get("qom-type") == "cortex-a53-arm-cpu"
+                and type(cpu.get("cpu-index")) is int and cpu["cpu-index"] in range(4)
+                and type(cpu.get("thread-id")) is int and cpu["thread-id"] > 0,
+                "invalid reference CPU")
+        indices.add(cpu["cpu-index"])
+        threads.add(cpu["thread-id"])
+    require(len(indices) == len(threads) == 4, "duplicate CPU or shared MTTCG thread")
+    online = sum(1 << i for i in indices)
+    boot = [r[1:] for r in events if r[0] == "SMP_BOOT_OK"]
+    roster = [r[1:] for r in events if r[0] == "V020_SIGNED_BUSINESS_READY"]
+    epochs = [r[3] for r in events if r[0] == "CYXIA_CONTROL_PLANE"]
+    require(boot == [(len(indices), online, 0)] and len(epochs) == 1 and epochs[0] > 0
+            and roster == [(epochs[0], 14, 0)], "guest boot or roster differs from reference")
+    # QMP indices describe provisioned vCPUs. The roster describes admission.
+    # Neither is evidence that a specific thread executed on a specific CPU.
+    return {"profile": "REF-A53-QEMU-4", "vcpu_indices": sorted(indices), "online_mask": online,
+            "business_mask": roster[0][1], "boot_epoch": epochs[0],
+            "cpu0_business_execution": "NOT_RUN", "SEC-P06": "NOT_RUN"}
+
+
 def periodic_capture_ready(events):
     """Choose the observation boundary independently of counter values."""
     completed = sum(row[0] == "RT_COMPLETE" for row in events)
@@ -704,7 +774,12 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                 serial_read()
                 if candidate():
                     freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
-                    verdict = check(decode(bytes(raw_serial)), case, control_plane)
+                    # Read after the final stop to keep the guest observation window unchanged.
+                    qmp.execute("query-status")
+                    qmp.execute("query-cpus-fast")
+                    observed = decode(bytes(raw_serial))
+                    result["topology"] = reference_topology(qmp.transcript, observed)
+                    verdict = check(observed, case, control_plane)
                     probe_results = {slot: verify_probe(value, case,
                         verdict["completed_jobs"] if slot == "2" else 1)
                         for slot, value in probes.items()}
@@ -737,6 +812,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                 transport.close()
             if qmp:
                 (output / "qmp.jsonl").write_text("".join(json.dumps(row) + "\n" for row in qmp.transcript))
+                result["qmp_sha256"] = digest(output / "qmp.jsonl")
     (output / "serial.bin").write_bytes(raw_serial)
     (output / "serial.txt").write_bytes(serial)
     result["transport"] = {"frames": decoder.frames, "lost": decoder.loss,
@@ -751,11 +827,29 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
 
 def replay(directory, case, control_plane="off"):
     directory = Path(directory)
-    verdict = check(decode((directory / "serial.bin").read_bytes()), case, control_plane)
-    probes = {str(slot): verify_probe((directory / f"probe-{slot}.bin").read_bytes(), case,
-              verdict["completed_jobs"] if slot == 2 else 1) for slot in (1, 2, 3)}
-    return {"verdict": verdict, "probes": probes, "evidence": "RAW_UART_AND_EL0_READBACK",
-            "guest_execution": "REQUIRES_MATCHING_CAPTURE_PROVENANCE"}
+    serial = (directory / "serial.bin").read_bytes()
+    events = decode(serial)
+    verdict = check(events, case, control_plane)
+    raw = {str(i): (directory / f"probe-{i}.bin").read_bytes() for i in (1, 2, 3)}
+    probes = {slot: verify_probe(data, case, verdict["completed_jobs"] if slot == "2" else 1)
+              for slot, data in raw.items()}
+    result = {"verdict": verdict, "probes": probes, "evidence": "RAW_UART_AND_EL0_READBACK",
+              "guest_execution": "REQUIRES_MATCHING_CAPTURE_PROVENANCE"}
+    # Legacy UART and probe fixtures remain replayable without acquiring a
+    # topology claim. Recompute every new capture from the same bytes we hash.
+    report = directory / "run.json"
+    saved = json.loads(report.read_bytes()) if report.exists() else {}
+    require(isinstance(saved, dict), "invalid capture summary")
+    if "qmp_sha256" in saved or "topology" in saved:
+        qmp = (directory / "qmp.jsonl").read_bytes()
+        require(saved.get("status") == "PASS" and saved.get("qmp_sha256") == sha256(qmp).hexdigest()
+                and saved.get("serial_sha256") == sha256(serial).hexdigest()
+                and saved.get("probe_sha256") == {k: sha256(v).hexdigest() for k, v in raw.items()},
+                "raw capture digest or status differs")
+        topology = reference_topology((json.loads(line) for line in qmp.splitlines()), events)
+        require(saved.get("topology") == topology, "stopped topology differs from capture")
+        result.update(topology=topology, qmp_sha256=saved["qmp_sha256"])
+    return result
 
 
 def attest_production_qemu(binary, source):
@@ -830,6 +924,9 @@ def run(args):
             result["cases"][label] = {"prepared": prepared, "build": built, "run": captured}
             if captured["status"] == "PASS":
                 independently = replay(work / "capture", case, control_plane)
+                require(independently.get("topology") == captured["topology"]
+                        and independently.get("qmp_sha256") == captured["qmp_sha256"],
+                        "QMP replay differs from capture")
                 require(independently["verdict"] == captured["verdict"]
                         and independently["probes"] == captured["probes"], "raw replay differs from capture")
             write_json(output / "result.json", result)
