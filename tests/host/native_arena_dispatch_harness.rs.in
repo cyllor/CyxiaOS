@@ -191,6 +191,7 @@ mod dispatch {
         #[test] fn mismatched_architectural_root_cannot_write_a_stop_ack(){
             WRONG_RETURN.store(true,Ordering::Release);
             let result=std::panic::catch_unwind(||run(false));assert!(result.is_err());
+            assert_eq!(CAPTURED.load(Ordering::Acquire),0xc0u64<<48|0x5000);
             let events=EVENTS.lock().unwrap();assert!(!events.contains(&"stop-ack"));assert!(!events.contains(&"complete-context"));
         }
         #[test] fn detached_entry_checks_physical_cpu_before_arming_mailboxes(){

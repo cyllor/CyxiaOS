@@ -352,17 +352,52 @@ fn suspend_finding_role(member: NativeRole) -> Result<(), Error> {
 
 const _: () = assert!(core::mem::size_of::<ExecutorBindingV1>() <= BINDING_BYTES);
 
+#[cfg(cyxia_business_task_services)]
+pub(super) fn role_entry_pending() -> bool {
+    ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) != 0
+}
+
+fn claim_role_entry(ttbr0: u64) -> bool {
+    // CPU0 alone publishes both kinds of entry, before unmasking for EL0.
+    // Do not start a role while a process still owns either side of its trap.
+    #[cfg(cyxia_business_task_services)]
+    if signed_business::tracked_entry_active(0) || signed_business::tracked_cpu0_stop_pending() {
+        return false;
+    }
+    ACTIVE_ROLE_TTBR0
+        .compare_exchange(0, ttbr0, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+}
+
+fn take_role_capture(ttbr0: u64, kind: u64) -> Option<u64> {
+    if kind == 0 {
+        return None;
+    }
+    ACTIVE_ROLE_TTBR0
+        .compare_exchange(ttbr0 | CAPTURED, 0, Ordering::AcqRel, Ordering::Acquire)
+        .ok()
+        .map(|capture| capture & !CAPTURED)
+}
+
 pub(super) fn verify_captured_role(frame: &ExceptionFrame, kind: u64) {
     if cpu::slot() == 0 && matches!(kind, 8 | 9) {
         #[cfg(cyxia_business_task_services)]
-        if signed_business::tracked_entry_active(0) {
-            // This is a registered process entry, not a role turn. The shared
-            // SMP capture path next verifies its exact root/ASID, EL0 mode and
-            // one-shot tracked mailbox before returning to its original Context.
-            return;
+        {
+            if signed_business::tracked_cpu0_stop_pending() {
+                super::fatal(FATAL_ROLE_CONTEXT);
+            }
+            if signed_business::tracked_entry_active(0) {
+                if role_entry_pending() {
+                    super::fatal(FATAL_ROLE_CONTEXT);
+                }
+                // Only the unambiguous process route may defer to the SMP
+                // vector for the exact root/ASID and lower-EL checks.
+                return;
+            }
         }
         let captured = trapped_ttbr0();
         if captured == 0
+            || captured & CAPTURED != 0
             || frame.spsr & 0x1f != 0
             || ACTIVE_ROLE_TTBR0
                 .compare_exchange(
@@ -2653,10 +2688,10 @@ fn run_quantum(
             break;
         }
         let deadline = wall_ticks.checked_add(ticks).ok_or(Error::Clock)?;
+        if !claim_role_entry(ttbr0) {
+            return Err(Error::Denied);
+        }
         task.context.kind = 0;
-        ACTIVE_ROLE_TTBR0
-            .compare_exchange(0, ttbr0, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| Error::Denied)?;
         // SAFETY: CPU0 is the sole owner of each verified, pinned root and
         // context. Its ASID is private and its mappings are retained for boot.
         let enter_tick = timer::cpu_ticks();
@@ -2668,11 +2703,7 @@ fn run_quantum(
         charge.enter_and_return_ticks += timer::cpu_ticks().saturating_sub(enter_tick);
         // Every dispatch needs a newly captured lower-EL trap from the
         // root registered for this entry. No stale trap reaches recovery.
-        let capture = ACTIVE_ROLE_TTBR0.swap(0, Ordering::AcqRel);
-        if capture != (ttbr0 | CAPTURED) || task.context.kind == 0 {
-            return Err(Error::Denied);
-        }
-        let captured_ttbr0 = capture & !CAPTURED;
+        let captured_ttbr0 = take_role_capture(ttbr0, task.context.kind).ok_or(Error::Denied)?;
         charge.returns += 1;
         // Capture the real lower-EL return before it is emulated or decoded.
         // This is charged inside the existing Decision turn, not a new grant.

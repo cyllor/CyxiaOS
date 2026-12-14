@@ -9,6 +9,8 @@ use super::frames::with_static_table_ledger;
 #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
 use super::role_loader::high_leaf;
 use super::role_loader::{COPY_BUFFER, now_ns, read_clock_v3, sync_code, tlbi};
+#[cfg(cyxia_business_task_services)]
+use super::signed_resident;
 #[cfg(cyxia_resident_net)]
 use super::{net_entropy::Entropy, network_worker};
 use super::{recovery, signed_control, startup_catalog};
@@ -1374,14 +1376,23 @@ pub(crate) fn verify_captured_root(slot: usize) {
 }
 
 fn consume_captured_root(active: &AtomicU64, stopped: &AtomicU64) {
-    let expected = active.swap(0, Ordering::AcqRel);
     let captured = user::captured_user_root();
-    if expected == 0 || expected != captured {
+    // The local vector is the only stop publisher. A rejected capture must
+    // neither erase the expected translation nor replace an unconsumed stop.
+    if captured == 0
+        || stopped.load(Ordering::Acquire) != 0
+        || active
+            .compare_exchange(captured, 0, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+    {
         fatal(BUSINESS_FAULT);
     }
-    if stopped.swap(captured, Ordering::AcqRel) != 0 {
-        fatal(BUSINESS_FAULT);
-    }
+    stopped.store(captured, Ordering::Release);
+}
+
+#[cfg(cyxia_business_task_services)]
+pub(super) fn tracked_cpu0_stop_pending() -> bool {
+    TRACKED_STOPPED[0].load(Ordering::Acquire) != 0
 }
 
 #[cfg(cyxia_business_task_services)]
@@ -1409,6 +1420,12 @@ fn entry_mailboxes(slot: usize, tracked: bool) -> (&'static AtomicU64, &'static 
         #[cfg(cyxia_business_task_services)]
         if let (Some(active), Some(stopped)) = (TRACKED_ACTIVE.get(slot), TRACKED_STOPPED.get(slot))
         {
+            // CPU0 has one foreground publisher and its local vector. Both
+            // direct and detached entries must respect the role's whole turn,
+            // including the interval after capture but before consumption.
+            if slot == 0 && signed_resident::role_entry_pending() {
+                fatal(BUSINESS_FAULT);
+            }
             return (active, stopped);
         }
         fatal(BUSINESS_FAULT);
@@ -1803,10 +1820,10 @@ fn enter_tracked(
     }
     let root = tables.address();
     let asid = tables.asid();
-    context.kind = 0;
-    if stopped.load(Ordering::Acquire) != 0 {
+    if active.load(Ordering::Acquire) != 0 || stopped.load(Ordering::Acquire) != 0 {
         entry_fault(6, None);
     }
+    context.kind = 0;
     #[cfg(cyxia_business_task_services)]
     if let Some(group) = owner.as_mut() {
         match group.observe_owner_enter_diagnosed(tables, context) {
@@ -1815,7 +1832,8 @@ fn enter_tracked(
             Err((phase, error)) => entry_fault(16 + phase, Some(error)),
         }
     }
-    active.store(root | u64::from(asid) << 48, Ordering::Release);
+    let expected = root | u64::from(asid) << 48;
+    active.store(expected, Ordering::Release);
     // SAFETY: its registered foreground alone runs this root and boot-unique
     // ASID. The tracked path records this actual CPU before enabling EL0.
     // Native VM edits occur only in its stopped EL1 turn. The table owner
@@ -1828,16 +1846,15 @@ fn enter_tracked(
         user::enter_owned_until_retired(context, root, asid);
         cpu::disable_timer();
     }
-    let root_asid = stopped.swap(0, Ordering::AcqRel);
-    if active.swap(0, Ordering::AcqRel) != 0 {
+    if active.load(Ordering::Acquire) != 0 {
         entry_fault(7, None);
     }
     if context.kind == 0 {
         entry_fault(8, None);
     }
-    if root_asid != root | u64::from(asid) << 48 {
-        entry_fault(9, None);
-    }
+    let root_asid = stopped
+        .compare_exchange(expected, 0, Ordering::AcqRel, Ordering::Acquire)
+        .unwrap_or_else(|_| entry_fault(9, None));
     #[cfg(cyxia_business_task_services)]
     if let Some(group) = owner {
         group

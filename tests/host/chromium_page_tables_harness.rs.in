@@ -232,6 +232,8 @@ mod production {
         static ACTIVE_ROLE_TTBR0: AtomicU64 = AtomicU64::new(0);
         fn trapped_ttbr0() -> u64 { user::captured_user_root() }
         // ACTUAL_ROLE_VERIFY
+        pub(super) fn claim(value: u64) -> bool { claim_role_entry(value) }
+        pub(super) fn take(value: u64, kind: u64) -> Option<u64> { take_role_capture(value, kind) }
         pub(super) fn active(value: u64) { ACTIVE_ROLE_TTBR0.store(value, Ordering::Release); }
         pub(super) fn observed() -> u64 { ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) }
     }
@@ -1198,11 +1200,100 @@ mod production {
                 assert!(rejected.is_err());
                 assert_eq!(group.vm.execution.running_mask(), 1 << slot,
                     "invalid return evidence must not clear actual CPU execution debt");
+                if !matches!(mode, CaptureMode::LostMailbox) {
+                    assert_eq!(TRACKED_ACTIVE[slot].load(Ordering::Acquire),
+                        fixed.address() | u64::from(fixed.asid()) << 48);
+                }
                 assert!(!events().iter().any(|event| matches!(event, Event::OwnerStopped(..))));
             });
         }
         }
     }
+    #[test]
+    fn actual_cpu0_entry_refuses_outstanding_claims_before_owner_and_context_changes() {
+        let role = 0xa0u64 << 48 | 0x8000;
+        for (role_word, active, stopped) in [(role, 0, 0), (role | 1, 0, 0), (0, 0x4000, 0), (0, 0, 0x4000)] {
+            fixture(|space, ledger, _, _| {
+                let fixed = space.tables.unwrap(); let binding = vm_binding(space, OWNER);
+                owner_context::activate(binding, 0); SLOT.store(0, Ordering::Relaxed);
+                EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+                signed_resident::active(role_word);
+                TRACKED_ACTIVE[0].store(active, Ordering::Release);
+                TRACKED_STOPPED[0].store(stopped, Ordering::Release);
+                let mut context = user::Context::empty(); context.kind = 9;
+                let mut group = task_services::Group::new(binding, &mut context);
+                let before = context_words(&context); let mailboxes = entry_mailbox_words();
+                let rejected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    scoped_gate(ledger, || enter_tracked(0, &mut context, fixed,
+                        signed_exec_trap::Execution::host_execution(), 500, Some(&mut group)))
+                }));
+                assert!(rejected.is_err());
+                assert_eq!(context_words(&context), before);
+                assert_eq!(entry_mailbox_words(), mailboxes);
+                assert_eq!(signed_resident::observed(), role_word);
+                assert_eq!(group.vm.execution.seen_mask(), 0);
+                assert!(events().is_empty());
+            });
+        }
+    }
+    #[test]
+    fn actual_cpu0_role_claim_waits_for_tracked_stop_consumption() { fixture(|_, _, _, _| {
+        SLOT.store(0, Ordering::Relaxed);
+        let role = 0xa0u64 << 48 | 0x8000;
+        let tracked = 0xb0u64 << 48 | 0x4000;
+        TRACKED_ACTIVE[0].store(tracked, Ordering::Release);
+        assert!(!signed_resident::claim(role));
+        assert_eq!(signed_resident::observed(), 0);
+        effects(|e| e.captured_root = tracked);
+        assert!(verify_tracked_capture(0, 9, 0));
+        assert!(!signed_resident::claim(role));
+        assert_eq!(signed_resident::observed(), 0);
+        assert_eq!(TRACKED_STOPPED[0].swap(0, Ordering::AcqRel), tracked);
+        assert!(signed_resident::claim(role));
+        assert!(!signed_resident::claim(tracked));
+        assert_eq!(signed_resident::take(role, 9), None);
+        assert_eq!(signed_resident::observed(), role);
+        effects(|e| e.captured_root = role);
+        signed_resident::verify_captured_role(&ExceptionFrame { spsr: 0 }, 9);
+        assert_eq!(signed_resident::take(role, 0), None);
+        assert_eq!(signed_resident::take(tracked, 9), None);
+        assert_eq!(signed_resident::observed(), role | 1);
+        assert_eq!(signed_resident::take(role, 9), Some(role));
+        assert_eq!(signed_resident::take(role, 9), None);
+    }); }
+    #[test]
+    fn actual_cpu0_capture_refuses_ambiguous_or_unconsumed_evidence() { fixture(|_, _, _, _| {
+        SLOT.store(0, Ordering::Relaxed);
+        let role = 0xa0u64 << 48 | 0x8000;
+        let tracked = 0xb0u64 << 48 | 0x4000;
+        for (active, stopped) in [(tracked, 0), (0, tracked)] {
+            signed_resident::active(role); effects(|e| e.captured_root = role);
+            TRACKED_ACTIVE[0].store(active, Ordering::Release);
+            TRACKED_STOPPED[0].store(stopped, Ordering::Release);
+            let mailboxes = entry_mailbox_words();
+            for kind in [8, 9] {
+                let rejected = std::panic::catch_unwind(||
+                    signed_resident::verify_captured_role(&ExceptionFrame { spsr: 0 }, kind));
+                assert!(rejected.is_err());
+                assert_eq!(entry_mailbox_words(), mailboxes);
+                assert_eq!(signed_resident::observed(), role);
+            }
+        }
+    }); }
+    #[test]
+    fn actual_tracked_capture_preserves_prior_words_on_rejection() { fixture(|_, _, _, _| {
+        SLOT.store(0, Ordering::Relaxed);
+        let tracked = 0xb0u64 << 48 | 0x4000;
+        for (captured, stopped) in [(tracked, 0x8000), (tracked ^ (1 << 48), 0)] {
+            effects(|e| e.captured_root = captured);
+            TRACKED_ACTIVE[0].store(tracked, Ordering::Release);
+            TRACKED_STOPPED[0].store(stopped, Ordering::Release);
+            let mailboxes = entry_mailbox_words();
+            let rejected = std::panic::catch_unwind(|| verify_tracked_capture(0, 9, 0));
+            assert!(rejected.is_err());
+            assert_eq!(entry_mailbox_words(), mailboxes);
+        }
+    }); }
     #[test]
     fn actual_tracked_cpu0_entry_uses_registered_mailbox_and_stable_context() { fixture(|space, ledger, _, _| {
         let fixed = space.tables.unwrap(); let binding = vm_binding(space, OWNER);

@@ -407,6 +407,7 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
             block(business, "pub(super) fn is_live_epoch("),
             block(business, "pub(crate) fn verify_captured_root("),
             block(business, "fn consume_captured_root("),
+            block(business, "pub(super) fn tracked_cpu0_stop_pending("),
             block(business, "fn entry_mailboxes("),
             block(business, "pub(in super::super) fn tracked_entry_active(").replace("pub(in super::super)", "pub(crate)"),
             block(business, "pub(in super::super) fn verify_tracked_capture(").replace("pub(in super::super)", "pub(crate)"),
@@ -426,8 +427,11 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
         "// ACTUAL_ROLE_VERIFY": "\n".join([
             declaration(RESIDENT.read_text(), "CAPTURED"),
             declaration(RESIDENT.read_text(), "FATAL_ROLE_CONTEXT"),
+            block(RESIDENT.read_text(), "pub(super) fn role_entry_pending("),
+            block(RESIDENT.read_text(), "fn take_role_capture("),
+            block(RESIDENT.read_text(), "fn claim_role_entry(").replace("signed_business::", "super::"),
             block(RESIDENT.read_text(), "pub(super) fn verify_captured_role(")
-                .replace("signed_business::tracked_entry_active", "super::tracked_entry_active"),
+                .replace("signed_business::", "super::"),
         ]),
         "// ACTUAL_USER_CONTEXT": "\n".join([
             block(user, "pub struct Context {", True), block(user, "impl Context {"),
@@ -987,6 +991,10 @@ mod shared_node_regression {
                      "actual_tracked_entry_observes_enter_and_validated_stop_in_order",
                      "actual_tracked_entry_keeps_owner_running_when_stop_is_unproved",
                      "actual_tracked_entry_migrates_seal_cpu2_to_cpu3_without_losing_history",
+                     "actual_cpu0_entry_refuses_outstanding_claims_before_owner_and_context_changes",
+                     "actual_cpu0_capture_refuses_ambiguous_or_unconsumed_evidence",
+                     "actual_cpu0_role_claim_waits_for_tracked_stop_consumption",
+                     "actual_tracked_capture_preserves_prior_words_on_rejection",
                      "actual_tracked_cpu0_entry_uses_registered_mailbox_and_stable_context",
                      "failed_static_root_publication_releases_only_temporary_mapping_and_keeps_custody",
                      "actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias",

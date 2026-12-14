@@ -484,10 +484,12 @@ fn enter_detached(
         cpu::disable_timer();
     }
     ENTERED.fetch_and(!bit, Ordering::AcqRel);
-    let captured = stopped.swap(0, Ordering::AcqRel);
-    if active.swap(0, Ordering::AcqRel) != 0 || context.kind == 0 || captured != root_asid {
+    if active.load(Ordering::Acquire) != 0 || context.kind == 0 {
         fatal(BUSINESS_FAULT);
     }
+    let captured = stopped
+        .compare_exchange(root_asid, 0, Ordering::AcqRel, Ordering::Acquire)
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     Stopped {
         event: exec.handle_return(context),
         root_asid: captured,
