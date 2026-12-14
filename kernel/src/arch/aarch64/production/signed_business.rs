@@ -62,6 +62,27 @@ pub(super) fn queue_realtime_trace(
     realtime::queue_trace(pending)
 }
 
+#[path = "signed_business/settlement.rs"]
+mod settlement;
+#[path = "signed_business/settlement_finish.rs"]
+mod settlement_finish;
+pub(super) const SETTLEMENT_METADATA_BYTES: usize = settlement::METADATA_BYTES;
+pub(super) fn settlement_pending() -> bool {
+    settlement::pending()
+}
+pub(super) fn settlement_recovery_step(
+    checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+) -> Result<Option<settlement::Completion>, SvcError> {
+    settlement::recover(checkpoint)
+}
+pub(super) fn settlement_recovery_complete(completion: settlement::Completion) {
+    settlement::complete(completion);
+}
+pub(super) fn settlement_poll_needed() -> bool {
+    let epoch = EPOCH.load(Ordering::Acquire);
+    (epoch != 0 && epoch != CLOSED) || settlement::occupied()
+}
+
 #[path = "signed_business/fixed_tables.rs"]
 mod fixed_tables;
 #[cfg(cyxia_business_task_services)]
@@ -256,11 +277,9 @@ static TRACKED_STOPPED: [AtomicU64; TRACKED_CPUS] = [const { AtomicU64::new(0) }
 static IDLE_ARMED: [AtomicBool; BUSINESS_CORES] =
     [const { AtomicBool::new(false) }; BUSINESS_CORES];
 static TURNS: [AtomicU64; BUSINESS_CORES] = [const { AtomicU64::new(0) }; BUSINESS_CORES];
-// The held bit and bounded settlement-waiter count share the original byte.
-// Each business CPU can retain one active Dispatch. A registered settlement
-// must finish before a fresh ordinary operation can take this gate.
+// One-attempt foreground gate. Retained stopped records live in the
+// settlement mailbox, never in an IRQ-masked retry loop.
 const SCHEDULER_HELD: u8 = 1;
-const SCHEDULER_WAITING: u8 = 2;
 static SCHEDULER_GATE: AtomicU8 = AtomicU8::new(0);
 static mut SCHEDULER: Scheduler = Scheduler::new();
 
@@ -718,10 +737,16 @@ fn thread(cpu: usize, epoch: u64) -> ObjectKey {
     }
 }
 
-fn try_claim_scheduler() -> bool {
+fn try_claim_settlement_scheduler() -> bool {
     SCHEDULER_GATE
         .compare_exchange(0, SCHEDULER_HELD, Ordering::Acquire, Ordering::Relaxed)
         .is_ok()
+}
+
+fn try_claim_scheduler() -> bool {
+    // Stopped records, including applied but not delivered receipts, retain
+    // priority. The Recovery consumer uses its own one-attempt entry below.
+    !settlement::occupied() && try_claim_settlement_scheduler()
 }
 
 pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
@@ -732,151 +757,29 @@ pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Opti
 }
 
 fn access_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
-    // SAFETY: the lock is acquired only in foreground code. An IRQ never
-    // reenters it, both callers own HELD, and no closure retains an address.
+    // SAFETY: foreground code has acquired HELD. IRQs never enter this gate,
+    // and no closure retains a reference to the scheduler after returning.
     let result = access(unsafe { &mut *addr_of_mut!(SCHEDULER) });
     release_scheduler();
     result
 }
 
 fn release_scheduler() {
-    // Preserve every registered settlement across release. Clearing the
-    // waiter count here would let a new dispatch repeatedly steal the gate.
-    if SCHEDULER_GATE.fetch_and(!SCHEDULER_HELD, Ordering::Release) & !SCHEDULER_HELD != 0 {
+    SCHEDULER_GATE.store(0, Ordering::Release);
+    if settlement::pending() {
         signal_scheduler_event();
     }
 }
 
 fn signal_scheduler_event() {
-    // Publish the unlocked gate before the wake hint. The event is neither
-    // scheduler credit nor evidence that any remote CPU has stopped.
+    // Publish a wake hint. It is neither scheduler credit nor stop evidence;
+    // foreground polling also covers a CPU that is asleep in WFI.
     unsafe { core::arch::asm!("dsb ishst", "sev", options(nostack)) };
-}
-
-fn wait_scheduler_event() {
-    // Settlement owns an active Dispatch and stays IRQ-masked. Unlike the
-    // ordinary idle poll, this wait neither arms a timer nor admits IRQ work
-    // inside that grant. Real CPU time, including every retry, stays charged.
-    unsafe { core::arch::asm!("wfe", options(nostack)) };
-}
-
-#[cfg(feature = "v0303-dynamic-runtime-trial")]
-fn settlement_timer_available() -> bool {
-    let Some(slot @ 1..=BUSINESS_CORES) = cpu::registered_slot() else {
-        return false;
-    };
-    if IDLE_ARMED[slot - 1].load(Ordering::Relaxed) {
-        return false;
-    }
-    let masks: u64;
-    let control: u64;
-    // SAFETY: EL1 reads only its own interrupt mask and physical timer.
-    unsafe {
-        core::arch::asm!(
-            "mrs {masks}, daif",
-            "mrs {control}, cntp_ctl_el0",
-            masks = out(reg) masks,
-            control = out(reg) control,
-            options(nostack, preserves_flags),
-        );
-    }
-    masks & (1 << 7) != 0 && control & 1 == 0
-}
-
-#[cfg(feature = "v0303-dynamic-runtime-trial")]
-fn pause_contended_settlement() -> bool {
-    // Parallel TCG can complete WFE immediately. After repeated retries,
-    // request a 50 us local wake. SEV alone cannot wake WFI. A late or
-    // early wake conveys no ownership and changes no dispatch timestamps.
-    if !settlement_timer_available() {
-        return false;
-    }
-    let frequency = timer::frequency();
-    if frequency == 0 {
-        return false;
-    }
-    // SAFETY: secondary bring-up enables the private PPI. This worker
-    // returned from EL0, its timer is disabled and IRQs stay masked. It
-    // holds a waiter registration, never the scheduler, throughout WFI.
-    unsafe { timer::arm_after(frequency.div_ceil(20_000)) };
-    if SCHEDULER_GATE.load(Ordering::Acquire) & SCHEDULER_HELD != 0
-        && !cpu::exception_admission_closed()
-    {
-        timer::idle();
-    }
-    // Deassert before any terminal action or retry. Do not acknowledge
-    // an interrupt or change the ordinary idle handler's rearm state.
-    unsafe { cpu::disable_timer() };
-    true
 }
 
 fn scheduler_terminal_check() {
     if cpu::exception_admission_closed() {
         fatal(BUSINESS_FAULT);
-    }
-}
-
-fn settle_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
-    // Both paths return holding the gate. Keep the worker's captured state
-    // outside the retry loop and invoke the settlement exactly once.
-    claim_settlement();
-    access_scheduler(access)
-}
-
-fn claim_settlement() {
-    scheduler_terminal_check();
-    if try_claim_scheduler() {
-        return;
-    }
-    // Register exactly once after contention. The count is finite because
-    // each worker settles its sole active Dispatch before selecting another.
-    // Reject impossible nesting/overflow without dropping existing waiters.
-    SCHEDULER_GATE
-        .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |state| {
-            if usize::from(state / SCHEDULER_WAITING) >= BUSINESS_CORES {
-                None
-            } else {
-                state.checked_add(SCHEDULER_WAITING)
-            }
-        })
-        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-    #[cfg(feature = "v0303-dynamic-runtime-trial")]
-    let mut immediate_wakes = 0u8;
-    loop {
-        scheduler_terminal_check();
-        let state = SCHEDULER_GATE.load(Ordering::Relaxed);
-        if state & SCHEDULER_HELD == 0 {
-            // Take the lock and consume only this caller's registration in
-            // one atomic transition. Other settlers retain their priority.
-            let acquired = state
-                .checked_sub(SCHEDULER_WAITING)
-                .unwrap_or_else(|| fatal(BUSINESS_FAULT))
-                | SCHEDULER_HELD;
-            if SCHEDULER_GATE
-                .compare_exchange(state, acquired, Ordering::Acquire, Ordering::Relaxed)
-                .is_ok()
-            {
-                return;
-            }
-        } else {
-            #[cfg(feature = "v0303-dynamic-runtime-trial")]
-            {
-                if immediate_wakes == 64 {
-                    immediate_wakes = 0;
-                    if pause_contended_settlement() {
-                        // Recheck the terminal latch before retrying the
-                        // same registration, including on spurious wakes.
-                        continue;
-                    }
-                }
-                immediate_wakes += 1;
-            }
-            // Registration precedes this observation. A release after it
-            // retains the count and sends SEV, including before WFE starts.
-            scheduler_terminal_check();
-            wait_scheduler_event();
-            scheduler_terminal_check();
-        }
     }
 }
 
@@ -1915,7 +1818,20 @@ pub(crate) fn worker(slot: usize) -> ! {
     }
     let exec = signed_exec_trap::Execution::configure().unwrap_or_else(|| fatal(BUSINESS_FAULT));
     let mut sleeping_until = None;
+    let mut pending_permit = None;
     loop {
+        if pending_permit.is_some() {
+            if let Some(receipt) = settlement::take(slot) {
+                drop(pending_permit.take());
+                settlement_finish::finish(slot, epoch, thread, storage, context,
+                    #[cfg(cyxia_business_task_services)] &mut group, receipt);
+            } else {
+                // All scheduler and ordinary guards have been released. This
+                // established idle path restores IRQs before its timer wait.
+                poll_later();
+            }
+            continue;
+        }
         #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
         if (slot == GROUP_CPU || slot == GROUP_CPU + 1)
             && task_services::parallel::retirement_requested(epoch)
@@ -2261,122 +2177,37 @@ pub(crate) fn worker(slot: usize) -> ! {
                     continued: false,
                 }
             };
-            let (settled, cost, finished) = settle_scheduler(|scheduler| {
-                let cost = timer::cpu_elapsed_ns(started);
-                let finished = now_ns();
-                #[cfg(not(cyxia_business_realtime))]
-                let settled =
-                    scheduler.settle_dispatch(dispatch, cost, turn.state, finished, turn.entered);
-                #[cfg(cyxia_business_realtime)]
-                let settled = realtime::settle_dispatch(
-                    scheduler,
-                    dispatch,
-                    cost,
-                    finished,
-                    realtime::Turn {
-                        state: turn.state,
-                        entered: turn.entered,
-                        failed: false,
-                        periodic_sleep: None,
-                    },
-                );
-                #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
-                if settled.is_err() {
-                    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
-                    observe_fork_retirement(slot,
-                        task_services::parallel::fork_observation::Origin::ParallelSettlementFailed,
-                        settled.err(), epoch, EPOCH.load(Ordering::Acquire), finished,
-                        Some(dispatch), Some(cost), Some(context));
-                    // A peer may remove this last Context as soon as the
-                    // scheduler unlocks. Latch failure and close custody
-                    // first; this handoff performs scalar atomics only.
-                    #[cfg(feature = "v0303-native-ipc-trial")]
-                    if let Err(error) = settled {
-                        task_services::native_runtime::ipc::settlement_failed(
-                            dispatch,
-                            error,
-                            cost,
-                            finished,
-                            deadline_ns,
-                            &turn,
-                        );
-                    }
-                    task_services::parallel::request_retirement(epoch);
-                }
-                (settled, cost, finished)
-            });
-            drop(permit);
-            let parent = dispatch.thread == self::thread(GROUP_CPU, epoch);
-            #[cfg(not(feature = "v0303-group-arena-trial"))]
-            task_services::parallel::observe_child_dispatch(
-                dispatch.thread,
-                slot,
-                dispatch.reserved_ns,
-                cost,
-                finished,
-                settled,
-                turn.continued,
-                turn.entered,
-                dispatch.started_ns,
-                dispatch.window,
-            );
-            task_services::parallel::observe(
-                dispatch.thread,
-                dispatch.reserved_ns,
-                cost,
-                finished,
-                settled.is_ok(),
-                turn.continued,
-            );
-            if settled.is_err() {
-                #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
-                {
-                    // The failed settlement already published the independent
-                    // recovery request before releasing Scheduler ownership.
-                    continue;
-                }
-                #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
-                if !parent {
-                    task_services::parallel::retire_child(dispatch.thread, 125);
-                    continue;
-                }
-                #[cfg(not(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))))]
-                retire(slot, thread, storage, context, &mut group);
-            }
-            if parent && turn.entered {
-                let _ = TURNS[index].fetch_update(Ordering::Release, Ordering::Relaxed, |turns| {
-                    turns.checked_add(1)
-                });
-            }
-            if turn.state == RunState::Exited {
-                #[cfg(not(feature = "v0303-group-arena-trial"))]
-                if parent {
-                    retire(slot, thread, storage, context, &mut group);
-                }
-                task_services::parallel::retire_child(dispatch.thread, turn.code);
+            let mut request = settlement::Request::new(dispatch, turn.state, turn.entered);
+            request.origin = settlement::Origin::Parallel;
+            request.cost_ns = timer::cpu_elapsed_ns(started);
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            { request.placement = placement; }
+            request.code = turn.code;
+            request.continued = turn.continued;
+            request.deadline_ns = deadline_ns;
+            if let Some(receipt) = settlement::submit(request) {
+                drop(permit);
+                settlement_finish::finish(slot, epoch, thread, storage, context,
+                    #[cfg(cyxia_business_task_services)] &mut group, receipt);
+            } else {
+                pending_permit = Some(permit);
             }
             continue;
         }
         #[cfg(cyxia_resident_net)]
         if dispatch.thread == network_worker::thread(epoch) {
             let state = network_worker::advance(dispatch, started);
-            let settled = settle_scheduler(|scheduler| {
-                scheduler.complete(dispatch, timer::cpu_elapsed_ns(started), state, now_ns())
-            });
-            drop(permit);
-            if settled.is_err() {
-                network_worker::close();
-                retire(
-                    slot,
-                    thread,
-                    storage,
-                    context,
-                    #[cfg(cyxia_business_task_services)]
-                    &mut group,
-                );
-            }
-            if state == RunState::Exited {
-                network_worker::retire_owned();
+            let mut request = settlement::Request::new(dispatch, state, true);
+            request.origin = settlement::Origin::Network;
+            request.cost_ns = timer::cpu_elapsed_ns(started);
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            { request.placement = placement; }
+            if let Some(receipt) = settlement::submit(request) {
+                drop(permit);
+                settlement_finish::finish(slot, epoch, thread, storage, context,
+                    #[cfg(cyxia_business_task_services)] &mut group, receipt);
+            } else {
+                pending_permit = Some(permit);
             }
             continue;
         }
@@ -2573,185 +2404,47 @@ pub(crate) fn worker(slot: usize) -> ! {
         };
         #[cfg(feature = "v0303-linux-process-trial")]
         let linux_before_settle_ns = timer::cpu_elapsed_ns(started);
-        let (settled, _cost, _finished_ns) = settle_scheduler(|scheduler| {
-            let cost = timer::cpu_elapsed_ns(started);
-            let finished_ns = now_ns();
-            #[cfg(not(cyxia_business_realtime))]
-            let settled =
-                scheduler.settle_dispatch(dispatch, cost, next, finished_ns, entered && !failed);
-            #[cfg(cyxia_business_realtime)]
-            let settled = realtime::settle_dispatch(
-                scheduler,
-                dispatch,
-                cost,
-                finished_ns,
-                realtime::Turn {
-                    state: next,
-                    entered,
-                    failed,
-                    // Require the native lifecycle owner to have installed
-                    // this exact wake time as well as decoding the Sleep.
-                    periodic_sleep: periodic_sleep.filter(|wake| Some(*wake) == sleeping_until),
-                },
-            );
-            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
-            if let Err(error) = settled {
-                observe_fork_retirement(slot,
-                    task_services::parallel::fork_observation::Origin::SettlementFailed,
-                    Some(error), epoch, EPOCH.load(Ordering::Acquire), finished_ns,
-                    Some(dispatch), Some(cost), Some(context));
-            }
-            #[cfg(feature = "v0303-dynamic-runtime-trial")]
-            if let Err(error) = settled {
-                worker_observation::record(
-                    slot,
-                    worker_observation::Origin::SettlementFailed,
-                    Some(error),
-                    epoch,
-                    EPOCH.load(Ordering::Acquire),
-                    finished_ns,
-                    thread,
-                    dispatch.sequence,
-                    placement,
-                    Some(scheduler),
-                );
-                if file_worker_observation::observes(slot) {
-                    file_worker_observation::record(
-                        slot,
-                        file_worker_observation::Origin::SettlementFailed,
-                        Some(error),
-                        epoch,
-                        EPOCH.load(Ordering::Acquire),
-                        finished_ns,
-                        thread,
-                        Some(file_worker_observation::Turn {
-                            dispatch,
-                            actual_ns: Some(cost),
-                            finished_ns: Some(finished_ns),
-                            state: Some(next),
-                            entered: Some(entered),
-                            failed: Some(failed),
-                            timing: Some(file_worker_observation::Timing {
-                                setup_cpu_ns: linux_setup_ns,
-                                before_settlement_cpu_ns: linux_before_settle_ns,
-                                turn_path,
-                                wall_budget_ns: wall,
-                                exit_margin_ns: exit_margin,
-                            }),
-                        }),
-                        placement,
-                        Some(scheduler),
-                        (dispatch.thread == thread).then_some([
-                            context.esr,
-                            context.far,
-                            context.pc,
-                        ]),
-                        TURNS[index].load(Ordering::Acquire),
-                    );
-                }
-            }
-            (settled, cost, finished_ns)
-        });
-        #[cfg(cyxia_file_owner_package)]
-        file_owner_budget::observe(slot, dispatch, _cost, _finished_ns, settled.is_ok());
-        #[cfg(feature = "v0303-linux-process-trial")]
-        if dispatch.thread == thread
-            && let Some(group) = group.as_ref()
+        let mut request = settlement::Request::new(dispatch, next, entered);
+        request.cost_ns = timer::cpu_elapsed_ns(started);
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
         {
-            group.observe_linux_dispatch(
-                dispatch.reserved_ns,
-                _cost,
-                _finished_ns,
-                settled.is_ok(),
-                [
-                    linux_setup_ns,
-                    linux_before_settle_ns,
-                    u64::from(linux_continued),
-                ],
-            );
+            request.placement = placement;
         }
-        drop(permit);
-        if settled.is_err() {
-            retire(
-                slot,
-                thread,
-                storage,
-                context,
+        request.failed = failed;
+        request.wall_ns = wall;
+        request.exit_margin_ns = exit_margin;
+        #[cfg(cyxia_business_realtime)]
+        {
+            request.periodic_sleep = periodic_sleep.filter(|wake| Some(*wake) == sleeping_until);
+        }
+        #[cfg(cyxia_business_task_services)]
+        {
+            request.code = child_exit;
+        }
+        #[cfg(cyxia_file_owner_package)]
+        {
+            request.owner_turn = owner_turn;
+        }
+        #[cfg(feature = "v0303-linux-process-trial")]
+        {
+            request.setup_ns = linux_setup_ns;
+            request.before_settle_ns = linux_before_settle_ns;
+            request.continued = linux_continued;
+        }
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        {
+            request.turn_path = turn_path;
+        }
+        if let Some(receipt) = settlement::submit(request) {
+            drop(permit);
+            settlement_finish::finish(
+                slot, epoch, thread, storage, context,
                 #[cfg(cyxia_business_task_services)]
                 &mut group,
+                receipt,
             );
-        }
-        if entered && !failed && dispatch.thread == thread {
-            let _ = TURNS[index].fetch_update(Ordering::Release, Ordering::Relaxed, |turns| {
-                turns.checked_add(1)
-            });
-        }
-        if next == RunState::Exited {
-            #[cfg(cyxia_file_owner_package)]
-            if owner_turn {
-                file_owner::retire(slot, epoch);
-                continue;
-            }
-            #[cfg(cyxia_business_task_services)]
-            if dispatch.thread != thread {
-                group
-                    .as_mut()
-                    .unwrap_or_else(|| fatal(BUSINESS_FAULT))
-                    .retire_child(child_exit);
-                continue;
-            }
-            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
-            {
-                use task_services::parallel::fork_observation::Origin;
-                observe_fork_retirement(slot,
-                    if failed { Origin::BaseFaulted } else { Origin::BaseExited }, None,
-                    epoch, EPOCH.load(Ordering::Acquire), _finished_ns,
-                    Some(dispatch), Some(_cost), Some(context));
-            }
-            #[cfg(feature = "v0303-dynamic-runtime-trial")]
-            if file_worker_observation::observes(slot) {
-                let origin = if failed {
-                    file_worker_observation::Origin::BaseFaulted
-                } else {
-                    file_worker_observation::Origin::BaseExited
-                };
-                file_worker_observation::record(
-                    slot,
-                    origin,
-                    None,
-                    epoch,
-                    EPOCH.load(Ordering::Acquire),
-                    _finished_ns,
-                    thread,
-                    Some(file_worker_observation::Turn {
-                        dispatch,
-                        actual_ns: Some(_cost),
-                        finished_ns: Some(_finished_ns),
-                        state: Some(next),
-                        entered: Some(entered),
-                        failed: Some(failed),
-                        timing: Some(file_worker_observation::Timing {
-                            setup_cpu_ns: linux_setup_ns,
-                            before_settlement_cpu_ns: linux_before_settle_ns,
-                            turn_path,
-                            wall_budget_ns: wall,
-                            exit_margin_ns: exit_margin,
-                        }),
-                    }),
-                    placement,
-                    None,
-                    Some([context.esr, context.far, context.pc]),
-                    TURNS[index].load(Ordering::Acquire),
-                );
-            }
-            retire(
-                slot,
-                thread,
-                storage,
-                context,
-                #[cfg(cyxia_business_task_services)]
-                &mut group,
-            );
+        } else {
+            pending_permit = Some(permit);
         }
     }
 }

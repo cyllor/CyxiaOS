@@ -119,6 +119,8 @@ fn effect(name:&'static str){
 mod network_worker{pub fn close(){super::effect("network-close")}}
 struct Signer;impl Signer{fn discard_deployment_input(){effect("discard")}}
 mod signed_business{
+ // Independent metadata input seam. The mailbox suite checks its real type sizes.
+ pub const SETTLEMENT_METADATA_BYTES:usize=1024;
  pub const DYNAMIC_WORKER_OBSERVATION_BYTES:usize=128;
  pub const FILE_WORKER_OBSERVATION_BYTES:usize=592;
  pub fn close(){super::effect("business-close")}
@@ -168,7 +170,7 @@ fn invoke(operation:impl FnOnce())->Handoff{
 }
 #[test]fn metadata_charges_all_and_only_enabled_observer_storage(){
  let mut expected=core::mem::size_of::<DenialCounters>()+IRQ_TIMING_BYTES+budget_trace::WAIT_TRACE_BYTES
-  +core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
+  +core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()+signed_business::SETTLEMENT_METADATA_BYTES
   +core::mem::size_of::<[DecisionTotals;2]>()+core::mem::size_of::<[[u64;5];3]>()+core::mem::size_of::<AtomicU64>();
  #[cfg(feature="v0303-dynamic-runtime-trial")]{
   assert_eq!(fence_observation::METADATA_BYTES,80);assert_eq!(fence_observation::METADATA_BYTES,fence_observation::actual_static_bytes());

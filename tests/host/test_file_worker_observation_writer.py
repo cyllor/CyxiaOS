@@ -14,7 +14,8 @@ import subprocess
 import tempfile
 import unittest
 
-from tests.host.test_signed_worker_dispatch import BUSINESS, FILE_OBSERVER, source as base_source
+from tests.host.test_signed_worker_dispatch import (BUSINESS, FILE_OBSERVER, FINISH,
+    source as base_source, settlement_closure)
 from tests.host.test_chromium_native_vm import block
 from tools import file_worker_observation
 
@@ -23,13 +24,14 @@ TEMPLATE = Path(__file__).with_name("native_file_worker_observation_harness.rs.i
 
 def source(mutation=None):
     business = BUSINESS.read_text()
+    finish = FINISH.read_text()
     setup_sample = ('        #[cfg(feature = "v0303-linux-process-trial")]\n'
                     '        let linux_setup_ns = timer::cpu_elapsed_ns(started);\n')
     before_sample = ('        #[cfg(feature = "v0303-linux-process-trial")]\n'
                      '        let linux_before_settle_ns = timer::cpu_elapsed_ns(started);\n')
     if mutation == "swap_timing_fields":
-        business = business.replace("setup_cpu_ns: linux_setup_ns,", "setup_cpu_ns: linux_before_settle_ns,")
-        business = business.replace("before_settlement_cpu_ns: linux_before_settle_ns,",
+        finish = finish.replace("setup_cpu_ns: linux_setup_ns,", "setup_cpu_ns: linux_before_settle_ns,")
+        finish = finish.replace("before_settlement_cpu_ns: linux_before_settle_ns,",
                                     "before_settlement_cpu_ns: linux_setup_ns,")
     elif mutation == "late_setup_sample":
         assert business.count(setup_sample) == business.count(before_sample) == 1
@@ -57,10 +59,9 @@ mod file_owner {
 }
 """, 1)
     dispatch = block(business[business.index("let dispatched = try_scheduler"):], "|scheduler| {")
-    settle = block(business[business.index("let (settled, _cost, _finished_ns) = settle_scheduler"):],
-                   "|scheduler| {")
+    settle = settlement_closure(business, finish)
     sampling = business[business.index("        let mut entered = wall != 0"):
-                        business.index("        let (settled, _cost, _finished_ns) = settle_scheduler")]
+                        business.index("        let mut request = settlement::Request::new(dispatch, next, entered);")]
     # Activate the same service branches in this nested host module, without
     # changing the older CPU2 harness's cfg/retirement seams. Service bodies
     # are mocked, but no sample statement or branch body is replaced.
@@ -68,7 +69,7 @@ mod file_owner {
                                 '#[cfg(feature = "host_turn_services")]')
     wake = business[business.index("        file_owner::wake(slot, epoch);"):
                     business.index("        let Ok(permit) = GATES[slot].try_enter(token)")]
-    exit_route = block(business, "if next == RunState::Exited {")
+    exit_route = block(finish, "if next == RunState::Exited {").replace("return;", "continue;")
     retirement = block(business, "fn retire(")
     # Keep the real observation guard and its complete body. The next cleanup
     # branch has configuration-specific gates (arena and static fork), so it

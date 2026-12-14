@@ -86,7 +86,8 @@ mod fence_observation;
 const fn kernel_metadata_charge() -> usize {
     let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
     #[cfg(cyxia_business_package)]
-    let bytes = bytes + core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>();
+    let bytes = bytes + core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
+        + signed_business::SETTLEMENT_METADATA_BYTES;
     #[cfg(cyxia_business_realtime)]
     let bytes = bytes + signed_business::REALTIME_TRACE_BYTES;
     #[cfg(cyxia_startup_catalog)]
@@ -2269,6 +2270,51 @@ fn recover_role_step(
     }
 }
 
+// One stopped dispatch per turn, using the same finite Recovery class as the
+// other owners. These admission limits are not a measured WCET claim. Actual
+// CPU use and late wall completion still pass the ordinary ledger settlement.
+#[cfg(cyxia_business_package)]
+const SETTLEMENT_CPU_NS: u64 = 100_000;
+#[cfg(cyxia_business_package)]
+const SETTLEMENT_WALL_NS: u64 = 2_000_000;
+#[cfg(cyxia_business_package)]
+fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
+    if !signed_business::settlement_pending() {
+        return Ok(());
+    }
+    let start = budget.sample_gap()?;
+    if next_boundary(start.wall)? - start.wall < SETTLEMENT_WALL_NS {
+        return Ok(());
+    }
+    let grant = match budget.ledger.reserve_kernel_with_wall(
+        0, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,
+    ) {
+        Ok(grant) => grant,
+        Err(Error::Exhausted) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut checkpoint = || {
+        let used = timer::cpu_ticks()
+            .checked_sub(start.cpu_tick)
+            .map(timer::cpu_ns)
+            .ok_or(SvcError::Unknown)?;
+        if now_ns() >= grant.deadline_ns() || used >= SETTLEMENT_CPU_NS / 2 {
+            return Err(SvcError::Busy);
+        }
+        Ok(())
+    };
+    let result = signed_business::settlement_recovery_step(&mut checkpoint);
+    // An applied dispatch remains in retained custody if this real service
+    // grant cannot settle. Do not publish a receipt or retry the application.
+    budget.settle(grant, start, 0)?;
+    match result {
+        Ok(Some(completion)) => signed_business::settlement_recovery_complete(completion),
+        Ok(None) | Err(SvcError::Busy | SvcError::Unknown) => {}
+        Err(_) => return Err(Error::Denied.into()),
+    }
+    Ok(())
+}
+
 #[cfg(cyxia_startup_catalog)]
 fn recover_one_role(
     boot: &mut media_staging::SignedResidentBoot,
@@ -3154,6 +3200,19 @@ fn run_tasks(
             }
             if signed_control::native_pending() {
                 wake = wake.min(control_poll_ns);
+            }
+        }
+        #[cfg(cyxia_business_package)]
+        {
+            // The ordinary recovery election, roles and console above get
+            // their first opportunity. Completion uses only actual remaining
+            // Recovery credit, never another owner's reservation.
+            settle_pending_business(budget)?;
+            if signed_business::settlement_poll_needed() {
+                // SEV is only a hint and cannot interrupt WFI. A finite local
+                // timer also covers a stopped record published just after the
+                // pending check; idle time is excluded by Budget::idle_until.
+                wake = wake.min(now_ns().checked_add(SETTLEMENT_WALL_NS).ok_or(Error::Clock)?);
             }
         }
         #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
