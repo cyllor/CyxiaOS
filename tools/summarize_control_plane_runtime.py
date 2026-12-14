@@ -259,9 +259,121 @@ def check_x86(evidence, directory, report, kind):
     require(isinstance(hashes, dict) and 1 <= len(hashes) <= 256, "missing or oversized x86 evidence index")
     for path, digest in hashes.items():
         evidence.hashed("evidence_root", Path(directory) / path, digest)
+    check_x86_storage_receipts(evidence, Path(directory), report, kind, hashes)
+
+
+_STORAGE_COUNTERS = ("rd_operations", "wr_operations", "wr_bytes", "flush_operations",
+                     "failed_rd_operations", "failed_wr_operations", "failed_flush_operations")
+_STORAGE_GUEST_FILES = ("argv.json", "commands.json", "qmp.json", "qemu-stderr.log", "serial.raw")
+_MEDIA_CUTS = {"before-payload-flush": (1, "before", 0),
+               "before-header-flush": (1, "before", 1),
+               "after-header-flush-ack": (2, "after-ack", 2),
+               "torn-header": (1, None, None), "torn-payload": (1, None, None)}
+
+
+def storage_counters(value):
+    require(isinstance(value, dict) and set(value) == set(_STORAGE_COUNTERS)
+            and all(type(n) is int and n >= 0 for n in value.values()),
+            "missing or invalid storage counters")
+    return value
+
+
+def storage_read_only(value):
+    counters = storage_counters(value)
+    require(counters["rd_operations"] >= 3
+            and all(counters[k] == 0 for k in _STORAGE_COUNTERS if k != "rd_operations"),
+            "cold verification did not remain read-only")
+
+
+def storage_guest_files(prefix):
+    return {prefix + "/" + name for name in _STORAGE_GUEST_FILES}
+
+
+def check_x86_storage_receipts(evidence, directory, report, kind, hashes):
+    # Mandatory producer files are derived from the fixed scenario layout, not
+    # from the producer-supplied digest keys. Raw media are bound separately
+    # because the original producers omit them from evidence_sha256.
+    required = storage_guest_files("seed")
     if kind == "media-cut":
-        require(set(report.get("cases", {})) == {"before-payload-flush", "before-header-flush",
-                "after-header-flush-ack", "torn-header", "torn-payload"}, "media-cut cases incomplete")
+        cases = report.get("cases")
+        require(isinstance(cases, dict) and set(cases) == set(_MEDIA_CUTS),
+                "media-cut cases incomplete")
+        for name in ("complete", "before-payload-flush", "before-header-flush", "after-header-flush-ack"):
+            required |= storage_guest_files(name + "/guest")
+            required |= {name + "/" + path for path in
+                         ("inputs.json", "nbd/start.json", "nbd/events.jsonl",
+                          "nbd/requests.bin", "nbd/capture.json")}
+        for name in cases:
+            required |= storage_guest_files(name + "/reboot")
+    else:
+        require(kind == "pci-recovery", "unknown x86 storage case")
+        required |= storage_guest_files("fault") | storage_guest_files("reboot") | {"fault/blkdebug.ini"}
+    require(required <= hashes.keys(), "mandatory x86 storage evidence missing from digest index")
+
+    def media(path, digest):
+        relative = directory / path
+        # The pinned storage producer creates an exact 2 MiB two-slot medium.
+        require(evidence.path("evidence_root", relative).stat().st_size == 2 * 1024 * 1024,
+                "x86 storage medium size mismatch")
+        evidence.hashed("evidence_root", relative, digest)
+
+    media("committed.raw", report.get("seed_disk_sha256"))
+    if kind == "media-cut":
+        media("complete/disk.raw", report.get("stable_disk_sha256"))
+        second = report.get("second")
+        require(isinstance(second, dict) and type(second.get("length")) is int
+                and 0 < second["length"] <= 768 * 512 - 512, "invalid second checkpoint length")
+        sectors = (second["length"] + 511) // 512
+        for name, (generation, phase, flushes) in _MEDIA_CUTS.items():
+            case = cases[name]
+            require(isinstance(case, dict) and isinstance(case.get("cold"), dict),
+                    "missing media-cut recovery receipt")
+            cold = case["cold"]
+            require(type(cold.get("generation")) is int and cold["generation"] == generation
+                    and type(cold.get("slot")) is int and cold["slot"] == generation - 1,
+                    "media-cut recovery generation/slot mismatch")
+            storage_read_only(cold.get("qmp"))
+            media(name + "/disk.raw", cold.get("disk_sha256"))
+            if phase is not None:
+                wire = case.get("wire")
+                require(isinstance(wire, dict) and isinstance(wire.get("cut"), dict),
+                        "missing media-cut boundary receipt")
+                cut = wire["cut"]
+                mutation = sectors + (1 if name == "before-payload-flush" else 3)
+                require(cut.get("phase") == phase and type(cut.get("mutation")) is int
+                        and cut["mutation"] == mutation
+                        and type(wire.get("acknowledged_flushes")) is int
+                        and wire["acknowledged_flushes"] == flushes
+                        and wire.get("disk_final_sha256") == cold.get("disk_sha256"),
+                        "media-cut boundary/ACK/medium mismatch")
+                inputs = evidence.json("evidence_root", directory / name / "inputs.json")
+                require(inputs.get("phase") == phase and type(inputs.get("mutation")) is int
+                        and inputs["mutation"] == mutation
+                        and inputs.get("seed_sha256") == report.get("seed_disk_sha256")
+                        and inputs.get("build_manifest_sha256") == report.get("build_manifest_sha256"),
+                        "media-cut input binding mismatch")
+    else:
+        media("fault.raw", report.get("final_disk_sha256"))
+        seed = storage_counters(report.get("seed_stats"))
+        require(seed["flush_operations"] == 2 and seed["failed_flush_operations"] == 0,
+                "PCI seed durability counters mismatch")
+        before = storage_counters(report.get("before"))
+        verified = storage_counters(report.get("verified"))
+        rejected = storage_counters(report.get("rejected"))
+        committed = report.get("committed")
+        attempted = report.get("attempted_bytes")
+        require(isinstance(committed, dict) and type(committed.get("length")) is int
+                and 0 < committed["length"] <= 768 * 512 - 512
+                and type(attempted) is int and 0 < attempted <= 768 * 512 - 512,
+                "invalid PCI checkpoint length")
+        delta = {key: verified[key] - before[key] for key in _STORAGE_COUNTERS}
+        sectors = (attempted + 511) // 512
+        require(delta["wr_operations"] == sectors and delta["wr_bytes"] == sectors * 512
+                and delta["failed_flush_operations"] == 1 and delta["flush_operations"] == 0
+                and delta["failed_wr_operations"] == delta["failed_rd_operations"] == 0
+                and delta["rd_operations"] == 2 + (committed["length"] + 511) // 512
+                and rejected == verified, "PCI recovery counters mismatch")
+        storage_read_only(report.get("reboot_stats"))
 
 
 def cdcf_specs():

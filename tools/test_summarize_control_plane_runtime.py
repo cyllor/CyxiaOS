@@ -332,6 +332,111 @@ class RuntimeReportingTests(unittest.TestCase):
         self.assertEqual(result["execution"]["counts"]["PASS"], 0)
         self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
 
+    def x86_storage_fixture(self, kind):
+        # Synthetic receipt-boundary fixture only, not a native recovery proof.
+        directory = self.evidence / "cdcf/x86-off" / kind
+        put(self.build / "source.txt", SOURCE + "\n" + TREE + "\n")
+        # Source and kernel bindings are exercised by the production case wrapper.
+        build = self.evidence / "cdcf/x86-off/build"
+        elf = put(build / "kernel.elf", b"synthetic x86 ELF")
+        manifest = put_json(build / "build-manifest.json", {"control_plane": "off", "source_sha256": "c" * 64})
+        report = {"status": "PASS", "formal_verdict": False, "physical_power_loss_verified": False,
+                  "control_plane": "off", "source_sha256": "c" * 64,
+                  "kernel_sha256": digest(elf), "build_manifest_sha256": digest(manifest)}
+        blank = b"\0" * (2 * 1024 * 1024)
+
+        def raw(name, marker):
+            return digest(put(directory / name, marker + blank[len(marker):]))
+
+        def guest(prefix):
+            for name in ("argv.json", "commands.json", "qmp.json", "qemu-stderr.log", "serial.raw"):
+                put(directory / prefix / name, "synthetic " + name)
+
+        def counters(**values):
+            result = dict.fromkeys(("rd_operations", "wr_operations", "wr_bytes", "flush_operations",
+                                    "failed_rd_operations", "failed_wr_operations", "failed_flush_operations"), 0)
+            result.update(values)
+            return result
+
+        guest("seed")
+        report["seed_disk_sha256"] = raw("committed.raw", b"seed")
+        if kind == "media-cut":
+            report["stable_disk_sha256"] = raw("complete/disk.raw", b"stable")
+            report["second"] = {"length": 512}
+            report["cases"] = {}
+            for name in ("complete", "before-payload-flush", "before-header-flush", "after-header-flush-ack"):
+                guest(name + "/guest")
+                for path in ("start.json", "events.jsonl", "requests.bin", "capture.json"):
+                    put(directory / name / "nbd" / path, "synthetic NBD bytes")
+                phase = "after-ack" if name == "after-header-flush-ack" else "before"
+                mutation = 2 if name == "before-payload-flush" else 4
+                put_json(directory / name / "inputs.json", {"phase": phase, "mutation": mutation,
+                         "seed_sha256": report["seed_disk_sha256"],
+                         "build_manifest_sha256": report["build_manifest_sha256"]})
+            for name, generation, phase, flushes in (
+                ("before-payload-flush", 1, "before", 0), ("before-header-flush", 1, "before", 1),
+                ("after-header-flush-ack", 2, "after-ack", 2),
+                ("torn-header", 1, None, None), ("torn-payload", 1, None, None),
+            ):
+                guest(name + "/reboot")
+                disk = raw(name + "/disk.raw", name.encode())
+                case = {"cold": {"generation": generation, "slot": generation - 1,
+                                 "disk_sha256": disk, "qmp": counters(rd_operations=3)}}
+                if phase:
+                    case["wire"] = {"cut": {"phase": phase, "mutation": 2 if name == "before-payload-flush" else 4},
+                                    "acknowledged_flushes": flushes, "disk_final_sha256": disk}
+                report["cases"][name] = case
+        else:
+            guest("fault")
+            guest("reboot")
+            put(directory / "fault/blkdebug.ini", "synthetic configuration")
+            report.update(final_disk_sha256=raw("fault.raw", b"fault"),
+                          seed_stats=counters(flush_operations=2), before=counters(),
+                          verified=counters(rd_operations=3, wr_operations=1, wr_bytes=512, failed_flush_operations=1),
+                          rejected=counters(rd_operations=3, wr_operations=1, wr_bytes=512, failed_flush_operations=1),
+                          reboot_stats=counters(rd_operations=3), committed={"length": 512}, attempted_bytes=512)
+        report["evidence_sha256"] = {str(path.relative_to(directory)): digest(path)
+                                     for path in directory.rglob("*") if path.is_file() and path.suffix != ".raw"
+                                     or path.is_file() and path.name == "serial.raw"}
+        return directory, report
+
+    def x86_storage_status(self, kind, directory, report):
+        put_json(directory / "summary.json", report)
+        context = dict(evidence_root=self.evidence, build_root=self.build,
+                       source_sha=SOURCE, source_tree=TREE, run_id="12345", run_attempt=1,
+                       job_result="success", compiled_source_sha256="c" * 64)
+        spec = next(item for item in reporting.cdcf_specs() if item[0] == "x86-off-" + kind)
+        return reporting.assess_cdcf(context, spec)["status"]
+
+    def test_x86_storage_receipt_boundaries(self):
+        kind = "media-cut"
+        directory, original = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+        for case in ("missing-index", "null-cases", "wrong-cold", "wrong-stage"):
+            with self.subTest(case=case):
+                report = copy.deepcopy(original)
+                if case == "missing-index":
+                    report["evidence_sha256"] = {"seed/serial.raw": report["evidence_sha256"]["seed/serial.raw"]}
+                elif case == "null-cases":
+                    report["cases"] = dict.fromkeys(report["cases"])
+                elif case == "wrong-cold":
+                    report["cases"]["after-header-flush-ack"]["cold"].update(generation=1, slot=0)
+                else:
+                    wire = report["cases"]["after-header-flush-ack"]["wire"]
+                    wire["cut"]["phase"] = "before"
+                    wire["acknowledged_flushes"] = 1
+                self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
+        shutil.copyfile(directory / "before-header-flush/disk.raw", directory / "after-header-flush-ack/disk.raw")
+        self.assertEqual(self.x86_storage_status(kind, directory, original), "INVALID_EVIDENCE")
+
+    def test_x86_pci_storage_receipt_boundaries(self):
+        kind = "pci-recovery"
+        directory, report = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "PASS")
+        report["verified"].update(flush_operations=1, failed_flush_operations=0)
+        report["rejected"] = report["verified"].copy()
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
+
     def test_markdown_identifies_raw_evidence_and_keeps_scope_separate(self):
         self.realtime()
         summary = self.summary()
