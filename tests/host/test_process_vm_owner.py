@@ -172,6 +172,30 @@ def native_vm_layout():
     ))
 
 
+def native_settlement_layout():
+    """Use actual receipt layouts, mailbox storage and its charge expression.
+
+    This storage-only profile has no dynamic runtime/network feature. Retain
+    production cfg fields unchanged; do not replace settlement with a byte
+    estimate or compile its platform execution methods just to obtain a size.
+    """
+    from tests.host.test_chromium_native_vm import block, declaration
+    business = ROOT / "kernel/src/arch/aarch64/production/signed_business.rs"
+    settlement = business.with_suffix("") / "settlement.rs"
+    source = settlement.read_text()
+    return "\n".join((
+        "mod settlement { use core::sync::atomic::AtomicUsize;",
+        "use cyxia_prototype::domains::{Error as ScheduleError, tasks::{Dispatch, RunState}};",
+        f'#[path = "{settlement.with_suffix("") / "mailbox.rs"}"] mod mailbox;',
+        "use mailbox::Mailbox;", declaration(source, "CPUS"),
+        *(block(source, signature, True) for signature in (
+            "pub(super) enum Origin {", "pub(super) struct Request {", "pub(super) struct Receipt {")),
+        re.search(r"(?m)^static MAILBOXES:.*;$", source).group(0),
+        declaration(source, "NEXT", "static"), declaration(source, "METADATA_BYTES"), "}",
+        declaration(business.read_text(), "SETTLEMENT_METADATA_BYTES"),
+    ))
+
+
 def native_startup_charge_check():
     """Compile real layouts, ledger limits and the resident charge expression.
 
@@ -221,10 +245,11 @@ def native_startup_charge_check():
           for name in ("NORMAL_SLOTS", "RECOVERY_SLOTS", "CONTROL_RPC_SLOT_BYTES", "CONTROL_RPC_POOL_BYTES")),
         "}",
         "const TRACKED_CPUS: usize = crate::security::memory::transitions::CPU_COUNT;",
-        native_vm_layout(), native_owner_charge, browser_placement_charge, owner_charge,
+        native_vm_layout(), native_settlement_layout(), native_owner_charge, browser_placement_charge, owner_charge,
         "fn actual_kernel_metadata_charge() -> usize {",
         "use startup_sizes::{DenialCounters, DecisionTotals, IRQ_TIMING_BYTES};",
         "mod signed_business { pub const OWNER_CONTEXT_METADATA_BYTES: usize = super::OWNER_CONTEXT_METADATA_BYTES;",
+        "pub const SETTLEMENT_METADATA_BYTES: usize = super::SETTLEMENT_METADATA_BYTES;",
         "pub const LOCK_TICKET_PROTECTED_BYTES: usize = crate::control_plane::policy_lock_v0199::tickets::LOCK_TICKET_PAGE_BYTES; }",
         item(resident, "const fn kernel_metadata_charge() -> usize {"),
         resident[charge_start:charge_end], "kernel_metadata_bytes }",
@@ -252,10 +277,12 @@ def native_startup_charge_check():
             };
             assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES, 3494);
             assert_eq!(metadata_bytes - vm::METADATA_BYTES
-                - core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>(), 13_862);
+                - core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
+                - SETTLEMENT_METADATA_BYTES, 13_862);
+            assert!(SETTLEMENT_METADATA_BYTES > 0, "actual retained settlement storage is always charged");
             assert!(vm::METADATA_BYTES > 0, "actual preallocated VM storage is always charged");
-            println!("actual Vm bytes={} owner bytes={} kernel metadata bytes={}",
-                     vm::METADATA_BYTES, OWNER_CONTEXT_METADATA_BYTES, metadata_bytes);
+            println!("actual Vm bytes={} owner bytes={} settlement bytes={} kernel metadata bytes={}",
+                     vm::METADATA_BYTES, OWNER_CONTEXT_METADATA_BYTES, SETTLEMENT_METADATA_BYTES, metadata_bytes);
             assert_eq!(4096 + executor_bytes + rpc_bytes, 43_008);
             assert_eq!(check(8192, metadata_bytes), Err(Error::Exhausted));
             assert_eq!(check(4096, Row::KernelMetadata.limit_bytes() + 1), Err(Error::Exhausted));
@@ -298,12 +325,13 @@ class ProcessVmOwnerTests(unittest.TestCase):
             "// ACTUAL_CPU_TARGETS", targets).replace(
             "// ACTUAL_NATIVE_OWNER", owner_host_module(owner) + "\n" + native_startup_charge_check())
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
-        for variant, expected in (("actual", 0), ("oversized-self-consistent-layout", 101)):
+        for variant, expected in (("actual", 0), ("oversized-self-consistent-layout", 101),
+                                  ("omitted-settlement-charge", 101)):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix="cyx-vm-charges-") as directory:
                 path = Path(directory)
                 (path / "tlb.rs").write_text(mailbox_host_source(transport.read_text()) + native_tlb_observer())
                 selected = source.replace("// ACTUAL_NATIVE_TLB", f'#[path = "{path / "tlb.rs"}"] pub(super) mod tlb_requests;')
-                if expected:
+                if variant == "oversized-self-consistent-layout":
                     transitions = CORE / "security/memory/transitions.rs"
                     actual = transitions.read_text()
                     changed = actual.replace("BBM_TRANSITION_PAGE_BYTES: usize = 4096;", "BBM_TRANSITION_PAGE_BYTES: usize = 8192;").replace(
@@ -311,6 +339,10 @@ class ProcessVmOwnerTests(unittest.TestCase):
                     self.assertNotEqual(changed, actual)
                     (path / "transitions.rs").write_text(changed)
                     selected = selected.replace(str(transitions), str(path / "transitions.rs"))
+                elif variant == "omitted-settlement-charge":
+                    charge = "+ signed_business::SETTLEMENT_METADATA_BYTES"
+                    self.assertEqual(selected.count(charge), 1)
+                    selected = selected.replace(charge, "")
                 (path / "charges.rs").write_text(selected)
                 build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "charges.rs"),
                                         "--cfg", "cyxia_business_task_services", "--cfg", "cyxia_business_package",

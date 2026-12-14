@@ -124,3 +124,25 @@ V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status
 | `periodic-off/capture/run.json` | `f00fbea61fe8782f4a4352e3497d31a2cd5ad58555e1f7ec2170e60c00c5ca5c` |
 | `periodic-off/capture/serial.bin` | `471f841224d52e066a824cfaca927ad91d4c281f237077ddd0f9dc07bcd6b0b0` |
 | `periodic-off/kernel.elf` | `3ed55fc6fc500e26e9d6a249358c9f1149a878dfd32a15e7206d0f1d5a305d73` |
+
+## 7. 原生启动存储宿主检查的 CI 补充
+
+在集成提交 `a43a40aa1a6e606ac3e1ab97136cbf1403e4e0f5` 上复现
+`test_process_vm_owner::test_actual_frozen_startup_storage_contracts` 的两种变体
+编译失败：存储检查的 `signed_business` facade 缺少新增的
+`SETTLEMENT_METADATA_BYTES`，Rust 报 `E0425`。这是检查器接线遗漏，不能用零值
+代替实际常驻结算存储。
+
+该宿主检查现在从生产源码提取 `Origin`、`Request`、`Receipt`、四槽数组、游标
+和原有尺寸表达式，并直接编译真实 `settlement/mailbox.rs`。原 `3494` 字节 owner
+差分和 `13862` 字节其他固定元数据差分保持；后者独立扣除真实新增结算字节。
+512 KiB KernelMetadata 和 4096 字节 BBM 的冻结限制不变。
+
+Rust 1.95.0 下运行
+`python3 -B -m unittest tests.host.test_process_vm_owner.ProcessVmOwnerTests.test_actual_frozen_startup_storage_contracts`
+通过。实际布局正常通过；原超大 BBM 负向控制和新增漏计结算存储负向控制均编译
+成功后在断言处按预期失败。这只补齐真实类型的宿主容量检查，不改变上述原生
+运行 FAIL，也不补足 IRQ-off 或停止时序证据。
+
+完整回归 `python3 -B -m unittest tests.host.test_process_vm_owner` 的 5 个 Python
+方法通过，继续覆盖原有 BBM 身份/代际与目标 CPU 失效处理负向控制。
