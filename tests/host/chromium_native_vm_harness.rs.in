@@ -11,7 +11,7 @@ mod control_plane {
 }
 mod frame_meta_v0199 {
     pub use crate::production::Owner;
-    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-segmented-runtime-trial", feature = "v0303-group-arena-trial"))]
     pub use crate::production::StoredHandle;
 }
 mod security {

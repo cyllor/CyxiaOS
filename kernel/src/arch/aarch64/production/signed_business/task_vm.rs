@@ -256,18 +256,18 @@ mod pending {
 )))]
 mod pending {
     use super::*;
-    #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
+    #[cfg(not(any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
     pub(super) type PendingFrame = Frame;
-    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     #[derive(Clone, Copy)]
     pub(super) struct PendingFrame {
-        // The SDK/browser/thread/channel profiles need the same compact
+        // The V2 fork, JIT and dynamic profiles need the same compact
         // full identity as segmented images and the multi-process arena. The
         // representation keeps both generations and the exact ledger/owner;
         // it does not reduce sparse capacity or borrow another root's slot.
         pub(super) handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
     }
-    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     impl From<Frame> for PendingFrame {
         fn from(frame: Frame) -> Self {
             Self {
@@ -454,23 +454,14 @@ struct PageState {
     // A pending reservation retains its complete ledger identity. Operations
     // resolve the physical address from that same ledger at use;
     // fork copies retain the self-contained handle, never another root's slot.
-    #[cfg(all(
-        any(
-            feature = "v0303-dynamic-runtime-trial",
-            feature = "v0303-browser-runtime-trial",
-            feature = "v0303-group-arena-trial"
-        ),
-        not(all(
-            feature = "v0303-browser-runtime-trial",
-            not(any(
-                feature = "v0303-browser-image-trial",
-                feature = "v0303-native-fork-vm-trial"
-            ))
+    #[cfg(not(all(
+        feature = "v0303-browser-runtime-trial",
+        not(any(
+            feature = "v0303-browser-image-trial",
+            feature = "v0303-native-fork-vm-trial"
         ))
-    ))]
+    )))]
     reserved: Option<PendingFrame>,
-    #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
-    reserved: Option<Frame>,
     #[cfg(all(
         feature = "v0303-browser-runtime-trial",
         not(any(
@@ -520,7 +511,7 @@ const _: () = {
     assert!(core::mem::size_of::<PendingFrames>() <= 224);
 };
 #[cfg(all(
-    feature = "v0303-dynamic-runtime-trial",
+    any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial"),
     not(feature = "v0303-browser-runtime-trial")
 ))]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);

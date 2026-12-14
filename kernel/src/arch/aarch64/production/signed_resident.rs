@@ -122,6 +122,10 @@ const fn kernel_metadata_charge() -> usize {
     any(
         feature = "v0303-group-arena-trial",
         all(
+            feature = "v0303-browser-capacity-trial",
+            not(feature = "v0303-dynamic-runtime-trial")
+        ),
+        all(
             feature = "v0303-browser-runtime-trial",
             not(any(
                 feature = "v0303-browser-image-trial",

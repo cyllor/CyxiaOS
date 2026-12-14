@@ -1,7 +1,7 @@
 //! Lossless storage for existing page obligations, never a second owner.
 //!
 //! Full Mapping values remain the interface used by the VM, JIT and ledger
-//! operations. Dynamic SDK/browser builds compact the retained per-page record.
+//! operations. V2 capacity and dynamic builds compact the retained per-page record.
 //! Reading a value decodes its original bytes; it performs no ledger lookup,
 //! reference change, allocation or permission decision.
 use super::{Frame, Handle, Mapping, PageState, PendingFrames};
@@ -13,7 +13,11 @@ use cyxia_kernel_core::security::Error as SvcError;
 pub(super) type StoredMapping = super::compact::StoredMapping;
 
 #[cfg(all(
-    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+    any(
+        feature = "v0303-browser-capacity-trial",
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial"
+    ),
     not(any(feature = "v0303-browser-image-trial", feature = "v0303-group-arena-trial"))
 ))]
 #[derive(Clone, Copy)]
@@ -24,6 +28,7 @@ pub(super) struct StoredMapping {
 }
 
 #[cfg(not(any(
+    feature = "v0303-browser-capacity-trial",
     feature = "v0303-dynamic-runtime-trial",
     feature = "v0303-browser-runtime-trial",
     feature = "v0303-browser-image-trial",
@@ -32,13 +37,21 @@ pub(super) struct StoredMapping {
 pub(super) type StoredMapping = Mapping;
 
 #[cfg(all(
-    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+    any(
+        feature = "v0303-browser-capacity-trial",
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial"
+    ),
     not(any(feature = "v0303-browser-image-trial", feature = "v0303-group-arena-trial"))
 ))]
 const _: () = assert!(core::mem::size_of::<Option<StoredMapping>>() == 40);
 
 #[cfg(all(
-    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+    any(
+        feature = "v0303-browser-capacity-trial",
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial"
+    ),
     not(any(feature = "v0303-browser-image-trial", feature = "v0303-group-arena-trial"))
 ))]
 impl From<Mapping> for StoredMapping {
@@ -56,7 +69,11 @@ impl From<Mapping> for StoredMapping {
 }
 
 #[cfg(all(
-    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+    any(
+        feature = "v0303-browser-capacity-trial",
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial"
+    ),
     not(any(feature = "v0303-browser-image-trial", feature = "v0303-group-arena-trial"))
 ))]
 impl From<StoredMapping> for Mapping {
