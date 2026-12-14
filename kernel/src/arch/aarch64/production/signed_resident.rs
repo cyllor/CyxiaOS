@@ -1351,7 +1351,11 @@ impl<'a> RecoveryBatches<'a> {
 
     fn settle_batch(&mut self) -> Result<(), Fault> {
         if let Some((start, grant)) = self.active.take() {
-            let used = self.budget.settle(grant, start, 0)?;
+            let used = self.budget.settle_observing(grant, start, 0, |end, _| {
+                crate::virtio_platform::block_budget_observation::recovery_budget_step(
+                    3, end.cpu_tick, 0,
+                );
+            })?;
             self.batches += 1;
             self.charged = self.charged.checked_add(used).ok_or(Error::Exhausted)?;
         }
@@ -1359,15 +1363,29 @@ impl<'a> RecoveryBatches<'a> {
     }
 
     fn next_operation(&mut self, separate: bool, wall_margin_ns: u64) -> Result<(), Fault> {
+        if separate {
+            crate::virtio_platform::block_budget_observation::recovery_budget_step(7, 0, 0);
+        }
         if let Some((start, grant)) = self.active {
-            let elapsed = timer::cpu_ticks()
+            let observed_cpu = timer::cpu_ticks();
+            crate::virtio_platform::block_budget_observation::recovery_budget_step(
+                1, start.cpu_tick, observed_cpu,
+            );
+            let elapsed = observed_cpu
                 .checked_sub(start.cpu_tick)
                 .map(timer::cpu_ns)
                 .ok_or(Error::Clock)?;
             let can_continue =
                 !separate && elapsed < grant.reserved_ns() - self.operation_margin_ns;
-            if can_continue && now_ns().saturating_add(wall_margin_ns) < grant.deadline_ns() {
-                return Ok(());
+            if can_continue {
+                crate::virtio_platform::block_budget_observation::recovery_budget_step(6, 0, 0);
+                let observed_wall = now_ns();
+                crate::virtio_platform::block_budget_observation::recovery_budget_step(
+                    2, observed_wall, 0,
+                );
+                if observed_wall.saturating_add(wall_margin_ns) < grant.deadline_ns() {
+                    return Ok(());
+                }
             }
             self.settle_batch()?;
             // A wall-only split must not discard the rest of this window's
@@ -1376,15 +1394,24 @@ impl<'a> RecoveryBatches<'a> {
             #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
             if can_continue
                 && wall_margin_ns > self.operation_margin_ns
-                && let Some(active) = self
+            {
+                crate::virtio_platform::block_budget_observation::recovery_budget_step(8, 0, 0);
+                if let Some(active) = self
                     .budget
                     .try_reserve_runtime_recovery(start.wall / WINDOW_NS)?
-            {
-                self.active = Some(active);
-                return Ok(());
+                {
+                    crate::virtio_platform::block_budget_observation::recovery_budget_step(
+                        5, active.0.cpu_tick, 0,
+                    );
+                    self.active = Some(active);
+                    return Ok(());
+                }
             }
         }
-        self.active = Some(self.budget.reserve_recovery()?);
+        crate::virtio_platform::block_budget_observation::recovery_budget_step(4, 0, 0);
+        let active = self.budget.reserve_recovery()?;
+        crate::virtio_platform::block_budget_observation::recovery_budget_step(5, active.0.cpu_tick, 0);
+        self.active = Some(active);
         Ok(())
     }
 

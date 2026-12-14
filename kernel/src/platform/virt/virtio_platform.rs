@@ -137,10 +137,10 @@ pub(crate) mod block_budget_observation {
                 cell.store(0, Ordering::Relaxed);
             }
             put(0, MAGIC);
-            // v3 retains v2's explicit stages and the outer wall brackets.
-            // Inner checkpoints have two CPU endpoints only. Their six
-            // reserved wall words stay cleared for this entire I/O scope.
-            put(1, 3);
+            // v4 retains v3's CPU-only callback endpoints. The six former
+            // inner wall words carry existing Recovery budget samples;
+            // no extra clock reads or permanent storage are introduced.
+            put(1, 4);
             put(ACTIVE, 1);
             put(7, u64::MAX);
             put(29, timer::frequency());
@@ -226,6 +226,9 @@ pub(crate) mod block_budget_observation {
             put(ORDINAL, ordinal);
             put(POLL_ORDINAL, poll);
             put(ENTRY + 1, cpu);
+            for at in [12, 14, 15, 17, 18, 20] {
+                put(at, 0);
+            }
             put(FLAGS, flags | ENTRY_VALID);
             end_update(sequence);
             true
@@ -268,6 +271,28 @@ pub(crate) mod block_budget_observation {
                 end_update(sequence);
             }
         }
+        /// Copy an already obtained budget value while this exact callback
+        /// is in progress. 1=decision (grant start, CPU), 2=wall check,
+        /// 3=settlement end, 4=full refill attempt, 5=new grant start,
+        /// 6=CPU continuation allowed, 7=separate batch, 8=partial refill.
+        /// The stage mask and values are diagnostics, never debit authority.
+        pub(crate) fn recovery_budget_step(stage: u8, first: u64, second: u64) {
+            if !(1..=8).contains(&stage) || !writable()
+                || get(FLAGS) & (ENTRY_VALID | EXIT_VALID) != ENTRY_VALID
+            {
+                return;
+            }
+            let sequence = begin_update();
+            match stage {
+                1 => { put(12, first); put(14, second); }
+                2 => put(15, first),
+                3 => put(17, first),
+                5 => put(18, first),
+                _ => (),
+            }
+            put(20, get(20) | 1u64 << (stage - 1));
+            end_update(sequence);
+        }
     }
 
     #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
@@ -284,6 +309,7 @@ pub(crate) mod block_budget_observation {
         #[inline(always)] pub(crate) fn after(_: Work) {}
         #[inline(always)] pub(crate) fn checkpoint_enter(_: bool) -> bool { false }
         #[inline(always)] pub(crate) fn checkpoint_exit(_: bool, _: Option<SecurityError>) {}
+        #[inline(always)] pub(crate) fn recovery_budget_step(_: u8, _: u64, _: u64) {}
     }
     #[cfg(not(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial")))]
     pub(crate) use disabled::*;
