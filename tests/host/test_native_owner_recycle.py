@@ -20,7 +20,9 @@ SOURCE = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_service
 
 
 def harness():
-    method = item(SOURCE.read_text(), "pub(super) fn native_owner_recycle_child(")
+    method = "\n".join(item(SOURCE.read_text(), name) for name in (
+        "pub(super) fn native_owner_can_recycle_child(",
+        "pub(super) fn native_owner_recycle_child("))
     return r'''
 mod owner {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

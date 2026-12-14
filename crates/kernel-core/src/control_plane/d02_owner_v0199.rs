@@ -17,15 +17,19 @@ const WINDOW: u64 = 100_000_000;
 // threads created outside this owner. Those remain native loader obligations.
 const GROUPS: usize = 16;
 const MAX_GROUP_THREADS: usize = 8;
-/// Boot-local constructor history. This is a cumulative service limit,
-/// independent of the live-thread and pending-request limits above. Exiting
-/// a task does not retire its idempotency receipt or authorize its eviction.
+/// Full constructor receipts retained by this owner. Without the explicit
+/// recipient-confirmation protocol this remains a cumulative service limit.
+/// Exiting a task never authorizes automatic eviction of its receipt.
 pub const MAX_RETAINED_RECEIPTS: usize = 128;
 const RECEIPTS: usize = MAX_RETAINED_RECEIPTS;
+/// Fixed metadata for explicitly confirmed history. These are storage bounds,
+/// not new constructor/actor credits. A full summary preserves the old row.
+pub const MAX_HISTORY_CALLERS: usize = GROUPS;
+pub const MAX_RETIRED_TASK_IDENTITIES: usize = MAX_THREADS;
 
 /// Exact read-only capacity of this owner incarnation. Unknown effects stay
-/// occupied; retired identities and rejected requests continue to consume
-/// history. These fields are observations, never new creation credits.
+/// occupied; unconfirmed retired identities and rejected requests continue
+/// to consume rows. These fields are observations, never creation credits.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ReceiptCapacity {
     pub retained: usize,
@@ -35,6 +39,13 @@ pub struct ReceiptCapacity {
     pub live: usize,
     pub retired: usize,
     pub rejected: usize,
+}
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ReceiptHistoryCapacity {
+    pub caller_fences: usize,
+    pub available_caller_fences: usize,
+    pub retired_task_fences: usize,
+    pub available_retired_task_fences: usize,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Request {
@@ -83,6 +94,20 @@ struct Row {
     started: u64,
     policy_version: u64,
 }
+/// The recipient closes new admission below a monotonic frontier. Original
+/// unconfirmed rows are exceptions and retain their exact replay semantics.
+/// Keep the last acknowledgement so its immediate retry is idempotent.
+#[derive(Clone, Copy)]
+struct CallerHistory {
+    request: Request,
+    state: State,
+    closed_through: u64,
+}
+/// New fixed storage charged to the existing kernel metadata owner. Neither
+/// array allocates, evicts entries, nor creates an independent resource pool.
+pub const HISTORY_METADATA_BYTES: usize =
+    core::mem::size_of::<[Option<CallerHistory>; MAX_HISTORY_CALLERS]>()
+        + core::mem::size_of::<[Option<Identity>; MAX_RETIRED_TASK_IDENTITIES]>();
 #[derive(Clone, Copy)]
 struct Group {
     id: Identity,
@@ -113,6 +138,8 @@ pub struct Owner {
     seq: u64,
     groups: [Option<Group>; GROUPS],
     rows: [Option<Row>; RECEIPTS],
+    history: [Option<CallerHistory>; MAX_HISTORY_CALLERS],
+    retired_tasks: [Option<Identity>; MAX_RETIRED_TASK_IDENTITIES],
 }
 impl Owner {
     pub const fn empty() -> Self {
@@ -123,6 +150,8 @@ impl Owner {
             seq: 0,
             groups: [None; GROUPS],
             rows: [None; RECEIPTS],
+            history: [None; MAX_HISTORY_CALLERS],
+            retired_tasks: [None; MAX_RETIRED_TASK_IDENTITIES],
         }
     }
     pub fn bind(
@@ -217,6 +246,12 @@ impl Owner {
                 Err(Error::Denied)
             };
         }
+        if self.history.iter().flatten().any(|h| {
+            h.request.caller.id == req.caller.id
+                && (h.request.caller != req.caller || req.request_id <= h.closed_through)
+        }) {
+            return Err(Error::Stale);
+        }
         self.group(req.group)?;
         if self
             .rows
@@ -276,6 +311,103 @@ impl Owner {
         }
         capacity.available = MAX_RETAINED_RECEIPTS - capacity.retained;
         capacity
+    }
+    /// Fixed-size summary occupancy, read under the same protected owner gate.
+    /// Summary capacity is independent of full rows and of live resources.
+    pub fn history_capacity(&self) -> ReceiptHistoryCapacity {
+        let caller_fences = self.history.iter().flatten().count();
+        let retired_task_fences = self.retired_tasks.iter().flatten().count();
+        ReceiptHistoryCapacity {
+            caller_fences,
+            available_caller_fences: MAX_HISTORY_CALLERS - caller_fences,
+            retired_task_fences,
+            available_retired_task_fences: MAX_RETIRED_TASK_IDENTITIES - retired_task_fences,
+        }
+    }
+    /// Retire one exact, acknowledged terminal receipt.
+    ///
+    /// The protected recipient must prove that it consumed the result, will
+    /// never offer a new lower/equal request ID, and discharged all physical
+    /// resources and in-flight obligations of that request. `exited` alone is
+    /// only a thread-credit observation and is insufficient proof. UNKNOWN,
+    /// queued, occupied and other unconfirmed rows remain in original custody.
+    ///
+    /// The row is replaced atomically by a caller frontier plus a monotonic
+    /// retired actor-generation floor. A removed late request is Stale; known
+    /// older rows are still replayed exactly and can finish in any order. The
+    /// frontier never asserts those older obligations have completed. A late
+    /// old actor effect remains Unknown. No token or sequence is refunded.
+    /// Caller-incarnation rebinding is deliberately unsupported. At most one
+    /// row is removed; all searches have fixed bounds of 128, 64 and 16.
+    pub fn retire_acknowledged(
+        &mut self,
+        request: Request,
+        expected: State,
+        now: u64,
+        verify_recipient_and_resources: impl FnOnce(Request, State) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.ready(now)?;
+        let history = self
+            .history
+            .iter()
+            .position(|h| h.is_some_and(|h| h.request.caller.id == request.caller.id));
+        if let Some(index) = history {
+            let old = self.history[index].unwrap();
+            if old.request.caller != request.caller {
+                return Err(Error::Stale);
+            }
+            if request.request_id == old.request.request_id {
+                return if old.request == request && old.state == expected {
+                    Ok(())
+                } else {
+                    Err(Error::Denied)
+                };
+            }
+        }
+        let index = self.row(request.caller, request.request_id)?;
+        let row = self.rows[index].unwrap();
+        if row.req != request {
+            return Err(Error::Denied);
+        }
+        if row.occupied || matches!(row.state, State::Queued | State::Unknown) {
+            return Err(Error::Busy);
+        }
+        if row.state != expected {
+            return Err(Error::Stale);
+        }
+        let history = history
+            .or_else(|| self.history.iter().position(Option::is_none))
+            .ok_or(Error::Exhausted)?;
+        let task = if let State::Created(task) = row.state {
+            let index = self
+                .retired_tasks
+                .iter()
+                .position(|old| old.is_some_and(|old| old.id == task.id))
+                .or_else(|| self.retired_tasks.iter().position(Option::is_none))
+                .ok_or(Error::Exhausted)?;
+            Some((index, task))
+        } else {
+            None
+        };
+        // Reserve summary capacity and validate all state before the caller
+        // attests custody. Failure above or in this callback changes nothing.
+        verify_recipient_and_resources(row.req, row.state)?;
+        if let Some((index, task)) = task {
+            if self.retired_tasks[index].is_none_or(|old| old.generation < task.generation) {
+                self.retired_tasks[index] = Some(task);
+            }
+        }
+        let closed_through = self.history[history].map_or(request.request_id, |old| {
+            old.closed_through.max(request.request_id)
+        });
+        self.history[history] = Some(CallerHistory {
+            request,
+            state: row.state,
+            closed_through,
+        });
+        self.rows[index] = None;
+        self.last = now;
+        Ok(())
     }
     pub fn query(&self, caller: Identity, id: u64) -> Result<State, Error> {
         Ok(self.rows[self.row(caller, id)?].unwrap().state)
@@ -544,7 +676,9 @@ impl Owner {
     }
     fn finish(&mut self, i: usize, outcome: Outcome) -> Result<State, Error> {
         let state=match outcome{
-            Outcome::Created(task) if task.valid()&&!self.rows.iter().enumerate().any(|(j,r)|j!=i&&r.is_some_and(|r|
+            Outcome::Created(task) if task.valid()
+                &&!self.retired_tasks.iter().flatten().any(|old|old.id==task.id&&old.generation>=task.generation)
+                &&!self.rows.iter().enumerate().any(|(j,r)|j!=i&&r.is_some_and(|r|
                 matches!(r.state,State::Created(old) if old.id==task.id&&(r.occupied||old.generation>=task.generation))))=>State::Created(task),
             Outcome::NoEffect=>State::Rejected,
             _=>State::Unknown,

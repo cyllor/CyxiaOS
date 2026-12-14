@@ -101,13 +101,15 @@ impl Group {
     /// receipt, and before installing a fresh, never-reused TID. Neither a
     /// userspace session change nor a new clone request can erase an accepted
     /// operation. The parent's replay frontier and all VM/JIT receipts remain.
-    pub(super) fn native_owner_recycle_child(&mut self, old_actor: Identity) -> bool {
-        if !old_actor.valid() || old_actor != self.child.actor || old_actor == self.owner.actor
+    pub(super) fn native_owner_can_recycle_child(&self, old_actor: Identity) -> bool {
+        !( !old_actor.valid() || old_actor != self.child.actor || old_actor == self.owner.actor
             || old_actor.generation != self.owner.actor.generation
             || self.runtime_current_actor() != self.owner.actor
             || self.native_owner.pending.is_some() || self.pending.is_some() || self.join.is_some()
-            || self.receipt.is_none_or(|receipt| receipt.terminal.is_none())
-        { return false; }
+            || self.receipt.is_none_or(|receipt| receipt.terminal.is_none()) )
+    }
+    pub(super) fn native_owner_recycle_child(&mut self, old_actor: Identity) -> bool {
+        if !self.native_owner_can_recycle_child(old_actor) { return false; }
         self.native_owner.last_request[1] = 0;
         self.native_owner.last_session[1] = 0;
         self.native_owner.actors[1] = None;

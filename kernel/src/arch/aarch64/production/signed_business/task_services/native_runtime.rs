@@ -2,7 +2,8 @@
 //!
 //! One D02 child reservation is shared by a process or a thread. The physical
 //! thread slot may be reused only after exact native retirement; each lifetime
-//! receives a new boot-local TID and preserves D02's earlier create receipts.
+//! receives a new boot-local TID. Explicitly confirmed thread history is
+//! retired only into the original D02 owner's retained boot-local replay fence.
 //! Every actual
 //! EL0 entry is driven by the existing D01 scheduler; this is not a second
 //! scheduler. Static fork copies private writable backing, never aliases it.
@@ -1515,9 +1516,13 @@ impl Group {
         let next=self.child.actor.id.checked_add(1).filter(|id|*id<CHILD_ID+CHILD_LIFETIMES)
             .ok_or(RuntimeError::Rejected(-11))?;
         if next>=u64::from(self.grant.group_id)
-            || !self.native_owner_recycle_child(self.child.actor){return Err(RuntimeError::Rejected(-11));}
-        // D02 retains the old request/digest/Created identity. Its occupied bit
-        // was cleared only by actual retirement. No receipt slot is evicted.
+            || !self.native_owner_can_recycle_child(self.child.actor){return Err(RuntimeError::Rejected(-11));}
+        // This next native clone is the protected recipient's confirmation
+        // of the prior kernel-allocated clone result. Every old obligation
+        // above and the exact physical retirement marker must already hold.
+        // No new request ID or child identity has been allocated yet.
+        self.runtime_retire_thread_receipt()?;
+        if !self.native_owner_recycle_child(self.child.actor){fatal(BUSINESS_FAULT);}
         self.runtime.child=None;self.runtime.child_retired=None;self.receipt=None;
         self.child.actor.id=next;
         self.runtime.contexts[1].interrupted_syscall=None;
@@ -1525,6 +1530,33 @@ impl Group {
         self.runtime.contexts[1].signal_stopped=false;self.runtime.contexts[1].signal_resume=false;
         continuation_count(5);
         Ok(())
+    }
+
+    /// Called only from the fully validated same-root thread recycler. The
+    /// original D02 owner keeps the replay frontier and actor-generation
+    /// floor; this method is not a second history store or an EL0 ack API.
+    fn runtime_retire_thread_receipt(&mut self)->Result<(),RuntimeError>{
+        let child=self.runtime.child.as_ref().ok_or(RuntimeError::Retained)?;
+        let receipt=self.receipt.ok_or(RuntimeError::Retained)?;
+        if child.request!=receipt.request_id || child.digest!=receipt.digest{
+            return Err(RuntimeError::Retained);
+        }
+        let actor=self.child.actor;let key=self.child_key();let epoch=self.owner.actor.generation;
+        let request=d02::Request{caller:self.owner.actor,request_id:receipt.request_id,
+            package:Identity{id:self.grant.package_id,generation:epoch},
+            group:Identity{id:u64::from(self.grant.group_id),generation:epoch},digest:receipt.digest};
+        try_scheduler(|scheduler|{
+            // Even an idempotent acknowledgement retry must recheck the real
+            // scheduler before this caller recycles its physical context.
+            if scheduler.thread_affinity(key).is_ok(){return Err(RuntimeError::Retained);}
+            // SAFETY: the existing serialized Group/scheduler gate is the
+            // same sole D02 constructor and retirement owner. Gate failure
+            // leaves the complete old receipt and endpoint replay lane intact.
+            unsafe{&mut *addr_of_mut!(D02)}.retire_acknowledged(request,d02::State::Created(actor),now_ns(),|original,state|{
+                if original==request && state==d02::State::Created(actor)
+                    && scheduler.thread_affinity(key).is_err(){Ok(())}else{Err(Error::Stale)}
+            }).map_err(|_|RuntimeError::Retained)
+        }).unwrap_or(Err(RuntimeError::Retained))
     }
 
     pub(super) fn runtime_manifest(&self) -> VerifiedNativeOwnerRuntime { self.runtime_profile() }

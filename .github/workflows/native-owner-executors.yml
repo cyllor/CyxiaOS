@@ -53,6 +53,8 @@ on:
       - 'tests/host/native_wait_sigreturn_harness.rs.in'
       - 'tests/host/test_native_boot_poll_gate.py'
       - 'tests/host/test_native_thread_signal_fixture.py'
+      - 'tests/host/*native_receipt_retirement*'
+      - 'tests/host/*native_legacy*'
       - 'tests/host/native_epoll_phase10.py'
       - 'tests/host/test_native_fork_error_observation.py'
       - 'tests/host/*native*fork*'
@@ -129,6 +131,8 @@ on:
       - 'tests/host/native_wait_sigreturn_harness.rs.in'
       - 'tests/host/test_native_boot_poll_gate.py'
       - 'tests/host/test_native_thread_signal_fixture.py'
+      - 'tests/host/*native_receipt_retirement*'
+      - 'tests/host/*native_legacy*'
       - 'tests/host/native_epoll_phase10.py'
       - 'tests/host/test_native_fork_error_observation.py'
       - 'tests/host/*native*fork*'
@@ -240,6 +244,8 @@ jobs:
               tests.host.test_native_owner_dynamic_image tests.host.test_native_owner_group_custody \
               tests.host.test_native_owner_parallel_ci tests.host.test_chromium_vm_expansion \
               tests.host.test_native_owner_stop tests.host.test_native_owner_recycle \
+              tests.host.test_native_receipt_retirement \
+              tests.host.test_native_legacy_recovery tests.host.test_native_legacy_drain \
               tests.host.test_native_owner_runtime_lifecycle tests.host.test_native_owner_pipe_continuation \
               tests.host.test_native_owner_memory_scope \
               tests.host.test_native_owner_endpoint_identity \

@@ -4,6 +4,8 @@
 
 **本提交完成审核建议的第一步：声明并机械绑定现有有限服务周期，提供真实 owner 容量观测。长期持续循环及已确认历史退休仍为 OPEN。** 没有通过扩大数组、提高 ID 上限、删除旧回执或重置计数来宣称缺口关闭。
 
+此页保留第一阶段 revision 1 的证据范围。后续 revision 2 已将受保护 same-root thread 接收方的确认历史退休接入原 owner，详见 [已确认线程历史退休](f02-07-confirmed-history-20261214.md)；长期循环与 child actor 代际复用仍未关闭。
+
 ## 实现
 
 `VerifiedNativeOwnerRuntime::lifecycle_limits()` 返回现有试验格式的明确实现上限。它与已签名运行时种类关联，不重新解释 CYXOWNR1/CYXGRP01 的保留字节，也不是新的可消费额度或新的全系统 Profile 批准。

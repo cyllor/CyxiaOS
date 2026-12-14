@@ -251,10 +251,15 @@ struct Group{
 }
 impl Group{
     // Explicit endpoint authority seam; its actual method has separate tests.
+    fn native_owner_can_recycle_child(&self,actor:Identity)->bool{
+        self.endpoint_ready && actor==self.child.actor
+    }
     fn native_owner_recycle_child(&mut self,actor:Identity)->bool{
         if !self.endpoint_ready || actor!=self.child.actor{return false;}
         self.endpoint_resets+=1;true
     }
+    // Actual D02/recipient protocol executes in test_native_receipt_retirement.
+    fn runtime_retire_thread_receipt(&mut self)->Result<(),RuntimeError>{Ok(())}
     // ACTUAL_METHODS
 }
 fn retired()->Group{

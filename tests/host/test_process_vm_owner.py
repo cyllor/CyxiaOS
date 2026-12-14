@@ -196,6 +196,33 @@ def native_settlement_layout():
     ))
 
 
+def native_d02_layout():
+    """Use every stored D02 field, including the original rows and new fences.
+
+    Only layouts are required here. No constructor, replay or recipient
+    behavior is replaced or asserted by this storage-only harness.
+    """
+    from tests.host.test_chromium_native_vm import block, declaration
+    source = (CORE / "control_plane/d02_owner_v0199.rs").read_text()
+    report = (CORE / "control_plane/apply_report_v1.rs").read_text()
+    history_start = source.index("pub const HISTORY_METADATA_BYTES:")
+    # Array type syntax contains inner semicolons; retain the whole actual
+    # declaration through the following item instead of truncating that type.
+    history_charge = source[history_start:source.index("\n#[derive", history_start)]
+    return "\n".join((
+        "mod d02 { use crate::control_plane::Identity;",
+        *(declaration(source, name) for name in (
+            "MAX_THREADS", "GROUPS", "MAX_RETAINED_RECEIPTS", "RECEIPTS",
+            "MAX_HISTORY_CALLERS", "MAX_RETIRED_TASK_IDENTITIES")),
+        *(block(report, signature, True) for signature in (
+            "pub struct PlanKey {", "pub enum ActionStatus {")),
+        *(block(source, signature, True) for signature in (
+            "pub struct Request {", "pub enum State {", "struct Row {",
+            "struct CallerHistory {", "struct Group {", "struct Work {", "pub struct Owner {")),
+        history_charge, "}",
+    ))
+
+
 def native_startup_charge_check():
     """Compile real layouts, ledger limits and the resident charge expression.
 
@@ -245,7 +272,8 @@ def native_startup_charge_check():
           for name in ("NORMAL_SLOTS", "RECOVERY_SLOTS", "CONTROL_RPC_SLOT_BYTES", "CONTROL_RPC_POOL_BYTES")),
         "}",
         "const TRACKED_CPUS: usize = crate::security::memory::transitions::CPU_COUNT;",
-        native_vm_layout(), native_settlement_layout(), native_owner_charge, browser_placement_charge, owner_charge,
+        native_vm_layout(), native_settlement_layout(), native_d02_layout(),
+        native_owner_charge, browser_placement_charge, owner_charge,
         "fn actual_kernel_metadata_charge() -> usize {",
         "use startup_sizes::{DenialCounters, DecisionTotals, IRQ_TIMING_BYTES};",
         "mod signed_business { pub const OWNER_CONTEXT_METADATA_BYTES: usize = super::OWNER_CONTEXT_METADATA_BYTES;",
@@ -275,10 +303,13 @@ def native_startup_charge_check():
                 check_charges(&[(Row::ProtectedContracts, actual_bbm + executor_bytes + rpc_bytes),
                                (Row::KernelMetadata, actual_metadata)])
             };
-            assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES, 3494);
+            let d02_bytes = core::mem::size_of::<d02::Owner>();
+            assert_eq!(d02::HISTORY_METADATA_BYTES, 3456);
+            assert_eq!(d02_bytes, 24608, "complete original owner plus history arrays");
+            assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES - d02_bytes, 3494);
             assert_eq!(metadata_bytes - vm::METADATA_BYTES
                 - core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
-                - SETTLEMENT_METADATA_BYTES, 13_862);
+                - SETTLEMENT_METADATA_BYTES - d02_bytes, 13_862);
             assert!(SETTLEMENT_METADATA_BYTES > 0, "actual retained settlement storage is always charged");
             assert!(vm::METADATA_BYTES > 0, "actual preallocated VM storage is always charged");
             println!("actual Vm bytes={} owner bytes={} settlement bytes={} kernel metadata bytes={}",
@@ -326,7 +357,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
             "// ACTUAL_NATIVE_OWNER", owner_host_module(owner) + "\n" + native_startup_charge_check())
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
         for variant, expected in (("actual", 0), ("oversized-self-consistent-layout", 101),
-                                  ("omitted-settlement-charge", 101)):
+                                  ("omitted-settlement-charge", 101), ("omitted-d02-owner-charge", 101)):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix="cyx-vm-charges-") as directory:
                 path = Path(directory)
                 (path / "tlb.rs").write_text(mailbox_host_source(transport.read_text()) + native_tlb_observer())
@@ -341,6 +372,10 @@ class ProcessVmOwnerTests(unittest.TestCase):
                     selected = selected.replace(str(transitions), str(path / "transitions.rs"))
                 elif variant == "omitted-settlement-charge":
                     charge = "+ signed_business::SETTLEMENT_METADATA_BYTES"
+                    self.assertEqual(selected.count(charge), 1)
+                    selected = selected.replace(charge, "")
+                elif variant == "omitted-d02-owner-charge":
+                    charge = "+ core::mem::size_of::<d02::Owner>()"
                     self.assertEqual(selected.count(charge), 1)
                     selected = selected.replace(charge, "")
                 (path / "charges.rs").write_text(selected)

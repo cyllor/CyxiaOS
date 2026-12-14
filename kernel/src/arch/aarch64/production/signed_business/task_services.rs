@@ -69,6 +69,7 @@ pub(in super::super) const OWNER_CONTEXT_METADATA_BYTES: usize = owner_context::
     + tlb_requests::METADATA_BYTES
     + vm::METADATA_BYTES
     + BROWSER_PLACEMENT_BYTES
+    + core::mem::size_of::<d02::Owner>()
     + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>()
     + NATIVE_OWNER_METADATA_BYTES;
 #[cfg(feature = "v0303-native-owner-trial")]

@@ -1,0 +1,250 @@
+#![allow(dead_code)]
+use std::ptr::addr_of_mut;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use cyxia_kernel_core::control_plane::{Error, Identity, d02_owner_v0199 as d02};
+const CHILD_ID: u64 = 0x120;
+const CHILD_LIFETIMES: u64 = 32;
+const BUSINESS_FAULT: u32 = 1;
+const WINDOW: u64 = 100_000_000;
+static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(CHILD_ID);
+static CLOCK: AtomicU64 = AtomicU64::new(WINDOW);
+static GATE: AtomicBool = AtomicBool::new(true);
+static SCHEDULER_LIVE: AtomicBool = AtomicBool::new(false);
+static mut D02: d02::Owner = d02::Owner::empty();
+fn fatal(_: u32) -> ! { panic!("native lifecycle precondition failed") }
+fn continuation_count(_: usize) {}
+fn now_ns() -> u64 { CLOCK.fetch_add(1, Ordering::Relaxed) }
+type ObjectKey = Identity;
+struct Scheduler;
+impl Scheduler {
+    fn thread_affinity(&self, _: ObjectKey) -> Result<u16, Error> {
+        if SCHEDULER_LIVE.load(Ordering::Relaxed) { Ok(4) } else { Err(Error::Stale) }
+    }
+}
+fn try_scheduler<T>(call: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
+    GATE.load(Ordering::Relaxed).then(|| call(&mut Scheduler))
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RuntimeError { Rejected(i64), Retained }
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Mode { Thread, Fork }
+struct Child { mode: Mode, released: bool, request: u64, digest: [u8;32] }
+#[derive(Clone, Copy)]
+struct Receipt { request_id: u64, digest: [u8;32], terminal: Option<(i32,u64)> }
+#[derive(Clone, Copy)]
+struct Space { actor: Identity, tables: Option<u8> }
+struct Grant { group_id: u32, package_id: u64 }
+#[derive(Clone, Copy)]
+struct Signals;
+impl Signals { fn new() -> Self { Self } }
+#[derive(Clone, Copy)]
+struct AltStack;
+impl AltStack { const DISABLED: Self = Self; }
+struct ProcessRuntime { descriptors: Option<u8> }
+struct ContextRuntime {
+    wait: Option<u8>, wake_result: Option<i64>, clear_tid: u64, robust_list: u64,
+    retained: bool, exit_pending: bool, signals: Signals, altstack: AltStack,
+    signal_stopped: bool, signal_resume: bool, pipe_operation: Option<u8>,
+    interrupted_syscall: Option<()>,
+}
+struct State {
+    child: Option<Child>, child_retired: Option<Identity>, admission: Option<u8>,
+    launch: Option<u8>, exec: Option<u8>, processes: [ProcessRuntime;2],
+    contexts: [ContextRuntime;2],
+}
+struct Endpoint {
+    last_request: [u64;2], last_session: [u64;2], actors: [Option<Identity>;2], pending: Option<u8>,
+}
+struct Group {
+    runtime: State, owner: Space, child: Space, receipt: Option<Receipt>, pending: Option<u8>,
+    grant: Grant, join: Option<u8>, native_owner: Endpoint,
+}
+impl Group {
+    fn runtime_current_actor(&self) -> Identity { self.owner.actor }
+    fn child_key(&self) -> ObjectKey { self.child.actor }
+    // ACTUAL_METHODS
+}
+fn request(g: &Group, id: u64) -> d02::Request {
+    d02::Request {
+        caller: g.owner.actor, request_id: id,
+        package: Identity { id: g.grant.package_id, generation: 7 },
+        group: Identity { id: g.grant.group_id as u64, generation: 7 },
+        digest: [3;32],
+    }
+}
+fn owner<T>(call: impl FnOnce(&mut d02::Owner) -> T) -> T {
+    // The test binary is always invoked with --test-threads=1.
+    call(unsafe { &mut *addr_of_mut!(D02) })
+}
+fn fixture() -> Group {
+    CLOCK.store(WINDOW, Ordering::Relaxed);
+    GATE.store(true, Ordering::Relaxed);
+    SCHEDULER_LIVE.store(false, Ordering::Relaxed);
+    let caller = Identity { id: 1, generation: 7 };
+    let actor = Identity { id: CHILD_ID, generation: 7 };
+    let group = Group {
+        runtime: State {
+            child: Some(Child { mode: Mode::Thread, released: false, request: 1, digest: [3;32] }),
+            child_retired: None, admission: None, launch: None, exec: None,
+            processes: std::array::from_fn(|_| ProcessRuntime { descriptors: None }),
+            contexts: std::array::from_fn(|_| ContextRuntime {
+                wait: None, wake_result: None, clear_tid: 0, robust_list: 0, retained: false,
+                exit_pending: false, signals: Signals, altstack: AltStack::DISABLED,
+                signal_stopped: false, signal_resume: false, pipe_operation: None,
+                interrupted_syscall: Some(()),
+            }),
+        },
+        owner: Space { actor: caller, tables: Some(1) }, child: Space { actor, tables: None },
+        receipt: Some(Receipt { request_id: 1, digest: [3;32], terminal: Some((0,99)) }),
+        pending: None, grant: Grant { group_id: 0x2000, package_id: 4 }, join: None,
+        native_owner: Endpoint {
+            last_request: [42,9], last_session: [8,3], actors: [Some(caller),Some(actor)], pending: None,
+        },
+    };
+    owner(|o| {
+        *o = d02::Owner::empty();
+        o.bind(7,7,|| Ok(())).unwrap();
+        o.register_group(request(&group,1).group,|| Ok(())).unwrap();
+    });
+    install(&group,1);
+    group
+}
+fn install(g: &Group, id: u64) {
+    CLOCK.store(id * WINDOW, Ordering::Relaxed);
+    owner(|o| {
+        let now = now_ns();
+        let req = request(g,id);
+        assert_eq!(o.submit(req,now,|_| Ok(())),Ok(d02::State::Queued));
+        let t = o.start_one(now,0,|_| Ok(())).unwrap().unwrap();
+        let done = now_ns();
+        assert_eq!(o.complete_started(t,d02::Completion {
+            outcome: d02::Outcome::Created(g.child.actor), completed_ns: done,
+        },done,|_,_| Ok(())),Ok(d02::State::Created(g.child.actor)));
+        // Scheduler/VM physical retirement is an explicit host seam. The real
+        // D02 exit verifies this seam; the native marker remains separate.
+        o.exited(g.child.actor,now_ns(),|| Ok(())).unwrap();
+    });
+}
+#[test]
+fn next_native_clone_confirms_exact_retired_thread_without_replaying_old_request() {
+    let mut g = fixture();
+    let old = request(&g,1);
+    g.runtime_child_retirement_complete();
+    assert_eq!(g.runtime_recycle_thread_slot(),Ok(()));
+    assert_eq!(g.child.actor,Identity { id: CHILD_ID+1, generation: 7 });
+    assert!(g.runtime.child.is_none() && g.receipt.is_none());
+    assert!(g.runtime.contexts[1].interrupted_syscall.is_none());
+    assert!(g.runtime.contexts[0].interrupted_syscall.is_some());
+    assert_eq!(g.native_owner.last_request,[42,0]);
+    owner(|o| {
+        assert_eq!(o.receipt_capacity().retained,0);
+        assert_eq!(o.submit(old,now_ns(),|_| Ok(())),Err(Error::Stale));
+        assert_eq!(o.start_one(now_ns(),0,|_| panic!("replayed constructor")),Ok(None));
+    });
+}
+#[test]
+fn busy_original_owner_gate_preserves_receipt_identity_and_endpoint() {
+    let mut g = fixture();
+    g.runtime_child_retirement_complete();
+    GATE.store(false,Ordering::Relaxed);
+    assert!(g.runtime_recycle_thread_slot().is_err());
+    assert_eq!(g.child.actor.id,CHILD_ID);
+    assert!(g.receipt.is_some() && g.runtime.child.is_some());
+    assert_eq!(g.native_owner.last_request,[42,9]);
+    owner(|o| assert_eq!(o.receipt_capacity().retained,1));
+    GATE.store(true,Ordering::Relaxed);
+    assert_eq!(g.runtime_recycle_thread_slot(),Ok(()));
+    owner(|o| assert_eq!(o.receipt_capacity().retained,0));
+}
+#[test]
+fn every_old_obligation_blocks_history_and_identity_reuse() {
+    for case in 0..18 {
+        let mut g = fixture();
+        g.runtime_child_retirement_complete();
+        match case {
+            0 => g.runtime.child_retired = None,
+            1 => g.pending = Some(1), 2 => g.runtime.admission = Some(1),
+            3 => g.runtime.launch = Some(1), 4 => g.runtime.exec = Some(1),
+            5 => g.runtime.processes[1].descriptors = Some(1),
+            6 => g.runtime.contexts[1].wait = Some(1), 7 => g.runtime.contexts[1].wake_result = Some(0),
+            8 => g.runtime.contexts[1].clear_tid = 4096, 9 => g.runtime.contexts[1].robust_list = 4096,
+            10 => g.runtime.contexts[1].retained = true, 11 => g.runtime.contexts[1].exit_pending = true,
+            12 => g.child.tables = Some(1), 13 => g.runtime.contexts[1].pipe_operation = Some(1),
+            14 => g.native_owner.pending = Some(1), 15 => g.join = Some(1),
+            16 => g.receipt.as_mut().unwrap().terminal = None,
+            17 => SCHEDULER_LIVE.store(true,Ordering::Relaxed),
+            _ => unreachable!(),
+        }
+        assert!(g.runtime_recycle_thread_slot().is_err(),"case {case}");
+        assert_eq!(g.child.actor.id,CHILD_ID,"case {case}");
+        assert!(g.receipt.is_some() && g.runtime.child.is_some(),"case {case}");
+        assert_eq!(g.native_owner.last_request,[42,9],"case {case}");
+        owner(|o| assert_eq!(o.receipt_capacity().retained,1,"case {case}"));
+    }
+}
+#[test]
+fn unknown_original_request_cannot_be_confirmed_by_physical_slot_marker() {
+    let mut g = fixture();
+    owner(|o| {
+        *o = d02::Owner::empty(); o.bind(7,7,|| Ok(())).unwrap();
+        o.register_group(request(&g,1).group,|| Ok(())).unwrap();
+        o.submit(request(&g,1),now_ns(),|_| Ok(())).unwrap();
+        o.start_one(now_ns(),0,|_| Ok(())).unwrap().unwrap();
+    });
+    g.runtime_child_retirement_complete();
+    assert!(g.runtime_recycle_thread_slot().is_err());
+    assert_eq!(g.child.actor.id,CHILD_ID);
+    owner(|o| assert_eq!(o.receipt_capacity().unknown,1));
+}
+#[test]
+fn mismatched_original_request_or_digest_is_retained() {
+    for field in 0..3 {
+        let mut g = fixture();g.runtime_child_retirement_complete();
+        match field {
+            0 => g.receipt.as_mut().unwrap().digest = [9;32],
+            1 => g.receipt.as_mut().unwrap().request_id = 2,
+            2 => g.runtime.child.as_mut().unwrap().digest = [9;32],
+            _ => unreachable!(),
+        }
+        assert!(g.runtime_recycle_thread_slot().is_err());
+        assert!(g.receipt.is_some() && g.runtime.child.is_some());
+        owner(|o| assert_eq!(o.receipt_capacity().retained,1));
+    }
+}
+#[test]
+fn acknowledged_history_retires_but_native_child_namespace_is_still_finite() {
+    let mut g = fixture();
+    for id in 1..CHILD_LIFETIMES {
+        g.runtime_child_retirement_complete();
+        assert_eq!(g.runtime_recycle_thread_slot(),Ok(()));
+        owner(|o| assert_eq!(o.receipt_capacity().retained,0));
+        assert_eq!(g.child.actor.id,CHILD_ID+id);
+        g.runtime.child=Some(Child {mode:Mode::Thread,released:false,request:id+1,digest:[3;32]});
+        g.receipt=Some(Receipt {request_id:id+1,digest:[3;32],terminal:Some((0,99))});
+        install(&g,id+1);
+    }
+    g.runtime_child_retirement_complete();
+    assert!(g.runtime_recycle_thread_slot().is_err());
+    assert_eq!(g.child.actor.id,CHILD_ID+CHILD_LIFETIMES-1);
+    owner(|o| assert_eq!(o.receipt_capacity().retained,1));
+}
+#[test]
+fn independent_process_never_borrows_thread_recipient_confirmation() {
+    let mut g=fixture();g.runtime_child_retirement_complete();
+    g.runtime.child.as_mut().unwrap().mode=Mode::Fork;
+    assert!(g.runtime_recycle_thread_slot().is_err());
+    owner(|o| assert_eq!(o.receipt_capacity().retained,1));
+}
+#[test]
+fn repeated_confirmation_still_checks_scheduler_before_context_reuse() {
+    let mut g=fixture();g.runtime_child_retirement_complete();
+    owner(|o| o.retire_acknowledged(request(&g,1),d02::State::Created(g.child.actor),
+                                   now_ns(),|_,_| Ok(())).unwrap());
+    SCHEDULER_LIVE.store(true,Ordering::Relaxed);
+    assert!(g.runtime_recycle_thread_slot().is_err());
+    assert_eq!(g.child.actor.id,CHILD_ID);
+    assert_eq!(g.native_owner.last_request,[42,9]);
+    assert!(g.receipt.is_some() && g.runtime.child.is_some());
+    SCHEDULER_LIVE.store(false,Ordering::Relaxed);
+    assert_eq!(g.runtime_recycle_thread_slot(),Ok(()));
+}
