@@ -2031,13 +2031,25 @@ impl Scheduler {
             return Err(Error::NotReady);
         }
         self.roll(cpu, now)?;
-        if remaining_ns < headroom_ns {
-            return Ok(None);
-        }
+        // Changing a CPU's role does not retire its home threads. Protect
+        // their unspent promises (including refundable remote service) and
+        // the wall time needed for runnable minima. The control owner cannot
+        // refresh or invalidate an RT job using its new layout generation.
+        let (promised, minimum) = self.remaining_promises(cpu, None);
+        let envelope = required_ns.max(headroom_ns);
         let c = self.cpus[cpu];
-        if required_ns > CPU_BUDGET_NS.saturating_sub(c.spent)
+        if required_ns
+            > CPU_BUDGET_NS
+                .saturating_sub(c.spent)
+                .saturating_sub(promised)
             || required_ns > CONTROL_BUDGET_NS.saturating_sub(c.control_spent)
-            || required_ns > remaining_ns
+            || envelope > remaining_ns.saturating_sub(minimum)
+            || envelope > self.realtime_event(cpu).saturating_sub(now)
+            || (self.realtime_live != 0
+                && self.home_threads(cpu).any(|t| {
+                    t.state == RunState::Runnable
+                        && t.realtime.as_ref().is_some_and(RealtimeState::ready)
+                }))
         {
             return Ok(None);
         }
